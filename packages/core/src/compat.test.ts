@@ -4,6 +4,7 @@
 import { describe, expect, test } from "vitest";
 import { CONFIG_SCHEMA_VERSION } from "@omnesis/config";
 import { buildCompatManifest, HTTP_API_COMPAT } from "./compat.js";
+import { PREVIEW_STORE_SCHEMA_VERSION } from "./utils.js";
 import { PROTOCOL_VERSION } from "./ws-messages.js";
 import { PAIRING_PROTOCOL_MIN_VERSION, PAIRING_PROTOCOL_VERSION } from "./pairing-protocol.js";
 import {
@@ -13,15 +14,31 @@ import {
 } from "./push/enrolment.js";
 
 describe("buildCompatManifest", () => {
-  const manifest = buildCompatManifest({ productVersion: "1.2.3", mainDbSchemaVersion: 30 });
+  const migrations = { numberedHead: 25, head: "2026-01-02-fictional-step", count: 2 };
+  const manifest = buildCompatManifest({
+    productVersion: "1.2.3",
+    mainDbSchemaVersion: 30,
+    mainDbMigrations: migrations,
+  });
 
-  test("carries the supplied product version and main-DB schema head", () => {
+  test("carries the supplied product version, main-DB schema version and migrations", () => {
     expect(manifest.productVersion).toBe("1.2.3");
-    expect(manifest.stores.mainDb).toEqual({ policy: "numbered-migrations", version: 30 });
+    expect(manifest.stores.mainDb).toEqual({
+      policy: "keyed-migrations",
+      version: 30,
+      migrations,
+    });
   });
 
   test("classifies every persisted store", () => {
     expect(manifest.stores.indexDb).toEqual({ policy: "derivable", version: null });
+    // Its own numbered schema, so a downgraded gateway leaves it alone and an
+    // upgrade can tell which version it holds.
+    expect(manifest.stores.previewDb).toEqual({
+      policy: "numbered-migrations",
+      version: PREVIEW_STORE_SCHEMA_VERSION,
+    });
+    expect(PREVIEW_STORE_SCHEMA_VERSION).toBe(1);
     expect(manifest.stores.analyticsDb).toEqual({ policy: "source-schema-evolved", version: null });
     expect(manifest.stores.config).toEqual({ policy: "in-place", version: CONFIG_SCHEMA_VERSION });
     expect(manifest.stores.cursors).toEqual({ policy: "provider-owned", version: null });
@@ -48,8 +65,14 @@ describe("buildCompatManifest", () => {
     expect(HTTP_API_COMPAT.versionedUrl).toBeNull();
   });
 
-  test("the schema head feeds straight through to mainDb.version", () => {
-    const other = buildCompatManifest({ productVersion: "0.0.1", mainDbSchemaVersion: 7 });
+  test("the schema version and migrations feed straight through to mainDb", () => {
+    const otherMigrations = { numberedHead: 5, head: null, count: 0 };
+    const other = buildCompatManifest({
+      productVersion: "0.0.1",
+      mainDbSchemaVersion: 7,
+      mainDbMigrations: otherMigrations,
+    });
     expect(other.stores.mainDb.version).toBe(7);
+    expect(other.stores.mainDb.migrations).toEqual(otherMigrations);
   });
 });

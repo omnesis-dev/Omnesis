@@ -331,6 +331,13 @@
           scheduled sync.
         </p>
         <p>
+          A page may report <code>progress</code>. With a <code>total</code>, the items the sync has
+          to work through, <code>processed</code> is how far the whole sync has got in the same
+          units, counting every earlier page and every item that produced no document; the apps and
+          portal show it as given. Without a <code>total</code>, the count shown is the documents
+          written so far.
+        </p>
+        <p>
           A minimal source fits in one file. This one reads notes that each machine keeps in its own
           local folder, so every machine that hosts it contributes different notes:
         </p>
@@ -396,14 +403,15 @@ export default defineSource({
         </div>
         <p>
           Use the injected <code>SourceHost</code> for logging, <code>now()</code>, attachment
-          extraction, optional audio transcription, and scoped analytics reads. Its
-          <code>analytics.query()</code> is read-only and restricted to the source's declared
-          tables; writes belong on a sync page. A table written by several accounts answers a query
-          with every account's rows, so a read that picks rows to act on filters on this account's
-          value of the table's <code>sharedDiscriminatorColumn</code>. <code>stateDir</code> is
-          scoped to the provider account and shared by its sibling sources, so use distinct
-          filenames; <code>host.configDir</code> remains available for credential layouts that
-          already use it.
+          extraction, optional audio transcription, scoped analytics reads, and, for a source that
+          declares <code>documentPreviews</code>, preview images (<code>host.previews</code>, see
+          <a href="#document-previews">Preview images</a>). Its <code>analytics.query()</code> is
+          read-only and restricted to the source's declared tables; writes belong on a sync page. A
+          table written by several accounts answers a query with every account's rows, so a read
+          that picks rows to act on filters on this account's value of the table's
+          <code>sharedDiscriminatorColumn</code>. <code>stateDir</code> is scoped to the provider
+          account and shared by its sibling sources, so use distinct filenames;
+          <code>host.configDir</code> remains available for credential layouts that already use it.
         </p>
         <p>
           The host interface is not a sandbox for in-process provider code, nor a promise of access
@@ -528,6 +536,16 @@ export default defineSource({
           configured deadline has passed.
         </p>
         <p>
+          An import-only age window limits content reads, not how long existing documents remain
+          indexed. When a completed inventory enumerates raw membership across all ages, set
+          <code>membershipCoverage: "all-history"</code> beside <code>presentExternalIds</code>.
+          This lets an omitted older item earn the same corroborated deletion as a newer one,
+          without downloading older content. Never certify a date-filtered inventory, a partial
+          page, or cached IDs that no successful current read has confirmed. Without certification,
+          omissions outside the import window remain unassessed; positive presence still cancels
+          pending deletion evidence.
+        </p>
+        <p>
           The delay buys back a bad read that recovers, not one that persists, so a source should
           still withhold the snapshot for any enumeration it cannot vouch for. An omitted snapshot
           has no effect at all; a snapshot built from a doubtful read starts a clock on items that
@@ -562,15 +580,50 @@ export default defineSource({
           <code>presentExternalIds</code> snapshot, never both, and only on the final page.
         </p>
         <p>
+          A partition claim may carry its own <code>membershipCoverage: "all-history"</code> when
+          that partition's raw inventory spans all ages. Certifying one partition does not certify
+          its siblings or the whole source. Pages saved by an older collector without this field
+          retain their conservative meaning when replayed after an upgrade.
+        </p>
+        <p>
           Claims are for the cycle that could not read everything. When every store was read in
           full, send the whole-source snapshot instead: claims never reconcile documents emitted
           without a partition key or partitions that are no longer listed, so a source that claims
           on every cycle strands them silently.
         </p>
         <p>
+          Large whole-source inventories can opt in with
+          <code>SourceInstance.supportsMembershipInventory: true</code>. After the gateway
+          positively negotiates support, <code>SyncOptions.membershipInventory</code> supplies a
+          source-scoped generation and checkpoint. Return bounded
+          <code>inventoryPage</code> additions and removals, at most 500 IDs each, under a fresh
+          enumeration UUID and consecutive sequence numbers. Keep only pagination checkpoints in the
+          source cursor. Seal only after the entire raw inventory and its change bridge complete
+          across all history, on a terminal source page; a date-filtered listing cannot certify this
+          membership. Never combine a staged page with flat snapshots or partition claims. The
+          durable page journal commits each append with its cursor, then reconciles a sealed
+          inventory before acknowledging it. Replaying a seal never counts as a fresh observation.
+          This form supports exclusive and handoff sources. An older gateway supplies no negotiated
+          context: ordinary content sync continues without staged absence authority. A missing stage
+          restarts only metadata enumeration, never content history.
+        </p>
+        <p>
           Every source that emits a snapshot, of documents or of analytics rows, also has an entry
           in <code>packages/source-sdk/src/snapshot-emitters.json</code> stating how it guarantees
           the snapshot is complete; a contract test fails the build without one.
+        </p>
+        <p>
+          When an upgrade changes document representation, complete raw metadata does not establish
+          complete representation: preserve the stable document identity and retain a legacy copy
+          until its replacement at that anchor is durably admitted. Confirm its expected source
+          content hash, not just ID existence or an emitted checkpoint. Failed reads or import-age
+          filtering must not let tombstones or snapshot omissions erase the last retained copy. The
+          collector captures the factory parameters and effective import policy for snapshots and
+          explicit deletions. A refused stale-deletion page keeps its content checkpoint for retry
+          after the source reloads. Retirement decisions use the captured
+          <code>host.importPolicy</code> with <code>host.now()</code> instead of a cached cutoff:
+          null <code>maxAge</code> means unlimited, while absent metadata means an older or unknown
+          host. Missing policy or version-check support cannot supply negative proof.
         </p>
         <p>
           Repeated I/O failures never become evidence of deletion. Preserve known IDs under an
@@ -719,6 +772,13 @@ export default defineSource({
           so nothing is persisted until authentication succeeds.
         </p>
         <p>
+          A provider whose sources sign in differently, such as one source using an API token and a
+          sibling reading a desktop app's session, declares <code>authType</code>,
+          <code>credentials</code>, <code>authenticate(session)</code> and
+          <code>cleanupCredentials</code> on the source entry. Each one the entry declares replaces
+          the provider's own for that source; the ones it omits come from the provider.
+        </p>
+        <p>
           Validate credentials before saving them, including values a client supplied up front in
           <code>session.supplied</code>. A re-authentication is for <code>session.accountId</code>,
           not an opportunity to connect a different account. Report failure with a typed
@@ -763,6 +823,39 @@ export default defineSource({
           A phone opens <code>appUrl</code> when an installed app handles it and otherwise falls
           back to <code>sourceUrl</code>, so a deep link that works on only one phone platform is
           fine. Both are optional; omit them when no reliable destination exists.
+        </p>
+
+        <h3 id="document-previews">Preview images</h3>
+        <p>
+          A source that can show what a document looks like — a thumbnail of a photo, the first
+          frame of a video, the first page of a PDF — declares
+          <code>documentPreviews: true</code> and is lent <code>host.previews</code>. It offers one
+          image per document with <code>host.previews.offer({ externalId, render })</code>, where
+          <code>render</code>
+          resolves a JPEG of at most 512 KB and 4096 pixels a side, with its width, height and
+          <code>capturedAt</code>, or <code>null</code> when the file has none to give.
+        </p>
+        <p>
+          The collector holds an offer until the page that carries its document has been written,
+          then renders and uploads it in the background, two at a time across the host, so an offer
+          on a page that is never written costs no rendering. The offer resolves to
+          <code>stored</code>, <code>refused</code> (the gateway will not keep it, or
+          <code>render</code> gave none; offering the same file again ends the same way),
+          <code>not-found</code> (the gateway has no such document) or <code>deferred</code>
+          (nothing was decided; offer it again later). It settles after the sync that made it has
+          returned, so a source records the outcome when it arrives rather than awaiting it inside
+          <code>sync()</code>, and keeps its own record of what it offered so an unchanged file is
+          not rendered on every sync. The gateway keeps previews from a collector only for a source
+          type whose descriptor declares them, stores them in its preview store and serves them at
+          <code>GET /documents/:id/preview</code>; a document's preview is deleted with it.
+        </p>
+        <p>
+          The owner can switch a declaring source's previews off with its
+          <code>documentPreviews</code> setting, shown as <em>Save previews</em> in the source's
+          settings on the Sources page. A source switched off is not lent
+          <code>host.previews</code> and so makes none; the previews it saved before stay. When the
+          setting is turned back on, the source is lent the sink again, and one that wants the
+          documents written meanwhile to get their previews offers them on its own schedule.
         </p>
 
         <h3 id="analytics-rows">Analytics rows</h3>
@@ -829,7 +922,11 @@ export default defineSource({
                 <td><code>sharedDiscriminatorColumn</code></td>
                 <td>
                   For a table written by several accounts: the column carrying the source account ID
-                  — not the actor who commented on or modified a record.
+                  — not the actor who commented on or modified a record. Declare it on every table a
+                  second account of the same source could write, including a phone's. Without it, a
+                  page that deletes from a table another account also writes is refused with 409
+                  <code>ANALYTICS_TABLE_NOT_SHAREABLE</code>, and the refusal is the source's sync
+                  error until the schema declares one or the other account is removed.
                 </td>
               </tr>
             </tbody>
@@ -942,7 +1039,10 @@ src/
           contract — its declared capabilities, its configuration, and its state, given sample saved
           states to decode — and <code>formatConformanceReport</code> prints the result.
           <code>fakeSourceHost</code> and <code>fakeProviderHost</code> stand in for the host in
-          unit tests.
+          unit tests, and <code>fakePreviewSink</code> for <code>host.previews</code>. For a sign-in
+          that catches its redirect on a loopback listener, <code>withLoopbackCallbackPort</code>
+          picks the port the redirect URI names and runs the setup again on a fresh port if
+          something else takes it before your listener binds.
         </p>
         <p>
           Also exercise installed cursors through the real state decorator, including pending pages,

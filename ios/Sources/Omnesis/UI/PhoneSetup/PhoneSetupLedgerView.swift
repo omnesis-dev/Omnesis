@@ -8,7 +8,7 @@ import SwiftUI
 
 /// What a source sends to the gateway and what never leaves the phone. The
 /// setup page shows it as a card; Settings shows the same ledger plainly inside
-/// a source's "What's sent" disclosure.
+/// a source's "What's sent" section.
 struct PhoneSetupLedgerView: View {
     enum Style {
         case card

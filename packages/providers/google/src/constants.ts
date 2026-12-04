@@ -28,8 +28,20 @@ export const GMAIL_QUOTA_UNITS = {
   historyList: 2,
   messagesList: 5,
   messagesGetFull: 60,
+  /** Minimal metadata has no message body and uses the lower quota tier. */
+  messagesGetMinimal: 20,
+  draftsList: 5,
+  // `drafts.get` with `format: "full"` returns a whole message, so it is priced like one.
+  draftsGet: 60,
+  draftsGetMetadata: 20,
   attachmentsGet: 20,
 } as const;
+
+/** Most active drafts one account's source indexes; the rest are left unread. */
+export const GMAIL_MAX_DRAFTS = 500;
+
+/** Drafts asked for per `drafts.list` page. */
+export const GMAIL_DRAFT_PAGE_SIZE = 100;
 
 export type GmailRequest = keyof typeof GMAIL_QUOTA_UNITS;
 
@@ -98,11 +110,10 @@ export const CALENDAR_MAX_RESULTS = 250;
 
 export const DRIVE_MAX_CONTENT_SIZE = 10 * 1024 * 1024;
 
-// Does NOT include `parents`/`driveId`/`ownedByMe`. Adding those is the
-// prerequisite for propagating folder path as metadata (folder-cache
-// resolver, three-bucket semantics).
+// `parents` and `driveId` are carried as raw Drive ids; nothing resolves them
+// to a folder path.
 export const DRIVE_FILE_FIELDS =
-  "id,name,mimeType,createdTime,modifiedTime,size,webViewLink,owners,shared,trashed,permissions(emailAddress,displayName,role,type)";
+  "id,name,mimeType,createdTime,modifiedTime,size,webViewLink,owners,shared,trashed,permissions(emailAddress,displayName,role,type),parents,driveId,headRevisionId,version,ownedByMe,starred,capabilities(canEdit),lastModifyingUser(me)";
 
 export const DRIVE_EXPORT_MAP: Record<string, string> = {
   "application/vnd.google-apps.document": "text/plain",
@@ -149,5 +160,6 @@ export const CONTACTS_PERSON_FIELDS = [
   "birthdays",
   "urls",
   "events",
+  "memberships",
   "metadata",
 ].join(",");

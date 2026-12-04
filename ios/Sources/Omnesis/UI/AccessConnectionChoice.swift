@@ -365,7 +365,7 @@ struct AccessConnectionChoice: Equatable {
             return form
         }
         var review = AccessAuthorizationFormState.opening(request: request, overview: overview, prefill: rules)
-        for case .answer(_, .reviewed(let familyId)) in rules {
+        for case .answer(_, .reviewed(let familyId), _) in rules {
             review.policyFamilyId = familyId
         }
         return review
@@ -445,7 +445,8 @@ func accessAuthorizationSteps(choice: AccessConnectionChoice?, readsSources: Boo
 /// the gateway proposes one, otherwise on Permissions with the `connect`
 /// flow a gateway without proposals accepts, pre-filled from the principal
 /// it would reconnect to. `nowMillis` only decides which connections have
-/// expired.
+/// expired; `offerWatches` is whether the gateway has Omnesis Lab's Watches
+/// on, so Answer offers to keep watches.
 struct AccessAuthorizationOpening {
     let choice: AccessConnectionChoice?
     let form: AccessAuthorizationFormState
@@ -456,11 +457,17 @@ struct AccessAuthorizationOpening {
         overview: AccessOverview,
         connection: AccessConnectionProposal?,
         reconnect: AccessReconnectProposal?,
-        nowMillis: Int64
+        nowMillis: Int64,
+        offerWatches: Bool = false
     ) {
         guard let connection else {
             choice = nil
-            form = .opening(request: request, overview: overview, prefill: reconnect?.grant.rules)
+            form = .opening(
+                request: request,
+                overview: overview,
+                prefill: reconnect?.grant.rules,
+                offerWatches: offerWatches
+            )
             step = .permissions
             return
         }
@@ -471,7 +478,12 @@ struct AccessAuthorizationOpening {
             nowMillis: nowMillis
         )
         choice = opened
-        form = .opening(request: request, overview: overview, prefill: opened.prefillRules)
+        form = .opening(
+            request: request,
+            overview: overview,
+            prefill: opened.prefillRules,
+            offerWatches: offerWatches
+        )
         step = .connection
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
-import { LogLevel, setLogLevel } from "@omnesis/core";
+import { LogLevel, setLogLevel, sourceParamsFingerprint } from "@omnesis/core";
 import { SyncError, SourceId, type DocumentInput, type ProviderId } from "@omnesis/types";
 import { SourceSyncRunner, isGatewayValidationError } from "./source-sync-runner.js";
 import { SourceRegistry } from "./source-registry.js";
@@ -9,6 +9,7 @@ import { SyncScheduler } from "./sync-scheduler.js";
 import { FileWatcherManager } from "./file-watcher-manager.js";
 import { FreshnessProbe } from "./freshness-probe.js";
 import { FeedProcessSupervisor } from "./feed-process-supervisor.js";
+import { PreviewOutbox } from "./previews/preview-outbox.js";
 import type {
   RegisteredProvider,
   RegisteredSource,
@@ -16,6 +17,7 @@ import type {
 } from "./sync-engine-types.js";
 import type {
   GatewayClient,
+  MembershipInventoryPage,
   SyncCursor,
   SyncOptions,
   SyncState,
@@ -68,6 +70,7 @@ class RecordingGateway implements Partial<GatewayClient> {
         documents?: DocumentInput[];
         documentTemporalProjections?: DocumentTemporalProjectionSpec[];
         presentExternalIds?: string[];
+        membershipCoverage?: "all-history";
         presentClaims?: SnapshotClaim[];
         observationId?: string;
         hasMore: boolean;
@@ -157,12 +160,15 @@ class RecordingGateway implements Partial<GatewayClient> {
   }
 
   async upsertWithCursor(args: {
+    inventoryPage?: MembershipInventoryPage;
+    snapshotParamsFingerprint?: string;
     providerId: ProviderId;
     sourceId: SourceId;
     documents?: DocumentInput[];
     documentTemporalProjections?: DocumentTemporalProjectionSpec[];
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    membershipCoverage?: "all-history";
     presentClaims?: SnapshotClaim[];
     observationId?: string;
     hasMore: boolean;
@@ -175,6 +181,7 @@ class RecordingGateway implements Partial<GatewayClient> {
       documents: args.documents,
       documentTemporalProjections: args.documentTemporalProjections,
       presentExternalIds: args.presentExternalIds,
+      membershipCoverage: args.membershipCoverage,
       presentClaims: args.presentClaims,
       observationId: args.observationId,
       hasMore: args.hasMore,
@@ -229,6 +236,7 @@ function makeStructuredSource(
     name: id,
     providerId: id as ProviderId,
     family: { name: id },
+    factoryParamsFingerprint: sourceParamsFingerprint({}),
     instance: {
       // A structured source still satisfies the SourceInstance contract's
       // required `sync` — the runner routes to `syncStructured` when both it
@@ -252,6 +260,7 @@ function makeDocumentSource(
     providerId: id as ProviderId,
     family: { name: id },
     instance: { sync },
+    factoryParamsFingerprint: sourceParamsFingerprint({}),
   };
 }
 
@@ -307,6 +316,11 @@ describe("SourceSyncRunner — structured branch", () => {
         }
         return structuredClone(pending);
       }),
+      abandonStructuredPage: vi.fn(async (_sourceId: SourceId, page: { id: string }) => {
+        if (pending?.id !== page.id || pending.cursorCommitted) return { abandoned: false };
+        pending = null;
+        return { abandoned: true };
+      }),
       acknowledgeStructuredPage: vi.fn(async (_sourceId: SourceId, page: { id: string }) => {
         if (pending?.id !== page.id || !pending.cursorCommitted) return { acknowledged: false };
         pending = null;
@@ -321,6 +335,439 @@ describe("SourceSyncRunner — structured branch", () => {
     });
     return { client, pending: () => pending };
   }
+
+  test("ordinary staged inventory replays the sealed postcommit phase before journal ACK", async () => {
+    const { client: journal, pending } = withJournal();
+    const inventoryPage = {
+      id: "11111111-1111-4111-8111-111111111111",
+      generation: "scope-before-start",
+      sequence: 0,
+      additions: ["retained-item"],
+      removals: [],
+      seal: true as const,
+    };
+    const context = {
+      supported: true as const,
+      generation: "scope-after-start",
+      current: { id: inventoryPage.id, nextSequence: 1, sealed: true },
+    };
+    const client = Object.assign(journal, {
+      getMembershipInventory: vi.fn(async () => context),
+      reconcileMembershipInventory: vi.fn(
+        async (
+          _sourceId: SourceId,
+          _page: { id: string; pendingPageId: string; writeEpoch: number },
+        ) => ({
+          completed: true as const,
+          membershipInventory: context,
+        }),
+      ),
+    });
+    client.reconcileMembershipInventory.mockRejectedValueOnce(
+      new Error("response lost after cursor commit"),
+    );
+    const original = vi.mocked(client.upsertWithCursor).getMockImplementation()!;
+    vi.mocked(client.upsertWithCursor).mockImplementation(async (args) => ({
+      ...(await original(args)),
+      membershipInventory: context,
+    }));
+    const sync = vi.fn(async () => ({
+      documents: [],
+      deletedExternalIds: [],
+      cursor: { complete: true },
+      hasMore: false,
+      inventoryPage,
+    }));
+    const source = makeDocumentSource("staged-replay", sync);
+    source.instance.supportsMembershipInventory = true;
+    const { registry } = makeRegistry();
+    registry.registerProvider(makeProvider(source));
+    const run = () =>
+      new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(source);
+    await run();
+    expect(pending()?.cursorCommitted).toBe(true);
+    expect(pending()?.result.inventoryPage).toEqual({
+      ...inventoryPage,
+      paramsFingerprint: source.factoryParamsFingerprint,
+    });
+    expect(client.acknowledgeStructuredPage).not.toHaveBeenCalled();
+    const pendingPageId = pending()!.id;
+    await run();
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(client.upsertWithCursor).toHaveBeenCalledTimes(1);
+    expect(client.reconcileMembershipInventory.mock.calls.map((call) => call[1])).toEqual([
+      { id: inventoryPage.id, pendingPageId, writeEpoch: 1 },
+      { id: inventoryPage.id, pendingPageId, writeEpoch: 2 },
+    ]);
+    expect(vi.mocked(client.upsertWithCursor).mock.calls[0]![0]).toMatchObject({
+      inventoryPage: { ...inventoryPage, paramsFingerprint: source.factoryParamsFingerprint },
+      observationId: inventoryPage.id,
+    });
+    expect(pending()).toBeNull();
+  });
+
+  test("a stale staged append is abandoned before its cursor commits", async () => {
+    const { client: journal, pending } = withJournal();
+    const context = { supported: true as const, generation: "new-scope" };
+    const client = Object.assign(journal, {
+      getMembershipInventory: vi.fn(async () => context),
+      reconcileMembershipInventory: vi.fn(),
+    });
+    vi.mocked(client.upsertWithCursor).mockResolvedValueOnce({
+      ingested: 0,
+      reconciledDeleted: 0,
+      indexCleanedRows: 0,
+      rejected: true,
+      reason: "inventory",
+      membershipInventory: context,
+    });
+    const source = makeDocumentSource("staged-stale", async () => ({
+      documents: [],
+      deletedExternalIds: [],
+      cursor: { uncommitted: true },
+      hasMore: true,
+      inventoryPage: {
+        id: "11111111-1111-4111-8111-111111111111",
+        generation: "old-scope",
+        sequence: 0,
+        additions: [],
+        removals: [],
+      },
+    }));
+    source.instance.supportsMembershipInventory = true;
+    const { registry } = makeRegistry();
+    registry.registerProvider(makeProvider(source));
+    await new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(source);
+    expect(client.abandonStructuredPage).toHaveBeenCalledOnce();
+    expect(client.acknowledgeStructuredPage).not.toHaveBeenCalled();
+    expect(client.reconcileMembershipInventory).not.toHaveBeenCalled();
+    expect(client.syncStates.get(source.id)).toBeUndefined();
+    expect(pending()).toBeNull();
+  });
+
+  test.each([false, true])(
+    "an inventory status outage cannot bypass a pending journal (committed=%s)",
+    async (committed) => {
+      const { client: journal, pending } = withJournal();
+      const client = Object.assign(journal, {
+        getMembershipInventory: vi.fn(async () => {
+          throw new Error("inventory status unavailable");
+        }),
+        reconcileMembershipInventory: vi.fn(),
+      });
+      const source = makeDocumentSource(
+        "staged-status-pending",
+        vi.fn(async () => ({
+          documents: [makeDoc("restored", "staged-status-pending")],
+          deletedExternalIds: [],
+          cursor: { newer: true },
+          hasMore: false,
+        })),
+      );
+      source.instance.supportsMembershipInventory = true;
+      await client.prepareStructuredPage(source.id, {
+        id: "11111111-1111-4111-8111-111111111111",
+        writeEpoch: 0,
+        result: {
+          documents: [],
+          deletedExternalIds: ["restored"],
+          cursor: { older: true },
+          hasMore: false,
+          inventoryPage: {
+            id: "22222222-2222-4222-8222-222222222222",
+            generation: "old-stage",
+            sequence: 0,
+            additions: [],
+            removals: [],
+            seal: true,
+          },
+        },
+      });
+      pending()!.cursorCommitted = committed;
+      const before = structuredClone(pending());
+      const { registry } = makeRegistry();
+      registry.registerProvider(makeProvider(source));
+      await new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(
+        source,
+      );
+      expect(source.instance.sync).not.toHaveBeenCalled();
+      expect(client.upsertWithCursor).not.toHaveBeenCalled();
+      expect(client.abandonStructuredPage).not.toHaveBeenCalled();
+      expect(client.acknowledgeStructuredPage).not.toHaveBeenCalled();
+      expect(pending()).toEqual(before);
+    },
+  );
+
+  test.each(["unsupported", "unavailable"] as const)(
+    "ordinary content continues when staged inventory is %s",
+    async (mode) => {
+      const { client: journal } = withJournal();
+      const client = Object.assign(journal, {
+        getMembershipInventory: vi.fn(async () => {
+          if (mode === "unavailable") throw new Error("inventory status unavailable");
+          return undefined;
+        }),
+        reconcileMembershipInventory: vi.fn(),
+      });
+      const sync = vi.fn(async (_cursor: SyncCursor | null, _options?: SyncOptions) => ({
+        documents: [makeDoc("ordinary-item", "staged-fallback")],
+        deletedExternalIds: [],
+        cursor: { complete: true },
+        hasMore: false,
+      }));
+      const source = makeDocumentSource("staged-fallback", sync);
+      source.instance.supportsMembershipInventory = true;
+      const { registry } = makeRegistry();
+      registry.registerProvider(makeProvider(source));
+      await new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(
+        source,
+      );
+      expect(sync.mock.calls[0]?.[1]?.membershipInventory).toBeUndefined();
+      expect(client.upsertWithCursor).toHaveBeenCalledOnce();
+      expect(client.prepareStructuredPage).not.toHaveBeenCalled();
+      expect(client.getPendingStructuredPage).toHaveBeenCalledOnce();
+      expect(client.reconcileMembershipInventory).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([undefined, "all-history"] as const)(
+    "durable document inventory replay preserves optional coverage (%s)",
+    async (membershipCoverage) => {
+      const { client, pending } = withJournal();
+      const upserts = vi.mocked(client.upsertWithCursor);
+      upserts.mockRejectedValueOnce(new Error("document response unavailable"));
+      const sync = vi.fn(async () => ({
+        documents: [makeDoc("inventory-item", "inventory-replay")],
+        presentExternalIds: ["inventory-item"],
+        membershipCoverage,
+        cursor: { page: 1 },
+        hasMore: false,
+      }));
+      const source = makeStructuredSource("inventory-replay", sync);
+      const { registry } = makeRegistry();
+      registry.registerProvider(makeProvider(source));
+      const run = () =>
+        new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(source);
+      await run();
+      expect(pending()?.result.membershipCoverage).toBe(membershipCoverage);
+      expect(pending()?.cursorCommitted).toBe(false);
+      const observationId = pending()!.id;
+      // New provider code may now certify a previously windowed inventory, or
+      // withdraw certification. Neither change may rewrite an already prepared page.
+      sync.mockResolvedValue({
+        documents: [makeDoc("replacement-item", "inventory-replay")],
+        presentExternalIds: ["replacement-item"],
+        membershipCoverage: membershipCoverage === undefined ? "all-history" : undefined,
+        cursor: { page: 2 },
+        hasMore: false,
+      });
+      await run();
+      expect(sync).toHaveBeenCalledTimes(1);
+      expect(upserts.mock.calls.map(([page]) => page.observationId)).toEqual([
+        observationId,
+        observationId,
+      ]);
+      expect(upserts.mock.calls.at(-1)?.[0].membershipCoverage).toBe(membershipCoverage);
+      expect(upserts.mock.calls.at(-1)?.[0].presentExternalIds).toEqual(["inventory-item"]);
+      expect(pending()).toBeNull();
+    },
+  );
+
+  test("ordinary partial tombstones carry their factory binding and parameter rejection stops without advancing", async () => {
+    const binding = sourceParamsFingerprint({ selection: "old" });
+    const sync = vi.fn(async () => ({
+      documents: [],
+      deletedExternalIds: ["retained"],
+      cursor: { next: true },
+      hasMore: true,
+    }));
+    const source = {
+      ...makeDocumentSource("ordinary-negative-binding", sync),
+      factoryParamsFingerprint: binding,
+    };
+    const { registry } = makeRegistry();
+    registry.registerProvider(makeProvider(source));
+    const upsert = vi.spyOn(gateway, "upsertWithCursor").mockResolvedValue({
+      ingested: 0,
+      reconciledDeleted: 0,
+      indexCleanedRows: 0,
+      rejected: true,
+      reason: "parameters",
+    } as UpsertWithCursorResponse);
+    await new SourceSyncRunner(gateway as unknown as GatewayClient, registry, 60_000).runOne(
+      source,
+    );
+    expect(upsert.mock.calls[0]?.[0].snapshotParamsFingerprint).toBe(binding);
+    expect(sync).toHaveBeenCalledOnce();
+    expect(gateway.syncStates.get(source.id)).toBeUndefined();
+    expect(registry.getStatus(source.id)?.state).toBe("error");
+  });
+
+  test.each(["documents", "ids", "keys"] as const)(
+    "durable %s tombstones retain binding and abandon only an uncommitted refused page",
+    async (plane) => {
+      const { client, pending } = withJournal();
+      const binding = sourceParamsFingerprint({ selection: "old" });
+      const source = {
+        ...makeStructuredSource(`negative-${plane}`, async () => ({
+          ...(plane === "documents"
+            ? { deletedExternalIds: ["retained"] }
+            : {
+                analytics: {
+                  tableName: "step_counts",
+                  records: [],
+                  ...(plane === "ids"
+                    ? { deletedIds: ["2026-01-01"] }
+                    : { deletedKeys: [{ day: "2026-01-01" }] }),
+                },
+              }),
+          cursor: { next: true },
+          hasMore: true,
+        })),
+        factoryParamsFingerprint: binding,
+      };
+      if (plane === "documents")
+        vi.mocked(client.upsertWithCursor).mockResolvedValueOnce({
+          ingested: 0,
+          reconciledDeleted: 0,
+          indexCleanedRows: 0,
+          rejected: true,
+          reason: "parameters",
+        } as UpsertWithCursorResponse);
+      else client.analyticsResponse = { ingested: 0, rejected: true, reason: "parameters" };
+      const ingest = vi.spyOn(client, "ingestAnalyticsPage");
+      const { registry } = makeRegistry();
+      registry.registerProvider(makeProvider(source));
+      await new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(
+        source,
+      );
+      expect(client.prepareStructuredPage.mock.calls[0]?.[1].result.snapshotParamsFingerprint).toBe(
+        binding,
+      );
+      if (plane !== "documents")
+        expect(ingest.mock.calls[0]?.[0].snapshotParamsFingerprint).toBe(binding);
+      expect(client.abandonStructuredPage).toHaveBeenCalledOnce();
+      expect(client.acknowledgeStructuredPage).not.toHaveBeenCalled();
+      expect(client.syncStates.get(source.id)).toBeUndefined();
+      expect(pending()).toBeNull();
+      expect(registry.getStatus(source.id)?.state).toBe("error");
+    },
+  );
+
+  test("postcommit parameter refusal preserves the committed journal for exact replay", async () => {
+    const { client, pending } = withJournal();
+    const originalIngest = client.ingestAnalyticsPage.bind(client);
+    const ingest = vi
+      .spyOn(client, "ingestAnalyticsPage")
+      .mockImplementation(async (page) =>
+        page.presentIds !== undefined
+          ? { ingested: 0, rejected: true as const, reason: "parameters" as const }
+          : originalIngest(page),
+      );
+    const sync = vi.fn(async () => ({
+      analytics: {
+        tableName: "step_counts",
+        records: [{ day: "2026-01-01", steps: 1 }],
+        presentIds: [],
+      },
+      cursor: { committed: true },
+      hasMore: false,
+    }));
+    const source = {
+      ...makeStructuredSource("negative-committed-replay", sync),
+      factoryParamsFingerprint: sourceParamsFingerprint({}),
+    };
+    const { registry } = makeRegistry();
+    registry.registerProvider(makeProvider(source));
+    const run = () =>
+      new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(source);
+    await run();
+    expect(pending()?.cursorCommitted).toBe(true);
+    expect(client.abandonStructuredPage).not.toHaveBeenCalled();
+    expect(client.acknowledgeStructuredPage).not.toHaveBeenCalled();
+    ingest.mockRestore();
+    await run();
+    expect(sync).toHaveBeenCalledOnce();
+    expect(pending()).toBeNull();
+  });
+
+  test("analytics-only snapshots retain their factory binding through postcommit replay", async () => {
+    const { client, pending } = withJournal();
+    const oldBinding = sourceParamsFingerprint({ selection: "old" });
+    const newBinding = sourceParamsFingerprint({ selection: "new" });
+    const originalIngest = client.ingestAnalyticsPage.bind(client);
+    let failSnapshot = true;
+    const ingest = vi.spyOn(client, "ingestAnalyticsPage").mockImplementation(async (page) => {
+      if (page.presentIds !== undefined && failSnapshot) {
+        failSnapshot = false;
+        throw new Error("snapshot response unavailable");
+      }
+      return originalIngest(page);
+    });
+    const sync = vi.fn(async () => ({
+      analytics: { tableName: ANALYTICS_SCHEMA.tableName, records: [], presentIds: [] },
+      cursor: { page: 1 },
+      hasMore: false,
+    }));
+    const source = {
+      ...makeStructuredSource("analytics-binding-replay", sync),
+      factoryParamsFingerprint: oldBinding,
+    };
+    const { registry } = makeRegistry();
+    registry.registerProvider(makeProvider(source));
+    const run = (target: RegisteredSource) =>
+      new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(target);
+    await run(source);
+    expect(pending()?.cursorCommitted).toBe(true);
+    expect(pending()?.result.snapshotParamsFingerprint).toBe(oldBinding);
+    const replacement = { ...source, factoryParamsFingerprint: newBinding };
+    registry.registerProvider(makeProvider(replacement));
+    await run(replacement);
+    expect(sync).toHaveBeenCalledOnce();
+    expect(
+      ingest.mock.calls
+        .filter(([page]) => page.presentIds !== undefined)
+        .map(([page]) => page.snapshotParamsFingerprint),
+    ).toEqual([oldBinding, oldBinding]);
+    expect(vi.mocked(client.upsertWithCursor).mock.calls[0]?.[0].snapshotParamsFingerprint).toBe(
+      oldBinding,
+    );
+    expect(pending()).toBeNull();
+  });
+
+  test("a legacy pending analytics snapshot never invents a parameter binding", async () => {
+    const { client, pending } = withJournal();
+    await client.prepareStructuredPage(SourceId("legacy-analytics-binding"), {
+      id: "33333333-3333-4333-8333-333333333333",
+      writeEpoch: 1,
+      result: {
+        analytics: {
+          tableName: ANALYTICS_SCHEMA.tableName,
+          schema: ANALYTICS_SCHEMA,
+          records: [],
+          presentIds: [],
+        },
+        cursor: { page: 1 },
+        hasMore: false,
+      },
+    });
+    const sync = vi.fn(async () => ({ cursor: { page: 2 }, hasMore: false }));
+    const source = makeStructuredSource("legacy-analytics-binding", sync);
+    const { registry } = makeRegistry();
+    registry.registerProvider(makeProvider(source));
+    const ingest = vi.spyOn(client, "ingestAnalyticsPage");
+    await new SourceSyncRunner(client as unknown as GatewayClient, registry, 60_000).runOne(source);
+    expect(sync).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(client.upsertWithCursor).mock.calls[0]?.[0].snapshotParamsFingerprint,
+    ).toBeUndefined();
+    expect(
+      ingest.mock.calls
+        .filter(([page]) => page.presentIds !== undefined)
+        .map(([page]) => page.snapshotParamsFingerprint),
+    ).toEqual([undefined]);
+    expect(pending()).toBeNull();
+  });
 
   test("durable preparation failure sends neither analytics nor documents", async () => {
     const { client } = withJournal();
@@ -2361,10 +2808,10 @@ describe("SourceSyncRunner — rate-limit deferral", () => {
     expect(status?.state).toBe("rate-limited");
     // Progress from the first page is intact — unlike `error`/`needs-auth`
     // which clear it. The bootstrap bar should not reset on a transient.
-    // `processed` is the running doc total (1 doc landed on page 1); `total`
-    // is the cycle's queue size reported by the source.
+    // The page reported a total, so `processed` is its own position in the
+    // cycle, not the one document it wrote.
     expect(status?.progress).toBeDefined();
-    expect(status?.progress?.processed).toBe(1);
+    expect(status?.progress?.processed).toBe(10);
     expect(status?.progress?.total).toBe(100);
   });
 
@@ -3535,6 +3982,109 @@ describe("SourceSyncRunner — initial inventory provenance", () => {
       expect(gateway.getInitialSourceInventory).toHaveBeenCalledTimes(hasCursor ? 0 : 1);
     },
   );
+});
+
+describe("SourceSyncRunner — previews wait for their page", () => {
+  const image = {
+    contentType: "image/jpeg" as const,
+    width: 4,
+    height: 3,
+    capturedAt: "2026-03-04T08:12:00.000Z",
+    bytes: new Uint8Array([0xff, 0xd8, 0xff]),
+  };
+
+  test("an offer renders only after its page is written, and a refused page's offer is deferred", async () => {
+    const { registry } = makeRegistry();
+    const gateway = new RecordingGateway();
+    const uploads: string[] = [];
+    const outbox = new PreviewOutbox({
+      uploader: {
+        putDocumentPreview: async (upload) => {
+          uploads.push(upload.externalId);
+          return { outcome: "stored" };
+        },
+      },
+    });
+    const writesWhenRendered = new Map<string, number>();
+    const outcomes: Array<Promise<string>> = [];
+    let page = 0;
+    const source = makeDocumentSource("photos-synth:maya@example.com", async () => {
+      page += 1;
+      const externalId = `day-${page}/att/photo`;
+      const sink = outbox.sinkFor({ sourceId: "photos-synth:maya@example.com", providerId: "p" });
+      outcomes.push(
+        sink.offer({
+          externalId,
+          render: async () => {
+            writesWhenRendered.set(
+              externalId,
+              gateway.calls.filter((call) => call.kind === "upsertWithCursor").length,
+            );
+            return image;
+          },
+        }),
+      );
+      // The second page is refused by the gateway.
+      if (page === 2) gateway.rejectWrites = true;
+      return {
+        documents: [makeDoc(externalId, "photos-synth:maya@example.com")],
+        deletedExternalIds: [],
+        cursor: { page },
+        hasMore: page === 1,
+      };
+    });
+    registry.registerProvider(makeProvider(source));
+
+    await new SourceSyncRunner(
+      gateway as unknown as GatewayClient,
+      registry,
+      60_000,
+      undefined,
+      undefined,
+      outbox,
+    ).runOne(source);
+
+    expect(await Promise.all(outcomes)).toEqual(["stored", "deferred"]);
+    expect(writesWhenRendered.get("day-1/att/photo")).toBeGreaterThanOrEqual(1);
+    expect(writesWhenRendered.has("day-2/att/photo")).toBe(false);
+    expect(uploads).toEqual(["day-1/att/photo"]);
+    expect(outbox.pending).toBe(0);
+  });
+
+  test("a sync that throws defers the offers its page made", async () => {
+    const { registry } = makeRegistry();
+    const gateway = new RecordingGateway();
+    let rendered = false;
+    const outbox = new PreviewOutbox({
+      uploader: { putDocumentPreview: async () => ({ outcome: "stored" }) },
+    });
+    let outcome: Promise<string> | undefined;
+    const source = makeDocumentSource("photos-synth:maya@example.com", async () => {
+      outcome = outbox
+        .sinkFor({ sourceId: "photos-synth:maya@example.com", providerId: "p" })
+        .offer({
+          externalId: "day-1/att/photo",
+          render: async () => {
+            rendered = true;
+            return image;
+          },
+        });
+      throw new Error("the store went away");
+    });
+    registry.registerProvider(makeProvider(source));
+
+    await new SourceSyncRunner(
+      gateway as unknown as GatewayClient,
+      registry,
+      60_000,
+      undefined,
+      undefined,
+      outbox,
+    ).runOne(source);
+
+    expect(await outcome).toBe("deferred");
+    expect(rendered).toBe(false);
+  });
 });
 
 describe("isGatewayValidationError", () => {

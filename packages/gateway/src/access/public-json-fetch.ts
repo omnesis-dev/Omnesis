@@ -3,8 +3,8 @@
 
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
-import { BlockList, isIP, type LookupFunction } from "node:net";
-import type { LookupAddress } from "node:dns";
+import { BlockList, isIP } from "node:net";
+import { pinnedLookup } from "../pinned-lookup.js";
 
 /**
  * Fetching a small JSON document named by an untrusted party — a client's
@@ -84,6 +84,23 @@ for (const [network, prefix] of [
 }
 
 /**
+ * Whether every answer for a host is a globally routable address, per the
+ * IANA special-purpose registries. An empty answer is not.
+ */
+export function allPubliclyRoutable(addresses: readonly ResolvedAddress[]): boolean {
+  return (
+    addresses.length > 0 &&
+    addresses.every(
+      ({ address, family }) =>
+        isIP(address) === family &&
+        !(family === 4
+          ? specialIpv4Addresses.check(address, "ipv4")
+          : specialIpv6Addresses.check(address, "ipv6")),
+    )
+  );
+}
+
+/**
  * Fetch and parse one JSON document. `label` names the document in every
  * error message ("Client metadata", "Client JWKS"), which is what the route
  * logs when it refuses the client.
@@ -99,16 +116,7 @@ export async function fetchPublicJson(
     PUBLIC_FETCH_TIMEOUT_MS,
     label,
   );
-  if (
-    addresses.length === 0 ||
-    addresses.some(
-      ({ address, family }) =>
-        isIP(address) !== family ||
-        (family === 4
-          ? specialIpv4Addresses.check(address, "ipv4")
-          : specialIpv6Addresses.check(address, "ipv6")),
-    )
-  ) {
+  if (!allPubliclyRoutable(addresses)) {
     throw new Error(`${label} host is not publicly routable.`);
   }
   // The transport is pinned to an address from this validated answer. It
@@ -171,28 +179,6 @@ export const defaultPublicFetchDependencies: PublicFetchDependencies = {
   },
   fetch: fetchPinned,
 };
-
-/**
- * A DNS lookup that always answers with the address the caller already vetted,
- * which is what closes the rebinding window between validation and connection.
- *
- * Node calls a custom lookup in two shapes. The `autoSelectFamily` connect path
- * (`lookupAndConnectMultiple`, default-on since Node 20) passes `all: true` and
- * reads an array of answers back; the single-address path reads the positional
- * arguments. Answering only positionally makes the former read `undefined` as
- * the address and throw `ERR_INVALID_IP_ADDRESS`, so serve both shapes.
- */
-export function pinnedLookup(resolved: ResolvedAddress): LookupFunction {
-  return (_hostname, options, callback) => {
-    if (typeof options === "object" && options.all === true) {
-      (callback as unknown as (error: null, addresses: LookupAddress[]) => void)(null, [
-        { address: resolved.address, family: resolved.family },
-      ]);
-      return;
-    }
-    callback(null, resolved.address, resolved.family);
-  };
-}
 
 function fetchPinned(
   url: URL,

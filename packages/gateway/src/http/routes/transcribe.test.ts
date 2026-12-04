@@ -10,6 +10,8 @@
 
 import { existsSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { join as fixtureJoin } from "node:path";
+import { tmpdir as fixtureTmpdir } from "node:os";
 import { describe, expect, test, beforeEach, afterEach } from "vitest";
 
 import { SCOPE_WRITE_ALL, SCOPE_READ, SCOPE_ADMIN, type Scope } from "@omnesis/types";
@@ -18,14 +20,13 @@ import {
   TRANSCRIBE_REPORT_UNREADABLE_HEADER,
   type ResolvedAssignment,
 } from "@omnesis/core";
-import { createDatabase } from "../../db.js";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createServer } from "../../server.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import { AudioDecodeError, TranscribeService } from "../../transcribe/index.js";
+import { LOCAL_WHISPER_UNAVAILABLE } from "../../transcribe/whisper-transcriber.js";
 import type Database from "better-sqlite3";
-import { join as fixtureJoin } from "node:path";
-import { tmpdir as fixtureTmpdir } from "node:os";
 
 type Db = Database.Database;
 
@@ -73,7 +74,7 @@ const enc = (s: string) => new TextEncoder().encode(s);
 
 beforeEach(() => {
   dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-transcribe-http-${randomUUID()}.db`);
-  db = createDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath);
   WRITE_TOKEN = mintToken([SCOPE_WRITE_ALL]);
   READ_TOKEN = mintToken([SCOPE_READ]);
   ADMIN_TOKEN = mintToken([SCOPE_ADMIN]);
@@ -208,6 +209,36 @@ describe("POST /inference/transcribe", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { available: boolean };
     expect(body.available).toBe(false);
+  });
+
+  test("an installed model with no local runtime returns its actionable unavailable reason", async () => {
+    resolved = {
+      role: "transcriber",
+      kind: "local",
+      catalogId: "whisper-small",
+      modelPath: "/models/ggml-small.bin",
+      available: true,
+    };
+    const service = new TranscribeService({
+      resolveAssignment: () => resolved,
+      deps: {
+        loadModule: async () => {
+          throw new Error("Cannot find module 'smart-whisper'");
+        },
+      },
+    });
+    app = createServer(db, dbPath, { transcribeService: service });
+    try {
+      const response = await post(enc("synthetic audio"));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        available: false,
+        reason: LOCAL_WHISPER_UNAVAILABLE,
+      });
+      expect(service.readiness()).toEqual({ runnable: false, reason: LOCAL_WHISPER_UNAVAILABLE });
+    } finally {
+      await service.dispose();
+    }
   });
 
   test("skips the transcription when the client has stopped waiting", async () => {

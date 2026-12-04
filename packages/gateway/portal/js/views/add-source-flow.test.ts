@@ -34,7 +34,7 @@ const api = vi.hoisted(() => ({
 vi.mock("../api.js", () => api);
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { AddSourceModal } from "./add-source.js";
+import { AddSourceFlow } from "./add-source.js";
 
 const descriptor = {
   id: "notes-synth",
@@ -68,9 +68,44 @@ const accountA = {
   pushBased: false,
 };
 
-describe("AddSourceModal single-instance account routing", () => {
+describe("AddSourceFlow single-instance account routing", () => {
   let host: HTMLElement;
   let onAdded: ReturnType<typeof vi.fn>;
+  let onSelectType: ReturnType<typeof vi.fn>;
+
+  /**
+   * Render the flow at an address, as the routed page does: a tile asks for
+   * its type through `onSelectType`, and the address answering is a new flow
+   * for that `sourceType`.
+   */
+  async function mount(sourceType: string | null = null) {
+    await act(async () =>
+      render(
+        h(AddSourceFlow, {
+          key: sourceType ?? "",
+          sourceType,
+          onAdded,
+          onSelectType,
+          onBackToCatalogue: vi.fn(),
+          onLeave: vi.fn(),
+          onFinish: vi.fn(),
+        }),
+        host,
+      ),
+    );
+    await settleEffects();
+  }
+
+  async function pickTile(name: string) {
+    const tile = [...host.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes(name),
+    ) as HTMLButtonElement;
+    expect(tile).toBeTruthy();
+    await act(async () => tile.click());
+    const [type] = onSelectType.mock.calls.at(-1) ?? [];
+    expect(type).toBeTruthy();
+    await mount(type);
+  }
   let originalDocument: typeof globalThis.document | undefined;
   let originalWindow: typeof globalThis.window | undefined;
 
@@ -88,8 +123,8 @@ describe("AddSourceModal single-instance account routing", () => {
     api.addSource.mockResolvedValue({ sourceIds: ["notes-synth:jamie@example.org"] });
     api.joinSourceMember.mockResolvedValue({ members: ["owner", "fresh"] });
     onAdded = vi.fn();
-    await act(async () => render(h(AddSourceModal, { onClose: vi.fn(), onAdded }), host));
-    await settleEffects();
+    onSelectType = vi.fn();
+    await mount();
   });
 
   async function settleEffects() {
@@ -98,8 +133,8 @@ describe("AddSourceModal single-instance account routing", () => {
     });
   }
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -108,11 +143,7 @@ describe("AddSourceModal single-instance account routing", () => {
 
   async function chooseAndContinue(accountId: string) {
     api.discoverSourceAccounts.mockResolvedValue({ accounts: [accountId] });
-    const tile = [...host.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Synthetic notes"),
-    ) as HTMLButtonElement;
-    await act(async () => tile.click());
-    await settleEffects();
+    await pickTile("Synthetic notes");
     expect(api.getSourcesSnapshot).toHaveBeenCalledWith("fresh");
     expect(api.discoverSourceAccounts).toHaveBeenCalledWith("notes-synth", "fresh");
     const continueButton = [...host.querySelectorAll("button")].find(
@@ -156,8 +187,7 @@ describe("AddSourceModal single-instance account routing", () => {
         finishJoin = resolve;
       }),
     );
-    await act(async () => render(h(AddSourceModal, { onClose: vi.fn(), onAdded }), host));
-    await settleEffects();
+    await mount();
 
     await chooseAndContinue("maya@example.com");
     expect(api.enableSourceMultiDeviceMode).not.toHaveBeenCalled();
@@ -188,8 +218,7 @@ describe("AddSourceModal single-instance account routing", () => {
     api.getAdminSources.mockResolvedValue({ items: [legacy] });
     api.enableSourceMultiDeviceMode.mockResolvedValue({});
     api.joinSourceMember.mockRejectedValue(new Error("synthetic join refusal"));
-    await act(async () => render(h(AddSourceModal, { onClose: vi.fn(), onAdded }), host));
-    await settleEffects();
+    await mount();
 
     await chooseAndContinue("maya@example.com");
     const enableButton = [...host.querySelectorAll("button")].find((button) =>
@@ -217,11 +246,8 @@ describe("AddSourceModal single-instance account routing", () => {
     }] });
     api.getAdminSources.mockResolvedValue({ items: [] });
     api.listDevices.mockResolvedValue({ items: [] });
-    await act(async () => render(h(AddSourceModal, { onClose: vi.fn(), onAdded }), host));
-    await settleEffects();
-    const tile = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Captured pages")) as HTMLButtonElement;
-    expect(tile).toBeTruthy();
-    await act(async () => tile.click());
+    await mount();
+    await pickTile("Captured pages");
     expect(host.textContent).toContain("Install the Chrome extension");
     expect(host.textContent).not.toContain("No online collector");
     const learnMore = host.querySelector(".ext-promo-open") as HTMLButtonElement;

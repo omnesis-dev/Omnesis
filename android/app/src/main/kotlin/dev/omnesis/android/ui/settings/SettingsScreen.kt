@@ -337,6 +337,54 @@ fun SettingsContent(
             verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
         ) {
             deliveryBanner()
+
+            if (gateway != null) {
+                Spacer(Modifier.height(OmSpacing.md))
+                SectionLabel("Gateway")
+                // All gateway rows live on one card with hairline separators, matching the iOS
+                // grouped Form section: identity and connection state, management drill-ins,
+                // then Re-pair / Unpair as compact actions (not standalone page links).
+                OmnesisCard(padding = OmSpacing.lg) {
+                    KeyValue("Name", gateway.name)
+                    UrlEditor(gateway.url, onSaveUrl)
+                    Spacer(Modifier.height(OmSpacing.sm))
+                    ConnectionRowLabel(connection, gateway?.usesDirectRouting == true)
+                    RowDivider()
+                    if (labAvailable) {
+                        NavigationRow("Omnesis Lab", onOpenLab)
+                        HorizontalDivider(color = c.border)
+                    }
+                    NavigationRow("Configure Models", onOpenModels, warning = modelsNeedAttention)
+                    RowDivider()
+                    NavigationRow("Configure Devices", onOpenDevices)
+                    RowDivider()
+                    // The rules an answer is judged by sit beside the grants that name them.
+                    NavigationRow("Policies", onOpenPolicies)
+                    RowDivider()
+                    if (omnesisAccountOffered) {
+                        NavigationRow("Omnesis account", onOpenOmnesisAccount)
+                        RowDivider()
+                    }
+                    NavigationRow("Authorize an MCP connection", onOpenAccessAuthorization)
+                    RowDivider()
+                    ActionRow("Re-pair with gateway", c.accent) { showRepairConfirm = true }
+                    RowDivider()
+                    ActionRow("Unpair", c.danger) { showUnpairConfirm = true }
+                }
+
+            }
+
+            SectionLabel("Sources")
+            OmnesisCard(padding = OmSpacing.lg) {
+                healthSection()
+                distributionSection()
+                appUsageSection()
+                activitySegmentsSection()
+                photosSection()
+            }
+
+
+            Spacer(Modifier.height(OmSpacing.md))
             SectionLabel("Appearance")
             OmnesisCard(padding = OmSpacing.lg) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -372,53 +420,6 @@ fun SettingsContent(
                 modifier = Modifier.padding(top = OmSpacing.sm),
             )
 
-            if (gateway != null) {
-                Spacer(Modifier.height(OmSpacing.md))
-                SectionLabel("Gateway")
-                // All gateway rows live on one card with hairline separators, matching the iOS
-                // grouped Form section: identity and connection state, management drill-ins,
-                // then Re-pair / Unpair as compact actions (not standalone page links).
-                OmnesisCard(padding = OmSpacing.lg) {
-                    KeyValue("Name", gateway.name)
-                    UrlEditor(gateway.url, onSaveUrl)
-                    Spacer(Modifier.height(OmSpacing.sm))
-                    ConnectionRowLabel(connection, gateway?.usesDirectRouting == true)
-                    RowDivider()
-                    if (labAvailable) {
-                        NavigationRow("Omnesis Lab", onOpenLab)
-                        HorizontalDivider(color = c.border)
-                    }
-                    NavigationRow("Configure Models", onOpenModels, warning = modelsNeedAttention)
-                    RowDivider()
-                    NavigationRow("Configure Devices", onOpenDevices)
-                    RowDivider()
-                    // The rules an answer is judged by sit beside the grants that name them.
-                    NavigationRow("Policies", onOpenPolicies)
-                    RowDivider()
-                    if (omnesisAccountOffered) {
-                        NavigationRow("Omnesis account", onOpenOmnesisAccount)
-                        RowDivider()
-                    }
-                    NavigationRow("Authorize an MCP connection", onOpenAccessAuthorization)
-                    RowDivider()
-                    ActionRow("Re-pair with gateway", c.accent) { showRepairConfirm = true }
-                    RowDivider()
-                    ActionRow("Unpair", c.danger) { showUnpairConfirm = true }
-                }
-                Spacer(Modifier.height(OmSpacing.sm))
-                Text(
-                    if (gateway.tlsMode == PairingTlsMode.SYSTEM) {
-                        "This pairing uses system HTTPS verification. Re-pair to change its " +
-                            "hostname or authority. Re-pair wipes the token and scans a new code."
-                    } else {
-                        "Edit the URL if the same gateway moved to a new hostname / IP, or to reach " +
-                            "it over Tailscale. Re-pair if the gateway was replaced or the token was revoked."
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textSecondary,
-                )
-            }
-
             if (voice != null) {
                 Spacer(Modifier.height(OmSpacing.md))
                 VoiceSection(voice, onSetTranscribeOnGateway, onOpenModels)
@@ -426,20 +427,10 @@ fun SettingsContent(
 
             watchSection()
             phoneSection()
-            healthSection()
-            distributionSection()
-            appUsageSection()
-            activitySegmentsSection()
-            photosSection()
 
             Spacer(Modifier.height(OmSpacing.md))
-            SectionLabel("Legal")
-            OmnesisCard(padding = OmSpacing.lg) {
-                NavigationRow("Mobile privacy policy", onOpenPrivacyPolicy)
-            }
+            AboutSection(appVersion, onOpenPrivacyPolicy)
 
-            Spacer(Modifier.height(OmSpacing.md))
-            AboutSection(appVersion)
         }
     }
 
@@ -640,7 +631,7 @@ internal fun VoiceSection(
  * this long it would otherwise never reach the captured viewport.
  */
 @Composable
-internal fun AboutSection(appVersion: AppVersionInfo) {
+internal fun AboutSection(appVersion: AppVersionInfo, onOpenPrivacyPolicy: () -> Unit = {}) {
     SectionLabel("About")
     OmnesisCard(padding = OmSpacing.lg) {
         KeyValue("Version", appVersion.version)
@@ -648,6 +639,8 @@ internal fun AboutSection(appVersion: AppVersionInfo) {
         KeyValue("Build", appVersion.build)
         RowDivider()
         KeyValue("Wire protocol", appVersion.wireProtocol.toString())
+        RowDivider()
+        NavigationRow("Privacy policy", onOpenPrivacyPolicy)
     }
 }
 

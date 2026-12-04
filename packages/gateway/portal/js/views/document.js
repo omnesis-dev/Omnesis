@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { PageState } from "../components/page-state.js";
+import { Loading } from "../components/loading.js";
 import { html } from "htm/preact";
 import { useState, useEffect } from "preact/hooks";
 import {
@@ -22,6 +24,8 @@ import { FileTypeIcon, fileTypeKind, fileTypeLabel } from "../lib/file-type-icon
 import { MetadataPanel } from "../components/metadata-panel.js";
 import { GraphTimelinePanel } from "../components/graph-card.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
+import { DocumentPreview } from "../components/document-preview.js";
+import { AttachmentStrip } from "../components/attachment-strip.js";
 import { navigate } from "../lib/router.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 
@@ -86,6 +90,7 @@ export function DocumentView({ id }) {
   const [extractedDates, setExtractedDates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [showDelete, setShowDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
@@ -122,6 +127,7 @@ export function DocumentView({ id }) {
     setLoading(true);
     setError(null);
 
+    let current = true;
     Promise.all([
       getDocument(id),
       getDocumentPeople(id),
@@ -129,20 +135,22 @@ export function DocumentView({ id }) {
       getDocumentDates(id),
     ])
       .then(([docData, peopleData, attData, datesData]) => {
+        if (!current) return;
         setDoc(docData);
         setResolvedPeople(peopleData?.people ?? []);
         setAttachmentChildren(attData?.attachments ?? []);
         setExtractedDates(datesData?.dates ?? []);
       })
       .catch((err) => {
-        const reqId = err?.requestId ? ` [id=${String(err.requestId).slice(0, 8)}]` : "";
-        setError(`${err.message}${reqId}`);
+        if (!current) return;
+        setError(err);
       })
-      .finally(() => setLoading(false));
-  }, [id]);
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [id, reloadNonce]);
 
-  if (loading) return html`<div class="loading"><span class="spinner"></span> Loading document...</div>`;
-  if (error) return html`<div class="empty-state"><h2>Error</h2><p>${error}</p></div>`;
+  if (loading) return html`<${Loading} label="Loading document…" />`;
+  if (error) return html`<${PageState} title=${error.status === 404 ? "Document not found" : "Couldn't load this document"} message=${error.status === 404 ? "It may have been removed or replaced. Search your data to find the current copy." : "Check the connection to your gateway and try again."} error=${error} onRetry=${() => setReloadNonce((n) => n + 1)} action=${html`<a class="btn-secondary" href="/portal/search">Back to Search</a>`} />`;
   if (!doc) return html`<div class="empty-state"><h2>Document not found</h2></div>`;
 
   let meta = doc.metadata;
@@ -234,7 +242,11 @@ export function DocumentView({ id }) {
         `}
       </div>
       <div class="doc-layout">
-        <div class="doc-content" dangerouslySetInnerHTML=${{ __html: contentHtml }}></div>
+        <div class="doc-main">
+          <${DocumentPreview} preview=${doc.preview} title=${doc.title} />
+          <${AttachmentStrip} attachments=${attachmentChildren} attachmentInfos=${meta.extra?.attachments} />
+          <div class="doc-content" dangerouslySetInnerHTML=${{ __html: contentHtml }}></div>
+        </div>
         <div class="doc-side-rail">
           <${MetadataPanel}
             document=${doc}

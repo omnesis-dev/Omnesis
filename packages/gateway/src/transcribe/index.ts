@@ -20,9 +20,14 @@ export {
   TranscribeService,
   MAX_AUDIO_BYTES,
   assignmentReadiness,
+  withTranscriberReadiness,
   verifyTranscriberAssignment,
 } from "./transcribe-service.js";
-export type { TranscriberReadiness } from "./transcribe-service.js";
+export type {
+  TranscriberReadiness,
+  TranscribeOptions,
+  TranscriptionOutcome,
+} from "./transcribe-service.js";
 export {
   WhisperTranscriber,
   whisperDepsAvailable,

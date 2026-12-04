@@ -977,11 +977,6 @@
       "reason": "reviewed existing fixture"
     },
     {
-      "value": "kma@google.com",
-      "paths": ["ios/Resources/ThirdParty/WebRTC-LICENSE.md"],
-      "reason": "Public upstream copyright attribution retained verbatim in the pinned WebRTC aggregate license."
-    },
-    {
       "value": "legal@employer.com",
       "paths": ["packages/collector/src/attachments/helpers.test.ts"],
       "reason": "reviewed existing fixture"
@@ -1318,11 +1313,6 @@
       "reason": "reviewed existing fixture"
     },
     {
-      "value": "olesen@me.QueensU.CA",
-      "paths": ["ios/Resources/ThirdParty/WebRTC-LICENSE.md"],
-      "reason": "Public upstream copyright attribution retained verbatim in the pinned WebRTC aggregate license."
-    },
-    {
       "value": "other-real-person@gmail.com",
       "paths": ["packages/gateway/src/people.test.ts"],
       "reason": "reviewed existing fixture"
@@ -1361,16 +1351,6 @@
       "value": "phone@icloud.com",
       "paths": ["packages/providers/apple/src/contacts.test.ts"],
       "reason": "reviewed existing fixture"
-    },
-    {
-      "value": "pommier@modartt.com",
-      "paths": ["ios/Resources/ThirdParty/WebRTC-LICENSE.md"],
-      "reason": "Public upstream copyright attribution retained verbatim in the pinned WebRTC aggregate license."
-    },
-    {
-      "value": "provos@citi.umich.edu",
-      "paths": ["ios/Resources/ThirdParty/WebRTC-LICENSE.md"],
-      "reason": "Public upstream copyright attribution retained verbatim in the pinned WebRTC aggregate license."
     },
     {
       "value": "random@spam.com",
@@ -1494,11 +1474,6 @@
       "value": "spam@vendor.com",
       "paths": ["packages/gateway/src/people.test.ts"],
       "reason": "reviewed existing fixture"
-    },
-    {
-      "value": "steveu@coppice.org",
-      "paths": ["ios/Resources/ThirdParty/WebRTC-LICENSE.md"],
-      "reason": "Public upstream copyright attribution retained verbatim in the pinned WebRTC aggregate license."
     },
     {
       "value": "team.jamesbond@x.com",
@@ -1709,11 +1684,6 @@
       "reason": "reviewed existing fixture"
     },
     {
-      "value": "Wilco.Dijkstra@ntlworld.com",
-      "paths": ["ios/Resources/ThirdParty/WebRTC-LICENSE.md"],
-      "reason": "Public upstream copyright attribution retained verbatim in the pinned WebRTC aggregate license."
-    },
-    {
       "value": "work@co.com",
       "paths": ["packages/providers/browser-history/src/index.test.ts"],
       "reason": "reviewed existing fixture"
@@ -1767,6 +1737,63 @@
       "value": "pass@omnesis.example-net.ts.net",
       "paths": ["packages/cli/src/commands/tailscale.test.ts"],
       "reason": "invented URL userinfo in a --gateway refusal test"
+    },
+    {
+      "value": "2@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "1-2@g.us",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550142@s.whatsapp.net",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-identity.test.ts",
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "123-456@g.us",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "x@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "3@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550199@s.whatsapp.net",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550123@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "14155550177@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "user@api.anthropic.com",
+      "paths": ["packages/gateway/src/mcp/events/watch-hook.test.ts"],
+      "reason": "URL userinfo the Claude task address check must refuse; not a mailbox"
     }
   ],
   "phones": [
@@ -1953,6 +1980,7 @@
         "packages/providers/apple/src/call-log.test.ts",
         "packages/providers/apple/src/imessage-normalizer.test.ts",
         "packages/providers/google/src/gmail.test.ts",
+        "packages/providers/omatel/src/calls.test.ts",
         "packages/providers/whatsapp/src/normalizer.test.ts",
         "packages/providers/whatsapp/src/provider.e2e.test.ts",
         "packages/source-sdk/src/provider.ts",
@@ -2062,7 +2090,8 @@
         "packages/gateway/portal/js/views/models-decision.test.ts",
         "packages/gateway/src/http/client-ip.test.ts",
         "packages/gateway/src/http/services/PairingQrService.test.ts",
-        "packages/gateway/src/inference/registry.test.ts"
+        "packages/gateway/src/inference/registry.test.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
       "reason": "invented private-address fixture for the RFC 1918 10/8 range"
     },
@@ -2080,7 +2109,8 @@
       "value": "10.0.0.0",
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",
-        "packages/gateway/src/access/public-json-fetch.ts"
+        "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed private-address range constant"
     },
@@ -2146,7 +2176,8 @@
       "value": "172.16.0.0",
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",
-        "packages/gateway/src/access/public-json-fetch.ts"
+        "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed private-address range constant"
     },
@@ -2165,7 +2196,8 @@
       "value": "192.168.0.0",
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",
-        "packages/gateway/src/access/public-json-fetch.ts"
+        "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed private-address range constant"
     },
@@ -2259,7 +2291,8 @@
       "paths": [
         "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/routing/DirectGatewayRouteTest.kt",
         "ios/Tests/OmnesisTests/GatewayDirectRouteTests.swift",
-        "packages/cloud-relay/src/direct-path.test.ts"
+        "packages/cloud-relay/src/direct-path.test.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
     },
@@ -2355,6 +2388,7 @@
     {
       "value": "10.0.0.4",
       "paths": [
+        "ios/Tests/OmnesisTests/SafariCaptureCredentialSyncTests.swift",
         "ios/Tests/OmnesisTests/CloudConnectivityTests.swift",
         "ios/Tests/OmnesisTests/GatewayPairingCoordinatorTests.swift",
         "packages/gateway/src/http/services/DirectCandidates.test.ts"
@@ -2364,7 +2398,9 @@
     {
       "value": "10.0.0.2",
       "paths": [
+        "ios/Tests/OmnesisTests/SafariCaptureCredentialSyncTests.swift",
         "ios/Tests/OmnesisTests/GatewayExtensionCredentialPolicyTests.swift",
+        "ios/Tests/OmnesisTests/SafariCaptureStrictPairingTests.swift",
         "android/app/src/test/kotlin/dev/omnesis/android/ui/pairing/GoogleDefaultCompositionTest.kt",
         "android/app/src/test/kotlin/dev/omnesis/android/ui/pairing/GoogleSettingsRouteProjectionTest.kt",
         "android/app/src/test/kotlin/dev/omnesis/android/widgets/TaskWidgetRepositoryTest.kt",
@@ -2433,6 +2469,16 @@
       "value": "172.18.0.2",
       "paths": ["packages/gateway/src/http/services/PairingQrService.test.ts"],
       "reason": "invented Docker container address fixture"
+    },
+    {
+      "value": "10.2.3.4",
+      "paths": ["packages/gateway/src/mcp/events/webhook-transport.test.ts"],
+      "reason": "invented network policy fixture, not an installation address"
+    },
+    {
+      "value": "192.168.0.1",
+      "paths": ["packages/gateway/src/mcp/events/webhook-transport.test.ts"],
+      "reason": "invented network policy fixture, not an installation address"
     }
   ],
   "tailnetIps": [
@@ -2462,7 +2508,8 @@
         "packages/collector/src/e2e/tailnet-harness.ts",
         "packages/core/src/models/inference-url-policy.ts",
         "packages/core/src/network-discovery.ts",
-        "packages/gateway/src/access/public-json-fetch.ts"
+        "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed carrier-grade NAT range constant"
     },
@@ -2502,7 +2549,8 @@
       "value": "100.64.0.1",
       "paths": [
         "packages/cloud-relay/src/direct-path.test.ts",
-        "packages/gateway/src/http/services/DirectCandidates.test.ts"
+        "packages/gateway/src/http/services/DirectCandidates.test.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
     },
@@ -2543,7 +2591,8 @@
       "value": "fd7a:115c:a1e0::1",
       "paths": [
         "packages/gateway/src/http/client-ip.test.ts",
-        "packages/tailnet-helper/internal/protocol/testdata/wire.json"
+        "packages/tailnet-helper/internal/protocol/testdata/wire.json",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
       "reason": "Invented Tailscale ULA IPv6 fixture"
     },
@@ -3060,6 +3109,7 @@
     {
       "value": "Jamie Lopez",
       "paths": [
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "evals/universes/sacha-bellamy/cast.json",
         "evals/universes/sacha-bellamy/sources/apple-imessage/messages.json",
         "evals/universes/sacha-bellamy/sources/granola-meetings/meetings.json",
@@ -3177,6 +3227,7 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "evals/universes/immich-sync/cast.json",
         "evals/universes/immich-sync/sources/immich/fake-corpus.json",
         "evals/universes/sacha-bellamy/sources/gmail/messages.json",
@@ -3690,7 +3741,10 @@
     },
     {
       "value": "Example Lane",
-      "paths": ["evals/universes/sacha-bellamy/_build/scenario-homes.mjs"],
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/scenario-homes.mjs",
+        "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json"
+      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -4040,7 +4094,10 @@
     },
     {
       "value": "Sample Terrace",
-      "paths": ["evals/universes/sacha-bellamy/_build/scenario-homes.mjs"],
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/scenario-homes.mjs",
+        "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json"
+      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -4077,6 +4134,7 @@
       "value": "Studio Northstar",
       "paths": [
         "evals/universes/sacha-bellamy/_build/media_test.py",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts",
         "packages/providers/notion/src/broker.test.ts"
       ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
@@ -4088,7 +4146,11 @@
     },
     {
       "value": "The Lantern Room",
-      "paths": ["evals/universes/sacha-bellamy/_build/scenario-gifts.mjs"],
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/scenario-gifts.mjs",
+        "evals/universes/sacha-bellamy/_build/finance-health.mjs",
+        "evals/universes/sacha-bellamy/sources/lunchflow-accounts/transactions.json"
+      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -4111,7 +4173,9 @@
       "paths": [
         "evals/universes/sacha-bellamy/_build/scenario-commitments.mjs",
         "evals/universes/sacha-bellamy/_build/scenario-gifts.mjs",
-        "evals/universes/sacha-bellamy/_build/shared.mjs"
+        "evals/universes/sacha-bellamy/_build/shared.mjs",
+        "evals/universes/sacha-bellamy/_build/finance-health.mjs",
+        "evals/universes/sacha-bellamy/sources/lunchflow-accounts/transactions.json"
       ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
@@ -5791,6 +5855,7 @@
     {
       "value": "Alex Chen",
       "paths": [
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "evals/universes/default/agent-demos/_build/build-trip-spending.mjs",
         "evals/universes/default/agent-demos/trip-spending.jsonl",
         "evals/universes/default/agent-demos/trip-spending.meta.json",
@@ -5842,6 +5907,7 @@
     {
       "value": "Alex Rivera",
       "paths": [
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "evals/universes/loops-test-life/cast.json",
         "packages/collector/src/e2e/brain-bench/docs.ts",
         "packages/gateway/src/people.test.ts"
@@ -6441,6 +6507,8 @@
       "paths": [
         "packages/collector/src/e2e/brain-adjudication.e2e.test.ts",
         "packages/collector/src/e2e/brain-annotations.e2e.test.ts",
+        "packages/collector/src/e2e/brain-decision-gate.e2e.test.ts",
+        "packages/collector/src/e2e/brain-decision-replay.e2e.test.ts",
         "packages/collector/src/e2e/brain-engine.e2e.test.ts",
         "packages/collector/src/e2e/brain-loops.e2e.test.ts",
         "packages/collector/src/e2e/brain-observability.e2e.test.ts",
@@ -6448,8 +6516,7 @@
         "packages/collector/src/e2e/brain-smoke.e2e.test.ts",
         "packages/collector/src/e2e/brain-time-index.e2e.test.ts",
         "packages/collector/src/e2e/brain-verification.e2e.test.ts",
-        "packages/collector/src/e2e/brain-decision-gate.e2e.test.ts",
-        "packages/collector/src/e2e/brain-decision-replay.e2e.test.ts"
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "product name — the brain end-to-end test kit, not a person"
     },
@@ -6770,6 +6837,7 @@
         "packages/gateway/portal/js/lib/cloud-inference.test.ts",
         "packages/gateway/portal/js/views/access-agent-location.test.ts",
         "packages/gateway/portal/js/views/access-cloud-relay.test.ts",
+        "packages/gateway/portal/js/views/audit/shared.test.ts",
         "packages/gateway/portal/js/views/claude-code-ui.test.ts",
         "packages/gateway/portal/js/views/models-cloud-consent.test.ts",
         "packages/gateway/src/agent/agent-lifecycle.test.ts",
@@ -6981,7 +7049,9 @@
       "value": "Dana Whitfield",
       "paths": [
         "evals/universes/loops-test-life/cast.json",
-        "evals/universes/loops-test-life/sources/gmail/messages.json"
+        "evals/universes/loops-test-life/sources/gmail/messages.json",
+        "packages/gateway/portal/js/components/decision-card.callers.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.views.test.ts"
       ],
       "reason": "invented loops-test-life fixture (Briefs epic, fully fictional)"
     },
@@ -7045,7 +7115,8 @@
       "value": "David Bond",
       "paths": [
         "packages/gateway/src/domain/MergeCandidateDetector.ts",
-        "packages/gateway/src/merge-candidates.test.ts"
+        "packages/gateway/src/merge-candidates.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts"
       ],
       "reason": "reviewed invented fixture"
     },
@@ -7889,14 +7960,20 @@
     {
       "value": "Halden Press",
       "paths": [
-        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window.jsonl",
         "evals/universes/default/agent-demos/privacy-requests.json",
         "packages/collector/src/e2e/agent-integration-connect.e2e.test.ts",
         "packages/collector/src/e2e/agent-integration-graduated.e2e.test.ts",
+        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
         "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
-        "packages/collector/src/e2e/restart-durability.e2e.test.ts"
+        "packages/collector/src/e2e/mcp-host-identity.e2e.test.ts",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts",
+        "packages/collector/src/e2e/restart-durability.e2e.test.ts",
+        "packages/collector/src/e2e/watch-agent-host.e2e.test.ts",
+        "packages/collector/src/e2e/watch-connection-delivery.e2e.test.ts",
+        "packages/collector/src/e2e/watch-hooks.e2e.test.ts",
+        "packages/collector/src/e2e/watch-instructions.e2e.test.ts"
       ],
       "reason": "reviewed: invented organisation in the synthetic privacy fixtures"
     },
@@ -8903,7 +8980,8 @@
       "value": "Maya Bond",
       "paths": [
         "packages/gateway/src/domain/MergeCandidateDetector.ts",
-        "packages/gateway/src/merge-candidates.test.ts"
+        "packages/gateway/src/merge-candidates.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts"
       ],
       "reason": "reviewed invented fixture"
     },
@@ -9428,7 +9506,8 @@
         "packages/gateway/src/brain/merge-adjudication.test.ts",
         "packages/gateway/src/domain/MergeCandidateDetector.ts",
         "packages/gateway/src/merge-candidates.test.ts",
-        "packages/gateway/src/people.test.ts"
+        "packages/gateway/src/people.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts"
       ],
       "reason": "reviewed existing fixture"
     },
@@ -9504,6 +9583,7 @@
       "value": "Northstar Club",
       "paths": [
         "evals/universes/default/agent-demos/privacy-member-reference.jsonl",
+        "packages/collector/src/e2e/approval-hook.e2e.test.ts",
         "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
         "packages/collector/src/e2e/restart-durability.e2e.test.ts"
       ],
@@ -9579,13 +9659,17 @@
     {
       "value": "Not Found",
       "paths": [
+        "packages/cli/src/commands/update.test.ts",
+        "packages/cli/src/update/npm-publish-lag.test.ts",
+        "packages/cli/src/update/package-migration.test.ts",
         "packages/gateway/src/inference/registry.test.ts",
         "packages/gateway/src/models/downloader.test.ts",
         "packages/providers/google/src/drive.test.ts",
         "packages/providers/google/src/gmail.test.ts",
-        "packages/providers/lunchflow/src/client.test.ts"
+        "packages/providers/lunchflow/src/client.test.ts",
+        "scripts/release/install-sh-package.test.mjs"
       ],
-      "reason": "reviewed existing fixture"
+      "reason": "reviewed existing fixture; HTTP 404 reason phrase in npm error output"
     },
     {
       "value": "Numeric Strava",
@@ -10341,12 +10425,13 @@
     {
       "value": "Ridgeway Logistics",
       "paths": [
-        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window.jsonl",
         "packages/collector/src/e2e/agent-integration-connect.e2e.test.ts",
         "packages/collector/src/e2e/agent-integration-graduated.e2e.test.ts",
-        "packages/collector/src/e2e/mcp-answer.e2e.test.ts"
+        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
+        "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "reviewed: invented organisation in the synthetic privacy fixtures"
     },
@@ -11456,12 +11541,13 @@
     {
       "value": "The Halden Press",
       "paths": [
-        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window-review.jsonl",
         "evals/universes/default/agent-demos/privacy-delivery-window.jsonl",
         "packages/collector/src/e2e/agent-integration-connect.e2e.test.ts",
         "packages/collector/src/e2e/agent-integration-graduated.e2e.test.ts",
-        "packages/collector/src/e2e/mcp-answer.e2e.test.ts"
+        "packages/collector/src/e2e/fixtures/citation-link-review/delivery-review.jsonl",
+        "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "reviewed: invented organisation in the synthetic privacy fixtures"
     },
@@ -11540,7 +11626,8 @@
       "value": "The Studio Northstar",
       "paths": [
         "evals/universes/japan-trip/agent-demos/japan-trip-spend.jsonl",
-        "packages/collector/src/e2e/brain-rhythm.e2e.test.ts"
+        "packages/collector/src/e2e/brain-rhythm.e2e.test.ts",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "reviewed existing fixture"
     },
@@ -11574,7 +11661,10 @@
     },
     {
       "value": "Theo Marsh",
-      "paths": ["packages/collector/src/e2e/search-readiness.e2e.test.ts"],
+      "paths": [
+        "packages/collector/src/e2e/search-readiness.e2e.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.views.test.ts"
+      ],
       "reason": "invented fixture name"
     },
     {
@@ -12063,7 +12153,8 @@
       "paths": [
         "scripts/ios-identity.test.mjs",
         "packages/gateway/portal/js/components/ios-promo.js",
-        "packages/gateway/portal/js/components/ios-promo.test.ts"
+        "packages/gateway/portal/js/components/ios-promo.test.ts",
+        "packages/gateway/portal/js/views/devices.test.ts"
       ],
       "reason": "public store name in the iOS install promo copy, not a person"
     },
@@ -12118,7 +12209,8 @@
       "value": "Your Studio Northstar",
       "paths": [
         "evals/universes/loops-test-life/decision-cassettes/worth-gate.jsonl",
-        "packages/collector/src/e2e/brain-bench/worth-gate-mail.ts"
+        "packages/collector/src/e2e/brain-bench/worth-gate-mail.ts",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"
       ],
       "reason": "invented worth-gate fixture"
     },
@@ -12698,6 +12790,19 @@
       "reason": "invented Telegram fixture user from the CLAUDE.md example set (packages/providers/telegram/src/testing/fixtures.ts)"
     },
     {
+      "value": "Maya Reeves",
+      "paths": ["packages/core/src/attachments.test.ts"],
+      "reason": "invented sender from the CLAUDE.md example set in the attachment-document builder tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/gateway/src/http/routes/document-previews.test.ts",
+        "packages/collector/src/e2e/source-previews.e2e.test.ts"
+      ],
+      "reason": "invented sender from the CLAUDE.md example set in the document-preview route and E2E tests; no corpus provenance"
+    },
+    {
       "value": "This Omnesis",
       "paths": ["packages/providers/telegram/src/session-store.test.ts"],
       "reason": "sentence start in a connection-state detail string, not a name"
@@ -12919,7 +13024,10 @@
     },
     {
       "value": "Rate Limit Exceeded",
-      "paths": ["packages/providers/google/src/broker.test.ts"],
+      "paths": [
+        "packages/providers/google/src/broker.test.ts",
+        "packages/providers/google/src/drive.test.ts"
+      ],
       "reason": "Google API error message text."
     },
     {
@@ -13110,6 +13218,447 @@
       "value": "The Go",
       "paths": ["packages/tailnet-helper/go.test.mjs"],
       "reason": "prose (\"The Go toolchain\"), not a name"
+    },
+    {
+      "value": "David Lin",
+      "paths": [
+        "packages/gateway/portal/js/views/recordings.test.ts",
+        "packages/gateway/src/http/routes/recordings.test.ts",
+        "packages/gateway/src/recordings/service.test.ts",
+        "packages/gateway/src/sources/omnesis-recordings/render.test.ts"
+      ],
+      "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": [
+        "packages/gateway/portal/js/views/recordings.test.ts",
+        "packages/gateway/src/http/routes/recordings.test.ts",
+        "packages/gateway/src/recordings/service.test.ts",
+        "packages/gateway/src/sources/omnesis-recordings/render.test.ts"
+      ],
+      "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/gateway/src/recordings/service.test.ts",
+        "packages/gateway/src/recordings/storage.test.ts"
+      ],
+      "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/gateway/src/recordings/service.test.ts"],
+      "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
+    },
+    {
+      "value": "Standard Webhooks",
+      "paths": [
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
+      ],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "Raw Events",
+      "paths": ["packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "The Answer",
+      "paths": ["packages/collector/src/e2e/mcp-watch-events.e2e.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "Missing Continue",
+      "paths": ["packages/gateway/portal/js/views/access/grant-wizard.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "Lab Watches",
+      "paths": ["packages/gateway/src/access/store-levels.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "An Answer",
+      "paths": ["packages/gateway/src/subscriptions/connection-watches.test.ts"],
+      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
+    },
+    {
+      "value": "Juniper Notes",
+      "paths": ["ios/Sources/Omnesis/UI/PreviewMocks.swift"],
+      "reason": "invented connected-app name in an iOS preview mock; not corpus data"
+    },
+    {
+      "value": "United Kingdom",
+      "paths": ["packages/providers/apple/src/contact-names.test.ts"],
+      "reason": "invented contact-card postal address in the Apple Contacts handle-name tests; no corpus provenance"
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": [
+        "packages/providers/apple/src/contact-names.test.ts",
+        "packages/providers/apple/src/imessage-normalizer.test.ts",
+        "packages/providers/apple/src/imessage.test.ts"
+      ],
+      "reason": "invented iMessage sender and contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers/apple/src/contact-names.test.ts",
+        "packages/providers/apple/src/imessage-normalizer.test.ts",
+        "packages/providers/apple/src/imessage.test.ts"
+      ],
+      "reason": "invented iMessage sender and contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "David Lin",
+      "paths": ["packages/providers/apple/src/contact-names.test.ts"],
+      "reason": "invented contact name from the CLAUDE.md example set in the Apple Contacts handle-name tests; no corpus provenance"
+    },
+    {
+      "value": "Studio Northstar",
+      "paths": ["packages/providers/apple/src/contact-names.test.ts"],
+      "reason": "invented organization from the CLAUDE.md example set in the Apple Contacts handle-name tests; no corpus provenance"
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": [
+        "packages/providers/apple/src/contact-names.test.ts",
+        "packages/providers/apple/src/imessage.test.ts"
+      ],
+      "reason": "invented contact name from the CLAUDE.md example set in the Apple provider's iMessage and contact-name tests; no corpus provenance"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers/whatsapp/src/contact-identity.test.ts",
+        "packages/providers/whatsapp/src/contact-names-rerender.test.ts",
+        "packages/providers/whatsapp/src/normalizer.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Studio Northstar",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Stellar Sound",
+      "paths": ["packages/providers/whatsapp/src/contact-identity.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/providers/whatsapp/src/contact-names-rerender.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Riverside Book Club",
+      "paths": ["packages/providers/whatsapp/src/normalizer.test.ts"],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "Maya   Reeves",
+      "paths": ["packages/providers/quo/src/contact-names.test.ts"],
+      "reason": "Invented contact name with extra spaces, testing that Quo contact names are cleaned; fictional, never personal corpus data."
+    },
+    {
+      "value": "Example Workshop",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json",
+        "packages/providers/slack/src/bridge.test.ts",
+        "packages/providers/slack/src/provider.test.ts",
+        "packages/providers/slack/src/session.test.ts",
+        "packages/providers/slack/src/normalizer.test.ts"
+      ],
+      "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
+    },
+    {
+      "value": "John Smith",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json"
+      ],
+      "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
+    },
+    {
+      "value": "River Example",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json",
+        "packages/providers/slack/src/normalizer.test.ts"
+      ],
+      "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
+    },
+    {
+      "value": "Sam Example",
+      "paths": ["packages/providers/slack/src/source.test.ts"],
+      "reason": "Invented Slack fixture name for the Slack source tests; fictional, never personal corpus data."
+    },
+    {
+      "value": "Harbor Lane Studio",
+      "paths": [
+        "evals/universes/default/sources/quo-messages/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/quo-messages/fake-corpus.json",
+        "packages/providers-synth/quo/src/index.test.ts"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Stellar Tile Co",
+      "paths": [
+        "evals/universes/default/sources/quo-messages/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/quo-messages/fake-corpus.json"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Example Street",
+      "paths": [
+        "evals/universes/default/sources/quo-messages/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/quo-messages/fake-corpus.json"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers-synth/quo/src/index.test.ts",
+        "packages/collector/src/e2e/quo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "David Lin",
+      "paths": [
+        "packages/providers-synth/quo/src/index.test.ts",
+        "packages/collector/src/e2e/quo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/collector/src/e2e/quo-sync.e2e.test.ts"],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "John Smith",
+      "paths": ["packages/collector/src/e2e/quo-sync.e2e.test.ts"],
+      "reason": "Invented Quo workspace fixture for the Quo synthetic twin, its universes and its end-to-end test; fictional, never personal corpus data."
+    },
+    {
+      "value": "Bad Request",
+      "paths": ["packages/providers/quo/src/client.test.ts"],
+      "reason": "reviewed: invented Quo fixture (made-up workspace name; Quo settings and HTTP status labels, not people)"
+    },
+    {
+      "value": "Workspace Settings",
+      "paths": ["packages/providers/quo/src/source.test.ts"],
+      "reason": "reviewed: invented Quo fixture (made-up workspace name; Quo settings and HTTP status labels, not people)"
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "packages/providers/quo/src/contact-names.test.ts",
+        "packages/providers/quo/src/normalizer.test.ts",
+        "packages/providers/quo/src/source.test.ts"
+      ],
+      "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": [
+        "packages/providers/quo/src/contact-names.test.ts",
+        "packages/providers/quo/src/normalizer.test.ts",
+        "packages/providers/quo/src/source.test.ts"
+      ],
+      "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
+    },
+    {
+      "value": "David Lin",
+      "paths": ["packages/providers/quo/src/contact-names.test.ts"],
+      "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
+    },
+    {
+      "value": "Stellar Sound",
+      "paths": ["packages/providers/quo/src/contact-names.test.ts"],
+      "reason": "Invented Quo contact fixture from the CLAUDE.md example set; no corpus provenance."
+    },
+    {
+      "value": "Cloudflare Access",
+      "paths": [
+        "packages/cli/src/commands/gateway-access.test.ts",
+        "packages/cli/src/gateway-access-none.test.ts",
+        "packages/collector/src/auth-subprocess-env.test.ts",
+        "packages/collector/src/e2e/cloudflare-access.e2e.test.ts",
+        "packages/collector/src/gateway-access-none.test.ts",
+        "packages/core/src/gateway-access-binding.test.ts",
+        "packages/core/src/gateway-access-none.test.ts",
+        "packages/core/src/gateway-access.test.ts",
+        "packages/gateway-client/src/gateway-access-none.test.ts",
+        "packages/gateway-client/src/gateway-access.test.ts",
+        "scripts/release/install-sh-collector.test.mjs"
+      ],
+      "reason": "Product name of Cloudflare's access-control service, not a person; the suites test the client's support for it."
+    },
+    {
+      "value": "The Cloudflare Access",
+      "paths": ["scripts/release/install-sh-collector.test.mjs"],
+      "reason": "Start of an invented installer refusal about Cloudflare's access-control service, not a person."
+    },
+    {
+      "value": "Cloudflare Ray",
+      "paths": ["packages/core/src/gateway-access-binding.test.ts"],
+      "reason": "Cloudflare's error-page label \"Cloudflare Ray ID\", not a person."
+    },
+    {
+      "value": "Ivy Chen",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.views.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
+    },
+    {
+      "value": "Morgan Reeves",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
+    },
+    {
+      "value": "Rowan Ellis",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.views.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
+    },
+    {
+      "value": "Rowan Pike",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.views.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
+    },
+    {
+      "value": "Sam Okafor",
+      "paths": ["packages/gateway/src/domain/merge/merge-judge.test.ts"],
+      "reason": "Invented merge-judge fixture person (merge candidates, rooms, shared mailboxes); no corpus provenance."
+    },
+    {
+      "value": "Open Kondo",
+      "paths": [
+        "packages/providers/kondo/src/client.test.ts",
+        "packages/providers/kondo/src/provider.test.ts"
+      ],
+      "reason": "Instruction text naming the Kondo product (\"Open Kondo in one Chrome tab\"), not a person."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": ["packages/providers/kondo/src/normalizer.test.ts"],
+      "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": [
+        "packages/providers/kondo/src/normalizer.test.ts",
+        "packages/providers/kondo/src/provider.test.ts"
+      ],
+      "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
+    },
+    {
+      "value": "Adding David",
+      "paths": ["packages/providers/kondo/src/normalizer.test.ts"],
+      "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
+    },
+    {
+      "value": "David Lin",
+      "paths": ["packages/providers/kondo/src/normalizer.test.ts"],
+      "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": ["packages/providers/kondo/src/normalizer.test.ts"],
+      "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
+    },
+    {
+      "value": "Hi Sarah",
+      "paths": ["packages/providers/kondo/src/source.test.ts"],
+      "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
+    },
+    {
+      "value": "Studio Northstar",
+      "paths": ["packages/providers/kondo/src/source.test.ts"],
+      "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
+    },
+    {
+      "value": "John Smith",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Sarah Mendez",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
+        "packages/providers-synth/kondo/src/index.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Nora Patel",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
+        "packages/providers-synth/kondo/src/index.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Leo Martins",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
+        "packages/providers-synth/kondo/src/index.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Hi John",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Thanks Sarah",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/kondo-sync.e2e.test.ts"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Riverside Estate",
+      "paths": [
+        "evals/universes/default/sources/kondo/fake-corpus.json",
+        "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json"
+      ],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Open Kondo",
+      "paths": ["packages/collector/src/e2e/kondo-sync.e2e.test.ts"],
+      "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
     }
   ],
   "secretFixtures": [
@@ -13163,6 +13712,11 @@
       "path": "packages/cloud-relay/src/gateway-binding.test.ts",
       "kind": "private-key",
       "reason": "Synthetic PEM delimiters with invented non-key placeholder text verify rejection of mixed certificate and private-key input; contains no private key."
+    },
+    {
+      "path": "packages/providers/slack/src/provider.test.ts",
+      "kind": "slack-token",
+      "reason": "Invented Slack user token used to verify official-token credential handling; never a live credential."
     }
   ]
 }

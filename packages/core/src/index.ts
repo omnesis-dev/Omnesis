@@ -14,6 +14,12 @@
 // roots before anything it imports can open a socket.
 import "./tls-distrust.js";
 export {
+  ProcessOutput,
+  PROCESS_OUTPUT_CHUNK_BYTES,
+  type ProcessOutputConsumer,
+} from "@omnesis/platform";
+
+export {
   DISTRUSTED_ROOT_SHA256,
   distrustingNodeOptions,
   isDistrustedRoot,
@@ -274,6 +280,22 @@ export {
   verifiesUnderSystemTrust,
 } from "./tofu.js";
 
+export {
+  assertNotCloudflareAccessRefusal,
+  CloudflareAccessRefusedError,
+  cloudflareAccessRefusal,
+  enableGatewayAccess,
+  GatewayAccessConfigError,
+  installGatewayAccess,
+  isCloudflareRefusalError,
+  parseGatewayAccessCredentials,
+  readGatewayAccessCredentials,
+  removeGatewayAccessCredentials,
+  resetGatewayAccessForTests,
+  scrubGatewayAccessSecretFromEnv,
+  writeGatewayAccessCredentials,
+} from "./gateway-access.js";
+
 export { retry, type RetryOptions } from "./retry.js";
 
 export {
@@ -320,6 +342,7 @@ export {
   type CompatManifest,
   type StoreCompat,
   type StorePolicy,
+  type KeyedMigrationsCompat,
   type HttpApiCompat,
   type ClientCompat,
 } from "./compat.js";
@@ -374,8 +397,10 @@ export {
   DEFAULT_CONFIG_DIR,
   GATEWAY_ANALYTICS_STORE_FILE,
   GATEWAY_INDEX_STORE_FILE,
+  GATEWAY_PREVIEW_STORE_FILE,
   GATEWAY_STORE_FILE,
   OPERATOR_INSTRUCTIONS_FILENAME,
+  PREVIEW_STORE_SCHEMA_VERSION,
   WATCH_JOURNAL_FILENAME,
   stripThinkTags,
   createThinkTagFilter,
@@ -862,6 +887,7 @@ export {
   fileKindName,
   resolveEffectiveMimeType,
   buildAttachmentDocument,
+  buildMediaAttachmentDocument,
   deriveAttachmentStableId,
   assignAttachmentSeqs,
   formatAttachmentMarkers,
@@ -874,6 +900,7 @@ export {
 
 export type {
   AttachmentInfo,
+  AttachmentChildMeta,
   AttachmentExtractionConfig,
   ExtractionResult,
   AttachmentExtractFn,
@@ -1016,9 +1043,11 @@ export {
   parseResponsePayload,
   parseEventPayload,
   deviceUpdateResultEvent,
+  deviceSelfUpdateStatusSchema,
 } from "./ws-messages.js";
 
 export type {
+  DeviceSelfUpdateStatus,
   WsCommandRegistry,
   WsCommandType,
   WsEventRegistry,
@@ -1191,6 +1220,7 @@ export {
   getPreset,
   getPresetByUrl,
   findPreset,
+  backendConfidential,
   fillDecisionPresetUrl,
   providerPresetView,
   splitPresetViews,
@@ -1214,6 +1244,15 @@ export {
   classifyInferenceIp,
   isLoopbackInferenceUrl,
   fetchWithInferenceUrlPolicy,
+  sealedRequestFetch,
+  ConfidentialInferenceError,
+  confidentialAttestation,
+  verifyConfidentialChannel,
+  sameConfidentialConfig,
+  confidentialSignature,
+  setConfidentialChannelFactoryForTests,
+  summarizeTinfoilVerification,
+  TINFOIL_ROUTER_REPO,
   fetchAllowingSlowResponse,
   BACKGROUND_RATE_LIMIT_PATIENCE,
   rateLimitRetryDelayMs,
@@ -1228,6 +1267,8 @@ export type {
   CatalogEntry,
   GgufCatalogEntry,
   AnthropicCatalogEntry,
+  AnthropicEffortLevel,
+  AnthropicThinkingTypes,
   Manifest,
   ManifestEntry,
   ModelsOverview,
@@ -1242,6 +1283,7 @@ export type {
   CompleteCapability,
   TranscribeCapability,
   TranscriptionResult,
+  TranscriptSegment,
   OcrCapability,
   EntailCapability,
   EntailVerdict,
@@ -1278,6 +1320,7 @@ export type {
   DecisionPresetUrlParam,
   DecisionProtocol,
   DecisionScoreField,
+  DecisionInputFormat,
   DecisionModelOption,
   ProviderPresetView,
   BackendStatus,
@@ -1307,6 +1350,13 @@ export type {
   RecentModelCandidate,
   InferenceAddressClass,
   InferenceFetchPolicy,
+  ConfidentialInferenceConfig,
+  ConfidentialProvider,
+  ConfidentialAttestation,
+  ConfidentialAttestationReport,
+  ConfidentialChannel,
+  ConfidentialChannelFactory,
+  ConfidentialVerificationStep,
   InferenceUrlPolicy,
   HttpRateLimitRetryOptions,
 } from "./models/index.js";
@@ -1440,7 +1490,11 @@ export {
 export { connectionPathSchema, parseConnectionPath } from "./connection-path.js";
 export type { ConnectionPath } from "./connection-path.js";
 
-export { execWindowsJob } from "./windows-job-exec.js";
+export {
+  commandTimeoutError,
+  describeCommandForDiagnostics,
+  execWindowsJob,
+} from "./windows-job-exec.js";
 export { ownedProcessCleanupReceipt } from "./owned-process-cleanup.js";
 export {
   OwnedProcessShutdownFence,
@@ -1477,3 +1531,5 @@ export {
   type TailscaleJoinPolicy,
   type TailscaleJoinRequest,
 } from "./tailscale-embed-wire.js";
+
+export { sourceParamsFingerprint } from "./source-params-fingerprint.js";

@@ -17,7 +17,7 @@ import {
   type DeviceCapability,
   type DeviceId,
 } from "@omnesis/types";
-import { createDatabase } from "../../db.js";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import {
   createDevice,
   createPairing,
@@ -29,6 +29,7 @@ import { directWriteGate, type WriteGate } from "../../write-gate.js";
 import { DeviceWsServer } from "../../ws.js";
 import { createSubscription } from "../../subscriptions/store-mutations.js";
 import { PairingService, type PairingServiceDeps } from "./PairingService.js";
+import type { createDatabase } from "../../db.js";
 import type { CreateSubscriptionMutation } from "../../subscriptions/store-types.js";
 
 const openClawCapabilities: DeviceCapability = {
@@ -47,7 +48,7 @@ let db: ReturnType<typeof createDatabase>;
 
 beforeEach(() => {
   dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-pairing-service-test-${randomUUID()}.db`);
-  db = createDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath);
 });
 
 afterEach(() => {
@@ -71,7 +72,7 @@ function makeService(overrides: Partial<PairingServiceDeps> = {}): PairingServic
     db,
     writeGate: directWriteGate(db),
     statusCache: { bump: vi.fn() },
-    sourceService: { clearRemovedForDeviceTypes: vi.fn().mockResolvedValue(undefined) },
+    sourceService: { clearRemovedForPairedDevice: vi.fn().mockResolvedValue(undefined) },
     ...overrides,
   });
 }
@@ -87,7 +88,7 @@ describe("PairingService", () => {
     const cleanup = vi.fn().mockRejectedValue(new Error("fictional cleanup failure"));
     const service = makeService({
       writeGate,
-      sourceService: { clearRemovedForDeviceTypes: cleanup },
+      sourceService: { clearRemovedForPairedDevice: cleanup },
     });
 
     const result = await service.redeem({ pairingCode: pairing.pairingCode });
@@ -100,7 +101,7 @@ describe("PairingService", () => {
       scopes: [SCOPE_READ],
     });
     expect(peekPairing(db, pairing.pairingCode)).toBeNull();
-    expect(cleanup).toHaveBeenCalledWith([]);
+    expect(cleanup).toHaveBeenCalledWith(result.device.id, []);
   });
 
   test("returns committed credentials when post-pair source cleanup fails", async () => {
@@ -111,7 +112,7 @@ describe("PairingService", () => {
     });
     const cleanup = vi.fn().mockRejectedValue(new Error("fictional cleanup failure"));
     const service = makeService({
-      sourceService: { clearRemovedForDeviceTypes: cleanup },
+      sourceService: { clearRemovedForPairedDevice: cleanup },
     });
 
     const result = await service.redeem({
@@ -129,7 +130,7 @@ describe("PairingService", () => {
     expect(result.credentials.management.scopes).toEqual([SCOPE_SUBSCRIPTIONS_MANAGE]);
     expect(listTokens(db, result.device.id)).toHaveLength(3);
     expect(peekPairing(db, pairing.pairingCode)).toBeNull();
-    expect(cleanup).toHaveBeenCalledWith(["openclaw"]);
+    expect(cleanup).toHaveBeenCalledWith(result.device.id, ["openclaw"]);
   });
 
   test("recovers the same committed agent credentials after the pairing code is consumed", async () => {
@@ -142,7 +143,7 @@ describe("PairingService", () => {
     const bump = vi.fn();
     const service = makeService({
       statusCache: { bump },
-      sourceService: { clearRemovedForDeviceTypes: cleanup },
+      sourceService: { clearRemovedForPairedDevice: cleanup },
     });
     const request = {
       pairingCode: pairing.pairingCode,
@@ -170,7 +171,7 @@ describe("PairingService", () => {
     const bump = vi.fn();
     const service = makeService({
       statusCache: { bump },
-      sourceService: { clearRemovedForDeviceTypes: cleanup },
+      sourceService: { clearRemovedForPairedDevice: cleanup },
     });
     const request = {
       pairingCode: pairing.pairingCode,
@@ -218,7 +219,7 @@ describe("PairingService", () => {
       id: "sub_fictional_repair",
       approvalId: "sapp_fictional_repair",
       workflowId: "wf_fictional_repair",
-      integrationDeviceId: first.device.id,
+      owner: { kind: "device", deviceId: first.device.id },
       ownerId: `device:${first.device.id}`,
       clientRequestId: "request-fictional-repair",
       requestFingerprint: "fingerprint-fictional-repair",
@@ -476,7 +477,7 @@ describe("PairingService", () => {
         id: "sub_fictional_reconnect",
         approvalId: "sapp_fictional_reconnect",
         workflowId: "wf_fictional_reconnect",
-        integrationDeviceId: deviceId,
+        owner: { kind: "device", deviceId },
         ownerId: `device:${deviceId}`,
         clientRequestId: "request-fictional-reconnect",
         requestFingerprint: "fingerprint-fictional-reconnect",

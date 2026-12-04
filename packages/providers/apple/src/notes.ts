@@ -5,8 +5,10 @@ import { createLogger, computeContentHash } from "@omnesis/core";
 import { emptySync, SnapshotEnumeration } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, parseSourceId } from "@omnesis/types";
 import { validateAppleNotesSyncCursor } from "./types.js";
+import { snapshotRefreshDue } from "./snapshot-refresh.js";
 import { parseNoteBody, coreDataToISO, isoToCoreData } from "./note-parser.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
+import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import type { AppleProvider } from "./provider.js";
 import type { AppleNotesSyncCursor, RawNote } from "./types.js";
 import type { SyncCursor, SyncResult } from "@omnesis/source-sdk";
@@ -87,6 +89,7 @@ export class AppleNotesSource {
     // Bootstrap (cursor=0) ⇒ queue = all non-deleted notes; incremental ⇒
     // queue = just the rows changed since the last cycle. A sync is a sync.
     let totalNotes: number | undefined = state?.cycleQueueTotal;
+    const processedBefore = cycleProcessedBefore(totalNotes !== undefined, state?.cycleProcessed);
     if (totalNotes === undefined) {
       const countParams: number[] = [lastModified, lastModified, lastPk];
       let countCutoffClause = "";
@@ -326,6 +329,7 @@ export class AppleNotesSource {
     let presentExternalIds: string[] | undefined;
     let issues: SyncIssue[] | undefined;
     let snapshotSignature = state?.lastSnapshotSignature;
+    let lastSnapshotListedAt = state?.lastSnapshotListedAt;
     if (!hasMore) {
       // One partition — the note store. The claim the snapshot carries is only
       // as good as the column names the queries are built from: when a macOS
@@ -336,16 +340,15 @@ export class AppleNotesSource {
       // the enumeration is measured against the last snapshot the source
       // vouched for rather than believed on its own.
       const snapshot = new SnapshotEnumeration(["notes"]);
-      const enumParams: number[] = [];
-      let enumCutoffClause = "";
+      const signatureParams: number[] = [];
+      let signatureCutoffClause = "";
       if (cutoffTimestamp !== null) {
-        enumCutoffClause = ` AND c.${cols.creationDate} >= ?`;
-        enumParams.push(cutoffTimestamp);
+        signatureCutoffClause = ` AND c.${cols.creationDate} >= ?`;
+        signatureParams.push(cutoffTimestamp);
       }
-      // Cheap signature scan first — a handful of aggregates over the same
-      // WHERE filter as the enum, in one pass. When the signature matches the
-      // previous cycle the snapshot is unchanged and we skip the full ID
-      // enumeration (a multi-table join + JS array build over every note).
+      // The cheap content signature remains age-scoped. Raw ID membership
+      // deliberately omits that import limit; its daily refresh notices older
+      // deletions without reading unchanged note bodies.
       //
       // Each term catches a change class the others miss: `cnt` (adds and
       // removes), `maxMod` (ordinary edits), `maxPk` (an equal-count exchange
@@ -365,11 +368,17 @@ export class AppleNotesSource {
            LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c2 ON c2.Z_PK = c.ZFOLDER
            WHERE (c.${cols.markedForDeletion} != 1 OR c.${cols.markedForDeletion} IS NULL)
              AND (c2.ZIDENTIFIER NOT LIKE 'Trash%' OR c2.ZIDENTIFIER IS NULL)
-             AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)${enumCutoffClause}`,
+             AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)${signatureCutoffClause}`,
         )
-        .get(...enumParams) as { cnt: number; maxMod: number; maxPk: number; sumMod: number };
-      const newSignature = `${sig.cnt}:${sig.maxMod}:${sig.maxPk}:${sig.sumMod}`;
-      if (newSignature !== state?.lastSnapshotSignature) {
+        .get(...signatureParams) as { cnt: number; maxMod: number; maxPk: number; sumMod: number };
+      const newSignature = `${sig.cnt}:${sig.maxMod}:${sig.maxPk}:${sig.sumMod}:all-history`;
+      const now = Date.now();
+      if (
+        newSignature !== state?.lastSnapshotSignature ||
+        snapshotRefreshDue(lastSnapshotListedAt, now)
+      ) {
+        // Preserve membership of older eligible notes without reading their bodies.
+        // The signature suffix refreshes legacy age-filtered snapshots once.
         const enumRows = db
           .prepare(
             `SELECT c.ZIDENTIFIER as identifier
@@ -378,9 +387,9 @@ export class AppleNotesSource {
              LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c2 ON c2.Z_PK = c.ZFOLDER
              WHERE (c.${cols.markedForDeletion} != 1 OR c.${cols.markedForDeletion} IS NULL)
                AND (c2.ZIDENTIFIER NOT LIKE 'Trash%' OR c2.ZIDENTIFIER IS NULL)
-               AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)${enumCutoffClause}`,
+               AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)`,
           )
-          .all(...enumParams) as { identifier: string }[];
+          .all() as { identifier: string }[];
         snapshot.cover(
           "notes",
           enumRows.map((r) => r.identifier),
@@ -394,9 +403,12 @@ export class AppleNotesSource {
           // Only a cycle that emitted advances the signature, so a withheld one
           // still compares against the last snapshot actually published.
           snapshotSignature = newSignature;
+          lastSnapshotListedAt = now;
         }
       }
     }
+
+    const processed = cycleProcessedAfter(processedBefore, pageRows.length, totalNotes);
 
     log.info(
       `Sync produced ${documents.length} docs, -${deletedExternalIds.length} (${isBootstrap ? "bootstrap" : "incremental"}, hasMore: ${hasMore}, snapshot: ${presentExternalIds?.length ?? "unchanged"})`,
@@ -406,19 +418,22 @@ export class AppleNotesSource {
       documents,
       deletedExternalIds,
       presentExternalIds,
+      membershipCoverage: presentExternalIds === undefined ? undefined : "all-history",
       issues,
       cursor: {
         lastModifiedTimestamp: maxModified,
         lastModifiedPk: maxPk,
         cycleQueueTotal: hasMore ? totalNotes : undefined,
+        cycleProcessed: hasMore ? processed : undefined,
         lastSnapshotSignature: snapshotSignature,
+        lastSnapshotListedAt,
       } satisfies AppleNotesSyncCursor,
       hasMore,
       progress:
         totalNotes > 0
           ? {
               phase: isBootstrap ? "bootstrap" : "incremental",
-              processed: documents.length,
+              processed,
               total: totalNotes,
             }
           : undefined,

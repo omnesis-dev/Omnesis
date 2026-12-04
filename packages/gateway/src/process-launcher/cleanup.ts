@@ -12,6 +12,8 @@ function outcomeMessage(result: ProcessResult): string {
       return "External process was aborted";
     case "spawn":
       return "External process could not start";
+    case "output":
+      return "External process output consumer failed";
     case undefined:
       return result.signal
         ? `External process ended with ${result.signal}`

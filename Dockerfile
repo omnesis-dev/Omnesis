@@ -6,7 +6,14 @@
 # binary for the target platform. The published images below start from a plain
 # `node:24-slim` and never carry a compiler.
 FROM node:24-slim AS base
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Refuse an unsupported cached base even when an install omits lifecycle scripts.
+RUN --mount=type=bind,source=scripts/native-runtime-preflight.mjs,target=/tmp/omnesis-native-runtime-preflight.mjs \
+    node /tmp/omnesis-native-runtime-preflight.mjs
+# scripts/docker/apt-get-bounded.sh bounds each package download, so a stalled
+# mirror fails the build with an error instead of holding it indefinitely.
+RUN --mount=type=bind,source=scripts/docker/apt-get-bounded.sh,target=/tmp/apt-get-bounded.sh \
+    sh /tmp/apt-get-bounded.sh update \
+    && sh /tmp/apt-get-bounded.sh install -y --no-install-recommends \
       ca-certificates python3 build-essential \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -42,10 +49,9 @@ RUN if [ "$TARGETPLATFORM" != "$BUILDPLATFORM" ]; then export NPM_CI_ATTEMPT_TIM
     && sh scripts/ci/npm-ci.sh
 
 FROM workspace-install AS runtime-build
-COPY scripts/build-projects.mjs scripts/
-COPY scripts/release/ scripts/release/
-COPY scripts/runtime/ scripts/runtime/
-COPY scripts/seeded-state/ scripts/seeded-state/
+# The provenance digest covers these source inputs before compilation.
+COPY Dockerfile .dockerignore ./
+COPY scripts/ scripts/
 # Node settles its heap near 2 GB on a small builder, which the compiler can
 # outgrow. This is the floor the source installer and `omnesis update` give
 # the same build (packages/cli/src/update/build-heap.ts). With it the runtime
@@ -76,6 +82,7 @@ COPY scripts/ci/npm-ci.sh scripts/ci/npm-ci.sh
 COPY scripts/build-projects.mjs scripts/
 COPY scripts/runtime/ scripts/runtime/
 COPY scripts/release/ scripts/release/
+COPY scripts/lib/is-entry-script.mjs scripts/lib/is-entry-script.mjs
 # Published builds set this so an image cannot ship without an optional package
 # npm dropped without an error, such as DuckDB's platform binary or ffmpeg-static
 # (scripts/ci/npm-ci.sh).
@@ -140,12 +147,18 @@ RUN version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' /src-gateway/package.jso
 # and the state directory the daemons own. `curl` is the gateway's healthcheck
 # client.
 FROM node:24-slim AS runtime-base
+# Refuse an unsupported cached base even when an install omits lifecycle scripts.
+RUN --mount=type=bind,source=scripts/native-runtime-preflight.mjs,target=/tmp/omnesis-native-runtime-preflight.mjs \
+    node /tmp/omnesis-native-runtime-preflight.mjs
 # The compiled runtime invokes node directly; JavaScript package managers add
 # executable code and dependency trees without serving a production purpose.
 # The upgrade applies Debian security fixes published after the node:24-slim
 # tag was last rebuilt, so a published image never ships a fixed vulnerability.
-RUN apt-get update && apt-get upgrade -y --no-install-recommends \
-    && apt-get install -y --no-install-recommends curl ca-certificates tini \
+# The bounded apt-get is bind-mounted for this step only (see the base stage).
+RUN --mount=type=bind,source=scripts/docker/apt-get-bounded.sh,target=/tmp/apt-get-bounded.sh \
+    sh /tmp/apt-get-bounded.sh update \
+    && sh /tmp/apt-get-bounded.sh upgrade -y --no-install-recommends \
+    && sh /tmp/apt-get-bounded.sh install -y --no-install-recommends curl ca-certificates tini \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
     && rm -f /usr/local/bin/npm /usr/local/bin/npx \
@@ -167,6 +180,7 @@ COPY --from=runtime-dependencies /opt/workspace-dependencies/packages ./packages
 ENV HOME=/home/omnesis \
     OMNESIS_CONFIG_DIR=/var/lib/omnesis \
     NODE_ENV=production \
+    OMNESIS_RUNTIME_MODE=production \
     OMNESIS_OAUTH_CALLBACK_HOST=0.0.0.0
 
 # ── Compiled, unprivileged gateway runtime ───────────────────────────────────

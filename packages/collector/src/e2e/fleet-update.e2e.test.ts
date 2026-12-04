@@ -341,6 +341,44 @@ describe("fleet update (gateway → collector)", () => {
     expect(collector.updater.calls).toHaveLength(1);
   });
 
+  test("a run naming no devices closes out the earlier result of a device already on the target", async () => {
+    // What `omnesis update --fleet` sends when nothing is behind: the devices
+    // it commands, here none. A device already on the target must not keep
+    // showing an older request's outcome as its state.
+    const collector = await harness.addCollector({
+      name: "fleet-stale-result",
+      hostableSourceTypes: [],
+      version: BEHIND_VERSION,
+    });
+    collector.updater.answer = { state: "failed", detail: "No release exists on this remote." };
+    await command([collector.deviceId]);
+    await waitForCondition(
+      async () => (await entryFor(collector)).updateState === "failed",
+      10_000,
+      "the failure to land on the device row",
+    );
+    await harness.reannounceCollector(collector, {
+      ...collector.capabilities,
+      version: gatewayVersion,
+    });
+    await waitForCondition(
+      async () => (await entryFor(collector)).updateState === "installed",
+      10_000,
+      "independent recovery to settle the row",
+    );
+    expect((await entryFor(collector)).updateDetail).not.toBe(`Already on ${gatewayVersion}.`);
+
+    expect(await command([])).toEqual([]);
+
+    const row = await entryFor(collector);
+    expect(row).toMatchObject({
+      desiredVersion: null,
+      updateState: "installed",
+      updateDetail: `Already on ${gatewayVersion}.`,
+    });
+    expect(collector.updater.calls).toHaveLength(1);
+  });
+
   test("a harness-style restart-pending result is recorded with the command it owes", async () => {
     const collector = await harness.addCollector({
       name: "fleet-restart-pending",

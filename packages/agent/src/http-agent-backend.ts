@@ -21,7 +21,12 @@
  * is tracked separately.)
  */
 
-import { createLogger, type AgentEvent, type AgentProtocol } from "@omnesis/core";
+import {
+  createLogger,
+  type AgentEvent,
+  type AgentProtocol,
+  type ConfidentialInferenceConfig,
+} from "@omnesis/core";
 
 import { HttpChatBackend } from "./http-backend.js";
 import { preferredReasoningWireProtocol } from "./model-reasoning-wire.js";
@@ -39,6 +44,8 @@ export interface HttpAgentBackendOptions {
   timeoutMs?: number;
   apiKey?: string;
   allowRemoteInference?: boolean;
+  /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   /** Pin the wire protocol; omit to auto-detect on the first turn. */
   protocol?: AgentProtocol;
   modelLimits?: ModelTokenLimits;

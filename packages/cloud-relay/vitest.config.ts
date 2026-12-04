@@ -20,6 +20,7 @@ export default defineConfig({
       "packages/gateway/src/http/routes/direct-candidates.test.ts",
       "packages/gateway/src/http/routes/admin/cloud-relay.test.ts",
       "packages/gateway/src/http/step-up.test.ts",
+      "packages/gateway/src/http/step-up-page.test.ts",
       "packages/gateway/src/device-path-telemetry.test.ts",
       "packages/gateway/src/http/device-path-observation.test.ts",
       "packages/gateway/src/ws-path.test.ts",

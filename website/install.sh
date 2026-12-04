@@ -8,8 +8,9 @@
 #
 # What it does, in order:
 #   1. Detect OS/arch (macOS + Linux; everything else gets an honest refusal).
-#   2. Ensure Node >= 24; source builds need >=24.16 <25 or >=26.1.
-#      Uses Homebrew on macOS or NodeSource via apt/dnf on Linux.
+#   2. Ensure Node >=24.22.1 <25 or >=26.12.1.
+#      Uses Homebrew on macOS, NodeSource via apt/dnf on Linux, or the
+#      distro's own Node 24 LTS package via pacman on Arch Linux.
 #   3. Install the `omnesis` CLI from the newest stable source tag. `--method
 #      package` installs the published npm package instead, and `--method auto`
 #      prefers the package when the registry serves it.
@@ -133,6 +134,18 @@
 #                                  automation. Omitted, it is asked for on the
 #                                  terminal, so a single-use code stays out of
 #                                  shell history.
+#   --access-client-id <id>        (--collector) the Cloudflare Access service
+#                                  token's client id, for a gateway behind
+#                                  Cloudflare Access. Needs --gateway-url and
+#                                  --access-client-secret-file.
+#   --access-client-secret-file <file>
+#                                  (--collector) a file holding that token's
+#                                  client secret. It is saved like the device
+#                                  token, bound to --gateway-url, and sent on
+#                                  every request and WebSocket upgrade to it.
+#   --code-file <path>             (--collector) read the pairing code from a
+#                                  file only its owner can read, so it is on no
+#                                  command line (OMNESIS_PAIRING_CODE_FILE)
 #   --docker                       run the gateway and collector as containers on
 #                                  this machine instead of as user services. The
 #                                  daemons come from published, version-tagged
@@ -290,6 +303,14 @@ PAIR_FINGERPRINT=""
 PAIR_FINGERPRINT_FLAG=0
 PAIR_CODE=""
 PAIR_CODE_FLAG=0
+# A Cloudflare Access service token for a gateway behind Cloudflare Access.
+ACCESS_CLIENT_ID=""
+ACCESS_CLIENT_SECRET_FILE=""
+# A file holding the pairing code, and the private copy `omnesis pair` reads it
+# from, so the code reaches no command line.
+PAIR_CODE_FILE="${OMNESIS_PAIRING_CODE_FILE:-}"
+PAIR_CODE_FILE_FLAG=0
+PAIR_CODE_TMP=""
 # How long to wait for the freshly registered collector to be accepted by the
 # gateway. It builds nothing, so this is a network wait, not a boot wait.
 COLLECTOR_WAIT_SECONDS="${OMNESIS_COLLECTOR_WAIT_SECONDS:-240}"
@@ -666,6 +687,9 @@ cleanup_temp_files() {
   if [ -n "${PACKAGE_WRAPPER_TMP:-}" ] && [ -f "$PACKAGE_WRAPPER_TMP" ]; then
     rm -f "$PACKAGE_WRAPPER_TMP"
   fi
+  if [ -n "${PAIR_CODE_TMP:-}" ] && [ -f "$PAIR_CODE_TMP" ]; then
+    rm -f "$PAIR_CODE_TMP"
+  fi
   if [ -n "${UPDATE_LOCK_HELPER_TMP:-}" ] && [ -f "$UPDATE_LOCK_HELPER_TMP" ]; then
     rm -f "$UPDATE_LOCK_HELPER_TMP"
   fi
@@ -773,6 +797,13 @@ apt_get() {
   run_privileged env DEBIAN_FRONTEND=noninteractive apt-get "$@"
 }
 
+# Arch Linux and Arch Linux ARM. No -y: refreshing the package databases
+# without a full upgrade is a partial upgrade, which Arch does not support.
+# A stale database makes the install fail, and the message says to upgrade.
+pacman_install() {
+  run_privileged pacman -S --needed --noconfirm "$@"
+}
+
 configure_network_budget() {
   GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1}"
   GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-$NETWORK_TIMEOUT_SECONDS}"
@@ -808,6 +839,9 @@ ensure_git() {
   elif command -v dnf >/dev/null 2>&1; then
     info "Installing git (dnf)..."
     set -x; run_privileged dnf install -y git; set +x
+  elif command -v pacman >/dev/null 2>&1; then
+    info "Installing git (pacman)..."
+    set -x; pacman_install git || { set +x; fail "Could not install git. Run 'sudo pacman -Syu git' and re-run."; }; set +x
   else
     fail "git is required. Install it for your distro and re-run."
   fi
@@ -835,6 +869,10 @@ ensure_source_build_tools() {
     info "Installing source build tools (dnf)..."
     run_privileged dnf install -y gcc-c++ make python3 || \
       fail "Could not install C/C++ compilers, make, and Python 3. Install them for your distro and re-run."
+  elif command -v pacman >/dev/null 2>&1; then
+    info "Installing source build tools (pacman)..."
+    pacman_install base-devel python || \
+      fail "Could not install base-devel and Python 3. Run 'sudo pacman -Syu base-devel python' and re-run."
   else
     fail "A source build needs make, C/C++ compilers, and Python 3. Install them for your distro and re-run."
   fi
@@ -860,25 +898,17 @@ find_brew() {
   return 1
 }
 
-# Source installs resolve development dependencies with a narrower Node range
-# than the compiled runtime. Keep this aligned with the root package engines.
+# Both the published runtime and source tooling must satisfy mandatory
+# production dependencies. Keep this aligned with the root package engines.
 node_install_compatible() {
   CHECK_NODE="${1:-node}"
   command -v "$CHECK_NODE" >/dev/null 2>&1 || return 1
-  if [ "${NODE_INSTALL_REQUIREMENT:-runtime}" = source ]; then
-    "$CHECK_NODE" -e 'const version = process.versions.node; const [major, minor] = version.split(".").map(Number); process.exit(/^\d+\.\d+\.\d+$/.test(version) && ((major === 24 && minor >= 16) || (major === 26 && minor >= 1) || major > 26) ? 0 : 1)' 2>/dev/null
-  else
-    [ "$("$CHECK_NODE" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 24 ]
-  fi
+  "$CHECK_NODE" -e 'const version = process.versions.node; const [major, minor, patch] = version.split(".").map(Number); process.exit(/^\d+\.\d+\.\d+$/.test(version) && ((major === 24 && (minor > 22 || (minor === 22 && patch >= 1))) || (major === 26 && (minor > 12 || (minor === 12 && patch >= 1))) || major > 26) ? 0 : 1)' 2>/dev/null
 }
 
 ensure_node() {
   NODE_INSTALL_REQUIREMENT="${1:-runtime}"
-  if [ "$NODE_INSTALL_REQUIREMENT" = source ]; then
-    NODE_INSTALL_RANGE=">=24.16.0 <25 || >=26.1.0 (source development dependencies)"
-  else
-    NODE_INSTALL_RANGE=">=24"
-  fi
+  NODE_INSTALL_RANGE=">=24.22.1 <25 || >=26.12.1"
   if node_install_compatible; then
     # A source install checks twice, for the runtime and then for the build;
     # the same Node is reported once.
@@ -923,6 +953,10 @@ ensure_node() {
       info "Installing Node 24 via NodeSource (dnf)... commands shown as they run"
       run_nodesource_setup https://rpm.nodesource.com/setup_24.x
       set -x; run_privileged dnf install -y nodejs; set +x
+    elif command -v pacman >/dev/null 2>&1; then
+      # Arch packages Node 24 LTS itself; NodeSource has no pacman repository.
+      info "Installing Node 24 LTS (pacman)... commands shown as they run"
+      set -x; pacman_install nodejs-lts-krypton npm || { set +x; fail "Could not install Node 24 (nodejs-lts-krypton). Run 'sudo pacman -Syu nodejs-lts-krypton npm' (it replaces an older nodejs package) and re-run."; }; set +x
     else
       fail "Node $NODE_INSTALL_RANGE is required. Install it for your distro (https://nodejs.org) and re-run. (Immutable/declarative distros: add nodejs_24 to your system config.)"
     fi
@@ -1361,6 +1395,71 @@ warn_if_ffmpeg_missing() {
   warn "ffmpeg's download failed during this install, so voice notes can't be transcribed on this machine yet. Everything else works. To fetch it, run the installer again: curl -fsSL https://omnesis.dev/install.sh | sh"
 }
 
+# For a few minutes after a version is published, npm's registry can list it
+# in the package's metadata while the version's tarball still answers 404, and
+# a dependency's metadata can lag behind a release that requires its new
+# version (ETARGET). A global install resolves the newest dependency in each
+# caret range, so it meets this whenever one of them was published moments
+# earlier, and the same install succeeds once the registry catches up. npm
+# retries a dropped connection or a timeout on its own, but never a 404.
+#
+# The registry usually catches up within seconds, but npm's CDN keeps a 404
+# for a tarball for up to five minutes (it sends `cache-control: public,
+# max-age=300`). Once a 404 is in that cache, every attempt in the next five
+# minutes gets it again, even after the tarball arrives. The pauses below, one
+# after each failed attempt, start short for the common case and add up to
+# five and a half minutes, so the last attempt asks after any cached 404 has
+# expired. A version that really is missing still fails within about six
+# minutes, with npm's own error. packages/cli/src/update/npm-publish-lag.ts
+# waits the same pauses for `omnesis update`.
+NPM_PUBLISH_LAG_WAITS="30 60 120 120"
+# One attempt more than there are pauses.
+NPM_PUBLISH_LAG_ATTEMPTS=5
+
+# The pause in seconds after failed attempt $1, or nothing after the last.
+npm_publish_lag_wait() {
+  printf '%s\n' "$NPM_PUBLISH_LAG_WAITS" | awk -v attempt="$1" '{ print $attempt }'
+}
+
+# Whether the npm logs in directory $1 show a version the registry lists but
+# does not serve yet. packages/cli/src/update/npm-publish-lag.ts matches the
+# same lines for `omnesis update`.
+npm_publish_lag() {
+  cat "$1"/*.log 2>/dev/null | grep -Eq '404 Not Found - GET [^ ]+\.tgz|code ETARGET'
+}
+
+# `npm install -g` with its arguments in "$@", tried again while npm reports a
+# version it lists but does not serve yet. Any other failure returns npm's
+# exit code at once. The cause is read from the debug log npm writes into a
+# private directory, so the terminal keeps npm's output as it is. The logs are
+# kept after a failure that wrote them, where npm's error says they are.
+npm_install_global() {
+  NPM_LOG_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/omnesis-npm-logs.XXXXXX")" ||
+    fail "Could not create a private temporary directory for npm's logs."
+  NPM_INSTALL_ATTEMPT=1
+  while :; do
+    NPM_LOG_DIR="$NPM_LOG_ROOT/attempt-$NPM_INSTALL_ATTEMPT"
+    NPM_INSTALL_STATUS=0
+    npm install -g "$@" --logs-dir "$NPM_LOG_DIR" || NPM_INSTALL_STATUS=$?
+    if [ "$NPM_INSTALL_STATUS" = 0 ]; then
+      rm -rf "$NPM_LOG_ROOT"
+      return 0
+    fi
+    if ! npm_publish_lag "$NPM_LOG_DIR"; then
+      rmdir "$NPM_LOG_ROOT" 2>/dev/null || true
+      return "$NPM_INSTALL_STATUS"
+    fi
+    NPM_RETRY_WAIT="$(npm_publish_lag_wait "$NPM_INSTALL_ATTEMPT")"
+    if [ -z "$NPM_RETRY_WAIT" ]; then
+      warn "npm still could not download a version it lists after $NPM_PUBLISH_LAG_ATTEMPTS attempts. A version published in the last few minutes can do this; wait a few minutes and run the installer again."
+      return "$NPM_INSTALL_STATUS"
+    fi
+    warn "npm lists a version it does not serve yet, which happens for a few minutes after one is published (attempt $NPM_INSTALL_ATTEMPT of $NPM_PUBLISH_LAG_ATTEMPTS); retrying in ${NPM_RETRY_WAIT}s."
+    sleep "$NPM_RETRY_WAIT"
+    NPM_INSTALL_ATTEMPT=$((NPM_INSTALL_ATTEMPT + 1))
+  done
+}
+
 install_package() {
   ensure_writable_prefix
   PACKAGE_PREFIX="$(npm prefix -g)"
@@ -1415,7 +1514,7 @@ install_package() {
   fi
   info "Installing $SPEC globally (native modules fetch their own prebuilds here)..."
   # shellcheck disable=SC2046
-  npm install -g "$SPEC" $(npm_flags)
+  npm_install_global "$SPEC" $(npm_flags)
   OMNESIS_BIN="$PACKAGE_BIN_DIR/omnesis"
   [ -x "$OMNESIS_BIN" ] || fail "npm install succeeded but its direct omnesis binary is missing at $OMNESIS_BIN."
   package_entry_owned_by_prefix "$OMNESIS_BIN" "$PACKAGE_PREFIX" || \
@@ -1713,16 +1812,36 @@ function discardStaleClaim(candidate) {
   } catch {}
 }
 function releaseGuard(claim) { try { fs.unlinkSync(claim); } catch {} }
-function retire(expectedId, requireStale = false, observedUpdated = Number.POSITIVE_INFINITY) {
+function lockGeneration() {
+  try {
+    const stat = fs.lstatSync(lockDir);
+    return stat.isDirectory()
+      ? { dev: stat.dev, ino: stat.ino, birthtimeMs: stat.birthtimeMs, mtimeMs: stat.mtimeMs }
+      : null;
+  } catch { return null; }
+}
+function sameGeneration(a, b) {
+  return !!a && !!b && a.dev === b.dev && a.ino === b.ino && a.birthtimeMs === b.birthtimeMs;
+}
+// Retire the lock directory under the claim guard. A caller that judged the
+// lock stale passes what it observed: the directory, its owner and its age.
+// The guard then retires only that same directory with that same owner, still
+// stale, so a successor that replaced it in between, even one that has not
+// written its owner file yet, is never retired on an older observation.
+function retire(expectedId, stale = null, generation = stale?.generation) {
   const claim = claimGuard();
   if (!claim) return expectedId && readOwner()?.id !== expectedId ? "not-owner" : "busy";
   const owner = readOwner();
   if (expectedId && owner?.id !== expectedId) { releaseGuard(claim); return "not-owner"; }
-  const updated = owner ? Date.parse(owner.updatedAt) : observedUpdated;
-  const age = Date.now() - updated;
-  if (requireStale && ((Number.isFinite(updated) && age < staleMs) || (owner && (alive(owner) || groupAlive(owner))))) {
-    releaseGuard(claim);
-    return "busy";
+  if (generation && !sameGeneration(lockGeneration(), generation)) { releaseGuard(claim); return "busy"; }
+  if (stale) {
+    const updated = owner ? Date.parse(owner.updatedAt) : stale.updated;
+    const age = Date.now() - updated;
+    if ((owner?.id ?? null) !== stale.ownerId || (Number.isFinite(updated) && age < staleMs) ||
+        (owner && (alive(owner) || groupAlive(owner)))) {
+      releaseGuard(claim);
+      return "busy";
+    }
   }
   const retired = lockDir + ".retired-" + process.pid + "-" + crypto.randomUUID();
   try {
@@ -1735,7 +1854,8 @@ function retire(expectedId, requireStale = false, observedUpdated = Number.POSIT
     releaseGuard(claim);
     return expectedId && readOwner()?.id !== expectedId ? "not-owner" : "busy";
   }
-  fs.rmSync(retired, { recursive: true, force: true });
+  // The lock is free once renamed; a leftover retired directory is only litter.
+  try { fs.rmSync(retired, { recursive: true, force: true }); } catch {}
   return "retired";
 }
 if (command === "adopt") {
@@ -1795,10 +1915,12 @@ if (command !== "acquire" || !configDir || !value || !/^\d+$/.test(pidArg || "")
 fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
 function tryAcquire() {
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    let created = false;
+    let made = false;
+    let created = null;
     try {
       fs.mkdirSync(lockDir, { mode: 0o700 });
-      created = true;
+      made = true;
+      created = lockGeneration();
       const now = new Date().toISOString();
       const pid = Number(pidArg);
       const owner = { version: 1, id: crypto.randomUUID(), owner: value, pid,
@@ -1807,18 +1929,25 @@ function tryAcquire() {
       process.stdout.write(owner.id);
       process.exit(0);
     } catch (error) {
-      if (error?.code !== "EEXIST") {
-        if (created) retire();
+      if (made) {
+        // A directory that vanished before it held its owner was retired by
+        // another process: contend again instead of failing.
+        if (error?.code === "ENOENT") continue;
+        if (created) retire(undefined, null, created);
         throw error;
       }
+      if (error?.code !== "EEXIST") throw error;
+      const generation = lockGeneration();
       const owner = readOwner();
-      let updated = Number.POSITIVE_INFINITY;
-      try { updated = owner ? Date.parse(owner.updatedAt) : fs.lstatSync(lockDir).mtimeMs; } catch {}
+      // Another process retired the lock between the two steps above: contend
+      // again rather than judge a directory that is no longer there.
+      if (!generation) continue;
+      const updated = owner ? Date.parse(owner.updatedAt) : generation.mtimeMs;
       const age = Date.now() - updated;
       if ((Number.isFinite(updated) && age < staleMs) || (owner && (alive(owner) || groupAlive(owner)))) {
         return { owner, exhausted: false };
       }
-      if (retire(owner?.id, true, updated) !== "retired") continue;
+      if (retire(owner?.id, { ownerId: owner?.id ?? null, updated, generation }) !== "retired") continue;
     }
   }
   return { owner: null, exhausted: true };
@@ -1918,6 +2047,47 @@ daemon_recovery() {
 EOF
 }
 
+render_source_current_node_selection() {
+  cat <<'EOF'
+# Prefer a supported Node, including Homebrew's keg-only Node 24.
+omnesis_node_supported() {
+  "$1" -e 'const v=process.versions.node; const [a,b,c]=v.split(".").map(Number); process.exit(/^\d+\.\d+\.\d+$/.test(v) && ((a===24 && (b>22 || (b===22 && c>=1))) || (a===26 && (b>12 || (b===12 && c>=1))) || a>26) ? 0 : 1)' >/dev/null 2>&1
+}
+if ! omnesis_node_supported node; then
+  for HOMEBREW_NODE_PREFIX in "${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
+    if [ -n "$HOMEBREW_NODE_PREFIX" ] && omnesis_node_supported "$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node"; then
+      PATH="$HOMEBREW_NODE_PREFIX/opt/node@24/bin:$PATH"
+      export PATH
+      break
+    fi
+  done
+fi
+if ! omnesis_node_supported node; then
+  printf '%s\n' "Omnesis requires Node >=24.22.1 <25 or >=26.12.1. Upgrade Node, select it on PATH, and retry. No update has been started." >&2
+  exit 1
+fi
+EOF
+}
+
+render_source_legacy_node_selection() {
+  cat <<'EOF'
+# Homebrew installs node@24 keg-only. When the caller's PATH has no Node 24 or
+# newer, run that keg instead.
+case "$(node --version 2>/dev/null)" in
+  v2[4-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) ;;
+  *)
+    for HOMEBREW_NODE_PREFIX in "${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
+      if [ -n "$HOMEBREW_NODE_PREFIX" ] && [ -x "$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node" ]; then
+        PATH="$HOMEBREW_NODE_PREFIX/opt/node@24/bin:$PATH"
+        export PATH
+        break
+      fi
+    done
+    ;;
+esac
+EOF
+}
+
 render_source_wrapper() {
   SOURCE_ROOT="$1"
   SOURCE_DEPENDENCY_KIND=f
@@ -1932,9 +2102,17 @@ render_source_wrapper() {
   UPDATE_REFUSAL_GUARD='[ "${1:-}" != "update" ] && ! daemon_recovery "$@"'
   DAEMON_RECOVERY_FUNCTION="$(render_source_daemon_recovery)
 "
+  SOURCE_RUNTIME_AUTHORITY='# Only an installed source launcher grants production runtime authority.
+OMNESIS_RUNTIME_MODE="${OMNESIS_RUNTIME_MODE-production}"
+export OMNESIS_RUNTIME_MODE
+'
+  # The legacy bootstrap must remain byte-identical to its released owner.
+  # Installation selects a supported Node before either renderer is used.
+  SOURCE_NODE_SELECTION="$(render_source_current_node_selection)"
   case "${2:-current}" in
     current) ;;
     legacy)
+      SOURCE_NODE_SELECTION="$(render_source_legacy_node_selection)"
       SOURCE_DEPENDENCY_KIND=x
       SOURCE_DEPENDENCY_PATH=node_modules/.bin/tsx
       SOURCE_CLI_COMMAND='"$SOURCE_ROOT/node_modules/.bin/tsx"'
@@ -1942,6 +2120,7 @@ render_source_wrapper() {
       NPM_TRUST_FUNCTION=""
       UPDATE_REFUSAL_GUARD='[ "${1:-}" != "update" ]'
       DAEMON_RECOVERY_FUNCTION=""
+      SOURCE_RUNTIME_AUTHORITY=""
       ;;
     *) return 1 ;;
   esac
@@ -1953,21 +2132,8 @@ render_source_wrapper() {
 SOURCE_ROOT=$SOURCE_ROOT_LITERAL
 DEFAULT_CONFIG_DIR=$CONFIG_DIR_LITERAL
 UPDATE_LOCK_HELPER=$UPDATE_LOCK_HELPER_LITERAL
-# Homebrew installs node@24 keg-only. When the caller's PATH has no Node 24 or
-# newer, run that keg instead.
-case "\$(node --version 2>/dev/null)" in
-  v2[4-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) ;;
-  *)
-    for HOMEBREW_NODE_PREFIX in "\${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
-      if [ -n "\$HOMEBREW_NODE_PREFIX" ] && [ -x "\$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node" ]; then
-        PATH="\$HOMEBREW_NODE_PREFIX/opt/node@24/bin:\$PATH"
-        export PATH
-        break
-      fi
-    done
-    ;;
-esac
-RUNTIME_CONFIG_DIR="\${OMNESIS_CONFIG_DIR:-\$DEFAULT_CONFIG_DIR}"
+${SOURCE_NODE_SELECTION}
+${SOURCE_RUNTIME_AUTHORITY}RUNTIME_CONFIG_DIR="\${OMNESIS_CONFIG_DIR:-\$DEFAULT_CONFIG_DIR}"
 UPDATE_LOCK_ACQUIRED=0
 UPDATE_LOCK_HANDOFF=0
 UPDATE_LOCK_HEARTBEAT_PID=""
@@ -5085,6 +5251,45 @@ process.stdin.on("end", () => {
 });' "$1" 2>/dev/null || true
 }
 
+# The pairing code from --code-file (or OMNESIS_PAIRING_CODE_FILE), into
+# PAIR_CODE. Only the collector role redeems it with `omnesis pair`, which reads
+# it back from a private file; the variable alone is ignored by other roles.
+# The file must be its owner's alone: a code other users can read is a
+# credential they can redeem first.
+read_pairing_code_file() {
+  [ -n "$PAIR_CODE_FILE" ] || return 0
+  if [ "$COLLECTOR" != 1 ]; then
+    [ "$PAIR_CODE_FILE_FLAG" = 0 ] || fail "--code-file is only meaningful with --collector."
+    PAIR_CODE_FILE=""
+    return 0
+  fi
+  [ "$PAIR_CODE_FLAG" = 0 ] || fail "--code and --code-file both name the pairing code; give one."
+  [ -f "$PAIR_CODE_FILE" ] && [ -r "$PAIR_CODE_FILE" ] || \
+    fail "The pairing code file $PAIR_CODE_FILE is not a readable file."
+  PAIR_CODE_FILE_MODE="$(ls -ln "$PAIR_CODE_FILE" 2>/dev/null | cut -c5-10)"
+  case "$PAIR_CODE_FILE_MODE" in
+    ------) ;;
+    *) fail "The pairing code file $PAIR_CODE_FILE is open to other users; make it owner-only (chmod 600 $PAIR_CODE_FILE) and re-run." ;;
+  esac
+  PAIR_CODE="$(tr -d ' \t\r\n' < "$PAIR_CODE_FILE")"
+  [ -n "$PAIR_CODE" ] || fail "The pairing code file $PAIR_CODE_FILE is empty."
+  PAIR_CODE_FLAG=1
+}
+
+# Write PAIR_CODE to an owner-only file in $1 for `omnesis pair --code-file`,
+# into PAIR_CODE_TMP. Inside the config directory, which a Docker collector
+# also sees at the same path; removed once the redeem returns, and on exit.
+write_pairing_code_tmp() {
+  # mktemp creates the file exclusively, with a random name and mode 0600, so
+  # nothing planted at a guessable name in a directory another user can write
+  # (the Docker collector directory belongs to the container's user) is
+  # followed or overwritten.
+  PAIR_CODE_TMP="$( umask 077; mkdir -p "$1" && mktemp "$1/.pairing-code.XXXXXX" )" || \
+    fail "Could not create a private file for the pairing code in $1."
+  printf '%s\n' "$PAIR_CODE" > "$PAIR_CODE_TMP" || \
+    fail "Could not write the pairing code to a private file in $1."
+}
+
 # The single-use pairing code, into PAIR_CODE, for a device of the kind named
 # in $1. Read from the terminal by default: under `curl | sh` stdin is the
 # script, and a code passed on the command line lands in shell history, which
@@ -5139,6 +5344,42 @@ collector_pair_name() {
   else printf '%s-collector' "$PAIR_STEM"; fi
 }
 
+# A gateway behind Cloudflare Access answers only requests carrying a service
+# token. Both halves are needed, the secret only from a file (an argument would
+# land in shell history), and the gateway must be named: Access sits in front
+# of a public hostname, never one found by browsing the LAN.
+validate_access_flags() {
+  [ -n "$ACCESS_CLIENT_ID" ] || [ -n "$ACCESS_CLIENT_SECRET_FILE" ] || return 0
+  [ "$COLLECTOR" = 1 ] || \
+    fail "--access-client-id and --access-client-secret-file are only meaningful with --collector."
+  [ "$DOCKER" = 0 ] || \
+    fail "--access-client-id and --access-client-secret-file configure a native collector; under --docker, set OMNESIS_ACCESS_CLIENT_ID, OMNESIS_ACCESS_CLIENT_SECRET_FILE and OMNESIS_ACCESS_GATEWAY_URL for the collector container instead."
+  [ -n "$ACCESS_CLIENT_ID" ] || fail "--access-client-secret-file needs --access-client-id, the token's client id."
+  [ -n "$ACCESS_CLIENT_SECRET_FILE" ] || \
+    fail "--access-client-id needs --access-client-secret-file, a file holding the token's client secret."
+  [ -r "$ACCESS_CLIENT_SECRET_FILE" ] || \
+    fail "--access-client-secret-file $ACCESS_CLIENT_SECRET_FILE is not a readable file."
+  [ "$PAIR_GATEWAY_URL_FLAG" = 1 ] || \
+    fail "A Cloudflare Access service token needs --gateway-url: name the gateway's Access hostname, for example --gateway-url https://omnesis.example.com."
+}
+
+# Save the Access service token before anything dials the gateway, so the
+# redeem and the collector daemon both send it, bound to the gateway named
+# here: no other URL this machine is later pointed at receives it. After the
+# keyring step, so the saved secret is sealed by this host's root key when
+# there is one.
+collector_save_access_token() {
+  [ -n "$ACCESS_CLIENT_ID" ] || return 0
+  # The CLI installed is the latest release, which may predate the command;
+  # without it there is no way to send the token, so stop before pairing.
+  "$OMNESIS_BIN" gateway --help 2>/dev/null | grep -q -- 'access-token' || \
+    fail "The Omnesis release installed here cannot save a Cloudflare Access service token; nothing was paired. Install a release that has \`omnesis gateway access-token\`, or run the collector without --access-client-id."
+  info "Saving the Cloudflare Access service token $ACCESS_CLIENT_ID..."
+  "$OMNESIS_BIN" gateway access-token set --gateway-url "$PAIR_GATEWAY_URL" \
+    --id "$ACCESS_CLIENT_ID" --secret-file "$ACCESS_CLIENT_SECRET_FILE" </dev/null || \
+    fail "Could not save the Cloudflare Access service token; nothing was paired. Its message above says why."
+}
+
 # Redeem the code and save the device token. The token file is what the
 # collector daemon authenticates with from here on.
 collector_pair() {
@@ -5147,6 +5388,12 @@ collector_pair() {
   # (naming the device and its gateway) and the daemon completes it.
   rm -f "$CONFIG_DIR/collector-pairing-state.json"
   set -- pair "$PAIR_CODE" --gateway-url "$PAIR_GATEWAY_URL"
+  # This installer is the newest, the CLI it installed may be an older release:
+  # one without `pair --code-file` takes the code as its argument.
+  if "$OMNESIS_BIN" pair --help 2>/dev/null | grep -q -- '--code-file'; then
+    write_pairing_code_tmp "$CONFIG_DIR"
+    set -- pair --code-file "$PAIR_CODE_TMP" --gateway-url "$PAIR_GATEWAY_URL"
+  fi
   if [ -n "$PAIR_FINGERPRINT" ]; then
     set -- "$@" --trust-fingerprint "$PAIR_FINGERPRINT"
   fi
@@ -5168,6 +5415,7 @@ collector_pair() {
   else
     "$OMNESIS_BIN" "$@" </dev/null || PAIR_STATUS=$?
   fi
+  [ -z "$PAIR_CODE_TMP" ] || rm -f "$PAIR_CODE_TMP"
   PAIR_OK=0; [ "$PAIR_STATUS" = 0 ] && PAIR_OK=1
   if [ "$PAIR_OK" = 0 ]; then
     RETRY_FLAGS="--gateway-url $PAIR_GATEWAY_URL"
@@ -6294,6 +6542,10 @@ docker_require_writable_dirs() {
 docker_prepare_dirs() {
   mkdir -p "$CONFIG_DIR"
   chmod 700 "$CONFIG_DIR" 2>/dev/null || true
+  if [ "$COLLECTOR" = 0 ]; then
+    record_telemetry_notice
+    docker_own_path "$CONFIG_DIR/telemetry-notice-v1"
+  fi
   if [ "$COLLECTOR" = 1 ]; then
     mkdir -p "$CONFIG_DIR/collector"
     chmod 700 "$CONFIG_DIR/collector" 2>/dev/null || true
@@ -6424,6 +6676,7 @@ docker_compose_gateway_service() {
   [ "$DOCKER_COMBINED" = 1 ] || printf '    init: true\n'
   printf '    cap_drop: [ALL]\n    security_opt: ["no-new-privileges:true"]\n'
   printf '    user: "%s:%s"\n' "$DOCKER_DAEMON_UID" "$DOCKER_DAEMON_GID"
+  docker_compose_writable_home
   if [ "$DOCKER_NETWORK" = host ]; then
     printf '    network_mode: host\n'
   else
@@ -6439,6 +6692,8 @@ docker_compose_gateway_service() {
   [ "$DOCKER_COMBINED" = 0 ] || docker_compose_shared_folders
   printf '    environment:\n'
   printf '      - OMNESIS_CONFIG_DIR=%s\n' "$CONFIG_DIR"
+  printf '      - OMNESIS_RUNTIME_MODE=${OMNESIS_RUNTIME_MODE:-production}\n'
+  printf '      - OMNESIS_TELEMETRY=${OMNESIS_TELEMETRY:-on}\n'
   printf '      - OMNESIS_LOG_LEVEL=%s\n' "$LOG_LEVEL"
   docker_compose_host_home
   [ "$DOCKER_NETWORK" != host ] || printf '      - OMNESIS_OAUTH_CALLBACK_HOST=127.0.0.1\n'
@@ -6502,6 +6757,14 @@ docker_compose_shared_folders() {
   printf '      # shared-folders:end\n'
 }
 
+# Dependencies such as smart-whisper create caches under HOME on import. The
+# host uid need not own the image's home; keep these disposable caches private
+# to each daemon while models and credentials stay in the config mount.
+docker_compose_writable_home() {
+  printf '    tmpfs:\n'
+  printf '      - /home/omnesis:uid=%s,gid=%s,mode=0700,size=16m\n' "$DOCKER_DAEMON_UID" "$DOCKER_DAEMON_GID"
+}
+
 # The home of this account on this host, for the CLI and the collector in the
 # containers: a path the operator types with `~` means this home, not the
 # container's. Left out for a home the compose file cannot carry plainly.
@@ -6554,6 +6817,7 @@ docker_compose_collector_service() {
   fi
   printf '    init: true\n    cap_drop: [ALL]\n    security_opt: ["no-new-privileges:true"]\n'
   printf '    user: "%s:%s"\n' "$DOCKER_DAEMON_UID" "$DOCKER_DAEMON_GID"
+  docker_compose_writable_home
   if [ "$DOCKER_NETWORK" = host ]; then
     printf '    network_mode: host\n'
   else
@@ -8126,6 +8390,11 @@ for NAME in $(env | sed -n 's/^\(OMNESIS_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
     # to say.
     OMNESIS_DOCKER_HOST_RESTART|OMNESIS_DOCKER_LAUNCHER) continue ;;
     OMNESIS_HOST_HOME|OMNESIS_HOST_CWD|OMNESIS_DOCKER_SHARE_REQUEST) continue ;;
+    # The Access service token is the collector container's, set in its compose
+    # environment. Forwarding a host copy would put the secret on the docker
+    # command line, where any local user can read it, and the secret file names
+    # a host path the container does not mount.
+    OMNESIS_ACCESS_CLIENT_SECRET|OMNESIS_ACCESS_CLIENT_SECRET_FILE) continue ;;
   esac
   # A value containing a newline makes `env` look like it listed another
   # variable; the default keeps that from ending the run under `set -u`.
@@ -8367,6 +8636,14 @@ docker_up() {
 # reads when it starts.
 docker_collector_pair() {
   set -- pair "$PAIR_CODE" --gateway-url "$PAIR_GATEWAY_URL"
+  # An image older than `pair --code-file` takes the code as its argument.
+  if "$OMNESIS_BIN" pair --help 2>/dev/null | grep -q -- '--code-file'; then
+    # The container reads the private copy as the daemon's user, which is not
+    # this one under root; the copy is then handed to that user alone.
+    write_pairing_code_tmp "$CONFIG_DIR/collector"
+    docker_own_path "$PAIR_CODE_TMP"
+    set -- pair --code-file "$PAIR_CODE_TMP" --gateway-url "$PAIR_GATEWAY_URL"
+  fi
   if [ -n "$PAIR_FINGERPRINT" ]; then
     set -- "$@" --trust-fingerprint "$PAIR_FINGERPRINT"
   fi
@@ -8387,6 +8664,7 @@ docker_collector_pair() {
   PAIR_ESC="$(printf '\033')"
   DOCKER_DEVICE_NAME="$(tr -d '\r' < "$PAIR_OUTPUT" 2>/dev/null | sed "s/$PAIR_ESC\[[0-9;]*m//g" \
     | sed -n 's/^Paired as \(.*\) (collector) id=.*$/\1/p' | head -n 1)"
+  [ -z "$PAIR_CODE_TMP" ] || rm -f "$PAIR_CODE_TMP"
   PAIR_OK=0; [ "$PAIR_STATUS" = 0 ] && PAIR_OK=1
   if [ "$PAIR_OK" = 0 ]; then
     RETRY_FLAGS="--docker --collector --gateway-url $PAIR_GATEWAY_URL"
@@ -9612,6 +9890,9 @@ parse_args() {
       --gateway-url) PAIR_GATEWAY_URL="$2"; PAIR_GATEWAY_URL_FLAG=1; shift 2 ;;
       --trust-fingerprint) PAIR_FINGERPRINT="$2"; PAIR_FINGERPRINT_FLAG=1; shift 2 ;;
       --code)       PAIR_CODE="$2"; PAIR_CODE_FLAG=1; shift 2 ;;
+      --access-client-id) ACCESS_CLIENT_ID="$2"; shift 2 ;;
+      --access-client-secret-file) ACCESS_CLIENT_SECRET_FILE="$2"; shift 2 ;;
+      --code-file)  PAIR_CODE_FILE="$2"; PAIR_CODE_FILE_FLAG=1; shift 2 ;;
       --docker)     DOCKER=1; shift ;;
       --combined) DOCKER_COMBINED=1; shift ;;
       --gateway-only) DOCKER_GATEWAY_ONLY=1; shift ;;
@@ -9638,6 +9919,35 @@ parse_args() {
       *) fail "Unknown flag: $1" ;;
     esac
   done
+}
+
+print_telemetry_notice() {
+  [ "$CLIENT_ONLY" = 0 ] || return 0
+  info "Omnesis includes minimal installation telemetry, enabled by default."
+  info "Once a day it shares the gateway version, public Git commit (or custom), OS,"
+  info "CPU architecture and a random identifier derived locally that rotates monthly."
+  info "No personal content, connected accounts or conversations are collected."
+  info "Disable at any time: omnesis config set /telemetry/enabled false"
+  info "or set OMNESIS_TELEMETRY=off in the gateway environment before starting it."
+  info "Details: https://github.com/omnesis-dev/Omnesis/blob/main/TELEMETRY.md"
+  echo ""
+}
+
+record_telemetry_notice() {
+  # This records installer disclosure, independently of the portal's acknowledgement.
+  # Failure leaves reporting waiting for the portal; installation still works.
+  [ "$CLIENT_ONLY" = 0 ] || return 0
+  ( umask 077; mkdir -p "$CONFIG_DIR" && touch "$CONFIG_DIR/telemetry-notice-v1" ) || \
+    warn "Telemetry notice could not be recorded; reporting will wait for the portal."
+  TELEMETRY_ENV_NORMALIZED=$(printf '%s' "${OMNESIS_TELEMETRY:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+  case "$TELEMETRY_ENV_NORMALIZED" in
+    off|false|0|no) set_env OMNESIS_TELEMETRY off ;;
+  esac
+  # A fixture's service manager starts with a fresh environment. Retain its
+  # explicit isolation identity even if a test later enables the preference.
+  if [ "${OMNESIS_TEST_INSTANCE:-}" = 1 ]; then
+    set_env OMNESIS_TEST_INSTANCE 1
+  fi
 }
 
 main() {
@@ -9782,9 +10092,11 @@ main() {
     [ "$PAIR_FINGERPRINT_FLAG" = 0 ] || fail "--trust-fingerprint is only meaningful with --collector, --openclaw or --hermes."
     [ "$PAIR_CODE_FLAG" = 0 ] || fail "--code is only meaningful with --collector, --openclaw or --hermes."
   fi
+  read_pairing_code_file
   if [ "$EMBEDDER_FLAG" = 1 ] && [ "$WANT_MODEL" = 0 ]; then
     fail "--embedder names a model to install; it cannot be combined with --no-model, --client-only, --collector, --openclaw or --hermes."
   fi
+  validate_access_flags
   if [ "$CLIENT_ONLY_FLAG" = 1 ]; then
     [ "$GATEWAY_PORT_EXPLICIT" = 0 ] || fail "--port cannot be used with --client-only."
     [ "$MKCERT_EXPLICIT" = 0 ] || fail "--mkcert cannot be used with --client-only."
@@ -9808,6 +10120,7 @@ main() {
   printf ''"$C_BOLD"'Omnesis installer'"$C_RESET"' — fully local, fully private.\n'
   echo ""
   detect_platform
+  print_telemetry_notice
   plan_beside_docker
   note_registered_services
   plan_existing_update
@@ -9834,6 +10147,7 @@ main() {
     return 0
   fi
   if [ "$UPDATE_EXISTING" = 1 ]; then
+    record_telemetry_notice
     update_existing_install
     return 0
   fi
@@ -9875,6 +10189,7 @@ main() {
     if [ "$COLLECTOR" = 1 ]; then
       setup_collector_storage_keys
       resolve_gateway
+      collector_save_access_token
       read_pairing_code collector
       collector_pair
       collector_register_service
@@ -9935,6 +10250,7 @@ main() {
   fi
   setup_keyring_init
   setup_keyring_migrate
+  record_telemetry_notice
   start_services
   PACKAGE_SERVICE_REBOUND=1
   if [ "$WANT_SERVICE" = 1 ] && { ! restart_package_service_for_wrapper gateway ||

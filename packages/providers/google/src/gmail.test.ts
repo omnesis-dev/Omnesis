@@ -9,7 +9,12 @@ import {
 } from "@omnesis/core";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { GmailSource, gmailMessageUrl } from "./gmail.js";
-import { createMockGmail, createGmailSource, makeGmailMessage } from "./testing/mock-google.js";
+import {
+  createMockGmail,
+  createGmailSource,
+  makeGmailMessage,
+  syncGmailBackfill,
+} from "./testing/mock-google.js";
 
 describe("GmailSource", () => {
   let gmail: ReturnType<typeof createMockGmail>;
@@ -120,8 +125,8 @@ describe("GmailSource", () => {
 
     test("transitions to incremental at twice messagesTotal even if pagination has more", async () => {
       // Gmail's listMessages can keep serving past messagesTotal due to
-      // in-flight churn. Without a count-based escape, the cursor could stay
-      // in bootstrap forever and never pick up new mail via history.list.
+      // in-flight churn. The count guard bounds that listing even while
+      // live history continues to keep recent changes current.
       gmail.users.messages.list = vi.fn(() =>
         Promise.resolve({
           data: { messages: [{ id: "last-1" }], nextPageToken: "page-99" },
@@ -140,14 +145,15 @@ describe("GmailSource", () => {
         processedDocs: 99,
         bootstrapHistoryId: "history-pinned",
       };
-      const result = await source.sync(cursor);
+      const result = await syncGmailBackfill(source, cursor);
 
       const out = result.cursor as any;
       expect(out.phase).toBe("incremental");
-      expect(out.historyId).toBe("history-pinned");
+      expect(out.historyId).toBe("history-2");
       expect(out.pageToken).toBeUndefined();
       expect(out.bootstrapHistoryId).toBeUndefined();
-      expect(result.hasMore).toBe(false);
+      expect(result.hasMore).toBe(true);
+      expect((await source.sync(result.cursor)).hasMore).toBe(false);
     });
 
     test("pins bootstrapHistoryId on the first bootstrap page", async () => {
@@ -1022,6 +1028,51 @@ describe("GmailSource", () => {
     });
   });
 
+  describe("direction, triage state and reply identifiers", () => {
+    function setup(overrides: Parameters<typeof makeGmailMessage>[1]) {
+      const msg = makeGmailMessage("msg-1", { internalDate: "1704067200000", ...overrides });
+      gmail.users.messages.list = vi.fn(() =>
+        Promise.resolve({ data: { messages: [{ id: "msg-1" }] } }),
+      );
+      gmail.users.messages.get = vi.fn(() => Promise.resolve({ data: msg }));
+    }
+
+    test("a received unread message exposes thread and header identifiers", async () => {
+      setup({
+        labelIds: ["INBOX", "UNREAD"],
+        extraHeaders: [
+          { name: "Message-ID", value: "<m1@mail.example.com>" },
+          { name: "In-Reply-To", value: "<m0@mail.example.com>" },
+          { name: "References", value: "<m00@mail.example.com> <m0@mail.example.com>" },
+        ],
+      });
+      const extra = (await source.sync(null)).documents[0].metadata.extra!;
+      expect(extra).toMatchObject({
+        threadId: "thread-msg-1",
+        direction: "received",
+        unread: true,
+        archived: false,
+        starred: false,
+        messageId: "<m1@mail.example.com>",
+        inReplyTo: "<m0@mail.example.com>",
+        references: ["<m00@mail.example.com>", "<m0@mail.example.com>"],
+      });
+    });
+
+    test("a sent message is outbound and read", async () => {
+      setup({ labelIds: ["SENT"], from: "test@example.com", to: "other@example.com" });
+      const extra = (await source.sync(null)).documents[0].metadata.extra!;
+      expect(extra).toMatchObject({ direction: "sent", unread: false, archived: false });
+      expect(extra).not.toHaveProperty("inReplyTo");
+    });
+
+    test("a message with no inbox label is archived", async () => {
+      setup({ labelIds: ["STARRED"] });
+      const extra = (await source.sync(null)).documents[0].metadata.extra!;
+      expect(extra).toMatchObject({ archived: true, starred: true });
+    });
+  });
+
   describe("relevance score", () => {
     function setupSingleMessage(msgOverrides: Parameters<typeof makeGmailMessage>[1]) {
       const msg = makeGmailMessage("msg-1", { internalDate: "1704067200000", ...msgOverrides });
@@ -1103,7 +1154,7 @@ describe("GmailSource", () => {
 
     test("stacked negatives clamp to 0", async () => {
       setupSingleMessage({
-        labelIds: ["CATEGORY_PROMOTIONS", "DRAFT"],
+        labelIds: ["CATEGORY_PROMOTIONS"],
         extraHeaders: [
           { name: "List-Unsubscribe", value: "<mailto:unsub@example.com>" },
           { name: "Precedence", value: "bulk" },
@@ -1127,6 +1178,87 @@ describe("GmailSource", () => {
       });
       const result = await source.sync(null);
       expect(result.documents[0].metadata.relevanceScore).toBe(0.2);
+    });
+  });
+
+  describe("structured headers and drafts", () => {
+    function serve(msg: ReturnType<typeof makeGmailMessage>) {
+      gmail.users.messages.list = vi.fn(() =>
+        Promise.resolve({ data: { messages: [{ id: msg.id }] } }),
+      );
+      gmail.users.messages.get = vi.fn(() => Promise.resolve({ data: msg }));
+    }
+
+    test("emits structured addresses and raw labels in extra", async () => {
+      serve(
+        makeGmailMessage("msg-h", {
+          internalDate: "1704067200000",
+          labelIds: ["INBOX", "UNREAD", "Label_123"],
+          from: "Alice <alice@example.com>",
+          to: "Bob <bob@example.com>",
+          extraHeaders: [
+            { name: "Cc", value: "carol@example.com" },
+            { name: "Bcc", value: "alice@example.com" },
+            { name: "Reply-To", value: "bob@example.com" },
+          ],
+        }),
+      );
+      const extra = (await source.sync(null)).documents[0].metadata.extra!;
+      expect(extra.fromAddress).toBe("alice@example.com");
+      expect(extra.toAddresses).toEqual(["bob@example.com"]);
+      expect(extra.ccAddresses).toEqual(["carol@example.com"]);
+      expect(extra.bccAddresses).toEqual(["alice@example.com"]);
+      expect(extra.replyTo).toBe("bob@example.com");
+      expect(extra.gmailLabels).toEqual(["INBOX", "UNREAD", "Label_123"]);
+    });
+
+    test("keeps the message's non-transport headers in extra.rawHeaders", async () => {
+      serve(
+        makeGmailMessage("msg-raw", {
+          internalDate: "1704067200000",
+          labelIds: ["INBOX"],
+          from: "news@example.com",
+          to: "alice@example.com",
+          extraHeaders: [
+            { name: "List-Unsubscribe", value: "<mailto:unsub@example.com>" },
+            { name: "Precedence", value: "bulk" },
+            { name: "DKIM-Signature", value: "v=1; a=rsa-sha256; b=blob" },
+            { name: "Received", value: "from mail.example.com" },
+          ],
+        }),
+      );
+      const rawHeaders = (await source.sync(null)).documents[0].metadata.extra!
+        .rawHeaders as string[];
+      expect(rawHeaders).toContain("From: news@example.com");
+      expect(rawHeaders).toContain("List-Unsubscribe: <mailto:unsub@example.com>");
+      expect(rawHeaders).toContain("Precedence: bulk");
+      expect(rawHeaders.some((h) => /^(DKIM-Signature|Received):/.test(h))).toBe(false);
+    });
+
+    test("leaves reply-to out when the header is absent", async () => {
+      serve(
+        makeGmailMessage("msg-n", {
+          internalDate: "1704067200000",
+          labelIds: ["INBOX"],
+          from: "alice@example.com",
+        }),
+      );
+      const extra = (await source.sync(null)).documents[0].metadata.extra!;
+      expect(extra).not.toHaveProperty("replyTo");
+      expect(extra.ccAddresses).toEqual([]);
+      expect(extra.bccAddresses).toEqual([]);
+    });
+
+    test("skips a DRAFT-labelled message: the draft sync indexes it as gmail-draft", async () => {
+      serve(
+        makeGmailMessage("msg-d", {
+          internalDate: "1704067200000",
+          labelIds: ["DRAFT"],
+          from: "alice@example.com",
+        }),
+      );
+      const result = await source.sync(null);
+      expect(result.documents.filter((d) => d.externalId === "msg-d")).toEqual([]);
     });
   });
 
@@ -1565,6 +1697,104 @@ describe("GmailSource", () => {
       expect(parts[0].size).toBeNull();
     });
 
+    test.each(["decoded", "envelope"] as const)(
+      "bounds %s bytes despite understated attachment metadata and keeps the email",
+      async (mode) => {
+        const message = makeMessageWithAttachments("bounded-message");
+        message.payload.parts[1]!.body.size = 1;
+        gmail.users.messages.list = vi.fn(async () => ({
+          data: { messages: [{ id: message.id }] },
+        }));
+        gmail.users.messages.get = vi.fn(async () => ({ data: message }));
+        let closed = false;
+        async function* response() {
+          try {
+            yield mode === "decoded"
+              ? Buffer.from(JSON.stringify({ data: Buffer.alloc(128, 7).toString("base64url") }))
+              : Buffer.alloc(70_000, 0x61);
+          } finally {
+            closed = true;
+          }
+        }
+        gmail.users.messages.attachments.get = vi.fn(async () => ({ data: response() }));
+        const extract = vi.fn(async () => ({ text: "Unreachable", truncated: false }));
+        const bounded = createGmailSource(gmail, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 32,
+            maxTextLength: 100,
+            allowedTypes: ["application/pdf"],
+          },
+          extractAttachment: extract,
+        });
+        const result = await bounded.sync(null);
+        expect(result.documents).toHaveLength(1);
+        expect(result.documents[0]!.externalId).toBe(message.id);
+        expect(result.documents[0]!.metadata.extra?.attachments).toContainEqual(
+          expect.objectContaining({ filename: "report.pdf", reason: "too-large" }),
+        );
+        expect(extract).not.toHaveBeenCalled();
+        expect(closed).toBe(true);
+        expect(gmail.users.messages.attachments.get).toHaveBeenCalledWith(expect.any(Object), {
+          responseType: "stream",
+        });
+      },
+    );
+
+    test("a low attachment cap does not remove a deferred message body", async () => {
+      const text = "A fictional message body that is longer than the attachment byte ceiling.";
+      const message = makeGmailMessage("deferred-body", {
+        payload: {
+          mimeType: "text/plain",
+          headers: [{ name: "Subject", value: "Deferred body" }],
+          body: { attachmentId: "body", size: Buffer.byteLength(text) },
+        },
+      });
+      gmail.users.messages.list = vi.fn(async () => ({ data: { messages: [{ id: message.id }] } }));
+      gmail.users.messages.get = vi.fn(async () => ({ data: message }));
+      async function* response() {
+        yield Buffer.from(JSON.stringify({ data: Buffer.from(text).toString("base64url") }));
+      }
+      gmail.users.messages.attachments.get = vi.fn(async () => ({ data: response() }));
+      const bounded = createGmailSource(gmail, {
+        attachmentConfig: {
+          enabled: true,
+          maxSizeBytes: 32,
+          maxTextLength: 100,
+          allowedTypes: ["application/pdf"],
+        },
+      });
+      const result = await bounded.sync(null);
+      expect(result.documents).toHaveLength(1);
+      expect(result.documents[0]!.content).toContain(text);
+    });
+
+    test("extracts a streamed attachment exactly at the decoded byte limit", async () => {
+      const message = makeMessageWithAttachments("boundary-message");
+      message.payload.parts[1]!.body.size = 1;
+      gmail.users.messages.list = vi.fn(async () => ({ data: { messages: [{ id: message.id }] } }));
+      gmail.users.messages.get = vi.fn(async () => ({ data: message }));
+      async function* response() {
+        yield Buffer.from(JSON.stringify({ data: Buffer.alloc(32, 7).toString("base64url") }));
+      }
+      gmail.users.messages.attachments.get = vi.fn(async () => ({ data: response() }));
+      const extract = vi.fn(async () => ({ text: "Read content", truncated: false }));
+      const bounded = createGmailSource(gmail, {
+        attachmentConfig: {
+          enabled: true,
+          maxSizeBytes: 32,
+          maxTextLength: 100,
+          allowedTypes: ["application/pdf"],
+        },
+        extractAttachment: extract,
+      });
+      const result = await bounded.sync(null);
+      expect(result.documents).toHaveLength(2);
+      expect(extract).toHaveBeenCalledWith(Buffer.alloc(32, 7), "application/pdf", {
+        maxTextLength: 100,
+      });
+    });
+
     test("extracts PDF attachment and creates separate document", async () => {
       const attSource = createGmailSource(gmail, {
         attachmentConfig: {
@@ -1774,6 +2004,105 @@ describe("GmailSource", () => {
       expect(result.documents).toHaveLength(1);
       expect(result.documents[0].metadata.extra?.attachments).toBeUndefined();
     });
+
+    test.each(
+      ["backfill", "live-history", "incremental"].flatMap((lane) =>
+        [
+          { status: 500, kind: "transient", reason: undefined },
+          { status: 503, kind: "transient", reason: undefined },
+          { status: 429, kind: "rate-limit", reason: undefined },
+          { status: 403, kind: "rate-limit", reason: "userRateLimitExceeded" },
+          { status: 401, kind: "auth", reason: undefined },
+        ].map((failure) => ({ ...failure, lane })),
+      ),
+    )(
+      "a $status attachment response retains the $lane checkpoint until recovery",
+      async ({ status, kind, reason, lane }) => {
+        const active = createGmailSource(gmail, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 25_000_000,
+            allowedTypes: ["application/pdf"],
+            maxTextLength: 500_000,
+          },
+          extractAttachment: mockExtract,
+        });
+        gmail.users.messages.list = vi.fn(async () => ({ data: { messages: [{ id: "msg-1" }] } }));
+        gmail.users.messages.get = vi.fn(async () => ({
+          data: makeMessageWithAttachments("msg-1"),
+        }));
+        if (lane !== "backfill") {
+          gmail.users.history.list = vi.fn(async () => ({
+            data: {
+              historyId: "history-2",
+              history: [{ id: "history-2", messagesAdded: [{ message: { id: "msg-1" } }] }],
+            },
+          }));
+        }
+        const failure = Object.assign(new Error("Synthetic download refusal"), {
+          code: status,
+          errors: reason ? [{ reason }] : [],
+          response: { status, headers: { "retry-after": "3" } },
+        });
+        gmail.users.messages.attachments.get = vi
+          .fn()
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValue({
+            data: { data: Buffer.from("Recovered attachment").toString("base64url") },
+          });
+        const cursor = {
+          phase: lane === "incremental" ? "incremental" : "bootstrap",
+          historyId: "saved-history",
+          ...(lane === "incremental"
+            ? {}
+            : {
+                pageToken: "saved-page",
+                bootstrapHistoryId: "saved-history",
+                bootstrapStartedAt: "2024-01-02T00:00:00Z",
+              }),
+        };
+        const before = structuredClone(cursor);
+        let retryCursor: Parameters<typeof active.sync>[0] = cursor;
+        if (lane === "backfill") {
+          // An installed historical walk first adopts the independent live-history
+          // lane, then resumes this saved listing on the next page.
+          const livePage = await active.sync(cursor);
+          expect(cursor).toEqual(before);
+          expect(livePage.cursor).toMatchObject({
+            phase: "bootstrap",
+            pageToken: "saved-page",
+            bootstrapHistoryId: "saved-history",
+            bootstrapLive: { next: "backfill" },
+          });
+          expect(gmail.users.messages.attachments.get).not.toHaveBeenCalled();
+          retryCursor = livePage.cursor;
+        }
+        const beforeFailure = structuredClone(retryCursor);
+        await expect(active.sync(retryCursor)).rejects.toMatchObject({
+          kind,
+          ...(kind === "rate-limit" ? { retryAfterMs: 3000 } : {}),
+          ...(kind === "auth" ? { scope: "connection" } : {}),
+        });
+        expect(cursor).toEqual(before);
+        expect(retryCursor).toEqual(beforeFailure);
+        const recovered = await active.sync(retryCursor);
+        expect(
+          recovered.documents.some((document) => document.metadata.documentType === "attachment"),
+        ).toBe(true);
+        expect(recovered.cursor).toMatchObject(
+          lane === "live-history"
+            ? {
+                phase: "bootstrap",
+                pageToken: "saved-page",
+                bootstrapLive: { history: { historyId: "history-2" }, next: "backfill" },
+              }
+            : {
+                phase: "incremental",
+                historyId: "history-2",
+              },
+        );
+      },
+    );
 
     test("handles download failure gracefully", async () => {
       const attSource = createGmailSource(gmail, {

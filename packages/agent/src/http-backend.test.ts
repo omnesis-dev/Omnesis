@@ -1669,6 +1669,42 @@ describe("HttpChatBackend", () => {
     }
   });
 
+  it("fails the turn on an error the provider reports mid-stream, quoting only its identifiers", async () => {
+    // Some servers send an `error` event inside an open stream instead of a
+    // chunk. Its message can echo the prompt, so only the code and type are kept.
+    const logged: string[] = [];
+    for (const method of ["log", "info", "warn", "error"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    }
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      mockFetchResponse(
+        sseBody([
+          { choices: [{ delta: { content: "Partial " }, finish_reason: null }] },
+          { object: "status", queued: false },
+          {
+            error: {
+              code: 500,
+              type: "InternalServerError",
+              message: "Unexpected token while parsing: payroll was approved",
+            },
+          },
+        ]),
+      ),
+    );
+
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+    const events: AgentEvent[] = [];
+    for await (const e of backend.runTurn(baseInput())) events.push(e);
+
+    const err = events.find((e) => e.type === "agent.error");
+    expect(err).toBeDefined();
+    if (err && err.type === "agent.error") expect(err.payload.code).toBe("http_stream_error");
+    expect(logged.join("\n")).toContain("provider reported an error (500 · InternalServerError)");
+    expect(JSON.stringify(events) + logged.join("\n")).not.toContain("payroll");
+  });
+
   it("never quotes the unparseable body, whose bytes are the model's own answer", async () => {
     // The runtime's own parse error embeds an excerpt of the offending input.
     // That input is corpus-derived, and this message reaches external callers

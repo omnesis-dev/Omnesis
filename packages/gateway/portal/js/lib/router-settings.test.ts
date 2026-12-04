@@ -92,6 +92,18 @@ describe("Settings page tabs", () => {
     expect(route("/portal/settings/access/connect/")).toMatchObject({ accessConnect: true });
   });
 
+  test("the gateway-wide approval hook is an Access detail with a refreshable canonical route", () => {
+    const expected = { view: "settings", tab: "access", modelsSection: null, accessApprovalHook: true };
+    expect(route("/portal/settings/access/approval-hook")).toEqual(expected);
+    expect(route("/portal/settings/access/approval-hook/")).toEqual(expected);
+    expect(route("/portal/settings/approval-hook", "?from=bookmark")).toEqual({
+      ...expected, redirectTo: "/portal/settings/access/approval-hook?from=bookmark",
+    });
+    expect(route("/portal/settings/approval-hook/")).toEqual({
+      ...expected, redirectTo: "/portal/settings/access/approval-hook",
+    });
+  });
+
   test("one privacy policy is addressed by id on the Policies tab", () => {
     expect(route(
       "/portal/settings/policies/33333333-3333-4333-8333-333333333333",
@@ -304,4 +316,15 @@ test("Lab follows Config and Sweeps requires the Brain", () => {
   expect(tabs.slice(0, 2).map((tab: {key: string}) => tab.key)).toEqual(["config", "lab"]);
   expect(tabs.map((tab: {key: string}) => tab.key)).not.toContain("sweeps");
   expect(settingsTabs({ experimental: false }).map((tab: {key: string}) => tab.key)).not.toContain("lab");
+});
+
+test("device actions travel with the device, only on the Devices tab", () => {
+  for (const action of ["repair", "forget"]) {
+    expect(route("/portal/settings/devices", `?device=device%26one&deviceAction=${action}`)).toMatchObject({
+      device: "device&one", deviceAction: action,
+    });
+  }
+  expect(route("/portal/settings/devices", "?deviceAction=repair")).not.toHaveProperty("deviceAction");
+  expect(route("/portal/settings/devices", "?device=one&deviceAction=delete")).not.toHaveProperty("deviceAction");
+  expect(route("/portal/settings/config", "?device=one&deviceAction=forget")).not.toHaveProperty("deviceAction");
 });

@@ -22,6 +22,8 @@
  */
 
 export * from "./snapshot.js";
+export * from "./membership-inventory.js";
+export * from "./bounded-content.js";
 export * from "./source.js";
 export * from "./structured-source.js";
 export * from "./table-write.js";

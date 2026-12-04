@@ -25,6 +25,7 @@ import {
   verifyGithubIdentity,
 } from "./provider.js";
 import { githubCredentialsSpec } from "./credentials-spec.js";
+import { parseAuthors } from "./commit-selection.js";
 import { githubCommitsDocumentProfile, githubThreadsDocumentProfile } from "./document-profiles.js";
 import { githubCommitsIcon, githubThreadsIcon } from "./icons.js";
 import { GithubThreadsSource } from "./threads.js";
@@ -92,6 +93,59 @@ const REPO_PARAMS = [
     type: "string" as const,
     required: false,
     placeholder: "acme/scratch",
+  },
+  {
+    name: "forks",
+    label: "Forks",
+    type: "select" as const,
+    required: false,
+    help:
+      "Whether repositories you forked are indexed when the repository list is empty. " +
+      "A fork named in the list is always indexed.",
+    options: [
+      { value: "include", label: "Index forks" },
+      { value: "exclude", label: "Skip forks" },
+    ],
+  },
+];
+
+/**
+ * Settings only the commits source reads: whose commits, and on which
+ * branches. A fork carries its upstream project's whole history, so an author
+ * filter is what keeps the index to the operator's own work there.
+ */
+const COMMIT_PARAMS = [
+  {
+    name: "authors",
+    label: "Only commits by",
+    type: "string" as const,
+    required: false,
+    placeholder: "me, maya@example.org",
+    help:
+      "Comma-separated GitHub logins or commit emails; me is this account, matching the " +
+      "emails linked to it. Leave empty to " +
+      "index every author's commits. A commit that only names you as a co-author is not matched.",
+    validate: (value: string) => {
+      try {
+        parseAuthors(value, "me");
+        return null;
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    },
+  },
+  {
+    name: "branches",
+    label: "Branches",
+    type: "select" as const,
+    required: false,
+    help:
+      "Which branches to read commits from. Every branch is best combined with an author " +
+      "filter: unfiltered, it reads each branch's whole history.",
+    options: [
+      { value: "default", label: "Default branch" },
+      { value: "all", label: "Every branch" },
+    ],
   },
 ];
 
@@ -304,6 +358,7 @@ export default defineProvider<GithubContext>({
           sourceId,
           commitsSourceId: SourceId(`github-commits:${accountId}`),
           accountId: String(accountId),
+          selfLogin: accountLogin(String(accountId)),
           dataCutoff,
           sourceConfig,
         });
@@ -317,7 +372,7 @@ export default defineProvider<GithubContext>({
       id: "github-commits",
       name: "GitHub Commits",
       description:
-        "Commits on your repositories' default branches — message, author, stats, and changed-file paths (never the code itself)",
+        "Commits on your repositories' default branches, or every branch, optionally only yours — message, author, stats, and changed-file paths (never the code itself)",
       unitName: "commits",
       icon: githubCommitsIcon,
       contract: {
@@ -338,12 +393,13 @@ export default defineProvider<GithubContext>({
       selfIdentity: { aliasPrefix: "github", accountPattern: "^([^@]+)" },
       documentEventProfile: githubCommitsDocumentProfile,
       defaultSyncInterval: "15m",
-      params: REPO_PARAMS,
-      async create({ sourceId, providerId, dataCutoff, sourceConfig }, ctx) {
+      params: [...REPO_PARAMS, ...COMMIT_PARAMS],
+      async create({ sourceId, providerId, accountId, dataCutoff, sourceConfig }, ctx) {
         const source = new GithubCommitsSource({
           client: ctx.client,
           providerId,
           sourceId,
+          selfLogin: accountLogin(String(accountId)),
           dataCutoff,
           sourceConfig,
         });

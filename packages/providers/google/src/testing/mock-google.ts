@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { vi } from "vitest";
-import { GmailSource } from "../gmail.js";
+import { GmailSource, type GmailSyncCursor } from "../gmail.js";
 import { GoogleCalendarSource } from "../calendar.js";
 import { GoogleDriveSource } from "../drive.js";
 import { QuotaPacer } from "../quota-pacer.js";
@@ -32,6 +32,10 @@ export function createMockGmail(): any {
         attachments: {
           get: vi.fn(() => Promise.resolve({ data: { data: "" } })),
         },
+      },
+      drafts: {
+        list: vi.fn(() => Promise.resolve({ data: { drafts: [], nextPageToken: undefined } })),
+        get: vi.fn(() => Promise.resolve({ data: {} })),
       },
       history: {
         list: vi.fn(() =>
@@ -121,6 +125,13 @@ export function createGmailSource(
     extractAttachment?: import("@omnesis/core").AttachmentExtractFn;
     /** Paces the source's requests; unpaced unless a test is about pacing. */
     quota?: QuotaPacer;
+    indexDrafts?: boolean;
+    now?: () => number;
+    checkExistingExternalIds?: (ids: readonly string[]) => Promise<readonly string[]>;
+    importPolicy?: import("@omnesis/source-sdk").SourceHost["importPolicy"];
+    checkExistingDocumentVersions?: import("@omnesis/source-sdk").SourceHost["checkExistingDocumentVersions"];
+    draftIdentityPath?: string;
+    configDir?: string;
   },
 ): GmailSource {
   const accountId = opts?.accountId ?? "test@example.com";
@@ -129,6 +140,13 @@ export function createGmailSource(
     attachmentConfig: opts?.attachmentConfig,
     extractAttachment: opts?.extractAttachment,
     quota: opts?.quota ?? QuotaPacer.unlimited(),
+    indexDrafts: opts?.indexDrafts,
+    now: opts?.now,
+    checkExistingExternalIds: opts?.checkExistingExternalIds,
+    importPolicy: opts?.importPolicy,
+    checkExistingDocumentVersions: opts?.checkExistingDocumentVersions,
+    draftIdentityPath: opts?.draftIdentityPath,
+    configDir: opts?.configDir,
   });
   Object.defineProperty(source, "gmail", {
     value: mockGmail,
@@ -136,6 +154,21 @@ export function createGmailSource(
     configurable: true,
   });
   return source;
+}
+
+/** Advance empty live polls before testing a historical listing page. */
+export async function syncGmailBackfill(source: GmailSource, cursor: GmailSyncCursor | null) {
+  for (let page = 0; page < 10; page++) {
+    const next =
+      cursor?.bootstrapLive?.next ?? (cursor?.bootstrapHistoryId ? "history" : "backfill");
+    if (cursor?.phase !== "bootstrap" || next === "backfill") return source.sync(cursor);
+    const result = await source.sync(cursor);
+    if (result.documents.length || result.deletedExternalIds.length) {
+      throw new Error("Historical-page test unexpectedly skipped live changes");
+    }
+    cursor = result.cursor as GmailSyncCursor;
+  }
+  throw new Error("Historical listing did not get its turn");
 }
 
 // ── Calendar ───────────────────────────────────────────────────────
@@ -169,7 +202,12 @@ export function makeCalendarEvent(
     location?: string;
     description?: string;
     attendees?: calendar_v3.Schema$EventAttendee[];
-    organizer?: { displayName?: string; email?: string };
+    organizer?: { displayName?: string; email?: string; self?: boolean };
+    etag?: string;
+    sequence?: number;
+    recurringEventId?: string;
+    transparency?: string;
+    visibility?: string;
     htmlLink?: string;
     created?: string;
     updated?: string;
@@ -197,6 +235,11 @@ export function makeCalendarEvent(
     created: overrides.created ?? "2025-01-01T00:00:00Z",
     updated: overrides.updated ?? "2025-01-01T00:00:00Z",
     conferenceData: overrides.conferenceData,
+    etag: overrides.etag,
+    sequence: overrides.sequence,
+    recurringEventId: overrides.recurringEventId,
+    transparency: overrides.transparency,
+    visibility: overrides.visibility,
   };
 }
 

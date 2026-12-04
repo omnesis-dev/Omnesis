@@ -173,7 +173,7 @@
           run on a collector — some on any machine, some only on macOS because they read local Apple
           databases. A few run inside the <a href="apps">phone apps</a> and push straight to the
           gateway. A handful live on the gateway itself: Web Pages (type <code>web</code>), fed by
-          the browser extension, and the Omnesis-native sources listed under
+          the browser extension and by Safari on iPhone, and the Omnesis-native sources listed under
           <a href="#omnesis-itself">Omnesis itself</a>.
         </p>
         <p>
@@ -221,12 +221,39 @@
                   recipients, Bcc included, feed the people graph. Requests are paced to Gmail's
                   per-user quota: a first sync reads about 66 messages a minute while it runs, fewer
                   when they carry attachments, and pauses between runs, so it averages about 53 a
-                  minute and a large mailbox takes days. Other apps signed in to the same account
-                  through the same Google Cloud project spend the same quota; when Google refuses a
-                  request, the source slows down by a quarter, down to about 25 messages a minute,
-                  and speeds up again in steps after ten minutes without a refusal. A rate limit
-                  shows the source as rate-limited; it resumes on its own after a wait that doubles
-                  while the limit persists.
+                  minute and a large mailbox takes days. New mail and changes to existing mail are
+                  synced between historical pages, including while a missed history window is being
+                  recovered, so they do not wait for the initial mailbox read to finish. This work
+                  runs in the collector, so updating only the gateway does not change Gmail sync. A
+                  separate metadata-only inventory repeats daily and after a recovery scope changes,
+                  so deletions missed while change history was unavailable can still be confirmed
+                  for older retained mail. It does not download old message bodies or reset the
+                  mailbox. This recovery needs both an updated collector and gateway; an older
+                  gateway continues ordinary message and change-history sync. Other apps signed in
+                  to the same account through the same Google Cloud project spend the same quota;
+                  when Google refuses a request, the source slows down by a quarter, down to about
+                  25 messages a minute, and speeds up again in steps after ten minutes without a
+                  refusal. A rate limit shows the source as rate-limited; it resumes on its own
+                  after a wait that doubles while the limit persists. Unsent drafts are indexed too
+                  by default, up to 500, each as its own document marked as a draft; a discarded
+                  draft leaves the index at the next sync, and sent mail is indexed as ordinary
+                  mail. Draft identities survive edits and in-place resyncs to preserve permanent
+                  deletions; an older collector taking over the account does not retain this
+                  tracking. Drafts imported by older collectors keep their original message
+                  identity: deleting one for good can also exclude its sent email when Gmail keeps
+                  that message ID. Older edited revisions whose identity was not recorded cannot be
+                  matched retrospectively. A distinct retained message copy is removed only after
+                  its current body is confirmed at the stable draft identity; unreadable or
+                  age-excluded replacements retain their known copies. Incomplete membership reads
+                  defer deletion confirmation. To stop indexing an account's drafts, run
+                  <code
+                    >omnesis config set /sources/gmail:you@example.com/params/indexDrafts
+                    false</code
+                  >: the next sync reads no drafts and removes the drafts it already tracks, and
+                  leaves the mail alone. Older untracked copies can remain and may need manual
+                  removal. Set it back to <code>true</code> to read drafts again. Local draft
+                  identity records remain with the Google account while its other sources are
+                  connected; removing its last source removes them.
                 </td>
               </tr>
               <tr>
@@ -249,8 +276,13 @@
                   Email from any account that offers IMAP over TLS on port 993 — the whole mailbox,
                   or only mail newer than the source's <code>maxAge</code>
                   <a href="operating#configuration">when one is set</a>. Use an app-specific
-                  password when the provider offers one. The hostname is the provider's IMAP server,
-                  such as <code>imap.fastmail.com</code> for Fastmail or
+                  password when the provider offers one. Enter the mailbox's email address
+                  separately from the IMAP username; use the exact login your provider specifies,
+                  including its case. Broker links accept the separate address as
+                  <code>--param email=account@example.com</code>. When they are the same, enter the
+                  email address in both fields. Existing connections keep their account identity;
+                  reconnecting can update the login and password. The hostname is the provider's
+                  IMAP server, such as <code>imap.fastmail.com</code> for Fastmail or
                   <code>imap.mail.me.com</code> for iCloud Mail. The source skips Drafts, Junk, and
                   Trash and indexes up to 512 KiB of each message body. Attachment text is extracted
                   (scans and images are OCR'd when an OCR model is assigned). Senders and recipients
@@ -297,7 +329,12 @@
                   starts syncing without a restart. WhatsApp may unlink a device after roughly two
                   weeks without activity; run
                   <code>omnesis sources reauth whatsapp:&lt;account&gt;</code> and scan a new QR
-                  code to reconnect it.
+                  code to reconnect it. A lost connection is retried with a growing delay. When
+                  WhatsApp refuses the link itself, the collector stops at once and the source says
+                  why: an unlinked device, or an account WhatsApp refuses (which can mean it is
+                  banned or restricted), makes no further attempt, even after a restart, until it is
+                  linked again with that command; a link that another connection took over stays
+                  down until the source is turned off and on again.
                 </td>
               </tr>
               <tr>
@@ -318,19 +355,92 @@
                   <span class="pill">Full Disk Access</span>
                 </td>
                 <td>
-                  Messages as conversational documents, with attachment text inline, and voice-clip
-                  transcripts
-                  <a href="operating#models">when a transcriber model is assigned</a>; participants
-                  feed the people graph. A clip without a transcript says why in its placeholder and
-                  is retried on a schedule; the source's notice on the Sources page counts the clips
-                  still waiting. Transcription failures are retried without reporting a missing
-                  model; an unavailable transcriber notice can also mean the assigned backend is
-                  unreachable. A clip whose audio cannot be decoded, or that is larger than the 25
-                  MB the transcriber accepts, is counted apart and not retried until its file
-                  changes or the source is resynced. A clip whose file is empty because Messages has
-                  not downloaded it to this Mac reads
+                  Messages as conversational documents, one per chat per day, with voice-clip
+                  transcripts inline
+                  <a href="operating#models">when a transcriber model is assigned</a>. Every photo,
+                  video and PDF becomes an attachment document of its own, as does any other file
+                  whose text can be extracted. It holds the file's extracted text, or, when there is
+                  none (a video, a photo without text, no OCR model assigned), a line saying what
+                  the file is, who sent it and when. A file read while no OCR model was assigned is
+                  read again whenever its day is rendered, so once a model is assigned, the next new
+                  message that day or a resync replaces that line with the file's text. A file that
+                  cannot be read for now, such as one still in iCloud or one the OCR model fails on,
+                  keeps the document an earlier read made and is read again when the file changes or
+                  the source is resynced. Each attachment document links to the message that carried
+                  it and opens Messages there. The files themselves stay on the Mac; the collector
+                  makes a small JPEG thumbnail of each photo, video and PDF on the Mac, with
+                  <code>sips</code> and Quick Look, and the gateway keeps it as that document's
+                  preview. A file still in iCloud gets its thumbnail once it is downloaded, and a
+                  long history's thumbnails arrive a hundred per sync, newest first. Thumbnails are
+                  on by default; <em>Save previews</em>, under <strong>Settings…</strong> in the
+                  source's menu on the Sources page (<code
+                    >sources.&lt;id&gt;.documentPreviews</code
+                  >
+                  in the configuration), turns them off for new files and keeps the ones already
+                  saved, and turning it back on gives the files synced meanwhile their thumbnails
+                  gradually, newest first. What reading a file found is kept on the Mac, in the same
+                  local cache as the voice-clip transcripts, and reused while the file is unchanged,
+                  a resync included, so a photo is OCR'd once; it is dropped once the message that
+                  carried the file is deleted from Messages. Conversations synced before an update
+                  that adds attachment documents or thumbnails gain them gradually, newest first:
+                  each sync that brings no new message renders up to 25 earlier days that hold
+                  photos, videos or PDFs again, fewer when they hold many files, so new messages are
+                  never held back. Participants feed the people graph. When the Mac's Contacts can
+                  be read, a handle that exactly one contact card matches shows that contact's name
+                  beside it in the title and on each message line, and a renamed contact updates the
+                  conversations it appears in from the next sync on, up to 200 days per sync. A clip
+                  without a transcript says why in its placeholder and is retried on a schedule; the
+                  source's notice on the Sources page counts the clips still waiting. Transcription
+                  failures are retried without reporting a missing model; an unavailable transcriber
+                  notice can also mean the assigned backend is unreachable or the local
+                  transcription runtime cannot load. Check <code>omnesis model status</code> for the
+                  runtime's reason; installed model weights alone are not sufficient. A clip whose
+                  audio cannot be decoded, or that is larger than the 25 MB the transcriber accepts,
+                  is counted apart and not retried until its file changes or the source is resynced.
+                  A clip whose file is empty because Messages has not downloaded it to this Mac
+                  reads
                   <code>audio not downloaded on this device</code>
-                  and is transcribed once its audio arrives.
+                  and is transcribed once its audio arrives. New messages and reactions, edits,
+                  unsends, deleted messages and conversations, and renamed group chats are picked up
+                  at the next sync. Each sync also checks the last week in full and the older
+                  history a share at a time, about 5,000 messages per sync, so on a long history a
+                  change to an older conversation that adds or removes no message, such as a file
+                  downloaded from iCloud or an old message marked read, can take some hours to
+                  appear. A history within one share is checked in full at every sync. Updating a
+                  collector continues from its saved position, including positions written by older
+                  releases. An upgrade can verify the existing history once, yielding between
+                  batches, without starting a from-scratch resync. Messages imported from older
+                  macOS databases use the same date cutoff as newer messages. Deletion confirmations
+                  continue on later syncs for unlimited imports even after the collector has been
+                  offline. With a
+                  <code>maxAge</code> import limit, deletion detection from missing items is paused:
+                  messages and attachments already indexed remain when they disappear from Messages.
+                  New messages, edits and reactions within the import window continue to sync.
+                  Removing the limit restores deletion detection after complete inventories confirm
+                  an item's absence.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Slack<br /><span class="pill">any collector</span>
+                  <span class="pill">User OAuth token</span>
+                </td>
+                <td>
+                  Channels, private channels, DMs and group DMs you belong to, one conversation per
+                  UTC day with threads, edits and deletions. People and read positions are indexed.
+                  See <a href="#slack">Slack</a>.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Slack session<br /><span class="pill">macOS collector</span>
+                  <span class="pill">Experimental</span>
+                </td>
+                <td>
+                  Your signed-in desktop and Chrome workspaces through the reviewed local helper.
+                  Offered only when the gateway and collector run with
+                  <code>OMNESIS_EXPERIMENTAL=1</code>. Session credentials stay in memory on the
+                  Mac. See <a href="#slack-session">Slack session</a>.
                 </td>
               </tr>
               <tr>
@@ -344,9 +454,117 @@
                   <a href="#discord">Discord</a>.
                 </td>
               </tr>
+              <tr>
+                <td>
+                  Quo<br /><span class="pill">any collector</span> <span class="pill">API key</span>
+                </td>
+                <td>
+                  Text messages and calls from a Quo (formerly OpenPhone) workspace, on every number
+                  in it: one document per message grouped by conversation, and one per call with its
+                  summary, transcript and voicemail. See <a href="#quo">Quo</a>.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Kondo (LinkedIn messages)<br /><span class="pill">any collector</span>
+                  <span class="pill">OAuth</span> <span class="pill">Experimental</span>
+                </td>
+                <td>
+                  Your LinkedIn direct messages as Kondo holds them, each chat's day as one
+                  conversation document, archived chats included; the people you message feed the
+                  people graph. Offered only when the collector runs with
+                  <code>OMNESIS_EXPERIMENTAL=1</code> — see <a href="#kondo">Kondo</a>.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
+
+        <h3 id="slack">Slack</h3>
+        <p>
+          Create an internal Slack app at
+          <a href="https://api.slack.com/apps">Slack API Apps</a> and open OAuth &amp; Permissions.
+          Add read-only <strong>user</strong> scopes: <code>channels:read</code>,
+          <code>channels:history</code>, <code>groups:read</code>, <code>groups:history</code>,
+          <code>im:read</code>, <code>im:history</code>, <code>mpim:read</code>,
+          <code>mpim:history</code>, <code>users:read</code>, <code>users:read.email</code>, and
+          <code>usergroups:read</code>. Install it in your workspace, run
+          <code>omnesis sources add slack</code>, and enter its User OAuth Token. Workspace
+          installation policies still apply. No write scopes are needed. Official tokens use Omnesis
+          standard wrapped credential storage on the collector; they never enter source config,
+          cursors, indexed content or logs.
+        </p>
+        <p>
+          Each workspace and user is a separate account. Sync runs every 15 minutes, importing 180
+          whole UTC days initially (configurable in <code>historyDays</code>), then new messages and
+          recent changes. A conversation you join later imports the same span back from when it is
+          first seen. Indexed history does not expire. Each cycle checks the last 14 days of every
+          conversation for new, edited or deleted messages and new thread replies; a conversation
+          with changes then reconciles seven days of history and its recently active threads. Once a
+          day every conversation reconciles 30 days, which is also when edits to thread replies in
+          an otherwise unchanged conversation appear. Older edits and deletions are outside that
+          horizon. File names and links are indexed, not file contents. Archived conversations are
+          skipped. Rate limits may delay a cycle; internal customer-built apps retain Tier 3 limits,
+          while commercially distributed non-Marketplace apps can have much lower history limits.
+        </p>
+        <p>
+          Unread messages are stored messages newer than the conversation read marker, excluding
+          your own. A supplied thread marker wins for its replies. A missing marker means unknown
+          coverage. Markers refresh each cycle; nothing marks messages read for you. For example:
+        </p>
+        <div class="term">
+          <pre>
+WITH unread AS (
+  SELECT m.*, p.kind, p.observed_at
+  FROM slack_messages m JOIN slack_read_positions p
+    USING (source_account_id, conversation_id)
+  WHERE m.user_id &lt;&gt; m.self_id
+    AND CAST(m.ts AS DECIMAL(20,6)) &gt; CAST(
+      CASE WHEN m.ts &lt;&gt; m.thread_ts
+        THEN COALESCE(json_extract_string(p.thread_reads, '/' || m.thread_ts), p.last_read)
+        ELSE p.last_read END
+      AS DECIMAL(20,6))
+)
+SELECT source_account_id, conversation_id, count(*) AS unread
+FROM unread GROUP BY ALL;</pre>
+        </div>
+        <p>For mentions, use the same <code>unread</code> CTE and filter the message text:</p>
+        <div class="term">
+          <pre>
+SELECT * FROM unread m
+WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
+   OR contains(m.text, '&lt;!here&gt;') OR contains(m.text, '&lt;!channel&gt;')
+   OR contains(m.text, '@here') OR contains(m.text, '@channel')
+   OR EXISTS (
+     SELECT 1 FROM slack_usergroups g
+     WHERE g.source_account_id = m.source_account_id
+       AND (contains(m.text, '&lt;!subteam^' || g.group_id || '&gt;')
+         OR contains(m.text, '&lt;!subteam^' || g.group_id || '|'))
+   );</pre>
+        </div>
+        <h3 id="slack-session">Slack session (experimental)</h3>
+        <p>
+          Requires <code>OMNESIS_EXPERIMENTAL=1</code> on both the gateway and the collector Mac,
+          and the reviewed <code>slack-grab</code> helper installed on that Mac. Run
+          <code>omnesis sources add slack-session</code> there, select the helper and its Python
+          interpreter, then choose from the discovered desktop installs and Chrome profiles; all are
+          selected by default. Only you answer macOS Keychain prompts. Supply a source's exact
+          User-Agent if it is not stored unambiguously. A locked or unsupported source is reported;
+          its data is never treated as deleted.
+        </p>
+        <p>
+          Session tokens and cookies stay in the collector process's memory and private helper pipe,
+          never Omnesis storage or the gateway. The helper recollects at the next cycle; a failed
+          sign-in marks only that account needs-auth. Sign back in using Slack or Chrome to resume
+          automatically. Signing out keeps indexed history. For the SQL examples, replace every
+          <code>slack_</code> table prefix with <code>slack_session_</code>.
+        </p>
+        <p>
+          This uses your own login and an unpublished read-position API. Workspace policies still
+          apply, and some admins prohibit session automation. This is not an official Slack
+          integration. Unread counts and badges are as fresh as the most recent completed cycle,
+          subject to read-marker coverage and Slack's retention limits.
+        </p>
 
         <h3 id="discord">Discord</h3>
         <p>
@@ -397,6 +615,146 @@
             blanks every message body instead — so a sync that sees a long run of empty messages
             stops and names the intent rather than indexing nothing. The source honors Discord's
             rate limits and pauses for as long as Discord asks.
+          </li>
+        </ul>
+
+        <h3 id="quo">Quo</h3>
+        <p>
+          Quo indexes the text messages (<code>quo-messages</code>) and the calls
+          (<code>quo-calls</code>) of a <a href="https://www.quo.com/">Quo</a> workspace through
+          Quo's API. Both read with the same key. A workspace owner or admin creates an API key in
+          Quo under <strong>Workspace Settings → API</strong>; paste the key itself when the source
+          asks for it, without a <code>Bearer</code> prefix. The key is checked against Quo before
+          anything is stored, and it is stored on the collector under the workspace it belongs to.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis sources add quo</span>
+            </p>
+          </div>
+        </div>
+        <ul>
+          <li>
+            <strong>What gets indexed.</strong> Every text on every number in the workspace, in both
+            directions, one document per message. Each carries whether it was sent or received, the
+            Quo number it went through, the conversation it belongs to (so a group text's messages
+            group together), its delivery status when it was indexed, and a link that opens the
+            conversation at that message in Quo's web app. The number's Quo id and a
+            <code>fromSelf</code> flag sit in the document's metadata beside the conversation id, so
+            a connector that can only send replies knows where to answer and whether you already
+            did. Attachments are counted and typed, not downloaded. Contacts are not indexed; they
+            are read only for their names.
+          </li>
+          <li>
+            <strong>Your side of the conversation.</strong> A Quo key belongs to the whole
+            workspace, so every text sent from one of its numbers counts as yours: it resolves to
+            the self person together with the number it went out on, and received texts name you as
+            their recipient. The other parties are people keyed by their phone numbers, the same
+            people as in other sources that know those numbers. Short codes and named senders, such
+            as verification codes, are marked as automated and become no person.
+          </li>
+          <li>
+            <strong>Names.</strong> A number the workspace's Quo contacts name is shown with that
+            name beside it, as Quo's inbox shows it: in the title (<code
+              >Text from +15550100111 (Maya Reeves)</code
+            >), in the From and To lines, and on the person. The name is the contact's first and
+            last name, or its company when it has neither; a number two contacts name differently
+            gets no name. Names are read when a text is indexed and looked up again every few hours,
+            so a contact renamed later keeps its old name on texts already indexed. A key that may
+            not read contacts indexes texts without names.
+          </li>
+          <li>
+            <strong>Calls.</strong> Every call on every number in the workspace, placed and
+            received, is one document: who called whom on which Quo number, whether it was answered
+            and by which workspace member (or by an AI agent), its status and duration. Quo's
+            summary of the call and its next steps, the transcript with each line's speaker, and a
+            voicemail's transcript are part of the document once Quo has written them. They are
+            written after the call ends, so a call indexed before they exist is read again, a few
+            calls per sync, until they arrive or 24 hours have passed (configurable in
+            <code>lookbackHours</code>). Summaries and transcripts depend on the workspace's Quo
+            plan: when Quo refuses them, a new call is indexed without them and read again an hour
+            later, within the same window, and a call already indexed is never replaced by a read
+            Quo refused part of. Everyone on a call is a participant; your side resolves to the self
+            person as for texts. Quo gives a call no link of its own in its web app, so call
+            documents have no "Open in source" link. Recordings are not downloaded.
+          </li>
+          <li>
+            <strong>History and freshness.</strong> The first sync reads 180 days back (configurable
+            in <code>historyDays</code>), or back to the data cutoff when that is later. After that
+            each source checks for new texts or calls every five minutes. Indexed texts and calls do
+            not expire. A text deleted in Quo stays indexed, and a delivery status that changes
+            after a text was indexed is not updated; a call deleted in Quo while it is still being
+            read again is removed. A resync from scratch reads the same span again, so texts older
+            than <code>historyDays</code> are not brought back.
+          </li>
+          <li>
+            <strong>Limits.</strong> Quo allows each key ten requests a second; the source stays
+            under that and waits as long as Quo asks when it is rate limited. A key that Quo rejects
+            stops both sources until it is re-authenticated with a new key (<code
+              >omnesis sources reauth quo-messages:&lt;workspace&gt;</code
+            >). Each answered call costs one more request for its transcript.
+          </li>
+        </ul>
+
+        <h3 id="kondo">Kondo (LinkedIn messages)</h3>
+        <p>
+          Kondo is <strong>experimental</strong>: it appears in the source picker only when the
+          collector runs with <code>OMNESIS_EXPERIMENTAL=1</code>, and its behavior may change
+          between releases.
+        </p>
+        <p>
+          <a href="https://www.trykondo.com">Kondo</a> is a LinkedIn inbox manager. LinkedIn offers
+          no API for direct messages, so Omnesis reads them from Kondo, through the MCP server Kondo
+          provides for this purpose, with read-only tools only: it never changes a label, an archive
+          or a reminder, never sends anything, and never asks Kondo to fetch from LinkedIn on its
+          behalf. You need a Kondo account with your LinkedIn inbox in it. Kondo is a third-party
+          service: the source works only while Kondo offers these tools and your account can use
+          them.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis sources add kondo</span>
+            </p>
+          </div>
+        </div>
+        <p>
+          Adding the source opens Kondo's sign-in in your browser; sign in with the account that
+          holds your inbox and allow Omnesis to read it. The redirect returns to the collector on a
+          loopback port (or to the Gateway when it has a public address); when the browser runs on
+          another machine, paste the address it lands on into the prompt. Omnesis keeps the grant
+          with the collector's other credentials and renews it in the background.
+        </p>
+        <ul>
+          <li>
+            <strong>Keep Kondo open.</strong> Kondo answers only while its extension has a tab open
+            in Chrome. Sign-in waits for one, and a sync that finds none stops with
+            <em>Open Kondo in one Chrome tab</em> and continues where it stopped once a tab is open
+            again. Nothing is lost while the tab is closed.
+          </li>
+          <li>
+            <strong>History and freshness.</strong> The first sync reads the conversations active in
+            the last year (the <code>historyDays</code> setting) across the inbox and the archive.
+            Later syncs read only the chats with new activity and re-render their days from the last
+            sync on. Kondo's history is a cache of your LinkedIn inbox and can be incomplete: a
+            message Kondo adds to it later, older than the chat's newest activity, and a label or
+            archive change on a chat with no new message are picked up when the chat next has
+            activity, or by a resync, which reads every chat in the window again.
+          </li>
+          <li>
+            <strong>People.</strong> Each person you message is identified by their LinkedIn member
+            id and public-profile address, and your own messages resolve to you. Kondo labels become
+            the documents' tags.
+          </li>
+          <li>
+            <strong>What is not indexed.</strong> Attachments, and messages deleted on LinkedIn:
+            Kondo reports neither, so a deleted message stays in its document. Each source reads one
+            LinkedIn inbox.
           </li>
         </ul>
 
@@ -658,7 +1016,11 @@
                   Apple Notes<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Every note as a document.</td>
+                <td>
+                  Every note as a document. A fresh daily inventory confirms deletions even when the
+                  remaining notes have not changed. Identifier inventories include older notes
+                  without reading their bodies, so import-age limits preserve existing history.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -886,9 +1248,27 @@
           and exactly those are indexed; <code>excludeRepos</code> drops individual repositories
           whether that list is set or empty. Entries must be repositories you own, collaborate on,
           or whose organization you belong to: a public repository you have no connection to cannot
-          be added this way. Both settings take effect on the next sync when changed, without
-          re-issuing the token — set them with <code>omnesis config set</code> or by editing the
-          config file.
+          be added this way. <code>forks</code> set to <code>exclude</code> leaves the repositories
+          you forked out of that listing; a fork the <code>repos</code> list names is still indexed.
+          These settings take effect on the next sync when changed, without re-issuing the token —
+          set them with <code>omnesis config set</code> or by editing the config file.
+        </p>
+        <p>
+          A fork's default branch carries its upstream project's whole history, which can be far
+          larger than your own work. GitHub Commits takes two more settings for that.
+          <code>authors</code> keeps only commits whose author is one of a comma-separated list of
+          GitHub logins or commit emails, where <code>me</code> is the connected account — a login
+          matches the commits made with any email linked to that GitHub account, so list an unlinked
+          work email separately; GitHub applies the filter, so other people's history is neither
+          downloaded nor indexed. A commit that names you only in a <code>Co-authored-by</code> line
+          is not matched. <code>branches</code> set to <code>all</code> reads every branch rather
+          than the default one, which is where work on a fork usually lives; pair it with
+          <code>authors</code>, since without one it reads each branch's whole history. When either
+          setting changes, the next sync re-reads every repository and adds the older commits the
+          new choice includes. Commits it leaves out are removed the way a deleted commit is: once
+          several of the daily re-reads over at least a day have missed them, a bounded number at a
+          time. To drop them at once, change the setting and then resync the source from scratch
+          (see <a href="#managing-sources">Managing sources</a>).
         </p>
         <p>
           A read-only token with Metadata, Contents, Issues, Pull requests, and Discussions is
@@ -937,9 +1317,10 @@
                   <span class="pill">Access token</span>
                 </td>
                 <td>
-                  Commits on each repository's default branch — message, author, changed-file paths,
-                  and line counts. Commit authorship ties a GitHub account to the email address the
-                  same person uses elsewhere in the corpus.
+                  Commits on each repository's default branch, or on every branch, optionally only
+                  your own — message, author, changed-file paths, and line counts. Commit authorship
+                  ties a GitHub account to the email address the same person uses elsewhere in the
+                  corpus.
                 </td>
               </tr>
             </tbody>
@@ -968,7 +1349,11 @@
                   Apple Calendar<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Events as documents, plus a typed events table.</td>
+                <td>
+                  Events as documents, plus a typed events table. Quiet calendars are re-listed
+                  daily so deletions can be confirmed. Identifier inventories include every eligible
+                  age while event content keeps its import limit.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -994,7 +1379,10 @@
                   Apple Contacts<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Contacts as documents; each contact seeds an identity in the people graph.</td>
+                <td>
+                  Contacts as documents; each contact seeds an identity in the people graph. A fresh
+                  daily inventory confirms removals from otherwise quiet address books.
+                </td>
               </tr>
             </tbody>
           </table>
@@ -1018,7 +1406,12 @@
                 <td>
                   Files as documents, with text extracted from binary formats (PDF, modern and older
                   Office formats, ODF, RTF) and images OCR'd
-                  <a href="operating#models">when an OCR model is assigned</a>.
+                  <a href="operating#models">when an OCR model is assigned</a>. A separate
+                  metadata-only inventory confirms deletions missed after an unreadable change
+                  cursor, including older retained files outside the content import window. It
+                  repeats daily without downloading old file contents or resetting document IDs.
+                  Both collector and gateway must support this recovery; ordinary content and change
+                  sync continue against an older gateway.
                 </td>
               </tr>
               <tr>
@@ -1031,6 +1424,10 @@
                   formats and images OCR'd
                   <a href="operating#models">when an OCR model is assigned</a>. Files other people
                   have shared with you are not included, nor are SharePoint or Teams libraries.
+                  Completed delta reads confirm the drive's inventory daily so deletions missed
+                  during an expired token can settle without downloading unchanged files again.
+                  Import-age limits skip older content downloads while retaining existing documents;
+                  widening the history range triggers a bounded metadata walk.
                 </td>
               </tr>
               <tr>
@@ -1105,9 +1502,11 @@
             <strong>What it refuses.</strong> System and configuration folders such as
             <code>Library</code> and <code>.config</code>, build and dependency folders, and files
             that look like keys or secrets are never read, even inside a chosen folder. Git working
-            trees and Obsidian vaults are skipped whole — the Obsidian source indexes vaults — and
-            naming one as a folder is refused at setup with the reason. Protected configuration
-            locations are also refused when selected directly or reached through an alias.
+            trees are scanned with the same file filters as other folders; their <code>.git</code>
+            metadata is skipped. Obsidian vaults are skipped whole — the Obsidian source indexes
+            vaults — and naming one as a folder is refused at setup with the reason. Protected
+            configuration locations are also refused when selected directly or reached through an
+            alias.
           </li>
           <li>
             <strong>Files it cannot read.</strong> A damaged PDF keeps the text of the pages that
@@ -1298,14 +1697,15 @@
                   <span class="pill">Paired extension</span>
                 </td>
                 <td>
-                  The full text of pages you visit, captured by the paired browser extension as one
+                  The full text of pages you visit, captured by the paired browser extension, or by
+                  <a href="setup#safari-iphone">Safari on a paired iPhone or iPad</a>, as one
                   document per page, plus a page-visits analytics table. Each visit records the
-                  paired browser and the Chrome profile name you entered during pairing, so visits
-                  from different profiles stay apart; a page document names the profile that last
-                  changed it. Omnesis never fetches URLs it finds in other sources — only pages you
-                  open in the browser are captured. When another source indexes the same item (a
-                  GitHub issue, say), links prefer that source's document and keep the captured page
-                  attached to it.
+                  paired browser and the Chrome profile name you entered during pairing, or the
+                  phone and <em>Safari</em>, so visits from different profiles stay apart; a page
+                  document names the profile that last changed it. Omnesis never fetches URLs it
+                  finds in other sources — only pages you open in the browser are captured. When
+                  another source indexes the same item (a GitHub issue, say), links prefer that
+                  source's document and keep the captured page attached to it.
                 </td>
               </tr>
             </tbody>
@@ -1342,7 +1742,12 @@
                 <td>
                   Typed analytics tables for activity, exercise, sleep, vitals, body, nutrition,
                   cycles, and mindfulness. <a href="#several-devices">Per device</a>: each Android
-                  phone adds its own data.
+                  phone adds its own data. Missed deletions after an expired changes token can be
+                  reconciled with full history access and permission for every record type in the
+                  affected table. Fresh inventories run on three daily passes, then weekly.
+                  Incomplete or partially authorized inventories are withheld, as are inventories
+                  exceeding 100,000 record IDs or 8 MiB of encoded keys per table; ordinary changes
+                  and explicit deletions continue syncing.
                 </td>
               </tr>
               <tr>
@@ -1400,7 +1805,8 @@
                   graph. It reads the iCloud-synced call history, so iPhone calls land too, and
                   several Macs on one iCloud account host it as one
                   <a href="#several-devices">shared</a> source. Calls stay in the analytics table
-                  after they age out of the device's history.
+                  after they age out of the device's history. Day inventories include every eligible
+                  date, so an import-age limit does not remove previously indexed day documents.
                 </td>
               </tr>
               <tr>
@@ -1413,6 +1819,29 @@
                   <a href="#several-devices">Per device</a>: each phone adds its own calls. Only the
                   Android app you <a href="apps#build-android">build yourself</a> includes it; the
                   Google Play app leaves out both the source and its permission.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Omamobile Messages<br /><span class="pill">Linux collector</span>
+                  <span class="pill">experimental</span>
+                </td>
+                <td>
+                  SMS and MMS from the Messages app of an
+                  <a href="https://omamobile.org/">Omamobile</a> phone, one conversation document
+                  per contact and day. Offered only when the collector runs with
+                  <code>OMNESIS_EXPERIMENTAL=1</code>. See <a href="#omamobile">Omamobile</a>.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Omamobile Phone<br /><span class="pill">Linux collector</span>
+                  <span class="pill">experimental</span>
+                </td>
+                <td>
+                  The call rows and per-day documents from the Phone app of an Omamobile phone.
+                  Offered only when the collector runs with <code>OMNESIS_EXPERIMENTAL=1</code>. See
+                  <a href="#omamobile">Omamobile</a>.
                 </td>
               </tr>
               <tr>
@@ -1441,6 +1870,41 @@
             </tbody>
           </table>
         </div>
+
+        <h3 id="omamobile">Omamobile</h3>
+        <p>
+          On a phone running <a href="https://omamobile.org/">Omamobile</a>, the Omnesis collector
+          runs as it does on any Linux machine, and two sources read what the phone's own Phone and
+          Messages apps keep in <code>~/.local/share/omatel/</code> (or under
+          <code>$XDG_DATA_HOME</code>). They are experimental: the collector offers them only with
+          <code>OMNESIS_EXPERIMENTAL=1</code>, and only once one of those apps has created its
+          store.
+        </p>
+        <div class="term">
+          <pre><span class="t-p">$ </span><span class="t-cmd">omnesis sources add omatel-messages</span>
+<span class="t-p">$ </span><span class="t-cmd">omnesis sources add omatel-calls</span></pre>
+        </div>
+        <ul>
+          <li>
+            <strong>What is read.</strong> Messages: one conversation document per contact and day,
+            with attachments named, and the <code>omatel_messages</code> table, which holds who,
+            when and the delivery state but not the text. Phone: one call-log document per day and
+            the <code>omatel_call_log</code> table, one row per call.
+          </li>
+          <li>
+            <strong>Changes and deletions.</strong> The sources read the stores without changing
+            them and sync when they change. Only the conversations and days that changed are sent
+            again, such as a message that was delivered or retried. A conversation, message or call
+            you delete on the phone is removed from Omnesis too: its document at the next sync, and
+            its row in the messages or calls table once several syncs have found it gone. While a
+            store cannot be found, for example during a move of its folder, nothing is removed.
+          </li>
+          <li>
+            <strong>Updates.</strong> If the phone's apps move to a store layout this version of
+            Omnesis does not know, the source stops with an error that asks you to update Omnesis
+            rather than read the new layout wrongly.
+          </li>
+        </ul>
 
         <h2 id="finance-fitness">Finance &amp; fitness</h2>
         <div class="table-wrap">
@@ -1638,6 +2102,18 @@
                   <a href="connect#openclaw-hermes">OpenClaw and Hermes</a>. The installed plugin
                   pushes its transcript to the gateway, which renders a document per conversation
                   per day.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Recordings<br /><span class="pill">gateway</span>
+                  <span class="pill">Android</span> <span class="pill">experimental</span>
+                </td>
+                <td>
+                  <strong>Experimental</strong> — offered only when the gateway runs with
+                  <code>OMNESIS_EXPERIMENTAL=1</code>. In-person conversations recorded on an
+                  Android phone, transcribed by the gateway and indexed as one document per
+                  recording. See <a href="experimental#recordings">Experimental</a>.
                 </td>
               </tr>
             </tbody>
@@ -1933,6 +2409,12 @@
           <a href="operating#storage">Storage protection</a> for capacity limits and what happens
           when space runs low.
         </p>
+        <p>
+          A genuine upstream deletion can still remove an older indexed item when the source
+          confirms complete membership across all ages. This check needs IDs rather than older
+          content. A source whose reads cover only the import window cannot treat an unseen older
+          item as deleted.
+        </p>
 
         <h3 id="day-to-day">Day-to-day tasks</h3>
         <p>
@@ -1954,7 +2436,13 @@
                   <strong>Sync</strong>, or <code>omnesis sources sync &lt;id&gt;</code>.<br />
                   Runs an incremental sync without waiting for the next scheduled one.
                   <code>--wait</code> blocks until it finishes. If a sync is already running, it
-                  waits for that sync to finish.
+                  waits for that sync to finish. For a message that expires in minutes, such as a
+                  verification code, <code>omnesis sources sync-now &lt;id&gt;</code> or
+                  <code>--type &lt;type&gt;</code> refreshes just those sources and returns within
+                  <code>--timeout</code> seconds (default 20, at most 60). Concurrent requests for
+                  one source share a single sync, and a source that just finished one is not synced
+                  again for a few seconds. The answer lists each source's outcome, sync time and
+                  lag.
                 </td>
               </tr>
               <tr>
@@ -2045,8 +2533,9 @@
           <strong>Remove</strong> in the portal, or <code>omnesis sources remove &lt;id&gt;</code>,
           removes the whole source for every device that hosts it, including devices that are
           offline; they learn about it when they reconnect. Syncing stops immediately, and a source
-          pushed from a phone or the browser extension stops being accepted. To keep the data
-          instead, pause the source.
+          pushed from a phone or the browser extension stops being accepted. Such a source comes
+          back when a phone or browser that hosted it is paired again, or when it is added again;
+          pairing any other device leaves it removed. To keep the data instead, pause the source.
         </p>
         <p>
           Everything the source ingested — documents, analytics rows, search-index entries, and the
@@ -2215,10 +2704,22 @@
           from the portal or the CLI. When another iPhone already sends Apple Health, the app offers
           <strong>Keep using the other iPhone</strong>, <strong>Use both iPhones</strong>, or
           <strong>Use only this iPhone</strong>. Turning on a per-device source on a second phone
-          adds that phone's data and keeps the first phone's history. See
-          <a href="apps">Mobile apps</a>.
+          adds that phone's data and keeps the first phone's history. When the first phone is no
+          longer paired or runs an app too old to share the source, the app asks nothing and adds
+          this phone, Apple Health included; the first phone's data stays, it sends nothing until it
+          is paired again or updated, and its status says which. See
+          <a href="apps#several-phones">Mobile apps</a>.
         </p>
 
+        <p>
+          For a device you have permanently stopped using, use <em>Forget device</em> in Settings →
+          Devices instead of detaching its sources one by one. The portal and both mobile apps keep
+          its indexed history by default, without expecting the forgotten device to sync again or
+          reporting its pairing and sync errors. Sources with no remaining active device become
+          historical. You can instead confirm removal of data held only by that device; other
+          devices' data, shared data still in use and history already kept from forgotten devices
+          stay. See <a href="setup#tokens">Devices, integrations and tokens</a>.
+        </p>
         <h3 id="members-detach-resync">Members, detaching, and re-syncing</h3>
         <p>
           <code>omnesis sources members &lt;id&gt;</code> lists a source's mode and each member with
@@ -2264,6 +2765,15 @@
           visits, screen-time sessions. These are queryable with plain SQL — see
           <a href="search">Search</a>. Many sources contribute both, binding a readable summary
           document to the underlying rows.
+        </p>
+        <p>
+          <strong>Attachment text.</strong> Sources that use the shared attachment extractor can
+          continue syncing when one file is unreadable. Complex non-PDF file parsing has a 30-second
+          deadline and runs separately from message sync; PDFs use their own parser budget. DOCX,
+          XLSX and PPTX archives are limited to 32 MiB per decompressed part and 128 MiB in total; a
+          file that exceeds these limits is left unextracted. These limits apply to the expanded
+          archive, even when its download is small. Attachment download limits count the bytes
+          actually read, rather than relying on a file's advertised size.
         </p>
         <p>
           <strong>People-graph identities.</strong> Contacts, email correspondents, message

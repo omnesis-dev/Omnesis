@@ -23,11 +23,15 @@
 //   `buildAuthorizationSelection`, `reviewSourceScopes`, `sourceSummary`).
 // - `access/connection-step.js` — the approval's Connection step, and
 //   `initialAuthorizationRules`.
+// - `access/host-binding.js` — `HostBindingDialog`, binding a connection to
+//   the agent host that calls through it.
 // - `access/move-dialog.js` — `MoveConnectionDialog`.
 // - `access/pending-requests.js` — `PendingRequests`, the authorization
 //   requests still waiting on the owner.
 // - `access/connect-dialog.js` — `ConnectAgentDialog`, the MCP server address
 //   and the short-code entry that opens a pending request for review.
+// - `access/host-agents.js` — `HostAgents`, the connections bound to an agent
+//   host, their agents' levels and each person's default for other agents.
 // - `access/name-fields.js`, `access/terms.js`, `access/shared.js` — helpers
 //   those modules have in common.
 //
@@ -43,6 +47,7 @@ import {
   deleteAccessLevel,
   getAccessAuthorization,
   getAccessOverview,
+  getHostIdentity,
   moveConnectionLevel,
   renameAccessPrincipal,
   revokeAccess,
@@ -53,12 +58,15 @@ import { usePortalSignal } from "../lib/portal-signals.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { AccessList, accessListIsEmpty, levelEditorPath } from "./access/access-list.js";
+import { ApprovalHookEntry } from "./access/approval-hook-entry.js";
 import {
   RequestReview,
   authorizationErrorMessage,
   authorizationStatusNotice,
 } from "./access/authorization.js";
 import { ConnectAgentDialog } from "./access/connect-dialog.js";
+import { HostAgents, hostLevelUses } from "./access/host-agents.js";
+import { HostBindingDialog } from "./access/host-binding.js";
 import { LevelEditorPage, NewLevelPage } from "./access/level-editor.js";
 import { MoveConnectionDialog } from "./access/move-dialog.js";
 import { LEVEL_NAME_TAKEN_MESSAGE } from "./access/name-fields.js";
@@ -111,12 +119,18 @@ export function AccessView({
   // Whether the gateway advertises its own Tailscale device. Only then does
   // the page read the device's state, for the address it gives the gateway.
   tailscaleEmbed = false,
+  // Whether the gateway has the Watches Lab feature on; only then is the
+  // Watches capability offered when permissions are chosen.
+  offerWatches = false,
   completeAuthorization = async (approvalId) => {
     const result = await completeAccessAuthorization(approvalId);
     globalThis.location.assign(result.redirectTo);
   },
 } = {}) {
   const [overview, setOverview] = useState(EMPTY_OVERVIEW);
+  const [hostIdentity, setHostIdentity] = useState({ bindings: [], audiences: [] });
+  // The connection whose agent-host binding is open in its dialog.
+  const [hostBindingFor, setHostBindingFor] = useState(null);
   const [overviewReady, setOverviewReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -157,6 +171,19 @@ export function AccessView({
   const previousDetailRef = useRef(detail);
 
   /**
+   * Re-reads the agent hosts. A failed read keeps what the page shows: the
+   * hosts are a section of the page, not a reason to take it away.
+   */
+  async function loadHostIdentity() {
+    try {
+      const loaded = await getHostIdentity();
+      setHostIdentity({ bindings: loaded?.bindings ?? [], audiences: loaded?.audiences ?? [] });
+    } catch {
+      // Keeps the last read.
+    }
+  }
+
+  /**
    * Re-reads the overview. A `background` read is the page keeping itself
    * current, and it leaves the page's banners to the actions that raised
    * them: a failed read changes nothing — what the page shows is what it
@@ -166,6 +193,7 @@ export function AccessView({
    */
   async function refresh({ background = false } = {}) {
     try {
+      void loadHostIdentity();
       const loaded = await getAccessOverview();
       setOverview(loaded);
       setOverviewReady(true);
@@ -469,6 +497,7 @@ export function AccessView({
     }
   }
 
+  const hostBindingEntry = hostBindingFor ? entries.find((entry) => entry.id === hostBindingFor) ?? null : null;
   const movingEntry = moving ? entries.find((entry) => entry.id === moving.connectionId) ?? null : null;
 
   /**
@@ -556,6 +585,7 @@ export function AccessView({
         request=${matchingRequest}
         connection=${pending.connection}
         overview=${overview}
+        offerWatches=${offerWatches}
         onDone=${finishDecision}
         onConflict=${reloadPending}
         onClose=${backToAccess}
@@ -568,6 +598,7 @@ export function AccessView({
     return html`<div class="access-view">
       <${NewLevelPage}
         overview=${overview}
+        offerWatches=${offerWatches}
         onClose=${backToAccess}
         headingRef=${detailHeadingRef}
         onCreated=${async (level) => {
@@ -593,6 +624,7 @@ export function AccessView({
         level=${level}
         connections=${entries.filter((entry) => entry.levelId === level.id && isLiveConnection(entry))}
         overview=${overview}
+        offerWatches=${offerWatches}
         onClose=${backToAccess}
         headingRef=${detailHeadingRef}
         onSaved=${async () => {
@@ -636,14 +668,13 @@ export function AccessView({
             ${" "}${activeConnectionCount} active connection${activeConnectionCount === 1 ? "" : "s"}.
           </p>
         </div>
-        ${overviewReady
-          ? html`<div class="access-actions">
-              <button type="button" class="btn-secondary" onClick=${() => navigate(NEW_LEVEL_ROUTE)}>New access level</button>
-              ${overview.oauth && !accessListIsEmpty(entries, levels)
-                ? html`<button type="button" class="btn-primary" onClick=${openConnect}>Connect an agent</button>`
-                : null}
-            </div>`
-          : null}
+        <div class="access-actions">
+          ${overviewReady && html`<button type="button" class="btn-secondary" onClick=${() => navigate(NEW_LEVEL_ROUTE)}>New access level</button>`}
+          ${overviewReady && overview.oauth && !accessListIsEmpty(entries, levels)
+            ? html`<button type="button" class="btn-primary" onClick=${openConnect}>Connect an agent</button>`
+            : null}
+          <${ApprovalHookEntry} />
+        </div>
       </header>
 
       ${overviewReady && leadsWithLocalAddress(overview.oauth)
@@ -656,7 +687,7 @@ export function AccessView({
                 ? html`This can be a private network address. ${hostedHint.map((part) => typeof part === "string"
                     ? part
                     : html`<a href=${part.route} onClick=${(event) => { event.preventDefault(); navigate(part.route); }}>${part.text}</a>`)}`
-                : "This can be a private network address; ChatGPT, Claude apps and Grok bot need an Internet-reachable address."}
+                : "This can be a private network address; ChatGPT, Claude apps, Grok bot and Muse need an Internet-reachable address."}
             </span>
           </div>`
         : null}
@@ -689,6 +720,7 @@ export function AccessView({
             entries=${entries}
             levels=${levels}
             overview=${overview}
+            hostLevelUses=${hostLevelUses(hostIdentity)}
             onConnect=${overview.oauth ? openConnect : null}
             levelActions=${{
               onEdit: (level) => navigate(levelEditorPath(level.id)),
@@ -698,9 +730,21 @@ export function AccessView({
             connectionActions=${{
               onRename: renameConnection,
               onMove: (entry) => setMoving({ connectionId: entry.id, busy: false, error: "" }),
+              onAgentHost: (entry) => setHostBindingFor(entry.id),
               onRemove: askRemoval,
             }}
           />`}
+
+      ${overviewReady
+        ? html`<${HostAgents}
+            hostIdentity=${hostIdentity}
+            levels=${levels}
+            entries=${entries}
+            onChanged=${loadHostIdentity}
+            onEditBinding=${(connectionId) => setHostBindingFor(connectionId)}
+            offerWatches=${offerWatches}
+          />`
+        : null}
 
       ${connectVisible && html`<${ConnectAgentDialog}
         oauth=${overview.oauth}
@@ -708,6 +752,20 @@ export function AccessView({
         tailscale=${tailscale}
         onClose=${closeConnect}
         onRefresh=${() => refresh({ background: true })}
+      />`}
+
+      ${hostBindingEntry && html`<${HostBindingDialog}
+        key=${hostBindingEntry.id}
+        entry=${hostBindingEntry}
+        binding=${hostIdentity.bindings.find((binding) => binding.connectionId === hostBindingEntry.id) ?? null}
+        audiences=${hostIdentity.audiences ?? []}
+        onDone=${async (said) => {
+          setHostBindingFor(null);
+          setError("");
+          setNotice(said);
+          await loadHostIdentity();
+        }}
+        onClose=${() => setHostBindingFor(null)}
       />`}
 
       ${movingEntry && html`<${MoveConnectionDialog}

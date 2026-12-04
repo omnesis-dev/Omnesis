@@ -48,6 +48,14 @@
  * member — detach, wipe, reset, the status counts — covers both at once.
  */
 
+import { createReplicaSnapshotObservationsTable } from "../migration-replica-snapshot-observations.js";
+export { createReplicaSnapshotObservationsTable } from "../migration-replica-snapshot-observations.js";
+
+import { removeMembershipInventory } from "./MembershipInventoryRepository.js";
+import { pendingPageOmissionsCodec } from "../json-columns.js";
+import { randomUUID } from "node:crypto";
+import { importWindowIsCurrent, type AbsenceImportWindow } from "../../absence/import-window.js";
+import { snapshotParamsMatch, type SnapshotParamsBinding } from "../../absence/snapshot-binding.js";
 import type { Db } from "../types.js";
 
 export type ReplicaClaimRole = "deleted" | "restored";
@@ -68,7 +76,11 @@ const CLAIM_IN_LIST_CHUNK = 500;
 /** Items one prune pass may drop, so it never grows with the ledger. */
 const PRUNE_CHUNK = 200;
 
+/** Match the ordinary absence ledger's bounded transport-retry receipt window. */
+const OBSERVATION_RECEIPT_RETENTION_MS = 7 * 24 * 60 * 60_000;
+
 export function createReplicaDeletionClaimsTable(db: Db): void {
+  createReplicaSnapshotObservationsTable(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS replica_deletion_claims (
       namespace TEXT NOT NULL,
@@ -80,6 +92,8 @@ export function createReplicaDeletionClaimsTable(db: Db): void {
       omissions INTEGER NOT NULL DEFAULT 0,
       first_omitted_at INTEGER,
       last_omitted_at INTEGER,
+      membership_coverage TEXT CHECK (membership_coverage IS NULL OR membership_coverage = 'all-history'),
+      membership_coverage_nonce TEXT,
       PRIMARY KEY (namespace, source_id, external_id, device_id)
     )
   `);
@@ -172,12 +186,116 @@ export interface RestorerOmissionPolicy {
   spacingMs: number;
 }
 
+/** Ledger-only verdict changes revoke reader projections even without a document arrival. */
+function advanceClaimScope(db: Db, namespace: string, sourceId: string): void {
+  db.prepare(
+    `INSERT INTO document_absence_scopes(provider_id, source_id, stream_id, generation, revision)
+    VALUES (?, ?, '', 0, 1) ON CONFLICT(provider_id, source_id, stream_id)
+    DO UPDATE SET revision = document_absence_scopes.revision + 1`,
+  ).run(namespace, sourceId);
+}
+
+export interface RestorerSnapshotScope {
+  providerId: string;
+  sourceId: string;
+  streamId: string;
+  generation: number;
+  revision: number;
+}
+
+export function readRestorerSnapshotScope(
+  db: Db,
+  providerId: string,
+  sourceId: string,
+  streamId: string,
+): RestorerSnapshotScope {
+  const row = db
+    .prepare<[string, string, string], { generation: number; revision: number }>(
+      "SELECT generation, revision FROM document_absence_scopes WHERE provider_id = ? AND source_id = ? AND stream_id = ?",
+    )
+    .get(providerId, sourceId, streamId);
+  return {
+    providerId,
+    sourceId,
+    streamId,
+    generation: row?.generation ?? 0,
+    revision: row?.revision ?? 0,
+  };
+}
+
 /** What a member's full snapshot said about the items it keeps alive. */
 export interface RestorerSnapshot {
+  snapshotParamsBinding?: SnapshotParamsBinding;
+  /** Stable completed-attempt identity; changing coverage never creates another observation. */
+  observationId?: string;
+  /** Receipt stream for snapshots without a document projection scope. */
+  streamId?: string;
+  /** Reader-resolved covered items for independently certified partitions. */
+  allHistoryExternalIds?: readonly string[];
+  /** Import-limited omissions are unknown, rather than positive presence. */
+  importProtected?: readonly string[];
+  importWindow?: AbsenceImportWindow;
+  /** Reader projection authority, advanced by every document arrival in this stream. */
+  scope?: RestorerSnapshotScope;
   /** Items the snapshot still names: positive evidence. */
   named: readonly string[];
   /** Items the snapshot no longer names and the page did not tombstone. */
   omitted: readonly string[];
+}
+
+/** Claim a completed observation before any of its positive or negative effects. */
+export function consumeRestorerObservation(
+  db: Db,
+  namespace: string,
+  sourceId: string,
+  deviceId: string,
+  snapshot: RestorerSnapshot,
+  now: number,
+): { fresh: boolean; maturedKeys: string[] } {
+  if (snapshot.observationId === undefined) return { fresh: true, maturedKeys: [] };
+  const stream = snapshot.scope?.streamId ?? snapshot.streamId ?? "";
+  const recorded = db
+    .prepare(
+      `INSERT OR IGNORE INTO replica_snapshot_observations
+    (namespace,source_id,device_id,stream_id,observation_id,observed_at) VALUES (?,?,?,?,?,?)`,
+    )
+    .run(namespace, sourceId, deviceId, stream, snapshot.observationId, now);
+  if (recorded.changes === 0) {
+    const prior = db
+      .prepare<[string, string, string, string, string], { matured_keys: string }>(
+        "SELECT matured_keys FROM replica_snapshot_observations WHERE namespace=? AND source_id=? AND device_id=? AND stream_id=? AND observation_id=?",
+      )
+      .get(namespace, sourceId, deviceId, stream, snapshot.observationId)!;
+    return { fresh: false, maturedKeys: pendingPageOmissionsCodec.parse(prior.matured_keys) };
+  }
+  db.prepare(
+    `DELETE FROM replica_snapshot_observations WHERE rowid IN (
+    SELECT rowid FROM replica_snapshot_observations INDEXED BY idx_replica_snapshot_observations_at
+    WHERE observed_at < ? LIMIT ?)`,
+  ).run(now - OBSERVATION_RECEIPT_RETENTION_MS, CLAIM_IN_LIST_CHUNK);
+  return { fresh: true, maturedKeys: [] };
+}
+
+/** Save replayable cross-store deletion intents in the same SQLite transaction. */
+export function recordRestorerObservationResult(
+  db: Db,
+  namespace: string,
+  sourceId: string,
+  deviceId: string,
+  snapshot: RestorerSnapshot,
+  keys: readonly string[],
+): void {
+  if (snapshot.observationId === undefined) return;
+  db.prepare(
+    "UPDATE replica_snapshot_observations SET matured_keys=? WHERE namespace=? AND source_id=? AND device_id=? AND stream_id=? AND observation_id=?",
+  ).run(
+    pendingPageOmissionsCodec.serialize([...keys]),
+    namespace,
+    sourceId,
+    deviceId,
+    snapshot.scope?.streamId ?? snapshot.streamId ?? "",
+    snapshot.observationId,
+  );
 }
 
 /**
@@ -190,8 +308,8 @@ export interface RestorerSnapshot {
  * absence, which the sweep spends on its own once the age has passed, an
  * omission matures on the first spaced snapshot after both currencies are
  * met — one snapshot more than the sweep would need. Both halves are set
- * statements per id chunk, so the writer's work is a handful of statements
- * however many items the member keeps alive.
+ * statements per id chunk. Import eligibility is projected on a reader; the
+ * writer checks its scope and updates only claims that are still restored.
  */
 export function recordRestorerOmissions(
   db: Db,
@@ -202,54 +320,109 @@ export function recordRestorerOmissions(
   policy: RestorerOmissionPolicy,
   now: number,
 ): string[] {
+  if (!snapshotParamsMatch(db, sourceId, snapshot.snapshotParamsBinding)) return [];
+  if (snapshot.importWindow) {
+    if (!snapshot.scope || !importWindowIsCurrent(db, snapshot.importWindow)) return [];
+    if (snapshot.scope.providerId !== namespace || snapshot.scope.sourceId !== sourceId) return [];
+  }
+  if (!consumeRestorerObservation(db, namespace, sourceId, deviceId, snapshot, now).fresh)
+    return [];
+  // Consume an observation even when newer positive evidence superseded its
+  // projection: retrying that same old page must not replan it as fresh evidence.
+  if (snapshot.importWindow && snapshot.scope) {
+    const current = readRestorerSnapshotScope(db, namespace, sourceId, snapshot.scope.streamId);
+    if (
+      current.generation !== snapshot.scope.generation ||
+      current.revision !== snapshot.scope.revision
+    )
+      return [];
+  }
   if (!hasAnyReplicaClaims(db)) return [];
+  const protectedSet = new Set(snapshot.importProtected ?? []);
   for (let i = 0; i < snapshot.named.length; i += CLAIM_IN_LIST_CHUNK) {
     const chunk = snapshot.named.slice(i, i + CLAIM_IN_LIST_CHUNK);
     const placeholders = chunk.map(() => "?").join(", ");
+    const protectedChunk = chunk.filter((id) => protectedSet.has(id));
+    const preserve = protectedChunk.length
+      ? ` AND NOT (membership_coverage IS 'all-history' AND external_id IN (${protectedChunk.map(() => "?").join(",")}))`
+      : "";
     db.prepare(
       `UPDATE replica_deletion_claims
           SET omissions = 0, first_omitted_at = NULL, last_omitted_at = NULL
         WHERE namespace = ? AND source_id = ? AND device_id = ? AND role = 'restored'
-          AND omissions > 0 AND external_id IN (${placeholders})`,
-    ).run(namespace, sourceId, deviceId, ...chunk);
+          AND omissions > 0 AND external_id IN (${placeholders})${preserve}`,
+    ).run(namespace, sourceId, deviceId, ...chunk, ...protectedChunk);
   }
+  const nonce = snapshot.omitted.length > 0 ? randomUUID() : null;
   const matured: string[] = [];
-  for (let i = 0; i < snapshot.omitted.length; i += CLAIM_IN_LIST_CHUNK) {
-    const chunk = snapshot.omitted.slice(i, i + CLAIM_IN_LIST_CHUNK);
-    const placeholders = chunk.map(() => "?").join(", ");
-    // The first omission starts the clock; one inside the spacing window adds
-    // no independent evidence and leaves the row untouched.
-    db.prepare(
-      `UPDATE replica_deletion_claims
+  const certified = new Set(snapshot.allHistoryExternalIds ?? []);
+  const wholeHistory =
+    snapshot.omitted.length > 0 && snapshot.omitted.every((id) => certified.has(id));
+  const coverages: Array<"all-history" | undefined> = wholeHistory
+    ? ["all-history"]
+    : certified.size > 0
+      ? ["all-history", undefined]
+      : [undefined];
+  for (const membershipCoverage of coverages) {
+    const ids =
+      wholeHistory || certified.size === 0
+        ? snapshot.omitted
+        : snapshot.omitted.filter(
+            (id) => certified.has(id) === (membershipCoverage === "all-history"),
+          );
+    for (let i = 0; i < ids.length; i += CLAIM_IN_LIST_CHUNK) {
+      const chunk = ids.slice(i, i + CLAIM_IN_LIST_CHUNK);
+      const placeholders = chunk.map(() => "?").join(", ");
+      // Switching coverage starts a fresh clock, so legacy observations cannot
+      // contribute to a certified verdict (including after a gateway downgrade).
+      // The first omission starts the clock; one inside the spacing window adds
+      // no independent evidence and leaves the row untouched.
+      db.prepare(
+        `UPDATE replica_deletion_claims
           SET omissions = CASE
-                WHEN last_omitted_at IS NULL THEN 1
+                WHEN membership_coverage IS NOT ? OR last_omitted_at IS NULL THEN 1
                 WHEN ? - last_omitted_at >= ? THEN omissions + 1
                 ELSE omissions END,
               first_omitted_at = CASE
-                WHEN last_omitted_at IS NULL THEN ? ELSE first_omitted_at END,
+                WHEN membership_coverage IS NOT ? OR last_omitted_at IS NULL THEN ? ELSE first_omitted_at END,
               last_omitted_at = CASE
-                WHEN last_omitted_at IS NULL OR ? - last_omitted_at >= ? THEN ?
-                ELSE last_omitted_at END
+                WHEN membership_coverage IS NOT ? OR last_omitted_at IS NULL OR ? - last_omitted_at >= ? THEN ?
+                ELSE last_omitted_at END,
+              membership_coverage = ?,
+              membership_coverage_nonce = ?
         WHERE namespace = ? AND source_id = ? AND device_id = ? AND role = 'restored'
           AND external_id IN (${placeholders})`,
-    ).run(
-      now,
-      policy.spacingMs,
-      now,
-      now,
-      policy.spacingMs,
-      now,
-      namespace,
-      sourceId,
-      deviceId,
-      ...chunk,
-    );
-    const rows = db
-      .prepare<unknown[], { external_id: string }>(
-        `SELECT external_id FROM replica_deletion_claims WHERE namespace = ? AND source_id = ? AND device_id = ? AND role = 'restored' AND omissions >= ? AND first_omitted_at <= ? AND external_id IN (${placeholders})`,
-      )
-      .all(namespace, sourceId, deviceId, policy.minObservations, now - policy.minAgeMs, ...chunk);
-    for (const row of rows) matured.push(row.external_id);
+      ).run(
+        membershipCoverage ?? null,
+        now,
+        policy.spacingMs,
+        membershipCoverage ?? null,
+        now,
+        membershipCoverage ?? null,
+        now,
+        policy.spacingMs,
+        now,
+        membershipCoverage ?? null,
+        nonce,
+        namespace,
+        sourceId,
+        deviceId,
+        ...chunk,
+      );
+      const rows = db
+        .prepare<unknown[], { external_id: string }>(
+          `SELECT external_id FROM replica_deletion_claims WHERE namespace = ? AND source_id = ? AND device_id = ? AND role = 'restored' AND omissions >= ? AND first_omitted_at <= ? AND external_id IN (${placeholders})`,
+        )
+        .all(
+          namespace,
+          sourceId,
+          deviceId,
+          policy.minObservations,
+          now - policy.minAgeMs,
+          ...chunk,
+        );
+      for (const row of rows) matured.push(row.external_id);
+    }
   }
   return matured;
 }
@@ -314,6 +487,7 @@ export function judgeTombstones(
     judgement.disputed.push(externalId);
     if (mine?.role !== "deleted") judgement.newlyDisputed += 1;
   }
+  if (history.size > 0) advanceClaimScope(db, namespace, sourceId);
   return judgement;
 }
 
@@ -329,6 +503,7 @@ export function recordDeletionClaims(
   for (const externalId of externalIds) {
     upsertClaim(db, namespace, sourceId, externalId, deviceId, "deleted", now);
   }
+  if (externalIds.length > 0) advanceClaimScope(db, namespace, sourceId);
 }
 
 /**
@@ -344,6 +519,7 @@ export function recordPresenceClaims(
   deviceId: string,
   externalIds: readonly string[],
   now: number,
+  opts?: { deferScopeRevision: true },
 ): void {
   if (externalIds.length === 0 || !hasAnyReplicaClaims(db)) return;
   const history = loadClaims(db, namespace, sourceId, [...new Set(externalIds)]);
@@ -359,6 +535,7 @@ export function recordPresenceClaims(
     // restore — whether this member had deleted it before or not.
     upsertClaim(db, namespace, sourceId, externalId, deviceId, "restored", now);
   }
+  if (history.size > 0 && !opts?.deferScopeRevision) advanceClaimScope(db, namespace, sourceId);
 }
 
 /** The subset of `externalIds` with a history in this source. */
@@ -398,13 +575,27 @@ export function listRestoredExternalIdsByDevice(
   sourceId: string,
   deviceId: string,
 ): string[] {
+  return listRestorerMembershipEvidence(db, namespace, sourceId, deviceId).map(
+    (row) => row.external_id,
+  );
+}
+
+/** Reader projection includes the coverage of existing corroboration, not document contents. */
+export function listRestorerMembershipEvidence(
+  db: Db,
+  namespace: string,
+  sourceId: string,
+  deviceId: string,
+): Array<{ external_id: string; membership_coverage: "all-history" | null }> {
   if (!hasAnyReplicaClaims(db)) return [];
   return db
-    .prepare<[string, string, string], { external_id: string }>(
-      "SELECT external_id FROM replica_deletion_claims WHERE namespace = ? AND source_id = ? AND device_id = ? AND role = 'restored'",
+    .prepare<
+      [string, string, string],
+      { external_id: string; membership_coverage: "all-history" | null }
+    >(
+      "SELECT external_id, membership_coverage FROM replica_deletion_claims WHERE namespace = ? AND source_id = ? AND device_id = ? AND role = 'restored'",
     )
-    .all(namespace, sourceId, deviceId)
-    .map((row) => row.external_id);
+    .all(namespace, sourceId, deviceId);
 }
 
 /**
@@ -438,6 +629,11 @@ export function clearRestoredClaims(
  * unique across providers, so the source alone keys these statements.
  */
 export function clearClaimsForDevice(db: Db, sourceId: string, deviceId: string): void {
+  removeMembershipInventory(db, sourceId, deviceId);
+  db.prepare("DELETE FROM replica_snapshot_observations WHERE source_id = ? AND device_id = ?").run(
+    sourceId,
+    deviceId,
+  );
   db.prepare("DELETE FROM replica_deletion_claims WHERE source_id = ? AND device_id = ?").run(
     sourceId,
     deviceId,
@@ -456,6 +652,8 @@ export function clearClaimsForDevice(db: Db, sourceId: string, deviceId: string)
 }
 
 export function clearClaimsForSource(db: Db, sourceId: string): void {
+  removeMembershipInventory(db, sourceId);
+  db.prepare("DELETE FROM replica_snapshot_observations WHERE source_id = ?").run(sourceId);
   db.prepare("DELETE FROM replica_deletion_claims WHERE source_id = ?").run(sourceId);
 }
 

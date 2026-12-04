@@ -33,6 +33,15 @@ describe("internal source menu", () => {
     expect(items).toEqual([{ action: "recent", label: "See recent" }]);
   });
 
+  test("a source with settings offers them, and one without does not", () => {
+    const labels = (flags: Record<string, unknown>) =>
+      (sourceActionMenuItems(flags) as MenuItem[]).map((item: MenuItem) => item.label);
+    expect(labels({ hasSettings: true })).toContain("Settings…");
+    expect(labels({})).not.toContain("Settings…");
+    expect(labels({ hasSettings: true, internal: true })).not.toContain("Settings…");
+    expect(labels({ hasSettings: true, archived: true })).not.toContain("Settings…");
+  });
+
   test("regular sources keep the full menu", () => {
     const labels = (sourceActionMenuItems() as MenuItem[]).map((item: MenuItem) => item.label);
     expect(labels).toContain("Sync");

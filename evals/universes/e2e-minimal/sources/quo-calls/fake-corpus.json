@@ -1,0 +1,70 @@
+{
+  "calls": [
+    {
+      "id": "ACexamplecall01",
+      "direction": "incoming",
+      "status": "completed",
+      "phoneNumberId": "PNexample01",
+      "from": "+15550100431",
+      "createdAt": "2026-11-18T15:00:00.000Z",
+      "duration": 184,
+      "summary": [
+        "The caller asked to move the gallery walkthrough to Thursday afternoon.",
+        "Agreed on 3pm and on bringing the tile samples."
+      ],
+      "nextSteps": ["Send a calendar invite for Thursday at 3pm."],
+      "transcript": [
+        {
+          "speaker": "+15550100431",
+          "text": "Hi, it's about the gallery walkthrough on Thursday."
+        },
+        {
+          "speaker": "+15550100410",
+          "member": true,
+          "text": "Sure, what time suits you?"
+        },
+        {
+          "speaker": "+15550100431",
+          "text": "Could we do three in the afternoon, with the tile samples?"
+        },
+        {
+          "speaker": "+15550100410",
+          "member": true,
+          "text": "Three works. I'll bring the samples."
+        }
+      ]
+    },
+    {
+      "id": "ACexamplecall02",
+      "direction": "outgoing",
+      "status": "completed",
+      "phoneNumberId": "PNexample02",
+      "to": "+15550100432",
+      "createdAt": "2026-11-19T10:15:00.000Z",
+      "duration": 95,
+      "summary": ["Confirmed the grout colour for the lobby floor."],
+      "nextSteps": [],
+      "transcript": [
+        {
+          "speaker": "+15550100420",
+          "member": true,
+          "text": "Calling to confirm the grout colour for the lobby."
+        },
+        {
+          "speaker": "+15550100432",
+          "text": "Warm grey, as we discussed. It ships Monday."
+        }
+      ]
+    },
+    {
+      "id": "ACexamplecall03",
+      "direction": "incoming",
+      "status": "missed",
+      "phoneNumberId": "PNexample01",
+      "from": "+15550100433",
+      "createdAt": "2026-11-20T08:40:00.000Z",
+      "duration": 0,
+      "voicemail": "Hello, calling about the invoice for the window frames. Please ring back."
+    }
+  ]
+}

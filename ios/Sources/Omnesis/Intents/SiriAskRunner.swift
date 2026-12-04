@@ -52,6 +52,7 @@ struct SiriAskRunner {
     /// a hidden seeded prefix is exactly what would part them.
     static let resumeTranscriptLimit = 0
 
+    var expectedOwner: NotePairingOwner?
     let pairing: PairingService
     let continuity: SiriAskContinuityStore
     let budget: TimeInterval
@@ -122,6 +123,9 @@ struct SiriAskRunner {
         -> CaptureResult {
         let startedAt = now()
         guard let pairing = (try? pairing.current()).flatMap({ $0 }) else {
+            return CaptureResult(outcome: .notPaired, conversationId: nil, messageId: nil, notifyLocally: true)
+        }
+        if let expectedOwner, NotePairingOwner(baseURL: pairing.url, deviceId: pairing.deviceId) != expectedOwner {
             return CaptureResult(outcome: .notPaired, conversationId: nil, messageId: nil, notifyLocally: true)
         }
         let client = makeClient(pairing.url, pairing.token)
@@ -195,6 +199,9 @@ struct SiriAskRunner {
     func handOff(question: String, resuming: String? = nil) async -> (outcome: SiriAskOutcome, conversationId: String?) {
         let startedAt = now()
         guard let pairing = (try? pairing.current()).flatMap({ $0 }) else {
+            return (.notPaired, nil)
+        }
+        if let expectedOwner, NotePairingOwner(baseURL: pairing.url, deviceId: pairing.deviceId) != expectedOwner {
             return (.notPaired, nil)
         }
         let client = makeClient(pairing.url, pairing.token)

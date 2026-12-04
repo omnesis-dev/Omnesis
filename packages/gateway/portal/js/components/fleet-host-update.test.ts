@@ -81,9 +81,9 @@ describe("FleetHostUpdate", () => {
     startHostFleetUpdate.mockReset();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await act(() => render(null, host));
     vi.useRealTimers();
-    render(null, host);
     vi.restoreAllMocks();
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;

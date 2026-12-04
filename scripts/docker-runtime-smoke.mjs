@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
+import { containerDiagnostics, stopContainer as stop } from "./lib/docker-stop.mjs";
 import { gatewayBootBudgetMs } from "./lib/boot-budget.mjs";
 import { patchedFiles } from "./lib/patched-files.mjs";
 import {
@@ -49,14 +50,6 @@ function docker(...args) {
   return execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
-function containerDiagnostics(name) {
-  const logs = spawnSync("docker", ["logs", name], { encoding: "utf8" });
-  const state = spawnSync("docker", ["inspect", "--format", "{{json .State}}", name], {
-    encoding: "utf8",
-  });
-  return `${state.stdout}${logs.stdout}${logs.stderr}`;
-}
-
 function prepareState(directory) {
   docker(
     "run",
@@ -90,6 +83,10 @@ function runGateway(name, state, extra = [], configDir = "/var/lib/omnesis") {
     `type=bind,source=${state},target=${configDir}`,
     "--env",
     `OMNESIS_CONFIG_DIR=${configDir}`,
+    "--env",
+    "OMNESIS_RUNTIME_MODE=test",
+    "--env",
+    "OMNESIS_TELEMETRY=off",
     ...extra,
     image,
   );
@@ -111,13 +108,6 @@ async function waitForHealth(name) {
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 1000));
   }
   throw new Error(`${name} did not become healthy:\n${containerDiagnostics(name)}`);
-}
-
-function stop(name) {
-  const result = spawnSync("docker", ["stop", "--timeout", "20", name], { encoding: "utf8" });
-  if (result.status !== 0) throw new Error(result.stderr);
-  const exit = docker("inspect", "--format", "{{.State.ExitCode}}", name).trim();
-  if (exit !== "0") throw new Error(`${name} exited with ${exit}`);
 }
 
 function makeReadable(directory) {

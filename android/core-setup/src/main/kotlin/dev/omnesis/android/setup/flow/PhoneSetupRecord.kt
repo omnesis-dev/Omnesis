@@ -43,8 +43,9 @@ data class PhoneSetupProgress(
 /**
  * The phone's local memory of the setup flow: which paired device already
  * went through it, and where an unfinished first run stopped. Device-local on
- * purpose — nothing here reaches the gateway, and it is cleared on unpair so
- * the next pairing is offered the flow again.
+ * purpose — nothing here reaches the gateway. It survives an unpair, and is
+ * cleared when a pairing lands on another device, which is offered the flow
+ * again (see [LocalSourceState]).
  */
 class PhoneSetupRecord(private val store: SetupKeyValueStore) {
     private val completed = MutableStateFlow(store.get(KEY_COMPLETED))
@@ -127,8 +128,8 @@ class PhoneSetupRecord(private val store: SetupKeyValueStore) {
 
 /**
  * Whether a pairing to [deviceId] keeps the phone's local source state: only
- * when that state was recorded for the same device, as after a repair. A new
- * gateway, or state no pairing recorded, starts clean.
+ * when that state was recorded for the same device, as after a repair or an
+ * unpair. A new gateway, or state no pairing recorded, starts clean.
  */
 fun pairingKeepsLocalState(recordedDeviceId: String?, deviceId: String?): Boolean =
     recordedDeviceId != null && recordedDeviceId == deviceId

@@ -164,6 +164,11 @@ function createTestGateway(database: Db, apiKey: string) {
               { status: 429, headers: { "Retry-After": "12" } },
             );
           if (text === "TRIGGER_NONE") return Response.json({ available: false });
+          if (text === "TRIGGER_NO_RUNTIME")
+            return Response.json({
+              available: false,
+              reason: "Local transcription runtime unavailable.",
+            });
           const language = url.searchParams.get("language") ?? "en";
           return Response.json({ available: true, text, language, durationSec: 1.5 });
         });
@@ -458,6 +463,7 @@ describe("HttpGatewayClient.transcribe", () => {
 
   test("returns null when the gateway reports no transcriber available", async () => {
     expect(await client.transcribe(enc("TRIGGER_NONE"), "audio/ogg")).toBeNull();
+    expect(await client.transcribe(enc("TRIGGER_NO_RUNTIME"), "audio/ogg")).toBeNull();
   });
 
   test("returns null when STT is disabled (404) — permanent, no retry", async () => {
@@ -961,13 +967,25 @@ describe("HttpGatewayClient", () => {
       sourceId: SourceId("gmail"),
       documents: [],
       presentExternalIds: ["msg-1"],
+      membershipCoverage: "all-history",
       observationId: "7:attempt-a",
       hasMore: false,
       cursor: {},
     });
     expect(withCursorBodies.slice(before)).toEqual([
-      expect.objectContaining({ observationId: "7:attempt-a" }),
+      expect.objectContaining({ observationId: "7:attempt-a", membershipCoverage: "all-history" }),
     ]);
+  });
+
+  test("reconcile carries explicit inventory coverage without changing legacy callers", async () => {
+    const before = reconcileBodies.length;
+    await client.reconcileSnapshot(ProviderId("example"), SourceId("inventory"), [], "all-history");
+    await client.reconcileSnapshot(ProviderId("example"), SourceId("inventory"), []);
+    expect(reconcileBodies[before]).toMatchObject({
+      membershipCoverage: "all-history",
+      presentExternalIds: [],
+    });
+    expect(reconcileBodies[before + 1]).not.toHaveProperty("membershipCoverage");
   });
 
   test("snapshot outcome is additive to the legacy numeric reconcile API", async () => {

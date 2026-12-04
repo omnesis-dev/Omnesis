@@ -45,20 +45,26 @@ export function sourceRecoveryLauncher(
 SOURCE_ROOT=${shellQuote(rootDir)}
 DEFAULT_CONFIG_DIR=${shellQuote(configDir)}
 UPDATE_LOCK_HELPER=${shellQuote(lockHelper)}
-# Homebrew installs node@24 keg-only. When the caller's PATH has no Node 24 or
-# newer, run that keg instead.
-case "$(node --version 2>/dev/null)" in
-  v2[4-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) ;;
-  *)
-    for HOMEBREW_NODE_PREFIX in "\${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
-      if [ -n "$HOMEBREW_NODE_PREFIX" ] && [ -x "$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node" ]; then
-        PATH="$HOMEBREW_NODE_PREFIX/opt/node@24/bin:$PATH"
-        export PATH
-        break
-      fi
-    done
-    ;;
-esac
+# Prefer a supported Node, including Homebrew's keg-only Node 24.
+omnesis_node_supported() {
+  "$1" -e 'const v=process.versions.node; const [a,b,c]=v.split(".").map(Number); process.exit(/^\\d+\\.\\d+\\.\\d+$/.test(v) && ((a===24 && (b>22 || (b===22 && c>=1))) || (a===26 && (b>12 || (b===12 && c>=1))) || a>26) ? 0 : 1)' >/dev/null 2>&1
+}
+if ! omnesis_node_supported node; then
+  for HOMEBREW_NODE_PREFIX in "\${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
+    if [ -n "$HOMEBREW_NODE_PREFIX" ] && omnesis_node_supported "$HOMEBREW_NODE_PREFIX/opt/node@24/bin/node"; then
+      PATH="$HOMEBREW_NODE_PREFIX/opt/node@24/bin:$PATH"
+      export PATH
+      break
+    fi
+  done
+fi
+if ! omnesis_node_supported node; then
+  printf '%s\\n' "Omnesis requires Node >=24.22.1 <25 or >=26.12.1. Upgrade Node, select it on PATH, and retry. No update has been started." >&2
+  exit 1
+fi
+# Only an installed source launcher grants production runtime authority.
+OMNESIS_RUNTIME_MODE="\${OMNESIS_RUNTIME_MODE-production}"
+export OMNESIS_RUNTIME_MODE
 RUNTIME_CONFIG_DIR="\${OMNESIS_CONFIG_DIR:-$DEFAULT_CONFIG_DIR}"
 UPDATE_LOCK_ACQUIRED=0
 UPDATE_LOCK_HANDOFF=0
@@ -399,16 +405,36 @@ function discardStaleClaim(candidate) {
   } catch {}
 }
 function releaseGuard(claim) { try { fs.unlinkSync(claim); } catch {} }
-function retire(expectedId, requireStale = false, observedUpdated = Number.POSITIVE_INFINITY) {
+function lockGeneration() {
+  try {
+    const stat = fs.lstatSync(lockDir);
+    return stat.isDirectory()
+      ? { dev: stat.dev, ino: stat.ino, birthtimeMs: stat.birthtimeMs, mtimeMs: stat.mtimeMs }
+      : null;
+  } catch { return null; }
+}
+function sameGeneration(a, b) {
+  return !!a && !!b && a.dev === b.dev && a.ino === b.ino && a.birthtimeMs === b.birthtimeMs;
+}
+// Retire the lock directory under the claim guard. A caller that judged the
+// lock stale passes what it observed: the directory, its owner and its age.
+// The guard then retires only that same directory with that same owner, still
+// stale, so a successor that replaced it in between, even one that has not
+// written its owner file yet, is never retired on an older observation.
+function retire(expectedId, stale = null, generation = stale?.generation) {
   const claim = claimGuard();
   if (!claim) return expectedId && readOwner()?.id !== expectedId ? "not-owner" : "busy";
   const owner = readOwner();
   if (expectedId && owner?.id !== expectedId) { releaseGuard(claim); return "not-owner"; }
-  const updated = owner ? Date.parse(owner.updatedAt) : observedUpdated;
-  const age = Date.now() - updated;
-  if (requireStale && ((Number.isFinite(updated) && age < staleMs) || (owner && (alive(owner) || groupAlive(owner))))) {
-    releaseGuard(claim);
-    return "busy";
+  if (generation && !sameGeneration(lockGeneration(), generation)) { releaseGuard(claim); return "busy"; }
+  if (stale) {
+    const updated = owner ? Date.parse(owner.updatedAt) : stale.updated;
+    const age = Date.now() - updated;
+    if ((owner?.id ?? null) !== stale.ownerId || (Number.isFinite(updated) && age < staleMs) ||
+        (owner && (alive(owner) || groupAlive(owner)))) {
+      releaseGuard(claim);
+      return "busy";
+    }
   }
   const retired = lockDir + ".retired-" + process.pid + "-" + crypto.randomUUID();
   try {
@@ -421,7 +447,8 @@ function retire(expectedId, requireStale = false, observedUpdated = Number.POSIT
     releaseGuard(claim);
     return expectedId && readOwner()?.id !== expectedId ? "not-owner" : "busy";
   }
-  fs.rmSync(retired, { recursive: true, force: true });
+  // The lock is free once renamed; a leftover retired directory is only litter.
+  try { fs.rmSync(retired, { recursive: true, force: true }); } catch {}
   return "retired";
 }
 if (command === "adopt") {
@@ -481,10 +508,12 @@ if (command !== "acquire" || !configDir || !value || !/^\\d+$/.test(pidArg || ""
 fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
 function tryAcquire() {
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    let created = false;
+    let made = false;
+    let created = null;
     try {
       fs.mkdirSync(lockDir, { mode: 0o700 });
-      created = true;
+      made = true;
+      created = lockGeneration();
       const now = new Date().toISOString();
       const pid = Number(pidArg);
       const owner = { version: 1, id: crypto.randomUUID(), owner: value, pid,
@@ -493,18 +522,25 @@ function tryAcquire() {
       process.stdout.write(owner.id);
       process.exit(0);
     } catch (error) {
-      if (error?.code !== "EEXIST") {
-        if (created) retire();
+      if (made) {
+        // A directory that vanished before it held its owner was retired by
+        // another process: contend again instead of failing.
+        if (error?.code === "ENOENT") continue;
+        if (created) retire(undefined, null, created);
         throw error;
       }
+      if (error?.code !== "EEXIST") throw error;
+      const generation = lockGeneration();
       const owner = readOwner();
-      let updated = Number.POSITIVE_INFINITY;
-      try { updated = owner ? Date.parse(owner.updatedAt) : fs.lstatSync(lockDir).mtimeMs; } catch {}
+      // Another process retired the lock between the two steps above: contend
+      // again rather than judge a directory that is no longer there.
+      if (!generation) continue;
+      const updated = owner ? Date.parse(owner.updatedAt) : generation.mtimeMs;
       const age = Date.now() - updated;
       if ((Number.isFinite(updated) && age < staleMs) || (owner && (alive(owner) || groupAlive(owner)))) {
         return { owner, exhausted: false };
       }
-      if (retire(owner?.id, true, updated) !== "retired") continue;
+      if (retire(owner?.id, { ownerId: owner?.id ?? null, updated, generation }) !== "retired") continue;
     }
   }
   return { owner: null, exhausted: true };

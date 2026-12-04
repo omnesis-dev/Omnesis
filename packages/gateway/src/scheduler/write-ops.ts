@@ -125,6 +125,12 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "db.completeDocumentRetention", priority: "background" },
   // The page-embedded marks ride inside `db.upsertWithCursor`; this op serves
   // the standalone reconcile endpoint, which is not on a page's critical path.
+  { name: "db.membershipInventoryContext", priority: "realtime", latencyBudgetMs: HEAVY_BUDGET_MS },
+  {
+    name: "db.pruneMembershipInventories",
+    priority: "background",
+    latencyBudgetMs: HEAVY_BUDGET_MS,
+  },
   { name: "db.applySnapshotAbsencePlan", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   { name: "db.applyReplicaOmissions", priority: "background" },
   // The page-path ledger ops of a replicated analytics page run inside the
@@ -350,6 +356,12 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "access.connectionLevelSet", priority: "user" },
   { name: "access.deviceLevelSet", priority: "user" },
   { name: "access.principalRename", priority: "user" },
+  { name: "access.hostIdentityBind", priority: "user" },
+  { name: "access.hostIdentityUnbind", priority: "user" },
+  { name: "access.hostAgentGrantCreate", priority: "user" },
+  { name: "access.hostAgentGrantRevoke", priority: "user" },
+  { name: "access.hostAgentDefaultSet", priority: "user" },
+  { name: "access.hostAgentGrantSet", priority: "user" },
   { name: "access.revoke", priority: "user" },
   { name: "access.mcpInvocationAudit", priority: "user" },
   { name: "access.credentialUsageTouchBatch", priority: "background" },
@@ -386,6 +398,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "devices.consumePairing", priority: "user" },
   { name: "devices.redeemDevicePairing", priority: "user" },
   { name: "devices.rotateDeviceToken", priority: "user" },
+  { name: "devices.bindDeviceKey", priority: "user" },
   { name: "devices.revokePairing", priority: "user" },
   { name: "devices.redeemAgentIntegrationPairing", priority: "user" },
   { name: "devices.cleanupExpiredPairings", priority: "background" },
@@ -445,7 +458,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // work by construction.
   { name: "sources.markSourceCleanupDone", priority: "background" },
   { name: "sources.clearSourceRemoved", priority: "user" },
-  { name: "sources.clearSourceRemovedIfCleanupDone", priority: "user" },
+  { name: "sources.clearRemovedSourcesHostedBy", priority: "user" },
   // Collector boot push of every source type's document-event profile. One
   // small transaction over a table with one row per installed source type.
   { name: "sources.upsertDocumentProfiles", priority: "realtime" },
@@ -548,6 +561,31 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "subscriptions.answerEgressFinalize", priority: "user" },
   { name: "subscriptions.completionEgressFinalize", priority: "user" },
   { name: "subscriptions.expire", priority: "background" },
+  { name: "subscriptions.retireConnections", priority: "background" },
+  { name: "subscriptions.connectionAnswerEgressFinalize", priority: "user" },
+  { name: "mcpEvents.subscribe", priority: "user" },
+  { name: "mcpEvents.unsubscribe", priority: "user" },
+  { name: "mcpEvents.setConnectionHook", priority: "user" },
+  { name: "mcpEvents.removeConnectionHook", priority: "user" },
+  { name: "mcpEvents.setWatchHook", priority: "user" },
+  { name: "mcpEvents.proposeWatchHook", priority: "user" },
+  { name: "mcpEvents.confirmWatchHook", priority: "user" },
+  { name: "mcpEvents.removeWatchHook", priority: "user" },
+  { name: "watchInstructions.save", priority: "user" },
+  { name: "watchInstructions.requestChange", priority: "user" },
+  { name: "watchInstructions.decide", priority: "user" },
+  { name: "watchInstructions.remove", priority: "user" },
+  { name: "mcpEvents.claim", priority: "background" },
+  { name: "mcpEvents.settle", priority: "background" },
+  { name: "mcpEvents.prune", priority: "background" },
+  { name: "mcpEvents.issueTicket", priority: "user" },
+  { name: "mcpEvents.revokeTickets", priority: "user" },
+  { name: "mcpEvents.openStream", priority: "user" },
+  { name: "mcpEvents.closeStream", priority: "user" },
+  { name: "mcpEvents.closeAllStreams", priority: "user" },
+  { name: "mcpEvents.recordStreamDeliveries", priority: "user" },
+  { name: "subscriptions.claimFiringFollowUps", priority: "background" },
+  { name: "subscriptions.recordFiringOwnerTold", priority: "background" },
   { name: "subscriptions.reconcilePolicy", priority: "background" },
   { name: "cognition.bootstrapMarkProcessed", priority: "background" },
   { name: "cognition.bootstrapReadmitFailed", priority: "background" },
@@ -639,6 +677,42 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "voiceNotes.reschedule", priority: "background" },
   { name: "voiceNotes.delete", priority: "background" },
 
+  // ── recorded conversations (experimental) ─────────────────────────
+  // Session and chunk writes ride a phone's upload requests; a chunk carries
+  // up to a minute or two of compressed audio, so it gets the longer budget
+  // the voice-note enqueue has. The transcription queue's bookkeeping runs in
+  // the background.
+  { name: "recordings.createSession", priority: "user" },
+  { name: "recordings.insertChunk", priority: "user", latencyBudgetMs: 2_000 },
+  { name: "recordings.finishSession", priority: "user" },
+  { name: "recordings.abandonSession", priority: "background" },
+  // A delete cascades over every chunk of the session (at most the seq cap,
+  // most already without audio), so it gets the same longer budget.
+  { name: "recordings.deleteSession", priority: "user", latencyBudgetMs: 2_000 },
+  { name: "recordings.addMark", priority: "user" },
+  { name: "recordings.rescheduleChunk", priority: "background" },
+  { name: "recordings.settleChunk", priority: "background" },
+  // Drops kept audio past the operator's retention; one UPDATE over an index.
+  { name: "recordings.purgeAudio", priority: "background" },
+  { name: "recordings.markProjected", priority: "background" },
+  // Bounded by one session's chunks: a four-hour recording has 240.
+  { name: "recordings.assignVoices", priority: "background" },
+  // A few rows per all-day session as its conversations close.
+  { name: "recordings.closeConversations", priority: "background" },
+  { name: "recordings.markConversationProjected", priority: "background" },
+  { name: "recordings.setConversationTitle", priority: "user" },
+  { name: "recordings.setSpeaker", priority: "user" },
+  // The owner's enrolled voice: one row, one vector.
+  { name: "recordings.setVoiceProfile", priority: "user" },
+  { name: "recordings.deleteVoiceProfile", priority: "user" },
+  // Other people's enrolled voices: a household's few rows, one vector each.
+  { name: "recordings.setKnownVoice", priority: "user" },
+  { name: "recordings.deleteKnownVoices", priority: "user" },
+  { name: "recordings.setTitle", priority: "user" },
+  { name: "recordings.dismissSuggestion", priority: "user" },
+  { name: "recordings.addParticipant", priority: "user" },
+  { name: "recordings.removeParticipant", priority: "user" },
+
   // Pushed agent-conversation turns (experimental). Small single-row writes;
   // a plugin's live push must not sit behind a bulk backfill.
   { name: "agentMessages.appendMessage", priority: "user" },
@@ -671,14 +745,13 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   // hot path.
   { name: "nearDup.bumpAlgo", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   // One pass over the four near-dup tables clearing rows for non-active
-  // algo versions. Bounded by `algoSweepChunkSize` per table per call, and
-  // skipped for `near_dup_df` when a primary-key seek shows no such rows —
-  // proving their absence any other way reads the whole table.
+  // algo versions. Bounded by `algoSweepChunkSize` per table per call; each
+  // delete seeks an index on the version, so a pass with nothing to clear
+  // reads no table, and the preempt token is checked between deletes.
   { name: "nearDup.algoSweepStep", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   // One chunk of a superseded DF generation. A range on the primary key's
-  // own prefix, so unlike the stale-algo pass above it costs no table read
-  // — which is what lets the tick repeat it enough to keep up with
-  // rebuilds.
+  // own prefix, so it costs no table read — which is what lets the tick
+  // repeat it enough to keep up with rebuilds.
   {
     name: "nearDup.generationSweepStep",
     priority: "background",

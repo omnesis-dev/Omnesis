@@ -9,7 +9,7 @@ public final class TranscriptionVocabularyClient: Sendable {
     private let token: String
     private let session: URLSessionLike
 
-    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.shared) {
+    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.client) {
         self.baseURL = baseURL
         self.token = token
         self.session = session

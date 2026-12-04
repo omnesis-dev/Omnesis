@@ -147,9 +147,17 @@ class SourcesParityScreenshotTest {
             sourceId = "gmail:user@example.com", label = "Gmail", accountId = "user@example.com",
             icon = SourceIconModel(fallbackInitial = "G"), countLabel = "509 emails",
             syncState = "syncing", percentIndexed = 100.0, hostDevice = "studio-desktop",
-            lastActivity = "Welcome to your weekly summary", progressPercent = 50.0,
-            progressMessage = "Page 6 of 12", paused = false, count = 509, unit = "emails",
-            activityAgo = "1m ago",
+            lastActivity = "Welcome to your weekly summary", progressPercent = 49.9,
+            progressMessage = "Fetching messages", paused = false, count = 509, unit = "emails",
+            activityAgo = "1m ago", progressDone = 254, progressTotal = 509,
+        ),
+        // A step with no known total: an indeterminate bar beside its running count.
+        SourceRowUi(
+            sourceId = "android-app-usage:local", label = "App Usage", accountId = "local",
+            icon = SourceIconModel(fallbackInitial = "A"), countLabel = "38 days",
+            syncState = "syncing", percentIndexed = 100.0, hostDevice = "Pixel",
+            lastActivity = null, progressPercent = null, progressMessage = "Reading app usage",
+            paused = false, count = 38, unit = "days", activityAgo = null, progressDone = 1_204,
         ),
         SourceRowUi(
             sourceId = "strava:1234567", label = "Strava", accountId = "1234567",
@@ -274,6 +282,31 @@ class SourcesParityScreenshotTest {
     }
 
     // --- Detail states (03 / 04 / 05) ---
+
+    @Test fun sources_historical_dark() = capture("sources_historical_dark", dark = true) {
+        SourcesContent(Loadable.Content(populated().copy(sources = listOf(populated().sources.first().copy(
+            syncState = "historical", paused = false, hostDevice = "Retired phone", noticeGroups = emptyList(),
+        )))), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
+    }
+
+    @Test fun sources_historical_light() = capture("sources_historical_light", dark = false) {
+        SourcesContent(Loadable.Content(populated().copy(sources = listOf(populated().sources.first().copy(
+            syncState = "historical", paused = false, hostDevice = "Retired phone", noticeGroups = emptyList(),
+        )))), connected, onOpenMenu = {}, onRetry = {}, onOpenSource = {})
+    }
+
+    private fun detailHistorical() = detailSynced().copy(
+        archived = true, syncState = "historical", resync = ResyncOffer.Unavailable,
+        hostDevices = listOf(SourceHostDeviceUi("retired-phone", "Retired phone (forgotten)")),
+    )
+
+    @Test fun source_detail_historical_dark() = capture("source_detail_historical_dark", dark = true) {
+        SourceDetailContent(Loadable.Content(detailHistorical()), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
+
+    @Test fun source_detail_historical_light() = capture("source_detail_historical_light", dark = false) {
+        SourceDetailContent(Loadable.Content(detailHistorical()), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
 
     private fun detailSynced() = SourceDetailUi(
         sourceId = "apple-notes:user@example.com", label = "Apple Notes", accountId = "user@example.com",

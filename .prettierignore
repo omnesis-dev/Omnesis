@@ -22,6 +22,10 @@ ios/DerivedData/
 wire-fixtures/*.json
 ios/Tests/OmnesisTests/wire-fixtures/*.json
 
+# The Safari extension's resources are built by `npm run build:safari -w
+# extension`; `extension/src/safari/bundle.test.ts` compares them byte for byte.
+ios/Sources/OmnesisSafariExtension/Resources/
+
 # Portal is standalone vanilla JS/CSS served as static files; keep it as-is
 packages/gateway/portal/
 
@@ -61,3 +65,7 @@ packages/gateway/src/domain/merge/__fixtures__/rule-groups-parity.*.json
 # models.dev's decision catalog, kept byte-for-byte as served so its recorded
 # sha256 (decision-snapshot.json) matches upstream.
 packages/gateway/models-dev/decision.json
+
+# Written by `npm run release -- version` and `release -- sync-main`;
+# scripts/release/released-migrations.mjs owns its serialization.
+scripts/release/released-migrations.json

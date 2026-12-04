@@ -25,6 +25,7 @@ const { apiFetch } = vi.hoisted(() => ({
             { id: "conv-open", title: "Budget review", pinned: false, unread: true },
             { id: "conv-unread", title: "Permit decision", pinned: false, unread: true },
             { id: "conv-read", title: "Trip planning", pinned: false, unread: false },
+            { id: "conv-brief", title: "Morning brief", origin: { kind: "daily_brief" }, pinned: false, unread: false },
           ],
           nextCursor: null,
         }),
@@ -60,6 +61,7 @@ describe("portal conversation list — unread", () => {
   let host: HTMLElement;
   let originalDocument: typeof globalThis.document | undefined;
   let originalWindow: typeof globalThis.window | undefined;
+  let originalEvent: typeof globalThis.Event;
   // Vitest clears mock calls before each test, so the marks the first render
   // sent are captured here, where that render happens.
   let firstRenderMarks: unknown[][] = [];
@@ -67,12 +69,13 @@ describe("portal conversation list — unread", () => {
   beforeAll(async () => {
     originalDocument = globalThis.document;
     originalWindow = globalThis.window;
+    originalEvent = globalThis.Event;
     const parsed = parseHTML("<html><body><div id='app'></div></body></html>");
     Object.defineProperty(parsed.window, "location", {
       configurable: true,
       value: { href: "https://localhost/portal/agent/conv-open", reload: vi.fn() },
     });
-    Object.assign(globalThis, { document: parsed.document, window: parsed.window });
+    Object.assign(globalThis, { document: parsed.document, window: parsed.window, Event: parsed.window.Event });
     host = parsed.document.querySelector("#app") as unknown as HTMLElement;
 
     // @ts-expect-error — portal modules are plain JS without sibling declarations.
@@ -83,8 +86,9 @@ describe("portal conversation list — unread", () => {
     firstRenderMarks = apiFetch.mock.calls.filter(([path]) => String(path).includes("/seen"));
   });
 
-  afterAll(() => {
-    render(null, host);
+  afterAll(async () => {
+    await act(() => render(null, host));
+    globalThis.Event = originalEvent;
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -164,6 +168,40 @@ describe("portal conversation list — unread", () => {
       ["conv-open", { viewing: false }],
       ["conv-unread", { viewing: true }],
     ]);
+  });
+
+  test("conversation options share keyboard entry, Escape restoration and pin actions", async () => {
+    const row = rowFor("conv-read");
+    const trigger = row.querySelector(".sidebar-convo-actions") as HTMLButtonElement;
+    const focus = vi.spyOn(window.HTMLElement.prototype, "focus");
+    await act(async () => {
+      trigger.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "ArrowDown" }));
+    });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(row.classList.contains("menu-open")).toBe(true);
+    const first = row.querySelector('[role="menuitem"]') as HTMLButtonElement;
+    expect(first.textContent).toContain("Pin");
+    expect(focus.mock.instances.at(-1)).toBe(first);
+    await act(async () => {
+      // linkedom replays a descendant's Preact proxy while bubbling; target the
+      // owning menu handler. Browser keyboard coverage uses real bubbling.
+      first.closest('[role="menu"]')!.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: false, cancelable: true }), { key: "Escape" }));
+    });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(row.classList.contains("menu-open")).toBe(false);
+    expect(focus.mock.instances.at(-1)).toBe(trigger);
+    await act(async () => { trigger.click(); });
+    await act(async () => { (row.querySelector('[role="menuitem"]') as HTMLButtonElement).click(); });
+    expect(apiFetch).toHaveBeenCalledWith("/agent/conversations/conv-read", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ pinned: true }) }));
+    focus.mockRestore();
+  });
+
+  test("standing brief conversation still offers no Delete action", async () => {
+    const row = rowFor("conv-brief");
+    await act(async () => { (row.querySelector(".sidebar-convo-actions") as HTMLButtonElement).click(); });
+    expect(row.querySelectorAll('[role="menuitem"]').length).toBe(1);
+    expect(row.querySelector('[role="menu"]')?.textContent).not.toContain("Delete");
+    await act(async () => { (row.querySelector(".sidebar-convo-actions") as HTMLButtonElement).click(); });
   });
 
 });

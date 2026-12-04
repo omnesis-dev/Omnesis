@@ -4,10 +4,8 @@
 package dev.omnesis.android.feature.health.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,14 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,26 +26,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.designsystem.components.MembershipRefusalNotice
-import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
-import dev.omnesis.android.designsystem.components.StopContributingRow
-import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
@@ -63,7 +48,7 @@ import dev.omnesis.android.feature.health.HealthCategory
 import dev.omnesis.android.feature.health.HealthSyncCoordinator
 import dev.omnesis.android.feature.health.di.HealthConnectAvailability
 import dev.omnesis.android.feature.health.setup.HealthSetupCopy
-import dev.omnesis.android.setup.ui.SetupWhatsSentDisclosure
+import dev.omnesis.android.setup.ui.SourceSettings
 import dev.omnesis.android.setup.ui.LocalOpenPhoneSetupStep
 
 /**
@@ -118,133 +103,34 @@ fun HealthSettingsSectionContent(
     onRequestPermissions: () -> Unit,
     onToggleCategory: (HealthCategory, Boolean) -> Unit,
     onDisable: () -> Unit,
+    showDetails: Boolean = false,
 ) {
-    val c = OmTheme.colors
-    Column(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(OmSpacing.md))
-        SectionLabel("Health Connect")
-        // A refusal put the switch back off: say so above whichever card
-        // follows, or the reason would go with the switch.
-        state.membershipRefusal?.let {
-            MembershipRefusalNotice(it)
-            Spacer(Modifier.height(OmSpacing.sm))
-        }
-        state.membershipPending?.let {
-            MembershipRefusalNotice(it)
-            Spacer(Modifier.height(OmSpacing.sm))
-        }
-        if (!state.enabled) {
-            SetUpCard(onSetUp)
-            Spacer(Modifier.height(OmSpacing.sm))
-            SetupWhatsSentDisclosure(HealthSetupCopy)
-        } else {
-            StatusCard(state, onSyncNow, onRequestPermissions, onDisable)
-            Spacer(Modifier.height(OmSpacing.sm))
-            SetupWhatsSentDisclosure(HealthSetupCopy)
-            Spacer(Modifier.height(OmSpacing.sm))
-            CategoriesCard(state.enabledCategories, onToggleCategory)
-            Spacer(Modifier.height(OmSpacing.sm))
-            Text(
-                if (state.availability == HealthConnectAvailability.Available) {
-                    "Disabled categories stop syncing even while Health Connect still " +
-                        "allows access. Background sync runs hourly."
-                } else {
-                    "Category choices are saved locally; no health data syncs until Health Connect is available."
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = c.textSecondary,
-            )
-        }
-    }
-}
-
-/** Opt-in hero card (iOS `appleHealthEnableCard` port): pitch + category chips + Set up. */
-@Composable
-private fun SetUpCard(onSetUp: () -> Unit) {
-    val c = OmTheme.colors
-    val shape = RoundedCornerShape(OmRadius.large)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.linearGradient(listOf(c.success.copy(alpha = 0.10f), c.bgSecondary)),
-            )
-            .border(1.dp, c.success.copy(alpha = 0.35f), shape)
-            .clickable(onClick = onSetUp)
-            .padding(OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
-            Icon(
-                Icons.Outlined.MonitorHeart,
-                contentDescription = null,
-                tint = c.success,
-                modifier = Modifier.size(32.dp),
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "Set up Health Connect",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textPrimary,
-                )
-                Text(
-                    "Sync this phone's health data to your gateway.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = c.textSecondary,
-                )
+    SourceSettings(
+        title = "Health Connect", enabled = state.enabled,
+        syncing = state.syncing,
+        pass = state.pass,
+        onEnable = onSetUp, onDisable = onDisable, onSync = onSyncNow,
+        copy = HealthSetupCopy, howItWorks = "Disabled categories stop syncing even while Health Connect still allows access. Background sync runs hourly.", showDetails = showDetails,
+        attention = state.membershipRefusal ?: state.membershipPending,
+        status = { StatusRow(state) },
+        controls = {
+            state.membershipRefusal?.let { MembershipRefusalNotice(it) }
+            state.membershipPending?.let { MembershipRefusalNotice(it) }
+            if (state.enabled) {
+                StatusCard(state, onRequestPermissions)
+                CategoriesCard(state.enabledCategories, onToggleCategory)
             }
-            Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = c.textMuted,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HealthChip(Icons.AutoMirrored.Outlined.DirectionsRun, "Activity")
-            HealthChip(Icons.Outlined.MonitorHeart, "Vitals")
-            HealthChip(Icons.Outlined.Bedtime, "Sleep")
-            HealthChip(null, "+4")
-        }
-    }
+        },
+    )
 }
 
-@Composable
-private fun HealthChip(icon: ImageVector?, label: String) {
-    val c = OmTheme.colors
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(OmRadius.medium))
-            .background(c.bgTertiary)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = c.success, modifier = Modifier.size(12.dp))
-        }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            fontWeight = FontWeight.Medium,
-            color = c.textSecondary,
-        )
-    }
-}
-
-/** Status + permissions summary + the Sync now / re-prompt / stop-contributing action rows. */
 @Composable
 private fun StatusCard(
     state: HealthViewModel.UiState,
-    onSyncNow: () -> Unit,
     onRequestPermissions: () -> Unit,
-    onDisable: () -> Unit,
 ) {
     val c = OmTheme.colors
     OmnesisCard(padding = OmSpacing.lg) {
-        StatusRow(state)
         Row(
             Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -267,27 +153,11 @@ private fun StatusCard(
         }
         if (state.availability == HealthConnectAvailability.Available) {
             RowDivider()
-            if (state.syncing || state.lastResult == null && state.authoritativeStatus?.state == "syncing") {
-                // The sync-in-progress affordance: the action row swaps for a spinner.
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-                ) {
-                    OmSpinner(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = c.textSecondary)
-                    Text("Syncing…", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-                }
-            } else {
-                ActionRow("Sync now", c.accent, onSyncNow)
-            }
-            RowDivider()
             ActionRow("Request permissions again", c.accent, onRequestPermissions)
         } else if (state.availability != HealthConnectAvailability.NotSupported) {
             RowDivider()
             ActionRow("Install or update Health Connect", c.accent, onRequestPermissions)
         }
-        RowDivider()
-        StopContributingRow(onConfirm = onDisable)
     }
 }
 
@@ -300,9 +170,7 @@ private fun CapabilityRow(label: String, granted: Boolean) {
 }
 
 /**
- * One icon + line summarizing availability and the last sync outcome. The
- * in-flight spinner lives on the Sync now row, not here, so a running sync
- * keeps the previous outcome visible.
+ * Availability and the last sync outcome for the compact source summary.
  */
 @Composable
 private fun StatusRow(state: HealthViewModel.UiState) {
@@ -414,18 +282,6 @@ private fun CategoriesCard(
             }
         }
     }
-}
-
-/** Grey-caps section label matching the Settings page's section headers. */
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
-        fontWeight = FontWeight.SemiBold,
-        color = OmTheme.colors.textSecondary,
-        modifier = Modifier.padding(top = OmSpacing.sm, bottom = OmSpacing.xs),
-    )
 }
 
 /** Hairline separator between grouped card rows, echoing an iOS Form row divider. */

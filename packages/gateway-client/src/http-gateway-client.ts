@@ -9,11 +9,14 @@ import {
   MAX_TRANSCRIPTION_MS,
   TRANSCRIBE_AUDIO_UNREADABLE_CODE,
   TRANSCRIBE_REPORT_UNREADABLE_HEADER,
+  assertNotCloudflareAccessRefusal,
   createLogger,
   fetchAllowingSlowResponse,
+  isCloudflareRefusalError,
   toErrorMessage,
 } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
+import { isMembershipInventoryContext } from "@omnesis/source-sdk";
 import { DEFAULT_OCR_REQUEST_TIMEOUT_SECONDS, type OmnesisConfig } from "@omnesis/config";
 import {
   DEFAULT_MAX_BACKPRESSURE_WAITS,
@@ -28,6 +31,8 @@ import type {
   AnalyticsPageIngest,
   AccountDescriptor,
   GatewayClient,
+  MembershipInventoryContext,
+  MembershipInventoryPage,
   SourceWatermark,
   InitialSourceInventory,
   SyncCursor,
@@ -48,12 +53,15 @@ import type {
   SnapshotClaim,
   DocumentCountResponse,
   DocumentExistsResponse,
+  DocumentVersionExpectation,
   DeleteAllResponse,
   DocumentIdsResponse,
   DbSizeResponse,
   IngestAnalyticsResponse,
   UpsertWithCursorResponse,
   PendingStructuredPage,
+  DocumentPreviewUpload,
+  DocumentPreviewUploadResult,
 } from "@omnesis/source-sdk";
 import type { DocumentInput, AccountId, SourceId, SourceType, ProviderId } from "@omnesis/types";
 import type {
@@ -151,6 +159,41 @@ function parseRetryAfterMs(header: string | null): number | undefined {
   return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
 }
 
+/** How long one preview upload may take before it counts as a transient failure. */
+const PREVIEW_UPLOAD_TIMEOUT_MS = 60_000;
+
+/** Codes for a gateway that keeps no previews for this source at all. */
+const PREVIEWS_UNSUPPORTED_CODES = new Set(["PREVIEWS_UNAVAILABLE", "PREVIEWS_NOT_ACCEPTED"]);
+
+/**
+ * What a preview upload's refusal means for the uploader. Exported for its
+ * table test; the client is the only caller.
+ */
+export function classifyPreviewUploadResponse(
+  status: number,
+  code: string | undefined,
+  retryAfterMs?: number,
+): DocumentPreviewUploadResult {
+  if (status >= 200 && status < 300) return { outcome: "stored" };
+  if (status === 404) {
+    // Any other 404 is a gateway that predates the route.
+    return code === "PREVIEW_DOCUMENT_NOT_FOUND"
+      ? { outcome: "not-found" }
+      : { outcome: "unsupported", code };
+  }
+  if (status === 409 && code !== undefined && PREVIEWS_UNSUPPORTED_CODES.has(code)) {
+    return { outcome: "unsupported", code };
+  }
+  if (status === 408 || status === 429 || status >= 500 || status === 401) {
+    return {
+      outcome: "transient",
+      reason: `gateway answered ${status}${code ? ` ${code}` : ""}`,
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+    };
+  }
+  return { outcome: "refused", status, code };
+}
+
 /**
  * HTTP implementation of GatewayClient.
  * Sends documents and sync state to the gateway over REST.
@@ -220,6 +263,7 @@ export class HttpGatewayClient implements GatewayClient {
       try {
         await this.beforeRequest?.();
       } catch (err) {
+        if (isCloudflareRefusalError(err)) throw err;
         const guardMessage = toErrorMessage(err);
         if (attempt < MAX_RETRIES && (isTransportFailure(guardMessage) || hasTimeoutCause(err))) {
           const delay = INITIAL_BACKOFF_MS * Math.pow(2, attempt);
@@ -232,7 +276,8 @@ export class HttpGatewayClient implements GatewayClient {
         throw err;
       }
       try {
-        const res = await fetch(`${this.baseUrl}${path}`, {
+        const url = `${this.baseUrl}${path}`;
+        const res = await fetch(url, {
           ...options,
           headers: {
             "Content-Type": "application/json",
@@ -241,6 +286,7 @@ export class HttpGatewayClient implements GatewayClient {
             ...options.headers,
           },
         });
+        await assertNotCloudflareAccessRefusal(url, res);
 
         if (!res.ok) {
           const body = await res.text();
@@ -284,6 +330,7 @@ export class HttpGatewayClient implements GatewayClient {
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
         if (lastError instanceof GatewayResponseError) throw lastError;
+        if (isCloudflareRefusalError(lastError)) throw lastError;
 
         // Network errors (fetch throws) are retryable. Read the whole cause
         // chain: `fetch()` rejects with a bare `TypeError: fetch failed` and
@@ -616,7 +663,9 @@ export class HttpGatewayClient implements GatewayClient {
         body: body as unknown as BodyInit,
         signal,
       });
+      await assertNotCloudflareAccessRefusal(`${this.baseUrl}${path}`, res);
     } catch (err) {
+      if (isCloudflareRefusalError(err)) throw err;
       // Fetch rejection is transient; surface it so the caller applies its own
       // durability policy.
       const msg = err instanceof Error ? err.message : String(err);
@@ -642,6 +691,61 @@ export class HttpGatewayClient implements GatewayClient {
     return null;
   }
 
+  /**
+   * Upload one document preview as multipart form data. Sent once: a caller
+   * that holds a queue of previews owns the retry schedule, and re-posting
+   * half a megabyte three times per blip would only add to the load on a
+   * gateway that is already struggling.
+   */
+  async putDocumentPreview(upload: DocumentPreviewUpload): Promise<DocumentPreviewUploadResult> {
+    const form = new FormData();
+    form.set("providerId", upload.providerId);
+    form.set("sourceId", upload.sourceId);
+    form.set("externalId", upload.externalId);
+    form.set("width", String(upload.width));
+    form.set("height", String(upload.height));
+    form.set("capturedAt", upload.capturedAt);
+    form.set(
+      "image",
+      new Blob([upload.bytes as unknown as BlobPart], { type: upload.contentType }),
+      "preview",
+    );
+    const path = "/documents/preview";
+    let res: Response;
+    try {
+      await this.beforeRequest?.();
+      res = await fetch(`${this.baseUrl}${path}`, {
+        redirect: "manual",
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "User-Agent": "omnesis-collector",
+        },
+        body: form,
+        signal: AbortSignal.timeout(PREVIEW_UPLOAD_TIMEOUT_MS),
+      });
+    } catch (err) {
+      return { outcome: "transient", reason: toErrorMessage(err) };
+    }
+    if (res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return { outcome: "stored" };
+    }
+    const code = await res
+      .json()
+      .then((body: unknown) =>
+        body && typeof body === "object" && typeof (body as { code?: unknown }).code === "string"
+          ? (body as { code: string }).code
+          : undefined,
+      )
+      .catch(() => undefined);
+    return classifyPreviewUploadResponse(
+      res.status,
+      code,
+      parseRetryAfterMs(res.headers.get("retry-after")),
+    );
+  }
+
   async deleteDocuments(
     providerId: ProviderId,
     sourceId: SourceId,
@@ -660,8 +764,16 @@ export class HttpGatewayClient implements GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
+    snapshotParamsFingerprint?: string,
   ): Promise<number> {
-    const data = await this.reconcileSnapshotResponse(providerId, sourceId, presentExternalIds);
+    const data = await this.reconcileSnapshotResponse(
+      providerId,
+      sourceId,
+      presentExternalIds,
+      membershipCoverage,
+      snapshotParamsFingerprint,
+    );
     return data.deleted;
   }
 
@@ -669,8 +781,16 @@ export class HttpGatewayClient implements GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
+    snapshotParamsFingerprint?: string,
   ): Promise<SnapshotAbsenceOutcome | undefined> {
-    const data = await this.reconcileSnapshotResponse(providerId, sourceId, presentExternalIds);
+    const data = await this.reconcileSnapshotResponse(
+      providerId,
+      sourceId,
+      presentExternalIds,
+      membershipCoverage,
+      snapshotParamsFingerprint,
+    );
     return data.absence;
   }
 
@@ -678,6 +798,8 @@ export class HttpGatewayClient implements GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
+    snapshotParamsFingerprint?: string,
   ): Promise<ReconcileResponse> {
     const context = this.sourceWriteEpoch.getStore();
     const writeEpoch = context?.sourceId === sourceId ? context.writeEpoch : undefined;
@@ -691,6 +813,8 @@ export class HttpGatewayClient implements GatewayClient {
         providerId,
         sourceId,
         presentExternalIds,
+        membershipCoverage,
+        snapshotParamsFingerprint,
         writeEpoch,
         observationId,
       }),
@@ -819,6 +943,43 @@ export class HttpGatewayClient implements GatewayClient {
       method: "POST",
       body: JSON.stringify(meta),
     });
+  }
+
+  async getMembershipInventory(
+    sourceId: SourceId,
+    writeEpoch: number,
+    paramsFingerprint: string,
+  ): Promise<MembershipInventoryContext | undefined> {
+    try {
+      const response: unknown = await this.request(
+        `/sync-state/${encodeURIComponent(sourceId)}/membership-inventory?writeEpoch=${writeEpoch}&paramsFingerprint=${encodeURIComponent(paramsFingerprint)}`,
+      );
+      if (!isMembershipInventoryContext(response)) {
+        throw new Error("Gateway returned an invalid membership inventory checkpoint");
+      }
+      return response;
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Gateway error 404:"))
+        return undefined;
+      throw error;
+    }
+  }
+
+  async reconcileMembershipInventory(
+    sourceId: SourceId,
+    page: { id: string; pendingPageId: string; writeEpoch: number },
+  ): Promise<{
+    completed: true;
+    absence?: SnapshotAbsenceOutcome;
+    membershipInventory: MembershipInventoryContext;
+  }> {
+    return this.request(
+      `/sync-state/${encodeURIComponent(sourceId)}/membership-inventory/reconcile`,
+      {
+        method: "POST",
+        body: JSON.stringify(page),
+      },
+    );
   }
 
   async getPendingStructuredPage(sourceId: SourceId): Promise<PendingStructuredPage | null> {
@@ -1041,6 +1202,8 @@ export class HttpGatewayClient implements GatewayClient {
   }
 
   async upsertWithCursor(args: {
+    inventoryPage?: MembershipInventoryPage;
+    snapshotParamsFingerprint?: string;
     initialInventory?: InitialSourceInventory;
     pendingPageId?: string;
     providerId: ProviderId;
@@ -1049,6 +1212,8 @@ export class HttpGatewayClient implements GatewayClient {
     documentTemporalProjections?: DocumentTemporalProjectionSpec[];
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    /** Complete membership inventory; requires this page's stable observationId on HTTP. */
+    membershipCoverage?: "all-history";
     /** See `SyncResult.presentClaims`. Mutually exclusive with the above. */
     presentClaims?: SnapshotClaim[];
     observationId?: string;
@@ -1114,6 +1279,43 @@ export class HttpGatewayClient implements GatewayClient {
       body: JSON.stringify({ providerId, sourceId, externalIds }),
     })) as DocumentExistsResponse;
     return data.existingIds;
+  }
+
+  async checkExistingDocumentVersions(
+    providerId: ProviderId,
+    sourceId: SourceId,
+    expectedContentHashes: readonly DocumentVersionExpectation[],
+  ): Promise<string[] | undefined> {
+    if (expectedContentHashes.length > 500)
+      throw new RangeError("Version checks accept at most 500 identifiers");
+    if (expectedContentHashes.length === 0) return [];
+    const versions = new Map<string, string>();
+    for (const { externalId, contentHash } of expectedContentHashes) {
+      if (versions.has(externalId) && versions.get(externalId) !== contentHash)
+        throw new TypeError("Conflicting expected document versions");
+      versions.set(externalId, contentHash);
+    }
+    try {
+      const data = (await this.request("/documents/exists", {
+        method: "POST",
+        body: JSON.stringify({
+          providerId,
+          sourceId,
+          externalIds: [...versions.keys()],
+          expectedContentHashes: [...versions].map(([externalId, contentHash]) => ({
+            externalId,
+            contentHash,
+          })),
+        }),
+      })) as DocumentExistsResponse;
+      if (!Array.isArray(data.matchingIds) || data.matchingIds.some((id) => typeof id !== "string"))
+        return undefined;
+      return [...new Set(data.matchingIds.filter((id) => versions.has(id)))];
+    } catch (error) {
+      if (error instanceof GatewayResponseError && /^Gateway error (400|404):/.test(error.message))
+        return undefined;
+      throw error;
+    }
   }
 
   async deleteAllBySource(sourceId: SourceId): Promise<number> {
@@ -1194,6 +1396,7 @@ export class HttpGatewayClient implements GatewayClient {
         presentIds: page.presentIds,
         writeEpoch: page.writeEpoch ?? inheritedWriteEpoch,
         observationId: page.observationId,
+        snapshotParamsFingerprint: page.snapshotParamsFingerprint,
       }),
     })) as IngestAnalyticsResponse;
   }

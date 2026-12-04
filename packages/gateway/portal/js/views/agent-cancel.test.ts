@@ -36,8 +36,8 @@ describe("AgentActionError", () => {
         button?.dispatchEvent(new parsed.window.Event("click", { bubbles: true })),
       );
       expect(onDismiss).toHaveBeenCalledOnce();
-      render(null, host);
     } finally {
+      await act(() => render(null, host));
       globalThis.document = originalDocument;
       globalThis.window = originalWindow;
     }

@@ -43,6 +43,7 @@ import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.transport.dto.PrivacyExchangeReview
 import dev.omnesis.android.transport.dto.PrivacyExternalAgentIdentity
 import dev.omnesis.android.transport.dto.PrivacyFinding
+import dev.omnesis.android.transport.dto.PrivacyReviewRecord
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -677,7 +678,14 @@ internal fun privacyAuditQuotedParts(kind: PrivacyAuditStepKind): PrivacyQuotedP
  * never reached would misrepresent what happened.
  */
 internal fun reviewFindings(review: PrivacyExchangeReview?): List<PrivacyFinding> =
-    if (review?.fallbackCause in AUTOMATIC_CHECK_FALLBACKS) emptyList() else review?.findings.orEmpty()
+    reviewFindings(review?.fallbackCause, review?.findings.orEmpty())
+
+/** The same findings, read from the review record a watch request carries. */
+internal fun reviewFindings(review: PrivacyReviewRecord): List<PrivacyFinding> =
+    reviewFindings(review.fallbackCause, review.findings)
+
+private fun reviewFindings(fallbackCause: String?, findings: List<PrivacyFinding>): List<PrivacyFinding> =
+    if (fallbackCause in AUTOMATIC_CHECK_FALLBACKS) emptyList() else findings
 
 /**
  * A privacy category as prose. The wire carries lowercase snake-case tokens

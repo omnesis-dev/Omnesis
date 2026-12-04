@@ -30,13 +30,13 @@
 
     <meta
       name="description"
-      content="The iOS and Android apps: getting the iOS app through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
+      content="The iOS and Android apps: getting the stable iOS app from the App Store or the beta through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
     />
     <link rel="canonical" href="https://omnesis.dev/docs/apps" />
     <meta property="og:title" content="Mobile apps — Omnesis Docs" />
     <meta
       property="og:description"
-      content="The iOS and Android apps: getting the iOS app through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
+      content="The iOS and Android apps: getting the stable iOS app from the App Store or the beta through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
     />
     <meta property="og:image" content="https://omnesis.dev/og-image.png" />
     <meta property="og:type" content="website" />
@@ -176,11 +176,16 @@
           and sign yourself; it needs your own push credentials for background notifications.
         </p>
         <p>
-          The official iOS app is distributed through one external
+          Choose the stable iOS app from the
+          <a href="https://apps.apple.com/app/id6766870157" target="_blank" rel="noopener"
+            >App Store</a
+          >
+          or the beta through
           <a href="https://testflight.apple.com/join/KpMV6HTy" target="_blank" rel="noopener"
-            >TestFlight group</a
-          >, which Apple limits to 10,000 testers. The official Android app is in closed testing on
-          Google Play: join the
+            >TestFlight</a
+          >
+          (limited to 10,000 testers). The official Android app is in closed testing on Google Play:
+          join the
           <a href="https://groups.google.com/g/omnesis-alpha-testers" target="_blank" rel="noopener"
             >tester group</a
           >, then
@@ -193,8 +198,8 @@
           with the same Google account and install the app from the Play listing that page links to.
           When you choose iPhone or Android to pair in the portal's
           <strong>Settings → Devices</strong>, the pairing screen shows a short line with the app's
-          install link (TestFlight for iOS; for Android, the tester group and then the Google Play
-          opt-in) and a link to this section.
+          install links (App Store or TestFlight beta for iOS; for Android, the tester group and
+          then the Google Play opt-in) and a link to this section.
         </p>
         <div class="table-wrap">
           <table>
@@ -209,12 +214,15 @@
               <tr>
                 <td>iPhone</td>
                 <td>
-                  Install through
+                  <a href="https://apps.apple.com/app/id6766870157" target="_blank" rel="noopener"
+                    >App Store (stable)</a
+                  >
+                  or
                   <a
                     href="https://testflight.apple.com/join/KpMV6HTy"
                     target="_blank"
                     rel="noopener"
-                    >TestFlight</a
+                    >TestFlight (beta)</a
                   >
                 </td>
                 <td><a href="#build-ios">Build with Xcode</a></td>
@@ -400,6 +408,19 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           <strong>Settings → Devices</strong> works either way.
         </p>
         <p>
+          A phone stays the same device when you pair it again, whichever way: after
+          <strong>Unpair</strong> in its Settings, with a fresh code, or with
+          <strong>Sign in with cloud account</strong>. Its sources keep their data and their sync
+          position. Unpairing stops all collection on the phone, but the app remembers which phone
+          sources were on and their choices, such as the Apple Health or Health Connect categories,
+          for that device: when it comes back as the same device, they carry on where they stopped,
+          without setup asking again and without sending photos the gateway already has. Paired with
+          another gateway, or added as a new device, the app starts from its defaults. Sign-in
+          recognises a phone first paired with a code once the app has been opened while paired;
+          until then, signing in adds it as a new device. A phone you revoke from another device
+          waits for your approval when it signs in again.
+        </p>
+        <p>
           The gateway chooses the address to put in the QR code, and the portal and the CLI show its
           choice. It offers only addresses the phone being paired can use, puts the one that reaches
           furthest first, and says where each works. Under the QR code, the portal lists the other
@@ -477,11 +498,23 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
 
         <h2 id="one-design-two-platforms">Finding your way around</h2>
         <p>
+          On iPhone, the chips under the search box limit a search to one or more sources: each adds
+          or removes a <code>source:</code> filter in the query, as described in
+          <a href="search#query-syntax">Query syntax</a>.
+        </p>
+        <p>
           Search results can show other documents with matching text, storage locations and
           connections to related documents. Tap a linked title to open that document. These facts
           are available when the gateway supports graph context and has it enabled; search still
           works with older gateways or when graph context is disabled. Matching text does not
-          establish that files have identical bytes, and a bounded trail can be incomplete.
+          establish that files have identical bytes, and a bounded trail can be incomplete. On
+          iPhone, a document with a preview shows it: a thumbnail in search results and recent
+          lists, and at the top of the document, where a tap shows it full size. Previews are the
+          screenshots browsers save of captured pages and the thumbnails a Mac makes of iMessage
+          photos, videos and PDFs. A document with attachments, such as a day of iMessage
+          conversation, lists them in a row of tiles under its details, each showing the file's
+          thumbnail when it has one and an icon for its type otherwise; a tap opens the file where
+          it lives, or its document in the app.
         </p>
         <p>
           Both apps open on <a href="agent">the agent</a> chat. The menu reaches Search, Tasks,
@@ -489,6 +522,20 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           and a new conversation at its foot. Swipe right (on the iPhone Tasks screen, from the left
           edge), or use the menu button, and the screen you are on slides aside to uncover it; tap
           the strip still showing to come back. There is no tab bar.
+        </p>
+        <p>
+          On a wide screen (an iPad, or a foldable iPhone opened out) the app shows the menu as a
+          sidebar beside the screen you are on; the sidebar button, or Control-Command-S on a
+          keyboard, hides or shows it. On those screens the app also turns to landscape, the agent
+          shows its Timeline beside the conversation when there is room, and Tell Omnesis keeps the
+          microphone and its buttons away from the middle of the screen, where a foldable bends. At
+          the largest text sizes the sidebar is wider, and where it would leave the screen too
+          narrow the menu stays a drawer. Folded, or on a phone, the menu slides out as above and
+          the app stays upright.
+        </p>
+        <p>
+          Text in the iPhone and iPad app follows the text size set in the system's Display &amp;
+          Brightness or Accessibility settings, up to the largest accessibility sizes.
         </p>
         <p>
           In a completed agent answer, tap the copy icon beside a value or after the last line of a
@@ -538,12 +585,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         <p>
           Nothing is preselected, and you can skip it:
           <strong>Settings → Set up this iPhone</strong> (or <strong>Set up this phone</strong>)
-          reopens the same flow, and each source's card in Settings keeps its own toggle and a
-          summary of what it sends. The app asks for notification permission only from the setup
-          flow or from the Turn on notifications action in Settings; it does not prompt on its own.
-          On Android it offers to exempt Omnesis from the system's pause for unused apps, so sources
-          keep syncing on a phone you rarely open. On the system's App info page, scroll down to
-          <strong>Unused app settings</strong> and turn off
+          reopens the same flow. In <strong>Settings → Sources</strong>, tap a source to change its
+          settings, read what it sends, and see how it works. The app asks for notification
+          permission only from the setup flow or from the Turn on notifications action in Settings;
+          it does not prompt on its own. On Android it offers to exempt Omnesis from the system's
+          pause for unused apps, so sources keep syncing on a phone you rarely open. On the system's
+          App info page, scroll down to <strong>Unused app settings</strong> and turn off
           <strong>Manage app if unused</strong> (called
           <strong>Pause app activity if unused</strong> on some phones), then return to Omnesis. On
           older Android versions, the switch is under App permissions and is called
@@ -551,8 +598,8 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         </p>
         <p>
           Each enabled source shows this phone's sync state, last successful update, errors, and a
-          Sync now action. Once synced, the data is searchable like everything else and the
-          structured rows are queryable with SQL — see <a href="search">Search</a>, and the full
+          refresh button in Settings. Once synced, the data is searchable like everything else and
+          the structured rows are queryable with SQL — see <a href="search">Search</a>, and the full
           catalogue in <a href="sources">Available sources</a>.
         </p>
         <p>On iOS:</p>
@@ -601,6 +648,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           </table>
         </div>
         <p>
+          The iPhone and iPad app also contains a Safari extension that saves the pages you read in
+          Safari to the Web Pages source. It is off until you allow it in Safari's settings; see
+          <a href="setup#safari-iphone">Safari on iPhone and iPad</a>.
+        </p>
+        <p>
           On iOS, Limited Photos access indexes only the items selected in the system picker. A
           Limited or Denied library view is never treated as proof that previously indexed photos
           were deleted. After Full access returns, Omnesis performs a complete library pass and
@@ -621,6 +673,14 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           what it read before the wake ends. On a newly paired iPhone, recent data appears within
           the first few wakes, while years of history follow over the next days, mostly in the
           longer background sessions iOS grants overnight.
+        </p>
+        <p>
+          While an iPhone source syncs, Settings, the Sources page and phone setup show what it is
+          doing and how far it got, for example “Checking your library · 2,340 of 5,787”. Every item
+          the sync goes through counts, including ones it skips because they were already sent, so a
+          pass over a library that is mostly delivered still moves. A bar appears when the source
+          knows how long its list is; otherwise the line shows a running count. Photos analyses new
+          photos a few at a time and sends each batch as it finishes.
         </p>
         <p>On Android:</p>
         <div class="table-wrap">
@@ -716,9 +776,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           offers three choices: leave it there, use both iPhones, or move it to this iPhone.
           Activity Segments, Location Visits, Health Connect, Call Log, App Usage and Photos are
           <strong>per device</strong>: turning one on for a second phone adds that phone's data
-          alongside the first and keeps the first phone's history. These choices happen in the app
-          before any system permission prompt; phone-only sources cannot be added from the portal or
-          the CLI.
+          alongside the first and keeps the first phone's history. A replacement phone needs nothing
+          done on the old one, even when the old phone is no longer paired or runs an app too old to
+          share the source: setup does not ask about it, adds this phone, and keeps everything the
+          old phone sent. The old phone sends nothing more until it is paired again or updated; the
+          source's members show which it needs. These choices happen in the app before any system
+          permission prompt; phone-only sources cannot be added from the portal or the CLI.
         </p>
         <p>
           Photos from each phone are indexed separately, so an image that several devices can see
@@ -762,6 +825,54 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           row to read them, retry, or discard one. Editing your captured note asks Agent to process
           the correction, as described below. Deleting a note removes its saved text and reply; task
           changes the agent already made remain until you undo them.
+        </p>
+        <p>
+          On iOS, offline notes and Watch recordings belong to the gateway address and device
+          identity paired when captured. An open draft keeps that pairing if you change gateways
+          before saving. Switching gateways never sends that backlog to the new pairing.
+          Reconnecting the original address and device resumes delivery; refreshing its token does
+          not change ownership. In <strong>Unsent notes</strong>, copy a held note's text or choose
+          <strong>Export recording</strong> to recover audio locally. Captures from app or Watch
+          versions that did not record their pairing stay local until you recover or discard them.
+          Update both the iPhone and Watch apps for automatic Watch delivery. A new Watch app paired
+          with an older iPhone app keeps captures on the Watch and asks you to update and open the
+          iPhone app. The updated Watch app keeps a local copy until the iPhone app confirms it has
+          stored the capture, even if the transfer has finished. After the phone updates, captures
+          without a recorded pairing move to the phone's local recovery queue; they are never
+          adopted by its current gateway. Owned captures with the same pairing continue normally
+          after a phone update. A full <strong>Unpair</strong> still removes the phone's local
+          queue. A voice note without a fallback transcript keeps its original recording if
+          transcription is unavailable. Temporary service failures retry; an older gateway or
+          disabled dictation waits until the gateway reports it ready. A recording above the
+          gateway's limit stays in <strong>Unsent notes</strong> for export rather than retrying
+          automatically or being discarded. Expired Watch recordings and interrupted questions
+          remain available for manual recovery; they are not asked again or automatically saved as
+          new notes. Watch text questions carry the same original pairing. Older, already-seen, or
+          differently paired questions stay in <strong>Unsent notes</strong> for manual copying
+          instead of running on the current gateway.
+        </p>
+        <p>
+          Android notes and dictated audio stay with the gateway and device pairing that captured
+          them. While older notes sync, the app keeps the recording you are capturing or saving.
+          Pairing with another gateway never sends those queued captures there. Restore the original
+          pairing to resume delivery. Token renewal and connection-route changes keep the same
+          owner; changing the saved gateway address holds existing captures conservatively. Older
+          queued captures without an ownership identity, captures made while unpaired, and items
+          retained only for recovery stay local. In <strong>Unsent notes</strong>, copy their text,
+          choose <strong>Save audio</strong> to save a copy of a recording, or discard the local
+          item. Recovery copies are for export or discard; Retry leaves them local, even after
+          restoring a pairing. Local queue migrations are forward-only: older Android builds cannot
+          reopen newer pending-note or recording queues.
+        </p>
+        <p>
+          Wear OS captures keep the pairing present before microphone permission or system dictation
+          starts. Update the phone app first, then the watch app: a new watch keeps captures on the
+          watch when the phone cannot acknowledge their ownership and asks you to update the phone.
+          Those held captures are not discarded for age. Captures from an older watch without an
+          ownership identity stay on the phone for local recovery. Expired, ambiguous, or
+          permanently refused watch recordings and queued questions become recovery copies in
+          <strong>Unsent notes</strong>; they never retry automatically, even if the original
+          pairing returns. Ordinary retryable captures resume only with their original pairing.
         </p>
         <p>
           With a model assigned to <strong>Agent</strong> (under
@@ -848,11 +959,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           starts recording immediately, without showing a transcript. Tap <strong>Ask</strong> to
           stop recording and open a conversation, or <strong>Tell</strong> to save a note. “Got it.
           I'll deal with it.” confirms that the Watch has stored the recording; it does not wait for
-          the phone or gateway. Recordings are kept on the Watch and retried for up to a week, then
-          retained by the phone until processed. The phone retries unfinished captures when opened;
-          delivery or transcription failures produce a notification. Interrupting or reaching the
-          recording limit leaves the capture ready for an explicit Ask or Tell; it does not send an
-          undecided recording.
+          the phone or gateway. Ordinary captures are retried on the Watch for up to a week; legacy
+          captures whose original pairing is unknown wait for an updated phone to accept them for
+          recovery. The phone retains accepted captures until processed. The phone retries
+          unfinished captures when opened; delivery or transcription failures produce a
+          notification. Interrupting or reaching the recording limit leaves the capture ready for an
+          explicit Ask or Tell; it does not send an undecided recording.
         </p>
         <p>
           Opening the Watch app normally shows <strong>Tap to speak</strong>; the complication
@@ -894,8 +1006,13 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           enabled personal vocabulary hints. Enable Speech Recognition from the Apple Watch section
           in iPhone Settings first. A supported on-device language is required; audio is never sent
           to Apple's speech service by this flow. A suspended phone or unavailable recognizer can
-          delay processing. Pending recordings expire after a week, with a notification. Update the
-          paired phone app before using the unified complication. Replace an installed Omnesis note
+          delay processing. Recordings already accepted by the iPhone go to
+          <strong>Unsent notes</strong> for local recovery if processing expires or an Ask's
+          delivery is interrupted. The Watch has a separate outbox limit: ordinary owned recordings
+          still waiting there can expire after a week, with a notice. An older phone app pauses that
+          expiry while captures are held for its update; ordinary outbox expiry resumes once it
+          updates. Legacy captures with an unknown pairing remain available for local recovery.
+          Update both apps before using the unified complication. Replace an installed Omnesis note
           complication with the Omnesis logo complication.
         </p>
         <p>
@@ -970,10 +1087,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         </p>
         <p>
           <strong>Type a question</strong> opens the watch's own text input, keyboard or dictation.
-          Its answer is shown and read aloud while the app is on screen. A question the phone app
-          does not take within about twenty seconds is queued for it, and its answer arrives as a
-          phone notification. A queued question that reaches the phone more than ten minutes later
-          is reported on the phone, not asked.
+          Its answer is shown and read aloud while the app is on screen. A question that cannot
+          reach the phone within about twenty seconds can be queued for it, with an answer arriving
+          as a phone notification. A queued question that reaches the phone more than ten minutes
+          later is kept for local recovery, not asked. When a live handoff ends without a reliable
+          result, its recovery copy is not asked automatically; check the phone before asking again.
         </p>
         <p>
           <strong>Omnesis note</strong> opens the note screen. With gateway dictation on,
@@ -981,9 +1099,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           opens the watch's text input. Either way the watch confirms with “Sent to your phone.” as
           soon as the note is stored on the watch, and keeps handing it to the phone until the phone
           confirms it. Notes and recordings are filed under the time and time zone of the watch at
-          the moment of capture, however late they arrive. One that reaches no phone for a week is
-          removed, and the watch says so the next time the app is opened. A note the phone receives
-          but cannot save produces a notification on the phone.
+          the moment of capture, however late they arrive. During ordinary delivery, a text note
+          with a known original pairing expires after a week without reaching the phone; the watch
+          reports that on the next visit. Recordings, queued questions, captures with no known
+          original pairing, and captures held for a phone update stay on the watch until the phone
+          confirms that it has stored the capture. A note the phone cannot save produces a
+          notification; a failed save does not release the watch's only copy.
         </p>
         <p>
           Gateway transcription applies to every recording from the watch. When it is disabled, the
@@ -995,9 +1116,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           it. A recording the phone cannot process yet is kept on the phone and tried again when the
           phone app next starts, from time to time while a network is available, and when you choose
           the retry action the Watch section shows while recordings are waiting; one notification
-          says it is delayed. Pending recordings expire after a week, with a notification. The Watch
-          section appears on phones whose Google Play services include the wearable Data Layer, and
-          shows whether a watch is connected and whether Omnesis is installed on it.
+          says it is delayed. A recording older than a week, permanently refused, or left with an
+          uncertain question handoff is retained for local recovery instead of being discarded or
+          asked again. Open <strong>Unsent notes</strong> to copy its text, save its audio, or
+          discard the recovery copy; Retry leaves recovery-only items local. The Watch section
+          appears on phones whose Google Play services include the wearable Data Layer, and shows
+          whether a watch is connected and whether Omnesis is installed on it.
         </p>
         <p>
           Voice questions wait a bounded time in the foreground. If the answer takes longer, the
@@ -1039,6 +1163,15 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           dictation off, these entry points use the phone's recognition. Existing agent
           conversations, explicit Ask Omnesis, Siri and assistant requests that already carry their
           words keep the phone's or the system's recognition.
+        </p>
+
+        <p>
+          Android keeps a voice note's audio until voice delivery or its text fallback is
+          acknowledged. If the phone has no transcript and the transcriber is temporarily
+          unavailable, the original pairing retries later. A missing or disabled transcription
+          feature leaves the audio waiting for that gateway to support it. Audio refused as too
+          large stays in <strong>Unsent notes</strong> for explicit recovery; Retry does not send
+          that recovery copy again. These local recordings remain outside a gateway backup.
         </p>
 
         <h3 id="gateway-dictation-turning-on">Turning it on and off</h3>
@@ -1127,9 +1260,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         <p>
           The Audit screen lists what external agents asked and what left the gateway, and lets the
           phone approve or deny each pending answer. While a decision is waiting, the Audit entry in
-          the menu carries a count, and opening the app presents the pending answer without waiting
-          for a notification tap — once per app session, and again on the next launch if it is still
-          waiting.
+          the menu carries a count. Opening or returning to the app presents a pending review, and a
+          new request can open while the app is already in front. Tapping a privacy-review
+          notification opens the review it names. Each review opens at its approval controls; scroll
+          up to inspect the answer and the reviewer's explanation before deciding. On iOS, speech
+          and microphone permissions are requested when you choose dictation or recording; opening a
+          review does not request them.
         </p>
         <p>
           When an AI agent asks to connect, the phone gets a notification with no details in it. Tap
@@ -1190,13 +1326,16 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           source's safety cutoff, and backlog age starts at that point.
         </p>
         <p>
-          Set-aside batches stay on the phone, but only the most recent are kept, and discarding
-          them is final. Whether the data comes back on a re-sync depends on the source. One that
-          re-reads a window of history each time, like Apple Health, can resend retained data. An
-          ordinary Photos sync does not replay its whole library; resyncing that phone's
-          contribution, or turning Photos off and on again, re-reads the photos it can still access.
-          Deleted or no-longer-accessible originals cannot be recovered that way. Treat a set-aside
-          batch as data that did not make it.
+          Set-aside batches stay on the phone, and discarding them is final. On Android only the
+          most recent are kept. On iPhone a batch is kept for 30 days after it is set aside, and
+          none is deleted to make room for another: once the space for them is full, a batch that
+          still cannot be delivered waits in the upload queue instead, the warning says how many
+          wait that way, and Discard makes room. Whether the data comes back on a re-sync depends on
+          the source. One that re-reads a window of history each time, like Apple Health, can resend
+          retained data. An ordinary Photos sync does not replay its whole library; resyncing that
+          phone's contribution, or turning Photos off and on again, re-reads the photos it can still
+          access. Deleted or no-longer-accessible originals cannot be recovered that way. Treat a
+          set-aside batch as data that did not make it.
         </p>
 
         <h2 id="support">Mobile app support</h2>

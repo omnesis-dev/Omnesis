@@ -14,8 +14,8 @@ import { clearConversationDraft, conversationDraftRevision, migrateLandingDraft,
 vi.mock("dompurify", () => ({ default: { sanitize: (html) => html } }));
 
 let host;
-afterEach(() => {
-  if (host) render(null, host);
+afterEach(async () => {
+  if (host) await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 function setup() {

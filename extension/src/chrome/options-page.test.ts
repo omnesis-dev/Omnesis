@@ -9,6 +9,7 @@ import {
   TOKEN_KEY,
 } from "./storage.js";
 import { initOptions, type OptionsHooks } from "./options-page.js";
+import { DEFAULT_ACCOUNT_RELAY_URL } from "./account-signin.js";
 import {
   FakePageChrome,
   TEST_PAIRING,
@@ -115,6 +116,7 @@ describe("options — paired state", () => {
     expect(options.$("profile-label-missing").hidden).toBe(true);
     expect(options.$("capture-permission-missing").hidden).toBe(true);
     expect(options.$("unpaired-capture-access").hidden).toBe(true);
+    expect(options.input("capture-consent").disabled).toBe(true);
     await vi.waitFor(() => expect(options.$("exclusion-form").hidden).toBe(true));
     expect(options.$("exclusions-empty").textContent).toBe(
       "Pair this browser to manage the exclusions shared by your paired browsers.",
@@ -207,113 +209,7 @@ describe("options — paired state", () => {
   });
 });
 
-describe("options — pairing form", () => {
-  it("requests HTTPS access, hands the pairing to the worker, then asks it to re-check", async () => {
-    const options = openOptions({}, (chrome) => {
-      chrome.hostPermission = false;
-      chrome.respond = (message) => {
-        if (message.type === "pair-browser") {
-          commitPairing(chrome, message.gatewayUrl as string, message.profileLabel as string);
-        }
-        return policyResponder([])(message);
-      };
-    });
-    await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
-    options.input("gateway-url").value = "  https://Gateway.Example.com:7600/  ";
-    options.input("pairing-code").value = "ABCDE12345";
-    options.input("profile-label").value = "Personal";
-    submit(options, options.$("pair-form"));
-    await waitForStatus(options, "Paired. You can close this page.");
-    expect(options.status().kind).toBe("status-ok");
-    expect(options.chrome.permissionRequests).toEqual([{ origins: ["https://*/*"] }]);
-    expect(options.chrome.messages.map((message) => message.type)).toEqual([
-      "read-policy",
-      "pair-browser",
-      "check-now",
-    ]);
-    expect(options.chrome.sent("pair-browser")[0]).toEqual({
-      type: "pair-browser",
-      gatewayUrl: "https://gateway.example.com:7600",
-      pairingCode: "ABCDE12345",
-      profileLabel: "Personal",
-    });
-    expect(options.$("paired").style.display).toBe("block");
-    expect(options.$("paired-gateway").textContent).toBe("https://gateway.example.com:7600");
-    expect((options.$("pair-submit") as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("surfaces the worker's permission warning after a committed pairing", async () => {
-    const options = openOptions({}, (chrome) => {
-      chrome.respond = (message) => {
-        if (message.type === "pair-browser") {
-          commitPairing(chrome, message.gatewayUrl as string);
-          return { ok: true, warning: "Paired, but Chrome HTTPS page access needs repair" };
-        }
-        return policyResponder([])(message);
-      };
-    });
-    await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
-    options.input("gateway-url").value = "https://gateway.example.com";
-    options.input("pairing-code").value = "ABCDE12345";
-    options.input("profile-label").value = "Personal";
-    submit(options, options.$("pair-form"));
-    await waitForStatus(
-      options,
-      "Paired, but Chrome HTTPS page access needs repair. Grant HTTPS page access below.",
-    );
-    expect(options.status().kind).toBe("status-error");
-  });
-
-  it("rejects an IP-literal gateway before requesting access or messaging the worker", async () => {
-    const options = openOptions({});
-    await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
-    options.input("gateway-url").value = "https://203.0.113.10:7600";
-    options.input("pairing-code").value = "ABCDE12345";
-    options.input("profile-label").value = "Personal";
-    submit(options, options.$("pair-form"));
-    await vi.waitFor(() => expect(options.status().text).toContain("trusted hostname"));
-    expect(options.status().kind).toBe("status-error");
-    expect(options.chrome.permissionRequests).toEqual([]);
-    expect(options.chrome.sent("pair-browser")).toEqual([]);
-  });
-
-  it("requires a profile name before pairing", async () => {
-    const options = openOptions({});
-    await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
-    options.input("gateway-url").value = "https://gateway.example.com";
-    options.input("pairing-code").value = "ABCDE12345";
-    options.input("profile-label").value = "";
-    submit(options, options.$("pair-form"));
-    await waitForStatus(options, "Pairing failed: Enter this Chrome profile's name.");
-    expect(options.chrome.sent("pair-browser")).toEqual([]);
-  });
-
-  it("shows the worker's refusal verbatim and sends one pairing per submit", async () => {
-    let release: ((ack: unknown) => void) | undefined;
-    const options = openOptions({}, (chrome) => {
-      chrome.respond = (message) =>
-        message.type === "pair-browser"
-          ? new Promise((resolve) => {
-              release = resolve;
-            })
-          : policyResponder(null)(message);
-    });
-    await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
-    options.input("gateway-url").value = "https://gateway.example.com";
-    options.input("pairing-code").value = "ABCDE12345";
-    options.input("profile-label").value = "Personal";
-    submit(options, options.$("pair-form"));
-    submit(options, options.$("pair-form"));
-    await vi.waitFor(() => expect(options.chrome.sent("pair-browser")).toHaveLength(1));
-    expect(options.status().text).toBe("Pairing…");
-    expect((options.$("pair-submit") as HTMLButtonElement).disabled).toBe(true);
-
-    release?.({ ok: false, reason: "Pairing failed: invalid or expired code" });
-    await waitForStatus(options, "Pairing failed: invalid or expired code");
-    expect((options.$("pair-submit") as HTMLButtonElement).disabled).toBe(false);
-    expect(options.$("pair-form").style.display).toBe("block");
-  });
-
+describe("options — paired actions", () => {
   it("keeps pairing and local notes when the before-unpair check is cancelled", async () => {
     const beforeUnpair = vi.fn(async () => false);
     const options = openOptions(pairedStorage(), undefined, { beforeUnpair });
@@ -378,6 +274,359 @@ describe("options — pairing form", () => {
       "Unpaired, but Chrome could not remove page access: Chrome kept HTTPS page access after the extension was unpaired. Remove it in the extension's site-access settings.",
     );
     expect(options.status().kind).toBe("status-error");
+  });
+});
+
+describe("options — staged connection and capture setup", () => {
+  const gateway = {
+    gatewayId: "00000000-0000-4000-8000-000000000001",
+    publicOrigin: "https://gateway.example.com",
+    displayName: "Example gateway",
+    online: true,
+  };
+  const approved = {
+    gatewayUrl: gateway.publicOrigin,
+    pairingCode: "ABCDE12345",
+    verificationCode: "123 456",
+  };
+
+  function readyForCapture(options: Options): void {
+    options.input("profile-label").value = "Personal";
+    options.input("capture-consent").checked = true;
+    submit(options, options.$("capture-setup-form"));
+  }
+
+  function manualConnection(
+    options: Options,
+    gatewayUrl = gateway.publicOrigin,
+    pairingCode = approved.pairingCode,
+  ): void {
+    options.input("gateway-url").value = gatewayUrl;
+    options.input("pairing-code").value = pairingCode;
+    submit(options, options.$("pair-form"));
+  }
+
+  function commitResponder(chrome: FakePageChrome): void {
+    chrome.hostPermission = false;
+    chrome.respond = (message) => {
+      if (message.type === "pair-browser")
+        commitPairing(chrome, message.gatewayUrl as string, message.profileLabel as string);
+      return policyResponder([])(message);
+    };
+  }
+
+  it("shows pairing codes first without hiding them before capture setup", async () => {
+    const options = openOptions({}, (chrome) => {
+      chrome.hostPermission = false;
+    });
+    await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
+    expect(options.$("pair-form").closest("details")).toBeNull();
+    expect(
+      options.$("onboarding-connect").firstElementChild?.contains(options.$("pair-form")),
+    ).toBe(true);
+    expect(options.$("pair-submit").classList.contains("secondary")).toBe(false);
+    expect(options.$("account-sign-in").classList.contains("secondary")).toBe(true);
+    expect(options.$("capture-setup-form").hidden).toBe(true);
+    expect(options.$("capture-disclosure").hidden).toBe(true);
+    expect(options.$("settings-exclusions").hidden).toBe(true);
+    expect(options.$("options-title").textContent).toBe("Connect to Omnesis");
+    expect(options.chrome.permissionRequests).toEqual([]);
+  });
+
+  it("collects manual credentials before requesting page access or committing a pairing", async () => {
+    const options = openOptions({}, commitResponder);
+    manualConnection(options, "  https://Gateway.Example.com:7600/  ");
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    expect(options.$("onboarding-connect").hidden).toBe(true);
+    expect(options.$("capture-setup-form").hidden).toBe(false);
+    expect(options.$("capture-disclosure").hidden).toBe(false);
+    expect(options.$("options-title").textContent).toBe("Set up browser capture");
+    expect(options.$("setup-gateway").textContent).toBe(
+      "Gateway: https://gateway.example.com:7600",
+    );
+    expect(options.$("setup-gateway").hidden).toBe(false);
+    expect(options.input("capture-consent").disabled).toBe(false);
+    expect(options.chrome.permissionRequests).toEqual([]);
+    expect(options.chrome.sent("pair-browser")).toEqual([]);
+    readyForCapture(options);
+    await waitForStatus(options, "Paired. You can close this page.");
+    expect(options.chrome.permissionRequests).toEqual([{ origins: ["https://*/*"] }]);
+    expect(options.chrome.sent("pair-browser")).toEqual([
+      {
+        type: "pair-browser",
+        gatewayUrl: "https://gateway.example.com:7600",
+        pairingCode: approved.pairingCode,
+        profileLabel: "Personal",
+      },
+    ]);
+    expect(options.$("onboarding-connect").hidden).toBe(true);
+    expect(options.$("capture-setup-actions").hidden).toBe(true);
+    expect(options.$("capture-disclosure").hidden).toBe(true);
+    expect(options.$("settings-exclusions").hidden).toBe(false);
+    expect(options.$("save-profile-label").hidden).toBe(false);
+    expect(options.$("options-title").textContent).toBe("Browser settings");
+    expect(options.input("capture-consent").disabled).toBe(true);
+    expect(options.$("setup-gateway").hidden).toBe(true);
+    submit(options, options.$("capture-setup-form"));
+    expect(options.chrome.sent("pair-browser")).toHaveLength(1);
+  });
+
+  it("requires consent and a profile only at the capture step", async () => {
+    const options = openOptions({}, commitResponder);
+    manualConnection(options);
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    submit(options, options.$("capture-setup-form"));
+    await waitForStatus(
+      options,
+      "Could not start capture: Read the capture disclosure and confirm you want to start browser capture.",
+    );
+    options.input("capture-consent").checked = true;
+    submit(options, options.$("capture-setup-form"));
+    await waitForStatus(options, "Could not start capture: Enter this Chrome profile's name.");
+    expect(options.chrome.permissionRequests).toEqual([]);
+    expect(options.chrome.sent("pair-browser")).toEqual([]);
+  });
+
+  it("rejects invalid manual credentials before entering capture setup", async () => {
+    const options = openOptions({}, (chrome) => {
+      chrome.hostPermission = false;
+    });
+    manualConnection(options, "https://203.0.113.10:7600");
+    await vi.waitFor(() => expect(options.status().text).toContain("trusted hostname"));
+    expect(options.$("capture-setup-form").hidden).toBe(true);
+    manualConnection(options, gateway.publicOrigin, "");
+    await waitForStatus(options, "Could not continue: Enter the pairing code from your gateway.");
+    expect(options.chrome.permissionRequests).toEqual([]);
+    expect(options.chrome.sent("pair-browser")).toEqual([]);
+  });
+
+  it("requests only relay and selected gateway access before approval and capture consent", async () => {
+    let approve!: (value: typeof approved) => void;
+    const accountSignIn = {
+      signIn: vi.fn<NonNullable<OptionsHooks["accountSignIn"]>["signIn"]>(async () => [gateway]),
+      connect: vi.fn<NonNullable<OptionsHooks["accountSignIn"]>["connect"]>(
+        async (_gateway, _signal, pending) => {
+          pending("123 456");
+          return new Promise<typeof approved>((resolve) => {
+            approve = resolve;
+          });
+        },
+      ),
+    };
+    const options = openOptions({}, commitResponder, { accountSignIn });
+    click(options, options.$("account-sign-in"));
+    await waitForStatus(options, "Choose the gateway to connect this browser to.");
+    expect(accountSignIn.signIn).toHaveBeenCalledWith("Browser", expect.any(AbortSignal));
+    expect(accountSignIn.connect).not.toHaveBeenCalled();
+    expect(options.chrome.permissionRequests).toEqual([
+      { origins: [`https://${new URL(DEFAULT_ACCOUNT_RELAY_URL).hostname}/*`] },
+    ]);
+    expect(options.chrome.hostPermission).toBe(false);
+    expect(options.chrome.screenshotPermission).toBe(false);
+    expect(options.$("capture-setup-form").hidden).toBe(true);
+    const buttons = options.$("account-gateway-list").querySelectorAll("button");
+    expect(buttons).toHaveLength(1);
+    click(options, buttons[0]);
+    await waitForStatus(options, "Approve this browser on a device you already use.");
+    expect(options.chrome.permissionRequests).toHaveLength(2);
+    expect(options.chrome.permissionRequests[1]).toEqual({
+      origins: ["https://gateway.example.com/*"],
+    });
+    expect(options.chrome.hostPermission).toBe(false);
+    expect(options.$("account-verification-code").textContent).toBe("123 456");
+    expect(options.$("account-confirm").hidden).toBe(true);
+    approve(approved);
+    await waitForStatus(options, "Confirm the codes matched to finish connecting.");
+    expect(options.$("capture-setup-form").hidden).toBe(true);
+    click(options, options.$("account-confirm"));
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    expect(options.$("capture-setup-form").hidden).toBe(false);
+    expect(options.chrome.sent("pair-browser")).toEqual([]);
+    expect(options.chrome.hostPermission).toBe(false);
+    readyForCapture(options);
+    await waitForStatus(options, "Paired. You can close this page.");
+    expect(options.chrome.permissionRequests.at(-1)).toEqual({ origins: ["https://*/*"] });
+    expect(options.chrome.sent("pair-browser")).toHaveLength(1);
+    expect(options.chrome.hostPermission).toBe(true);
+    expect(options.chrome.screenshotPermission).toBe(false);
+    expect(options.chrome.permissionRequests).not.toContainEqual({ origins: ["<all_urls>"] });
+    expect(options.$("settings-exclusions").hidden).toBe(false);
+  });
+
+  it("renders gateway names as plain text and connects only the selected one", async () => {
+    const second = {
+      ...gateway,
+      gatewayId: "00000000-0000-4000-8000-000000000002",
+      displayName: "<img src=x>",
+      online: false,
+    };
+    const accountSignIn = {
+      signIn: vi.fn(async () => [gateway, second]),
+      connect: vi.fn<NonNullable<OptionsHooks["accountSignIn"]>["connect"]>(async () => approved),
+    };
+    const options = openOptions({}, commitResponder, { accountSignIn });
+    click(options, options.$("account-sign-in"));
+    await waitForStatus(options, "Choose the gateway to connect this browser to.");
+    const buttons = options.$("account-gateway-list").querySelectorAll("button");
+    expect(buttons[1].textContent).toBe("<img src=x> — Offline");
+    expect(buttons[1].childElementCount).toBe(0);
+    click(options, buttons[1]);
+    await waitForStatus(options, "Confirm the codes matched to finish connecting.");
+    expect(accountSignIn.connect).toHaveBeenCalledOnce();
+    expect(accountSignIn.connect.mock.calls[0][0]).toEqual(second);
+  });
+
+  it("cancels sign-in and ignores its late completion without acquiring page access", async () => {
+    let finish!: (value: (typeof gateway)[]) => void;
+    let signal!: AbortSignal;
+    const accountSignIn = {
+      signIn: vi.fn(async (_label: string, current: AbortSignal) => {
+        signal = current;
+        return new Promise<(typeof gateway)[]>((resolve) => {
+          finish = resolve;
+        });
+      }),
+      connect: vi.fn(),
+    };
+    const options = openOptions({}, commitResponder, { accountSignIn });
+    click(options, options.$("account-sign-in"));
+    await vi.waitFor(() => expect(accountSignIn.signIn).toHaveBeenCalledOnce());
+    click(options, options.$("account-cancel"));
+    expect(signal.aborted).toBe(true);
+    finish([gateway]);
+    await waitForStatus(
+      options,
+      "Sign-in cancelled. Close the sign-in window if it is still open.",
+    );
+    expect(options.chrome.hostPermission).toBe(false);
+    expect(accountSignIn.connect).not.toHaveBeenCalled();
+    expect(options.chrome.sent("pair-browser")).toEqual([]);
+    expect(options.$("capture-setup-form").hidden).toBe(true);
+  });
+
+  it("backs out of capture setup and discards pending credentials", async () => {
+    const options = openOptions({}, commitResponder);
+    manualConnection(options);
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    options.input("capture-consent").checked = true;
+    click(options, options.$("setup-back"));
+    await waitForStatus(options, "Connection setup cancelled. Choose how to connect again.");
+    expect(options.$("onboarding-connect").hidden).toBe(false);
+    expect(options.$("capture-setup-form").hidden).toBe(true);
+    expect(options.input("capture-consent").checked).toBe(false);
+    readyForCapture(options);
+    expect(options.chrome.permissionRequests).toEqual([]);
+    expect(options.chrome.sent("pair-browser")).toEqual([]);
+  });
+
+  it("keeps approved credentials on a failed commit so capture can retry", async () => {
+    let attempt = 0;
+    const options = openOptions({}, (chrome) => {
+      chrome.hostPermission = false;
+      chrome.respond = (message) => {
+        if (message.type === "pair-browser") {
+          if (++attempt === 1) return { ok: false, reason: "Pairing failed: request timed out" };
+          commitPairing(chrome, message.gatewayUrl as string, message.profileLabel as string);
+        }
+        return policyResponder([])(message);
+      };
+    });
+    manualConnection(options);
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    readyForCapture(options);
+    await waitForStatus(options, "Could not start capture: Pairing failed: request timed out");
+    expect(options.$("capture-setup-form").hidden).toBe(false);
+    submit(options, options.$("capture-setup-form"));
+    await waitForStatus(options, "Paired. You can close this page.");
+    expect(options.chrome.sent("pair-browser")).toHaveLength(2);
+    expect(options.chrome.sent("pair-browser")[0]).toEqual(options.chrome.sent("pair-browser")[1]);
+  });
+
+  it("offers Tailscale guidance for its hostname and keeps the code available after failure", async () => {
+    const options = openOptions({}, (chrome) => {
+      chrome.hostPermission = false;
+      chrome.respond = policyResponder([], () => ({ ok: false, reason: "Connection failed" }));
+    });
+    await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
+    expect(options.$("tailscale-guidance").hidden).toBe(true);
+    manualConnection(options, "https://gateway.tail-example.ts.net:7600");
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    expect(options.$("tailscale-guidance").hidden).toBe(false);
+    expect(options.$("tailscale-guidance").textContent).toContain("For a private gateway");
+    readyForCapture(options);
+    await waitForStatus(options, "Could not start capture: Connection failed");
+    expect(options.$("tailscale-guidance").hidden).toBe(false);
+    expect(options.input("pairing-code").value).toBe(approved.pairingCode);
+    await vi.waitFor(() =>
+      expect((options.$("setup-back") as HTMLButtonElement).disabled).toBe(false),
+    );
+    click(options, options.$("setup-back"));
+    await waitForStatus(options, "Connection setup cancelled. Choose how to connect again.");
+    manualConnection(options);
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    expect(options.$("tailscale-guidance").hidden).toBe(true);
+  });
+
+  it("prevents duplicate capture submissions while the worker commits", async () => {
+    let release!: (ack: unknown) => void;
+    const options = openOptions({}, (chrome) => {
+      chrome.hostPermission = false;
+      chrome.respond = (message) =>
+        message.type === "pair-browser"
+          ? new Promise((resolve) => {
+              release = resolve;
+            })
+          : policyResponder(null)(message);
+    });
+    manualConnection(options);
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    readyForCapture(options);
+    submit(options, options.$("capture-setup-form"));
+    await vi.waitFor(() => expect(options.chrome.sent("pair-browser")).toHaveLength(1));
+    expect((options.$("capture-start") as HTMLButtonElement).disabled).toBe(true);
+    expect((options.$("setup-back") as HTMLButtonElement).disabled).toBe(true);
+    click(options, options.$("setup-back"));
+    release({ ok: false, reason: "Pairing failed: invalid or expired code" });
+    await waitForStatus(
+      options,
+      "Could not start capture: Pairing failed: invalid or expired code",
+    );
+    expect((options.$("capture-start") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("surfaces a committed pairing's permission warning in ordinary Settings", async () => {
+    const options = openOptions({}, (chrome) => {
+      chrome.hostPermission = false;
+      chrome.respond = (message) => {
+        if (message.type === "pair-browser") {
+          commitPairing(chrome, message.gatewayUrl as string, message.profileLabel as string);
+          return { ok: true, warning: "Paired, but Chrome HTTPS page access needs repair" };
+        }
+        return policyResponder([])(message);
+      };
+    });
+    manualConnection(options);
+    await waitForStatus(options, "Choose your capture settings to finish connecting.");
+    readyForCapture(options);
+    await waitForStatus(
+      options,
+      "Paired, but Chrome HTTPS page access needs repair. Grant HTTPS page access below.",
+    );
+    expect(options.$("onboarding-connect").hidden).toBe(true);
+    expect(options.$("capture-setup-actions").hidden).toBe(true);
+    expect(options.status().kind).toBe("status-error");
+  });
+
+  it("reports an account without gateways and permits another attempt", async () => {
+    const accountSignIn = { signIn: vi.fn(async () => []), connect: vi.fn() };
+    const options = openOptions({}, commitResponder, { accountSignIn });
+    click(options, options.$("account-sign-in"));
+    await waitForStatus(
+      options,
+      "Sign-in failed: This account has no gateways. Connect your gateway to this Omnesis account, then try again.",
+    );
+    expect((options.$("account-sign-in") as HTMLButtonElement).disabled).toBe(false);
+    expect(options.chrome.hostPermission).toBe(false);
   });
 });
 
@@ -488,5 +737,146 @@ describe("options — shared exclusions", () => {
     await waitForStatus(options, "Could not update exclusions: Not a valid domain");
     expect(options.status().kind).toBe("status-error");
     expect(options.input("exclusion-input").value).toBe("shop.example.net");
+  });
+});
+
+describe("options — page screenshots", () => {
+  function screenshotResponder(
+    chrome: FakePageChrome,
+    initial: boolean,
+  ): { current: () => boolean } {
+    let enabled = initial;
+    chrome.respond = (message) => {
+      if (message.type === "read-policy") {
+        return { policy: policyBody({ screenshots: { enabled } }), fetchedAt: 1 };
+      }
+      if (message.type === "set-screenshots") {
+        enabled = message.enabled === true;
+        return { ok: true };
+      }
+      return { ok: true, purged: 0 };
+    };
+    return { current: () => enabled };
+  }
+
+  it("is off and unavailable before pairing, and says why", async () => {
+    const options = openOptions({});
+    await vi.waitFor(() =>
+      expect(options.$("screenshots-hint").textContent).toBe(
+        "Pair this browser to change this setting for your paired browsers.",
+      ),
+    );
+    expect(options.input("screenshots-toggle").disabled).toBe(true);
+    expect(options.input("screenshots-toggle").checked).toBe(false);
+  });
+
+  it("stays off on a gateway too old to have the setting, and says it needs an update", async () => {
+    const options = openOptions(pairedStorage(), (chrome) => {
+      chrome.respond = (message) =>
+        message.type === "read-policy"
+          ? { policy: { ...policyBody(), screenshots: undefined }, fetchedAt: 1 }
+          : { ok: true, purged: 0 };
+    });
+    await vi.waitFor(() =>
+      expect(options.$("screenshots-hint").textContent).toBe(
+        "Your gateway needs an update before page screenshots can be turned on.",
+      ),
+    );
+    expect(options.input("screenshots-toggle").disabled).toBe(true);
+  });
+
+  it("explains that screenshots are not redacted and are deleted with their page", () => {
+    const { document } = loadPage("options.html");
+    const text = document.body.textContent?.replace(/\s+/g, " ") ?? "";
+    expect(text).toContain("Save a screenshot of each page");
+    expect(text).toContain("Screenshots are not redacted the way captured text is");
+    expect(text).toContain("A screenshot is deleted with its page.");
+  });
+
+  it("shows the shared setting and switches it on through the worker", async () => {
+    let state: { current: () => boolean } | undefined;
+    const options = openOptions(pairedStorage(), (chrome) => {
+      state = screenshotResponder(chrome, false);
+    });
+    await vi.waitFor(() => expect(options.input("screenshots-toggle").disabled).toBe(false));
+    expect(options.input("screenshots-toggle").checked).toBe(false);
+
+    options.input("screenshots-toggle").checked = true;
+    options.input("screenshots-toggle").dispatchEvent(new options.window.Event("change"));
+    await vi.waitFor(() =>
+      expect(options.chrome.sent("set-screenshots")).toEqual([
+        { type: "set-screenshots", enabled: true },
+      ]),
+    );
+    await waitForStatus(
+      options,
+      "Every paired browser now saves a screenshot of each page it captures.",
+    );
+    expect(state?.current()).toBe(true);
+    await vi.waitFor(() => expect(options.input("screenshots-toggle").checked).toBe(true));
+  });
+
+  it("asks Chrome for the screenshot grant first and turns nothing on when it is refused", async () => {
+    let state: { current: () => boolean } | undefined;
+    const options = openOptions(pairedStorage(), (chrome) => {
+      chrome.grantScreenshots = false;
+      state = screenshotResponder(chrome, false);
+    });
+    await vi.waitFor(() => expect(options.input("screenshots-toggle").disabled).toBe(false));
+    options.input("screenshots-toggle").checked = true;
+    options.input("screenshots-toggle").dispatchEvent(new options.window.Event("change"));
+    await waitForStatus(
+      options,
+      "Chrome did not allow screenshots in this browser, so they were not turned on.",
+    );
+    expect(options.chrome.permissionRequests).toContainEqual({ origins: ["<all_urls>"] });
+    expect(options.chrome.sent("set-screenshots")).toEqual([]);
+    expect(state?.current()).toBe(false);
+  });
+
+  it("says when the gateway cannot store screenshots, and offers no switch", async () => {
+    const options = openOptions(pairedStorage(), (chrome) => {
+      chrome.respond = (message) =>
+        message.type === "read-policy"
+          ? {
+              policy: policyBody({ screenshots: { enabled: false, available: false } }),
+              fetchedAt: 1,
+            }
+          : { ok: true, purged: 0 };
+    });
+    await vi.waitFor(() =>
+      expect(options.$("screenshots-hint").textContent).toBe(
+        "Your gateway cannot store screenshots right now, so none are taken.",
+      ),
+    );
+    expect(options.input("screenshots-toggle").disabled).toBe(true);
+    expect(options.$("allow-screenshots").hidden).toBe(true);
+  });
+
+  it("offers this browser the grant when screenshots are already on for the others", async () => {
+    const options = openOptions(pairedStorage(), (chrome) => {
+      screenshotResponder(chrome, true);
+    });
+    await vi.waitFor(() => expect(options.$("allow-screenshots").hidden).toBe(false));
+    expect(options.$("screenshots-hint").textContent).toBe(
+      "Screenshots are on for your paired browsers, but Chrome has not allowed this browser to take them.",
+    );
+    click(options, options.$("allow-screenshots"));
+    await waitForStatus(options, "This browser now takes page screenshots.");
+    await vi.waitFor(() => expect(options.$("allow-screenshots").hidden).toBe(true));
+  });
+
+  it("reports a refusal and shows the setting the gateway still holds", async () => {
+    const options = openOptions(pairedStorage(), (chrome) => {
+      chrome.respond = (message) =>
+        message.type === "read-policy"
+          ? { policy: policyBody(), fetchedAt: 1 }
+          : { ok: false, reason: "gateway unreachable" };
+    });
+    await vi.waitFor(() => expect(options.input("screenshots-toggle").disabled).toBe(false));
+    options.input("screenshots-toggle").checked = true;
+    options.input("screenshots-toggle").dispatchEvent(new options.window.Event("change"));
+    await waitForStatus(options, "Could not change screenshots: gateway unreachable");
+    await vi.waitFor(() => expect(options.input("screenshots-toggle").checked).toBe(false));
   });
 });

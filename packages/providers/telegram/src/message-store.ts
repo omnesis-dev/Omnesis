@@ -1488,7 +1488,9 @@ export class TelegramArchive {
       case "process-failed": {
         const attempts = prior.a + 1;
         const step =
-          outcome.kind === "transient" ? downloadRetryDelaySec(attempts) : backoffStep(attempts);
+          outcome.kind === "transient" && !outcome.keepTrying
+            ? downloadRetryDelaySec(attempts)
+            : backoffStep(attempts);
         if (step === null) {
           log.warn(`Telegram media ${chatId}/${msgId} unavailable after ${attempts} attempts`);
           settle(

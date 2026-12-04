@@ -14,7 +14,12 @@
  */
 
 import { Worker } from "node:worker_threads";
-import { assertNever, createLogger, resolveWorkerEntry } from "@omnesis/core";
+import {
+  assertNever,
+  createLogger,
+  resolveWorkerEntry,
+  type ConfidentialInferenceConfig,
+} from "@omnesis/core";
 import { UNLIMITED_MAX_AGE } from "@omnesis/config";
 import { ambientAnswerProfiler, type AnswerProfiler } from "../privacy/answer-profile.js";
 import { shutdownWorker } from "./shutdown-worker.js";
@@ -123,6 +128,7 @@ export interface IndexerWorkerOptions {
   httpEmbedderApiPathPrefix?: string;
   /** Permit non-loopback HTTP inference for the HTTP embedder. */
   httpEmbedderAllowRemoteInference?: boolean;
+  httpEmbedderConfidential?: ConfidentialInferenceConfig;
   /** Path for the usearch HNSW index file. */
   usearchIndexPath: string;
   /** Optional cold-backfill page size; primarily for scheduling tests. */
@@ -314,6 +320,7 @@ export class IndexerWorkerProxy implements Embedder {
       httpEmbedderApiKey: opts.httpEmbedderApiKey,
       httpEmbedderApiPathPrefix: opts.httpEmbedderApiPathPrefix,
       httpEmbedderAllowRemoteInference: opts.httpEmbedderAllowRemoteInference,
+      httpEmbedderConfidential: opts.httpEmbedderConfidential,
       usearchIndexPath: opts.usearchIndexPath,
       usearchBackfillPageSize: opts.usearchBackfillPageSize,
       usearchCheckpointIntervalMs: opts.usearchCheckpointIntervalMs,
@@ -845,7 +852,7 @@ export class IndexerWorkerProxy implements Embedder {
         this.handleJobUpdate(msg);
         break;
       case "shutdownComplete":
-        // shutdownWorker joins the actual exit after native cleanup.
+        // shutdownWorker joins the actual exit after native cleanup, or keeps the thread.
         break;
       default:
         assertNever(msg);

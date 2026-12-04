@@ -25,8 +25,8 @@ beforeEach(() => {
   host = document.querySelector("main")!;
   writeText.mockClear();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 
@@ -83,4 +83,48 @@ test("renders setup Markdown and copies every exact value across wizard steps", 
   expect(writeText).toHaveBeenLastCalledWith("read:items");
   await act(async () => { buttons[1].dispatchEvent(new window.Event("click", { bubbles: false })); });
   expect(writeText).toHaveBeenLastCalledWith("localhost");
+});
+
+test("names the dialog, traps focus, restores its opener, and protects a pending save", async () => {
+  let active: Element | null = null;
+  const parsedProto = window.HTMLElement.prototype;
+  const focus = vi.spyOn(parsedProto, "focus").mockImplementation(function (this: Element) { active = this; });
+  Object.defineProperty(document, "activeElement", { configurable: true, get: () => active });
+  const opener = document.createElement("button");
+  document.body.appendChild(opener);
+  opener.focus();
+  const onClose = vi.fn();
+  let finish: () => void = () => {};
+  const saveCredentials = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const key = async (name: string) => {
+    const event = new window.Event("keydown", { cancelable: true, bubbles: true });
+    Object.assign(event, { key: name });
+    await act(async () => { window.dispatchEvent(event); });
+  };
+  try {
+    await act(async () => { render(h(CredentialsWizard, {
+      entry: { fileKey: "example", providerName: "Example", spec: {
+        fields: [{ name: "key", label: "Application key", secret: true }],
+        wizard: { intro: "Configure access", why: "Read documents", estMinutes: 1, steps: [] },
+      } }, saveCredentials, onClose,
+    }), host); });
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toContain("Example credentials");
+    const primary = host.querySelector<HTMLElement>(".creds-wizard-btn-primary")!;
+    expect(active).toBe(primary);
+    await key("Tab");
+    expect(active).toBe(host.querySelector(".creds-wizard-close"));
+    await click(".creds-wizard-btn-primary");
+    const input = host.querySelector<HTMLInputElement>("input")!;
+    expect(input.getAttribute("aria-required")).toBe("true");
+    await act(async () => { input.value = "invented-key"; input.dispatchEvent(new window.Event("input")); });
+    await click(".creds-wizard-btn-primary");
+    await key("Escape");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(saveCredentials).toHaveBeenCalledOnce();
+    await act(async () => { finish(); });
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(true);
+    await act(async () => { render(null, host); });
+    expect(active).toBe(opener);
+  } finally { focus.mockRestore(); opener.remove(); }
 });

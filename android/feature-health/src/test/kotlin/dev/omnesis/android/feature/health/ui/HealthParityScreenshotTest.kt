@@ -4,7 +4,7 @@
 package dev.omnesis.android.feature.health.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -26,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import dev.omnesis.android.transport.SyncPassProgress
 
 /**
  * Render-review screenshots for the Health Connect settings section across its lifecycle
@@ -49,8 +50,8 @@ class HealthParityScreenshotTest {
 
     // --- settings section ---
 
-    private fun section(state: HealthViewModel.UiState): @Composable () -> Unit = {
-        Column(
+    private fun section(state: HealthViewModel.UiState, showDetails: Boolean = false): @Composable () -> Unit = {
+        Box(
             Modifier
                 .fillMaxWidth()
                 .background(OmTheme.colors.bgPrimary)
@@ -58,6 +59,7 @@ class HealthParityScreenshotTest {
         ) {
             HealthSettingsSectionContent(
                 state = state,
+                showDetails = showDetails,
                 onSetUp = {},
                 onSyncNow = {},
                 onRequestPermissions = {},
@@ -91,6 +93,18 @@ class HealthParityScreenshotTest {
         historyAccessSupported = false,
         lastResult = null,
     )
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_light() = capture("health_manage_light", dark = false) {
+        section(enabledState(), showDetails = true)()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_dark() = capture("health_manage_dark", dark = true) {
+        section(enabledState(), showDetails = true)()
+    }
 
     @Test
     fun settings_disabled_light() =
@@ -283,5 +297,17 @@ class HealthParityScreenshotTest {
     fun settings_stop_contributing_partition_confirm_dark() =
         capture("health_settings_stop_contributing_partition_confirm_dark", dark = true) {
             StopContributingDialog(onConfirm = {}, onDismiss = {})
+        }
+
+    @Test
+    fun settings_progress_determinate_light() =
+        capture("health_settings_progress_determinate_light", dark = false) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress("reading-history", "Reading Health Connect history", processed = 12, total = 40)))()
+        }
+
+    @Test
+    fun settings_progress_determinate_dark() =
+        capture("health_settings_progress_determinate_dark", dark = true) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress("reading-history", "Reading Health Connect history", processed = 12, total = 40)))()
         }
 }

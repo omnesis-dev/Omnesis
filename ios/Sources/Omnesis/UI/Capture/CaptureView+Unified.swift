@@ -48,7 +48,7 @@ extension CaptureView {
         } label: {
             HStack(spacing: 8) {
                 if phase == .saving { ProgressView().tint(.white) }
-                Text(title).font(.system(size: 17, weight: .semibold))
+                Text(title).scaledFont(size: 17, weight: .semibold)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
@@ -63,6 +63,8 @@ extension CaptureView {
     /// input and offers the two explicit actions, never guesses a destination.
     private func sendUnified(_ requested: WatchCaptureRoute) async {
         guard canSave, !Task.isCancelled else { return }
+        let captureContext = contextForDraft()
+        guard canRouteDraft(requested, captureContext: captureContext) else { return }
         if requested == .note, isVoiceNote, voiceNote.hasRecording || preparedAudio != nil {
             await sendRecordedNote()
             return
@@ -77,23 +79,15 @@ extension CaptureView {
         }
         do {
             let pairing = store.pairing
-            let client = pairing.map {
+            let client = store.notes.isCurrent(captureContext) ? pairing.map {
                 WatchCaptureClient(baseURL: $0.url, token: $0.token)
-            }
-            if let audio = preparedAudio {
-                guard let client,
-                      let transcript = try await client.transcribe(
-                          audio,
-                          locale: Locale.current.identifier,
-                          legacyGateway: store.statusSnapshot?.watchCapture?.supported != true
-                      ),
-                      !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw GatewayClient.Error.invalidResponse
-                }
-                try Task.checkCancellation()
-                captured = transcript
-                useTranscript(transcript)
-            }
+            } : nil
+            captured = try await resolveTranscript(
+                fallback: captured,
+                client: client,
+                pairing: pairing,
+                captureContext: captureContext
+            )
             guard !captured.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 phase = .capturing
                 saveError = "No speech was captured. Try speaking again or type your input."
@@ -110,9 +104,9 @@ extension CaptureView {
             case .ask:
                 // The shell hands this text to the ordinary chat coordinator,
                 // whose draft and retry UI retain it if submission fails.
-                onAsk?(captured)
+                onAsk?(captured, captureContext)
             case .note:
-                let outcome = await store.notes.save(text: captured, surface: surface, captureTime: .now())
+                let outcome = await store.notes.save(text: captured, surface: surface, captureTime: .now(), captureContext: captureContext)
                 await settle(outcome)
             case .automatic:
                 throw GatewayClient.Error.invalidResponse
@@ -124,6 +118,46 @@ extension CaptureView {
             saveError = preparedAudio == nil
                 ? "Couldn’t choose Ask or Tell. Choose how to send, or try again later."
                 : "Couldn’t process the recording. Try again when your gateway is reachable, or discard it and type."
+        }
+    }
+
+    private func resolveTranscript(
+        fallback: String,
+        client: WatchCaptureClient?,
+        pairing: Pairing?,
+        captureContext: NoteCaptureContext
+    ) async throws
+        -> String {
+        guard let audio = preparedAudio else { return fallback }
+        guard let client,
+              let transcript = try await client.transcribe(
+                  audio,
+                  locale: Locale.current.identifier,
+                  legacyGateway: store.statusSnapshot?.watchCapture?.supported != true
+              ),
+              !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw GatewayClient.Error.invalidResponse
+        }
+        try Task.checkCancellation()
+        try requireCurrentPairing(pairing, captureContext: captureContext)
+        useTranscript(transcript)
+        return transcript
+    }
+
+    private func canRouteDraft(_ route: WatchCaptureRoute, captureContext: NoteCaptureContext) -> Bool {
+        guard route == .note || store.notes.isCurrent(captureContext) else {
+            stopDictation()
+            keyboardFocused = false
+            routingFailed = true
+            saveError = "Check your pairing. Choose Tell to keep this input on your phone."
+            return false
+        }
+        return true
+    }
+
+    private func requireCurrentPairing(_ pairing: Pairing?, captureContext: NoteCaptureContext) throws {
+        guard store.notes.isCurrent(captureContext), store.pairing == pairing else {
+            throw GatewayClient.Error.invalidResponse
         }
     }
 
@@ -154,10 +188,11 @@ extension CaptureView {
             text: voiceNote.hiddenTranscript,
             surface: surface,
             captureTime: .now(),
-            audio: NoteAudio(file: audio, locale: Locale.current.identifier)
+            audio: NoteAudio(file: audio, locale: Locale.current.identifier),
+            captureContext: contextForDraft()
         )
         if case .rejected = outcome { voiceNote.discard() }
-        if case .failed = outcome { voiceNote.discard() }
+        if case .failed = outcome { preparedAudio = audio }
         await settle(outcome)
     }
 }

@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineCommand, runCommand } from "citty";
+import { parse as parseYaml } from "yaml";
+import { planDockerDaemonHomes, applyDockerDaemonHomes } from "../update/docker-home.js";
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   acquireUpdateLock,
@@ -328,6 +330,7 @@ function makeDeps(
   return {
     run: runner.run,
     checkSourceNode: vi.fn(async () => {}),
+    checkPackageNode: vi.fn(async () => {}),
     applyState: applyState.store,
     interruptions: new UpdateInterruptionRouter((code) => {
       throw new Error(`Unexpected update signal exit ${code}`);
@@ -370,6 +373,24 @@ const output = (): string => logged.join("\n");
 // ── updateNpmGlobal ─────────────────────────────────────────────────────
 
 describe("updateNpmGlobal", () => {
+  test("refuses an unsupported exact package target before backup, install or service changes", async () => {
+    const runner = fakeRunner([{ code: 0, stdout: "0.9.0\n" }]);
+    const deps = makeDeps(runner, {
+      roles: hostRoles({ gateway: supervised }),
+      checkPackageNode: vi.fn(async () => {
+        throw new CliError("unsupported runtime", EXIT_USER_ERROR);
+      }),
+    });
+    await expect(
+      updateNpmGlobal({ channel: "stable", dryRun: false, backup: true }, deps),
+    ).rejects.toThrow("unsupported runtime");
+    expect(deps.checkPackageNode).toHaveBeenCalledWith("0.9.0", undefined);
+    expect(deps.backup).not.toHaveBeenCalled();
+    expect(deps.restartService).not.toHaveBeenCalled();
+    expect(deps.confirm).not.toHaveBeenCalled();
+    expect(executed(runner)).toEqual([]);
+  });
+
   test("a gateway update takes no backup by default", async () => {
     const runner = fakeRunner([
       { code: 0, stdout: "0.3.0\n" },
@@ -410,12 +431,14 @@ describe("updateNpmGlobal", () => {
     ]);
     const confirm = vi.fn(() => Promise.resolve());
     const saveNewerSettings = vi.fn();
+    const checkPackageNode = vi.fn(async () => {});
     await updateNpmGlobal(
       { channel: "stable", dryRun: false },
-      makeDeps(runner, { confirm, saveNewerSettings }),
+      makeDeps(runner, { confirm, saveNewerSettings, checkPackageNode }),
     );
 
     expect(saveNewerSettings).not.toHaveBeenCalled();
+    expect(checkPackageNode).toHaveBeenCalledWith("0.3.0", undefined);
     expect(confirm).toHaveBeenCalledOnce();
     expect(runner.calls).toHaveLength(2);
     // The dist-tag resolves the target; the install pins it, so a tag that
@@ -423,9 +446,61 @@ describe("updateNpmGlobal", () => {
     expect(runner.calls[1].spec).toEqual({
       command: "npm",
       args: ["install", "-g", "omnesis@0.3.0"],
+      retriesNpmPublishLag: true,
+      env: { npm_config_logs_dir: expect.any(String) },
     });
     expect(runner.calls[1].mode).toBe("inherit");
     expect(output()).toContain("Updated to 0.3.0.");
+  });
+
+  test("installs again while npm catches up with a publish, then reports success", async () => {
+    const calls: RecordedCall[] = [];
+    let installs = 0;
+    const run: CommandRunner = async (spec, mode) => {
+      calls.push({ spec, mode });
+      if (spec.args[0] === "view") return { code: 0, stdout: "0.3.0\n" };
+      installs += 1;
+      if (installs > 1) return { code: 0, stdout: "" };
+      const logsDir = spec.env?.npm_config_logs_dir;
+      if (!logsDir) throw new Error("the install names no npm logs directory");
+      mkdirSync(logsDir, { recursive: true });
+      writeFileSync(
+        join(logsDir, "debug-0.log"),
+        "25 error code E404\n26 error 404 Not Found - GET https://registry.example.org/fake-dep/-/fake-dep-7.66.0.tgz - Not found\n",
+      );
+      return { code: 1, stdout: "" };
+    };
+    const sleep = vi.fn(async (_ms: number) => {});
+    await updateNpmGlobal(
+      { channel: "stable", dryRun: false },
+      makeDeps({ run, calls }, { sleep }),
+    );
+    expect(executed({ calls })).toEqual([
+      "npm install -g omnesis@0.3.0",
+      "npm install -g omnesis@0.3.0",
+    ]);
+    expect(sleep).toHaveBeenCalledOnce();
+    expect(sleep.mock.calls[0]![0]).toBe(30_000);
+    expect(output()).toContain("npm lists a version it does not serve yet");
+    expect(output()).toContain("Updated to 0.3.0.");
+  });
+
+  test("a failed install npm does not blame on a publish fails without waiting", async () => {
+    const runner = fakeRunner([
+      { code: 0, stdout: "0.3.0\n" },
+      { code: 1, stdout: "" },
+      { code: 0, stdout: "" },
+    ]);
+    const sleep = vi.fn(async (_ms: number) => {});
+    await expect(
+      updateNpmGlobal({ channel: "stable", dryRun: false }, makeDeps(runner, { sleep })),
+    ).rejects.toThrow();
+    // The failed install goes straight to the rollback, with no pause.
+    expect(executed(runner)).toEqual([
+      "npm install -g omnesis@0.3.0",
+      "npm install -g omnesis@0.2.0",
+    ]);
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   describe("when the update's install lost ffmpeg-static", () => {
@@ -666,7 +741,7 @@ describe("updateSourceCheckout", () => {
       const deps = makeDeps(runner, {
         checkSourceNode: vi.fn(async (_root, commit) => {
           expect(commit).toBe(targetSha.stdout.trim());
-          assertSourceNodeVersion({ engines: { node: ">=24.16.0 <25 || >=26.1.0" } }, version);
+          assertSourceNodeVersion({ engines: { node: ">=24.22.1 <25 || >=26.12.1" } }, version);
         }),
         stopService: vi.fn(async () => {}),
         prepareSourceLauncher: vi.fn(),
@@ -1660,6 +1735,78 @@ describe("executing a host's plan", () => {
     });
   });
 
+  // A harness plugin runs `omnesis update` for itself on a fleet update's
+  // command and reports a clean exit as its plugin installed, then restarts
+  // its harness onto whatever is on disk. The exit status has to cover that
+  // plugin, or a refresh that failed reads as an installed update.
+  test("a plugin's own update fails when its refresh fails, after finishing the rest", async () => {
+    const runner = fakeRunner([...successfulUpdate, { code: 1, stdout: "" }]);
+    const update = source(
+      makeDeps(runner, {
+        roles: hostRoles({
+          harnesses: [{ harness: "hermes", home: "/h", needsAuthorization: false }],
+        }),
+        commandedHarness: "hermes",
+      }),
+    );
+    await expect(update).rejects.toMatchObject({
+      exitCode: 1,
+      message: expect.stringContaining(
+        "The hermes plugin is still the previous one: the hermes plugin refresh failed.",
+      ),
+    });
+    expect(output()).not.toContain("Updated to");
+  });
+
+  test("a plugin's own update fails when the host has no such integration to refresh", async () => {
+    const runner = fakeRunner([...successfulUpdate, clean]);
+    await expect(
+      source(
+        makeDeps(runner, {
+          roles: hostRoles({
+            harnesses: [{ harness: "openclaw", home: "/h", needsAuthorization: false }],
+          }),
+          commandedHarness: "hermes",
+        }),
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("found no hermes integration to refresh"),
+    });
+  });
+
+  test("a plugin's own update fails when its connection needs re-authorizing", async () => {
+    const runner = fakeRunner(successfulUpdate);
+    await expect(
+      source(
+        makeDeps(runner, {
+          roles: hostRoles({
+            harnesses: [{ harness: "openclaw", home: "/h", needsAuthorization: true }],
+          }),
+          commandedHarness: "openclaw",
+        }),
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("needs a browser to re-authorize"),
+    });
+  });
+
+  test("a sibling harness's failed refresh does not fail a plugin's own update", async () => {
+    const runner = fakeRunner([...successfulUpdate, clean, clean, { code: 1, stdout: "" }]);
+    await source(
+      makeDeps(runner, {
+        roles: hostRoles({
+          harnesses: [
+            { harness: "hermes", home: "/h", needsAuthorization: false },
+            { harness: "openclaw", home: "/o", needsAuthorization: false },
+          ],
+        }),
+        commandedHarness: "hermes",
+      }),
+    );
+    expect(output()).toContain("Refreshed the hermes plugin");
+    expect(output()).toContain("The openclaw plugin was not refreshed");
+  });
+
   test("a restart that fails keeps the restart owed on the device's row", async () => {
     const runner = fakeRunner([...successfulUpdate, clean, { code: 127, stdout: "" }]);
     const reportHarnessResult = vi.fn<NonNullable<UpdateFlowDeps["reportHarnessResult"]>>(() =>
@@ -1859,6 +2006,37 @@ describe("executing a host's plan", () => {
 
 // ── updateDocker ────────────────────────────────────────────────────────
 
+function managedDockerHomes(
+  path: string,
+  events: string[],
+): NonNullable<UpdateFlowDeps["dockerHomes"]> {
+  return {
+    plan: () =>
+      planDockerDaemonHomes(path, {
+        run: async () => {
+          const parsed = parseYaml(readFileSync(path, "utf8"));
+          const services = Object.fromEntries(
+            ["gateway", "collector"].map((name) => {
+              const service = parsed.services[name];
+              return [name, { image: service.image, user: service.user, tmpfs: service.tmpfs }];
+            }),
+          );
+          return { code: 0, stdout: JSON.stringify({ services }) };
+        },
+      }),
+    apply: (plan) => {
+      events.push("repair homes");
+      return applyDockerDaemonHomes(plan);
+    },
+  };
+}
+function managedComposeFixture(): string {
+  return readFileSync(
+    new URL("../update/fixtures/docker-compose-0.8.1.yml", import.meta.url),
+    "utf8",
+  );
+}
+
 describe("updateDocker", () => {
   /**
    * A compose project with both daemons and the updater this command runs as,
@@ -1954,6 +2132,66 @@ describe("updateDocker", () => {
     backup: true,
     ...over,
   });
+
+  test("repairs managed Docker homes before restarting containers during a normal update", async () => {
+    writeFileSync(composeFile, managedComposeFixture());
+    const events: string[] = [];
+    const runner = dockerRunner(events);
+    await updateDocker(
+      opts(),
+      dockerDeps(events, runner, { dockerHomes: managedDockerHomes(composeFile, events) }),
+    );
+    expect(events.indexOf("repair homes")).toBeGreaterThanOrEqual(0);
+    expect(events.indexOf("repair homes")).toBeLessThan(
+      events.indexOf(`docker compose -f ${composeFile} up -d --no-deps gateway`),
+    );
+    expect(readFileSync(composeFile, "utf8")).toContain("uid=12345,gid=23456,mode=0700,size=16m");
+  });
+
+  test("an already-current Docker update repairs and recreates only once without pulling images", async () => {
+    writeFileSync(composeFile, managedComposeFixture());
+    const events: string[] = [],
+      runner = dockerRunner(events);
+    const deps = dockerDeps(events, runner, {
+      latestDockerVersion: async () => "0.4.1",
+      applyState: fakeApplyState(
+        serializeUpdateApplyState(completedDockerApplyState(projectDir, "0.4.1")),
+      ).store,
+      dockerHomes: managedDockerHomes(composeFile, events),
+    });
+    await updateDocker(opts(), deps);
+    expect(events).toContain("repair homes");
+    expect(events).toContain(`docker compose -f ${composeFile} up -d --no-deps gateway`);
+    expect(events).toContain(`docker compose -f ${composeFile} up -d --no-deps collector`);
+    expect(events.some((event) => event.includes(" pull"))).toBe(false);
+    events.length = 0;
+    await updateDocker(opts(), deps);
+    expect(events).toEqual([]);
+  });
+
+  test.each([true, false])(
+    "an already-current home repair honors dry-run=%s and no-restart",
+    async (dryRun) => {
+      const original = managedComposeFixture();
+      writeFileSync(composeFile, original);
+      const events: string[] = [],
+        runner = dockerRunner(events);
+      await updateDocker(
+        opts({ dryRun }),
+        dockerDeps(events, runner, {
+          latestDockerVersion: async () => "0.4.1",
+          restart: false,
+          applyState: fakeApplyState(
+            serializeUpdateApplyState(completedDockerApplyState(projectDir, "0.4.1")),
+          ).store,
+          dockerHomes: managedDockerHomes(composeFile, events),
+        }),
+      );
+      expect(events.some((event) => event.includes(" up -d"))).toBe(false);
+      expect(readFileSync(composeFile, "utf8") === original).toBe(dryRun);
+      expect(events.includes("repair homes")).toBe(!dryRun);
+    },
+  );
 
   test("a gateway container update takes no backup by default", async () => {
     const events: string[] = [];
@@ -2298,6 +2536,27 @@ describe("updateDocker", () => {
           ...over,
         }),
       );
+
+    test("an already-current home repair checks socket access before changing homes or recreating", async () => {
+      writeFileSync(composeFile, managedComposeFixture());
+      const events: string[] = [],
+        runner = dockerRunner(events);
+      await expect(
+        updateDocker(
+          opts(),
+          dockerDeps(events, runner, {
+            latestDockerVersion: async () => "0.4.1",
+            applyState: fakeApplyState(
+              serializeUpdateApplyState(completedDockerApplyState(projectDir, "0.4.1")),
+            ).store,
+            dockerHomes: managedDockerHomes(composeFile, events),
+            dockerSocket: denied(),
+          }),
+        ),
+      ).rejects.toMatchObject({ exitCode: EXIT_FAILURE });
+      expect(events).toEqual([]);
+      expect(readFileSync(composeFile, "utf8")).not.toContain("tmpfs:");
+    });
 
     test("is refused before anything changes, and the updater given the socket's group", async () => {
       writeFileSync(composeFile, UPDATER, "utf8");
@@ -5091,6 +5350,32 @@ describe("a package install another update already moved to the target", () => {
   });
 });
 
+describe("a package install already on the target, updated by a harness plugin", () => {
+  test("refreshes that plugin rather than stopping at up to date", async () => {
+    const runner = fakeRunner([
+      { code: 0, stdout: "0.2.0\n" },
+      { code: 0, stdout: "" },
+    ]);
+    await updateNpmGlobal(
+      { channel: "stable", dryRun: false },
+      makeDeps(runner, {
+        restart: false,
+        roles: hostRoles({
+          harnesses: [
+            { harness: "openclaw", home: "/home/dev/.openclaw", needsAuthorization: false },
+          ],
+        }),
+        commandedHarness: "openclaw",
+      }),
+    );
+    expect(output()).toContain(
+      "Already on 0.2.0 — nothing to install; refreshing the openclaw plugin.",
+    );
+    expect(output()).toContain("Refreshed the openclaw plugin");
+    expect(executed(runner).join("\n")).not.toContain("npm install");
+  });
+});
+
 describe("waiting for another update on this host", () => {
   test("cleanup uncertainty keeps the real host transaction fenced", async () => {
     const configDir = mkdtempSync(join(tmpdir(), "omnesis-unjoined-update-"));
@@ -6082,6 +6367,125 @@ describe("hand-over paths a single run never had", () => {
       await run;
       expect(readContinuation(configDir)?.state).toBe("accepted");
       expect(refreshDockerLauncher).toHaveBeenCalledWith(subject);
+    });
+
+    test("the target Docker updater repairs an old installer compose before its continuation recreates daemons", async () => {
+      const composeFile = join(configDir, "docker-compose.yml");
+      writeFileSync(composeFile, managedComposeFixture());
+      const subject = { ...dockerOffer().subject, composeFile, projectDir: configDir };
+      writeContinuation(configDir, doc({ subject, deferredBackup: null }));
+      const events: string[] = [];
+      const { run } = take({
+        detection: { method: "docker", composeFile, projectDir: configDir },
+        deps: {
+          roles: hostRoles({ gateway: supervised, collector: supervised }),
+          dockerHomes: managedDockerHomes(composeFile, events),
+          restartService: async (component) => {
+            expect(readFileSync(composeFile, "utf8")).toContain(
+              "uid=12345,gid=23456,mode=0700,size=16m",
+            );
+            events.push(`restart ${component}`);
+          },
+          awaitHealth: async () => {
+            events.push("health");
+          },
+        },
+      });
+      await run;
+      expect(events).toEqual(["repair homes", "restart gateway", "health", "restart collector"]);
+      expect(readContinuation(configDir)?.state).toBe("accepted");
+    });
+
+    test.each(["planning", "concurrent edit", "ownership refusal"])(
+      "the accepted Docker continuation rolls back a home repair %s failure before restarting",
+      async (failure) => {
+        const composeFile = join(configDir, "docker-compose.yml");
+        writeFileSync(composeFile, managedComposeFixture());
+        const subject = { ...dockerOffer().subject, composeFile, projectDir: configDir };
+        writeContinuation(configDir, doc({ subject, deferredBackup: null }));
+        const events: string[] = [];
+        let selected = subject.target;
+        const homes = managedDockerHomes(composeFile, events);
+        const { run } = take({
+          detection: { method: "docker", composeFile, projectDir: configDir },
+          deps: {
+            roles: hostRoles({ gateway: supervised, collector: supervised }),
+            dockerHomes: {
+              plan:
+                failure === "planning"
+                  ? async () => {
+                      throw new Error("compose resolution refused");
+                    }
+                  : homes.plan,
+              apply: (plan) => {
+                if (failure === "concurrent edit")
+                  writeFileSync(composeFile, "# concurrent owner edit\n");
+                if (failure === "ownership refusal") plan.uid += 1;
+                return homes.apply(plan);
+              },
+            },
+            select: async (tag) => {
+              selected = tag;
+              events.push(`select ${tag}`);
+            },
+            run: async (spec) => {
+              events.push([spec.command, ...spec.args].join(" "));
+              return { code: 0, stdout: "" };
+            },
+            restartService: async (component) => {
+              expect(selected).toBe("0.4.10");
+              events.push(`restart ${component} ${selected}`);
+            },
+          },
+        });
+        await expect(run).rejects.toMatchObject({ exitCode: EXIT_FAILURE });
+        expect(events).toContain("select 0.4.10");
+        expect(
+          events
+            .filter((event) => event.startsWith("restart "))
+            .every((event) => event.endsWith("0.4.10")),
+        ).toBe(true);
+        expect(events).toContain(`docker compose -f ${composeFile} --profile update pull --quiet`);
+        expect(readContinuation(configDir)?.state).toBe("accepted");
+        expect(readFileSync(composeFile, "utf8")).not.toContain("tmpfs:");
+      },
+    );
+
+    test("a signal during accepted Docker home planning cancels repair and restores the previous images", async () => {
+      const composeFile = join(configDir, "docker-compose.yml");
+      writeFileSync(composeFile, managedComposeFixture());
+      const subject = { ...dockerOffer().subject, composeFile, projectDir: configDir };
+      writeContinuation(configDir, doc({ subject, deferredBackup: null }));
+      const interruptions = new UpdateInterruptionRouter(() => {
+        throw new Error("unexpected default signal handler");
+      });
+      const selected: string[] = [];
+      const apply = vi.fn(() => "/unused/backup");
+      const { run } = take({
+        interruptions,
+        detection: { method: "docker", composeFile, projectDir: configDir },
+        deps: {
+          dockerHomes: {
+            plan: async (signal) => {
+              expect(signal).toBeInstanceOf(AbortSignal);
+              interruptions.dispatch("SIGTERM");
+              expect(signal?.aborted).toBe(true);
+              return null;
+            },
+            apply,
+          },
+          run: async () => ({ code: 0, stdout: "" }),
+          select: async (tag) => {
+            selected.push(tag);
+          },
+        },
+      });
+      const failure = await run.catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(CliError);
+      if (failure instanceof CliError) expect(failure.exitCode, failure.message).toBe(143);
+      expect(selected).toEqual(["0.4.10"]);
+      expect(apply).not.toHaveBeenCalled();
+      expect(readFileSync(composeFile, "utf8")).not.toContain("tmpfs:");
     });
 
     test("a source checkout's continuing build has no container launcher to refresh", async () => {

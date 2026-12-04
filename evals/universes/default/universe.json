@@ -195,6 +195,26 @@
       "descriptorId": "whatsapp-messages",
       "accountIds": ["+15550100"],
       "device": "macbook"
+    },
+    {
+      "descriptorId": "slack",
+      "accountIds": ["TEXAMPLE-USELF00"],
+      "device": "macbook"
+    },
+    {
+      "descriptorId": "quo-messages",
+      "accountIds": ["ORexample01"],
+      "device": "macbook"
+    },
+    {
+      "descriptorId": "quo-calls",
+      "accountIds": ["ORexample01"],
+      "device": "macbook"
+    },
+    {
+      "descriptorId": "kondo",
+      "accountIds": ["900000101"],
+      "device": "macbook"
     }
   ]
 }

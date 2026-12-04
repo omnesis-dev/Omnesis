@@ -41,6 +41,7 @@ import { validateContractDeclaration, type SourceContractDeclaration } from "./s
 import { isDerivedFromSchema, toSourceParams } from "./config-schema.js";
 import { nodePathProbe } from "./path-probe-node.js";
 import { executionModeOf, type ExecutionMode } from "./execution-mode.js";
+import type { MembershipInventoryContext } from "./membership-inventory.js";
 import type { ConnectionState } from "./connection-state.js";
 import type { AccountDescriptor } from "./account-descriptor.js";
 import type { AuthResult, AuthSession } from "./auth-session.js";
@@ -174,6 +175,8 @@ export interface SyncRun {
 }
 
 export interface SyncOptions {
+  /** Negotiated staged inventory checkpoint; absent on older gateways. */
+  membershipInventory?: MembershipInventoryContext;
   /**
    * Aborts when the source stops mid-sync or its wall-clock timeout expires.
    *
@@ -233,6 +236,8 @@ export interface LocalStoreProbeResult {
 export type Unsubscribe = () => void;
 
 export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
+  /** Opt in to bounded, whole-source membership pages after gateway negotiation. */
+  supportsMembershipInventory?: true;
   /** Offline credential assessment for a standalone source with its own connection. */
   credentialState?(): Promise<ConnectionState>;
   /**
@@ -749,6 +754,15 @@ export interface SourceDefinition<
    */
   conversational?: boolean;
   /**
+   * Whether this source makes a preview image for some of its documents — a
+   * thumbnail of a photo, the first frame of a video, the first page of a
+   * PDF. A source that declares it is lent `host.previews`, through which it
+   * offers each preview after the document is written; the gateway keeps
+   * previews only from a collector whose descriptors declare this for the
+   * source's type. Defaults to false.
+   */
+  documentPreviews?: boolean;
+  /**
    * Self-identity hook — declares how this source's account id maps to the
    * self LID alias its normalizer emits, so the gateway resolves the source's
    * self-authored PersonMentions to the canonical self person without
@@ -945,6 +959,11 @@ export interface ProviderSourceEntry<
   id: string;
   name: string;
   description: string;
+  /** Per-entry connection flow for sibling sources with different credential kinds. */
+  authType?: AuthType;
+  credentials?: ProviderCredentialsSpec;
+  authenticate?(session: AuthSession): Promise<AuthResult>;
+  cleanupCredentials?(accountId: string, ctx?: SourceLifecycleContext): Promise<void>;
   /**
    * See `SourceDefinition.experimental`. Set per-source within a provider to
    * mark one source experimental without hiding its siblings — when omitted the
@@ -983,6 +1002,8 @@ export interface ProviderSourceEntry<
   urlTargetRole?: "fallback" | "reference";
   /** See `SourceDefinition.conversational`. Set per-source within a provider. */
   conversational?: boolean;
+  /** See `SourceDefinition.documentPreviews`. Set per-source within a provider. */
+  documentPreviews?: boolean;
   /** See `SourceDefinition.selfIdentity`. Set per-source within a provider. */
   selfIdentity?: SelfIdentitySpec;
   /**

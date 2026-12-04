@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { DOCUMENT_VERSION_READS } from "../../data/document-version-reads.js";
+import type { ReadPort } from "../../scheduler/read-port.js";
+import type { RESTORER_SNAPSHOT_READS } from "../../absence/restorer-snapshot.js";
+
 /**
  * Ports owned by the HTTP-services layer.
  *
@@ -52,7 +56,6 @@ import type {
   MergeRuleGroupsPage,
 } from "../../domain/merge/rule-groups.js";
 import type { LikeSearchArgs, LikeSearchRow } from "../../search/like-search.js";
-import type { SqliteQueryRead, SqliteQueryRequest } from "../../sqlite-catalog.js";
 import type {
   SnapshotAbsencePlan,
   SnapshotAbsencePolicy,
@@ -65,6 +68,8 @@ import type {
 } from "../../domain/SourceUrlRecanonicalization.js";
 
 export interface IComputeScheduler {
+  documentVersions?: ReadPort<typeof DOCUMENT_VERSION_READS>["documentVersions"];
+  restorerSnapshot?: ReadPort<typeof RESTORER_SNAPSHOT_READS>["restorerSnapshot"];
   planSourceUrlRecanonicalization(
     specs: readonly UrlCanonicalizerSpec[],
     cursor?: SourceUrlRecanonicalizationCursor,
@@ -99,6 +104,4 @@ export interface IComputeScheduler {
   mergeRuleGroups(opts: MergeRuleGroupsOptions): Promise<MergeRuleGroupsPage>;
   /** Legacy LIKE document search off the main thread (GET /documents/search). */
   likeSearchDocuments(args: LikeSearchArgs): Promise<LikeSearchRow[]>;
-  /** The operator's SQL off the main thread (POST /sql). */
-  sqliteQuery(request: SqliteQueryRequest): Promise<SqliteQueryRead>;
 }

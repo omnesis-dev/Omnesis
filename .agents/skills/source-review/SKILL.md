@@ -163,6 +163,16 @@ through the registry. Verify:
   `@omnesis/gateway` or `@omnesis/collector`, and never a relative path into
   another package.
 
+- **Representation migrations.** A complete raw API inventory cannot retire a retained legacy
+  document identity until its replacement at the stable anchor is durably admitted. Verify both tombstone
+  and snapshot paths when reads fail, the replacement is age-filtered, or a historical
+  identity mirror or copy exists without confirming the current replacement. Neither path may erase the last
+  retained copy. Confirm the expected stored source content hash: ID presence or an emitted
+  checkpoint does not prove that replacement version was admitted. Missing older-host version
+  support stays conservative. Parameter-dependent tombstones also need the immutable factory binding, including effective
+  import policy when it controls admission (never a rolling cutoff timestamp); a stale
+  page must be refused before consuming its checkpoint, while committed journals remain replayable.
+
 ## 3. Descriptor and identity
 
 - Exactly one default export: `defineSource()`, `defineProvider()`, or
@@ -271,6 +281,11 @@ local`). `link-widget` also needs `widgetOrigins` and `widgetRenderer`, or
   hangs until timeout. An OAuth redirect is built from
   `callbacks.publicBaseUrl` with `callbacks.flowId` as `state`, so a
   collector behind NAT still completes.
+- A source entry of a `defineProvider()` may declare its own `authType`,
+  `credentials`, `authenticate` and `cleanupCredentials` when its siblings
+  sign in differently; each replaces the provider's for that source only.
+  Check the entry's credentials are cleaned up by its own `cleanupCredentials`
+  and never by a sibling's.
 - No fixed local callback port. A second concurrent add of the same provider
   must not fail with an address-in-use error.
 - Credentials are written only through the shared secret-file helpers in
@@ -400,6 +415,49 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
   than reported absent. The gateway treats an omission as a claim to be
   corroborated over time, but a snapshot built from a partial read still
   starts a deletion clock on items that exist.
+- Snapshot omissions need **fresh repeated confirmations**, including when
+  the upstream is unchanged or the collector resumes after a long offline
+  gap. A change-only snapshot or a confirmation window that expires while
+  offline can strand deleted data forever. Prove periodic complete reads
+  continue without re-emitting unchanged documents. A complete delta chain
+  may maintain an inventory, but an expired token or a legacy cursor without
+  a certified inventory must complete a fresh enumeration first. Never replay
+  cached IDs without a successful read that establishes their freshness.
+  An expired change token needs the same recovery proof: adopting a new token
+  and upserting history cannot discover missed deletions. Health or other
+  permission-limited stores must cover every record type in a shared table
+  and all accessible history before asserting whole-table absence.
+- **Membership coverage is independent of content age.** A completed raw
+  flat document inventory that includes IDs across all ages must explicitly set
+  `membershipCoverage: "all-history"`; otherwise old omissions remain
+  conservative under an import-only age limit. Do not certify date-filtered,
+  partial, unreadable or merely cached inventories. Prove an older item that
+  genuinely disappears can still be deleted after token expiry, using both
+  current and legacy saved cursors, without importing old content or bypassing
+  the normal corroboration, spacing and age thresholds.
+- **Large inventories use bounded staging.** A source opting in with
+  `supportsMembershipInventory` receives a positively negotiated context and
+  emits at most 500 additions/removals per `inventoryPage`. Its cursor carries
+  only bounded checkpoints, never accumulated IDs. A terminal seal certifies
+  complete raw membership across all history; it cannot follow a date-filtered
+  or partial read, or mix with flat/partition claims. Prove generation fencing,
+  exact replay through the durable page journal and postcommit reconcile, loss
+  after page zero, old-gateway fallback, scope invalidation despite a recent
+  completion marker, and repeated fresh observations. A sealed current summary
+  may survive staging-row cleanup; it never supplies a new observation. On an
+  expired or missing stage, restart only metadata enumeration while content
+  history, IDs and backfill checkpoints remain intact. Measure large metadata
+  pages for constant cursor size and linear transport; avoid full-set work on
+  the main thread or writer.
+- Certify partition claims individually: one certified partition must never
+  grant whole-source authority. Test mixed certified/filtered claims, legacy
+  pending-page replay, older collectors interleaved with current ones, gateway
+  restart and supported older-writer access. Filtered omissions cannot add to
+  or clear certified evidence; actual positive presence still revokes it.
+  Persisted certification must not survive an older writer changing its
+  underlying evidence, and a repeated observation ID cannot change coverage.
+  Replay receipts follow source/member cleanup and must not be copied into
+  seeded-state clones; preserve any schema a clone needs to resume syncing.
 - A source with several backing stores may narrow the assertion instead of
   withholding it: `presentClaims` (from `SnapshotEnumeration.claims()`) names
   each store read in full and what it holds, and every document carries the
@@ -439,6 +497,20 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
 - Attachments go through `resolveAttachmentConfig(sourceConfig, {
 includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   allow-list.
+- Attachment download limits count actual bytes, including base64 decoding,
+  chunked responses and files that grow after a stat. Metadata size checks
+  alone are insufficient. Use the SDK's bounded stream/response readers and
+  base64 decoder; test an understated size and an exact-limit payload.
+- **Preview images.** A source that makes them declares `documentPreviews`
+  and offers each through `host.previews`; it never uploads one itself. It
+  does not await an offer inside `sync()` (the offer waits for that sync's
+  page), records each outcome when it arrives, and keeps its own record of
+  what it offered so an unchanged file is not rendered every sync: `refused`
+  waits for the file to change, `deferred` is retried on a schedule,
+  `not-found` forgets the record, and a resync starts over. Rendering is lazy,
+  bounded in time and size, writes only to private temporary paths, and never
+  modifies the user's original file. A JPEG at most 512 KB. Tests use
+  `fakePreviewSink`.
 - **Analytics reads.** The `analytics.query` handle reaches only the tables
   this source declares — its own, plus any shared with a sibling of the same
   type — and only as a single SELECT. A source that reads a table it does not
@@ -476,7 +548,10 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   categorical columns carry `description` and `allowedValues` /
   `canonicalValues`; `boundDocument` keys equal the primary key as a set;
   `sharedDiscriminatorColumn` when sibling sources share a table, or one
-  source's removal drops the sibling's rows. Fixed schemas evolve
+  source's removal drops the sibling's rows and a sibling's deleting page is
+  refused with 409 `ANALYTICS_TABLE_NOT_SHAREABLE`. A device-hosted source's
+  schema (sent by the phone app) needs it as much as a collector's: a
+  synthetic twin and a real phone are two accounts. Fixed schemas evolve
   additively; `dynamicColumns: true` only when upstream users can reshape
   the table.
 
@@ -724,6 +799,11 @@ code as `*.test.ts`:
   each pending phase, sync several unchanged or impaired cycles, and assert
   preserved IDs, no duplicate rows and no false deletion evidence. Exercise
   real create/update/delete/move paths and a permanently unreadable sibling.
+- **Deletion convergence while quiet** — delete an item, carry the returned
+  cursor through several unchanged syncs across the absence age floor, and
+  assert fresh complete claims continue. Repeat after a collector restart or
+  offline gap longer than any initial confirmation window, and prove an
+  unavailable store or interrupted enumeration never advances the claim.
 - **Cross-boundary failures** — auth through subprocess/client parsing; hybrid
   documents plus multiple table writes with failures between planes; unchanged
   checkpoint until every required write succeeds, including replay.

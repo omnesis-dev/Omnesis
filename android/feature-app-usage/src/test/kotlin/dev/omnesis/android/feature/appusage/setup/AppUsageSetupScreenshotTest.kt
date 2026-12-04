@@ -80,7 +80,7 @@ class AppUsageSetupScreenshotTest {
                 .background(OmTheme.colors.bgPrimary)
                 .padding(OmSpacing.lg),
         ) {
-            SetupWhatsSentDisclosure(AppUsageSetupCopy, initiallyExpanded = true)
+            SetupWhatsSentDisclosure(AppUsageSetupCopy)
         }
     }
 

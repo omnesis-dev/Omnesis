@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { pendingSourcePageIsCommitted } from "../../data/repositories/PendingSourcePageRepository.js";
+import {
+  snapshotParamsMatch,
+  snapshotReceiptMatches,
+  type SnapshotParamsBinding,
+} from "../../absence/snapshot-binding.js";
+import { MembershipInventoryService } from "./MembershipInventoryService.js";
+import type { MembershipInventoryPage, MembershipInventoryContext } from "@omnesis/source-sdk";
+import {
+  captureAbsenceImportPolicy,
+  type AbsenceImportPolicy,
+} from "../../absence/import-window.js";
+import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
+import type { RestorerSnapshot } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -23,7 +37,6 @@ import {
   listDocumentIds,
   checkExistingExternalIds,
   listClaimedExternalIds,
-  listRestoredExternalIdsByDevice,
   computeSnapshotAbsencePlan,
   lookupDocumentIdsBySourceUrl,
   getSourceStats,
@@ -50,7 +63,7 @@ import { runWithPriority } from "../../priority.js";
 import { getSource, isSourceRemoved } from "../../data/repositories/SourceRepository.js";
 import { hasFreeDiskSpace, type DiskSpaceCheck } from "../../disk-guard.js";
 import { BadRequestError, InsufficientStorageError } from "../errors.js";
-import { normalizeSnapshot, vouchesForWholeSource } from "../../absence/snapshot-claims.js";
+import { normalizeSnapshot } from "../../absence/snapshot-claims.js";
 import { finishDocumentCascade } from "../../absence/document-cascade.js";
 import { normalizeSourceMetaIcons } from "../../icon-normalizer.js";
 import { getUrlCanonicalizers, getUrlCanonicalizerSpecs } from "../../url-canonicalizers.js";
@@ -62,7 +75,10 @@ import {
   countLiveDependentsForAnnotation,
   listLiveDependentsForAnnotation,
 } from "../../brain/storage/consumption-edges.js";
-import { cascadeCognitiveStateThroughGate } from "../../brain/cognitive-state-cascade.js";
+import {
+  cascadeDeletedDocuments,
+  type DeletedDocumentPreviews,
+} from "../../document-deletion-cascade.js";
 import {
   InvalidAnalyticsRecentCursorError,
   type AnalyticsDb,
@@ -71,7 +87,9 @@ import {
 import { epochScope, type SourceWriteEpochFence } from "../../source-write-epoch-fence.js";
 import { matchDocumentIdPrefix } from "../../data/like-prefix-seek.js";
 import { settleIndexCleanup, type IndexWriteGate } from "../../indexer/index-write-gate.js";
+import { partitionCapturableDocuments, redactWebDocuments } from "../../sources/web/ingest.js";
 import { SourceSyncStateService } from "./SourceSyncStateService.js";
+import type { WebCapturePolicy } from "@omnesis/provider-web/capture-policy";
 import type { SourceDataRemovalService } from "./SourceDataRemovalService.js";
 import type { SourcePageWriteAuthority } from "../../sync-lease.js";
 import type { OmnesisConfig } from "@omnesis/config";
@@ -121,6 +139,11 @@ export interface DocumentServiceDeps {
   db: Db;
   writeGate: WriteGate;
   events: EventService;
+  /**
+   * The capture policy captured web pages are judged by on ingest, read when
+   * a batch arrives. Absent in tests that wire no policy; nothing is refused.
+   */
+  webCapturePolicy?: () => WebCapturePolicy | null;
   configStore?: ConfigStore;
   config?: OmnesisConfig;
   /**
@@ -136,6 +159,11 @@ export interface DocumentServiceDeps {
   sourceDataRemoval: SourceDataRemovalService;
   indexerWake?: () => void;
   onDocumentsUpserted?: (sourceId: string, count: number) => void;
+  /**
+   * The preview store, whose rows go with their documents on every delete
+   * path here. Absent when the gateway runs without previews.
+   */
+  previewStore?: DeletedDocumentPreviews;
   /**
    * Sub-batch size for the ingest before-state capture's event-loop yield
    * (`gateway.ingestYieldBatch`). Omitted in tests → DEFAULT_INGEST_YIELD_BATCH.
@@ -163,6 +191,9 @@ export interface DocumentServiceDeps {
 }
 
 interface CursorUpsertRequest {
+  snapshotDeviceId?: string;
+  inventoryDeviceId?: string;
+  inventoryLeaseGeneration?: string;
   assertSourceWireAuthority?: () => void;
   pageWriteAuthority?: () => SourcePageWriteAuthority;
   callerScopes: readonly Scope[];
@@ -186,6 +217,8 @@ interface CursorUpsertRequest {
    */
   replicaClaimDeviceId?: string;
   body: {
+    snapshotParamsFingerprint?: string;
+    inventoryPage?: MembershipInventoryPage;
     initialInventory?: UpsertWithCursorArgs["initialInventory"];
     pendingPageId?: string;
     providerId: string;
@@ -195,8 +228,13 @@ interface CursorUpsertRequest {
     documentTemporalProjections?: UpsertWithCursorArgs["documentTemporalProjections"];
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    membershipCoverage?: "all-history";
     /** See `SyncResult.presentClaims`. Mutually exclusive with the above. */
-    presentClaims?: readonly { partition: string; ids: readonly string[] }[];
+    presentClaims?: readonly {
+      partition: string;
+      ids: readonly string[];
+      membershipCoverage?: "all-history";
+    }[];
     observationId?: string;
     edges?: UpsertWithCursorArgs["edges"];
     hasMore: boolean;
@@ -209,6 +247,7 @@ interface CursorUpsertRequest {
 }
 
 interface CursorUpsertResult {
+  membershipInventory?: MembershipInventoryContext;
   ingested: number;
   reconciledDeleted: number;
   indexCleanedRows: number;
@@ -218,8 +257,8 @@ interface CursorUpsertResult {
   rejectedAsRemoved?: boolean;
   /** Set when a newer sync attempt or wipe revoked this page's write authority. */
   rejected?: true;
-  /** A deferred replicated tombstone rejects the page so its cursor can be replayed by a lease holder. */
-  reason?: "lease";
+  /** The page was refused for a lease conflict, invalid inventory, or changed constructor parameters. */
+  reason?: "lease" | "inventory" | "parameters";
   /** Set when the page carried a snapshot its device had no authority to reconcile. */
   reconcileDeferred?: true;
   /** Set when explicit tombstones were withheld because another replica holds deletion authority. */
@@ -244,9 +283,15 @@ interface CursorUpsertResult {
  */
 export class DocumentService {
   private readonly sourceSyncState: SourceSyncStateService;
+  readonly membershipInventories: MembershipInventoryService;
 
   constructor(private readonly deps: DocumentServiceDeps) {
     this.sourceSyncState = new SourceSyncStateService(deps);
+    this.membershipInventories = new MembershipInventoryService(
+      deps,
+      () => this.absencePolicy(),
+      () => this.absenceImportPolicy(),
+    );
   }
 
   /**
@@ -256,8 +301,9 @@ export class DocumentService {
    * collector re-sends the same page on its next scheduled sync once disk
    * frees (the source shows a transient error state meanwhile) — nothing is
    * lost. Inert when no `gatewayDbPath` / `minFreeDiskBytes` is wired.
+   * Preview uploads apply the same guard.
    */
-  private assertDiskSpace(): void {
+  assertDiskSpace(): void {
     this.deps.assertStorageCanGrow?.();
     const { gatewayDbPath, minFreeDiskBytes } = this.deps;
     if (!gatewayDbPath || minFreeDiskBytes === undefined) return;
@@ -449,7 +495,17 @@ export class DocumentService {
     // Pause ingestion under low disk before any write.
     this.assertDiskSpace();
 
-    const docs = this.applyMaxAgeCutoff(documents);
+    // Captured web pages are judged against the capture policy and redacted
+    // again here, whichever route they came through, as the backstop to the
+    // extension's own rules: judged first, by the address they arrived with,
+    // so redaction cannot hide a token link. A refused page is answered like
+    // one deleted for good: named as suppressed, and not written.
+    const judged = partitionCapturableDocuments(
+      this.applyMaxAgeCutoff(documents),
+      this.deps.webCapturePolicy?.(),
+    );
+    const refused = judged.refused;
+    const docs = await redactWebDocuments(judged.kept);
     this.assertDocumentBatchContracts(docs, streams, replicaVersionPolicies);
     const effectiveWriteEpochs: Record<string, number> = {};
     const rejectedSourceIds: string[] = [];
@@ -467,6 +523,7 @@ export class DocumentService {
       }
     }
     if (rejectedSourceIds.length > 0) return { ingested: 0, rejectedSourceIds };
+    const refusedIds = refused.map((document) => document.externalId);
 
     // Snapshot the projection of every pre-existing (providerId,
     // sourceId, externalId) tuple BEFORE the upsert so we can emit
@@ -526,6 +583,10 @@ export class DocumentService {
     if (writeResult.rejectedSourceIds.length > 0) {
       return { ingested: 0, rejectedSourceIds: writeResult.rejectedSourceIds };
     }
+    const suppressedIds = [
+      ...refusedIds,
+      ...writeResult.suppressedDocuments.map((document) => document.externalId),
+    ];
     const acceptedDocuments = omitDocuments(
       omitDocuments(docs, writeResult.ignoredReplicaDocuments),
       writeResult.suppressedDocuments,
@@ -554,19 +615,23 @@ export class DocumentService {
 
     return {
       ingested: acceptedDocuments.length,
-      ...(writeResult.suppressedDocuments.length > 0
-        ? { suppressed: writeResult.suppressedDocuments.map((document) => document.externalId) }
-        : {}),
+      ...(suppressedIds.length > 0 ? { suppressed: suppressedIds } : {}),
     };
   }
 
   /**
-   * Purge the cognitive state grounded on deleted documents. Wired at every
-   * document-delete path here that yields deleted ids (explicit deletes + sync
-   * reconcile); source removal runs the same cascade from `SourceService`.
+   * Run the deleted-documents cascade (cognitive state, then previews). Wired
+   * at every document-delete path here that yields deleted ids (explicit
+   * deletes + sync reconcile); source removal runs the same cascade from
+   * `SourceService`.
    */
   private async cascadeCognitionFor(deletedDocIds: readonly string[]): Promise<void> {
-    await cascadeCognitiveStateThroughGate(this.deps.db, this.deps.writeGate, deletedDocIds);
+    await cascadeDeletedDocuments(
+      this.deps.db,
+      this.deps.writeGate,
+      this.deps.previewStore,
+      deletedDocIds,
+    );
   }
 
   async deleteByIds(
@@ -797,6 +862,46 @@ export class DocumentService {
     // place to remember the claim form, and the one that forgot it would
     // silently treat a partial read as a whole-source one.
     let snapshot = normalizeSnapshot(args.body);
+    const snapshotParamsBinding =
+      args.body.snapshotParamsFingerprint === undefined
+        ? undefined
+        : {
+            fingerprint: args.body.snapshotParamsFingerprint,
+            importPolicy: this.absenceImportPolicy(),
+            deviceId:
+              args.snapshotDeviceId ?? args.replicaClaimDeviceId ?? args.cursorDeviceId ?? "",
+          };
+    const snapshotRelabelled =
+      args.body.pendingPageId !== undefined &&
+      !snapshotReceiptMatches(
+        this.deps.db,
+        args.body.sourceId,
+        args.cursorDeviceId ?? "",
+        args.body.pendingPageId,
+        args.body.snapshotParamsFingerprint,
+      );
+    const paramsValid =
+      !snapshotRelabelled &&
+      snapshotParamsMatch(this.deps.db, args.body.sourceId, snapshotParamsBinding);
+    const committed =
+      args.body.pendingPageId !== undefined &&
+      pendingSourcePageIsCommitted(
+        this.deps.db,
+        args.body.sourceId,
+        args.cursorDeviceId ?? "",
+        args.body.pendingPageId,
+      );
+    if ((args.body.deletedExternalIds?.length ?? 0) > 0 && !paramsValid && !committed)
+      return {
+        rejected: true,
+        reason: "parameters",
+        ingested: 0,
+        reconciledDeleted: 0,
+        tombstonedDeleted: 0,
+        indexCleanedRows: 0,
+      };
+    const paramsDeferred = snapshot.presentExternalIds !== undefined && !paramsValid;
+    if (paramsDeferred) snapshot = { presentExternalIds: undefined, claimedPartitions: undefined };
     // A replicated member's snapshot speaks about the items it keeps alive
     // against another member's deletion: naming one is positive evidence, and
     // omitting one counts towards that member's own deletion verdict — the only
@@ -804,36 +909,32 @@ export class DocumentService {
     // an absence needs. The sets are read here, before a non-holder's snapshot
     // is set aside below, and are bounded by the member's disputes, not by the
     // snapshot; the writer counts them inside the page transaction.
-    let restorerSnapshot: { omitted: string[]; named: string[] } | undefined;
+    let restorerSnapshot: RestorerSnapshot | undefined;
     if (
       args.replicaClaimDeviceId !== undefined &&
       snapshot.presentExternalIds !== undefined &&
-      // A claim-shaped snapshot cannot supply this verdict. A restored item is
-      // recorded per device, not per partition, so an item living in a
-      // partition this cycle could not read is absent from the claim's ids for
-      // the same reason a deleted one is — and counting it as omitted deletes
-      // it on the strength of a read that never opened its store. That is the
-      // loss the claim exists to prevent, arriving by another route.
-      vouchesForWholeSource(snapshot) &&
+      // The reader scopes partition claims to stored documents in those partitions.
       !args.body.hasMore
     ) {
-      const restored = listRestoredExternalIdsByDevice(
-        this.deps.db,
+      restorerSnapshot = await this.restorerSnapshot(
         args.body.providerId,
         args.body.sourceId,
         args.replicaClaimDeviceId,
+        snapshot.presentExternalIds,
+        args.streamId ?? "",
+        args.body.deletedExternalIds,
+        snapshot.membershipCoverage,
+        snapshot.allHistoryPartitions,
+        snapshot.claimedPartitions,
+        snapshotParamsBinding,
       );
-      if (restored.length > 0) {
-        const present = new Set(snapshot.presentExternalIds);
-        const tombstoned = new Set(args.body.deletedExternalIds ?? []);
-        restorerSnapshot = {
-          named: restored.filter((id) => present.has(id)),
-          omitted: restored.filter((id) => !present.has(id) && !tombstoned.has(id)),
-        };
+      if (args.body.observationId !== undefined) {
+        restorerSnapshot = { ...restorerSnapshot, observationId: args.body.observationId };
       }
     }
     const reconcileDeferred =
-      args.reconcileAuthority === false && snapshot.presentExternalIds !== undefined;
+      paramsDeferred ||
+      (args.reconcileAuthority === false && snapshot.presentExternalIds !== undefined);
     const deletionDeferred =
       args.deletionAuthority === false && (args.body.deletedExternalIds?.length ?? 0) > 0;
     if (reconcileDeferred) {
@@ -846,6 +947,7 @@ export class DocumentService {
           ...args.body,
           presentExternalIds: undefined,
           presentClaims: undefined,
+          membershipCoverage: undefined,
         },
       };
       snapshot = { presentExternalIds: undefined, claimedPartitions: undefined };
@@ -909,7 +1011,15 @@ export class DocumentService {
     if (rawDocuments.length > 0) {
       this.enforceWriteScope(args.callerScopes, rawDocuments);
     }
-    const documents = rawDocuments.length > 0 ? this.applyMaxAgeCutoff(rawDocuments) : rawDocuments;
+    const documents =
+      rawDocuments.length > 0
+        ? await redactWebDocuments(
+            partitionCapturableDocuments(
+              this.applyMaxAgeCutoff(rawDocuments),
+              this.deps.webCapturePolicy?.(),
+            ).kept,
+          )
+        : rawDocuments;
     this.assertDocumentBatchContracts(
       documents,
       { [body.sourceId]: args.streamId ?? "" },
@@ -982,6 +1092,15 @@ export class DocumentService {
       !body.hasMore &&
       (body.wipeEpoch === undefined ||
         body.wipeEpoch === getWipeEpoch(this.deps.db, body.sourceId, args.cursorDeviceId ?? ""));
+    if (restorerSnapshot && documents.length > 0) {
+      const arriving = new Set(documents.map((doc) => doc.externalId));
+      restorerSnapshot = {
+        ...restorerSnapshot,
+        named: [...new Set([...restorerSnapshot.named, ...arriving])],
+        importProtected: restorerSnapshot.importProtected?.filter((id) => !arriving.has(id)),
+        omitted: restorerSnapshot.omitted.filter((id) => !arriving.has(id)),
+      };
+    }
     let absencePlan: SnapshotAbsencePlan | undefined;
     if (offWriterAbsence) {
       absencePlan = await runWithPriority("realtime", () =>
@@ -994,8 +1113,12 @@ export class DocumentService {
             streamId: args.streamId ?? "",
             arrivingExternalIds: documents.map((d) => d.externalId),
             observationId: body.observationId,
-            observedBy: args.cursorDeviceId ?? "",
+            observedBy: args.replicaClaimDeviceId ?? args.cursorDeviceId ?? "",
             claimedPartitions: snapshot.claimedPartitions,
+            membershipCoverage: snapshot.membershipCoverage,
+            allHistoryPartitions: snapshot.allHistoryPartitions,
+            importPolicy: this.absenceImportPolicy(),
+            snapshotParamsBinding,
           },
         ),
       );
@@ -1013,6 +1136,18 @@ export class DocumentService {
       {
         providerId: body.providerId,
         sourceId: body.sourceId,
+        snapshotParamsBinding,
+        inventoryPage: body.inventoryPage,
+        inventoryScope: body.inventoryPage
+          ? this.membershipInventories.scope(
+              body.sourceId,
+              args.inventoryDeviceId ?? "",
+              body.wipeEpoch!,
+              body.providerId,
+              args.inventoryLeaseGeneration,
+              body.inventoryPage.paramsFingerprint,
+            )
+          : undefined,
         documents,
         documentTemporalProjections: body.documentTemporalProjections,
         deletedExternalIds: body.deletedExternalIds,
@@ -1038,6 +1173,25 @@ export class DocumentService {
       getUrlCanonicalizerSpecs(),
     );
 
+    if (result.parametersRejected)
+      return {
+        rejected: true,
+        reason: "parameters",
+        ingested: 0,
+        reconciledDeleted: 0,
+        tombstonedDeleted: 0,
+        indexCleanedRows: 0,
+      };
+    if (result.inventoryRejected)
+      return {
+        ingested: 0,
+        reconciledDeleted: 0,
+        tombstonedDeleted: 0,
+        indexCleanedRows: 0,
+        rejected: true,
+        reason: "inventory",
+        membershipInventory: result.membershipInventory,
+      };
     const absence = result.absence;
 
     // Tombstones and the cursor commit share one writer transaction. Clean
@@ -1131,6 +1285,7 @@ export class DocumentService {
     });
 
     return {
+      membershipInventory: result.membershipInventory,
       ingested: acceptedDocuments.length,
       // Older collectors add this field to every page's deletion counter.
       // Omitting it turns the counter into NaN even on pages with no snapshot.
@@ -1138,16 +1293,69 @@ export class DocumentService {
       tombstonedDeleted: cascadeDeletedDocumentIds.length,
       indexCleanedRows,
       ...(absence ? { absence } : {}),
-      ...(reconcileDeferred ? { reconcileDeferred: true as const } : {}),
+      ...(reconcileDeferred || result.snapshotDeferred ? { reconcileDeferred: true as const } : {}),
       ...(disputed.length > 0 ? { deletionDisputed: disputed.length } : {}),
     };
   }
 
-  /**
-   * The thresholds an absence must clear before it deletes, read fresh from
-   * the live config so an operator can widen the window on a source that is
-   * misbehaving without restarting the gateway.
-   */
+  private async restorerSnapshot(
+    providerId: string,
+    sourceId: string,
+    deviceId: string,
+    present: readonly string[],
+    streamId: string,
+    tombstones: readonly string[] = [],
+    membershipCoverage?: "all-history",
+    allHistoryPartitions?: readonly string[],
+    claimedPartitions?: readonly string[],
+    snapshotParamsBinding?: SnapshotParamsBinding,
+  ): Promise<RestorerSnapshot> {
+    const policy = this.absenceImportPolicy();
+    return runWithPriority("background", () =>
+      this.deps.ioGate?.restorerSnapshot
+        ? this.deps.ioGate.restorerSnapshot(
+            providerId,
+            sourceId,
+            deviceId,
+            present,
+            policy,
+            streamId,
+            tombstones,
+            [],
+            membershipCoverage,
+            allHistoryPartitions,
+            claimedPartitions,
+            snapshotParamsBinding,
+          )
+        : Promise.resolve(
+            planRestorerSnapshot(
+              this.deps.db,
+              providerId,
+              sourceId,
+              deviceId,
+              present,
+              policy,
+              streamId,
+              tombstones,
+              [],
+              membershipCoverage,
+              allHistoryPartitions,
+              claimedPartitions,
+              snapshotParamsBinding,
+            ),
+          ),
+    );
+  }
+
+  /** Capture import authority before dispatching snapshot reads to a worker. */
+  private absenceImportPolicy(): AbsenceImportPolicy {
+    return captureAbsenceImportPolicy(
+      this.deps.configStore?.get() ?? this.deps.config ?? {},
+      this.deps.configStore?.captureRevisionFence(),
+    );
+  }
+
+  /** Corroboration thresholds are read fresh so live configuration edits apply. */
   private absencePolicy(): SnapshotAbsencePolicy {
     const settings = resolveRuntimeSettings(this.deps.configStore?.get() ?? this.deps.config);
     return {
@@ -1247,7 +1455,12 @@ export class DocumentService {
      */
     claimedPartitions?: readonly string[],
     assertSourceWireAuthority?: () => void,
+    membershipCoverage?: "all-history",
+    allHistoryPartitions?: readonly string[],
+    snapshotParamsFingerprint?: string,
+    snapshotDeviceId?: string,
   ): Promise<{
+    reconcileDeferred?: true;
     deleted: number;
     deletedIds: string[];
     absence?: SnapshotAbsenceOutcome;
@@ -1264,8 +1477,27 @@ export class DocumentService {
       ) {
         return { deleted: 0, deletedIds: [] };
       }
+      const snapshotParamsBinding =
+        snapshotParamsFingerprint === undefined
+          ? undefined
+          : {
+              fingerprint: snapshotParamsFingerprint,
+              importPolicy: this.absenceImportPolicy(),
+              deviceId: snapshotDeviceId ?? replicaClaimDeviceId ?? cursorRow,
+            };
+      if (!snapshotParamsMatch(this.deps.db, sourceId, snapshotParamsBinding))
+        return { deleted: 0, deletedIds: [], reconcileDeferred: true as const };
       const policy = this.absencePolicy();
-      const scope = { streamId, observationId, observedBy: cursorRow, claimedPartitions };
+      const scope = {
+        streamId,
+        snapshotParamsBinding,
+        observationId,
+        observedBy: replicaClaimDeviceId ?? cursorRow,
+        claimedPartitions,
+        membershipCoverage,
+        allHistoryPartitions,
+        importPolicy: this.absenceImportPolicy(),
+      };
       const plan = await runWithPriority("background", async () =>
         ioGate
           ? ioGate.snapshotAbsencePlan(providerId, sourceId, presentExternalIds, policy, scope)
@@ -1297,38 +1529,38 @@ export class DocumentService {
       let deletedIds: string[] = [];
       let deletionDisputed: number | undefined;
       if (replicaClaimDeviceId !== undefined) {
-        const restored = listRestoredExternalIdsByDevice(
-          this.deps.db,
+        // The reader judges only explicitly claimed partitions when scope is narrowed.
+        const restorerSnapshot = await this.restorerSnapshot(
           providerId,
           sourceId,
           replicaClaimDeviceId,
+          presentExternalIds,
+          streamId,
+          [],
+          membershipCoverage,
+          allHistoryPartitions,
+          claimedPartitions,
+          snapshotParamsBinding,
         );
-        // Same rule as the cursor path: a partition-scoped snapshot gives no
-        // verdict about the partitions it did not name.
-        if (restored.length > 0 && claimedPartitions === undefined) {
-          const present = new Set(presentExternalIds);
-          const outcome = await runWithPriority("background", () =>
-            w.applyReplicaOmissions({
-              providerId,
-              sourceId,
-              deviceId: replicaClaimDeviceId,
-              restorerSnapshot: {
-                named: restored.filter((id) => present.has(id)),
-                omitted: restored.filter((id) => !present.has(id)),
-              },
-              absencePolicy: policy,
-              wipeEpoch: currentWriteEpoch,
-              cursorRow,
-              streamId,
-            }),
-          );
-          deletedIds = outcome.deletedDocumentIds;
-          if (indexWriteGate && deletedIds.length > 0) {
-            await settleIndexCleanup(indexWriteGate.deleteChunksByDocuments(deletedIds));
-          }
-          await this.cascadeCognitionFor(deletedIds);
-          if (outcome.disputed.length > 0) deletionDisputed = outcome.disputed.length;
+        if (observationId !== undefined) restorerSnapshot.observationId = observationId;
+        const outcome = await runWithPriority("background", () =>
+          w.applyReplicaOmissions({
+            providerId,
+            sourceId,
+            deviceId: replicaClaimDeviceId,
+            restorerSnapshot,
+            absencePolicy: policy,
+            wipeEpoch: currentWriteEpoch,
+            cursorRow,
+            streamId,
+          }),
+        );
+        deletedIds = outcome.deletedDocumentIds;
+        if (indexWriteGate && deletedIds.length > 0) {
+          await settleIndexCleanup(indexWriteGate.deleteChunksByDocuments(deletedIds));
         }
+        await this.cascadeCognitionFor(deletedIds);
+        if (outcome.disputed.length > 0) deletionDisputed = outcome.disputed.length;
       }
       this.logSyncPage(sourceId, {
         ingested: 0,
@@ -1340,6 +1572,9 @@ export class DocumentService {
         deleted: deletedIds.length,
         deletedIds,
         absence,
+        ...(!snapshotParamsMatch(this.deps.db, sourceId, snapshotParamsBinding)
+          ? { reconcileDeferred: true as const }
+          : {}),
         ...(deletionDisputed === undefined ? {} : { deletionDisputed }),
       };
     };
@@ -1492,6 +1727,35 @@ export class DocumentService {
     streamId = "",
   ) {
     return checkExistingExternalIds(this.deps.db, providerId, sourceId, externalIds, streamId);
+  }
+
+  async checkExistingDocumentVersions(
+    providerId: string,
+    sourceId: string,
+    externalIds: string[],
+    expected: Array<{ externalId: string; contentHash: string }>,
+    streamId = "",
+  ) {
+    const read = this.deps.ioGate?.documentVersions;
+    if (!read) return undefined;
+    if (externalIds.length > 500 || expected.length > 500)
+      throw new BadRequestError("Document version requests are limited to 500 IDs");
+    const hashes = new Map(expected.map((item) => [item.externalId, item.contentHash]));
+    const result = { existingIds: [] as string[], matchingIds: [] as string[] };
+    const ids = [...new Set(externalIds)];
+    for (let i = 0; i < ids.length; i += 50) {
+      const batch = ids.slice(i, i + 50);
+      const versions = batch
+        .filter((id) => hashes.has(id))
+        .map((externalId) => ({ externalId, contentHash: hashes.get(externalId)! }));
+      const page = await runWithPriority("realtime", () =>
+        read(providerId, sourceId, batch, versions, streamId),
+      );
+      result.existingIds.push(...page.existingIds);
+      result.matchingIds.push(...page.matchingIds);
+      if (i + 50 < ids.length) await yieldToEventLoop();
+    }
+    return result;
   }
 
   /**

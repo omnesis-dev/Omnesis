@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.transport.client
 
+import dev.omnesis.android.transport.dto.DeviceForgetImpact
+import dev.omnesis.android.transport.dto.DeviceForgetData
 import dev.omnesis.android.transport.dto.CloudRelayConnectBody
 import dev.omnesis.android.transport.dto.CloudRelayManaging
 import dev.omnesis.android.transport.dto.CloudRelayStatus
@@ -112,6 +114,7 @@ import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.dto.TokenRecord
 import dev.omnesis.android.transport.dto.SubscriptionApprovalDecisionBody
+import dev.omnesis.android.transport.dto.SubscriptionTaskConfirmation
 import dev.omnesis.android.transport.dto.VerifyBackendBody
 import dev.omnesis.android.transport.http.putJsonSegments
 import dev.omnesis.android.transport.http.GatewayHttp
@@ -312,13 +315,17 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
      */
     suspend fun revokeDevice(id: String) = http.delete("admin/devices/$id")
 
-    /**
-     * `DELETE /admin/devices/:id?forget=true` — delete the device row for good.
-     * Refused with 409 `DEVICE_STILL_HOSTS_SOURCES` while any source still points
-     * at the device. The envelope's message names those sources by id and points
-     * at a CLI remedy, so a phone surface renders the code rather than the prose.
-     */
-    suspend fun forgetDevice(id: String) = http.delete("admin/devices/$id", mapOf("forget" to "true"))
+    /** Current source impact, fenced by the subsequent request's fingerprint. */
+    suspend fun forgetDeviceImpact(id: String): DeviceForgetImpact =
+        http.getJson("admin/devices/$id/forget-impact")
+
+    /** No disposition retains the legacy no-sources-only operation. */
+    suspend fun forgetDevice(id: String, data: DeviceForgetData? = null, impactFingerprint: String? = null) =
+        http.delete("admin/devices/$id", buildMap {
+            put("forget", "true")
+            data?.let { put("data", it.wireValue) }
+            impactFingerprint?.let { put("impactFingerprint", it) }
+        })
 
     /**
      * `POST /admin/devices/pair` — mint a one-time pairing code (~10-min TTL)
@@ -565,10 +572,17 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
             listOf("admin", "privacy", "subscription-approvals", id),
         ).approval.requireTrustedSubscriptionApproval()
 
-    suspend fun approvePrivacySubscription(id: String) {
+    /**
+     * Approve a watch request. [confirmTask] approves the Claude task its agent supplied in the
+     * same decision; send it only for a request that shows a task waiting.
+     */
+    suspend fun approvePrivacySubscription(id: String, confirmTask: Boolean = false) {
         http.postJsonSegments<SubscriptionApprovalDecisionBody, JsonElement>(
             listOf("admin", "privacy", "subscription-approvals", id, "resolve"),
-            SubscriptionApprovalDecisionBody("approve"),
+            SubscriptionApprovalDecisionBody(
+                "approve",
+                confirmTask = if (confirmTask) SubscriptionTaskConfirmation() else null,
+            ),
         )
     }
 
@@ -1036,15 +1050,14 @@ private fun PrivacySubscriptionApprovalDetail.requireTrustedSubscriptionApproval
         require(
             interpretation == interpretedCondition &&
                 workflowId.isNotBlank() &&
-                integrationDeviceId.isNotBlank() &&
-                integrationDevice.id == integrationDeviceId &&
-                integrationDevice.name.isNotBlank() &&
-                integrationDevice.kind == "agent" &&
                 workflow.id == workflowId &&
                 workflow.name.isNotBlank() &&
                 workflow.purpose.isNotBlank(),
         ) {
             "Subscription approval workflow identity is incomplete"
+        }
+        require(hasExactlyOneTrustedOwner()) {
+            "Subscription approval owner is invalid"
         }
         require(condition.kind == "natural-language" && condition.description.isNotBlank()) {
             "Subscription approval condition is incomplete"
@@ -1053,13 +1066,33 @@ private fun PrivacySubscriptionApprovalDetail.requireTrustedSubscriptionApproval
             "Subscription approval reaction is incomplete"
         }
         require(
-            categories.isNotEmpty() &&
-                categories.all { it.isNotBlank() } &&
+            categories.all { it.isNotBlank() } &&
                 policyRevision.isNotBlank(),
         ) {
             "Subscription approval privacy metadata is incomplete"
         }
     }
+
+/**
+ * Exactly one owner: a paired agent device consistent with its id, or a
+ * connected app (an MCP access grant) with no device at all.
+ */
+private fun PrivacySubscriptionApprovalDetail.hasExactlyOneTrustedOwner(): Boolean {
+    val device = integrationDevice
+    val deviceOwned = device != null &&
+        !integrationDeviceId.isNullOrBlank() &&
+        device.id == integrationDeviceId &&
+        device.name.isNotBlank() &&
+        device.kind == "agent" &&
+        connection == null
+    val owner = connection
+    val connectionOwned = owner != null &&
+        integrationDeviceId == null &&
+        integrationDevice == null &&
+        owner.grantId.isNotBlank() &&
+        owner.name.isNotBlank()
+    return deviceOwned || connectionOwned
+}
 
 /** The largest approval page the gateway serves. */
 const val PRIVACY_APPROVALS_PAGE_MAX = 500

@@ -30,7 +30,8 @@ private actor LiveVoiceHTTPFixture: URLSessionLike {
         } else {
             body = #"""
             {"id":"00000000-0000-4000-8000-000000000001","conversationId":"same-chat",
-             "model":"configured-model","backend":"configured-backend","transport":{"type":"webrtc","sdp":"answer"},
+             "model":"configured-model","backend":"configured-backend",
+             "transport":{"type":"websocket","path":"/agent/realtime/sessions/00000000-0000-4000-8000-000000000001/media"},
              "voice":{"model":"gpt-live-1"},"future":true}
             """#
         }
@@ -72,12 +73,8 @@ private final class LiveMediaFixture: LiveVoiceMedia {
         continuation?.resume(with: result)
     }
 
-    func offer() async throws -> String {
-        "offer"
-    }
-
-    func connect(answer: String) async throws {
-        XCTAssertEqual(answer, "answer")
+    func connect(path: String) async throws {
+        XCTAssertTrue(path.hasSuffix("/media"))
         event(["type": "session.started"])
     }
 
@@ -367,35 +364,36 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertEqual(old, .realtime)
         await http
             .advertise("{" + legacy +
-                #", "live":{"version":1,"transport":"webrtc","model":"gpt-live-1","configuredAgent":true,"future":true}}"#)
+                #", "live":{"version":2,"transport":"websocket","model":"gpt-live-1","configuredAgent":true,"future":true}}"#)
         let current = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertEqual(current, .live)
         await http.advertise(
-            #"{"live":{"version":1,"transport":"webrtc","model":"future-voice-model","configuredAgent":true}}"#
+            #"{"live":{"version":2,"transport":"websocket","model":"future-voice-model","configuredAgent":true}}"#
         )
         let compatibleModel = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertEqual(compatibleModel, .live)
         await http.advertise(
-            #"{"live":{"version":1,"protocol":{"min":1,"max":3},"transport":"webrtc","model":"next","configuredAgent":true}}"#
+            #"{"live":{"version":2,"protocol":{"min":1,"max":3},"transport":"websocket","model":"next","configuredAgent":true}}"#
         )
         let overlap = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertEqual(overlap, .live)
         await http.advertise("{" + legacy +
-            #", "live":{"version":1,"protocol":{"min":2,"max":3},"transport":"webrtc","model":"next","configuredAgent":true}}"#)
+            #", "live":{"version":2,"protocol":{"min":3,"max":4},"transport":"websocket","model":"next","configuredAgent":true}}"#)
         let unsupported = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertEqual(unsupported, .realtime)
         await http.advertise(
-            #"{"live":{"version":1,"protocol":{"min":1},"transport":"webrtc","model":"next","configuredAgent":true}}"#
+            #"{"live":{"version":2,"protocol":{"min":1},"transport":"websocket","model":"next","configuredAgent":true}}"#
         )
         let malformedRange = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertNil(malformedRange)
-        await http.advertise(#"{"live":{"version":1,"transport":"webrtc","model":" ","configuredAgent":true}}"#)
+        await http.advertise(#"{"live":{"version":2,"transport":"websocket","model":" ","configuredAgent":true}}"#)
         let invalidModel = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertNil(invalidModel)
         await http.advertise("{" + legacy + #", "live":{"version":2,"transport":"future"}}"#)
         let future = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertEqual(future, .realtime)
-        await http.advertise(#"{"available":false,"live":{"version":1,"transport":"webrtc","model":"gpt-live-1","configuredAgent":false}}"#)
+        await http
+            .advertise(#"{"available":false,"live":{"version":2,"transport":"websocket","model":"gpt-live-1","configuredAgent":false}}"#)
         let disabled = try await RealtimeCapability.connectionKind(pairing: pairing, session: http)
         XCTAssertNil(disabled)
     }
@@ -441,7 +439,6 @@ final class LiveVoiceTests: XCTestCase {
                 continuation.yield(LiveVoiceStatus(status: "connected", failure: nil))
             }
         }).create(
-            sdp: "offer",
             conversationID: nil,
             clientSessionID: UUID().uuidString
         )
@@ -511,18 +508,86 @@ extension LiveVoiceTests {
             XCTAssertFalse(states.contains { $0.connected })
         }
     }
+}
 
-    func testCaptureReadinessAcceptsSilenceButRequiresActualFiniteProgress() {
-        var progress = LiveMicrophoneProgress()
-        XCTAssertFalse(progress.observe(duration: 0))
-        XCTAssertFalse(progress.observe(duration: 0))
-        XCTAssertFalse(progress.observe(duration: .nan))
-        XCTAssertFalse(progress.observe(duration: .infinity))
-        XCTAssertFalse(progress.observe(duration: -1))
-        XCTAssertTrue(progress.observe(duration: 0.01))
-        XCTAssertFalse(progress.observe(duration: 0.01))
-        XCTAssertTrue(progress.observe(duration: 0.02))
-        var freshCall = LiveMicrophoneProgress()
-        XCTAssertFalse(freshCall.observe(duration: 0.02))
+extension LiveVoiceTests {
+    func testMediaRequestStaysOnPairedGatewayAndRequiresOpaqueCallIdentity() throws {
+        let path = "/agent/realtime/sessions/00000000-0000-4000-8000-000000000001/media"
+        let request = try LiveAudioProtocol.mediaRequest(pairing: pairing, path: path)
+        XCTAssertEqual(request.url?.scheme, "wss")
+        XCTAssertEqual(request.url?.host, pairing.url.host)
+        XCTAssertEqual(request.url?.path, path)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-token")
+        for invalid in [
+            "https://other.example.com" + path,
+            "/agent/realtime/sessions/not-an-id/media",
+            path + "?token=elsewhere",
+            "/admin/config",
+        ] {
+            XCTAssertThrowsError(try LiveAudioProtocol.mediaRequest(pairing: pairing, path: invalid))
+        }
+    }
+
+    #if DEBUG && canImport(UIKit)
+    func testAppleMediaCloseDiscardsPlaybackAndCannotRestart() async throws {
+        let media = LiveAppleMedia(pairing: pairing)
+        let pcm = Data(repeating: 0, count: 4800)
+        let event = try JSONSerialization.data(withJSONObject: ["type": "session.output_audio.delta", "delta": pcm.base64EncodedString()])
+        try media.receiveForTesting(event)
+        XCTAssertEqual(media.playbackBytesForTesting, pcm.count)
+        media.close()
+        media.close()
+        XCTAssertEqual(media.playbackBytesForTesting, 0)
+        XCTAssertFalse(media.resourcesHeldForTesting)
+        XCTAssertThrowsError(try media.receiveForTesting(event))
+        do {
+            try await media.startMicrophone()
+            XCTFail("A closed media lease cannot acquire the microphone")
+        } catch is CancellationError {} catch { XCTFail("Unexpected error: \(error)") }
+        XCTAssertFalse(media.resourcesHeldForTesting)
+    }
+
+    func testAppleMediaCancelledStartupAcquiresNoMicrophoneOrNetwork() async throws {
+        let media = LiveAppleMedia(pairing: pairing)
+        media.sendForTesting = { _ in XCTFail("Cancelled startup sent audio") }
+        let start = Task { @MainActor in try await media.startMicrophone() }
+        start.cancel()
+        do {
+            try await start.value
+            XCTFail("Cancelled capture must not start")
+        } catch is CancellationError {} catch { XCTFail("Unexpected error: \(error)") }
+        XCTAssertFalse(media.resourcesHeldForTesting)
+        XCTAssertFalse(media.captureReadyForTesting)
+    }
+
+    #endif
+
+    func testOutputAudioAcceptsMultiSecondChunksAndTransientBurstsWithinMemoryBudget() throws {
+        let chunk = Data(repeating: 0, count: 3 * 24000 * 2)
+        let event: [String: Any] = ["delta": chunk.base64EncodedString()]
+        var playback = RealtimePlaybackBuffer(maximumBytes: LiveAudioProtocol.maximumPlaybackBytes)
+        // Primary WebSocket output has arbitrary boundaries and may arrive
+        // faster than playback. Admission is a memory budget, not a time limit.
+        for _ in 0 ..< 3 {
+            let accepted = try LiveAudioProtocol.outputPCM(event, retainedBytes: playback.retainedPCMBytes)
+            XCTAssertEqual(accepted, chunk)
+            XCTAssertTrue(playback.append(accepted, itemID: nil))
+        }
+        XCTAssertEqual(playback.retainedPCMBytes, 3 * chunk.count)
+        playback.reset()
+        XCTAssertEqual(playback.retainedPCMBytes, 0)
+    }
+
+    func testOutputAudioRejectsMemoryBudgetOverflowAndMalformedFrames() throws {
+        let frame = Data(repeating: 0, count: 4800)
+        let event: [String: Any] = ["delta": frame.base64EncodedString()]
+        let maximum = LiveAudioProtocol.maximumRetainedPCMBytes
+        XCTAssertEqual(try LiveAudioProtocol.outputPCM(event, retainedBytes: maximum - frame.count), frame)
+        XCTAssertThrowsError(try LiveAudioProtocol.outputPCM(event, retainedBytes: maximum - frame.count + 2))
+        XCTAssertThrowsError(try LiveAudioProtocol.outputPCM(event, retainedBytes: -1))
+        XCTAssertThrowsError(try LiveAudioProtocol.outputPCM(event, retainedBytes: Int.max))
+        for encoded in ["not-base64", "", Data([1]).base64EncodedString()] {
+            XCTAssertThrowsError(try LiveAudioProtocol.outputPCM(["delta": encoded], retainedBytes: 0))
+        }
     }
 }

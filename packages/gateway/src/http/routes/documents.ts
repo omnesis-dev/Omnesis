@@ -16,6 +16,7 @@ import { normalizeSnapshot } from "../../absence/snapshot-claims.js";
 import { enforceBroadWriteScope, enforceWriteScopeForSource, scope } from "../scope.js";
 import { DOCUMENTS_BODY_LIMIT_BYTES, ingestBodyLimit } from "../body-limits.js";
 import { validateJson } from "../validate.js";
+import { reconcileMembershipInventoryBody } from "../schemas/membership-inventory.js";
 import {
   prepareStructuredPageBody,
   acknowledgeStructuredPageBody,
@@ -50,6 +51,8 @@ import { documentsRateLimiter } from "../../rate-limit.js";
 import { credentialRateLimitKey, isLoopbackRequest } from "./admin/internals.js";
 import type { RouteApp } from "./types.js";
 import type { DocumentService } from "../services/DocumentService.js";
+import type { DocumentPreviewService } from "../../previews/service.js";
+import type { DocumentPreviewRef } from "../../previews/store.js";
 import type { SourceService } from "../services/SourceService.js";
 import type { WriteGate } from "../../write-gate.js";
 import type { AnalyticsRecentCursor } from "../../analytics-db.js";
@@ -162,6 +165,8 @@ export interface DocumentRoutesDeps {
    * only itself as a sibling".
    */
   indexDb?: Db;
+  /** Adds each listed document's `preview` when it has one. */
+  previews?: DocumentPreviewService;
 }
 
 const FULL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -198,7 +203,7 @@ function summarizeCursor(cursor: SyncCursor): string {
  * /documents/list etc. Mirrors the original block at server.ts:2354-2538.
  */
 export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps): void {
-  const { db, documentService, sourceService, indexDb } = deps;
+  const { db, documentService, sourceService, indexDb, previews } = deps;
   const ingestLimiter = documentsRateLimiter();
 
   app.post(
@@ -423,6 +428,10 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
         cursorRow !== "" && sourceService.isReplicated(sourceId) ? cursorRow : undefined,
         snapshot.claimedPartitions,
         sourceService.sourceWireAuthority([sourceId], auth),
+        snapshot.membershipCoverage,
+        snapshot.allHistoryPartitions,
+        claimed.snapshotParamsFingerprint,
+        auth.deviceId ?? "",
       );
       return c.json(result);
     },
@@ -494,6 +503,11 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
           ? sourceService.sourceAccountAuthority(body.sourceId, auth)
           : sourceService.sourceWireAuthority([body.sourceId], auth),
         callerScopes: auth.scopes,
+        inventoryDeviceId: auth.deviceId ?? "",
+        snapshotDeviceId: auth.deviceId ?? "",
+        inventoryLeaseGeneration: body.inventoryPage
+          ? sourceService.membershipInventoryLeaseGeneration(body.sourceId)
+          : undefined,
         cursorDeviceId,
         reconcileAuthority: gate.reconcile,
         deletionAuthority: gate.reconcile,
@@ -620,7 +634,7 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
           // choice: internal sources have no sync that could bring a
           // document back, so deletion is a single action.
           internal: isGatewayInternalSource(sourceId),
-          documents: result.items.map(toRecentDocumentDto),
+          documents: withPreviews(result.items.map(toRecentDocumentDto), previews),
           pageInfo: buildPage([], {
             hasMore: result.hasMore,
             limit,
@@ -696,12 +710,23 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
   });
 
   app.post("/documents/exists", scope.read(), validateJson(documentsExistsBody), async (c) => {
-    const { providerId, sourceId, externalIds } = c.req.valid("json");
+    const { providerId, sourceId, externalIds, expectedContentHashes } = c.req.valid("json");
+    const streamId = sourceService.streamFor(sourceId, c.get("auth"));
+    if (expectedContentHashes !== undefined) {
+      const versions = await documentService.checkExistingDocumentVersions(
+        providerId,
+        sourceId,
+        externalIds,
+        expectedContentHashes,
+        streamId,
+      );
+      if (versions) return c.json(versions);
+    }
     const existingIds = documentService.checkExistingExternalIds(
       providerId,
       sourceId,
       externalIds,
-      sourceService.streamFor(sourceId, c.get("auth")),
+      streamId,
     );
     return c.json({ existingIds });
   });
@@ -839,9 +864,9 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
  */
 export function mountDocumentRefsRoute(
   app: RouteApp,
-  deps: { db: Db; documentService: DocumentService },
+  deps: { db: Db; documentService: DocumentService; previews?: DocumentPreviewService },
 ): void {
-  const { db, documentService } = deps;
+  const { db, documentService, previews } = deps;
 
   app.get("/documents/:id/refs", scope.read(), (c) => {
     const id = c.req.param("id");
@@ -1016,7 +1041,8 @@ export function mountDocumentRefsRoute(
    * follow the externalId convention `<parent.externalId>/att/<attachmentId>`
    * set by `buildAttachmentDocument` in `@omnesis/core/attachments.ts`.
    * Used by the portal's attachments panel to deep-link the parent's
-   * attachment list to each child doc view.
+   * attachment list to each child doc view. A child with a stored preview
+   * carries its `preview` reference, as it does on `GET /documents/:id`.
    *
    * Both reads seek through an index (see `like-prefix-seek.ts`) while
    * keeping the `LIKE` semantics they have always had: the child match is
@@ -1101,7 +1127,7 @@ export function mountDocumentRefsRoute(
       };
     });
 
-    return c.json({ attachments: children });
+    return c.json({ attachments: withPreviews(children, previews) });
   });
 
   app.get("/links/stats", scope.read(), (c) => {
@@ -1110,12 +1136,28 @@ export function mountDocumentRefsRoute(
   });
 }
 
+/** Attach each document's `preview` where it has one; documents without one are unchanged. */
+function withPreviews<T extends { id: string }>(
+  documents: T[],
+  previews: DocumentPreviewService | undefined,
+): Array<T & { preview?: DocumentPreviewRef }> {
+  if (!previews || documents.length === 0) return documents;
+  const refs = previews.refsFor(documents.map((document) => document.id));
+  return documents.map((document) => {
+    const preview = refs.get(document.id);
+    return preview ? { ...document, preview } : document;
+  });
+}
+
 /**
  * The `/documents/:id` greedy GET. MUST be registered AFTER /documents/list,
  * /documents/ids, /documents/search, and the people routes (the original
  * places this at server.ts:3007, after every other documents/* GET).
  */
-export function mountDocumentByIdRoute(app: RouteApp, deps: { db: Db }): void {
+export function mountDocumentByIdRoute(
+  app: RouteApp,
+  deps: { db: Db; previews?: DocumentPreviewService },
+): void {
   // The /documents/:id GET deliberately stays db-direct: it fetches a
   // single row by id with two SELECT shape variants (FULL_UUID exact or
   // prefix match). Wrapping in DocumentService would add no cross-cutting
@@ -1125,20 +1167,25 @@ export function mountDocumentByIdRoute(app: RouteApp, deps: { db: Db }): void {
   app.get("/documents/:id", scope.read(), (c) => {
     const id = c.req.param("id");
     const columns = `document.id, document.provider_id, document.source_id,
-                     document.external_id, document.stream_id, origin_device.name AS device_name,
+                     document.external_id, document.stream_id, COALESCE(archived_origin.name, origin_device.name) AS device_name,
                      document.title, document.content, document.content_hash, document.metadata,
                      document.source_created_at, document.source_updated_at,
                      document.ingested_at, document.updated_at`;
     const from = `FROM documents AS document
-                  LEFT JOIN devices AS origin_device ON origin_device.id = document.stream_id`;
+                  LEFT JOIN devices AS origin_device ON origin_device.id = document.stream_id
+       LEFT JOIN forgotten_devices AS archived_origin ON archived_origin.device_id = document.stream_id`;
 
     // Flags gateway-internal sources (a dataset the gateway hosts itself) so clients
     // collapse the delete prompt to a single action: no sync exists that
     // could bring the document back.
-    const withInternalFlag = (row: Record<string, unknown>) => ({
-      ...row,
-      internal: isGatewayInternalSource(typeof row.source_id === "string" ? row.source_id : ""),
-    });
+    const withInternalFlag = (row: Record<string, unknown>) => {
+      const preview = deps.previews?.refFor(row.id as string);
+      return {
+        ...row,
+        internal: isGatewayInternalSource(typeof row.source_id === "string" ? row.source_id : ""),
+        ...(preview ? { preview } : {}),
+      };
+    };
     if (FULL_UUID.test(id)) {
       const row = db.prepare(`SELECT ${columns} ${from} WHERE document.id = ?`).get(id) as
         Record<string, unknown> | undefined;
@@ -1175,6 +1222,62 @@ export function mountSyncStateRoutes(
   deps: { documentService: DocumentService; sourceService: SourceService },
 ): void {
   const { documentService, sourceService } = deps;
+
+  app.get("/sync-state/:sourceId/membership-inventory", scope.writeAny(), async (c) => {
+    const sourceId = requireSourceId(c.req.param("sourceId"));
+    const auth = c.get("auth");
+    enforceWriteScopeForSource(auth.scopes, sourceId);
+    sourceService.cursorRowFor(sourceId, auth);
+    sourceService.sourceAccountAuthority(sourceId, auth)();
+    const gate = await sourceService.pageLeaseGate(sourceId, auth);
+    if (gate.rejected)
+      throw new BadRequestError("The source sync lease is held by another collector");
+    sourceService.pageWriteAuthority(sourceId, auth)();
+    const epoch = Number(c.req.query("writeEpoch"));
+    if (!Number.isSafeInteger(epoch) || epoch < 0)
+      throw new BadRequestError("A current writeEpoch is required");
+    const paramsFingerprint = c.req.query("paramsFingerprint");
+    if (!paramsFingerprint || !/^[a-f0-9]{64}$/.test(paramsFingerprint))
+      throw new BadRequestError("A captured paramsFingerprint is required");
+    return c.json(
+      await documentService.membershipInventories.context(
+        sourceId,
+        auth.deviceId ?? "",
+        epoch,
+        sourceService.membershipInventoryLeaseGeneration(sourceId),
+        () => {
+          sourceService.sourceAccountAuthority(sourceId, auth)();
+          sourceService.pageWriteAuthority(sourceId, auth)();
+        },
+        paramsFingerprint,
+      ),
+    );
+  });
+  app.post(
+    "/sync-state/:sourceId/membership-inventory/reconcile",
+    scope.writeAny(),
+    validateJson(reconcileMembershipInventoryBody),
+    async (c) => {
+      const sourceId = requireSourceId(c.req.param("sourceId"));
+      const auth = c.get("auth");
+      enforceWriteScopeForSource(auth.scopes, sourceId);
+      sourceService.cursorRowFor(sourceId, auth);
+      const assertAuthority = () => {
+        sourceService.sourceAccountAuthority(sourceId, auth)();
+        sourceService.pageWriteAuthority(sourceId, auth)();
+      };
+      assertAuthority();
+      return c.json(
+        await documentService.membershipInventories.reconcile(
+          sourceId,
+          auth.deviceId ?? "",
+          c.req.valid("json"),
+          assertAuthority,
+          sourceService.membershipInventoryLeaseGeneration(sourceId),
+        ),
+      );
+    },
+  );
 
   app.post("/sync-state/:sourceId/begin", scope.writeAny(), async (c) => {
     const sourceId = requireSourceId(c.req.param("sourceId"));

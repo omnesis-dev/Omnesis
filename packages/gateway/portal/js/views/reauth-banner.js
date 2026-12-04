@@ -11,14 +11,14 @@
 //   2. Show one banner per group with all affected source labels.
 //   3. Clicking "Reauthenticate" opens a modal that runs the existing
 //      `/admin/auth-flows` OAuth flow (same SSE-driven AuthStep
-//      AddSourceModal uses).
+//      the Add a source page uses).
 //   4. On flow completion, verify the resolved account matches the
 //      expected one, then call `/admin/sources/reauth-finalize` so the
 //      collector re-instantiates every source under that provider+account
 //      with the fresh credentials.
 
 import { html } from "htm/preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import {
   finalizeReauth,
   getCredentialsStatus,
@@ -27,6 +27,7 @@ import {
 } from "../api.js";
 import { sourceLabel } from "../lib/format.js";
 import { AuthStep, useAuthFlow } from "../components/auth-flow.js";
+import { dialogControls, useDialogFocus } from "../components/dialog-focus.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
 import {
   groupExpiringSourcesByProvider,
@@ -235,7 +236,7 @@ export function ExpiringBanner({ sources, onReauthed }) {
 /**
  * Modal that runs the OAuth flow for a single provider+account group and
  * finalises the reauth on success. Uses the same AuthStep + useAuthFlow
- * pair as AddSourceModal so the OAuth/QR/device-code rendering stays
+ * pair as the Add a source page so the OAuth/QR/device-code rendering stays
  * consistent.
  */
 function ReauthModal({ group, descriptors, descLoadError, providerName, onClose, onDone }) {
@@ -337,27 +338,22 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
     setPhase("auth");
   }
 
-  // Escape closes the modal — matches AddSourceModal's behaviour so
-  // users get one consistent dismiss key across both flows.
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") handleClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const panelRef = useRef(null);
+  const titleId = useId();
+  useDialogFocus({ panelRef, initialFocus: () => dialogControls(panelRef.current?.querySelector(".reauth-body"))[0] ?? panelRef.current, onClose: handleClose });
 
   return html`
-    <div class="add-source-backdrop" onClick=${handleClose}>
-      <div class="add-source-modal" onClick=${(e) => e.stopPropagation()}>
-        <div class="add-source-header">
+    <div class="reauth-backdrop" onClick=${handleClose}>
+      <div ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} class="reauth-modal" onClick=${(e) => e.stopPropagation()}>
+        <div class="reauth-header">
           <div>
-            <h3>Re-authenticate ${providerName}</h3>
-            <div class="add-source-breadcrumb">${group.accountId}</div>
+            <h3 id=${titleId}>Re-authenticate ${providerName}</h3>
+            <div class="reauth-breadcrumb">${group.accountId}</div>
           </div>
           <button class="btn-tiny" onClick=${handleClose}>close</button>
         </div>
 
-        <div class="add-source-body">
+        <div class="reauth-body">
           ${descLoadError
             ? html`<div class="sources-banner-v2 error">${descLoadError}</div>`
             : descriptors && !descriptor

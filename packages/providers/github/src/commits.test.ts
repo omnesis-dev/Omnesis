@@ -8,6 +8,7 @@ import { FakeGithub } from "./fake-github.js";
 import { GithubCommitsSource } from "./commits.js";
 import { SNAPSHOT_INTERVAL_MS } from "./threads.js";
 import type { DocumentInput } from "@omnesis/types";
+import type { SourceConfig } from "@omnesis/core";
 import type { SnapshotClaim } from "@omnesis/source-sdk";
 import type { GithubCommitsCursor } from "./types.js";
 
@@ -19,7 +20,7 @@ const SHA_OLD = "d".repeat(40);
 function build(
   fake: FakeGithub,
   nowIso = "2026-05-01T00:00:00Z",
-  extra: { dataCutoff?: string } = {},
+  extra: { dataCutoff?: string; selfLogin?: string; sourceConfig?: Partial<SourceConfig> } = {},
 ) {
   const client = new GithubClient("github_pat_test", {
     fetchImpl: fake.fetchImpl,
@@ -31,7 +32,9 @@ function build(
     providerId: ProviderId("github:tester"),
     sourceId: SourceId("github-commits:tester"),
     now: () => new Date(nowIso).getTime(),
-    ...extra,
+    dataCutoff: extra.dataCutoff,
+    selfLogin: extra.selfLogin,
+    sourceConfig: extra.sourceConfig && { enabled: true, ...extra.sourceConfig },
   });
 }
 
@@ -354,5 +357,293 @@ describe("GithubCommitsSource", () => {
     const listings = fake.requests.filter((r) => r.startsWith("GET /repos/acme/widgets/commits?"));
     expect(listings.length).toBeGreaterThan(0);
     for (const r of listings) expect(decodeURIComponent(r)).toContain(`since=${cutoff}`);
+  });
+});
+
+describe("GithubCommitsSource commit selection", () => {
+  const FORK = "maya-reeves/upstream-tool";
+  const MINE = "1".repeat(40);
+  const MINE_ON_FEATURE = "2".repeat(40);
+  const UPSTREAM = Array.from(
+    { length: 30 },
+    (_, i) => `${i.toString(16).padStart(2, "0")}${"f".repeat(38)}`,
+  );
+
+  /** A fork whose default branch is the upstream project's history plus one of mine. */
+  function seedFork(fake: FakeGithub) {
+    fake.addRepo(FORK, {
+      fork: true,
+      commits: [
+        ...UPSTREAM.map((sha, i) => ({
+          sha,
+          message: `upstream change ${i}`,
+          authorLogin: "upstream-dev",
+          authorEmail: "dev@example.com",
+          date: `2026-02-${String((i % 27) + 1).padStart(2, "0")}T10:00:00Z`,
+        })),
+        {
+          sha: MINE,
+          message: "fix: carry a local patch",
+          authorLogin: "maya-reeves",
+          authorEmail: "maya@example.org",
+          date: "2026-04-03T10:00:00Z",
+        },
+        {
+          sha: MINE_ON_FEATURE,
+          message: "feat: proposal for upstream",
+          authorEmail: "maya@example.org",
+          date: "2026-04-04T10:00:00Z",
+          branches: ["feature/proposal"],
+        },
+      ],
+    });
+  }
+
+  const detailFetches = (fake: FakeGithub) =>
+    fake.requests.filter((r) => /\/commits\/[0-9a-f]{40}$/.test(r));
+
+  it("an author filter reads only that author's commits, and `me` is this account", async () => {
+    const fake = new FakeGithub();
+    seedFork(fake);
+    const { docs, presentExternalIds } = await runToCompletion(
+      build(fake, undefined, {
+        selfLogin: "Maya-Reeves",
+        sourceConfig: { params: { authors: "me" } },
+      }),
+      null,
+    );
+    expect(docs.map((d) => d.externalId)).toEqual([`${FORK}/commit/${MINE}`]);
+    expect(presentExternalIds).toEqual([`${FORK}/commit/${MINE}`]);
+    // Upstream history is filtered by GitHub, not fetched and dropped here.
+    expect(detailFetches(fake)).toHaveLength(1);
+    const listings = fake.requests.filter((r) => r.includes(`/repos/${FORK}/commits?`));
+    for (const r of listings) expect(r).toContain("author=maya-reeves");
+  });
+
+  it("several authors are read one listing each, and a commit matching two is indexed once", async () => {
+    const fake = new FakeGithub();
+    seedFork(fake);
+    const { docs } = await runToCompletion(
+      build(fake, undefined, {
+        sourceConfig: { params: { authors: "maya-reeves, MAYA@example.org" } },
+      }),
+      null,
+    );
+    expect(docs.map((d) => d.externalId)).toEqual([`${FORK}/commit/${MINE}`]);
+    expect(detailFetches(fake)).toHaveLength(1);
+  });
+
+  it("every branch with an author filter finds my work on a feature branch", async () => {
+    const fake = new FakeGithub();
+    seedFork(fake);
+    const { docs, presentExternalIds, cursor } = await runToCompletion(
+      build(fake, undefined, {
+        selfLogin: "maya-reeves",
+        sourceConfig: { params: { authors: "me, maya@example.org", branches: "all" } },
+      }),
+      null,
+    );
+    expect(docs.map((d) => d.externalId).sort()).toEqual([
+      `${FORK}/commit/${MINE}`,
+      `${FORK}/commit/${MINE_ON_FEATURE}`,
+    ]);
+    expect(presentExternalIds?.sort()).toEqual([
+      `${FORK}/commit/${MINE}`,
+      `${FORK}/commit/${MINE_ON_FEATURE}`,
+    ]);
+    expect(fake.requests).toContain(`GET /repos/${FORK}/branches?per_page=100&page=1`);
+    expect(
+      fake.requests.some((r) => r.includes("sha=feature%2Fproposal") && r.includes("author=")),
+    ).toBe(true);
+    // The watermark folds only once every listing of the repository is in.
+    expect(cursor?.repos?.[FORK]?.wm).toBe("2026-04-04T10:00:00Z");
+    expect(cursor?.lane).toBeUndefined();
+  });
+
+  it("a new commit on a feature branch arrives incrementally", async () => {
+    const fake = new FakeGithub();
+    seedFork(fake);
+    const config = { params: { authors: "maya@example.org", branches: "all" } };
+    const { cursor } = await runToCompletion(
+      build(fake, undefined, { sourceConfig: config }),
+      null,
+    );
+    const NEXT = "3".repeat(40);
+    fake.repo(FORK).commits.push({
+      sha: NEXT,
+      message: "feat: address review",
+      authorEmail: "maya@example.org",
+      date: "2026-05-01T02:00:00Z",
+      branches: ["feature/proposal"],
+    });
+    const second = await runToCompletion(
+      build(fake, "2026-05-01T03:00:00Z", { sourceConfig: config }),
+      cursor,
+    );
+    expect(second.docs.map((d) => d.externalId)).toEqual([`${FORK}/commit/${NEXT}`]);
+    expect(second.presentExternalIds).toBeUndefined();
+  });
+
+  it("a branch pushed late is listed from its own watermark, not another branch's", async () => {
+    const fake = new FakeGithub();
+    seedFork(fake);
+    const config = { params: { authors: "maya@example.org", branches: "all" } };
+    const { cursor } = await runToCompletion(
+      build(fake, undefined, { sourceConfig: config }),
+      null,
+    );
+    // Committed on one branch, pushed after a newer commit on another one landed.
+    const NEWER = "4".repeat(40);
+    const LATE = "5".repeat(40);
+    fake.repo(FORK).commits.push({
+      sha: NEWER,
+      message: "feat: newer work",
+      authorEmail: "maya@example.org",
+      date: "2026-05-01T10:00:00Z",
+      branches: ["feature/proposal"],
+    });
+    const first = await runToCompletion(
+      build(fake, "2026-05-01T11:00:00Z", { sourceConfig: config }),
+      cursor,
+    );
+    expect(first.docs.map((d) => d.externalId)).toEqual([`${FORK}/commit/${NEWER}`]);
+    fake.repo(FORK).commits.push({
+      sha: LATE,
+      message: "feat: committed earlier, pushed later",
+      authorEmail: "maya@example.org",
+      date: "2026-04-20T09:30:00Z",
+      branches: ["feature/late"],
+    });
+    const second = await runToCompletion(
+      build(fake, "2026-05-01T12:00:00Z", { sourceConfig: config }),
+      first.cursor,
+    );
+    expect(second.docs.map((d) => d.externalId)).toEqual([`${FORK}/commit/${LATE}`]);
+    expect(second.presentExternalIds).toBeUndefined();
+    expect(second.cursor?.repos?.[FORK]?.branchWm).toEqual({
+      "feature/late": "2026-04-20T09:30:00Z",
+      "feature/proposal": "2026-05-01T10:00:00Z",
+      main: "2026-04-03T10:00:00Z",
+    });
+  });
+
+  it("a branch deleted mid-walk is an empty listing, not an unread repository", async () => {
+    const fake = new FakeGithub();
+    seedFork(fake);
+    const DOOMED = "6".repeat(40);
+    fake.repo(FORK).commits.push({
+      sha: DOOMED,
+      message: "wip: abandoned",
+      authorEmail: "maya@example.org",
+      date: "2026-04-05T10:00:00Z",
+      branches: ["wip/abandoned"],
+    });
+    const config = { params: { authors: "maya@example.org", branches: "all" } };
+    const source = build(fake, undefined, { sourceConfig: config });
+    let current: GithubCommitsCursor | null = null;
+    // Step until the lane has resolved its listings (and read the first),
+    // then delete a branch it has not reached yet.
+    for (let i = 0; i < 20 && !current?.lane?.queries; i++) {
+      current = (await source.sync(current)).cursor;
+    }
+    expect(current?.lane?.queries?.map((q) => q.branch)).toEqual([
+      "feature/proposal",
+      "main",
+      "wip/abandoned",
+    ]);
+    fake.repo(FORK).commits = fake.repo(FORK).commits.filter((c) => c.sha !== DOOMED);
+    const rest = await runToCompletion(source, current);
+    expect(rest.presentClaims).toBeUndefined();
+    expect(rest.presentExternalIds?.sort()).toEqual([
+      `${FORK}/commit/${MINE}`,
+      `${FORK}/commit/${MINE_ON_FEATURE}`,
+    ]);
+  });
+
+  it("a legacy render lane re-reads from the first listing without changing identities", async () => {
+    const fake = new FakeGithub();
+    const many = Array.from({ length: 150 }, (_, i) => ({
+      sha: `${i.toString(16).padStart(4, "0")}${"9".repeat(36)}`,
+      message: `change ${i}`,
+      authorEmail: "maya@example.org",
+      date: `2026-03-${String((i % 28) + 1).padStart(2, "0")}T10:00:00Z`,
+    }));
+    fake.addRepo(REPO, { commits: many });
+    const legacy: GithubCommitsCursor = {
+      snapshotMode: true,
+      snapshotRepos: [REPO],
+      discoveryQueue: [],
+      lane: { repo: REPO, page: 2 },
+    };
+    const { cursor } = await runToCompletion(build(fake), legacy);
+    expect(cursor?.lane).toBeUndefined();
+    const listings = fake.requests.filter((r) => r.startsWith(`GET /repos/${REPO}/commits?`));
+    expect(listings).toEqual([
+      `GET /repos/${REPO}/commits?per_page=100&page=1`,
+      `GET /repos/${REPO}/commits?per_page=100&page=2`,
+    ]);
+  });
+
+  it("narrowing the selection sweeps at once, and widening it finds older history at once", async () => {
+    const fake = new FakeGithub();
+    seed(fake);
+    const { cursor } = await runToCompletion(build(fake), null);
+
+    // Well inside the snapshot interval: only the selection change makes it a snapshot.
+    const narrowed = await runToCompletion(
+      build(fake, "2026-05-01T01:00:00Z", { sourceConfig: { params: { authors: "jlopez-dev" } } }),
+      cursor,
+    );
+    // A changed selection re-reads what it keeps, once.
+    expect(narrowed.docs.map((d) => d.externalId)).toEqual([`acme/widgets/commit/${SHA_B}`]);
+    expect(narrowed.presentExternalIds).toEqual([`acme/widgets/commit/${SHA_B}`]);
+    expect(narrowed.cursor?.selection).toEqual({ authors: ["jlopez-dev"] });
+
+    // The same selection again is an ordinary incremental cycle.
+    const steady = await runToCompletion(
+      build(fake, "2026-05-01T02:00:00Z", { sourceConfig: { params: { authors: "jlopez-dev" } } }),
+      narrowed.cursor,
+    );
+    expect(steady.presentExternalIds).toBeUndefined();
+    expect(steady.docs).toHaveLength(0);
+
+    // Back to every author: a snapshot that fetches SHA_A again, because the
+    // sweep removed it, and finds SHA_C, which predates every watermark.
+    const SHA_C = "c".repeat(40);
+    fake.repo(REPO).commits.push({
+      sha: SHA_C,
+      message: "chore: older work",
+      authorLogin: "maya-reeves",
+      authorEmail: "maya@example.org",
+      date: "2026-03-01T10:00:00Z",
+    });
+    const widened = await runToCompletion(build(fake, "2026-05-01T03:00:00Z"), steady.cursor);
+    expect(widened.docs.map((d) => d.externalId).sort()).toEqual([
+      `acme/widgets/commit/${SHA_A}`,
+      `acme/widgets/commit/${SHA_B}`,
+      `acme/widgets/commit/${SHA_C}`,
+    ]);
+    expect(widened.presentExternalIds).toHaveLength(3);
+    expect(widened.cursor?.selection).toBeUndefined();
+  });
+
+  it("a cursor written before commit selection existed starts no extra snapshot", async () => {
+    const fake = new FakeGithub();
+    seed(fake);
+    const { cursor } = await runToCompletion(build(fake), null);
+    expect(cursor?.selection).toBeUndefined();
+    const next = await runToCompletion(
+      build(fake, "2026-05-01T01:00:00Z", { sourceConfig: { params: { branches: "default" } } }),
+      cursor,
+    );
+    expect(next.presentExternalIds).toBeUndefined();
+  });
+
+  it("an author filter with no valid entry fails the sync instead of reading everyone", async () => {
+    const fake = new FakeGithub();
+    seed(fake);
+    await expect(
+      build(fake, undefined, { sourceConfig: { params: { authors: "not a login!" } } }).sync(null),
+    ).rejects.toThrow(/no valid login or email/);
   });
 });

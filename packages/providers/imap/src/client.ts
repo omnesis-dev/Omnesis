@@ -261,7 +261,9 @@ class ImapFlowAdapter implements ImapClient {
   async search(query: { since?: Date; uid?: string }): Promise<number[]> {
     try {
       const result = await this.client.search(query, { uid: true });
-      if (result === false) throw new Error("IMAP SEARCH failed");
+      // imapflow resolves false when the server refuses the search and
+      // undefined when no mailbox is selected; neither means "nothing matched".
+      if (!Array.isArray(result)) throw new Error("IMAP SEARCH failed");
       return result;
     } catch (error) {
       throw mapImapError(error);
@@ -422,7 +424,9 @@ class ImapFlowAdapter implements ImapClient {
       // format=flowed or exotic-charset decode can shrink the output below
       // the cap — such a part reads as untruncated. Detecting that would
       // need byte accounting inside imapflow's decode pipeline.
-      truncated: download.meta.expectedSize > size && size >= maxBytes,
+      // A server that reports no size leaves a part read up to the cap as
+      // possibly truncated.
+      truncated: (download.meta.expectedSize ?? Infinity) > size && size >= maxBytes,
     };
   }
 
@@ -610,7 +614,8 @@ function parseReferences(unfolded?: string): string[] | undefined {
 function toEnvelope(envelope?: MessageEnvelopeObject): ImapEnvelope {
   return {
     subject: envelope?.subject,
-    date: envelope?.date,
+    // imapflow keeps an unparseable Date header as its raw string.
+    date: toDate(envelope?.date),
     from: toAddresses(envelope?.from),
     to: toAddresses(envelope?.to),
     cc: toAddresses(envelope?.cc),

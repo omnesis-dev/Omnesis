@@ -38,11 +38,24 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import dev.omnesis.android.transport.LiveSyncPass
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import okhttp3.mockwebserver.SocketPolicy
 
 /**
  * The coordinator's gateway contract, exercised end-to-end: a real
@@ -54,6 +67,7 @@ class HealthSyncCoordinatorTest {
 
     private lateinit var server: MockWebServer
     private val events = mutableListOf<Pair<String, JsonObject>>()
+    private val livePass = LiveSyncPass()
     private val fixedNow = Instant.parse("2030-01-01T00:00:00Z")
     private val t0 = Instant.parse("2026-06-10T08:00:00Z")
 
@@ -70,7 +84,9 @@ class HealthSyncCoordinatorTest {
     }
 
     private fun grantAllFake() =
-        FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true).apply {
+            revokePermission(androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
+        })
 
     private fun enabledSettings() =
         HealthSettings(InMemoryKeyValueStore()).apply { healthConnectEnabled = true }
@@ -80,6 +96,7 @@ class HealthSyncCoordinatorTest {
         settings: HealthSettings = enabledSettings(),
         availability: HealthConnectAvailability = HealthConnectAvailability.Available,
         now: Instant = fixedNow,
+        workDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ): HealthSyncCoordinator {
         val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
         return HealthSyncCoordinator(
@@ -96,7 +113,9 @@ class HealthSyncCoordinatorTest {
             settings = settings,
             availability = { availability },
             sendEvent = { type, payload -> synchronized(events) { events += type to payload } },
+            livePass = livePass,
             clock = { now },
+            workDispatcher = workDispatcher,
         )
     }
 
@@ -120,8 +139,18 @@ class HealthSyncCoordinatorTest {
     private fun body(request: RecordedRequest): JsonObject =
         OmnesisJson.parseToJsonElement(request.body.readUtf8()).jsonObject
 
-    private fun eventStates(): List<String> =
-        synchronized(events) { events.map { it.second["state"]!!.jsonPrimitive.content } }
+    /** Each pass's opening `syncing` and how it ended; the progress reports in between are left out. */
+    private fun lifecycle(): List<JsonObject> = synchronized(events) {
+        events.map { it.second }.filterNot { it["state"]!!.jsonPrimitive.content == "syncing" && "progress" in it }
+    }
+
+    private fun eventStates(): List<String> = lifecycle().map { it["state"]!!.jsonPrimitive.content }
+
+    /** The progress reports a pass sent between opening and ending. */
+    private fun progressReports(): List<JsonObject> = synchronized(events) {
+        events.map { it.second }.filter { it["state"]!!.jsonPrimitive.content == "syncing" && "progress" in it }
+            .map { it["progress"]!!.jsonObject }
+    }
 
     private fun enqueueOk(json: String = """{"ok":true}""") {
         server.enqueue(MockResponse().setBody(json))
@@ -147,6 +176,61 @@ class HealthSyncCoordinatorTest {
     }
 
     // ── happy path: 404 → baseline, label+icon on the state write ─────
+
+    @Test
+    fun production_sync_work_does_not_inherit_the_callers_ui_dispatcher() = runBlocking {
+        val fake = grantAllFake()
+        val settings = enabledSettings()
+        val workThread = AtomicReference<Thread>()
+        val lifecycleThread = AtomicReference<Thread>()
+        val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
+        val coordinator = HealthSyncCoordinator(
+            sourceFactory = {
+                workThread.set(Thread.currentThread())
+                HealthConnectSource(fake, "local", "dev.omnesis.android", settings, clock = { fixedNow })
+            },
+            analytics = AnalyticsClient(http), settings = settings,
+            availability = { HealthConnectAvailability.Available },
+            sendEvent = { _, _ -> lifecycleThread.set(Thread.currentThread()) },
+        )
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
+        enqueueOk()
+        Executors.newSingleThreadExecutor { Thread(it, "health-caller-ui") }.asCoroutineDispatcher().use { ui ->
+            withContext(ui) {
+                val caller = Thread.currentThread()
+                assertEquals(HealthSyncCoordinator.SyncResult.Success(0), coordinator.syncNow())
+                assertSame(caller, Thread.currentThread())
+                assertNotSame(caller, workThread.get())
+                assertNotSame(caller, lifecycleThread.get())
+            }
+        }
+    }
+
+    @Test
+    fun complete_membership_advances_only_after_the_gateway_accepts_its_upload() = runTest {
+        for (paused in listOf(false, true)) {
+            val permissions = FakePermissionController(grantAll = false)
+            HealthTypeCatalog.entries.filter { it.tableName == "hc_body" }.forEach {
+                permissions.grantPermission(HealthTypeCatalog.readPermissionFor(it))
+            }
+            permissions.grantPermission(androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
+            val fake = FakeHealthConnectClient(permissionController = permissions)
+            server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
+            enqueueOk(if (paused) """{"ingested":0,"rejected":[{"sourceId":"health-connect:local","reason":"paused"}]}"""
+                else """{"ingested":0,"deleted":0}""")
+            enqueueOk()
+            val result = coordinator(fake).syncNow()
+            if (paused) assertTrue(result is HealthSyncCoordinator.SyncResult.SourcePaused)
+            else assertEquals(HealthSyncCoordinator.SyncResult.Success(0), result)
+            server.takeRequest()
+            val membership = body(server.takeRequest())
+            assertEquals(0, membership["presentKeys"]!!.jsonArray.size)
+            assertNotNull(membership["observationId"])
+            val persisted = HealthCursor.fromJsonElement(body(server.takeRequest())["cursor"])
+            assertEquals(if (paused) 0 else 1, persisted.presence["hc_body"]!!.confirmations)
+            if (paused) assertNull(persisted.presence["hc_body"]!!.completedAt)
+        }
+    }
 
     @Test
     fun first_sync_baselines_from_404_and_persists_cursor_with_label_and_icon() = runTest {
@@ -194,13 +278,20 @@ class HealthSyncCoordinatorTest {
 
         // sync.status sequence: syncing → completed, iOS field names.
         assertEquals(listOf("syncing", "completed"), eventStates())
-        val syncing = events[0].second
+        val syncing = lifecycle()[0]
         assertEquals("health-connect:local", syncing["sourceId"]!!.jsonPrimitive.content)
         assertEquals(fixedNow.toEpochMilli().toString(), syncing["startedAt"]!!.jsonPrimitive.content)
-        val completed = events[1].second
+        val completed = lifecycle()[1]
         assertEquals("health-connect:local", completed["sourceId"]!!.jsonPrimitive.content)
         assertEquals(fixedNow.toEpochMilli().toString(), completed["completedAt"]!!.jsonPrimitive.content)
         assertEquals("2", completed["progress"]!!.jsonObject["processed"]!!.jsonPrimitive.content)
+
+        // In between, one step across the whole catalog; the live state is gone once it ends.
+        val reading = progressReports().single()
+        assertEquals("reading-history", reading["phase"]!!.jsonPrimitive.content)
+        assertEquals("Reading Health Connect history", reading["message"]!!.jsonPrimitive.content)
+        assertEquals(HealthTypeCatalog.entries.size.toString(), reading["total"]!!.jsonPrimitive.content)
+        assertNull(livePass.progress.value)
     }
 
     // ── delta: cursor round-trips, tombstones carry the delete key ────
@@ -315,7 +406,7 @@ class HealthSyncCoordinatorTest {
         assertEquals(listOf("syncing", "completed", "syncing", "completed"), eventStates())
         assertEquals(
             "1",
-            events[3].second["progress"]!!.jsonObject["processed"]!!.jsonPrimitive.content,
+            lifecycle()[3]["progress"]!!.jsonObject["processed"]!!.jsonPrimitive.content,
         )
     }
 
@@ -403,7 +494,7 @@ class HealthSyncCoordinatorTest {
         assertNull(tokens["Steps"])
 
         assertEquals(listOf("syncing", "error"), eventStates())
-        val error = events[1].second
+        val error = lifecycle()[1]
         assertEquals("health-connect:local", error["sourceId"]!!.jsonPrimitive.content)
         assertTrue(error["errorMessage"]!!.jsonPrimitive.content.isNotBlank())
     }
@@ -434,9 +525,10 @@ class HealthSyncCoordinatorTest {
         settings: HealthSettings,
         at: Instant,
         status: Int = 400,
+        refusal: String = """{"error":"refused"}""",
     ): HealthSyncCoordinator.SyncResult {
         server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
-        server.enqueue(MockResponse().setResponseCode(status).setBody("""{"error":"refused"}"""))
+        server.enqueue(MockResponse().setResponseCode(status).setBody(refusal))
         enqueueOk()
         return coordinator(fake, settings, now = at).syncNow()
     }
@@ -518,6 +610,38 @@ class HealthSyncCoordinatorTest {
         for (cursor in persistedCursors()) {
             assertNull(tokenFor(cursor, "Weight"))
         }
+    }
+
+    @Test
+    fun a_table_another_account_shares_is_an_error_that_keeps_the_data() = runTest {
+        val fake = grantAllFake()
+        fake.insertRecords(listOf(weight(70.0)))
+        val settings = enabledSettings()
+        val message = "Analytics table hc_body also holds rows of another health-connect account"
+        val refusal = """{"error":"$message","code":"ANALYTICS_TABLE_NOT_SHAREABLE"}"""
+
+        // Well past both the attempt budget and the grace window: the page
+        // lands unchanged once the operator acts, so it is never given up.
+        repeat(RefusalPolicy.MAX_REFUSALS * 2) { attempt ->
+            val at = fixedNow.plus(RefusalPolicy.GRACE.multipliedBy(attempt.toLong()))
+            val result = refusedPass(fake, settings, at, status = 409, refusal = refusal)
+            assertEquals(HealthSyncCoordinator.SyncResult.Failed("server error 409", retryable = true), result)
+        }
+
+        assertNull(settings.pushRefusals.openRun)
+        assertEquals(emptyList<SkippedPush>(), settings.pushRefusals.skipped)
+        for (cursor in persistedCursors()) {
+            assertNull("a refused page must not advance its type", tokenFor(cursor, "Weight"))
+        }
+        // Every pass reports the refusal as the source's error, in the
+        // gateway's own words, never as a completed sync.
+        val states = eventStates()
+        assertTrue("no pass may report completed: $states", "completed" !in states)
+        val errors = synchronized(events) {
+            events.map { it.second }.filter { it["state"]!!.jsonPrimitive.content == "error" }
+        }
+        assertEquals(RefusalPolicy.MAX_REFUSALS * 2, errors.size)
+        for (error in errors) assertEquals(message, error["errorMessage"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -644,7 +768,26 @@ class HealthSyncCoordinatorTest {
             HealthSyncCoordinator.SyncResult.SourcePaused("Health Connect is paused in Omnesis"),
             result,
         )
+        // The pass ends saying so: the gateway is never left showing it syncing.
+        assertEquals(listOf("syncing", "idle"), eventStates())
+        assertNull(livePass.progress.value)
         // A pause is resumable — the source stays enabled.
         assertEquals(true, settings.healthConnectEnabled)
+    }
+
+    @Test
+    fun `a cancelled pass ends idle instead of leaving the source syncing`() = runTest {
+        val fake = grantAllFake()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val coordinator = coordinator(fake)
+
+        val pass = launch(Dispatchers.IO) { coordinator.syncNow() }
+        // The pass is waiting on the gateway when it is cancelled.
+        assertNotNull(server.takeRequest(10, TimeUnit.SECONDS))
+        assertNotNull(livePass.progress.value)
+        pass.cancelAndJoin()
+
+        assertEquals(listOf("syncing", "idle"), eventStates())
+        assertNull(livePass.progress.value)
     }
 }

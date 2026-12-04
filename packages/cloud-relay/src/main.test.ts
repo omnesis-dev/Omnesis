@@ -37,10 +37,24 @@ test("default daemon command reports readiness and owns both shutdown signals", 
   expect(mocks.run).toHaveBeenCalledWith("serve", process.env);
   expect(mocks.info).toHaveBeenCalledWith("Listening on http://127.0.0.1:1234");
   expect(mocks.info).toHaveBeenCalledWith("TLS passthrough port 5678");
+  expect(mocks.info).not.toHaveBeenCalledWith(expect.stringMatching(/^Metrics port/));
   handlers.get("SIGINT")!();
   handlers.get("SIGTERM")!();
   await Promise.resolve();
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+test("a daemon serving metrics names the port it bound", async () => {
+  process.argv = ["node", "main", "serve"];
+  vi.spyOn(process, "once").mockImplementation(() => process);
+  mocks.run.mockResolvedValue({
+    url: "http://127.0.0.1:1234",
+    dataPort: 5678,
+    metricsPort: 9012,
+    close: vi.fn(async () => {}),
+  });
+  await import("./main.js");
+  expect(mocks.info).toHaveBeenCalledWith("Metrics port 9012");
 });
 
 test("login reports credential persistence without logging credentials", async () => {

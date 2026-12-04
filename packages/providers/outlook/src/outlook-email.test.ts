@@ -449,6 +449,67 @@ describe("OutlookEmailSource", () => {
       expect(result.progress!.processed).toBe(2);
     });
 
+    test("bootstrap progress counts messages listed across pages and folders", async () => {
+      const folders = [
+        makeMailFolder("folder-1", { totalItemCount: 3 }),
+        makeMailFolder("folder-2", { totalItemCount: 2 }),
+      ];
+
+      graph.get = vi.fn((url: string) => {
+        if (url.includes("/me/mailFolders?")) {
+          return Promise.resolve({ value: folders });
+        }
+        if (url === "folder-1-page-2") {
+          return Promise.resolve({
+            value: [makeOutlookMessage("msg-3")],
+            "@odata.deltaLink": "delta-link-1",
+          });
+        }
+        if (url.includes("folder-1") && url.includes("delta")) {
+          return Promise.resolve({
+            value: [
+              makeOutlookMessage("msg-1", { hasAttachments: true }),
+              makeOutlookMessage("msg-2"),
+            ],
+            "@odata.nextLink": "folder-1-page-2",
+          });
+        }
+        if (url.includes("folder-2") && url.includes("delta")) {
+          return Promise.resolve({
+            value: [makeOutlookMessage("msg-4"), makeOutlookMessage("msg-5")],
+            "@odata.deltaLink": "delta-link-2",
+          });
+        }
+        return Promise.resolve({ value: [] });
+      });
+
+      const page1 = await source.sync(null);
+      expect(page1.progress).toMatchObject({ phase: "bootstrap", processed: 2, total: 5 });
+      const page2 = await source.sync(page1.cursor);
+      expect(page2.progress).toMatchObject({ processed: 3, total: 5 });
+      const page3 = await source.sync(page2.cursor);
+      expect(page3.progress).toMatchObject({ processed: 5, total: 5 });
+      expect(page3.hasMore).toBe(false);
+      expect(page3.cursor.phase).toBe("incremental");
+      expect(page3.cursor.bootstrapListed).toBeUndefined();
+    });
+
+    test("a non-numeric listed count resumes the bootstrap from zero", async () => {
+      graph.get = vi.fn(() =>
+        Promise.resolve({ value: [makeOutlookMessage("msg-1")], "@odata.nextLink": "next" }),
+      );
+      const cursor: any = {
+        phase: "bootstrap",
+        folderDeltas: {},
+        folderIds: ["folder-1"],
+        currentFolderIndex: 0,
+        totalMessages: 4,
+        bootstrapListed: "garbled",
+      };
+      const result = await source.sync(cursor);
+      expect(result.progress).toMatchObject({ processed: 1, total: 4 });
+    });
+
     test("skips draft messages", async () => {
       const folders = [makeMailFolder("folder-1", { totalItemCount: 2 })];
 
@@ -1303,6 +1364,60 @@ describe("OutlookEmailSource", () => {
 
       return { graph: g, calledUrls };
     }
+
+    test.each([4, 5])(
+      "bounds actual attachment bytes (%i) when Graph reports a smaller size",
+      async (actualBytes) => {
+        const { graph: g } = setupGraphWithAttachments();
+        const originalGet = g.get;
+        g.get = vi.fn((url: string) =>
+          url.includes("/attachments")
+            ? Promise.resolve({
+                value: [
+                  {
+                    "@odata.type": "#microsoft.graph.fileAttachment",
+                    id: "attachment-bounded",
+                    name: "report.pdf",
+                    contentType: "application/pdf",
+                    size: 1,
+                    contentBytes: Buffer.alloc(actualBytes, 97).toString("base64"),
+                  },
+                ],
+              })
+            : originalGet(url),
+        );
+        const extractAttachment = vi.fn(async (_bytes: Uint8Array) => ({
+          text: "File text",
+          truncated: false,
+        }));
+        const attSource = createOutlookEmailSource(g, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 4,
+            allowedTypes: ["application/pdf"],
+            maxTextLength: 500_000,
+          },
+          extractAttachment,
+        });
+        const result = await attSource.sync(null);
+        expect(result.documents[0]!.externalId).toBe("msg-1");
+        if (actualBytes > 4) {
+          expect(result.documents).toHaveLength(1);
+          expect(extractAttachment).not.toHaveBeenCalled();
+          expect(result.documents[0]!.metadata.extra?.attachments).toEqual([
+            expect.objectContaining({
+              filename: "report.pdf",
+              extracted: false,
+              reason: "too-large",
+            }),
+          ]);
+        } else {
+          expect(result.documents).toHaveLength(2);
+          expect(extractAttachment).toHaveBeenCalledTimes(1);
+          expect(extractAttachment.mock.calls[0]![0]).toHaveLength(4);
+        }
+      },
+    );
 
     test("extracts PDF and skips non-PDF attachments", async () => {
       const { graph: g } = setupGraphWithAttachments();

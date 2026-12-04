@@ -53,8 +53,8 @@ public final class VisitStore: @unchecked Sendable {
         return kept.sorted { $0.arrival < $1.arrival }
     }
 
-    /// Wipe the buffer — called on unpair so a fresh pairing doesn't inherit
-    /// a previous session's pending visits.
+    /// Wipe the buffer — called on unpair and when a pairing names another
+    /// device, so no place outlives the pairing it was recorded for.
     public func reset() {
         lock.lock()
         defer { lock.unlock() }

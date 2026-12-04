@@ -42,6 +42,13 @@ public final class NotificationRouter {
     /// it leaves, so the wait can still tell an explicit destination arrived.
     public private(set) var lastConsumedAt: Date?
 
+    /// Foreground approval notifications invalidate discovery without replacing an active review.
+    public private(set) var approvalRevision = 0
+
+    public func approvalAvailable() {
+        approvalRevision &+= 1
+    }
+
     public init() {}
 
     /// Read + clear in one call. A destination view calls this after it has

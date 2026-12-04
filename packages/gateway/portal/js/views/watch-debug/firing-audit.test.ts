@@ -53,8 +53,8 @@ describe("optional firing audit read", () => {
     host = parsed.document.querySelector("main") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (oldDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = oldDocument;
     if (oldWindow === undefined) delete (globalThis as { window?: unknown }).window;

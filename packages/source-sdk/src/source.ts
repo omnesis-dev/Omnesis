@@ -3,6 +3,7 @@
 
 import type { DocumentInput, SyncIssue } from "@omnesis/types";
 import type { SnapshotClaim } from "./snapshot.js";
+import type { MembershipInventoryPage } from "./membership-inventory.js";
 import type { EdgeDeclaration } from "@omnesis/core";
 
 /**
@@ -58,13 +59,25 @@ export interface SyncProgress {
   /** Current phase */
   phase: "bootstrap" | "incremental" | (string & {});
 
-  /** Total units in the source, if known (e.g. total emails, total messages) */
+  /**
+   * Units this sync cycle has to work through, if known (e.g. messages
+   * changed since the cursor, files to read). Clients draw a bar only when a
+   * total is given.
+   */
   total?: number;
 
-  /** Units processed so far in this sync cycle */
+  /**
+   * With `total`: the cycle's running position in the same units — every
+   * item the cycle has worked through on this page and the pages before it,
+   * whether or not it produced a document. The collector shows it as given,
+   * held within `total`.
+   *
+   * Without `total`: ignored; the collector counts the documents the cycle
+   * has written instead.
+   */
   processed: number;
 
-  /** Percentage complete (0-100), only meaningful during bootstrap */
+  /** Ignored by the collector, which derives the percentage from `processed / total`. */
   percentComplete?: number;
 
   /**
@@ -118,6 +131,11 @@ export interface SyncResult<TCursor extends SyncCursor = SyncCursor> {
   /** Documents to upsert */
   documents: DocumentInput[];
 
+  /** Bounded page of a negotiated, staged whole-source membership inventory. */
+  inventoryPage?: MembershipInventoryPage;
+  /** Immutable factory parameter binding stamped by the collector for snapshots and explicit deletions. */
+  snapshotParamsFingerprint?: string;
+
   /** External IDs of documents that were deleted in the source */
   deletedExternalIds: string[];
 
@@ -155,6 +173,13 @@ export interface SyncResult<TCursor extends SyncCursor = SyncCursor> {
    *   explicit tombstone path AND a snapshot path.
    */
   presentExternalIds?: string[];
+  /**
+   * Certifies that `presentExternalIds` enumerates membership across all history,
+   * before content/import-window filtering. Set only on a completed inventory;
+   * omitted preserves conservative import-window protection. Partition claims
+   * carry their own certification instead of setting this whole-source field.
+   */
+  membershipCoverage?: "all-history";
 
   /**
    * The same assertion, made partition by partition.
@@ -365,8 +390,11 @@ export function syncPage<TCursor extends SyncCursor>(
   cursor: TCursor,
   opts?: {
     hasMore?: boolean;
+    inventoryPage?: MembershipInventoryPage;
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    /** Complete membership inventory, including items outside the content import window. */
+    membershipCoverage?: "all-history";
     /** See `SyncResult.presentClaims`. Mutually exclusive with the above. */
     presentClaims?: SnapshotClaim[];
     progress?: SyncProgress;
@@ -382,7 +410,9 @@ export function syncPage<TCursor extends SyncCursor>(
     documents,
     cursor,
     deletedExternalIds: opts?.deletedExternalIds ?? [],
+    inventoryPage: opts?.inventoryPage,
     presentExternalIds: opts?.presentExternalIds,
+    membershipCoverage: opts?.membershipCoverage,
     presentClaims: opts?.presentClaims,
     edges: opts?.edges,
     hasMore: opts?.hasMore ?? false,

@@ -2,11 +2,12 @@
   "manifest_version": 3,
   "minimum_chrome_version": "130",
   "name": "Omnesis",
-  "version": "0.7.8",
+  "version": "0.8.1",
   "description": "Pairs to your Omnesis gateway and captures the web pages you read into your private index.",
   "incognito": "not_allowed",
   "permissions": [
     "storage",
+    "identity",
     "unlimitedStorage",
     "alarms",
     "scripting",
@@ -17,7 +18,7 @@
     "favicon",
     "search"
   ],
-  "optional_host_permissions": ["https://*/*"],
+  "optional_host_permissions": ["https://*/*", "<all_urls>"],
   "background": {
     "service_worker": "background.js",
     "type": "module"

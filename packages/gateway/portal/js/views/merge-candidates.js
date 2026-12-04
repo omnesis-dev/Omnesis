@@ -3,7 +3,8 @@
 
 import { html } from "htm/preact";
 import { useState, useEffect, useMemo } from "preact/hooks";
-import { listMergeCandidates, denyMergeCandidate, mergeCluster } from "../api.js";
+import { listMergeCandidates, denyMergeCandidate, mergeCluster, getMergeJudgeDecision } from "../api.js";
+import { DecisionCard } from "../components/decision-card.js";
 import { renderAvatar } from "../lib/person-card.js";
 import { navigate } from "../lib/router.js";
 import { LoadMore } from "../components/load-more.js";
@@ -52,7 +53,9 @@ function buildClusters(items) {
       id: it.id,
       adjudicationVerdict: it.adjudicationVerdict ?? null,
       adjudicationReason: it.adjudicationReason ?? null,
+      adjudicatedAt: it.adjudicatedAt ?? null,
       needsOperator: it.needsOperator === true,
+      judgement: it.judgement ?? null,
     });
   }
   return [...clusters.values()].map((cl) => ({ ...cl, members: [...cl.members.values()] }));
@@ -72,7 +75,7 @@ function buildClusters(items) {
  */
 function clusterAdjudications(cl) {
   return cl.candidates
-    .filter((c) => c.adjudicationVerdict && c.adjudicationReason)
+    .filter((c) => c.adjudicationVerdict && c.adjudicationReason && !stampedByJudge(c))
     .map((c) => ({
       key: c.id,
       label:
@@ -80,6 +83,21 @@ function clusterAdjudications(cl) {
       reason: c.adjudicationReason,
       needsOperator: c.needsOperator,
     }));
+}
+
+/**
+ * Whether the verdict stamped on a candidate is the merge judge's own, which
+ * its decision card already shows: the judge enforced it and nothing
+ * adjudicated the candidate after the judge's ledger row was written.
+ */
+function stampedByJudge(c) {
+  const at = Date.parse(c.adjudicatedAt ?? "");
+  return c.judgement?.enforced === true && Number.isFinite(at) && at <= c.judgement.createdAt;
+}
+
+/** The merge judge's verdicts on a cluster's candidates, newest per candidate. */
+function clusterJudgements(cl) {
+  return cl.candidates.flatMap((c) => (c.judgement ? [c.judgement] : []));
 }
 
 /** Cluster title: a name-like member name, preferring the most active. */
@@ -331,6 +349,9 @@ export function MergeCandidatesView() {
               `}
               <span class="mc-adjudication-reason">${adj.reason}</span>
             </div>
+          `)}
+          ${clusterJudgements(cl).map((decision) => html`
+            <${DecisionCard} key=${decision.id} decision=${decision} layout="compact" loadPayload=${getMergeJudgeDecision} />
           `)}
         `}
       </div>

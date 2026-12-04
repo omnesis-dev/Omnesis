@@ -79,6 +79,16 @@ describe("health-connect schemas", () => {
     }
   });
 
+  it("names the account column on every table so a second account can share it", () => {
+    for (const schema of ALL_HEALTH_CONNECT_SCHEMAS) {
+      expect(schema.sharedDiscriminatorColumn, schema.tableName).toBe("account_id");
+      expect(
+        schema.columns.map(({ name }) => name),
+        schema.tableName,
+      ).toContain("account_id");
+    }
+  });
+
   it("round-trips through JSON (wire-serializable to /analytics/ingest)", () => {
     for (const s of ALL_HEALTH_CONNECT_SCHEMAS) {
       expect(JSON.parse(JSON.stringify(s))).toEqual(s);

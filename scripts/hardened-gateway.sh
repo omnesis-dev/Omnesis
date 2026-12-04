@@ -276,14 +276,19 @@ root_controlled() {
 
 # The release is built from source, so Node must satisfy the root package
 # engines, the same range install.sh enforces for a source install:
-# >=24.16.0 <25 || >=26.1.0. Prereleases do not satisfy it.
+# >=24.22.1 <25 || >=26.12.1. Prereleases do not satisfy it.
 node_version_supported() {
   printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || return 1
   nv_major="${1%%.*}"
   nv_minor="${1#*.}"
   nv_minor="${nv_minor%%.*}"
-  if [ "$nv_major" -eq 24 ]; then [ "$nv_minor" -ge 16 ]; return; fi
-  if [ "$nv_major" -eq 26 ]; then [ "$nv_minor" -ge 1 ]; return; fi
+  nv_patch="${1##*.}"
+  if [ "$nv_major" -eq 24 ]; then
+    [ "$nv_minor" -gt 22 ] || { [ "$nv_minor" -eq 22 ] && [ "$nv_patch" -ge 1 ]; }; return
+  fi
+  if [ "$nv_major" -eq 26 ]; then
+    [ "$nv_minor" -gt 12 ] || { [ "$nv_minor" -eq 12 ] && [ "$nv_patch" -ge 1 ]; }; return
+  fi
   [ "$nv_major" -gt 26 ]
 }
 
@@ -303,7 +308,7 @@ require_node() {
   done
   node_version="$("$NODE_BIN" -p 'process.versions.node' 2>/dev/null)" || node_version=unknown
   node_version_supported "$node_version" ||
-    fail "Node at $NODE_BIN is version $node_version; the gateway is built from source and needs Node 24.16 or newer within Node 24, or Node 26.1 or newer (>=24.16.0 <25 || >=26.1.0)."
+    fail "Node at $NODE_BIN is version $node_version; the gateway is built from source and needs Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer (>=24.22.1 <25 || >=26.12.1)."
   NODE_DIR="$(dirname "$NODE_BIN")"
 }
 
@@ -497,7 +502,12 @@ EOF
   cat > "$BUILD_DIR/build.sh" <<EOF
 set -eu
 cd "$BUILD_VIEW/src"
-NODE_OPTIONS="--import=file://$BUILD_VIEW/distrust-roots.mjs" npm ci --no-audit --no-fund $build_offline
+# Prepare complete headers before parallel native installs.
+if [ -f scripts/ci/npm-ci.mjs ]; then
+  NODE_OPTIONS="--import=file://$BUILD_VIEW/distrust-roots.mjs" node scripts/ci/npm-ci.mjs --no-audit --no-fund $build_offline
+else
+  NODE_OPTIONS="--import=file://$BUILD_VIEW/distrust-roots.mjs" npm ci --no-audit --no-fund $build_offline
+fi
 heap="\$(node_modules/.bin/tsx --eval 'import("$BUILD_VIEW/src/packages/cli/src/update/build-heap.ts").then((m) => process.stdout.write(m.buildHeapEnv()?.NODE_OPTIONS ?? ""))' 2>/dev/null || true)"
 NODE_OPTIONS="\$heap" npm run build
 EOF

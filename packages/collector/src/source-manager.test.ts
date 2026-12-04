@@ -4,8 +4,12 @@
 import { mkdtempSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
+import { sourceParamsFingerprint } from "@omnesis/core";
 import { defineSource } from "@omnesis/source-sdk";
+import googleProvider from "@omnesis/provider-google";
+import { createMockGmail } from "@omnesis/provider-google/src/testing/mock-google.js";
+import { google } from "googleapis";
 import { ProviderId, SourceType, ProviderType } from "@omnesis/types";
 import { SourceManager } from "./source-manager.js";
 import type { SourceManagerOptions } from "./source-manager.js";
@@ -515,6 +519,101 @@ describe("SourceManager", () => {
       ...opts,
     });
   }
+
+  test.each([
+    { enveloped: false, params: undefined, maxAge: undefined },
+    { enveloped: true, params: undefined, maxAge: undefined },
+    { enveloped: true, params: { indexDrafts: "false" }, maxAge: undefined },
+    { enveloped: true, params: { indexDrafts: "false" }, maxAge: "1d" },
+  ])(
+    "the real Gmail factory retains staged opt-in and legacy state through manager wrapping (enveloped=$enveloped,params=$params)",
+    async ({ enveloped, params, maxAge }) => {
+      const gmail = createMockGmail();
+      const upstream = vi.spyOn(google, "gmail").mockReturnValue(gmail);
+      const accountId = "fixture@example.com";
+      const sourceId = `gmail:${accountId}`;
+      const auth = new google.auth.OAuth2();
+      const definition = {
+        ...googleProvider,
+        sources: googleProvider.sources.filter((source) => source.id === "gmail"),
+        discover: async () => [accountId],
+        createContext: async () => ({
+          accountId,
+          auth,
+          provider: {
+            credentialState: async () => ({ status: "connected" }),
+            getAuth: () => auth,
+            dispose() {},
+          } as any,
+        }),
+      };
+      try {
+        const manager = createManager(maxAge ? { sources: { default: { maxAge: "2d" } } } : {}, {
+          definitions: [definition],
+          descriptors: [
+            {
+              id: SourceType("gmail"),
+              name: "Gmail",
+              description: "Google mail fixture",
+              authType: "oauth",
+              provider: { id: ProviderType("google"), name: "Google" },
+            },
+          ],
+        });
+        await manager.applySourcesSnapshot([
+          {
+            id: sourceId,
+            type: "gmail",
+            accountId,
+            enabled: true,
+            config: { ...(params ? { params } : {}), ...(maxAge ? { maxAge } : {}) },
+          },
+        ]);
+        const registered = engine.calls
+          .filter((call) => call.method === "registerProvider")
+          .flatMap((call) => (call.args[0] as RegisteredProvider).sources)
+          .find((source) => source.id === sourceId);
+        expect(registered).toBeDefined();
+        expect(registered!.instance.supportsMembershipInventory).toBe(true);
+        const captured = sourceParamsFingerprint(params, maxAge);
+        expect(registered!.factoryParamsFingerprint).toBe(captured);
+        if (params) {
+          params.indexDrafts = "true";
+          expect(registered!.factoryParamsFingerprint).not.toBe(
+            sourceParamsFingerprint(params, maxAge),
+          );
+        }
+        const legacy = { phase: "incremental", historyId: "legacy-anchor" };
+        const result = await registered!.instance.sync(
+          enveloped ? { e: 1, v: 1, m: 0, state: legacy } : legacy,
+          { membershipInventory: { supported: true, generation: "fixture-scope" } },
+        );
+        expect(result.inventoryPage).toMatchObject({
+          generation: "fixture-scope",
+          sequence: 0,
+          additions: [],
+        });
+        expect(result.cursor).toMatchObject({
+          v: 1,
+          m: 2,
+          state: {
+            phase: "incremental",
+            historyId: "history-2",
+            membership: { sequence: 1, phase: "drafts" },
+          },
+        });
+        expect(Buffer.byteLength(JSON.stringify(result.cursor))).toBeLessThan(4096);
+        expect(gmail.users.messages.list).toHaveBeenCalledWith(
+          expect.objectContaining({ q: "-in:spam -in:trash -label:DRAFT", maxResults: 500 }),
+          expect.objectContaining({ timeout: 30_000, retry: false }),
+        );
+        expect(gmail.users.messages.get).not.toHaveBeenCalled();
+        if (params) expect(gmail.users.drafts.list).not.toHaveBeenCalled();
+      } finally {
+        upstream.mockRestore();
+      }
+    },
+  );
 
   test("getConfig() returns initial config", () => {
     const config: CollectorInternalConfig = { defaultSyncInterval: "10m" };

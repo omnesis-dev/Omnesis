@@ -19,6 +19,7 @@
  * behind should turn into a catch-up burst.
  */
 
+import type { AbsenceImportPolicy } from "./import-window.js";
 import { type Logger } from "@omnesis/core";
 import { ScanTracker } from "../background-jobs/trackers.js";
 import { periodicJob } from "../background-jobs/scheduler-job.js";
@@ -73,6 +74,7 @@ const DEFAULT_DELETION_GRACE_MS = 5 * 60_000;
 
 export interface AbsenceSweepTaskOptions {
   writeGate: WriteGate;
+  getImportPolicy?: () => AbsenceImportPolicy;
   ioGate: Pick<
     IoGate,
     "dueAbsences" | "pendingAbsenceCascades" | "staleAbsences" | "planAnalyticsSweep"
@@ -83,9 +85,10 @@ export interface AbsenceSweepTaskOptions {
    */
   indexWriteGate?: Pick<IndexWriteGate, "deleteChunksByDocuments">;
   /**
-   * Cognitive-state cascade for the deleted documents — the same purge the
-   * ingest paths run behind a tombstone. Injected rather than reached for, so
-   * the sweep owns no database handle of its own.
+   * The deleted-documents cascade (`cascadeDeletedDocuments`: cognitive
+   * state, then previews) — the same one the ingest paths run behind a
+   * tombstone. Injected rather than reached for, so the sweep owns no
+   * database handle of its own.
    */
   cascadeCognitionFor: (documentIds: readonly string[]) => Promise<void>;
   /**
@@ -178,9 +181,11 @@ export function createAbsenceSweepTask(
     // deleting its whole ledger on the sync writer. Reclaim one bounded tail
     // here so those physical rows disappear even if the source never syncs
     // again; the live-generation due query never walks them in the meantime.
+    await opts.writeGate.pruneMembershipInventories?.();
     const stale = await opts.ioGate.staleAbsences(batchSize);
     if (stale.length > 0) await opts.writeGate.reclaimStaleAbsences(stale);
     const due: DueAbsence[] = await opts.ioGate.dueAbsences({
+      importPolicy: opts.getImportPolicy?.(),
       dueBefore,
       minObservations,
       limit: batchSize,
@@ -196,7 +201,16 @@ export function createAbsenceSweepTask(
       // the source's corpus, is caught there rather than here.
       const batch = await opts.writeGate.sweepDueAbsences(
         chunk.map((row) => row.documentId),
-        { minObservations, dueBefore, now: clock() },
+        {
+          minObservations,
+          dueBefore,
+          now: clock(),
+          ...(opts.getImportPolicy
+            ? {
+                importWindows: chunk.flatMap((row) => (row.importWindow ? [row.importWindow] : [])),
+              }
+            : {}),
+        },
       );
       deleted += batch.deletedDocumentIds.length;
       revoked += batch.revoked;

@@ -34,6 +34,24 @@ export const INSTALLER_TEST_EXCLUSIONS = [
 // PRs keep native boundaries and runtime integration coverage. Expensive CLI
 // and service decision matrices run in the complete daily/manual unit lane.
 export const FOCUSED_UNIT_FILES = [
+  "scripts/release/stage-runtime.test.mjs",
+  "packages/gateway/src/data/migration-import-order.test.ts",
+  "packages/providers/whatsapp/src/credential-state.test.ts",
+  // OS temporary paths, shell interpreters, file URLs and native private-file assertions.
+  "packages/gateway/src/http/routes/admin/sync-now.test.ts",
+  "packages/gateway/src/previews/store.test.ts",
+  "packages/gateway/src/search/lexical-index-service.test.ts",
+  "packages/gateway/src/storage/retention.test.ts",
+  "packages/gateway/src/http/routes/document-previews.test.ts",
+  "packages/gateway/src/http/routes/web-capture-policy.test.ts",
+  "packages/gateway/src/http/services/AnalyticsService.snapshot-binding.test.ts",
+  "packages/gateway/src/http/routes/browser-extension-contract.test.ts",
+  "packages/core/src/gateway-access.test.ts",
+  "packages/providers/apple/src/imessage-preview-ledger.test.ts",
+  "packages/providers/slack/src/bridge.test.ts",
+  "packages/providers/slack/src/bridge-transport.test.ts",
+  "scripts/ci/ios-trust-asset-block.test.mjs",
+
   "scripts/ci/production-network.test.mjs",
   "packages/config/src/dotenv-writer.test.ts",
   "packages/config/src/load-dotenv.test.ts",
@@ -110,6 +128,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/core/src/default-config-dir.test.ts",
   "packages/core/src/sqlite-snapshot-races.test.ts",
   "packages/gateway/src/sqlite-windows-wal-recovery.test.ts",
+  "packages/gateway/src/near-dupes/NearDupDfStagingWorker.test.ts",
   "packages/core/src/sqlite-snapshot.test.ts",
   "packages/core/src/collector-pairing-state.test.ts",
   "evals/briefs/src/deepseek-lane.test.ts",
@@ -120,10 +139,12 @@ export const FOCUSED_UNIT_FILES = [
   "packages/gateway/src/disk-usage.test.ts",
   "packages/cli/src/update/source-launcher.test.ts",
   "packages/cli/src/update/build-heap.test.ts",
+  "packages/providers/whatsapp/src/factory-cleanup.test.ts",
   "packages/agent/src/codex-private-state.test.ts",
   "packages/platform/src/windows-private-traversal.windows.test.ts",
   "packages/agent/src/codex-runtime-pool.test.ts",
   "packages/gateway/src/models/codex-generation-supervisor.test.ts",
+  "packages/gateway/src/models/claude-code-service.test.ts",
   "packages/gateway/src/models/codex-runtime-updater.test.ts",
   "packages/gateway/src/agent/conversation-store.test.ts",
   "packages/gateway/src/storage/history-cleanup.test.ts",
@@ -168,6 +189,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/near-dupes/src/filters/annotate.test.ts",
   "packages/gateway/portal/js/views/portal-entities.test.ts",
   "packages/gateway/src/transcribe/audio-decode.test.ts",
+  "packages/gateway/src/http/client-error.test.ts",
   "packages/core/src/owned-child-process.test.ts",
   "packages/gateway/src/transcribe/whisper-transcriber.test.ts",
   "packages/gateway/src/transcribe/whisper-transcriber.ownership.test.ts",
@@ -222,6 +244,8 @@ export const FOCUSED_UNIT_FILES = [
   "packages/agent-integration/src/hermes-windows-bridge.test.ts",
   "packages/agent/src/codex-private-state.windows.test.ts",
   "packages/cli/src/harness-restart.windows.test.ts",
+  "packages/cli/src/commands/devices-pair-code.test.ts",
+  "packages/cli/src/commands/devices-pair-code-windows-read.test.ts",
   "packages/agent-integration/src/credentials.windows.test.ts",
   "packages/agent-integration/src/windows-files.test.ts",
   "packages/agent-integration/src/windows-commands.test.ts",
@@ -304,6 +328,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/cloud-relay/src/proxy-protocol.test.ts",
   "packages/cloud-relay/src/proxy-protocol-relay.test.ts",
   "packages/cloud-relay/src/cdn-front-relay.test.ts",
+  "scripts/release/telemetry-build.test.mjs",
 ];
 
 export const FOCUSED_E2E_FILES = [

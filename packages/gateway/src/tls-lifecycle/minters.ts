@@ -46,6 +46,12 @@ export interface HostMinterDeps {
   mkcertCandidates?: string[];
   /** How long each `tailscale status --json` may take. */
   tailscaleStatusTimeoutMs?: number;
+  /**
+   * Starts the bound on one `tailscale status --json`: a signal that aborts
+   * with a `TimeoutError` once it has run out. `AbortSignal.timeout` by
+   * default; injected so a test can fire it only once the CLI is provably hung.
+   */
+  tailscaleStatusDeadline?: (timeoutMs: number) => AbortSignal;
   selfSigned?: (signal: AbortSignal) => Promise<TlsPem>;
 }
 
@@ -185,6 +191,7 @@ export function createHostMinter(deps: HostMinterDeps = {}): TlsMinter {
   const run = deps.run ?? runBinary;
   const selfSigned = deps.selfSigned ?? ((signal: AbortSignal) => generateSelfSigned({ signal }));
   const statusTimeoutMs = deps.tailscaleStatusTimeoutMs ?? TAILSCALE_STATUS_TIMEOUT_MS;
+  const statusDeadline = deps.tailscaleStatusDeadline ?? ((ms: number) => AbortSignal.timeout(ms));
   const runStatus: NonNullable<HostMinterDeps["run"]> =
     deps.run ?? ((file, args, signal, env) => runBinary(file, args, signal, env, statusTimeoutMs));
   return {
@@ -210,7 +217,7 @@ export function createHostMinter(deps: HostMinterDeps = {}): TlsMinter {
               const status = await runStatus(
                 candidate.file,
                 ["status", "--json"],
-                AbortSignal.any([signal, AbortSignal.timeout(statusTimeoutMs)]),
+                AbortSignal.any([signal, statusDeadline(statusTimeoutMs)]),
                 tailscaleCliEnv(candidate),
               );
               if (!status || !tailscaleIsRunningStatus(status)) {

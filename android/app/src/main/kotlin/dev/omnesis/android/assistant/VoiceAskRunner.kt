@@ -4,6 +4,7 @@
 package dev.omnesis.android.assistant
 
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.transport.gatewayCaptureOwnerKey
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.client.AgentSessionProfile
 import dev.omnesis.android.transport.client.AgentStreamItem
@@ -52,10 +53,17 @@ class VoiceAskRunner internal constructor(
 ) {
     @Inject
     constructor(sessions: SessionManager, continuity: VoiceAskContinuityStore) : this(
-        sessionProvider = { sessions.session?.let(::ProductionVoiceAskGateway) },
+        sessionProvider = { sessions.session?.let { captured -> ProductionVoiceAskGateway(captured) { sessions.session === captured && sessions.current() != null } } },
         continuity = continuity,
         monotonicNanos = System::nanoTime,
     )
+
+    /** Freeze the original gateway before asynchronous Wear processing continues. */
+    fun bindToOwner(ownerKey: String?): VoiceAskRunner? {
+        val gateway = sessionProvider() ?: return null
+        if (ownerKey == null || gateway.ownerKey != ownerKey || !gateway.isCurrent()) return null
+        return VoiceAskRunner({ gateway.takeIf { it.isCurrent() } }, continuity, monotonicNanos)
+    }
 
     /** The ask a person is watching on this phone: the answer, or why there is none, inside the budget. */
     suspend fun run(question: String): VoiceAskOutcome = execute(question, VoiceAskPlan()).outcome
@@ -585,6 +593,8 @@ data class VoiceAskRun(
 
 /** Narrow transport port that keeps the voice runner independently scriptable in tests. */
 internal interface VoiceAskGateway {
+    val ownerKey: String? get() = null
+    fun isCurrent(): Boolean = true
     suspend fun createSession(
         resumeFromId: String? = null,
         transcriptLimit: Int? = null,
@@ -603,28 +613,38 @@ internal interface VoiceAskGateway {
 
 private class ProductionVoiceAskGateway(
     private val session: SessionManager.GatewaySession,
+    private val current: () -> Boolean,
 ) : VoiceAskGateway {
+    override val ownerKey = gatewayCaptureOwnerKey(session.pairing.url, session.pairing.deviceId)
+    override fun isCurrent() = current()
+    private fun requireCurrent() { if (!isCurrent()) throw java.io.IOException("pairing changed") }
     override suspend fun createSession(
         resumeFromId: String?,
         transcriptLimit: Int?,
         profile: AgentSessionProfile,
-    ): CreateSessionResponse = session.agent.createSession(
+    ): CreateSessionResponse {
+        requireCurrent()
+        return session.agent.createSession(
         resumeFromId = resumeFromId,
         transcriptLimit = transcriptLimit,
         profile = profile,
-    )
+        )
+    }
 
     override suspend fun sendMessage(
         sessionId: String,
         text: String,
         notifyAfterMs: Int,
         viewingForMs: Int?,
-    ): SendMessageResponse = session.agent.sendMessage(
+    ): SendMessageResponse {
+        requireCurrent()
+        return session.agent.sendMessage(
         sessionId = sessionId,
         text = text,
         notifyAfterMs = notifyAfterMs,
         viewingForMs = viewingForMs,
-    )
+        )
+    }
 
     override fun events(lastEventId: String?, onOpen: () -> Unit): Flow<AgentStreamItem> =
         session.newAgentEventSource().events(lastEventId, onOpen)

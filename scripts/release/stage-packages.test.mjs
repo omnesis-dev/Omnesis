@@ -31,7 +31,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 describe("release package selection", () => {
   test("publishes exactly the product packages and excludes synthetic providers", () => {
     const packages = listPublishablePackages();
-    expect(packages).toHaveLength(49);
+    expect(packages).toHaveLength(53);
     expect(packages.map(({ dir }) => dir)).not.toContainEqual(
       expect.stringMatching(/^packages\/providers-synth\//u),
     );
@@ -408,7 +408,7 @@ describe("release package runtime assets", () => {
         "zod",
       ]);
       expect(manifest.dependencies).toEqual(entry.pkg.dependencies);
-      expect(manifest.engines).toEqual({ node: ">=24.0.0" });
+      expect(manifest.engines).toEqual({ node: ">=24.22.1 <25 || >=26.12.1" });
       expect(manifest.dependencies).not.toHaveProperty("@omnesis/core");
       expect(manifest.dependencies).not.toHaveProperty("@omnesis/platform");
       expect(existsSync(join(staged, "dist", "private-platform", "windows-private-file.js"))).toBe(

@@ -13,6 +13,7 @@ import {
 } from "@omnesis/config";
 import {
   createLogger,
+  experimentalEnabled,
   parseDuration,
   ownedProcessCleanupReceipt,
   type HostNetwork,
@@ -24,6 +25,7 @@ import {
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { incompleteRequestBodyResponse, isIncompleteRequestBody } from "./http/incomplete-body.js";
 import { resolveRequestOAuthUrls } from "./http/oauth-request.js";
 import { PairingQrService } from "./http/services/PairingQrService.js";
@@ -40,6 +42,8 @@ import { PortalSignals } from "./portal-signals/hub.js";
 import { isLoopbackIp, markRelayRequestExposure } from "./http/client-ip.js";
 
 import { labFeatureEnabled } from "./lab/store.js";
+import { createVerificationAdmission } from "./mcp/events/server.js";
+import { eventStreamTimingFromEnv } from "./mcp/events/stream.js";
 import { LabService } from "./lab/service.js";
 import { mountLabRoutes } from "./http/routes/lab.js";
 
@@ -99,6 +103,19 @@ import { mountTranscribeRoutes } from "./http/routes/transcribe.js";
 import { mountTranscriptionVocabularyRoutes } from "./http/routes/transcription-vocabulary.js";
 import { mountVoiceNoteRoutes } from "./http/routes/voice-notes.js";
 import { VoiceNoteService, pendingVoiceNoteIds } from "./voice-notes/index.js";
+import { mountRecordingRoutes } from "./http/routes/recordings.js";
+import {
+  DEFAULT_CONVERSATION_GAP_SECONDS,
+  RecordingTranscriptionService,
+} from "./recordings/index.js";
+import { calendarEventsFrom } from "./recordings/calendar.js";
+import { TemporalQueryService } from "./enrichment/temporal/temporal-query-service.js";
+import {
+  OMNESIS_RECORDINGS_PROVIDER_ID,
+  OMNESIS_RECORDINGS_SOURCE_ID,
+  buildRecordingDocument,
+  seedOmnesisRecordingsSourceMeta,
+} from "./sources/omnesis-recordings/index.js";
 import { mountOcrRoutes } from "./http/routes/ocr.js";
 import { ForbiddenError, HttpError, errorResponse } from "./http/errors.js";
 import { credentialedCorsOrigins, portalSessionMayAct } from "./http/session-origin.js";
@@ -110,7 +127,6 @@ import { EventService } from "./http/services/EventService.js";
 import { DocumentService } from "./http/services/DocumentService.js";
 import { SourceDataRemovalService } from "./http/services/SourceDataRemovalService.js";
 import { AnalyticsSourceModeTransitionAdoption } from "./http/services/AnalyticsSourceModeTransitionAdoption.js";
-import { cascadeCognitiveStateThroughGate } from "./brain/cognitive-state-cascade.js";
 import { PersonService } from "./http/services/PersonService.js";
 import { AnalyticsService } from "./http/services/AnalyticsService.js";
 import { StatusCache } from "./http/services/StatusCache.js";
@@ -149,6 +165,11 @@ import {
 import { mountDevAnnotationsRoutes } from "./http/routes/dev-annotations.js";
 import { mountWebCapturePolicyRoutes } from "./http/routes/web-capture-policy.js";
 import { WebCapturePolicyService } from "./sources/web/capture-policy.js";
+import { registerWebPreviewAdmission } from "./sources/web/preview-admission.js";
+import { DocumentPreviewService } from "./previews/service.js";
+import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
+import { createDeclaredPreviewAdmission } from "./previews/declared-admission.js";
+import { mountDocumentPreviewRoutes } from "./http/routes/document-previews.js";
 import { getOwnedWebDomains } from "./owned-web-domains.js";
 import { mountWatchV2Routes } from "./http/routes/watch.js";
 import { mountDocumentGraphRoute } from "./http/routes/document-graph.js";
@@ -179,13 +200,24 @@ import {
 } from "./http/routes/agent.js";
 import { createGatewayDirectMcpService } from "./agent/direct-mcp.js";
 import { mountPrivacyRoutes } from "./http/routes/privacy.js";
+import { mountApprovalHookRoutes } from "./http/routes/approval-hook.js";
+import { ApprovalHookService } from "./privacy/approval-hook.js";
+import { createApprovalHookAdapters } from "./privacy/approval-hook-adapters.js";
+import { createWatchInstructionsApprovalHookAdapter } from "./privacy/approval-hook-instructions.js";
 import { mountInstructionsRoutes } from "./http/routes/instructions.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
 import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
+import { mountMcpWatchActivityRoutes } from "./http/routes/mcp-watch-activity.js";
+import { mountConnectionHookRoutes } from "./http/routes/connection-hooks.js";
+import { mountWatchHookRoutes } from "./http/routes/watch-hooks.js";
+import { mountWatchInstructionsRoutes } from "./http/routes/watch-instructions.js";
+import { watchHookApprovalDestination, isAskConnection } from "./mcp/events/watch-hook.js";
 import { mountMcpStreamableRoutes, type McpHttpRuntime } from "./http/routes/mcp-streamable.js";
 import { mountOAuthAccessRoutes } from "./http/routes/oauth-access.js";
 import { mountLegacyMcpCutoverRoute } from "./http/routes/legacy-mcp-cutover.js";
 import { AccessService } from "./access/service.js";
+import { HostCallAuthorizer } from "./access/host-call-authority.js";
+import { HostIdentityVerifier } from "./access/host-identity.js";
 import { resolveDeviceAnswerScope } from "./access/device-answer-scope.js";
 import { pendingCertificateOrigins } from "./access/certificate-pending.js";
 import { resolveMcpRequestResource } from "./access/oauth-urls.js";
@@ -206,12 +238,15 @@ import {
   portalCsrfToken,
   sessionCookieName,
 } from "./http/cookies.js";
+import { createConversationSearch } from "./sources/omnesis-chat/search.js";
 import type { StorageAccounting } from "./storage/accounting.js";
 import type { StoragePressureManager } from "./storage/pressure.js";
 import type { SemanticSearchStatus } from "@omnesis/source-sdk";
 import type { DiskUsageSnapshot } from "@omnesis/core/doctor";
+import type { SqlQueryRunner } from "./sql-query-runner.js";
 import type { TlsLifecyclePort } from "./http/routes/admin/internals.js";
 import type { AgentCertificateTrust } from "./tls-lifecycle/agent-trust.js";
+import type { DocumentPreviewStore } from "./previews/store.js";
 import type { PushPlan } from "@omnesis/core/push";
 import type Database from "better-sqlite3";
 import type { BootstrapSettingsView } from "./brain/bootstrap-status.js";
@@ -263,6 +298,11 @@ export function createServer(
      */
     ioGate?: IComputeScheduler;
     /**
+     * The worker threads the operator's `POST /sql` runs on, under its time
+     * limit. Absent (tests), the query runs on the calling thread.
+     */
+    sqlQueryRunner?: Pick<SqlQueryRunner, "run">;
+    /**
      * Read worker for the status cache's periodic refresh and for the replica
      * ledger reads of an analytics page. Absent, they read on the main handle.
      */
@@ -291,6 +331,11 @@ export function createServer(
       quiescePeriodics(): void;
       beginUserAdmission?(): import("./scheduler/admission.js").AdmissionHold;
     };
+    /**
+     * The document preview store (`previews.db`). Without it previews are
+     * neither accepted nor served, and documents carry no `preview`.
+     */
+    previewStore?: DocumentPreviewStore;
     /**
      * Optional background-jobs registry.
      */
@@ -356,6 +401,11 @@ export function createServer(
      * Undefined outside experimental mode — the routes are not mounted at all.
      */
     watchV2Routes?: import("./http/routes/watch.js").WatchV2RoutesDeps;
+    /** The watches connected apps own, read when an MCP request needs them. */
+    connectionWatches?: () =>
+      import("./subscriptions/connection-watches.js").ConnectionWatchService | undefined;
+    /** Where MCP Events webhooks are sent; present when the delivery drain runs. */
+    mcpEventsTransport?: import("./mcp/events/webhook-transport.js").WebhookTransport;
     searchPipeline?: SearchPipeline;
     getDecision?: () => import("@omnesis/core").DecisionCapability | null;
     recordCaptureDecisionSpend?: (modelId: string, inputTokens: number) => Promise<void>;
@@ -505,6 +555,11 @@ export function createServer(
     taskEffects?: import("./brain/tasks/service.js").TaskEffects;
     /** Receives the voice-note queue so the composition root can stop it on shutdown. */
     onVoiceNoteService?: (service: import("./voice-notes/index.js").VoiceNoteService) => void;
+    onRecordingService?: (
+      service: import("./recordings/index.js").RecordingTranscriptionService,
+    ) => void;
+    /** Tells the voices of recorded conversations apart; null while that is off or not ready. */
+    voiceSeparator?: () => import("./recordings/voices/voices.js").VoiceSeparator | null;
     /** Replay-only settable briefs decision clock (backtest mirror). */
     briefsClock?: import("./brain/virtual-clock.js").MutableClock;
     /** The interest ledger, for the Debug → Cognition tab. Omitted ⇒ the tab's routes 404. */
@@ -527,6 +582,11 @@ export function createServer(
     probeBackend?: (
       key: string,
     ) => Promise<{ status: "ok" | "reachable" | "unreachable"; models: string[]; reason?: string }>;
+    /** A confidential backend's enclave verification evidence — used by the attestation routes. */
+    backendAttestation?: (
+      key: string,
+      opts?: { fresh?: boolean },
+    ) => Promise<import("@omnesis/core").ConfidentialAttestationReport | undefined>;
     /** Behaviorally verify one (backend, model, role) — used by the verify route. */
     verifyModel?: (
       key: string,
@@ -989,6 +1049,11 @@ export function createServer(
     !!opts?.pushTransport,
     opts?.ingestYieldBatch,
   );
+  // Every delete path below hands its deleted ids to the one deleted-documents
+  // cascade (cognitive state, then previews), including storage trimming.
+  const previewStore = opts?.previewStore;
+  const cascadeDeleted = (documentIds: readonly string[]): Promise<void> =>
+    cascadeDeletedDocuments(db, w, previewStore, documentIds);
   // One removal service for every multi-store wipe: the document routes'
   // source/provider wipes and SourceService's stream removals on detach,
   // move and per-device resync.
@@ -998,12 +1063,16 @@ export function createServer(
     indexWriteGate,
     analyticsDb: opts?.analyticsDb,
     sourceWriteEpochFence,
-    cascadeCognitionFor: (documentIds) => cascadeCognitiveStateThroughGate(db, w, documentIds),
+    cascadeCognitionFor: cascadeDeleted,
   });
+  // Bound once the capture policy service exists below; it needs this service to purge.
+  const webCapturePolicyRef: { current?: WebCapturePolicyService } = {};
   const documentService = new DocumentService({
     db,
     writeGate: w,
+    previewStore,
     events: eventService,
+    webCapturePolicy: () => webCapturePolicyRef.current?.ingestPolicy() ?? null,
     ingestYieldBatch: opts?.ingestYieldBatch,
     configStore: opts?.configStore,
     config: opts?.config,
@@ -1080,6 +1149,12 @@ export function createServer(
               minFreeBytes: (opts?.minFreeDiskMb ?? 0) * 1024 * 1024,
               assertStorageCanGrow: opts?.assertStorageCanGrow,
             },
+        db,
+        () =>
+          captureAbsenceImportPolicy(
+            opts?.configStore?.get() ?? opts?.config ?? {},
+            opts?.configStore?.captureRevisionFence(),
+          ),
       )
     : null;
   const statusCache = new StatusCache(db, opts?.analyticsDb, opts?.readPorts);
@@ -1365,6 +1440,7 @@ export function createServer(
     enrollment: () => opts?.cloudRelayManagement?.accountPairingIdentity?.()?.enrollment,
     enrollmentMethod: (deviceId) =>
       getDevice(db, deviceId as DeviceId)?.enrollment?.method ?? undefined,
+    deviceName: (deviceId) => getDevice(db, deviceId as DeviceId)?.name,
   });
 
   // ── Closure helpers shared across route modules ─────────────────────
@@ -1486,6 +1562,7 @@ export function createServer(
   const sourceService = new SourceService({
     db,
     writeGate: w,
+    previewStore,
     statusCache,
     wsServer: opts?.wsServer,
     syncStatus: opts?.syncStatus,
@@ -1576,6 +1653,15 @@ export function createServer(
   mountMobilePermissionHealthRoute(app, mobilePermissionHealthService);
   const labService = new LabService(db, w, async () => {
     await agentDeps.agentService?.refreshLabFeatures();
+    // A delivery ticket does not outlive Watches: turned off, every ticket is
+    // revoked, and the streams they hold end at their next check.
+    if (!labFeatureEnabled(db, "watches")) {
+      await w.revokeMcpEventTickets({
+        scope: { kind: "all" },
+        reason: "watches_off",
+        now: Date.now(),
+      });
+    }
   });
   mountLabRoutes(app, labService);
   if (opts?.storagePressure) {
@@ -1592,7 +1678,7 @@ export function createServer(
           deleteIndex: indexWriteGate
             ? (ids) => indexWriteGate.deleteChunksByDocuments(ids)
             : undefined,
-          cascadeCognition: (ids) => cascadeCognitiveStateThroughGate(db, w, ids),
+          cascadeCognition: cascadeDeleted,
           acknowledge: (id, part) => w.acknowledgeAbsenceCascade(id, part),
         });
       },
@@ -1675,6 +1761,7 @@ export function createServer(
       getSystemInfo: opts.getSystemInfo,
       getInferenceOverview: opts.getInferenceOverview,
       probeBackend: opts.probeBackend,
+      ...(opts.backendAttestation ? { backendAttestation: opts.backendAttestation } : {}),
       verifyModel: opts.verifyModel,
       getCodexStatus: opts.getCodexStatus,
       refreshCodexStatus: opts.refreshCodexStatus,
@@ -2010,6 +2097,21 @@ export function createServer(
     (devicePublicKey) => isRevokedDeviceKey(db, devicePublicKey),
   );
 
+  // Document previews: stored and served generically. A gateway-hosted source
+  // that keeps them registers its own admission rule; a collector's source
+  // declares them in its descriptor.
+  const previewService = previewStore
+    ? new DocumentPreviewService({
+        db,
+        store: previewStore,
+        gatePush: (sourceIds, auth) => sourceService.gatePush(sourceIds, auth),
+        cursorRowFor: (sourceId, auth) => sourceService.cursorRowFor(sourceId, auth),
+        streamFor: (sourceId, auth) => sourceService.streamFor(sourceId, auth),
+        assertDiskSpace: () => documentService.assertDiskSpace(),
+        declared: createDeclaredPreviewAdmission({ db, descriptors: collectorDescriptors }),
+      })
+    : undefined;
+
   // Documents core (CRUD, count/stats/recent, list/ids/exists).
   mountDocumentCoreRoutes(app, {
     db,
@@ -2017,21 +2119,25 @@ export function createServer(
     documentService,
     sourceService,
     indexDb: opts?.indexDb,
+    ...(previewService ? { previews: previewService } : {}),
   });
 
   // The capture policy every paired browser enforces (shared pause, excluded
   // domains, owned domains, privacy rules, pages deleted for good).
-  mountWebCapturePolicyRoutes(
-    app,
-    new WebCapturePolicyService({
-      db,
-      writeGate: w,
-      sourceService,
-      documentService,
-      ownedDomains: getOwnedWebDomains,
-      onChanged: () => statusCache.bump(),
-    }),
-  );
+  const webCapturePolicy = new WebCapturePolicyService({
+    db,
+    writeGate: w,
+    sourceService,
+    documentService,
+    ownedDomains: getOwnedWebDomains,
+    screenshotsAvailable: () => previewService !== undefined,
+    onChanged: () => statusCache.bump(),
+  });
+  webCapturePolicyRef.current = webCapturePolicy;
+  mountWebCapturePolicyRoutes(app, webCapturePolicy);
+
+  if (previewService) registerWebPreviewAdmission(previewService, webCapturePolicy);
+  mountDocumentPreviewRoutes(app, previewService);
 
   // Developer annotations (OMNESIS_DEV_MODE): the operator → engineer
   // data-quality feedback channel. Each handler 404s unless dev mode is on.
@@ -2052,6 +2158,7 @@ export function createServer(
     indexerReadiness: opts?.indexerReadiness,
     // Read-worker gate — routes the legacy LIKE scan off the main event loop.
     ioGate: opts?.ioGate,
+    ...(previewService ? { previews: previewService } : {}),
   });
 
   // Canonical Direct MCP tools are built independently of the configured
@@ -2095,7 +2202,14 @@ export function createServer(
   // An injected `deviceAnswerScope` (a test double) takes precedence.
   agentDeps.deviceAnswerScope ??= (deviceId, tokenId) =>
     resolveDeviceAnswerScope(db, deviceId, tokenId);
+  if (opts?.searchPipeline) {
+    agentDeps.conversationSearch ??= createConversationSearch({
+      pipeline: opts.searchPipeline,
+      db,
+    });
+  }
   mountAgentRoutes(app, agentDeps);
+  const eventStreamTiming = eventStreamTimingFromEnv(process.env);
   const mcpHttpRuntime = mountMcpStreamableRoutes(app, {
     notesRuntime: () => getOmnesisNotesRuntime(),
     directBoundary: directMcpBoundary,
@@ -2111,10 +2225,51 @@ export function createServer(
     publicAddress: opts?.publicAddress,
     additionalOAuthIssuerUrls: oauthIssuers,
     recordMcpToolInvocation: (input) => accessService.recordMcpToolInvocation(input),
+    hostCalls: new HostCallAuthorizer(db, new HostIdentityVerifier()),
     recordDirectAuditEvent: async (input) => {
       await w.appendDirectAuditEvent(input);
     },
+    ...(opts?.connectionWatches ? { connectionWatches: opts.connectionWatches } : {}),
+    ...(opts?.connectionWatches && opts.mcpEventsTransport
+      ? {
+          mcpEvents: {
+            db,
+            writer: w,
+            transport: opts.mcpEventsTransport,
+            isEnabled: () => labFeatureEnabled(db, "watches"),
+            admitVerification: createVerificationAdmission(),
+            ...(eventStreamTiming ? { streamTiming: eventStreamTiming } : {}),
+          },
+        }
+      : {}),
   });
+  if (opts?.connectionWatches) {
+    mountMcpWatchActivityRoutes(app, {
+      db,
+      isEnabled: () => labFeatureEnabled(db, "watches"),
+      connectionWatches: opts.connectionWatches,
+    });
+    mountWatchInstructionsRoutes(app, {
+      writer: w,
+      connectionWatches: opts.connectionWatches,
+      isEnabled: () => labFeatureEnabled(db, "watches"),
+    });
+    if (opts.mcpEventsTransport) {
+      mountConnectionHookRoutes(app, {
+        db,
+        writer: w,
+        transport: opts.mcpEventsTransport,
+        isEnabled: () => labFeatureEnabled(db, "watches"),
+      });
+      mountWatchHookRoutes(app, {
+        db,
+        writer: w,
+        transport: opts.mcpEventsTransport,
+        connectionWatches: opts.connectionWatches,
+        isEnabled: () => labFeatureEnabled(db, "watches"),
+      });
+    }
+  }
   opts?.onMcpHttpRuntime?.(mcpHttpRuntime);
   mountPrivacyRoutes(app, agentDeps, () => portalSignals.publish("answers"));
   // OMNESIS.md. Defaulted from `configDir` the same way the privacy policy
@@ -2136,9 +2291,56 @@ export function createServer(
             agentDeps.privacyReviewer ?? new PrivacyReviewer({ resolveBackend: () => null }),
           ),
           onApprovalsChanged: () => portalSignals.publish("watches"),
+          // A destination an agent supplied with the watch is the owner's to
+          // confirm, so such a watch is never approved by the policy alone.
+          watchDestinationAwaitsOwner: (watchId) =>
+            opts.connectionWatches?.()?.destinationAwaitsOwner(watchId) ?? false,
+          watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, Date.now()),
+          watchInstructions: (watchId) =>
+            opts.connectionWatches?.()?.instructionsForReview(watchId) ?? null,
+          isAskConnection: (grantId) => isAskConnection(db, grantId, Date.now()),
+          confirmWatchDestination: async ({ watchId, askGrantId, actorTokenId }) =>
+            (await w.confirmWatchHook({ watchId, askGrantId, actorTokenId, now: Date.now() })) !==
+            null,
         })
       : undefined);
   if (subscriptionService) opts?.onSubscriptionService?.(subscriptionService);
+  const approvalHook =
+    opts?.configDir && agentDeps.privacyAdminService
+      ? new ApprovalHookService({
+          configDir: opts.configDir,
+          adapters: [
+            ...createApprovalHookAdapters({
+              privacyAdminService: agentDeps.privacyAdminService,
+              subscriptionService,
+              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+            }),
+            createWatchInstructionsApprovalHookAdapter({
+              db,
+              writeGate: w,
+              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+            }),
+          ],
+        })
+      : undefined;
+  let approvalHookClosed = false;
+  const approvalHookReady = approvalHook
+    ?.load()
+    .catch(() => {
+      // Fail closed without preventing the owner from replacing corrupt settings.
+      log.warn("Approval hook configuration unavailable; app approvals remain available");
+    })
+    .then(() => {
+      if (!approvalHookClosed) approvalHook.start();
+    });
+  mountApprovalHookRoutes(app, {
+    service: approvalHook,
+    ready: approvalHookReady,
+    onDecided: () => {
+      portalSignals.publish("answers");
+      portalSignals.publish("watches");
+    },
+  });
   mountSubscriptionRoutes(app, {
     isEnabled: () => labFeatureEnabled(db, "watches"),
     service: subscriptionService,
@@ -2173,7 +2375,11 @@ export function createServer(
 
   // /documents/:id/refs + /links/stats — registered after search but
   // before people in the original.
-  mountDocumentRefsRoute(app, { db, documentService });
+  mountDocumentRefsRoute(app, {
+    db,
+    documentService,
+    ...(previewService ? { previews: previewService } : {}),
+  });
 
   // /documents/:id/graph — multi-edge-type subgraph for the portal's
   // graph-debug page. Registered before the /documents/:id catch-all so
@@ -2190,7 +2396,7 @@ export function createServer(
   // /documents/:id catch-all — registered AFTER people routes in the
   // original (line 3007), so the greedy :id matcher doesn't intercept
   // /documents/:id/refs etc.
-  mountDocumentByIdRoute(app, { db });
+  mountDocumentByIdRoute(app, { db, ...(previewService ? { previews: previewService } : {}) });
 
   // /sync-state/:sourceId GET + POST.
   mountSyncStateRoutes(app, { documentService, sourceService });
@@ -2295,11 +2501,97 @@ export function createServer(
     });
     voiceNotes.start();
     opts.onVoiceNoteService?.(voiceNotes);
+    // Recorded conversations (Omnesis Lab): a phone uploads a long recording
+    // in chunks and the gateway transcribes them as they arrive. The queue
+    // runs whatever the Lab choice, so sessions accepted before Recordings was
+    // switched off still converge; the routes 404 without it.
+    const recordingsEnabled = () => labFeatureEnabled(db, "recordings");
+    const recordings = new RecordingTranscriptionService({
+      writeGate: w,
+      readDb: db,
+      transcribe: (audio, mimeType, transcribeOpts) =>
+        transcribeService.transcribeOutcome(audio, mimeType, transcribeOpts),
+      readiness: () => transcribeService.settledReadiness(),
+      ingest: (docs) => documentService.ingest(docs),
+      deleteDocument: (externalId) =>
+        documentService.deleteByIds(OMNESIS_RECORDINGS_PROVIDER_ID, OMNESIS_RECORDINGS_SOURCE_ID, [
+          externalId,
+        ]),
+      buildDocument: buildRecordingDocument,
+      ...(opts.voiceSeparator ? { voices: opts.voiceSeparator } : {}),
+      // Read on every pass, so a changed retention applies without a restart.
+      keepAudioDays: () => opts.configStore?.get().inference?.recordings?.keepAudioDays ?? 0,
+      // Read on every pass too: turning it off deletes the enrolled voice.
+      selfVoice: () => opts.configStore?.get().inference?.recordings?.selfVoice ?? "off",
+      // And so is this one: turning it off deletes every voice of others.
+      knownVoices: () => opts.configStore?.get().inference?.recordings?.knownVoices ?? "off",
+      conversationGapMs: () =>
+        (opts.configStore?.get().inference?.recordings?.conversationGapSeconds ??
+          DEFAULT_CONVERSATION_GAP_SECONDS) * 1000,
+      // Suggestions read the owner's calendars through the same time index
+      // the portal's Calendar and the agent read.
+      calendarEvents: calendarEventsFrom(
+        db,
+        () =>
+          new TemporalQueryService(db, opts.analyticsDb, {
+            ...(opts.temporalStoreReads ? { storeReads: opts.temporalStoreReads } : {}),
+          }),
+      ),
+    });
+    recordings.start();
+    // Switching recognition off also refuses enrolments under way, even if it
+    // is switched on again before they finish; a pass alone could miss that.
+    // Told as the change takes effect, not when an `onChange` listener would
+    // be reached, which can be after it was switched on again.
+    opts.configStore?.onCommit((before, after) => {
+      const setting = after.inference?.recordings?.selfVoice ?? "off";
+      if (before.inference?.recordings?.selfVoice !== after.inference?.recordings?.selfVoice) {
+        recordings.selfVoiceSettingChanged(setting).catch((err: unknown) => {
+          log.warn(
+            `Deleting the owner's voice failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+      }
+      const known = after.inference?.recordings?.knownVoices ?? "off";
+      if (before.inference?.recordings?.knownVoices !== after.inference?.recordings?.knownVoices) {
+        recordings.knownVoicesSettingChanged(known).catch((err: unknown) => {
+          log.warn(
+            `Deleting the known voices failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+      }
+    });
+
     const getDictationStatus = opts.getDictationStatus;
     mountVoiceNoteRoutes(app, {
       service: voiceNotes,
       // A recording that arrives while the Whisper runtime probe is still
       // running waits for its answer rather than being refused on a "not yet".
+      getStatus: async () => {
+        await transcribeService.settledReadiness();
+        return getDictationStatus();
+      },
+      // A moment marked in a recorded conversation is recorded only while
+      // Recordings is on, as its routes are.
+      markRecording: (recordingId: string, noteId: string, markedAt: string) =>
+        recordings.mark(recordingId, noteId, markedAt),
+      recordingsEnabled,
+    });
+
+    // The source is listed only while Recordings is on in Omnesis Lab, which
+    // can be switched on without a restart; its display identity is seeded in
+    // experimental mode, so the row never shows without its label and icon.
+    if (experimentalEnabled()) {
+      seedOmnesisRecordingsSourceMeta(w).catch((err: unknown) => {
+        log.warn(
+          `Recordings source-meta seed failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }
+    opts.onRecordingService?.(recordings);
+    mountRecordingRoutes(app, {
+      service: recordings,
+      enabled: recordingsEnabled,
       getStatus: async () => {
         await transcribeService.settledReadiness();
         return getDictationStatus();
@@ -2363,6 +2655,7 @@ export function createServer(
     getBudgetSettings: opts?.getBudgetSettings,
     startBootstrap: opts?.startBootstrap,
     io: opts?.io,
+    isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
   });
 
   // /admin/cognition/spend — per-mechanism spend telemetry. Deliberately
@@ -2387,8 +2680,9 @@ export function createServer(
     db,
     analyticsService,
     sourceService,
-    // Read-worker gate — runs `/sql` off the main event loop.
-    ioGate: opts?.ioGate,
+    // `/sql` runs on worker threads of its own, under its time limit.
+    ...(opts?.sqlQueryRunner ? { sqlQueryRunner: opts.sqlQueryRunner } : {}),
+    webCapturePolicy: () => webCapturePolicy.ingestPolicy(),
   });
 
   // Push status / test, used by `omnesis push status|test`. Shares the
@@ -2415,6 +2709,10 @@ export function createServer(
     close: () =>
       (closePromise ??= (async () => {
         const results = await Promise.allSettled([
+          Promise.resolve().then(async () => {
+            approvalHookClosed = true;
+            await approvalHook?.stop();
+          }),
           Promise.resolve().then(() => brainAdmin.close()),
           Promise.resolve().then(() => analyticsRoutes.close()),
           ...(opts?.onDoctorCleanupOwner

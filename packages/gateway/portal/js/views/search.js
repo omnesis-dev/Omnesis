@@ -3,16 +3,20 @@
 
 import { html } from "htm/preact";
 import { sourceTypeOf } from "../lib/source-id.js";
-import { useState, useEffect, useRef, useCallback } from "preact/hooks";
+import { sourceIcon, sourceIconResolves, sourceIsExperimental, sourceLabel } from "../lib/format.js";
+import { buildSourceChips, hasSourceFilter, toggleSourceFilter } from "../lib/search-source-filter.js";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "preact/hooks";
 import {
   search,
   getSearchReadiness,
   getDocumentsPeopleBulk,
   getPeople,
   getStatus,
+  getAdminSources,
   searchAgentContext,
   getDocumentSummariesBulk,
 } from "../api.js";
+import { Loading } from "../components/loading.js";
 import { ResultCard } from "../components/result-card.js";
 import { FacetPanel } from "../components/facets.js";
 import { PipelineDebug } from "../components/pipeline-debug.js";
@@ -102,16 +106,17 @@ export function SearchView({ initialQuery = "" } = {}) {
   // of `from:alice@example.com`. Falls back to generic placeholders if
   // the gateway hasn't responded yet (or the corpus is still empty).
   const [exampleAnchors, setExampleAnchors] = useState(null);
+  // What the source chips are built from: the registered sources, their
+  // document counts and the gateway's experimental mode. Null until loaded;
+  // a failed load leaves the page without chips.
+  const [chipInputs, setChipInputs] = useState(null);
   const inputRef = useRef(null);
 
-  // Use a ref to track current state for the unmount cleanup
-  const stateRef = useRef({ query: cached?.query || "", verbose: cached?.verbose || false, results: cached?.results || null, response: cached?.response || null });
-
-  // Keep stateRef in sync with state changes
-  useEffect(() => { stateRef.current.query = query; }, [query]);
-  useEffect(() => { stateRef.current.verbose = verbose; }, [verbose]);
-  useEffect(() => { stateRef.current.results = results; }, [results]);
-  useEffect(() => { stateRef.current.response = response; }, [response]);
+  // The unmount snapshot reads the latest committed search state.
+  const stateRef = useRef({ query, verbose, results, response });
+  useLayoutEffect(() => {
+    stateRef.current = { query, verbose, results, response };
+  }, [query, verbose, results, response]);
 
   // Pick corpus-anchored example values once at mount. Best-effort:
   // any failure leaves `exampleAnchors` null and the help block falls
@@ -121,11 +126,19 @@ export function SearchView({ initialQuery = "" } = {}) {
     let cancelled = false;
     (async () => {
       try {
-        const [peopleResp, status] = await Promise.all([
+        const [peopleResp, status, adminSources] = await Promise.all([
           getPeople("", 10).catch(() => ({ people: [] })),
           getStatus().catch(() => null),
+          getAdminSources().catch(() => null),
         ]);
         if (cancelled) return;
+        if (adminSources) {
+          setChipInputs({
+            sources: adminSources.items ?? [],
+            documentCounts: status?.documents?.bySource ?? null,
+            experimental: status?.experimental === true,
+          });
+        }
         const topPerson = (peopleResp.people || []).find((p) => !p.isSelf) ?? null;
         const bySource = status?.documents?.bySource ?? {};
         // Prefer an account-bearing source (`<type>:<account>`), which is
@@ -145,10 +158,11 @@ export function SearchView({ initialQuery = "" } = {}) {
 
   // Auto-focus search input on mount; restore scroll position from cache
   // Save scroll position + state to sessionStorage on unmount
-  useEffect(() => {
+  useLayoutEffect(() => {
     inputRef.current?.focus();
+    let restoreScrollFrame;
     if (cached?.scrollY != null && (!initialQuery || initialQuery === cached?.query)) {
-      requestAnimationFrame(() => window.scrollTo(0, cached.scrollY));
+      restoreScrollFrame = requestAnimationFrame(() => window.scrollTo(0, cached.scrollY));
     }
     // Backfill people-bubbles when restoring from cache (the bubble
     // map isn't persisted). Fire-and-forget; bubbles are optional.
@@ -161,6 +175,7 @@ export function SearchView({ initialQuery = "" } = {}) {
       }
     }
     return () => {
+      if (restoreScrollFrame !== undefined) cancelAnimationFrame(restoreScrollFrame);
       searchSequence.current++;
       const s = stateRef.current;
       if (s.results) {
@@ -264,6 +279,24 @@ export function SearchView({ initialQuery = "" } = {}) {
     doSearch(query, verbose);
   }
 
+  // A chip edits the query text. With a blank query it only sets the token,
+  // as typing it would, and the search runs when the operator submits;
+  // otherwise the edited query is searched straight away.
+  function handleSourceChip(type) {
+    const next = toggleSourceFilter(query, type);
+    setQuery(next);
+    if (query.trim()) {
+      doSearch(next, verbose);
+      return;
+    }
+    requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange?.(next.length, next.length);
+    });
+  }
+
   function handleFilter(filterType, value) {
     const prefix = filterType === "type" ? "type:" : "source:";
     const newQuery = `${query.trim()} ${prefix}${value}`;
@@ -299,6 +332,9 @@ export function SearchView({ initialQuery = "" } = {}) {
   }, []);
 
   const hasSearched = results !== null;
+  const sourceChips = chipInputs
+    ? buildSourceChips({ ...chipInputs, isExperimental: sourceIsExperimental, label: sourceLabel })
+    : [];
   const contextPanels = readiness?.agentContextAvailable === true
     ? provenancePanels(results, provenanceByDoc)
     : Object.create(null);
@@ -325,14 +361,16 @@ export function SearchView({ initialQuery = "" } = {}) {
             ${loading ? html`<span class="spinner"></span>` : "Search"}
           </button>
         </div>
+        <${SourceChips} chips=${sourceChips} query=${query} onToggle=${handleSourceChip} />
         <div class="search-controls">
           <label class="toggle-label">
             <input type="checkbox" checked=${verbose} onChange=${(e) => setVerbose(e.target.checked)} />
-            Verbose
+            Show search diagnostics
           </label>
         </div>
       </form>
 
+      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${loading ? "Searching…" : !error && hasSearched ? `${results?.length ?? 0} results found.` : ""}</div>
       <${IndexerWarmingCard} readiness=${readiness} />
 
       ${!loading && error && html`
@@ -345,7 +383,7 @@ export function SearchView({ initialQuery = "" } = {}) {
         </div>
       `}
 
-      ${loading && html`<div class="loading"><span class="spinner"></span> Searching...</div>`}
+      ${loading && html`<${Loading} label="Searching…" />`}
 
       ${!loading && !error && hasSearched && results.length === 0 && html`
         <div class="empty-state">
@@ -355,7 +393,7 @@ export function SearchView({ initialQuery = "" } = {}) {
       `}
 
       ${!loading && !hasSearched && html`
-        <${SearchHelp} anchors=${exampleAnchors} />
+        <${SearchHelp} anchors=${exampleAnchors} onSearch=${(text) => { setQuery(text); doSearch(text, verbose); }} />
       `}
 
       ${!loading && results && results.length > 0 && html`
@@ -387,6 +425,34 @@ export function SearchView({ initialQuery = "" } = {}) {
 }
 
 /**
+ * One chip per source type, under the search box. A chip is selected while
+ * the query holds its `source:` token; pressing it adds or removes the token.
+ */
+function SourceChips({ chips, query, onToggle }) {
+  if (!chips.length) return null;
+  return html`
+    <div class="search-source-chips" role="group" aria-label="Filter by source">
+      ${chips.map((chip) => {
+        const selected = hasSourceFilter(query, chip.type);
+        return html`
+          <button
+            key=${chip.type}
+            type="button"
+            class=${`search-source-chip${selected ? " selected" : ""}`}
+            aria-pressed=${selected ? "true" : "false"}
+            title=${selected ? `Remove source:${chip.type}` : `Add source:${chip.type}`}
+            onClick=${() => onToggle(chip.type)}
+          >
+            ${sourceIconResolves(chip.type) && sourceIcon(chip.type, { size: 14 })}
+            <span class="search-source-chip-label">${chip.label}</span>
+          </button>
+        `;
+      })}
+    </div>
+  `;
+}
+
+/**
  * Pick a person email-alias if one exists. Falls back to the canonical
  * name. Used to render two `from:` examples — one with the bare name
  * (substring match on the people graph's `name`-type aliases) and one
@@ -409,7 +475,7 @@ function pickPersonEmail(person) {
  * be added over time (negation, `has:`, `is:`, person-graph traversal,
  * etc.).
  */
-function SearchHelp({ anchors }) {
+function SearchHelp({ anchors, onSearch }) {
   const person = anchors?.topPerson ?? null;
   // Pick a one-word name fragment (the people graph does a
   // case-insensitive substring match on `name`-type aliases, so a
@@ -425,9 +491,17 @@ function SearchHelp({ anchors }) {
   const bareType = sourceTypeOf(fullSource) || "gmail";
 
   return html`
-    <div class="empty-state">
-      <h2>Search your data</h2>
-      <p>Type a query and press Enter. Mix plain text with the filter tokens below.</p>
+    <div class="search-start">
+      <h2>Find something in your data</h2>
+      <p>Start with a few words, a person or a date. Use filters when you want to narrow it down.</p>
+      <div class="search-examples">
+        ${[
+          { text: 'after:"last week"', label: "From last week" },
+          { text: `from:${firstName}`, label: `From ${firstName}` },
+          { text: "type:note", label: "Your notes" },
+        ].map((example) => html`<button type="button" class="search-example" onClick=${() => onSearch(example.text)}>${example.label}</button>`)}
+      </div>
+      <details><summary>Search filters and syntax</summary>
       <dl class="syntax-help">
         <dt>from:${firstName}</dt>
         <dd>By sender — name fragment (case-insensitive substring match against the people graph)</dd>
@@ -458,6 +532,7 @@ function SearchHelp({ anchors }) {
         Filters of the same intent OR (<code>from:alice from:bob</code> → either). Different filters AND.
         Boolean operators (<code>AND</code>/<code>OR</code>/<code>NOT</code>) aren't supported — quote a phrase to match it literally.
       </p>
+      </details>
     </div>
   `;
 }

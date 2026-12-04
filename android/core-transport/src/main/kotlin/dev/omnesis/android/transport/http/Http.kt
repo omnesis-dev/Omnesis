@@ -90,8 +90,14 @@ class GatewayHttp(
      * pinning and the connection pool.
      */
     suspend fun execute(request: Request, callClient: OkHttpClient = client): String {
+        // A gateway may close an idle pooled connection before our next read.
+        // Let OkHttp recover safe reads within the same call budget and cancellation;
+        // keep the caller's retry policy for writes, whose effects cannot be replayed.
+        val requestClient = if (!callClient.retryOnConnectionFailure && request.method in setOf("GET", "HEAD")) {
+            callClient.newBuilder().retryOnConnectionFailure(true).build()
+        } else callClient
         val response = try {
-            callClient.newCall(request).await()
+            requestClient.newCall(request).await()
         } catch (e: IOException) {
             throw GatewayException.Network(e)
         }
@@ -272,6 +278,24 @@ suspend inline fun <reified T> GatewayHttp.postBody(
     return decodeBody(execute(newRequest(urlFor(path, query)).post(body).build(), callClient))
 }
 
+/**
+ * PUT of a prebuilt body (a multipart upload) to dynamic raw path segments encoded
+ * exactly once, decoding the 2xx reply into [T]. [timeout] replaces the engine's
+ * call, read and write timeouts for this one call.
+ */
+suspend inline fun <reified T> GatewayHttp.putBodySegments(
+    segments: List<String>,
+    body: RequestBody,
+    timeout: Duration,
+): T {
+    val callClient = client.newBuilder()
+        .callTimeout(timeout)
+        .readTimeout(timeout)
+        .writeTimeout(timeout)
+        .build()
+    return decodeBody(execute(newRequest(urlForSegments(segments)).put(body).build(), callClient))
+}
+
 /** DELETE; discards the `{ok:true}` response. */
 suspend fun GatewayHttp.delete(path: String, query: Map<String, String> = emptyMap()) {
     execute(newRequest(urlFor(path, query)).delete().build())
@@ -285,3 +309,7 @@ suspend fun GatewayHttp.deleteSegments(segments: List<String>) {
 /** DELETE, decoding the response into [T]. */
 suspend inline fun <reified T> GatewayHttp.deleteJson(path: String): T =
     decodeBody(execute(newRequest(urlFor(path)).delete().build()))
+
+/** DELETE with dynamic raw path segments encoded exactly once, decoding the response into [T]. */
+suspend inline fun <reified T> GatewayHttp.deleteJsonSegments(segments: List<String>): T =
+    decodeBody(execute(newRequest(urlForSegments(segments)).delete().build()))

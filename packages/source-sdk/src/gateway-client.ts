@@ -4,6 +4,10 @@ import type { AccountDescriptor } from "./account-descriptor.js";
 import type { RowKey } from "./row-key.js";
 import type { SnapshotClaim } from "./snapshot.js";
 import type {
+  MembershipInventoryContext,
+  MembershipInventoryPage,
+} from "./membership-inventory.js";
+import type {
   DocumentInput,
   PersonMention,
   AccountId,
@@ -268,6 +272,8 @@ export interface ReconcileResponse {
 
 /** POST /documents/with-cursor response. */
 export interface UpsertWithCursorResponse {
+  /** Current stage after this atomic page; never infer an absent reply as an empty inventory. */
+  membershipInventory?: MembershipInventoryContext;
   /** Number of documents upserted (the body's `documents.length`). */
   ingested: number;
   /**
@@ -303,8 +309,8 @@ export interface UpsertWithCursorResponse {
   indexCleanedRows: number;
   /** True when a newer sync attempt or wipe revoked this page's write authority. */
   rejected?: true;
-  /** Why the page was refused when not by a newer attempt: the sync lease is another device's. */
-  reason?: "lease";
+  /** A lease handover, stale inventory or changed factory parameters refused the page. */
+  reason?: "lease" | "inventory" | "parameters";
   /** The device holding the lease when `reason` is `lease`. */
   holder?: string;
   /** True when durable source removal refused this page. */
@@ -319,9 +325,16 @@ export interface DocumentCountResponse {
 }
 
 /** POST /documents/exists response. */
+export interface DocumentVersionExpectation {
+  externalId: string;
+  contentHash: string;
+}
+
 export interface DocumentExistsResponse {
   /** Subset of the requested externalIds that already exist in the store. */
   existingIds: string[];
+  /** Present only when the gateway checked the supplied source content hashes. */
+  matchingIds?: string[];
 }
 
 /** POST /documents/delete-all/{source,provider}/:id response. */
@@ -367,7 +380,7 @@ export interface IngestAnalyticsResponse {
   /** A whole-page lease rejection, or individual paused/removed sources. */
   rejected?: true | AnalyticsSourcePushRejection[];
   /** Why the page was refused. */
-  reason?: "lease";
+  reason?: "lease" | "parameters";
   /** The device holding the handoff lease when the page was refused. */
   holder?: string;
 }
@@ -391,6 +404,8 @@ export function isAnalyticsLeaseRejection(
  * page chose, which is how one table came to be addressed two ways.
  */
 export interface AnalyticsPageIngest {
+  /** Optional immutable factory binding for negative authority; older clients omit it. */
+  snapshotParamsFingerprint?: string;
   pendingPageId?: string;
   writeOrdinal?: number;
   tableName: string;
@@ -428,9 +443,49 @@ export interface AnalyticsPageIngest {
   observationId?: string;
 }
 
+/** One document preview image, named as the page that wrote its document names it. */
+export interface DocumentPreviewUpload {
+  providerId: string;
+  sourceId: string;
+  externalId: string;
+  contentType: "image/jpeg" | "image/webp";
+  width: number;
+  height: number;
+  capturedAt: string;
+  bytes: Uint8Array;
+}
+
+/**
+ * How the gateway answered a preview upload.
+ *
+ * - `stored`: kept.
+ * - `not-found`: the gateway has no such document.
+ * - `unsupported`: this gateway keeps no previews for the source — an older
+ *   gateway without the route, one without its preview store, or a source
+ *   type this collector did not declare previews for. Asking again before the
+ *   collector reconnects gets the same answer.
+ * - `refused`: the gateway will not keep this image — the source is paused or
+ *   removed, the document was deleted for good, or the image is one the
+ *   store does not take.
+ * - `transient`: busy, unreachable or not ready yet; worth another try, after
+ *   `retryAfterMs` when the gateway named a wait.
+ */
+export type DocumentPreviewUploadResult =
+  | { outcome: "stored" }
+  | { outcome: "not-found" }
+  | { outcome: "unsupported"; code?: string }
+  | { outcome: "refused"; status: number; code?: string }
+  | { outcome: "transient"; reason: string; retryAfterMs?: number };
+
 export interface GatewayClient {
   /** Send a batch of documents to the gateway for upserting */
   upsertDocuments(documents: DocumentInput[]): Promise<void>;
+
+  /**
+   * Store a document's preview image. Never throws and never retries in-band:
+   * every failure comes back as an outcome the caller schedules around.
+   */
+  putDocumentPreview?(upload: DocumentPreviewUpload): Promise<DocumentPreviewUploadResult>;
 
   /**
    * Transcribe source audio (e.g. a WhatsApp voice note) via the gateway's
@@ -481,6 +536,8 @@ export interface GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
+    snapshotParamsFingerprint?: string,
   ): Promise<number>;
 
   /**
@@ -491,6 +548,8 @@ export interface GatewayClient {
     providerId: ProviderId,
     sourceId: SourceId,
     presentExternalIds: string[],
+    membershipCoverage?: "all-history",
+    snapshotParamsFingerprint?: string,
   ): Promise<SnapshotAbsenceOutcome | undefined>;
 
   /** Get the document count for a specific source */
@@ -544,6 +603,21 @@ export interface GatewayClient {
 
   /** @deprecated Cursor writes belong in `upsertWithCursor`. */
   setSyncState(sourceId: SourceId, cursor: SyncCursor, meta?: SourceSyncMeta): Promise<void>;
+  /** Negotiate staged whole-source inventories; undefined means unsupported. */
+  getMembershipInventory?(
+    sourceId: SourceId,
+    writeEpoch: number,
+    paramsFingerprint: string,
+  ): Promise<MembershipInventoryContext | undefined>;
+  /** Finish one sealed stage after its durable document/cursor commit, before journal ACK. */
+  reconcileMembershipInventory?(
+    sourceId: SourceId,
+    page: { id: string; pendingPageId: string; writeEpoch: number },
+  ): Promise<{
+    completed: true;
+    absence?: SnapshotAbsenceOutcome;
+    membershipInventory: MembershipInventoryContext;
+  }>;
   getPendingStructuredPage?(sourceId: SourceId): Promise<PendingStructuredPage | null>;
   prepareStructuredPage?(
     sourceId: SourceId,
@@ -712,6 +786,8 @@ export interface GatewayClient {
    * the source's snapshot enumeration is complete.
    */
   upsertWithCursor(args: {
+    inventoryPage?: MembershipInventoryPage;
+    snapshotParamsFingerprint?: string;
     initialInventory?: InitialSourceInventory;
     providerId: ProviderId;
     sourceId: SourceId;
@@ -723,6 +799,8 @@ export interface GatewayClient {
     documentTemporalProjections?: DocumentTemporalProjectionSpec[];
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
+    /** Complete membership inventory; requires this page's stable observationId on HTTP. */
+    membershipCoverage?: "all-history";
     /** See `SyncResult.presentClaims`. Mutually exclusive with the above. */
     presentClaims?: SnapshotClaim[];
     /** Stable identity of this completed attempt for replay-safe snapshot evidence. */
@@ -761,6 +839,13 @@ export interface GatewayClient {
     sourceId: SourceId,
     externalIds: string[],
   ): Promise<string[]>;
+
+  /** Exact versions of supplied known IDs; undefined means an older gateway cannot prove this. */
+  checkExistingDocumentVersions?(
+    providerId: ProviderId,
+    sourceId: SourceId,
+    expectedContentHashes: readonly DocumentVersionExpectation[],
+  ): Promise<string[] | undefined>;
 
   /** Delete all documents and sync state for a source */
   deleteAllBySource(sourceId: SourceId): Promise<number>;

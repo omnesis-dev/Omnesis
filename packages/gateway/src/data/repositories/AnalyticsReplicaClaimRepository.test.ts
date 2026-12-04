@@ -8,9 +8,11 @@
 
 import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
+import { join as fixtureJoin } from "node:path";
+import { tmpdir as fixtureTmpdir } from "node:os";
 import { AccountId, SourceType, type DeviceId, type SourceId } from "@omnesis/types";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createDatabase } from "../../db.js";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createDevice } from "./DeviceRepository.js";
 import { addSourceMember, createSource } from "./SourceRepository.js";
 import { beginSyncAttempt, getSyncState, getWipeEpoch } from "./SyncStateRepository.js";
@@ -24,10 +26,9 @@ import {
   recordAnalyticsPresence,
   recordAnalyticsRestorerOmissions,
 } from "./AnalyticsReplicaClaimRepository.js";
+import { preparePendingSourcePage } from "./PendingSourcePageRepository.js";
 import { recordDeletionClaims } from "./ReplicaDeletionClaimRepository.js";
 import type { Db } from "../types.js";
-import { join as fixtureJoin } from "node:path";
-import { tmpdir as fixtureTmpdir } from "node:os";
 
 const TYPE = SourceType("apple-health");
 const TABLE = "hk_samples";
@@ -78,7 +79,7 @@ describe("the replica deletion ledger for analytics rows", () => {
 
   beforeEach(() => {
     dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-test-${randomUUID()}.db`);
-    db = createDatabase(dbPath);
+    db = createFreshTestDatabase(dbPath);
     phoneA = host("phone-a");
     phoneB = host("phone-b");
     sourceId = createSource(db, {
@@ -199,6 +200,108 @@ describe("the replica deletion ledger for analytics rows", () => {
       "s-2/a/deleted/0",
       "s-2/b/restored/0",
     ]);
+  });
+
+  test("a standalone positive snapshot retry cannot erase newer omission evidence", () => {
+    judge(phoneA, ["s-1"], true);
+    present(phoneB, ["s-1"]);
+    const observe = (id: string, named: string[], omitted: string[], now: number) =>
+      recordAnalyticsRestorerOmissions(db, {
+        sourceId,
+        tableName: TABLE,
+        deviceId: phoneB,
+        snapshot: { observationId: id, named, omitted },
+        absencePolicy: POLICY,
+        now,
+      });
+    observe("old-positive", ["s-1"], [], 10_000);
+    observe("new-negative", [], ["s-1"], 11_000);
+    expect(rows()).toContain("s-1/b/restored/1");
+    observe("old-positive", ["s-1"], [], 12_000);
+    expect(rows()).toContain("s-1/b/restored/1");
+  });
+
+  test.each([false, true])(
+    "cached matured intents retry safely until newer presence invalidates them (durable=%s)",
+    (durable) => {
+      judge(phoneA, ["s-1"], true);
+      present(phoneB, ["s-1"]);
+      const pageId = "invented-maturing-page";
+      if (durable)
+        preparePendingSourcePage(db, {
+          sourceId,
+          cursorRow: phoneB,
+          deviceId: phoneB,
+          writeEpoch: getWipeEpoch(db, sourceId, phoneB),
+          id: pageId,
+          payload: {},
+        });
+      const observe = (id: string, now: number, named: string[] = [], cached = false) =>
+        recordAnalyticsRestorerOmissions(db, {
+          sourceId,
+          tableName: TABLE,
+          deviceId: phoneB,
+          observation: durable && cached ? { pageId, ordinal: 0 } : undefined,
+          snapshot: { observationId: id, named, omitted: named.length ? [] : ["s-1"] },
+          absencePolicy: POLICY,
+          now,
+        });
+      expect(observe("first-negative", 10_000)).toEqual([]);
+      expect(observe("maturing-negative", 10_200, [], true)).toEqual(["s-1"]);
+      // SQLite committed the intent; simulate DuckDB failing before applying it.
+      expect(observe("maturing-negative", 10_300, [], true)).toEqual(["s-1"]);
+      expect(rows()).toContain("s-1/b/restored/2");
+      observe("new-positive", 10_400, ["s-1"]);
+      expect(observe("maturing-negative", 10_500, [], true)).toEqual([]);
+      expect(rows()).toContain("s-1/b/restored/0");
+      expect(observe("later-negative-one", 10_600)).toEqual([]);
+      expect(observe("maturing-negative", 10_700, [], true)).toEqual([]);
+      expect(rows()).toContain("s-1/b/restored/1");
+      expect(observe("later-negative-two", 10_800)).toEqual(["s-1"]);
+    },
+  );
+
+  test("standalone receipts bind table,source,member and stream without snapshot side effects", () => {
+    const observe = (tableName: string, source: SourceId, deviceId: DeviceId, streamId: string) =>
+      recordAnalyticsRestorerOmissions(db, {
+        sourceId: source,
+        tableName,
+        deviceId,
+        snapshot: { observationId: "same-id", streamId, named: [], omitted: [] },
+        absencePolicy: POLICY,
+        now: 10_000,
+      });
+    observe(TABLE, sourceId, phoneB, "one");
+    observe(TABLE, sourceId, phoneB, "one");
+    observe(TABLE, sourceId, phoneB, "two");
+    observe("other_table", sourceId, phoneB, "one");
+    observe(TABLE, sourceId, phoneA, "one");
+    observe(TABLE, single, phoneB, "one");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM replica_snapshot_observations").get()).toEqual({
+      n: 5,
+    });
+  });
+
+  test("a failed result receipt rolls back observation consumption and evidence", () => {
+    judge(phoneA, ["s-1"], true);
+    present(phoneB, ["s-1"]);
+    db.exec(
+      "CREATE TEMP TRIGGER refuse_receipt BEFORE UPDATE OF matured_keys ON replica_snapshot_observations BEGIN SELECT RAISE(ABORT,'synthetic receipt failure'); END",
+    );
+    expect(() =>
+      recordAnalyticsRestorerOmissions(db, {
+        sourceId,
+        tableName: TABLE,
+        deviceId: phoneB,
+        snapshot: { observationId: "failed-id", named: [], omitted: ["s-1"] },
+        absencePolicy: POLICY,
+        now: 10_000,
+      }),
+    ).toThrow("synthetic receipt failure");
+    expect(rows()).toContain("s-1/b/restored/0");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM replica_snapshot_observations").get()).toEqual({
+      n: 0,
+    });
   });
 
   test("histories are per table: the same key in another table is a stranger", () => {

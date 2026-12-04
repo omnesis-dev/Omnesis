@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### New source: Quo calls
+
+`quo-calls` indexes the calls of a Quo (formerly OpenPhone) workspace with the
+same API key as `quo-messages`: one document per call, with Quo's summary and
+next steps, the transcript with its speakers, and a voicemail's transcript.
+Summaries and transcripts that Quo writes after the call are picked up by
+reading recent calls again for up to `lookbackHours` (24 by default).
+
 ## 0.7.0
 
 ### Mixed-version compatibility with 0.6.0

@@ -12,10 +12,12 @@
   "include": [
     "evals/briefs/src/**/*.ts",
     "evals/search/src/**/*.ts",
+    "evals/speakers/src/**/*.ts",
     "extension/src/**/*.ts",
     "packages/**/*.ts",
     "packages/**/*.tsx",
     "skills/**/*.ts",
+    "plugins/**/*.ts",
     "scripts/**/*.ts",
     "scripts/**/*.mts",
     "bench/**/*.ts",

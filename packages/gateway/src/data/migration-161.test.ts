@@ -8,7 +8,7 @@ import {
   createCorpusAuthorization,
   externalAnswerOwnerId,
 } from "../access/corpus-authorization.js";
-import { LATEST_SCHEMA_VERSION, runMigrations } from "./migrations.js";
+import { LATEST_SCHEMA_VERSION, LEGACY_SCHEMA_HEAD, runMigrations } from "./migrations.js";
 import { runSchemaSetup } from "./schema.js";
 import { migrateAnswerOwnersToStableScope } from "./migration-161-answer-owner-scope.js";
 import type { Db } from "./types.js";
@@ -73,6 +73,7 @@ describe("migration 161", () => {
           releaseMode: "reviewed",
           policyFamilyId: POLICY_FAMILY,
           policyRevision: POLICY_ONE,
+          watches: "off",
           privacyPolicy: "First fictional policy.",
         },
       ],
@@ -133,6 +134,7 @@ describe("migration 161", () => {
           releaseMode: "reviewed",
           policyFamilyId: POLICY_FAMILY,
           policyRevision: POLICY_TWO,
+          watches: "off",
           privacyPolicy: "Second fictional policy.",
         },
       ],
@@ -208,7 +210,7 @@ describe("migration 161", () => {
         )
         .all()
         .map((row) => row.version),
-    ).toEqual(Array.from({ length: LATEST_SCHEMA_VERSION - 157 }, (_, index) => 158 + index));
+    ).toEqual(Array.from({ length: LEGACY_SCHEMA_HEAD - 157 }, (_, index) => 158 + index));
     expect(
       db
         .prepare<[], { name: string }>("SELECT name FROM pragma_table_info('devices')")

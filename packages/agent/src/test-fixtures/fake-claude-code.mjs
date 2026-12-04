@@ -18,12 +18,25 @@
  *                                  permission-request | foreign-result |
  *                                  unknown-block | stream-native-tool |
  *                                  unknown-omnesis-tool | native-then-call |
+ *                                  bare-tool | bare-unknown-tool |
+ *                                  bare-before-init | foreign-mcp-tool |
  *                                  silent | auth-error | hang | exit
  *   OMNESIS_FAKE_CLAUDE_LIST_MODELS "fail" answers list_models with an error
  *   OMNESIS_FAKE_CLAUDE_TOOL       tool the `tool` scenario calls (default: the first)
  *   OMNESIS_FAKE_CLAUDE_MESSAGE_ID every assistant message carries this API message
  *                                  id, as when one request spans several messages
  *   OMNESIS_FAKE_CLAUDE_TOOL_ARGS  JSON arguments for the `tool` scenario
+ *   OMNESIS_FAKE_CLAUDE_BARE_CALLS how many times the `bare-tool` scenario calls
+ *                                  the first tool by its bare name, each refused
+ *                                  as the CLI refuses a name it does not offer,
+ *                                  before it runs the `tool` scenario (default 1)
+ *   OMNESIS_FAKE_CLAUDE_BARE_RESULT "ok" answers each bare call with a result
+ *                                  that is not an error, "repeat" answers it twice,
+ *                                  "reuse-id" gives the offered call that follows
+ *                                  the first bare call's id, "no-id" sends each
+ *                                  bare call without an id, "after-call" makes
+ *                                  one more bare call under the offered call's id
+ *                                  once that call has run
  *   OMNESIS_FAKE_CLAUDE_TOOL_PROGRESS "own" reports progress on the `tool`
  *                                  scenario's call, "heartbeat" sends the
  *                                  CLI's 30-second heartbeat for it (its id
@@ -103,6 +116,7 @@ function pickEnv() {
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
     "DISABLE_AUTOUPDATER",
     "CLAUDE_CONFIG_DIR",
+    "MAX_MCP_OUTPUT_TOKENS",
   ]) {
     if (env[key] !== undefined) out[key] = env[key];
   }
@@ -251,6 +265,10 @@ async function runTurn() {
     result({ result: "Done without a session report." });
     return;
   }
+  if (scenario === "bare-before-init" && tools.length > 0) {
+    bareCall(tools[0].name, "toolu_bare_early");
+    return;
+  }
   send({
     type: "system",
     subtype: "init",
@@ -357,6 +375,16 @@ async function runTurn() {
     return;
   }
 
+  if (scenario === "bare-unknown-tool") {
+    assistant([{ type: "tool_use", id: "toolu_x", name: "delete_everything", input: {} }]);
+    return;
+  }
+
+  if (scenario === "foreign-mcp-tool") {
+    assistant([{ type: "tool_use", id: "toolu_x", name: "mcp__files__read_file", input: {} }]);
+    return;
+  }
+
   if (scenario === "native-then-call" && tools.length > 0) {
     assistant([{ type: "tool_use", id: "toolu_native", name: "Bash", input: { command: "ls" } }]);
     await mcp("tools/call", { name: tools[0].name, arguments: { query: "x" } });
@@ -396,9 +424,16 @@ async function runTurn() {
     return;
   }
 
-  if (scenario === "tool" && tools.length > 0) {
+  if ((scenario === "tool" || scenario === "bare-tool") && tools.length > 0) {
     const first = tools.find((tool) => tool.name === env.OMNESIS_FAKE_CLAUDE_TOOL) ?? tools[0];
-    const toolUseId = "toolu_fake_1";
+    if (scenario === "bare-tool") {
+      const calls = Number(env.OMNESIS_FAKE_CLAUDE_BARE_CALLS ?? "1");
+      for (let i = 1; i <= calls; i++) bareCall(first.name, `toolu_bare_${i}`);
+    }
+    const toolUseId =
+      scenario === "bare-tool" && env.OMNESIS_FAKE_CLAUDE_BARE_RESULT === "reuse-id"
+        ? "toolu_bare_1"
+        : "toolu_fake_1";
     const toolArgs = env.OMNESIS_FAKE_CLAUDE_TOOL_ARGS ?? "{}";
     newerCliStatus();
     openMessage({
@@ -443,6 +478,9 @@ async function runTurn() {
       arguments: JSON.parse(env.OMNESIS_FAKE_CLAUDE_TOOL_ARGS ?? "{}"),
       _meta: { "claudecode/toolUseId": toolUseId },
     });
+    if (scenario === "bare-tool" && env.OMNESIS_FAKE_CLAUDE_BARE_RESULT === "after-call") {
+      bareCall(first.name, toolUseId);
+    }
     const text = called.result?.content?.[0]?.text ?? "";
     const answer = `Tool said: ${text}${called.result?.isError ? " (error)" : ""}`;
     newerCliStatus();
@@ -489,6 +527,37 @@ async function runTurn() {
     ...(subtype === "success" ? { result: text } : { errors: [text] }),
     ...(env.OMNESIS_FAKE_CLAUDE_API_ERROR || subtype !== "success" ? { is_error: true } : {}),
   });
+}
+
+/**
+ * The model calling `name` bare, streamed and then whole, and the CLI's
+ * answer: the error it gives any tool the session does not offer.
+ */
+function bareCall(name, id) {
+  const mode = env.OMNESIS_FAKE_CLAUDE_BARE_RESULT;
+  const block = { type: "tool_use", ...(mode === "no-id" ? {} : { id }), name, input: {} };
+  streamEvent({ type: "content_block_start", index: 0, content_block: block });
+  assistant([{ ...block, input: { query: "x" } }]);
+  for (let i = 0; i < (mode === "repeat" ? 2 : 1); i++) {
+    send({
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: id,
+            content:
+              mode === "ok"
+                ? "listing"
+                : `<tool_use_error>Error: No such tool available: ${name}</tool_use_error>`,
+            is_error: mode !== "ok",
+          },
+        ],
+      },
+      session_id: sessionId,
+    });
+  }
 }
 
 /** The message the CLI synthesizes for a failed API request, its `error` set. */

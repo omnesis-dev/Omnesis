@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "chrome-extension",
-  "productVersion": "0.7.8",
+  "productVersion": "0.8.1",
   "sourceRepository": "https://github.com/omnesis-dev/Omnesis",
   "sourceAvailability": "on-request",
   "supportContact": "contact@omnesis.dev",
@@ -19,6 +19,26 @@
     {
       "method": "POST",
       "path": "/devices/pair",
+      "authenticated": false
+    },
+    {
+      "method": "GET",
+      "path": "/devices/account/config",
+      "authenticated": false
+    },
+    {
+      "method": "POST",
+      "path": "/devices/account/challenge",
+      "authenticated": false
+    },
+    {
+      "method": "POST",
+      "path": "/devices/account/request",
+      "authenticated": false
+    },
+    {
+      "method": "POST",
+      "path": "/devices/account/poll",
       "authenticated": false
     },
     {
@@ -47,6 +67,11 @@
       "authenticated": true
     },
     {
+      "method": "PUT",
+      "path": "/web-capture-policy/screenshots",
+      "authenticated": true
+    },
+    {
       "method": "POST",
       "path": "/documents",
       "authenticated": true
@@ -54,6 +79,11 @@
     {
       "method": "POST",
       "path": "/analytics/ingest",
+      "authenticated": true
+    },
+    {
+      "method": "PUT",
+      "path": "/documents/preview",
       "authenticated": true
     },
     {

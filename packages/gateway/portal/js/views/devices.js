@@ -13,7 +13,6 @@ import {
   listDevices,
   pairDevice,
   revokeDevice,
-  forgetDevice,
   listTokens,
   revokeTokenById,
   getNetworkIdentities,
@@ -28,13 +27,15 @@ import {
   getAccessOverview,
   setDeviceAccessLevel,
 } from "../api.js";
+import { DeviceForgetDialog } from "./device-forget.js";
+import { RowActionMenu } from "../components/row-action-menu.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { CopyBlock, CopyValue } from "../components/copy-button.js";
 import { navigate, replaceRoute } from "../lib/router.js";
 import { accessLevels, accessRules, errorMessage, overviewPolicies } from "./access/shared.js";
 import { answerPrivacySummary, reachSummary } from "./access/terms.js";
 import { CHROME_WEB_STORE_URL } from "../lib/extension-links.js";
-import { TESTFLIGHT_URL } from "../lib/ios-links.js";
+import { APP_STORE_URL, TESTFLIGHT_URL } from "../lib/ios-links.js";
 import { ANDROID_OPT_IN_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
 import { KindIcon, PairKindIcon } from "../lib/device-kind-icon.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
@@ -157,130 +158,15 @@ const KIND_LABELS = {
 };
 
 
-/**
- * ARIA menu keyboard navigation. Wired on the `role="menu"` container —
- * arrow keys cycle focus across the visible `role="menuitem"` buttons,
- * Home/End jump to the first/last, Escape closes the popover. Matches
- * the WAI-ARIA Authoring Practices recommendation for a vertical
- * `menu`.
- */
-function handleMenuKeyNav(event, onClose) {
-  const items = Array.from(event.currentTarget.querySelectorAll('[role="menuitem"]'));
-  if (items.length === 0) return;
-  const idx = items.indexOf(document.activeElement);
-  if (event.key === "ArrowDown") {
-    event.preventDefault();
-    items[(idx + 1 + items.length) % items.length]?.focus();
-  } else if (event.key === "ArrowUp") {
-    event.preventDefault();
-    items[(idx - 1 + items.length) % items.length]?.focus();
-  } else if (event.key === "Home") {
-    event.preventDefault();
-    items[0]?.focus();
-  } else if (event.key === "End") {
-    event.preventDefault();
-    items[items.length - 1]?.focus();
-  } else if (event.key === "Escape" && onClose) {
-    event.preventDefault();
-    onClose();
-  }
-}
-
-/**
- * Kebab (⋯) popover for per-device actions. Mirrors `SourceActionMenu`
- * on the Sources view — fixed-positioned so the popover escapes the
- * table wrapper's overflow clipping; flips above the trigger when there
- * isn't room below; closes on outside-click / Escape / scroll. Reuses
- * the `.source-action-*` styles which are layout-only, not source-
- * specific.
- */
 function DeviceActionMenu({ onRepair, repairDisabled, onRevoke, onForget, onUpdate, revoked }) {
-  const [open, setOpen] = useState(false);
-  const [style, setStyle] = useState(null);
-  const triggerRef = useRef(null);
-  const menuRef = useRef(null);
-
-  function toggle() {
-    if (open) { setOpen(false); return; }
-    const rect = triggerRef.current.getBoundingClientRect();
-    const menuH = 48; // approximate height of the single-item menu
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const flipped = spaceBelow < menuH && rect.top > menuH;
-    const right = window.innerWidth - rect.right;
-    setStyle(flipped
-      ? { bottom: (window.innerHeight - rect.top + 4) + "px", right: right + "px" }
-      : { top: (rect.bottom + 4) + "px", right: right + "px" });
-    setOpen(true);
-  }
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocMouse = (e) => {
-      if (menuRef.current?.contains(e.target)) return;
-      if (triggerRef.current?.contains(e.target)) return;
-      setOpen(false);
-    };
-    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
-    const onScroll = () => setOpen(false);
-    document.addEventListener("mousedown", onDocMouse);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
-    return () => {
-      document.removeEventListener("mousedown", onDocMouse);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [open]);
-
-  const run = (fn) => () => { setOpen(false); fn(); };
-  const styleStr = style ? Object.entries(style).map(([k, v]) => `${k}:${v}`).join(";") : "";
-
-  return html`
-    <div class="source-action-menu">
-      <button
-        ref=${triggerRef}
-        class="btn-tiny source-action-trigger"
-        title="Actions"
-        aria-label="Device actions"
-        aria-haspopup="menu"
-        aria-expanded=${open}
-        onClick=${toggle}
-      >⋯</button>
-      ${open && html`
-        <div ref=${menuRef} class="source-action-popover" role="menu" style=${styleStr}
-          onKeyDown=${(e) => handleMenuKeyNav(e, () => setOpen(false))}>
-          ${onUpdate && html`
-            <button class="source-action-item" role="menuitem" onClick=${run(onUpdate)}>
-              Update device
-            </button>
-          `}
-          ${onRepair && html`
-            <button
-              class="source-action-item"
-              role="menuitem"
-              disabled=${repairDisabled}
-              title=${repairDisabled ? "Stop or revoke this device before repairing it." : undefined}
-              onClick=${run(onRepair)}
-            >
-              Repair device
-            </button>
-          `}
-          ${!revoked && html`
-            <button class="source-action-item danger" role="menuitem" onClick=${run(onRevoke)}>
-              Revoke device
-            </button>
-          `}
-          ${revoked && html`
-            <button class="source-action-item danger" role="menuitem" onClick=${run(onForget)}>
-              Forget device
-            </button>
-          `}
-        </div>
-      `}
-    </div>
-  `;
+  const items = [
+    ...(onUpdate ? [{ label: "Update device", onSelect: onUpdate }] : []),
+    ...(onRepair ? [{ label: "Repair device", onSelect: onRepair, disabled: repairDisabled, title: repairDisabled ? "Stop or revoke this device before repairing it." : undefined }] : []),
+    revoked ? { label: "Forget device", danger: true, onSelect: onForget } : { label: "Revoke device", danger: true, onSelect: onRevoke },
+  ];
+  return html`<${RowActionMenu} label="Device actions"
+    className="source-action-menu" triggerClass="source-action-trigger"
+    popoverClass="source-action-popover" itemClass="source-action-item" items=${items} />`;
 }
 
 /**
@@ -332,7 +218,8 @@ export function PhoneAppInstall({ kind }) {
   return html`<p class="devices-pair-ext-note devices-app-install">
     Don't have the Omnesis app yet?${" "}
     ${kind === "ios"
-      ? html`${external(TESTFLIGHT_URL, "Install it with TestFlight")}.`
+      ? html`Choose ${external(APP_STORE_URL, "App Store (stable)")} or${" "}
+          ${external(TESTFLIGHT_URL, "TestFlight (beta)")}.`
       : html`${external(ANDROID_TESTER_GROUP_URL, "Join the tester group")}, then${" "}
           ${external(ANDROID_OPT_IN_URL, "opt in on Google Play")} with the same Google account.`}${" "}
     ${external(MOBILE_APPS_DOCS_URL, "Getting the apps in the docs")}
@@ -1381,7 +1268,7 @@ export function resolvePairKindRequest(pairKindRequest) {
   return DEVICE_KINDS.includes(pairKindRequest) ? pairKindRequest : null;
 }
 
-export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tailscaleEmbed = false } = {}) {
+export function DevicesView({ pairKindRequest = null, focusDeviceId = null, deviceActionRequest = null, tailscaleEmbed = false } = {}) {
   const requestedPairKind = resolvePairKindRequest(pairKindRequest);
   const [devices, setDevices] = useState([]);
   const [tokens, setTokens] = useState([]);
@@ -1391,6 +1278,8 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
   const [doctorError, setDoctorError] = useState(null);
   const doctorRequestGeneration = useRef(0);
   const refreshSequence = useRef(0);
+  const activeRefresh = useRef(null);
+  const mounted = useRef(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -1413,6 +1302,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
 
   // Confirmation state also holds action errors, independently of roster polling.
   const [confirmState, setConfirmState] = useState(null);
+  const [forgetTarget, setForgetTarget] = useState(null);
   const confirmPending = useRef(false);
 
   // Device id backing the current portal session (from /whoami) — pins the
@@ -1456,19 +1346,32 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
     );
   }
 
-  async function refresh() {
+  async function refresh({ passive = false } = {}) {
+    if (!mounted.current) return;
+    // A slow read keeps its deadline: the three-second poll must not repeatedly
+    // replace it before it can answer. Changes still replace an older snapshot.
+    if (passive && activeRefresh.current && !activeRefresh.current.signal.aborted) return;
+    activeRefresh.current?.abort();
+    const controller = new AbortController();
+    activeRefresh.current = controller;
     const sequence = ++refreshSequence.current;
     const doctorGeneration = doctorRequestGeneration.current;
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 10_000);
     try {
       const [d, t, doctorResult] = await Promise.all([
-        listDevices(),
-        listTokens(),
-        getFleetDoctor().then(
+        listDevices(controller.signal),
+        listTokens(undefined, controller.signal),
+        getFleetDoctor(controller.signal).then(
           (value) => ({ value, error: null }),
           (error) => ({ value: null, error }),
         ),
       ]);
       if (sequence !== refreshSequence.current) return;
+      if (controller.signal.aborted) throw new Error("Request aborted");
       setDevices(d.items || []);
       setTokens(t.items || []);
       if (doctorResult.value && doctorGeneration === doctorRequestGeneration.current) {
@@ -1477,18 +1380,26 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
       if (doctorGeneration === doctorRequestGeneration.current) {
         setDoctorError(
           doctorResult.error
-            ? `Health status: ${String(doctorResult.error.message || doctorResult.error)}`
+            ? timedOut
+              ? "Health status: The gateway didn't answer in time."
+              : `Health status: ${String(doctorResult.error.message || doctorResult.error)}`
             : null,
         );
       }
       setError(null);
     } catch (e) {
-      if (sequence === refreshSequence.current) setError(String(e.message || e));
+      if (sequence === refreshSequence.current)
+        setError(timedOut ? "The gateway didn't answer in time. Check the connection and try again." : String(e.message || e));
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+      if (activeRefresh.current === controller) activeRefresh.current = null;
+      if (sequence === refreshSequence.current) setLoading(false);
     }
-    if (sequence === refreshSequence.current) setLoading(false);
   }
 
   useEffect(() => {
+    mounted.current = true;
     refresh();
     // Best effort, and deliberately not fatal: without it the update actions
     // are simply absent, which is a far better failure than a Devices page
@@ -1496,8 +1407,15 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
     fleetUpdateTarget()
       .then((res) => setUpdateTarget(res.targetVersion))
       .catch(() => setUpdateTarget(null));
+    return () => {
+      mounted.current = false;
+      refreshSequence.current += 1;
+      const controller = activeRefresh.current;
+      activeRefresh.current = null;
+      controller?.abort();
+    };
   }, []);
-  useVisiblePoll(refresh, 3000);
+  useVisiblePoll(() => refresh({ passive: true }), 3000);
 
   useEffect(() => {
     (async () => {
@@ -1523,8 +1441,10 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
   }, []);
 
   async function refreshAccessOverview() {
+    if (!mounted.current) return;
     try {
-      setAccessOverview(await getAccessOverview());
+      const next = await getAccessOverview();
+      if (mounted.current) setAccessOverview(next);
     } catch {
       // Non-fatal — without the overview the access-level picker stays hidden.
     }
@@ -1576,6 +1496,34 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
     }, 0);
   }, [focusDeviceId, devices]);
 
+  // Consume action links before opening a flow, so refresh and polling cannot
+  // mint another code or reopen a dismissed confirmation.
+  const deviceActionRef = useRef(null);
+  useEffect(() => {
+    if (!deviceActionRequest) {
+      deviceActionRef.current = null;
+      return;
+    }
+    if (loading || !focusDeviceId || !["repair", "forget"].includes(deviceActionRequest)) return;
+    const key = `${focusDeviceId}:${deviceActionRequest}`;
+    if (deviceActionRef.current === key) return;
+    deviceActionRef.current = key;
+    replaceRoute(`${DEVICES_PATH}?device=${encodeURIComponent(focusDeviceId)}`);
+    const device = devices.find((d) => d.id === focusDeviceId);
+    if (!device) {
+      setError("This device is no longer available.");
+      return;
+    }
+    if (deviceActionRequest === "forget") {
+      handleForgetDevice(device.id, device.name);
+    } else if (device.kind !== "portal" && (device.revokedAt || !device.online)) {
+      openRepairPage(device);
+      handlePair(null, device);
+    } else {
+      setError("This device cannot be repaired. Stop or revoke it first; browser sessions must be paired again.");
+    }
+  }, [deviceActionRequest, focusDeviceId, loading, devices]);
+
   function toggleExpand(id) {
     setExpandedIds((prev) => {
       const next = new Set(prev);
@@ -1585,39 +1533,38 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
     });
   }
 
-  async function handlePair(e) {
-    e.preventDefault();
+  async function handlePair(e, target = repairTarget) {
+    e?.preventDefault();
     const generation = ++pairRequestGeneration.current;
-    const targetId = repairTarget?.id ?? null;
     setPairResult(null);
     setPairError(null);
     setPairing(true);
     try {
       // Other than an integration, the device names itself at redeem;
       // `omnesis devices rename` changes the display name afterwards.
-      const kind = repairTarget?.kind ?? pairKind;
+      const kind = target?.kind ?? pairKind;
       // An integration's access level is chosen with its code, from this portal session.
       const level =
-        kind === "integration" && !repairTarget && accessOverview
+        kind === "integration" && !target && accessOverview
           ? answerLevelsOf(accessOverview).find((candidate) => candidate.id === pairLevelId)
           : undefined;
       // An integration is named for what it is; other kinds name themselves at redeem.
-      const name = kind === "integration" && !repairTarget ? pairName.trim() : "";
+      const name = kind === "integration" && !target ? pairName.trim() : "";
       const res = await pairDevice({
         kind,
-        ...(repairTarget ? { repairDeviceId: repairTarget.id } : {}),
+        ...(target ? { repairDeviceId: target.id } : {}),
         ...(name ? { name } : {}),
         ...(level ? { accessLevelId: level.id } : {}),
       });
       // Stash `kind` on the result so the UI knows whether to render the
       // iOS QR flow vs. the curl snippet.
-      if (pairRequestGeneration.current === generation && (repairTarget?.id ?? null) === targetId) {
+      if (pairRequestGeneration.current === generation) {
         // A repaired integration comes back on the level it kept.
         const kept =
-          repairTarget && accessOverview
-            ? answerLevelsOf(accessOverview).find((candidate) => candidate.id === repairTarget.accessLevelId)
+          target && accessOverview
+            ? answerLevelsOf(accessOverview).find((candidate) => candidate.id === target.accessLevelId)
             : undefined;
-        setPairResult({ ...res, kind, repair: !!repairTarget, accessLevelName: (level ?? kept)?.name ?? null });
+        setPairResult({ ...res, kind, repair: !!target, accessLevelName: (level ?? kept)?.name ?? null });
       }
     } catch (e) {
       if (pairRequestGeneration.current === generation) {
@@ -1658,16 +1605,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
   }
 
   function handleForgetDevice(id, name) {
-    setConfirmState({
-      title: `Forget device "${name}"?`,
-      body: "Deletes the device permanently. Refused while it still hosts sources — move or remove them first.",
-      confirmLabel: "Forget",
-      destructive: true,
-      onConfirm: async () => {
-        await forgetDevice(id);
-        await refresh();
-      },
-    });
+    setForgetTarget({ id, name });
   }
 
   function handleWithdrawRelayConsent(device) {
@@ -1942,7 +1880,10 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
           </div>
 
           <${WaitingDevices} tailscaleEmbed=${tailscaleEmbed} />
-          ${error && html`<div class="devices-banner error">${error}</div>`}
+          ${error && html`<div class="devices-banner error" role="alert">
+            <span>${error}</span>
+            <button type="button" class="btn-secondary" onClick=${() => refresh()}>Try again</button>
+          </div>`}
           ${doctorError && html`<div class="devices-banner error">${doctorError}</div>`}
           ${showHealthProgress && !doctorError && html`
             <${FleetHealthProgress} healthByDevice=${doctorByDevice} requesting=${doctorRequesting} />
@@ -1987,6 +1928,12 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
                 </div>
               `}
         `}
+      ${forgetTarget && html`<${DeviceForgetDialog}
+        key=${forgetTarget.id}
+        device=${forgetTarget}
+        onClose=${() => setForgetTarget(null)}
+        onForgotten=${async () => { setForgetTarget(null); await refresh(); }}
+      />`}
       <${ConfirmModal}
         open=${!!confirmState}
         title=${confirmState?.title}
@@ -2010,9 +1957,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, tail
             setConfirmState((state) => ({
               ...state,
               pending: false,
-              error: err?.code === "DEVICE_STILL_HOSTS_SOURCES"
-                ? "This device still hosts sources. Move or remove them from Sources before forgetting it."
-                : sentence(errorMessage(err, "The action could not be completed.")),
+              error: sentence(errorMessage(err, "The action could not be completed.")),
             }));
           } finally {
             confirmPending.current = false;

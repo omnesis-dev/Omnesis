@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, type FSWatcher } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { ConfigStore } from "../config-store.js";
@@ -19,10 +21,32 @@ const fakeClaude = fileURLToPath(
   new URL("../../../agent/src/test-fixtures/fake-claude-code.mjs", import.meta.url),
 );
 
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+const { watchers } = vi.hoisted(() => ({ watchers: new Set<FSWatcher>() }));
+
+// Keep the real directory watcher so fixture cleanup can join its native close.
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    watch(...args: unknown[]): FSWatcher {
+      const watcher = Reflect.apply(actual.watch, actual, args) as FSWatcher;
+      watchers.add(watcher);
+      watcher.once("close", () => watchers.delete(watcher));
+      return watcher;
+    },
+  };
 });
+
+const dirs: string[] = [];
+const stores = new Set<ConfigStore>();
+async function cleanupFixtures(): Promise<void> {
+  const closed = [...watchers].map((watcher) => once(watcher, "close"));
+  for (const store of stores) store.stop();
+  stores.clear();
+  await Promise.all(closed);
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+}
+afterEach(cleanupFixtures);
 
 function service(
   env: Record<string, string> = {},
@@ -132,10 +156,41 @@ describe("ClaudeCodeService status", () => {
 describe("ClaudeCodeService agent setup", () => {
   async function store(configDir: string, agent?: string) {
     const configStore = new ConfigStore({ filePath: join(configDir, "omnesis.json") });
+    stores.add(configStore);
     await configStore.load();
     if (agent) await configStore.patch({ inference: { assignments: { agent } } });
     return configStore;
   }
+
+  it("keeps fixture state until its configuration watcher has physically closed", async () => {
+    const { configDir } = service();
+    await store(configDir);
+    const watcher = [...watchers].at(-1)!;
+    const physicallyClosed = once(watcher, "close");
+    const realClose = watcher.close.bind(watcher);
+    let markClosing!: () => void;
+    const closing = new Promise<void>((resolve) => {
+      markClosing = resolve;
+    });
+    const heldClose = vi.spyOn(watcher, "close").mockImplementation(() => {
+      markClosing();
+    });
+    const cleanup = cleanupFixtures();
+    try {
+      const first = await Promise.race([
+        closing.then(() => "closing"),
+        cleanup.then(() => "removed"),
+      ]);
+      expect(first).toBe("closing");
+      expect(existsSync(configDir)).toBe(true);
+    } finally {
+      heldClose.mockRestore();
+      realClose();
+      await physicallyClosed;
+      await cleanup;
+    }
+    expect(existsSync(configDir)).toBe(false);
+  });
 
   it("enables remote inference and assigns an unassigned agent", async () => {
     const { service: svc, configDir } = service();

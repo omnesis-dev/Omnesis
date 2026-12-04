@@ -151,3 +151,24 @@ test.skipIf(process.platform !== "win32")(
     }
   },
 );
+
+test("the auth subprocess never inherits the Cloudflare Access service token", () => {
+  const env = authSubprocessEnvironment(
+    "/home/maya/.config/omnesis",
+    {
+      PATH: "/usr/bin",
+      OMNESIS_GATEWAY_URL: "https://omnesis.example.com",
+      OMNESIS_ACCESS_CLIENT_ID: "0a1b2c3d.access",
+      OMNESIS_ACCESS_CLIENT_SECRET: "fictional-inline-secret",
+      OMNESIS_ACCESS_CLIENT_SECRET_FILE: "/run/secrets/access",
+      OMNESIS_ACCESS_GATEWAY_URL: "https://omnesis.example.com",
+      OMNESIS_LOG_FILE: "/tmp/collector.log",
+    },
+    "linux",
+  );
+  expect(env).toEqual({
+    PATH: "/usr/bin",
+    OMNESIS_GATEWAY_URL: "https://omnesis.example.com",
+    OMNESIS_CONFIG_DIR: "/home/maya/.config/omnesis",
+  });
+});

@@ -334,7 +334,7 @@ func accessCapabilityHoldings(rules: [AccessGrantRule]) -> AccessCapabilityHoldi
             holdings.notes = true
         case .direct:
             holdings.direct = true
-        case .answer(_, let release):
+        case .answer(_, let release, _):
             holdings.answer = true
             holdings.answerUnreviewed = release == .unreviewed
         }
@@ -391,6 +391,53 @@ func accessSourceBoundaryError(
 /// Nothing else about a connection means anything until it grants something.
 let accessNoCapabilityMessage = "Select at least one capability."
 
+/// Why Answer cannot keep watches as drawn. A connection learns what a watch
+/// saw only by asking Answer, and a watch's evidence cannot be narrowed to
+/// selected sources, so watches need Answer over every source. The gateway
+/// refuses the same combination.
+let accessWatchesNeedAnswerMessage =
+    "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer."
+
+/// What the watches box says while Answer is narrower than every source.
+let accessWatchesBlockedDetail = accessWatchesNeedAnswerMessage
+    + " Allow every source above and choose “Allow it automatically” for new sources."
+
+/// What the watches box says when it can be checked.
+let accessWatchesDetail = "An agent can ask Omnesis to tell it when something happens."
+
+/// One way of approving the watches Answer's connections create, as the
+/// choice beneath the watches box offers it.
+struct AccessWatchApprovalOption: Equatable {
+    let value: AccessWatchApproval
+    let title: String
+    let detail: String
+}
+
+/// The two ways a checked watches box can approve each watch, in the order
+/// the portal offers them: the privacy policy decides, or the owner does.
+let accessWatchApprovalOptions = [
+    AccessWatchApprovalOption(
+        value: .policy,
+        title: "Follow the privacy policy",
+        detail: "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you."
+    ),
+    AccessWatchApprovalOption(
+        value: .ask,
+        title: "Ask me for every watch",
+        detail: "Nothing an agent creates starts watching until you approve it."
+    ),
+]
+
+/// The review's line under Answer for a grant that keeps watches: who
+/// approves each one. Nil when watches are off.
+func accessWatchesReviewSummary(_ watches: AccessWatchApproval) -> String? {
+    switch watches {
+    case .off: nil
+    case .policy: "Keeps watches your privacy policy allows."
+    case .ask: "Keeps watches you approve."
+    }
+}
+
 enum AccessAuthorizationStep: CaseIterable, Hashable {
     case connection
     case permissions
@@ -444,6 +491,15 @@ func accessAuthorizationPrefix(_ value: String, maxUTF16Length: Int) -> String {
 /// belong to is the Connection step's choice.
 struct AccessAuthorizationFormState {
     var notesEnabled = false
+    /// Answer's watches option: whether its connections may keep watches and
+    /// who approves each one. Checking the box turns it to `policy`, and the
+    /// choice beneath it switches between `policy` and `ask`; a prefilled
+    /// value is sent back unchanged unless one of them is touched.
+    var watches = AccessWatchApproval.off
+    /// Whether the watches box is shown beside Answer: the gateway has Omnesis
+    /// Lab's Watches on, or the rules it opened from already keep watches, so
+    /// they can be turned off.
+    var watchesOffered = false
     var directEnabled = false
     var answerEnabled = true
     var directSources: AccessSourceSelectionState
@@ -470,11 +526,13 @@ struct AccessAuthorizationFormState {
     static func opening(
         request: AccessAuthorizationRequest,
         overview: AccessOverview,
-        prefill: [AccessGrantRule]?
+        prefill: [AccessGrantRule]?,
+        offerWatches: Bool = false
     )
         -> AccessAuthorizationFormState {
         var form = AccessAuthorizationFormState(sourceIds: overview.availableSourceIds)
         form.populate(request: request, overview: overview, prefill: prefill)
+        form.watchesOffered = offerWatches || form.keepsWatches
         return form
     }
 
@@ -501,6 +559,7 @@ struct AccessAuthorizationFormState {
         }
         let known = overview.availableSourceIds
         notesEnabled = false
+        watches = .off
         directEnabled = false
         answerEnabled = false
         var directBoundary: AccessSourceBoundary?
@@ -513,8 +572,9 @@ struct AccessAuthorizationFormState {
                 directEnabled = true
                 directBoundary = sources
                 directSources = AccessSourceSelectionState(boundary: sources, knownSourceIds: known)
-            case .answer(let sources, let release):
+            case .answer(let sources, let release, let watchApproval):
                 answerEnabled = true
+                watches = watchApproval
                 answerBoundary = sources
                 answerSources = AccessSourceSelectionState(boundary: sources, knownSourceIds: known)
                 switch release {
@@ -551,6 +611,37 @@ struct AccessAuthorizationFormState {
             notes: notesEnabled,
             answerUnreviewed: answer && answerRelease == .unreviewed
         )
+    }
+
+    /// Whether Answer's connections may keep watches, whoever approves them.
+    var keepsWatches: Bool {
+        watches != .off
+    }
+
+    /// The watches box: checking it lets the privacy policy decide each
+    /// watch, as the portal does, and unchecking it removes the option.
+    mutating func setKeepsWatches(_ on: Bool) {
+        watches = on ? .policy : .off
+    }
+
+    /// Whether the watches box belongs on screen: beside an active Answer,
+    /// where the form offers it.
+    func showsWatches(request: AccessAuthorizationRequest) -> Bool {
+        watchesOffered && answerActive(request: request)
+    }
+
+    /// Whether Answer reads every source, which keeping watches requires.
+    func answerReadsEverySource(overview: AccessOverview) -> Bool {
+        let boundary = answerSources.boundary(knownSourceIds: overview.availableSourceIds)
+        return boundary.mode == .all || (boundary.mode == .denylist && boundary.sourceIds.isEmpty)
+    }
+
+    /// Why the form cannot keep the watches it holds, or nil when it can.
+    /// Without Answer there is no rule to carry them, so switching Answer off
+    /// drops them rather than refusing.
+    func watchesError(request: AccessAuthorizationRequest, overview: AccessOverview) -> String? {
+        guard keepsWatches, answerActive(request: request) else { return nil }
+        return answerReadsEverySource(overview: overview) ? nil : accessWatchesNeedAnswerMessage
     }
 
     /// The scopes this grant asks the owner to draw a source list for, in slot
@@ -597,6 +688,7 @@ struct AccessAuthorizationFormState {
     )
         -> [AccessGrantRule] {
         let known = overview.availableSourceIds
+        guard watchesError(request: request, overview: overview) == nil else { return [] }
         var result: [AccessGrantRule] = notesEnabled ? [.notes] : []
         if directEnabled {
             let selection = sources(
@@ -619,7 +711,7 @@ struct AccessAuthorizationFormState {
             }
             let boundary = answerSources.boundary(knownSourceIds: known)
             guard boundary.sourceIds.count <= accessMaxSourceSelections else { return [] }
-            result.append(.answer(sources: boundary, release: release))
+            result.append(.answer(sources: boundary, release: release, watches: watches))
         }
         return result
     }

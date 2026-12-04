@@ -29,6 +29,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.omnesis.android.transport.SyncProgressSink
 
 /**
  * Sync-engine behavior against the androidx [FakeHealthConnectClient]: baseline,
@@ -51,6 +52,12 @@ class HealthConnectSourceTest {
     private val otherPackage = "com.example.fittracker"
     private val fixedNow = Instant.parse("2030-01-01T00:00:00Z")
     private val t0 = Instant.parse("2026-06-10T08:00:00Z")
+
+    // These tests exercise the ordinary baseline/delta path. Complete-history
+    // permission and table-wide recovery are covered in HealthPresenceRecoveryTest.
+    private fun ordinaryPermissions() = FakePermissionController(grantAll = true).apply {
+        revokePermission(androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
+    }
 
     private fun source(
         fake: FakeHealthConnectClient,
@@ -103,7 +110,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun baselineEmitsAllRecordsAndStoresTokens() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(70.0), weight(70.4, t0.plusSeconds(86400)), weight(70.2, t0.plusSeconds(2 * 86400))))
         fake.insertRecords(listOf(steps(8200), steps(10400, t0.plusSeconds(86400))))
 
@@ -138,7 +145,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun immediateResyncEmitsNothingNew() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(70.0), steps(9100)))
         val first = source(fake).sync(HealthCursor()) {}
 
@@ -157,7 +164,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun newRecordAfterBaselineComesThroughTheDelta() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(70.0)))
         val baseline = source(fake).sync(HealthCursor()) {}
         val weightTokenBefore = baseline.cursor.tokenFor("Weight")
@@ -178,7 +185,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun deletionTombstonesCarryTheDeleteKeyColumn() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         val ids = fake.insertRecords(listOf(weight(70.0), weight(70.5, t0.plusSeconds(86400)))).recordIdsList
         val baseline = source(fake).sync(HealthCursor()) {}
 
@@ -216,7 +223,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun backgroundDenialSkipsTheTypeButKeepsItsToken() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(70.0), steps(8000)))
         val baseline = source(fake).sync(HealthCursor()) {}
         val weightToken = baseline.cursor.tokenFor("Weight")!!
@@ -244,7 +251,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun confirmedRevocationSkipsTheTypeAndDropsItsToken() = runTest {
-        val permissions = FakePermissionController(grantAll = true)
+        val permissions = ordinaryPermissions()
         val fake = FakeHealthConnectClient(permissionController = permissions)
         fake.insertRecords(listOf(weight(70.0), steps(8000)))
         val baseline = source(fake).sync(HealthCursor()) {}
@@ -274,7 +281,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun ioFailureAbortsWithAdvancedCursorAndWellFormedPages() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(70.0)))
         val baseline = source(fake).sync(HealthCursor()) {}
         val weightTokenBefore = baseline.cursor.tokenFor("Weight")
@@ -311,7 +318,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun expiredTokenForcesAFullRebaselineOfTheType() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(70.0), weight(70.3, t0.plusSeconds(86400))))
         val baseline = source(fake).sync(HealthCursor()) {}
         val expiredToken = baseline.cursor.tokenFor("Weight")!!
@@ -333,7 +340,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun disabledCategorySkipsItsTypes() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(70.0), steps(7600)))
         val settings = HealthSettings(InMemoryKeyValueStore())
         settings.setCategory(HealthCategory.BODY, false)
@@ -353,7 +360,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun fanOutRowsAreChunkedToThePageSize() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(heartRate(sampleCount = 25)))
 
         val pages = mutableListOf<HealthPage>()
@@ -372,7 +379,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun recordsWrittenByThisAppAreNotEchoedBack() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         val baseline = source(fake).sync(HealthCursor()) {}
 
         fake.setPackageName(selfPackage)
@@ -392,7 +399,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun baselineExcludesRecordsWrittenByThisApp() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.setPackageName(selfPackage)
         fake.insertRecords(listOf(weight(70.0)))
         fake.setPackageName(otherPackage)
@@ -412,7 +419,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun rewrittenFanOutRecordIsTombstonedBeforeItsRows() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         val recordId = fake.insertRecords(
             listOf(heartRate(sampleCount = 5, metadata = Metadata.manualEntry("hr-rewrite", 1L))),
         ).recordIdsList.single()
@@ -445,7 +452,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun multiPageChangesDrainDeliversEveryRowAndAdvancesTheToken() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         val baseline = source(fake).sync(HealthCursor()) {}
         val weightTokenBefore = baseline.cursor.tokenFor("Weight")
 
@@ -468,7 +475,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun mixedUpsertsAndDeletionsChunkAtThePageSizeBoundary() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         val oldIds = fake.insertRecords(listOf(weight(70.0), weight(70.5, t0.plusSeconds(3600)))).recordIdsList
         val baseline = source(fake, pageSize = 3).sync(HealthCursor()) {}
 
@@ -483,7 +490,7 @@ class HealthConnectSourceTest {
         // Two pre-delete tombstone pages (4 upserted ids chunked at 3), one
         // full row page, one final page with the leftover row + both real
         // deletions — and no empty trailing page.
-        val bodyPages = pages.filter { it.tableName == "hc_body" }
+        val bodyPages = pages.filter { it.tableName == "hc_body" && it.presentKeys == null }
         assertEquals(4, bodyPages.size)
         assertTrue(bodyPages.all { it.records.size + it.deletedIds.size in 1..3 })
         // Every upserted row arrived exactly once.
@@ -505,13 +512,13 @@ class HealthConnectSourceTest {
 
     @Test
     fun baselinePagesThroughTheWholeHistory() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords((0 until 25).map { weight(60.0 + it, t0.plusSeconds(it * 3600L)) })
 
         val pages = mutableListOf<HealthPage>()
         val outcome = source(fake, pageSize = 10).sync(HealthCursor()) { pages += it }
 
-        val bodyPages = pages.filter { it.tableName == "hc_body" }
+        val bodyPages = pages.filter { it.tableName == "hc_body" && it.presentKeys == null }
         assertEquals(listOf(10, 10, 5), bodyPages.map { it.records.size })
         assertEquals(25, bodyPages.flatMap { it.records }.map { it["id"] }.toSet().size)
         assertEquals(25, outcome.upserted)
@@ -521,7 +528,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun onPageFailureKeepsCompletedTokensButNotTheInFlightOne() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(70.0), steps(8000)))
         val baseline = source(fake).sync(HealthCursor()) {}
 
@@ -564,7 +571,7 @@ class HealthConnectSourceTest {
         // newer than the device's module (seen live with MindfulnessSessionRecord
         // on the API 35 image, surfacing as a NoSuchMethodError). One bad type
         // must not abort the drain or lose the other types' tokens.
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(71.5)))
 
         val client = object : HealthConnectClient by fake {
@@ -600,7 +607,7 @@ class HealthConnectSourceTest {
         // type's read, surfacing client-side as an android.os.RemoteException (seen
         // live for WeightRecord: "while parsing a protocol message…"). One bad type
         // must be skipped, not abort the whole sync into an endless retry.
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(71.5), steps(1200)))
 
         var failWeight = true
@@ -645,7 +652,7 @@ class HealthConnectSourceTest {
 
     @Test
     fun providerFailureKeepsExistingTokenAndLastSuccessfulTimestamp() = runTest {
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         val baseline = source(fake).sync(HealthCursor()) {}
         val weightToken = baseline.cursor.tokenFor("Weight")!!
         fake.insertRecords(listOf(steps(3300)))
@@ -670,7 +677,7 @@ class HealthConnectSourceTest {
         // getChanges (delta) for a type while readRecords (baseline) still works for it.
         // The engine must RECOVER by re-baselining — not skip — so data keeps flowing on
         // such devices. Mirrors the expired-token re-baseline path.
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
         fake.insertRecords(listOf(weight(70.0), steps(8000)))
         val baseline = source(fake).sync(HealthCursor()) {}
         val weightToken = baseline.cursor.tokenFor("Weight")!!
@@ -705,14 +712,14 @@ class HealthConnectSourceTest {
         // A misbehaving provider returns a non-null page token that never advances and
         // keeps re-yielding the same records. Baseline MUST terminate (not loop forever
         // flooding the provider) and emit each record exactly once.
-        val fake = FakeHealthConnectClient(permissionController = FakePermissionController(grantAll = true))
-        val stuck = fake.insertRecords(listOf(weight(70.0))).recordIdsList.single()
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
+        val stuck = fake.insertRecords(listOf(weight(70.0), weight(71.0, t0.plusSeconds(3600)))).recordIdsList.first()
         val looping = fake.readRecords(
             ReadRecordsRequest(
                 recordType = WeightRecord::class,
                 timeRangeFilter = androidx.health.connect.client.time.TimeRangeFilter.before(java.time.Instant.now()),
             ),
-        ).records
+        ).records.take(1)
         fake.overrides.readRecords = Stub<ReadRecordsRequest<*>, ReadRecordsResponse<*>> { req ->
             if (req.recordType == WeightRecord::class) {
                 ReadRecordsResponse(looping, pageToken = "never-advances")
@@ -729,6 +736,55 @@ class HealthConnectSourceTest {
         val bodyRows = rowsFor(pages, "hc_body")
         assertEquals(1, bodyRows.size)
         assertEquals(JsonPrimitive(stuck), bodyRows.single()["record_id"])
-        assertNotNull(outcome.cursor.tokenFor("Weight"))
+        assertNull(outcome.cursor.tokenFor("Weight"))
+        assertTrue(outcome.failed.any { "history paging incomplete" in it })
+        fake.overrides.readRecords = Stub<ReadRecordsRequest<*>, ReadRecordsResponse<*>> { null }
+        val retried = mutableListOf<HealthPage>()
+        val recovered = source(fake).sync(outcome.cursor) { retried += it }
+        assertEquals(2, rowsFor(retried, "hc_body").size)
+        assertNotNull(recovered.cursor.tokenFor("Weight"))
+    }
+
+    @Test
+    fun progressCountsEveryCatalogTypeIncludingSkippedOnesAndNamesTheStep() = runTest {
+        val fake = FakeHealthConnectClient(permissionController = ordinaryPermissions())
+        fake.insertRecords(listOf(weight(70.0), steps(8000)))
+        val settings = HealthSettings(InMemoryKeyValueStore())
+        settings.setCategory(HealthCategory.BODY, false)
+        val catalogSize = HealthTypeCatalog.entries.size
+
+        val first = RecordingProgress()
+        val baseline = source(fake, settings).sync(HealthCursor(), first) {}
+
+        // Body types are skipped, yet still counted: the step ends at the catalog's size.
+        assertTrue(baseline.skipped.isNotEmpty())
+        assertEquals(
+            listOf(RecordingProgress.Step("reading-history", "Reading Health Connect history", catalogSize, catalogSize)),
+            first.steps,
+        )
+
+        // Every type it reads now has a token, so the next pass only checks for changes.
+        val second = RecordingProgress()
+        source(fake, settings).sync(baseline.cursor, second) {}
+        assertEquals(
+            listOf(RecordingProgress.Step("checking-changes", "Checking Health Connect for changes", catalogSize, catalogSize)),
+            second.steps,
+        )
+    }
+}
+
+/** Keeps every step a pass names, with how many items it then counted. */
+private class RecordingProgress : SyncProgressSink {
+    data class Step(val key: String, val label: String, val total: Int?, val processed: Int)
+
+    val steps = mutableListOf<Step>()
+
+    override fun phase(key: String, label: String, total: Int?, done: Int) {
+        steps += Step(key, label, total, done)
+    }
+
+    override fun advance(by: Int) {
+        val last = steps.removeAt(steps.lastIndex)
+        steps += last.copy(processed = last.processed + by)
     }
 }

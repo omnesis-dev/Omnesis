@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 export const PLUGIN_MANIFESTS = [
   "plugins/omnesis/plugin.json",
   "plugins/omnesis-claude/.claude-plugin/plugin.json",
+  "plugins/omnesis-watches/.claude-plugin/plugin.json",
   "extension/public/manifest.json",
   "integrations/openclaw-omnesis-plugin/package.json",
 ];

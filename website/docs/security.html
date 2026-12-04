@@ -180,6 +180,13 @@
           offers encryption on a fresh install; this section covers turning it on later, headless
           machines, and recovery.
         </p>
+        <p>
+          Document previews — the page screenshots a browser sends and the thumbnails a Mac
+          collector makes of iMessage photos, videos and PDFs — live in the gateway's preview store
+          (<code>previews.db</code>). When encryption at rest is enabled, this store is encrypted
+          under its own key like the other databases. A thumbnail is served only while its document
+          is readable, and is deleted with it.
+        </p>
 
         <h3 id="encryption-setup">Turn it on</h3>
         <p>
@@ -373,7 +380,11 @@
           recording (such as an <code>.m4a</code> voice memo) from a copy in an owner-only temporary
           folder, removed after the decoder has stopped; uncertain cleanup leaves it for review.
           Private OCR working folders whose process completion was not confirmed are retained across
-          restarts for review. Deleting a file is not secure erasure.
+          restarts for review. A Mac collector writes each iMessage thumbnail it makes to an
+          owner-only temporary folder that is removed once the image is read back. Its thumbnail
+          record (<code>imessage-previews.db</code>, in the source's state folder, owner-only) is
+          not encrypted: it holds no images, but it names each attachment and the conversation and
+          day it belongs to. Deleting a file is not secure erasure.
         </p>
         <p>
           The source originals Omnesis reads, logs, filesystem snapshots and swap are outside
@@ -567,10 +578,10 @@ installing it takes one command as root:
           It needs git and a Node that only root can change, such as your distribution's under
           <code>/usr</code>; a Node installed in a home directory (through nvm, for example) is
           refused. The release is built from source, so use a Node the
-          <a href="install#requirements">source install</a> supports: 24.16 or newer within Node 24,
-          or 26.1 or newer. <code>--no-keyring</code> installs without encryption at rest, and
-          <code>--keyring-passphrase-file</code> uses your own passphrase, which root copies into
-          <code>/etc/omnesis-gateway</code>. <code>--port</code> sets the gateway's port.
+          <a href="install#requirements">source install</a> supports: 24.22.1 or newer within Node
+          24, or 26.12.1 or newer. <code>--no-keyring</code> installs without encryption at rest,
+          and <code>--keyring-passphrase-file</code> uses your own passphrase, which root copies
+          into <code>/etc/omnesis-gateway</code>. <code>--port</code> sets the gateway's port.
         </p>
         <p>
           It is a new gateway, never your existing one moved: devices pair with it again and sources

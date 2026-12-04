@@ -10,6 +10,7 @@ import dev.omnesis.android.feature.calllog.CallLogIntegration
 import dev.omnesis.android.feature.calllog.CallLogSessionProvider
 import dev.omnesis.android.feature.calllog.CallLogSettings
 import dev.omnesis.android.feature.calllog.CallLogSyncCoordinator
+import dev.omnesis.android.transport.SyncPassProgress
 import dev.omnesis.android.transport.PermissionHealthCoordinator
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.SourceSyncStatusReader
@@ -45,6 +46,8 @@ class CallLogViewModel @Inject constructor(
         val hasPermission: Boolean = false,
         val permissionPermanentlyDenied: Boolean = false,
         val syncing: Boolean = false,
+        /** This phone's running pass of the source, whoever started it; null while none runs. */
+        val pass: SyncPassProgress? = null,
         /** Outcome of the most recent in-app sync; null until one ran this session. */
         val lastResult: CallLogSyncCoordinator.SyncResult? = null,
         /** Gateway-owned status, including background and remotely requested runs. */
@@ -66,6 +69,7 @@ class CallLogViewModel @Inject constructor(
         // a StateFlow hands a new collector its current value, so a refusal
         // that already stands is in state before refresh() reads it.
         observeMembershipRefusals()
+        observeSyncPass()
         observeAuthoritativeStatus()
         refresh()
     }
@@ -127,6 +131,12 @@ class CallLogViewModel @Inject constructor(
             } catch (_: Exception) {
                 // Preserve the last useful status until a later resume or socket event.
             }
+        }
+    }
+
+    private fun observeSyncPass() {
+        viewModelScope.launch {
+            integration.livePass.progress.collect { pass -> _state.update { it.copy(pass = pass) } }
         }
     }
 

@@ -79,6 +79,29 @@ const screenLegacy = {
   affectedDates: ["2026-01-02"],
 };
 
+const slackCursor = {
+  v: 1,
+  startedAt: 1767312000000,
+  lastDeepAt: 1767312000000,
+  channels: {
+    C100: { newest: "1767355200.000100", through: "2026-01-02T00:00:00.000Z", complete: true },
+  },
+  pending: {
+    cut: 1767398400000,
+    deep: false,
+    queue: [{ id: "C100", name: "general", is_member: true }],
+    day: "2026-01-02T00:00:00.000Z",
+  },
+};
+
+const quoCursor = {
+  v: 1,
+  watermark: { at: timestamp, ids: ["ACmsg0001"] },
+  walk: {
+    top: { at: "2026-01-03T00:00:00.000Z", ids: ["ACmsg0009"] },
+    below: { at: "2026-01-02T12:00:00.000Z", ids: ["ACmsg0004", "ACmsg0005"] },
+  },
+};
 const current: Record<string, unknown> = {
   "apple-notes": { lastModifiedTimestamp: 700, lastModifiedPk: 12 },
   "apple-reminders": { lastModifiedTimestamp: 700, lastModifiedPk: 12 },
@@ -223,6 +246,25 @@ const current: Record<string, unknown> = {
     lastSnapshotAt: timestamp,
     snapshot: { ids: { documents: ["3", "7", "9"] } },
   },
+  kondo: {
+    v: 1,
+    watermark: 700,
+    pass: {
+      floor: 700,
+      target: 900,
+      inbox: "archive",
+      before: 800,
+      boundary: ["thread-2"],
+      pending: [{ profileUrn: "100", threadKey: "thread-1", activityAt: 850, archived: false }],
+      labels: { "label-1": "Label" },
+    },
+  },
+  "omatel-calls": { render: 1, groups: { "2026-01-02": "0a1b2c3d4e5f6a7b" } },
+  "omatel-messages": {
+    render: 1,
+    groups: { "+12025550141:2026-01-02": "0a1b2c3d4e5f6a7b" },
+    dirty: true,
+  },
   plaid: { phase: "transactions", transactionsCursor: "page-2", lastSnapshotDate: "2026-01-02" },
   "plaud-recordings": {
     known: { "rec-1": "0a1b2c3d4e5f6a7b" },
@@ -230,6 +272,14 @@ const current: Record<string, unknown> = {
     lastSnapshotAt: timestamp,
     snapshot: { ids: { recordings: ["rec-1", "rec-2"] } },
   },
+  "quo-messages": { ...quoCursor, v: 2 },
+  "quo-calls": {
+    v: 1,
+    watermark: { at: timestamp, ids: ["ACcall0001"] },
+    pending: [{ id: "ACcall0001", at: timestamp, hash: "hash" }],
+  },
+  slack: slackCursor,
+  "slack-session": slackCursor,
   "telegram-messages": { phase: "incremental", committedSeq: 42, storeId: "store-1" },
   "whatsapp-messages": {
     phase: "incremental",
@@ -240,6 +290,7 @@ const current: Record<string, unknown> = {
 };
 
 const historical: Record<string, unknown> = {
+  "quo-messages": quoCursor,
   "granola-meetings": { phase: "incremental", pageCursor: "page-2", syncedUpTo: timestamp },
   "google-calendar": calendarLegacy,
   "notion-databases": notionCursor,
@@ -253,6 +304,15 @@ const historical: Record<string, unknown> = {
 // Other cursors an install could hold besides the current fixture. Each must
 // resume as itself, whether stored bare or in the envelope the host writes.
 const installed: Record<string, Record<string, Record<string, unknown>>> = {
+  kondo: {
+    // Between cycles: only the watermark.
+    settled: { v: 1, watermark: 700 },
+    // A first cycle partway through its listing, before any watermark exists.
+    bootstrap: {
+      v: 1,
+      pass: { floor: 600, target: 650, inbox: "all", before: 640, pending: [] },
+    },
+  },
   immich: {
     // Between sweeps: no page in progress, no ledger.
     settled: { phase: "incremental", syncedUpTo: timestamp, lastSnapshotAt: timestamp },
@@ -297,6 +357,38 @@ const installed: Record<string, Record<string, Record<string, unknown>>> = {
       lastSnapshotAt: timestamp,
     },
   },
+  "quo-calls": {
+    // Between walks, with one call still waiting for its summary.
+    settled: {
+      v: 1,
+      watermark: { at: timestamp, ids: ["ACcall0001"] },
+      pending: [{ id: "ACcall0001", at: timestamp, hash: "hash" }],
+    },
+    // Partway through the first walk, before any watermark exists.
+    bootstrap: {
+      v: 1,
+      walk: {
+        floor: "2025-07-06T00:00:00.000Z",
+        top: { at: timestamp, ids: ["ACcall0009"] },
+        below: { at: "2026-01-01T00:00:00.000Z", ids: ["ACcall0004"] },
+      },
+    },
+  },
+  "quo-messages": {
+    // Between walks: only the watermark and the ids sharing its millisecond.
+    settled: { v: 2, watermark: { at: timestamp, ids: ["ACmsg0001"] } },
+    // Partway through the first walk, before any watermark exists.
+    bootstrap: {
+      v: 2,
+      walk: {
+        floor: "2025-07-06T00:00:00.000Z",
+        top: { at: timestamp, ids: ["ACmsg0009"] },
+        below: { at: "2025-12-01T00:00:00.000Z", ids: ["ACmsg0002"] },
+      },
+    },
+    // A first walk that found an empty workspace settles on its floor.
+    empty: { v: 2, watermark: { at: "2025-07-06T00:00:00.000Z", ids: [] } },
+  },
   "telegram-messages": {
     // Mid-way through the history walk: the drain acknowledges during bootstrap.
     bootstrap: { phase: "bootstrap", committedSeq: 17, storeId: "store-1" },
@@ -305,6 +397,7 @@ const installed: Record<string, Record<string, Record<string, unknown>>> = {
   },
 };
 const expectations: Record<string, (state: Record<string, unknown>) => void> = {
+  "quo-messages": (state) => expect(state).toEqual({ v: 2 }),
   "granola-meetings": (state) =>
     expect(state).toEqual({
       ...(historical["granola-meetings"] as Record<string, unknown>),
@@ -356,6 +449,9 @@ const incompatible: Record<string, unknown> = {
   "paperless-documents": { phase: "snapshot", watermark: timestamp, pending: [7, 3] },
   // A presence ledger without the sweep it belongs to would vouch for a stale listing.
   "plaud-recordings": { known: {}, snapshot: { ids: { recordings: ["rec-1"] } } },
+  // A fingerprint that is not a string cannot be compared with a rendered group.
+  "omatel-calls": { render: 1, groups: { "2026-01-02": 7 } },
+  "omatel-messages": { render: 1, groups: { "+12025550141:2026-01-02": 7 } },
 };
 
 function options(id: string, version?: number): SourceConformanceOptions {

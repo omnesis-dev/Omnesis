@@ -49,6 +49,12 @@ export interface ObsidianSyncCursor {
    */
   cycleQueueTotal?: number;
   /**
+   * The furthest position the current cycle has reported, so a note queued
+   * again mid-cycle never moves the bar backwards. Cleared with
+   * `cycleQueueTotal`; a value that is not a number counts as 0.
+   */
+  cycleProcessed?: number;
+  /**
    * Identities that notes at tracked paths stopped using earlier in the
    * current cycle, carried to the final page where their documents are
    * deleted unless another live note holds them. Cleared when the cycle ends.

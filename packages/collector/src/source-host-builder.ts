@@ -13,7 +13,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
-import { safePathSegment } from "@omnesis/types";
+import { safePathSegment, ProviderId, SourceId } from "@omnesis/types";
 import type { DocumentIngestionContext } from "@omnesis/types";
 import type { AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
 import type {
@@ -22,6 +22,7 @@ import type {
   SourceAnalyticsAccess,
   SourceHost,
 } from "@omnesis/source-sdk";
+import type { PreviewOutbox } from "./previews/preview-outbox.js";
 
 export interface HostInputs {
   /** Provider base id, e.g. `google` — not the account-suffixed provider id. */
@@ -68,11 +69,26 @@ export function buildProviderHost(input: HostInputs): ProviderHost {
 }
 
 /**
+ * Whether a source saves preview images: it declares `documentPreviews` in its
+ * descriptor and its settings have not switched them off
+ * (`sources.<id>.documentPreviews: false`). A source switched off gets no
+ * `host.previews`, which is how it learns to make none; the previews it saved
+ * before stay where they are.
+ */
+export function sourceSavesPreviews(
+  declaresPreviews: boolean | undefined,
+  sourceConfig: { documentPreviews?: boolean } | undefined,
+): boolean {
+  return declaresPreviews === true && sourceConfig?.documentPreviews !== false;
+}
+
+/**
  * Source-scoped services.
  *
  * `analytics` is present only for a source that declares tables. A
  * documents-only source has none, so handing it a query facet would be the
- * same over-provisioning at a smaller scale.
+ * same over-provisioning at a smaller scale. `previews` likewise only for a
+ * source that declares `documentPreviews`.
  *
  * The state directory is created here rather than lazily, so a source can join
  * a filename to it and write immediately. Creating it is idempotent and
@@ -82,6 +98,7 @@ export function buildSourceHost(
   input: HostInputs & {
     sourceId: string;
     sourceType: string;
+    importPolicy?: SourceHost["importPolicy"];
     isTranscriptionVocabularyEnabled?: () => boolean;
     /**
      * Audio routing, decided per source by whether it is conversational. Not
@@ -94,6 +111,11 @@ export function buildSourceHost(
     /** The gateway client, when this source declares analytics tables. */
     gateway?: GatewayClient;
     declaresAnalytics: boolean;
+    /** The id this source's documents carry as their `providerId`. */
+    providerId?: string;
+    /** Where previews wait for their pages; see `PreviewOutbox`. */
+    previewOutbox?: Pick<PreviewOutbox, "sinkFor">;
+    declaresPreviews?: boolean;
   },
 ): SourceHost {
   const base = buildProviderHost(input);
@@ -110,12 +132,63 @@ export function buildSourceHost(
   return {
     ...base,
     log: createLogger(`source:${input.sourceType}`),
+    importPolicy:
+      input.importPolicy === undefined
+        ? undefined
+        : Object.freeze({ maxAge: input.importPolicy.maxAge }),
     isTranscriptionVocabularyEnabled: input.isTranscriptionVocabularyEnabled,
     transcribeAudio: input.transcribeAudio,
     includeAudioTypes: input.includeAudioTypes ?? false,
+    checkExistingExternalIds:
+      input.gateway && typeof input.gateway.checkExistingExternalIds === "function"
+        ? async (externalIds) => {
+            if (externalIds.length > 500)
+              throw new RangeError("Known-ID checks accept at most 500 identifiers");
+            if (externalIds.length === 0) return [];
+            const requested = new Set(externalIds);
+            const existing = await input.gateway!.checkExistingExternalIds(
+              ProviderId(input.providerId ?? `${input.providerBaseId}:${input.accountId}`),
+              SourceId(input.sourceId),
+              [...requested],
+            );
+            return [...new Set(existing.filter((id) => requested.has(id)))];
+          }
+        : undefined,
+    checkExistingDocumentVersions:
+      input.gateway && typeof input.gateway.checkExistingDocumentVersions === "function"
+        ? async (expectedContentHashes) => {
+            if (expectedContentHashes.length > 500)
+              throw new RangeError("Version checks accept at most 500 identifiers");
+            if (expectedContentHashes.length === 0) return [];
+            const requested = new Map<string, string>();
+            for (const { externalId, contentHash } of expectedContentHashes) {
+              if (requested.has(externalId) && requested.get(externalId) !== contentHash)
+                throw new TypeError("Conflicting expected document versions");
+              requested.set(externalId, contentHash);
+            }
+            const matching = await input.gateway!.checkExistingDocumentVersions!(
+              ProviderId(input.providerId ?? `${input.providerBaseId}:${input.accountId}`),
+              SourceId(input.sourceId),
+              [...requested].map(([externalId, contentHash]) => ({ externalId, contentHash })),
+            );
+            return matching === undefined
+              ? undefined
+              : [...new Set(matching.filter((id) => requested.has(id)))];
+          }
+        : undefined,
     analytics:
       input.declaresAnalytics && input.gateway
         ? scopedAnalytics(input.gateway, input.sourceId)
+        : undefined,
+    // Only a source that declares previews is lent a sink, and the gateway
+    // keeps previews only for a type whose descriptor declares them: a sink
+    // handed to anything else would only collect refusals.
+    previews:
+      input.declaresPreviews && input.previewOutbox
+        ? input.previewOutbox.sinkFor({
+            sourceId: input.sourceId,
+            providerId: input.providerId ?? `${input.providerBaseId}:${input.accountId}`,
+          })
         : undefined,
   };
 }

@@ -15,8 +15,11 @@
 import "./synth-env.js";
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { loadUniverse, sourceDeviceAssignments } from "@omnesis/providers-synth-common";
-import { SyntheticE2EHarness } from "./synth-harness.js";
+import { SyntheticE2EHarness, syntheticModeOffersDescriptor } from "./synth-harness.js";
 import { getDocumentCount, getSyncState } from "./helpers.js";
+import Database from "better-sqlite3";
+import { sourceParamsFingerprint } from "@omnesis/core";
+import { snapshotParamsMatch } from "@omnesis/gateway/src/absence/snapshot-binding.js";
 
 const UNIVERSE = "e2e-minimal";
 const PHONE_SOURCE = "apple-health:ios-synth-johnsmith";
@@ -57,9 +60,40 @@ describe("device roster (e2e-minimal universe)", () => {
     }
   });
 
+  test("every factory's parameters match the gateway's registered member view", () => {
+    const db = new Database(harness.getDbPath(), { readonly: true });
+    try {
+      for (const device of harness.getDevices()) {
+        for (const [sourceId, config] of Object.entries(device.sourceConfigs)) {
+          expect(
+            snapshotParamsMatch(db, sourceId, {
+              deviceId: device.deviceId,
+              fingerprint: sourceParamsFingerprint(config.params, config.maxAge),
+            }),
+            `${device.rosterId}: ${sourceId}`,
+          ).toBe(true);
+        }
+      }
+    } finally {
+      db.close();
+    }
+  });
+
   test("every seed source is owned by the device the manifest attributes it to", async () => {
     const { items } = await harness.gatewayJson<{ items: SourceRow[] }>("/admin/sources");
-    const assignments = sourceDeviceAssignments(manifest);
+    // A stable gateway's collector offers no experimental source, so an
+    // experimental seed source is not registered here at all.
+    const offered = new Set(
+      harness
+        .getDescriptors()
+        .filter((d) => syntheticModeOffersDescriptor(d, "stable"))
+        .map((d) => String(d.id)),
+    );
+    const assignments = new Map(
+      [...sourceDeviceAssignments(manifest)].filter(([sourceId]) =>
+        offered.has(sourceId.slice(0, sourceId.indexOf(":"))),
+      ),
+    );
     expect(assignments.size).toBeGreaterThan(0);
     // The manifest and the synth twins' `discover()` describe the same
     // accounts: a seed source the harness never registered is a manifest

@@ -3,7 +3,12 @@
 
 import { randomUUID } from "node:crypto";
 import { assertNever } from "@omnesis/core";
-import { getSubscriptionApproval, getSubscriptionForDevice } from "./store-queries.js";
+import { watchHookApprovalDestination } from "../mcp/events/watch-hook.js";
+import {
+  getSubscriptionApproval,
+  getSubscriptionForOwner,
+  subscriptionOwnerPredicate,
+} from "./store-queries.js";
 import {
   parseStoredSubscriptionJson,
   storedSubscriptionCompiledPlanCodec,
@@ -11,6 +16,12 @@ import {
   subscriptionReactionWorkflowPurpose,
 } from "./store-codecs.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
+import {
+  hostWatchAgentColumns,
+  hostWatchAgentOfColumns,
+  watchKeeperLive,
+} from "./host-watch-agent.js";
+import { getWatchInstructions, hasWatchInstructions } from "./watch-instructions.js";
 import {
   SUBSCRIPTION_APPROVAL_LIFETIME_MS,
   audit,
@@ -34,6 +45,7 @@ import type {
   RevokeSubscriptionMutationResult,
   ReviseSubscriptionMutation,
   ReviseSubscriptionMutationResult,
+  SetSubscriptionStatusMutation,
   SetSubscriptionStatusMutationResult,
 } from "./store-types.js";
 
@@ -201,7 +213,7 @@ export function createSubscription(
       if (existing.request_fingerprint !== input.requestFingerprint) {
         return { outcome: "idempotency_conflict" } as const;
       }
-      const subscription = getSubscriptionForDevice(db, existing.id, input.integrationDeviceId);
+      const subscription = getSubscriptionForOwner(db, existing.id, input.owner);
       if (!subscription) return { outcome: "idempotency_conflict" } as const;
       return { outcome: "replayed", subscription } as const;
     }
@@ -244,12 +256,15 @@ export function createSubscription(
 
     db.prepare(
       `INSERT INTO subscriptions
-         (id, integration_device_id, owner_id, workflow_id, client_request_id,
+         (id, integration_device_id, access_grant_id, host_issuer, host_person, host_agent,
+          owner_id, workflow_id, client_request_id,
           request_fingerprint, current_revision, status, created_at, updated_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, 'pending_approval', ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending_approval', ?, ?, ?)`,
     ).run(
       input.id,
-      input.integrationDeviceId,
+      input.owner.kind === "device" ? input.owner.deviceId : null,
+      input.owner.kind === "connection" ? input.owner.grantId : null,
+      ...hostWatchAgentColumns(input.owner.kind === "connection" ? input.owner.agent : null),
       input.ownerId,
       input.workflowId,
       input.clientRequestId,
@@ -296,7 +311,7 @@ export function createSubscription(
       status: "pending",
       createdAt: input.createdAt,
     });
-    const subscription = getSubscriptionForDevice(db, input.id, input.integrationDeviceId);
+    const subscription = getSubscriptionForOwner(db, input.id, input.owner);
     if (!subscription) throw new Error("created subscription could not be read back");
     return { outcome: "created", subscription } as const;
   })();
@@ -470,19 +485,13 @@ export function reconcileSubscriptionsPolicy(
 
 export function setSubscriptionStatus(
   db: Db,
-  input: {
-    subscriptionId: string;
-    integrationDeviceId: string;
-    expectedRevision: number;
-    status: "active" | "paused";
-    policyRevision: string;
-    updatedAt: number;
-  },
+  input: SetSubscriptionStatusMutation,
 ): SetSubscriptionStatusMutationResult {
+  const owner = subscriptionOwnerPredicate(input.owner);
   return db.transaction(() => {
     const current = db
       .prepare<
-        [string, string],
+        Array<string | null>,
         {
           current_revision: number;
           status: string;
@@ -493,9 +502,9 @@ export function setSubscriptionStatus(
            FROM subscriptions s
            JOIN subscription_revisions r
              ON r.subscription_id = s.id AND r.revision = s.current_revision
-          WHERE s.id = ? AND s.integration_device_id = ?`,
+          WHERE s.id = ? AND ${owner.sql}`,
       )
-      .get(input.subscriptionId, input.integrationDeviceId);
+      .get(input.subscriptionId, ...owner.params);
     if (!current) return { outcome: "not_found" } as const;
     if (current.current_revision !== input.expectedRevision) {
       return { outcome: "stale_revision" } as const;
@@ -504,11 +513,7 @@ export function setSubscriptionStatus(
       return { outcome: "terminal" } as const;
     }
     if (current.status === input.status) {
-      const subscription = getSubscriptionForDevice(
-        db,
-        input.subscriptionId,
-        input.integrationDeviceId,
-      );
+      const subscription = getSubscriptionForOwner(db, input.subscriptionId, input.owner);
       if (!subscription) throw new Error("unchanged subscription could not be read back");
       return { outcome: "updated", subscription } as const;
     }
@@ -550,6 +555,8 @@ function approvalResolutionTitle(
   switch (resolvedBy.kind) {
     case "device":
       return "Watch approved";
+    case "hook":
+      return "Watch approved by approval hook";
     case "policy":
       return "Watch allowed by your privacy policy";
     case "operator":
@@ -573,6 +580,7 @@ function approvalResolutionAttribution(resolvedBy: SubscriptionApprovalResolvedB
     case "device":
       return { deviceId: resolvedBy.deviceId, tokenId: resolvedBy.tokenId };
     case "policy":
+    case "hook":
     case "operator":
       return { deviceId: null, tokenId: null };
     default:
@@ -597,19 +605,25 @@ function resolveSubscriptionApprovalInTransaction(
         expires_at: number;
         current_revision: number;
         subscription_status: string;
+        subscription_expires_at: number | null;
         policy_revision: string;
-        integration_device_id: string;
+        integration_device_id: string | null;
+        access_grant_id: string | null;
+        host_issuer: string | null;
+        host_person: string | null;
+        host_agent: string | null;
         workflow_id: string;
         privacy_categories_json: string;
         disclosure_categories_json: string;
+        privacy_review_json: string | null;
         compiled_plan_json: string;
       }
     >(
       `SELECT a.subscription_id, a.revision, a.status, a.expires_at,
-                s.current_revision, s.status AS subscription_status,
-                r.policy_revision, s.integration_device_id,
-                r.workflow_id, r.privacy_categories_json,
-                a.disclosure_categories_json, r.compiled_plan_json
+                s.current_revision, s.status AS subscription_status, s.expires_at AS subscription_expires_at,
+                r.policy_revision, s.integration_device_id, s.access_grant_id,
+                s.host_issuer, s.host_person, s.host_agent, r.workflow_id, r.privacy_categories_json,
+                a.disclosure_categories_json, a.privacy_review_json, r.compiled_plan_json
            FROM subscription_approvals a
            JOIN subscriptions s ON s.id = a.subscription_id
            JOIN subscription_revisions r
@@ -640,13 +654,67 @@ function resolveSubscriptionApprovalInTransaction(
   ) {
     return { outcome: "disclosure_changed" } as const;
   }
+  if (input.hookSnapshot) {
+    const expected = input.hookSnapshot;
+    const plan = parseStoredSubscriptionJson(
+      storedSubscriptionCompiledPlanCodec,
+      row.compiled_plan_json,
+      "compiled plan",
+    );
+    const watchId = isWatchV2Plan(plan) ? plan.predicate.watchId : null;
+    const currentInstructions = watchId ? getWatchInstructions(db, watchId)?.current : null;
+    const instructions =
+      currentInstructions && hasWatchInstructions(currentInstructions) ? currentInstructions : null;
+    const destination =
+      watchId && row.access_grant_id !== null
+        ? watchHookApprovalDestination(db, watchId, input.resolvedAt)
+        : null;
+    if (
+      expected.subscriptionExpiresAt !== row.subscription_expires_at ||
+      (input.decision === "approve" &&
+        input.grantExpiresAt >
+          Math.min(
+            expected.subscriptionExpiresAt ?? input.resolvedAt + expected.grantMaxLifetimeMs,
+            input.resolvedAt + expected.grantMaxLifetimeMs,
+          )) ||
+      expected.watchId !== watchId ||
+      JSON.stringify(expected.instructions) !== JSON.stringify(instructions) ||
+      JSON.stringify(expected.destination) !== JSON.stringify(destination) ||
+      row.revision !== expected.revision ||
+      row.disclosure_categories_json !== expected.disclosureCategoriesJson ||
+      row.privacy_review_json !== expected.privacyReviewJson ||
+      !workflowDisclosureMatches(
+        db,
+        row.workflow_id,
+        expected.answerDisclosureRevision,
+        expected.existenceDisclosureRevision,
+      )
+    )
+      return { outcome: "disclosure_changed" } as const;
+  }
+  if (
+    input.resolvedBy.kind === "hook" &&
+    input.decision === "approve" &&
+    row.access_grant_id !== null &&
+    !watchKeeperLive(db, row.access_grant_id, hostWatchAgentOfColumns(row), input.resolvedAt)
+  )
+    return { outcome: "terminal" } as const;
   const status = input.decision === "approve" ? "approved" : "denied";
   const attribution = approvalResolutionAttribution(input.resolvedBy);
   db.prepare(
     `UPDATE subscription_approvals
-          SET status = ?, resolved_at = ?, resolved_by_device_id = ?, resolved_by_token_id = ?
+          SET status = ?, resolved_at = ?, resolved_by = ?, resolved_by_hook = ?,
+              resolved_by_device_id = ?, resolved_by_token_id = ?
         WHERE id = ?`,
-  ).run(status, input.resolvedAt, attribution.deviceId, attribution.tokenId, input.approvalId);
+  ).run(
+    status,
+    input.resolvedAt,
+    input.resolvedBy.kind === "hook" ? null : input.resolvedBy.kind,
+    input.resolvedBy.kind === "hook" ? 1 : 0,
+    attribution.deviceId,
+    attribution.tokenId,
+    input.approvalId,
+  );
   if (input.decision === "approve") {
     const disclosureCategories =
       row.disclosure_categories_json === "[]"
@@ -665,16 +733,17 @@ function resolveSubscriptionApprovalInTransaction(
         : row.disclosure_categories_json;
     db.prepare(
       `INSERT INTO subscription_grants
-           (id, subscription_id, revision, integration_device_id, workflow_id,
+           (id, subscription_id, revision, integration_device_id, access_grant_id, workflow_id,
             approval_id, policy_revision, push_detail, categories_json,
             disclosure_categories_json,
             created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'existence', ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'existence', ?, ?, ?, ?)`,
     ).run(
       input.grantId,
       row.subscription_id,
       row.revision,
       row.integration_device_id,
+      row.access_grant_id,
       row.workflow_id,
       input.approvalId,
       input.policyRevision,
@@ -720,13 +789,14 @@ export function revokeSubscription(
   db: Db,
   input: RevokeSubscriptionMutation,
 ): RevokeSubscriptionMutationResult {
+  const owner = subscriptionOwnerPredicate(input.owner);
   return db.transaction(() => {
     const current = db
-      .prepare<[string, string], { current_revision: number }>(
-        `SELECT current_revision FROM subscriptions
-          WHERE id = ? AND integration_device_id = ?`,
+      .prepare<Array<string | null>, { current_revision: number }>(
+        `SELECT s.current_revision FROM subscriptions s
+          WHERE s.id = ? AND ${owner.sql}`,
       )
-      .get(input.subscriptionId, input.integrationDeviceId);
+      .get(input.subscriptionId, ...owner.params);
     if (!current) return { outcome: "not_found" } as const;
     db.prepare(
       `UPDATE subscriptions
@@ -756,11 +826,7 @@ export function revokeSubscription(
       status: "revoked",
       createdAt: input.revokedAt,
     });
-    const subscription = getSubscriptionForDevice(
-      db,
-      input.subscriptionId,
-      input.integrationDeviceId,
-    );
+    const subscription = getSubscriptionForOwner(db, input.subscriptionId, input.owner);
     if (!subscription) throw new Error("revoked subscription could not be read back");
     return { outcome: "revoked", subscription } as const;
   })();
@@ -890,7 +956,7 @@ export function purgeSubscription(
  */
 function setStatusWithoutTrigger(
   db: Db,
-  input: { subscriptionId: string; integrationDeviceId: string; status: string; updatedAt: number },
+  input: Pick<SetSubscriptionStatusMutation, "subscriptionId" | "owner" | "status" | "updatedAt">,
   revision: number,
 ): { outcome: "updated"; subscription: SubscriptionDetail } {
   db.prepare("UPDATE subscriptions SET status = ?, updated_at = ? WHERE id = ?").run(
@@ -914,11 +980,7 @@ function setStatusWithoutTrigger(
     status: input.status,
     createdAt: input.updatedAt,
   });
-  const subscription = getSubscriptionForDevice(
-    db,
-    input.subscriptionId,
-    input.integrationDeviceId,
-  );
+  const subscription = getSubscriptionForOwner(db, input.subscriptionId, input.owner);
   if (!subscription) throw new Error("updated subscription could not be read back");
   return { outcome: "updated", subscription } as const;
 }

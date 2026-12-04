@@ -15,6 +15,7 @@
  *                                  a real handler
  */
 
+import type { AbsenceImportPolicy } from "../absence/import-window.js";
 import type Database from "better-sqlite3";
 import { readOccMeta } from "../data/occ-materialized.js";
 import { collectorRosterSnapshot } from "../collector-declaration-roster.js";
@@ -36,6 +37,7 @@ import {
   type PersonSortBy,
 } from "../data/repositories/PersonRepository.js";
 import { getPersonDocuments } from "../data/repositories/DocumentPeopleRepository.js";
+import { listMergeJudgeWork } from "../domain/merge/merge-judge.js";
 import { listMergeRuleGroups, type MergeRuleGroupsOptions } from "../domain/merge/rule-groups.js";
 import { assemblePersonLookup } from "../domain/person-lookup.js";
 import { countMessagesByPerson, type MessageCountsQuery } from "../domain/message-counts.js";
@@ -159,7 +161,6 @@ import { IO_READS } from "./io-read-ports.js";
 import type { SearchResultItem } from "../search/types.js";
 import type { IoIndexHandlers } from "./io-index-handlers.js";
 import type { IoJournalHandlers } from "./io-journal-handlers.js";
-import type { IoSqlHandlers } from "./io-sql-handlers.js";
 import type { UrlCanonicalizerSpec, TranscriptionContext } from "@omnesis/core";
 import type { ExtractedLinkBatchEntry } from "../domain/LinkExtraction.js";
 import type { ConversationRetentionFile } from "../agent/conversation-retention.js";
@@ -266,6 +267,11 @@ export const ioHandlers = {
     personId: string,
     options: { role?: string; limit?: number; offset?: number },
   ) => getPersonDocuments(db, personId, options),
+
+  // The merge judge's evidence packs: bounded per candidate, but they read
+  // documents and co-interactors of people who can sit on millions of them.
+  "io.mergeJudgeWork": (db: Db, limit: number, skip: readonly string[]) =>
+    listMergeJudgeWork(db, limit, skip),
 
   // Person lookup (agent `lookup_people`). The same heavy `searchPeople` join
   // as browse, plus up to ~limit per-candidate follow-ups; on the main thread
@@ -425,8 +431,15 @@ export const ioHandlers = {
     scope?: SnapshotAbsenceScope,
   ) => computeSnapshotAbsencePlan(db, providerId, sourceId, presentExternalIds, policy, scope),
   "io.staleAbsences": (db: Db, limit: number) => listStaleAbsences(db, limit),
-  "io.dueAbsences": (db: Db, opts: { dueBefore: number; minObservations: number; limit: number }) =>
-    listDueAbsences(db, opts),
+  "io.dueAbsences": (
+    db: Db,
+    opts: {
+      dueBefore: number;
+      minObservations: number;
+      limit: number;
+      importPolicy?: AbsenceImportPolicy;
+    },
+  ) => listDueAbsences(db, opts),
   "io.pendingAbsenceCascades": (db: Db, limit: number) => listPendingAbsenceCascades(db, limit),
   "io.planAnalyticsSweep": (db: Db, candidates: AnalyticsSweepCandidate[]) =>
     planAnalyticsSweep(db, candidates),
@@ -514,7 +527,7 @@ export const ioHandlers = {
     nearDupFileLikeDocsSince(db, builtAtSec, fileLikeDocTypes),
 } as const;
 
-export type IoHandlers = typeof ioHandlers & IoJournalHandlers & IoSqlHandlers & IoIndexHandlers;
+export type IoHandlers = typeof ioHandlers & IoJournalHandlers & IoIndexHandlers;
 export type IoOpName = keyof IoHandlers;
 
 export type IoArgs<K extends IoOpName> = IoHandlers[K] extends (db: Db, ...rest: infer A) => unknown

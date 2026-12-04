@@ -48,10 +48,15 @@ import dev.omnesis.android.transport.dto.PrivacyReviewRecord
 import dev.omnesis.android.transport.dto.PrivacyReviewerHealth
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
+import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.PrivacySubscriptionCondition
+import dev.omnesis.android.transport.dto.PrivacySubscriptionConnectionOwner
 import dev.omnesis.android.transport.dto.PrivacySubscriptionIntegrationDevice
 import dev.omnesis.android.transport.dto.PrivacySubscriptionReaction
 import dev.omnesis.android.transport.dto.PrivacySubscriptionWorkflow
+import dev.omnesis.android.transport.dto.PrivacyWatchInstructions
+import dev.omnesis.android.transport.dto.PrivacyWatchPrefer
+import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.privacy.PRIVACY_CITATIONS_SHARED_HEADING
 import dev.omnesis.android.ui.privacy.PrivacyAnswerBlock
@@ -962,6 +967,20 @@ class PrivacyScreenshotTest {
     @Test
     fun privacy_policy_dark() = capture("privacy_policy_dark", true) { policyContent() }
 
+    @Test
+    fun privacy_approval_long_answer_light() = capture("privacy_approval_long_answer_light", false) {
+        approvalContent(approvalDetail.copy(
+            candidateAnswer = List(40) { "An invented project milestone with supporting details." }.joinToString("\n\n"),
+        ))
+    }
+
+    @Test
+    fun privacy_approval_long_answer_dark() = capture("privacy_approval_long_answer_dark", true) {
+        approvalContent(approvalDetail.copy(
+            candidateAnswer = List(40) { "An invented project milestone with supporting details." }.joinToString("\n\n"),
+        ))
+    }
+
     /* ── One approval, opened by id ── */
 
     @Test
@@ -1026,7 +1045,129 @@ class PrivacyScreenshotTest {
         )
     }
 
+    /**
+     * An agent supplied a Claude task and instructions: the task shown by its trigger id, the
+     * instructions quoted, both approved with the watch.
+     */
+    @Test
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    fun privacy_subscription_claude_task_dark() =
+        capture("privacy_subscription_claude_task_dark", true) {
+            subscriptionApprovalContent(
+                PrivacySubscriptionApprovalUiState(
+                    loading = false,
+                    detail = subscriptionApprovalDetail.copy(
+                        integrationDeviceId = null,
+                        integrationDevice = null,
+                        connection = PrivacySubscriptionConnectionOwner(
+                            grantId = "grant-northstar-example",
+                            name = "Northstar desktop assistant",
+                        ),
+                        deliverTo = PrivacyWatchTaskDestination(
+                            watchId = "watch-northstar-updates",
+                            triggerId = "trig_01ExampleUpdates",
+                            awaitingOwner = true,
+                            askGrantId = "grant-northstar-example",
+                            askConnectionName = "Northstar desktop assistant",
+                        ),
+                        instructions = PrivacyWatchInstructions(
+                            instructions = "Summarize the project update in two sentences and add it to " +
+                                "the fictional planning document.",
+                            prefer = PrivacyWatchPrefer.FRESH_RUN,
+                        ),
+                    ),
+                ),
+            )
+        }
+
+    /** The privacy policy allowed the watch: its check, and no actions. */
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun privacy_subscription_policy_allowed_light() =
+        capture("privacy_subscription_policy_allowed_light", false) {
+            subscriptionApprovalContent(
+                watchDecided(
+                    "approved",
+                    watchReview(
+                        "allow",
+                        "The watch reveals only that a project update arrived, which the policy allows.",
+                    ),
+                    PrivacySubscriptionResolver.POLICY,
+                ),
+            )
+        }
+
+    /** The privacy policy brought the watch to the owner: its check, then the decision. */
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun privacy_subscription_policy_asked_dark() =
+        capture("privacy_subscription_policy_asked_dark", true) {
+            subscriptionApprovalContent(
+                watchDecided(
+                    "pending",
+                    watchReview(
+                        "approval",
+                        "A signal that a project update arrived touches private communication, " +
+                            "which the policy asks the owner about.",
+                    ),
+                    null,
+                ),
+            )
+        }
+
+    /** The privacy policy refused the watch: its check, and no actions. */
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun privacy_subscription_policy_refused_light() =
+        capture("privacy_subscription_policy_refused_light", false) {
+            subscriptionApprovalContent(
+                watchDecided(
+                    "denied",
+                    watchReview(
+                        "deny",
+                        "Watching for updates from one named person would reveal that person's activity.",
+                        subject = "other_person",
+                    ),
+                    PrivacySubscriptionResolver.POLICY,
+                ),
+            )
+        }
+
     /* ── Content builders ── */
+
+    private fun watchReview(disposition: String, rationale: String, subject: String = "user") = PrivacyReviewRecord(
+        recipeVersion = "privacy-review-v1",
+        provider = "anthropic",
+        model = "claude-example-reviewer",
+        confidence = 0.9,
+        policyRevision = "policy-revision-example",
+        findings = listOf(
+            PrivacyFinding(
+                category = "private_communication",
+                detailLevel = "existence",
+                subject = subject,
+                disposition = disposition,
+                description = "Only that a project update arrived would leave Omnesis.",
+            ),
+        ),
+        rationale = rationale,
+        policyFamilyId = "policy-work-safe",
+        policyFamilyName = "Work safe",
+    )
+
+    private fun watchDecided(
+        status: String,
+        review: PrivacyReviewRecord,
+        resolvedBy: PrivacySubscriptionResolver?,
+    ) = PrivacySubscriptionApprovalUiState(
+        loading = false,
+        detail = subscriptionApprovalDetail.copy(
+            status = status,
+            resolvedAt = if (status == "pending") null else 1_782_000_040_000,
+            privacyReview = review,
+            resolvedBy = resolvedBy,
+        ),
+    )
 
     @Composable
     private fun privacy(
@@ -1072,8 +1213,17 @@ class PrivacyScreenshotTest {
                     sharedAt = sharedExchange.sharedAt?.minus(86_400_000),
                 ),
             ),
-            subscriptionApprovals = listOf(watchRequest),
-            subscriptionApprovalsTotalCount = 1,
+            subscriptionApprovals = listOf(
+                watchRequest,
+                watchRequest.copy(
+                    id = "subscription-approval-clinic",
+                    interpretedCondition = PrivacyInterpretedCondition(
+                        summary = "A clinic appointment reminder arrives",
+                    ),
+                    reviewed = true,
+                ),
+            ),
+            subscriptionApprovalsTotalCount = 2,
             reviewerHealth = PrivacyReviewerHealth(
                 status = "attention",
                 recentOperationalFailureCount = 3,
@@ -1249,6 +1399,7 @@ class PrivacyScreenshotTest {
             onRetry = {},
             onApprove = {},
             onDeny = {},
+            onOpenPolicy = { _, _ -> },
         )
     }
 

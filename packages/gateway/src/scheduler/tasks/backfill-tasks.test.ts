@@ -41,6 +41,7 @@ import {
   mergeRulesEvalTask,
   peopleBackfillTask,
   tokenIdentityClassifyTask,
+  mergeJudgeTask,
 } from "./backfill-tasks.js";
 import { sweepCollapsedCandidates } from "./backfill-helpers.js";
 import type { BackfillTaskOptsInternal } from "./backfill.js";
@@ -346,6 +347,34 @@ describe("mergeCandidatesDetectTask — completion report", () => {
       value: { idle: true, detected: true, approved: 0 },
     });
     expect(opts.writeGate.autoApproveHighConfidenceCandidates).not.toHaveBeenCalled();
+  });
+
+  test("while the merge judge is enforced, name matching hands candidates to it instead of merging", async () => {
+    const { opts } = makeDetectOpts(2, 1);
+    const kicked: string[] = [];
+    Object.assign(opts, {
+      getMergeJudgeMode: () => "enforce",
+      getDecision: () => ({ modelId: "decision-scripted-v1" }),
+      kickPeriodic: (name: string) => kicked.push(name),
+    });
+
+    const outcome = await mergeCandidatesDetectTask(opts).run(undefined, ctx);
+
+    expect(outcome).toEqual({ kind: "done", value: { idle: false, detected: true, approved: 0 } });
+    expect(opts.writeGate.autoApproveHighConfidenceCandidates).not.toHaveBeenCalled();
+    expect(kicked).toEqual(["backfill.mergeJudge"]);
+  });
+
+  test("a shadowed judge, or one with no decision model, leaves auto-approval as it was", async () => {
+    for (const [mode, decision] of [
+      ["shadow", { modelId: "decision-scripted-v1" }],
+      ["enforce", null],
+    ] as const) {
+      const { opts } = makeDetectOpts(2, 1);
+      Object.assign(opts, { getMergeJudgeMode: () => mode, getDecision: () => decision });
+      await mergeCandidatesDetectTask(opts).run(undefined, ctx);
+      expect(opts.writeGate.autoApproveHighConfidenceCandidates).toHaveBeenCalledOnce();
+    }
   });
 
   test("a tick deferred by an in-flight graph reports no detection", async () => {
@@ -899,15 +928,15 @@ describe("link backfill — the writer receives resolved links", () => {
  * The near-duplicate sweep tick's shape.
  *
  * The tick reclaims two things at different rates. A stale ALGO is left by
- * a bump: rare, and the pass that finds it is guarded so that proving there
- * is none costs a primary-key seek. A superseded GENERATION is owed after
- * every rebuild, and its chunks are primary-key range deletes, so the tick
- * repeats those and only those.
+ * a bump: rare, so one pass per tick is enough, and proving there is none
+ * costs a few index seeks. A superseded GENERATION is owed after every
+ * rebuild, and its chunks are primary-key range deletes, so the tick repeats
+ * those and only those.
  *
  * The bound on the repetition matters as much as the repetition: each chunk
  * is a writer op on the background lane, which the indexer shares.
  */
-describe("near-dup sweep tick — the expensive pass runs once", () => {
+describe("near-dup sweep tick — the stale-algo pass runs once", () => {
   function makeSweepOpts(opts: { algoCleared: number; genChunks: number; stepsPerTick: number }) {
     const calls: string[] = [];
     let genRemaining = opts.genChunks;
@@ -944,7 +973,7 @@ describe("near-dup sweep tick — the expensive pass runs once", () => {
     const task = nearDupAlgoSweepTask(opts);
     await task.run(task.initialArgs, ctx);
 
-    // One expensive pass, then the cheap one up to its bound.
+    // One stale-algo pass, then generation chunks up to their bound.
     expect(calls.filter((c) => c === "algo")).toHaveLength(1);
     expect(calls.filter((c) => c === "generation")).toHaveLength(4);
     expect(calls[0]).toBe("algo");
@@ -1098,5 +1127,118 @@ describe("catalogRefreshTask — the writer receives finished statistics", () =>
     expect(upsertSqliteTableStats).toHaveBeenCalledWith(
       SQLITE_CATALOG_TABLES.filter((name) => name !== "sessions").map(row),
     );
+  });
+});
+
+describe("mergeJudgeTask", () => {
+  function makeJudgeOpts(over: Record<string, unknown> = {}) {
+    const kicked: string[] = [];
+    const opts = {
+      ioGate: {
+        mergeJudgeWork: vi.fn(async () => [
+          {
+            candidateId: "mc_one",
+            evidence: 'Side A: email "dana@example.com"; Side B: email "dwhitfield@example.org"',
+            evidenceFingerprint: "fp",
+            personIds: ["p_a", "p_b"],
+          },
+        ]),
+      },
+      writeGate: {
+        applyMergeAdjudication: vi.fn(async () => ({ outcome: "merged", ruleId: "rule_1" })),
+        recordCognitionSpend: vi.fn(async () => undefined),
+        recordCognitionDecision: vi.fn(async () => undefined),
+      },
+      log,
+      trackers: { mergeJudge: trackerStub() },
+      kickPeriodic: (name: string) => kicked.push(name),
+      getMergeJudgeMode: () => "enforce",
+      getDecision: () => ({
+        modelId: "decision-scripted-v1",
+        decide: async () => ({
+          model: "decision-scripted-v1",
+          answers: {
+            samePerson: { type: "score", score: 3.2 },
+            individuals: { type: "score", score: 0.9 },
+          },
+          inputTokens: 64,
+        }),
+        dispose() {},
+      }),
+      ...over,
+    } as unknown as BackfillTaskOptsInternal;
+    return { opts, kicked };
+  }
+
+  test("records spend as merge-judge and a ledger row, judging with the configured thresholds", async () => {
+    const { opts, kicked } = makeJudgeOpts({
+      getMergeJudgeThresholds: () => ({ samePersonMergeAt: 3.3 }),
+    });
+
+    const outcome = await mergeJudgeTask(opts).run(undefined, ctx);
+
+    expect(outcome).toEqual({ kind: "done", value: { idle: true } });
+    expect(opts.writeGate.recordCognitionSpend).toHaveBeenCalledWith(
+      expect.any(String),
+      "merge-judge",
+      "decision-scripted-v1",
+      { promptTokens: 64, completionTokens: 0 },
+      { countRun: false },
+    );
+    // 3.2 is under the configured 3.3, so the candidate is left for the operator.
+    expect(opts.writeGate.applyMergeAdjudication).toHaveBeenCalledWith(
+      expect.objectContaining({ candidateId: "mc_one", verdict: "unsure" }),
+    );
+    expect(opts.writeGate.recordCognitionDecision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        purpose: "merge-judge",
+        recordId: "mc_one",
+        lane: "unsure",
+        threshold: 3.3,
+        enforced: true,
+      }),
+    );
+    expect(kicked).toEqual([]);
+  });
+
+  test("with the default thresholds the same answer merges and re-evaluates the rules", async () => {
+    const { opts, kicked } = makeJudgeOpts();
+
+    await mergeJudgeTask(opts).run(undefined, ctx);
+
+    expect(opts.writeGate.applyMergeAdjudication).toHaveBeenCalledWith(
+      expect.objectContaining({ verdict: "merge" }),
+    );
+    expect(opts.writeGate.recordCognitionDecision).toHaveBeenCalledWith(
+      expect.objectContaining({ lane: "merge", threshold: 3 }),
+    );
+    expect(kicked).toEqual(["backfill.mergeRulesEval"]);
+  });
+
+  test("is idle and asks nothing while off or without a decision model", async () => {
+    for (const over of [
+      { getMergeJudgeMode: () => "off" },
+      { getDecision: () => null },
+      { getMergeJudgeMode: undefined },
+    ]) {
+      const { opts } = makeJudgeOpts(over);
+      expect(await mergeJudgeTask(opts).run(undefined, ctx)).toEqual({
+        kind: "done",
+        value: { idle: true },
+      });
+      expect(opts.ioGate.mergeJudgeWork).not.toHaveBeenCalled();
+    }
+  });
+
+  test("shadow records the verdict as not enforced and applies nothing", async () => {
+    const { opts, kicked } = makeJudgeOpts({ getMergeJudgeMode: () => "shadow" });
+
+    await mergeJudgeTask(opts).run(undefined, ctx);
+
+    expect(opts.writeGate.applyMergeAdjudication).not.toHaveBeenCalled();
+    expect(opts.writeGate.recordCognitionDecision).toHaveBeenCalledWith(
+      expect.objectContaining({ lane: "merge", enforced: false }),
+    );
+    expect(kicked).toEqual([]);
   });
 });

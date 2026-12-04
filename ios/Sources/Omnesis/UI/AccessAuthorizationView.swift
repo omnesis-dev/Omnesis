@@ -230,7 +230,7 @@ struct AccessAuthorizationSheet: View {
                 )
             }
         case .permissions:
-            permissionsStep(request: request)
+            permissionsStep(request: request, overview: overview)
         case .data:
             if form.answerActive(request: request), form.directEnabled {
                 sourceBoundaryChoice()
@@ -249,6 +249,13 @@ struct AccessAuthorizationSheet: View {
             if form.answerActive(request: request) {
                 AccessAnswerReleaseSection(form: $form, overview: overview)
             }
+            if form.showsWatches(request: request) {
+                AccessAnswerWatchesSection(
+                    form: $form,
+                    everySource: form.answerReadsEverySource(overview: overview),
+                    error: form.watchesError(request: request, overview: overview)
+                )
+            }
         case .review:
             AccessAuthorizationReviewSection(
                 request: request,
@@ -260,7 +267,7 @@ struct AccessAuthorizationSheet: View {
         }
     }
 
-    private func permissionsStep(request: AccessAuthorizationRequest) -> some View {
+    private func permissionsStep(request: AccessAuthorizationRequest, overview: AccessOverview) -> some View {
         Section("What should this connection be allowed to do?") {
             Toggle(isOn: Binding(
                 get: { form.answerActive(request: request) },
@@ -662,7 +669,8 @@ extension AccessAuthorizationSheet {
             overview: loaded,
             connection: envelope.connection,
             reconnect: envelope.reconnect,
-            nowMillis: Int64(Date().timeIntervalSince1970 * 1000)
+            nowMillis: Int64(Date().timeIntervalSince1970 * 1000),
+            offerWatches: store.watchesEnabled
         )
         reconnect = envelope.reconnect
         overview = loaded

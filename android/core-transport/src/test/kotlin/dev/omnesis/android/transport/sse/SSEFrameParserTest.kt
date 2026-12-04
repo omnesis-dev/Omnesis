@@ -20,6 +20,13 @@ class SSEFrameParserTest {
     }
 
     @Test
+    fun eventNamesDoNotCarryIntoTheNextFrame() {
+        val frames = feedFrames(SSEFrameParser(), "event: changed\ndata: {}\n\ndata: next\n\n")
+        assertEquals("changed", frames[0].event)
+        assertEquals(null, frames[1].event)
+    }
+
+    @Test
     fun single_data_line_frame() {
         assertEquals(listOf("""{"a":1}"""), feed(SSEFrameParser(), "data: {\"a\":1}\n\n"))
     }

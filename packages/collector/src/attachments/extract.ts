@@ -10,12 +10,7 @@ import {
 } from "@omnesis/core";
 import { extractPdfText } from "./extract-pdf.js";
 import { extractTextContent } from "./extract-text.js";
-import { extractOfficeText } from "./extract-office.js";
-import { extractLegacyOfficeText } from "./extract-legacy-office.js";
-import { extractOpenDocumentText } from "./extract-opendocument.js";
-import { extractRtfText } from "./extract-rtf.js";
-import { extractEmlText } from "./extract-eml.js";
-import { extractPkpassText } from "./extract-pkpass.js";
+import { parseAttachment } from "./parser.js";
 import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:extract");
@@ -98,68 +93,47 @@ export function createAttachmentExtractor(deps: AttachmentExtractorDeps = {}) {
       }
     : undefined;
 
-  /**
-   * Extract text from an attachment by MIME type.
-   * Returns null if the type is unsupported or extraction fails.
-   *
-   * Identical bytes arriving again (the same file attached to a second
-   * message) are extracted from scratch — see #62 for a raw-bytes-hash
-   * cache and why it is deferred.
-   */
-  return async function extractAttachmentText(
+  /** Route the bytes to the extractor for their type. */
+  async function extractByType(
     data: Uint8Array,
     mimeType: string,
+    base: string,
     opts?: { maxTextLength?: number },
   ): Promise<ExtractionResult | null> {
-    const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? mimeType;
     switch (base) {
       case "application/pdf":
         // Native text first; the extractor falls back to OCR per page for
         // scanned / image-only PDFs when an `ocr` fn is available.
         return extractPdfText(data, { ...opts, ocr });
 
-      // Office documents
+      // Office, OpenDocument and structured text formats
       case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
       case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
       case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
-        return extractOfficeText(data, base, opts);
-
-      // Legacy Office documents
       case "application/msword":
       case "application/vnd.ms-excel":
       case "application/x-msexcel":
       case "application/vnd.ms-powerpoint":
-        return extractLegacyOfficeText(data, base, opts);
-
-      // OpenDocument documents
       case "application/vnd.oasis.opendocument.text":
       case "application/vnd.oasis.opendocument.spreadsheet":
       case "application/vnd.oasis.opendocument.presentation":
-        return extractOpenDocumentText(data, base, opts);
-
       case "application/rtf":
       case "text/rtf":
-        return extractRtfText(data, opts);
+      case "text/html":
+      case "text/calendar":
+      case "message/rfc822":
+      case "application/vnd.apple.pkpass":
+      case "application/vnd.apple.pkpasses":
+        // Parsing untrusted markup, archives and document structures belongs
+        // off the collector's event loop, with a terminable time/heap budget.
+        return parseAttachment(data, mimeType, opts);
 
       // Text-based formats
       case "text/plain":
       case "text/csv":
-      case "text/html":
       case "text/markdown":
       case "application/json":
-      case "text/calendar":
         return extractTextContent(data, base, opts, charsetOfContentType(mimeType));
-
-      // Email messages
-      case "message/rfc822":
-        return extractEmlText(data, opts);
-
-      // Apple Wallet passes (boarding passes, tickets, loyalty cards). A
-      // `.pkpass` is a signed zip; `.pkpasses` is a bundle of several. We parse
-      // the JSON payload into searchable text.
-      case "application/vnd.apple.pkpass":
-      case "application/vnd.apple.pkpasses":
-        return extractPkpassText(data, base, opts);
 
       // Unsupported
       case "application/vnd.ms-outlook":
@@ -195,6 +169,38 @@ export function createAttachmentExtractor(deps: AttachmentExtractorDeps = {}) {
         }
         return null;
     }
+  }
+
+  /** Whether an OCR backend is wired and an OCR assignment is configured. */
+  const ocrConfigured = (): boolean =>
+    deps.ocr !== undefined && (deps.ocrEnabled === undefined || deps.ocrEnabled());
+
+  /**
+   * Extract text from an attachment by MIME type.
+   * Returns null if the type is unsupported or extraction fails.
+   *
+   * With `reportUnconfigured`, an image or a PDF that yielded nothing while no
+   * OCR is configured returns `{ noExtractor: true }` instead of null: nothing
+   * that could read it was there, which is not a failed read. A configured
+   * OCR backend that fails still returns null.
+   *
+   * Identical bytes arriving again (the same file attached to a second
+   * message) are extracted from scratch — see #62 for a raw-bytes-hash
+   * cache and why it is deferred.
+   */
+  return async function extractAttachmentText(
+    data: Uint8Array,
+    mimeType: string,
+    opts?: { maxTextLength?: number; reportUnconfigured?: boolean },
+  ): Promise<ExtractionResult | null> {
+    const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? mimeType;
+    const unconfigured =
+      opts?.reportUnconfigured === true &&
+      (isImageMime(base) || base === "application/pdf") &&
+      !ocrConfigured();
+    const result = await extractByType(data, mimeType, base, opts);
+    if (result === null && unconfigured) return { text: "", truncated: false, noExtractor: true };
+    return result;
   };
 }
 

@@ -15,10 +15,60 @@ public final class PrivacyClient: Sendable {
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
 
-    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.shared) {
+    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.client) {
         self.baseURL = baseURL
         self.token = token
         self.session = session
+    }
+
+    /// Foreground-only invalidations, independent of push permission and delivery cooldown.
+    /// The caller owns cancellation and fences callbacks against its current pairing.
+    @MainActor
+    func observeApprovalChanges(onChange: @MainActor () -> Void) async {
+        let streamingSession: URLSession
+        if let routed = session as? RouteHealingSession {
+            streamingSession = routed.session
+        } else if let owned = session as? GatewayOwnedSession {
+            streamingSession = owned.session
+        } else if let concrete = session as? URLSession {
+            streamingSession = concrete
+        } else { return }
+        var retrySeconds = 1
+        while !Task.isCancelled {
+            do {
+                var request = URLRequest(url: baseURL.appendingPathComponent("portal/api/signals"))
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+                request.timeoutInterval = 60
+                let bytes: URLSession.AsyncBytes
+                let response: URLResponse
+                do {
+                    (bytes, response) = try await streamingSession.bytes(for: request)
+                } catch let error as URLError where error.code == .cannotConnectToHost {
+                    guard let routing = streamingSession.delegate as? any GatewaySocketRouting,
+                          await routing.verifyRouting() else { throw error }
+                    (bytes, response) = try await streamingSession.bytes(for: request)
+                }
+                guard let http = response as? HTTPURLResponse else { return }
+                if [401, 403, 404].contains(http.statusCode) { return }
+                guard http.statusCode == 200 else {
+                    throw GatewayClient.Error.serverError(status: http.statusCode, body: "")
+                }
+                var parser = PrivacyApprovalSignalParser()
+                for try await byte in bytes {
+                    try Task.checkCancellation()
+                    if parser.consume(byte: byte) {
+                        retrySeconds = 1
+                        onChange()
+                    }
+                }
+            } catch {
+                if Task.isCancelled { return }
+            }
+            do { try await Task.sleep(for: .seconds(retrySeconds)) } catch { return }
+            retrySeconds = min(retrySeconds * 2, 15)
+        }
     }
 
     /// Every policy family on the gateway, retired ones included, without
@@ -102,8 +152,12 @@ public final class PrivacyClient: Sendable {
         return try requireTrustedSubscriptionApproval(approval)
     }
 
-    public func approveSubscription(id: String) async throws {
-        try await resolveSubscriptionApproval(id: id, decision: "approve")
+    /// Approve a watch request. `confirmTask` approves the Claude task its
+    /// agent supplied in the same decision, with the connection the request
+    /// names as the one allowed to ask; send it only for a request that shows
+    /// a task waiting, which only a gateway that understands it shows.
+    public func approveSubscription(id: String, confirmTask: Bool = false) async throws {
+        try await resolveSubscriptionApproval(id: id, decision: "approve", confirmTask: confirmTask)
     }
 
     public func denySubscription(id: String) async throws {
@@ -242,10 +296,20 @@ public final class PrivacyClient: Sendable {
         return try decodeOrThrow(PrivacyApprovalResolution.self, from: data)
     }
 
-    private func resolveSubscriptionApproval(id: String, decision: String) async throws {
-        struct Body: Encodable { let decision: String }
+    private func resolveSubscriptionApproval(
+        id: String,
+        decision: String,
+        confirmTask: Bool = false
+    ) async throws {
+        struct TaskConfirmation: Encodable {}
+        struct Body: Encodable {
+            let decision: String
+            let confirmTask: TaskConfirmation?
+        }
         let path = "/admin/privacy/subscription-approvals/\(percentEncode(id))/resolve"
-        let body = try encoder.encode(Body(decision: decision))
+        let body = try encoder.encode(
+            Body(decision: decision, confirmTask: confirmTask ? TaskConfirmation() : nil)
+        )
         _ = try await dispatch(method: "POST", path: path, body: body)
     }
 
@@ -298,6 +362,25 @@ public final class PrivacyClient: Sendable {
     ) throws
         -> PrivacySubscriptionApprovalDetail {
         let allowedStatuses = ["pending", "approved", "denied", "expired"]
+        // Exactly one owner: a paired agent device consistent with its id, or a
+        // connected app with no device at all.
+        let deviceOwned: Bool = {
+            guard let deviceId = approval.integrationDeviceId,
+                  let device = approval.integrationDevice
+            else { return false }
+            return deviceId.isNonBlank
+                && device.id == deviceId
+                && device.name.isNonBlank
+                && device.kind == "agent"
+                && approval.connection == nil
+        }()
+        let connectionOwned: Bool = {
+            guard let connection = approval.connection else { return false }
+            return approval.integrationDeviceId == nil
+                && approval.integrationDevice == nil
+                && connection.grantId.isNonBlank
+                && connection.name.isNonBlank
+        }()
         let hasTrustedContract =
             approval.id.isNonBlank
                 && approval.subscriptionId.isNonBlank
@@ -311,10 +394,7 @@ public final class PrivacyClient: Sendable {
                 && approval.interpretation.pushDetail == "existence"
                 && approval.interpretation == approval.interpretedCondition
                 && approval.workflowId.isNonBlank
-                && approval.integrationDeviceId.isNonBlank
-                && approval.integrationDevice.id == approval.integrationDeviceId
-                && approval.integrationDevice.name.isNonBlank
-                && approval.integrationDevice.kind == "agent"
+                && (deviceOwned || connectionOwned)
                 && approval.workflow.id == approval.workflowId
                 && approval.workflow.name.isNonBlank
                 && approval.workflow.purpose.isNonBlank
@@ -326,7 +406,6 @@ public final class PrivacyClient: Sendable {
                 && approval.condition.description.isNonBlank
                 && approval.reaction.kind == "agent-workflow"
                 && approval.reaction.instruction.isNonBlank
-                && !approval.categories.isEmpty
                 && approval.categories.allSatisfy(\.isNonBlank)
                 && approval.policyRevision.isNonBlank
         guard hasTrustedContract else {
@@ -354,4 +433,46 @@ extension String {
     fileprivate var isNonBlank: Bool {
         !trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+}
+
+/// Only answer invalidations trigger approval discovery; ready closes connection/reconnect races.
+struct PrivacyApprovalSignalParser {
+    private var event = ""
+    private var data = ""
+    private var lineBytes: [UInt8] = []
+
+    mutating func consume(byte: UInt8) -> Bool {
+        if byte != 10 {
+            lineBytes.append(byte)
+            return false
+        }
+        let line = String(bytes: lineBytes, encoding: .utf8)
+        lineBytes.removeAll(keepingCapacity: true)
+        guard let line else {
+            event = ""
+            data = ""
+            return false
+        }
+        return consume(line: line.hasSuffix("\r") ? String(line.dropLast()) : line)
+    }
+
+    mutating func consume(line: String) -> Bool {
+        if line.isEmpty {
+            defer { event = ""
+                data = ""
+            }
+            if event == "ready" { return true }
+            guard event == "changed", let raw = data.data(using: .utf8),
+                  let payload = try? JSONDecoder().decode(Payload.self, from: raw) else { return false }
+            return payload.topic == "answers"
+        }
+        if line.hasPrefix("event:") {
+            event = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+        } else if line.hasPrefix("data:") {
+            data += String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces) + "\n"
+        }
+        return false
+    }
+
+    private struct Payload: Decodable { let topic: String }
 }

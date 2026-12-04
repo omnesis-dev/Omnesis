@@ -335,6 +335,12 @@ async function listJson(
   return parsed;
 }
 
+/**
+ * Omnesis's Claude Code plugins, each before the plugin it depends on, so a
+ * dependency is never uninstalled while a plugin that needs it remains.
+ */
+const CLAUDE_PLUGINS = ["omnesis-watches@omnesis", "omnesis@omnesis"] as const;
+
 async function findClaudeCode(
   ctx: UninstallContext,
   warnings: string[],
@@ -344,17 +350,19 @@ async function findClaudeCode(
   const entries: ClientEntry[] = [];
   const plugins = await listJson(ctx, "claude", ["plugin", "list", "--json"], warnings);
   if (Array.isArray(plugins)) {
-    for (const plugin of plugins) {
-      if (!isRecord(plugin) || plugin.id !== "omnesis@omnesis") continue;
-      const scope = typeof plugin.scope === "string" ? plugin.scope : "user";
-      entries.push({
-        kind: "plugin",
-        name: "omnesis@omnesis",
-        scope,
-        ...(scope !== "user" && typeof plugin.projectPath === "string"
-          ? { cwd: plugin.projectPath }
-          : {}),
-      });
+    for (const id of CLAUDE_PLUGINS) {
+      for (const plugin of plugins) {
+        if (!isRecord(plugin) || plugin.id !== id) continue;
+        const scope = typeof plugin.scope === "string" ? plugin.scope : "user";
+        entries.push({
+          kind: "plugin",
+          name: id,
+          scope,
+          ...(scope !== "user" && typeof plugin.projectPath === "string"
+            ? { cwd: plugin.projectPath }
+            : {}),
+        });
+      }
     }
   }
   const marketplaces = await listJson(

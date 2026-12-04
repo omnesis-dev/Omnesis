@@ -31,6 +31,7 @@ on:
       - "scripts/synth-gateway.sh"
       - "scripts/ci/xcodebuild-ui-tests.mjs"
       - "scripts/ci/macos-interactive-job.sh"
+      - "scripts/ci/ios-trust-asset-block.sh"
       - "evals/universes/default/agent-demos/**"
       - "evals/universes/e2e-minimal/**"
       - ".github/workflows/mobile-journeys.yml"
@@ -44,10 +45,11 @@ on:
         options: [both, ios, android]
         default: both
 
-# A newer push to a pull request replaces its run. Runs on main are never
-# cancelled, so each finished run is a verdict on its commit.
+# A newer push to a pull request replaces its run. Non-PR commits get separate
+# groups, so a newer main push cannot replace an older pending run. Repeated
+# manual dispatches of one revision retain the shared single pending slot.
 concurrency:
-  group: mobile-journeys-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.ref) }}
+  group: mobile-journeys-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -79,7 +81,7 @@ jobs:
           set -euo pipefail
           files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
           shared='^(scripts/(run-mobile-journeys|synth-gateway)\.sh|evals/universes/(default/agent-demos|e2e-minimal)/|\.github/workflows/mobile-journeys\.yml)'
-          ios_only='^(ios/|scripts/ci/(xcodebuild-ui-tests\.mjs|macos-interactive-job\.sh))'
+          ios_only='^(ios/|scripts/ci/(xcodebuild-ui-tests\.mjs|macos-interactive-job\.sh|ios-trust-asset-block\.sh))'
           ios=false
           android=false
           if grep -Eq "$ios_only|$shared" <<<"$files"; then ios=true; fi
@@ -108,6 +110,13 @@ jobs:
       - name: Keep this job off production Omnesis services
         id: production-network
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+
+      - name: Keep the simulator's trust service off Apple's trust asset servers
+        # Installing newer trust data stops every TLS connection in the
+        # simulator for minutes, at any point in the run (#1206, #1253). The
+        # block is in place before the simulator boots.
+        id: trust-assets
+        run: $GITHUB_WORKSPACE/scripts/ci/ios-trust-asset-block.sh block
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -170,6 +179,10 @@ jobs:
           path: ${{ runner.temp }}/mobile-journeys/
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Report the simulator's trust asset activity
+        if: ${{ always() && steps.trust-assets.outcome == 'success' }}
+        run: $GITHUB_WORKSPACE/scripts/ci/ios-trust-asset-block.sh report
 
       - name: Check nothing tried to reach production Omnesis services
         if: ${{ always() && steps.production-network.outcome == 'success' }}
@@ -326,7 +339,9 @@ jobs:
         # Built before the emulator boots so the two do not compete for the
         # runner; the connected run then finds both APKs up to date.
         working-directory: android
-        run: ./gradlew :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest --no-daemon --max-workers=2
+        # Through the CI wrapper, which stops a build that prints nothing for
+        # too long and prints what every Gradle thread was doing.
+        run: $GITHUB_WORKSPACE/scripts/ci/gradlew.sh :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest --no-daemon --max-workers=2
 
       - name: lane [android-journeys]
         env:

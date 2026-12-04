@@ -43,8 +43,8 @@ describe("AgentPromoCard", () => {
     host = parsed.document.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -65,6 +65,7 @@ describe("AgentPromoCard", () => {
     expect(marks.querySelector(".provider-icon")?.getAttribute("style")).toContain("/model-logos/openai.svg");
 
     expect(marks.querySelector("[aria-label='xAI']")?.getAttribute("style")).toContain("/model-logos/xai.svg");
+    expect(marks.querySelector("[aria-label='Meta']")?.getAttribute("style")).toContain("/model-logos/meta.svg");
 
     const connect = host.querySelector("a.agent-promo-connect") as HTMLAnchorElement;
     expect(connect.getAttribute("href")).toBe(AGENT_CONNECT_PATH);

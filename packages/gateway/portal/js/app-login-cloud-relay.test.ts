@@ -10,6 +10,7 @@
  */
 
 import { render } from "preact";
+import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -71,8 +72,8 @@ beforeEach(() => {
   mocks.cloudPairingConfig.mockClear();
 });
 
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   vi.unstubAllGlobals();
 });
 

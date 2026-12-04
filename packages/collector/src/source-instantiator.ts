@@ -3,8 +3,10 @@
 
 import {
   createLogger,
+  sourceParamsFingerprint,
   DEFAULT_CONFIG_DIR,
   getSourceCutoffDate,
+  resolveSourceMaxAge,
   hasBrokerBinding,
   parseSourceKey,
   toErrorMessage,
@@ -31,7 +33,7 @@ import {
 } from "@omnesis/types";
 import { brandDiscoveredAccounts } from "./discovered-accounts.js";
 import { getEnabledProviderIds, isSourceEnabled } from "./source-config-reconciler.js";
-import { buildProviderHost, buildSourceHost } from "./source-host-builder.js";
+import { buildProviderHost, buildSourceHost, sourceSavesPreviews } from "./source-host-builder.js";
 import type {
   CreateOptions,
   GatewayClient,
@@ -225,8 +227,10 @@ function isExperimentalSourceType(
   for (const def of definitions) {
     if (def.type === "source") {
       if (def.id === String(sourceType)) return def.experimental === true;
-    } else if (def.sources.some((entry) => entry.id === String(sourceType))) {
-      return def.experimental === true;
+    } else {
+      // An entry may be experimental within a provider that is not.
+      const entry = def.sources.find((e) => e.id === String(sourceType));
+      if (entry) return (entry.experimental ?? def.experimental) === true;
     }
   }
   return false;
@@ -600,6 +604,7 @@ async function setupSourceDefinition(
       if (!isSourceEnabled(sourceId, enabledSources)) continue;
 
       const sourceConfig = resolveSourceConfig(ctx, sourceId);
+      const factoryMaxAge = resolveSourceMaxAge(ctx.config ?? {}, String(sourceId));
       // Per-source cutoff: the most specific `sources.*` key that addresses
       // the source, then sources.default.maxAge, then dataRetention.maxAge.
       // Source instances cache this at construction time; gateway ingest
@@ -633,8 +638,12 @@ async function setupSourceDefinition(
         isTranscriptionVocabularyEnabled: ctx.isTranscriptionVocabularyEnabled,
         sourceId: String(sourceId),
         sourceType: def.id,
+        importPolicy: { maxAge: factoryMaxAge ?? null },
         gateway: ctx.gateway,
         declaresAnalytics: Array.isArray(def.analyticsSchemas),
+        providerId: String(providerId),
+        previewOutbox: ctx.engine?.previews,
+        declaresPreviews: sourceSavesPreviews(def.documentPreviews, sourceConfig),
       });
       const options: CreateOptions = {
         accountId,
@@ -662,6 +671,7 @@ async function setupSourceDefinition(
       if (!isDrivenByHost(def)) continue;
       const create = def.create;
       if (!create) continue;
+      const factoryParamsFingerprint = sourceParamsFingerprint(sourceConfig?.params, factoryMaxAge);
       const instance = applyStateContract(
         // Same erasure as `config` above: the factory's parameter is typed by
         // the schema this definition declares, which the collector cannot name.
@@ -711,6 +721,7 @@ async function setupSourceDefinition(
             selfIdentity: def.selfIdentity,
             unitName: def.unitName,
             instance,
+            factoryParamsFingerprint,
             pushBased: def.pushBased,
             contentRetention: def.contentRetention,
             documentTemporalProjections: def.documentTemporalProjections,
@@ -908,6 +919,7 @@ async function setupProviderDefinition(
           continue;
         }
 
+        const factoryMaxAge = resolveSourceMaxAge(ctx.config ?? {}, String(sourceId));
         const sourceDataCutoff = ctx.config
           ? (getSourceCutoffDate(ctx.config, sourceId) ?? undefined)
           : undefined;
@@ -942,6 +954,10 @@ async function setupProviderDefinition(
         // and a failure to build one says nothing about its siblings. Letting
         // it escape would drop every source under the provider, including ones
         // the operator never configured.
+        const factoryParamsFingerprint = sourceParamsFingerprint(
+          sourceConfig?.params,
+          factoryMaxAge,
+        );
         let instance: SourceInstance;
         try {
           instance = applyStateContract(
@@ -965,8 +981,12 @@ async function setupProviderDefinition(
                   isTranscriptionVocabularyEnabled: ctx.isTranscriptionVocabularyEnabled,
                   sourceId: String(sourceId),
                   sourceType: sourceDef.id,
+                  importPolicy: { maxAge: factoryMaxAge ?? null },
                   gateway: ctx.gateway,
                   declaresAnalytics: Array.isArray(sourceDef.analyticsSchemas),
+                  providerId: String(providerId),
+                  previewOutbox: ctx.engine?.previews,
+                  declaresPreviews: sourceSavesPreviews(sourceDef.documentPreviews, sourceConfig),
                 }),
               },
               context,
@@ -1008,6 +1028,7 @@ async function setupProviderDefinition(
           selfIdentity: sourceDef.selfIdentity,
           unitName: sourceDef.unitName,
           instance,
+          factoryParamsFingerprint,
           pushBased: sourceDef.pushBased,
           contentRetention: sourceDef.contentRetention,
           documentTemporalProjections: sourceDef.documentTemporalProjections,

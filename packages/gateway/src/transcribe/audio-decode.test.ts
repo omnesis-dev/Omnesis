@@ -4,12 +4,13 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
 import { inspectWindowsPrivatePathSync } from "@omnesis/core";
 import {
+  audioDecoderAvailable,
   decodeToPcm16kMono,
   AudioDecodeError,
   resolveFfmpegPath,
@@ -204,6 +205,13 @@ describe("decodeToPcm16kMono", () => {
     await expect(
       decodeToPcm16kMono(new Uint8Array([1]), { ffmpegPath: ffmpeg }),
     ).rejects.toMatchObject({ unreadable: true });
+  });
+
+  test("an incomplete final PCM sample is rejected instead of silently truncated", async () => {
+    const ffmpeg = makeStub("incomplete-pcm-ffmpeg", "process.stdout.write(Buffer.alloc(7));");
+    await expect(
+      decodeToPcm16kMono(new Uint8Array([1]), { ffmpegPath: ffmpeg }),
+    ).rejects.toMatchObject({ unreadable: true, runtimeFailure: false });
   });
 
   test("any other non-zero exit is the decoder's failure, not the audio's", async () => {
@@ -590,4 +598,77 @@ test("decodes CAF with a trailing packet table through stdin", async (context) =
   const pcm = await decodeToPcm16kMono(bytes, { ffmpegPath });
   expect(pcm.length).toBeGreaterThan(1000);
   expect(pcm.some((sample) => Math.abs(sample) > 0.01)).toBe(true);
+});
+
+describe("audio decoder startup readiness", () => {
+  test("missing executable is unavailable", async () => {
+    expect(await audioDecoderAvailable({ ffmpegPath: join(dir, "missing-executable") })).toBe(
+      false,
+    );
+  });
+  test.skipIf(process.platform === "win32")("a nonexecutable decoder is unavailable", async () => {
+    const path = join(dir, "not-executable");
+    writeFileSync(path, "invented binary", { mode: 0o600 });
+    expect(await audioDecoderAvailable({ ffmpegPath: path })).toBe(false);
+  });
+  test.skipIf(process.platform === "win32")("an invalid executable is unavailable", async () => {
+    const path = join(dir, "invalid-executable");
+    writeFileSync(path, "invented invalid binary", { mode: 0o700 });
+    chmodSync(path, 0o700);
+    expect(await audioDecoderAvailable({ ffmpegPath: path })).toBe(false);
+  });
+  test("a decoder must identify itself and exit successfully", async () => {
+    const good = makeStub("probe-good", `process.stdout.write('ffmpeg version invented\\n');`);
+    const bad = makeStub("probe-bad", `process.stdout.write('unrelated executable\\n');`);
+    expect(await audioDecoderAvailable({ ffmpegPath: good })).toBe(true);
+    expect(await audioDecoderAvailable({ ffmpegPath: bad })).toBe(false);
+  });
+  test("a stuck probe times out and joins its owned process", async () => {
+    const pidFile = join(dir, "probe-hung.pid");
+    const path = makeStub(
+      "probe-hung",
+      `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`,
+    );
+    // The production deadline includes Windows process-controller startup.
+    // A recorded target PID distinguishes a hung probe from a startup failure.
+    const begin = performance.now();
+    expect(await audioDecoderAvailable({ ffmpegPath: path })).toBe(false);
+    expect(performance.now() - begin).toBeLessThan(10_000);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+  });
+  test("cancelling a probe joins its owned process", async () => {
+    const controller = new AbortController();
+    const path = makeStub("probe-cancel", "setInterval(() => {}, 1000);");
+    const pending = audioDecoderAvailable({ ffmpegPath: path, signal: controller.signal });
+    controller.abort();
+    expect(await pending).toBe(false);
+  });
+});
+
+test("decoder startup preserves unconfirmed cleanup receipts", async () => {
+  const launcher = await vi.importActual<typeof import("../process-launcher/index.js")>(
+    "../process-launcher/index.js",
+  );
+  const previous = launcher.processLauncher();
+  const cleanupFailure = new Error("Invented unconfirmed decoder cleanup");
+  launcher.setProcessLauncher({
+    run: async () => ({
+      exitCode: null,
+      signal: null,
+      stdout: new Uint8Array(),
+      stderr: "",
+      failure: "timeout",
+      cleanupFailure,
+    }),
+  });
+  try {
+    await expect(audioDecoderAvailable({ ffmpegPath: "invented-decoder" })).rejects.toMatchObject({
+      cleanupFailure,
+      failure: "timeout",
+    });
+  } finally {
+    launcher.setProcessLauncher(previous);
+  }
 });

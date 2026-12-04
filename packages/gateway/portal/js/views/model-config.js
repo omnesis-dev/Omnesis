@@ -29,6 +29,7 @@ import { endpointConsent } from "../lib/cloud-inference.js";
 import { Modal } from "../components/modal.js";
 import { ProviderIcon } from "../components/provider-icon.js";
 import { BackendOptionCard, Monogram, ProviderLogo, LOCAL_GLYPH, TYPESAFE_GLYPH, ADD_GLYPH } from "../components/backend-option-card.js";
+import { ConfidentialShield } from "../components/confidential-shield.js";
 import {
   backendNameError,
   decisionUrlPlaceholders,
@@ -238,6 +239,7 @@ function renderOption(opt, mode, onSelect, compact = false) {
         providerId=${opt.providerId ?? presetLogoId(opt.preset) ?? opt.id}
         fallbackGlyph=${compact ? html`<${Monogram} name=${opt.preset.name} />` : null}
         title=${opt.preset.name}
+        confidential=${!!opt.preset.confidential}
         subtitle=${mode === "decision"
           ? decisionPresetSubtitle(opt.preset)
           : mode === "configure"
@@ -588,6 +590,7 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
   const q = query.trim().toLowerCase();
 
   const curated = filterBackendModels(status?.modelRoles ?? {}, role, { query, includeOthers: showOthers });
+  const shield = status?.confidential ? html`<${ConfidentialShield} focusable />` : null;
   const probing = status?.status === "probing";
   // The backend answered but didn't return a model list (e.g. its /v1/models
   // endpoint 500s). There's nothing to suggest beyond preset hints — point the
@@ -619,11 +622,11 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
             const refused = refusal(m);
             return refused
               ? html`<div class="picker-row picker-row--muted" key=${m}>
-                  <div class="picker-row-info"><div class="picker-row-name">${m}</div><div class="picker-row-meta"><span>cannot serve ${role}: ${refused.detail}</span></div></div>
+                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>cannot serve ${role}: ${refused.detail}</span></div></div>
                   <button class="btn-tiny" disabled title=${refused.detail}>Cannot use</button>
                 </div>`
               : html`<div class="picker-row" key=${m}>
-                  <div class="picker-row-info"><div class="picker-row-name">${m}</div></div>
+                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div></div>
                   <button class="btn-tiny" onClick=${() => onPick(backendKey, m)}>Use</button>
                 </div>`;
           },
@@ -639,7 +642,7 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
           ? html`<div class="picker-others">
               ${curated.others.map(
                 (m) => html`<div class="picker-row picker-row--muted" key=${`other/${m}`}>
-                  <div class="picker-row-info"><div class="picker-row-name">${m}</div><div class="picker-row-meta"><span>not typically used for ${role}</span></div></div>
+                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>not typically used for ${role}</span></div></div>
                   <button class="btn-tiny" onClick=${() => onPick(backendKey, m)}>Use anyway</button>
                 </div>`,
               )}
@@ -1192,6 +1195,7 @@ function RecentModels({ role, onPick }) {
               <div class="picker-row-name">
                 <${ProviderLogo} providerId=${entry.providerId} fallback=${html`<${Monogram} name=${entry.providerLabel} />`} />
                 <span>${entry.modelName}</span>
+                ${entry.confidential ? html`<${ConfidentialShield} focusable />` : null}
                 <span class="picker-row-meta"><span>${entry.providerLabel}</span></span>
               </div>
             </div>

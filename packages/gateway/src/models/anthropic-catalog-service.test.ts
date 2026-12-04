@@ -102,6 +102,110 @@ describe("mapAnthropicModels", () => {
   });
 });
 
+describe("mapAnthropicModels thinking capabilities", () => {
+  it("keeps every thinking type and effort level the Models API reports", () => {
+    const [entry] = mapAnthropicModels([
+      {
+        id: "claude-sonnet-5-5",
+        display_name: "claude-sonnet-5-5",
+        max_input_tokens: 1_000_000,
+        max_tokens: 128_000,
+        capabilities: {
+          thinking: {
+            types: {
+              adaptive: { supported: true },
+              between_tools: { supported: true },
+              disabled: { supported: false },
+              enabled: { supported: false },
+            },
+          },
+          effort: {
+            supported: true,
+            low: { supported: true },
+            medium: { supported: true },
+            high: { supported: true },
+            xhigh: { supported: true },
+            max: { supported: true },
+          },
+        },
+      },
+    ]);
+    expect(entry).toMatchObject({
+      thinkingTypes: { adaptive: true, betweenTools: true, disabled: false, enabled: false },
+      effortLevels: ["low", "medium", "high", "xhigh", "max"],
+    });
+  });
+
+  it("records a model that takes no effort setting as having no levels", () => {
+    const [entry] = mapAnthropicModels([
+      {
+        id: "claude-haiku-4-5",
+        display_name: "claude-haiku-4-5",
+        max_input_tokens: 200_000,
+        max_tokens: 64_000,
+        capabilities: {
+          thinking: {
+            types: {
+              adaptive: { supported: false },
+              disabled: { supported: true },
+              enabled: { supported: true },
+            },
+          },
+          effort: { supported: false },
+        },
+      },
+    ]);
+    expect(entry).toMatchObject({
+      thinkingTypes: { adaptive: false, betweenTools: false, disabled: true, enabled: true },
+      effortLevels: [],
+    });
+  });
+});
+
+describe("mapAnthropicModels thinking capabilities when the record is partial", () => {
+  const record = (types: Record<string, { supported: boolean } | null>, effort?: unknown) =>
+    ({
+      id: "claude-example-1",
+      display_name: "claude-example-1",
+      max_input_tokens: 200_000,
+      max_tokens: 64_000,
+      capabilities: {
+        thinking: { types: { adaptive: { supported: true }, ...types } },
+        ...(effort === undefined ? {} : { effort }),
+      },
+    }) as Parameters<typeof mapAnthropicModels>[0][number];
+
+  it("leaves the thinking types unknown when the record does not say whether disabled is accepted", () => {
+    const [entry] = mapAnthropicModels([record({ between_tools: { supported: true } })]);
+    expect(entry).toMatchObject({ adaptiveThinking: true });
+    expect(entry).not.toHaveProperty("thinkingTypes");
+    expect(entry).not.toHaveProperty("effortLevels");
+  });
+
+  it("reads a null disabled entry as not reported", () => {
+    const [entry] = mapAnthropicModels([record({ disabled: null })]);
+    expect(entry).not.toHaveProperty("thinkingTypes");
+  });
+
+  it("reads unreported between_tools and enabled as not accepted once disabled is reported", () => {
+    const [entry] = mapAnthropicModels([record({ disabled: { supported: false } }, null)]);
+    expect(entry).toMatchObject({
+      thinkingTypes: { adaptive: true, betweenTools: false, disabled: false, enabled: false },
+    });
+    expect(entry).not.toHaveProperty("effortLevels");
+  });
+
+  it("keeps only the effort levels reported as supported", () => {
+    const [entry] = mapAnthropicModels([
+      record(
+        { disabled: { supported: true } },
+        { supported: true, low: { supported: false }, high: { supported: true }, xhigh: null },
+      ),
+    ]);
+    expect(entry).toMatchObject({ effortLevels: ["high"] });
+  });
+});
+
 describe("AnthropicCatalogService", () => {
   it("uses the bundled fallback and makes no request without a key", async () => {
     const createClient = vi.fn();

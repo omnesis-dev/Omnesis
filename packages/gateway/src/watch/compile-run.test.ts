@@ -317,6 +317,7 @@ describe("a compile that produced no watch", () => {
       request: "tell me when a parcel ships",
       ontology,
       authoredBy: "integration",
+      requester: { kind: "connection", grantId: "grant-a" },
     });
 
     expect(outcome.status).toBe("refused");
@@ -326,6 +327,9 @@ describe("a compile that produced no watch", () => {
     });
     expect(gate.rows[0]?.payload).toMatchObject({
       authoredBy: "integration",
+      // Which agent asked, so the Watches page can show a refusal before any
+      // watch exists to carry the name.
+      requester: { kind: "connection", grantId: "grant-a" },
       refusalCodes: ["unsupported_condition"],
     });
     expect(storedTranscripts(dir)[0]?.finalText).toContain("unsupported_condition");

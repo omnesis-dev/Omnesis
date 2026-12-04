@@ -356,7 +356,7 @@ describe("MtcuteTelegramAdapter.downloadMedia", () => {
   function stubbedAdapter(stubs: {
     downloadAsIterable: (
       location: unknown,
-      params: { limit?: number },
+      params: { limit?: number; fileSize?: number; abortSignal?: AbortSignal },
     ) => AsyncIterable<Uint8Array>;
     getMessages: () => Promise<(Message | null)[]>;
   }) {
@@ -407,6 +407,36 @@ describe("MtcuteTelegramAdapter.downloadMedia", () => {
         adapter.downloadMedia({ chatId: JAMIE_ID, msgId: 7, fileId: "x" }, { maxBytes: 10_000 }),
       ).rejects.toMatchObject({ code: "forbidden" });
       expect(read).toBe(3);
+    } finally {
+      await adapter.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads only the file's own parts and stops every part request once the read ends", async () => {
+    let signal: AbortSignal | undefined;
+    const { adapter, client, dir } = stubbedAdapter({
+      downloadAsIterable: (_location, params) => {
+        signal = params.abortSignal;
+        return streaming(BYTES);
+      },
+      getMessages: () => Promise.resolve([null]),
+    });
+    try {
+      const result = await adapter.downloadMedia(
+        { chatId: JAMIE_ID, msgId: 7, fileId: "x", size: BYTES.byteLength },
+        { maxBytes: 1000 },
+      );
+      expect(result.data).toEqual(BYTES);
+      expect(client.downloadAsIterable.mock.calls[0]![1]).toMatchObject({
+        fileSize: BYTES.byteLength,
+      });
+      // mtcute retries a part request until it is aborted, even after the
+      // iterator has returned.
+      expect(signal?.aborted).toBe(true);
+      // Without a known size, mtcute is told none.
+      await adapter.downloadMedia({ chatId: JAMIE_ID, msgId: 8, fileId: "y" }, { maxBytes: 1000 });
+      expect(client.downloadAsIterable.mock.calls[1]![1]).not.toHaveProperty("fileSize");
     } finally {
       await adapter.close();
       rmSync(dir, { recursive: true, force: true });

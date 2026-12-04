@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.IOException
 import java.net.Socket
+import java.net.SocketException
 import javax.net.ssl.SSLSocket
 
 interface DirectGatewayProbing {
@@ -50,7 +51,7 @@ object DirectGatewayProbe : DirectGatewayProbing {
             val attemptDeadline = started + remaining * 1_000_000L
             val raw = createSocket()
             try { activeRoute.track(raw) }
-            catch (_: IllegalStateException) { runCatching { raw.close() }; return@coroutineScope false }
+            catch (_: SocketException) { runCatching { raw.close() }; return@coroutineScope false }
             // An absolute watchdog closes blocking JSSE reads even when a peer
             // dribbles bytes often enough to reset SO_TIMEOUT. Parent cancellation
             // cancels this structured child and therefore closes the socket too.

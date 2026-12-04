@@ -121,6 +121,13 @@ for ARG in "$@"; do
 done
 
 if [ "$SEEN" = 1 ]; then
+  # pair --help answers before anything is logged, as the real CLI's does; a
+  # test can drop --code-file to stand in for an image from before it.
+  case "$CLI_ARGS" in
+    " pair --help")
+      [ -n "\${OMNESIS_TEST_PAIR_NO_CODE_FILE:-}" ] || echo "  --code-file  Read the code from a file"
+      exit 0 ;;
+  esac
   printf '%s\\n' "\${CLI_ARGS# }" >> "$OMNESIS_TEST_CALLS"
   # shellcheck disable=SC2086
   set -- $CLI_ARGS
@@ -154,6 +161,13 @@ if [ "$SEEN" = 1 ]; then
       esac
       ;;
     pair)
+      prev=""
+      for arg in "$@"; do
+        if [ "$prev" = "--code-file" ]; then
+          printf '%s %s\n' "$(ls -ln "$arg" | cut -c1-10)" "$(cat "$arg")" >> "$OMNESIS_TEST_CALLS.codes"
+        fi
+        prev="$arg"
+      done
       if [ -t 0 ]; then printf 'pair stdin is a tty\n' >> "$OMNESIS_TEST_CALLS"; fi
       if [ -n "\${OMNESIS_TEST_PAIR_FAIL:-}" ]; then
         # The value is the exit status, so a test can drive the CLI's real
@@ -497,6 +511,35 @@ describe("install.sh --docker: what it puts on this host", () => {
     });
     expect(again.status).toBe(0);
     expect(parseYaml(composeAt(again)).services.gateway.user).toBe("10001:10001");
+  });
+
+  test.each(
+    [
+      [],
+      ["--combined"],
+      ["--gateway-only"],
+      [
+        "--collector",
+        "--gateway-url",
+        GATEWAY_URL,
+        "--trust-fingerprint",
+        GATEWAY_FP,
+        "--code",
+        PAIRING_CODE,
+      ],
+    ].map((args) => [args]),
+  )("Docker daemons have a private home writable by their runtime uid (%j)", (args) => {
+    writeExecutable(
+      fixturePath("fake-bin", "id"),
+      '#!/bin/sh\ncase "$1" in -u) echo 23456 ;; -g) echo 23457 ;; *) echo fixture ;; esac\n',
+    );
+    const run = runInstaller("writable-home", [...QUIET, ...args]);
+    expect(run.status, run.stderr).toBe(0);
+    const { gateway, collector } = parseYaml(composeAt(run)).services;
+    for (const service of [gateway, collector].filter(Boolean)) {
+      expect(service.user).toBe("23456:23457");
+      expect(service.tmpfs).toContain("/home/omnesis:uid=23456,gid=23457,mode=0700,size=16m");
+    }
   });
 
   test("combined topology runs both daemons in the gateway service", () => {
@@ -2118,6 +2161,8 @@ exit 0
         OMNESIS_LOG_LEVEL: "debug",
         OMNESIS_CONFIG_DIR: "/nowhere",
         OMNESIS_GATEWAY_URL: "https://localhost:7600",
+        OMNESIS_ACCESS_CLIENT_SECRET: "test-access-secret",
+        OMNESIS_ACCESS_CLIENT_SECRET_FILE: "/nowhere/access-secret",
       },
       encoding: "utf8",
     });
@@ -2135,6 +2180,10 @@ exit 0
     for (const shadowed of ["OMNESIS_CONFIG_DIR=", "OMNESIS_GATEWAY_URL="]) {
       expect(args.some((a) => a.startsWith(shadowed))).toBe(false);
     }
+    // A service-token secret never reaches the docker command line, where any local
+    // user could read it.
+    expect(args.some((a) => a.startsWith("OMNESIS_ACCESS_CLIENT_SECRET"))).toBe(false);
+    expect(args.some((a) => a.includes("test-access-secret"))).toBe(false);
     // Order, not just membership: the flags belong before the service name and
     // the caller's own arguments after the command.
     const service = args.indexOf("gateway");
@@ -2219,13 +2268,34 @@ describe("install.sh --docker --collector", () => {
     // The token lands in the collector's own config directory — the one its
     // daemon reads — and the wrapper runs the CLI in the collector container.
     expect(callStartingWith(run.calls, "pair ")).toBe(
-      `pair ${PAIRING_CODE} --gateway-url ${GATEWAY_URL} ` +
+      `pair --code-file <file> --gateway-url ${GATEWAY_URL} ` +
         `--trust-fingerprint sha256:${GATEWAY_FP} ` +
         `--save ${join(run.configDir, "collector", "collector-token")}`,
     );
     expect(readFileSync(run.wrapper, "utf8")).toContain("SERVICE='collector'");
     expect(run.docker.some((call) => call.includes("up -d collector"))).toBe(true);
     expect(run.docker.some((call) => call.includes("up -d gateway"))).toBe(false);
+  });
+
+  test("hands the container's CLI the code through an owner-only file it removes afterwards", () => {
+    const run = runInstaller("pair-code-file", CODED);
+    expect(run.status, run.output).toBe(0);
+    expect(run.pairCodeFiles).toEqual([{ mode: "-rw-------", code: PAIRING_CODE }]);
+    const pair = callStartingWith(run.rawCalls, "pair ");
+    expect(pair).not.toContain(PAIRING_CODE);
+    const copy = /--code-file (\S+)/.exec(pair)?.[1] ?? "";
+    expect(copy.startsWith(join(run.configDir, "collector", ".pairing-code."))).toBe(true);
+    expect(existsSync(copy)).toBe(false);
+  });
+
+  test("with an image from before `pair --code-file`, hands it the code as before", () => {
+    const run = runInstaller("pair-older-image", CODED, { OMNESIS_TEST_PAIR_NO_CODE_FILE: "1" });
+    expect(run.status, run.output).toBe(0);
+    expect(callStartingWith(run.calls, "pair ")).toBe(
+      `pair ${PAIRING_CODE} --gateway-url ${GATEWAY_URL} ` +
+        `--save ${join(run.configDir, "collector", "collector-token")}`,
+    );
+    expect(run.pairCodeFiles).toEqual([]);
   });
 
   test("a failed pairing starts nothing, and a first install leaves nothing it wrote", () => {

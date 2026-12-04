@@ -1,10 +1,10 @@
 {
   "name": "@omnesis/agent-integration",
-  "version": "0.7.8",
+  "version": "0.8.1",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.22.1 <25 || >=26.12.1"
   },
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -37,7 +37,7 @@
     "@omnesis/platform": "*",
     "@omnesis/types": "*",
     "@types/ws": "^8.18.2",
-    "openclaw": "2026.11.3"
+    "openclaw": "2026.11.12"
   },
   "files": [
     "dist",

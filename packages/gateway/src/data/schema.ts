@@ -29,6 +29,7 @@ import { createTemporalAnnotationTables } from "../enrichment/temporal-annotatio
 import { createDocumentTemporalProjectionTables } from "../enrichment/temporal-projections/document-storage.js";
 import { createNoteEntriesTables } from "../sources/omnesis-notes/storage.js";
 import { createVoiceNoteTables } from "../voice-notes/storage.js";
+import { createRecordingTables } from "../recordings/storage.js";
 import { createNoteAgentTables } from "../brain/note-agent/storage.js";
 import { createAgentMessagesTables } from "../sources/agent-conversations/storage.js";
 import { createAccessTables } from "../access/store.js";
@@ -36,6 +37,7 @@ import { createAnswerPrivacyTables, createDirectAuditTables } from "../privacy/s
 import { createSubscriptionTables } from "../subscriptions/store-schema.js";
 import { createTranscriptionVocabularyTables } from "../transcribe/vocabulary/storage.js";
 import { addStorageAuthority } from "./migration-219-storage-authority.js";
+import { createDeviceRetirementTables } from "./migration-222-device-retirement.js";
 import { addHistoryCleanup } from "./migration-220-history-cleanup.js";
 import { REVOKED_DEVICE_KEYS_TABLE } from "./migration-217-sticky-revocation.js";
 import { DEVICE_ENROLLMENT_PUBLIC_KEY_INDEX } from "./migration-214-device-enrollment.js";
@@ -59,8 +61,10 @@ import {
   createSourceModeTransitionTable,
 } from "./repositories/SourceModeTransitionRepository.js";
 import { createSourceMemberConfigContractTable } from "./repositories/SourceMemberConfigContractRepository.js";
+import { createMembershipInventoryTables } from "./repositories/MembershipInventoryRepository.js";
 import { createReplicaDeletionClaimsTable } from "./repositories/ReplicaDeletionClaimRepository.js";
 import { createDeviceDoctorRunsTable } from "./repositories/DeviceDoctorRunRepository.js";
+import { createAppliedMigrationsTable } from "./keyed-migrations.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -117,7 +121,7 @@ function ensureAttachmentContentHashIndex(db: Db): void {
  *
  * Multi-step shape changes that idempotent CREATEs cannot express
  * (column rename, CHECK widen, back-fill) live in `migrations.ts` and
- * run after this function via the `PRAGMA user_version` runner.
+ * run after this function via the migration runner.
  */
 export function runSchemaSetup(db: Db): void {
   db.transaction(() => runSchemaSetupInTxn(db))();
@@ -279,12 +283,14 @@ function runSchemaSetupInTxn(db: Db): void {
       last_error TEXT,
       errored_at TEXT,
       last_error_remediation TEXT,
+      last_error_device_id TEXT,
       bg_color TEXT,
       accent_color TEXT,
       content_retention TEXT,
       consent_expires_at TEXT,
       last_document_at TEXT,
       minimum_gateway_version INTEGER NOT NULL DEFAULT 0,
+      cursor_compat_keys TEXT NOT NULL DEFAULT '',
       PRIMARY KEY (source_id, device_id)
     )
   `);
@@ -400,7 +406,8 @@ function runSchemaSetupInTxn(db: Db): void {
   // the id is a durable identity (per-device cursors, and — for partitioned
   // sources — external-id stream keys hang off it), so unpairing keeps the
   // row with its tokens dead, and a later pair under the same name adopts
-  // it, id intact. Hard delete is a separate explicit "forget forever" act.
+  // it, id intact. Forgetting retires the identity permanently; retained
+  // source streams keep only an immutable provenance anchor.
   db.exec(`
     CREATE TABLE IF NOT EXISTS devices (
       id TEXT PRIMARY KEY,
@@ -569,7 +576,8 @@ function runSchemaSetupInTxn(db: Db): void {
   // unpairing a device revokes it (see devices.revoked_at) and leaves its
   // memberships in place, dormant — device removal must never destroy a
   // source or its standing. Deleting a source removes its membership rows;
-  // forgetting a device (hard delete) is refused while it hosts sources.
+  // forgetting a source host retires its membership with a reviewed choice
+  // to preserve history or queue that device's contribution for deletion.
   db.exec(`
     CREATE TABLE IF NOT EXISTS source_devices (
       source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
@@ -580,19 +588,22 @@ function runSchemaSetupInTxn(db: Db): void {
     )
   `);
   db.exec("CREATE INDEX IF NOT EXISTS idx_source_devices_device ON source_devices(device_id)");
+  createDeviceRetirementTables(db);
   createSourceMemberConfigContractTable(db);
   createSourceStreamCleanupTable(db);
   createSourceModeTransitionTable(db);
   createSourceModeTransitionPublicationTable(db);
   createReplicaDeletionClaimsTable(db);
+  createMembershipInventoryTables(db);
 
   // Durable removal tombstones for push sources (browser, Apple Health,
   // Health Connect). A push source is operated by the device, not the
   // gateway, so deleting its `sources` row doesn't stop it — the next
   // ingest would auto-recreate it. A row here makes removal stick: ingest
   // rejects pushes for the id and auto-register refuses to resurrect it,
-  // until an explicit re-enable (re-pair / re-opt-in / portal Add) clears
-  // the tombstone. See `SourceRepository` removal-tombstone helpers.
+  // until an explicit re-enable (re-pairing a device that hosted it, the
+  // device re-adding it, or portal Add) clears the tombstone. See the
+  // `SourceRepository` removal-tombstone helpers.
   db.exec(`
     CREATE TABLE IF NOT EXISTS removed_sources (
       id TEXT PRIMARY KEY,
@@ -602,6 +613,21 @@ function runSchemaSetupInTxn(db: Db): void {
       cleanup_done_at INTEGER
     )
   `);
+  // The devices that hosted a source when it was removed: its owner and every
+  // member. Pairing one of those devices again lifts the tombstone for the
+  // source types that device may write (the documented way to resume a
+  // removed push source); pairing any other device leaves it in place. The
+  // rows go with their tombstone (see the SourceRepository helpers).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS removed_source_hosts (
+      source_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      PRIMARY KEY (source_id, device_id)
+    )
+  `);
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_removed_source_hosts_device ON removed_source_hosts(device_id)",
+  );
 
   // Durable per-document tombstones for the single-document privacy delete
   // (`DELETE /documents/:id`). A document's natural dedup key is
@@ -651,7 +677,9 @@ function runSchemaSetupInTxn(db: Db): void {
       first_absent_at INTEGER NOT NULL,
       last_absent_at INTEGER NOT NULL,
       observations INTEGER NOT NULL,
-      observed_by TEXT NOT NULL DEFAULT ''
+      observed_by TEXT NOT NULL DEFAULT '',
+      membership_coverage TEXT CHECK (membership_coverage IS NULL OR membership_coverage = 'all-history'),
+      membership_coverage_nonce TEXT
     )
   `);
   // Reconcile and cleanup seek one scope generation at a time. The due sweep
@@ -1064,6 +1092,14 @@ function runSchemaSetupInTxn(db: Db): void {
   );
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_near_dup_edges_b ON near_dup_edges(doc_b, algo_version, jaccard DESC)",
+  );
+  // Serves only the near-dup sweep's search for edges of a version other than
+  // the active one (`STALE_ALGO_DELETE_SQL`), which filters on the same
+  // `+algo_version` expression. An index on the bare column would also match
+  // `algo_version = ? AND (doc_a = ? OR doc_b = ?)`, and SQLite would pick it
+  // over the two indexes above, reading every edge instead of one document's.
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_near_dup_edges_stale_algo ON near_dup_edges(+algo_version)",
   );
 
   db.exec(`
@@ -1561,6 +1597,9 @@ function runSchemaSetupInTxn(db: Db): void {
   // Voice notes waiting on the gateway's transcriber (after note_entries,
   // which their rows reference).
   createVoiceNoteTables(db);
+  // Recorded conversations (experimental): sessions a phone uploads in
+  // chunks, held until their chunks are transcribed.
+  createRecordingTables(db);
   createNoteAgentTables(db);
   // agent-conversations: the append-only ledger of turns a
   // harness plugin pushes, projected into per-day conversation documents.
@@ -1580,4 +1619,7 @@ function runSchemaSetupInTxn(db: Db): void {
       duration_ms INTEGER NOT NULL
     )
   `);
+  // applied_migrations records the keyed migrations, which follow the
+  // numbered chain that schema_migrations logs.
+  createAppliedMigrationsTable(db);
 }

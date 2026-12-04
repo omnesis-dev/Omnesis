@@ -61,7 +61,13 @@ function handles(invoke: ToolHandle["invoke"] = async () => success): ToolHandle
 
 describe("DirectMcpService", () => {
   it("updates its manifest and instructions live when Tasks or the Brain is disabled", async () => {
-    const flags = { brain: true, tasks: true, watches: true };
+    const flags = {
+      brain: true,
+      tasks: true,
+      watches: true,
+      recordings: true,
+      realtimeCalling: false,
+    };
     const invoke = vi.fn(async () => success);
     const service = new DirectMcpService(handles(invoke), undefined, undefined, (id) => flags[id]);
     expect(service.manifest().some((tool) => tool.name === "entity_context")).toBe(true);
@@ -218,7 +224,7 @@ describe("DirectMcpService", () => {
     ]);
 
     expect(service.manifest().map((tool) => tool.name)).toEqual(DIRECT_MCP_TOOL_NAMES);
-    expect(service.manifest()).toHaveLength(12);
+    expect(service.manifest()).toHaveLength(13);
     expect(service.manifest()[0]).toMatchObject({
       name: "search_many",
       description: "Canonical description for search_many",
@@ -330,6 +336,7 @@ describe("DirectMcpService", () => {
       "lookup_document_by_url",
       "run_sql",
       "list_tables",
+      "list_sources",
     ]);
     const instructions = await service.instructions(restrictedAuthorization);
     expect(instructions).toContain("restricted to selected source instances");

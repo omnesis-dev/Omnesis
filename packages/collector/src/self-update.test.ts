@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,8 +25,18 @@ import {
 } from "./self-update.js";
 
 const testLock = () => ({ id: "test-update-lock", release: vi.fn() });
-const directHost = { env: {}, platform: "linux" as const };
-const systemdHost = { env: { INVOCATION_ID: "collector-unit" }, platform: "linux" as const };
+// An updater whose deadline fires asks the host's update lock whether a
+// published apply group is still running. Without its own config directory it
+// would read the default one, so an `omnesis update` running on the machine
+// that runs the tests would decide their outcome. This directory is never
+// created, so it holds no lock; tests about a published group pass their own.
+const noLockConfigDir = join(tmpdir(), `omnesis-self-update-no-lock-${randomUUID()}`);
+const directHost = { env: {}, platform: "linux" as const, configDir: noLockConfigDir };
+const systemdHost = {
+  env: { INVOCATION_ID: "collector-unit" },
+  platform: "linux" as const,
+  configDir: noLockConfigDir,
+};
 
 interface Bench {
   ask(version: string): Promise<{ accepted: boolean; reason?: string }>;

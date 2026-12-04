@@ -20,11 +20,18 @@ vi.mock("../../api.js", () => ({
   listPrivacySubscriptionFirings: vi.fn(),
   listWatchV2Firings: vi.fn(),
   purgePrivacySubscription: vi.fn(),
+  restampWatchV2Watch: vi.fn(),
+  restampWatchV2Watches: vi.fn(),
   revokePrivacySubscription: vi.fn(),
 }));
 
-// @ts-expect-error — portal is plain JS without sibling declarations.
-import { getWatchV2Watch, listPrivacySubscriptionFirings, listWatchV2Firings } from "../../api.js";
+import {
+  getWatchV2Watch,
+  listPrivacySubscriptionFirings,
+  listWatchV2Firings,
+  restampWatchV2Watch,
+  // @ts-expect-error — portal is plain JS without sibling declarations.
+} from "../../api.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { InstalledWatchRoute } from "./installed.js";
 
@@ -98,8 +105,8 @@ describe("one watch's screen, mounted", () => {
     host = doc.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -165,7 +172,7 @@ describe("one watch's screen, mounted", () => {
       expect(links).toContain("debug");
       expect(links).toContain("audit");
 
-      render(null, host);
+      await act(() => render(null, host));
     }
   });
 
@@ -239,5 +246,119 @@ describe("one watch's screen, mounted", () => {
     expect(listPrivacySubscriptionFirings).not.toHaveBeenCalled();
     expect(text()).not.toContain("Loading firings…");
     expect(host.querySelectorAll(".privacy-subscription-firing-row")).toHaveLength(1);
+  });
+
+  test("lets the operator re-stamp and resume a drifted watch from its warning banner", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    const driftedWatch = {
+      ...WATCH,
+      disclosure: null,
+      status: "paused",
+      stoppedCause: "drifted",
+      note: "the ontology it reads has changed: re-stamp it to accept the surface it now reads",
+      drift: {
+        reason: "surface-moved",
+        validates: true,
+        diagnostics: [],
+        changedEntries: [
+          {
+            kind: "source",
+            target: "mail:example",
+            change: "changed",
+            label: "Source profile mail:example",
+          },
+        ],
+      },
+    };
+    vi.mocked(restampWatchV2Watch).mockResolvedValue({
+      fingerprint: "new-fingerprint",
+      resumed: true,
+      watch: {
+        ...driftedWatch,
+        status: "active",
+        stoppedCause: null,
+        note: null,
+        drift: null,
+        dsl: { watch: { name: "shipment-delay", ontology_fingerprint: "new-fingerprint" } },
+      },
+    });
+
+    await mount(driftedWatch);
+
+    expect(text()).toContain("Changed on this watch's surface:");
+    expect(text()).toContain("Source profile mail:example");
+    const button = [...host.querySelectorAll("button")].find(
+      (node) => node.textContent?.trim() === "Accept & resume",
+    ) as HTMLButtonElement | undefined;
+    expect(button).toBeDefined();
+
+    await act(async () => {
+      button!.click();
+    });
+    await settle();
+
+    expect(restampWatchV2Watch).toHaveBeenCalledWith(WATCH.id);
+    expect(text()).toContain("Re-stamped and resumed against the current ontology.");
+    expect(text()).not.toContain("Accept & resume");
+    expect(host.querySelector(".watch-dsl-pre")?.textContent).toContain("new-fingerprint");
+  });
+
+  test("surfaces validation diagnostics inline when re-stamping is refused", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    const driftedWatch = {
+      ...WATCH,
+      disclosure: null,
+      status: "paused",
+      stoppedCause: "drifted",
+      note: "the ontology it reads has changed: re-stamp it to accept the surface it now reads",
+      drift: {
+        reason: "surface-moved",
+        validates: true,
+        diagnostics: [],
+        changedEntries: null,
+      },
+    };
+    const refusal = Object.assign(new Error("POST /admin/watch/watches/x/restamp → 400"), {
+      status: 400,
+      serverMessage: "watch does not validate against this install's ontology",
+      diagnostics: [
+        { code: "UNKNOWN_SOURCE", message: "source 'mail:removed' is not declared" },
+      ],
+    });
+    vi.mocked(restampWatchV2Watch).mockRejectedValue(refusal);
+
+    await mount(driftedWatch);
+
+    const button = [...host.querySelectorAll("button")].find(
+      (node) => node.textContent?.trim() === "Accept & resume",
+    ) as HTMLButtonElement | undefined;
+    expect(button).toBeDefined();
+
+    await act(async () => {
+      button!.click();
+    });
+    await settle();
+
+    expect(text()).toContain("watch does not validate against this install's ontology");
+    expect(text()).toContain("UNKNOWN_SOURCE");
+    expect(text()).toContain("source 'mail:removed' is not declared");
+    expect(host.querySelector(".privacy-banner.warning")).not.toBeNull();
+  });
+
+  test("does not offer re-stamp for a watch held by the operator", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    await mount({
+      ...WATCH,
+      disclosure: null,
+      status: "paused",
+      stoppedCause: "held",
+      note: "held by an operator",
+      drift: null,
+    });
+
+    expect(text()).toContain("Paused: held by an operator");
+    const buttons = [...host.querySelectorAll("button")].map((node) => node.textContent?.trim());
+    expect(buttons).not.toContain("Accept & resume");
+    expect(buttons).not.toContain("Re-stamp");
   });
 });

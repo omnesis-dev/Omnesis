@@ -5,9 +5,10 @@ import { connect as connectTcp, isIP } from "node:net";
 import { connect as connectTls, checkServerIdentity } from "node:tls";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { Agent, request, type IncomingMessage, type ServerResponse } from "node:http";
+import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { pipeline, type Duplex } from "node:stream";
 import { GatewayTlsIdentityRefused, verifyPinnedGatewayKey } from "./pinned-key.js";
+import type { HttpUpstream } from "./http-upstream-pool.js";
 
 export const SESSION_HEADER = "x-omnesis-relay-session";
 
@@ -144,21 +145,39 @@ export async function connectOrigin(
 export function forwardHttp(
   req: IncomingMessage,
   res: ServerResponse,
-  stream: Duplex,
+  lease: HttpUpstream,
   host: string,
 ): void {
+  const { stream, agent } = lease;
   const headers = forwardedHeaders(req, host);
   delete headers.connection;
   delete headers.upgrade;
-  const agent = new Agent({ keepAlive: false });
-  agent.createConnection = () => stream;
   const upstream = request({ method: req.method, path: req.url, headers, agent });
-  const stop = (): void => {
-    upstream.destroy();
-    stream.destroy();
-    agent.destroy();
+  let completed = false;
+  let free = false;
+  const cleanup = (): void => {
+    res.off("close", closed);
+    agent.off("free", freed);
   };
-  res.on("close", stop);
+  const release = (): void => {
+    if (!completed || !free) return;
+    cleanup();
+    lease.release();
+  };
+  const freed = (): void => {
+    free = true;
+    release();
+  };
+  agent.once("free", freed);
+  const stop = (): void => {
+    cleanup();
+    upstream.destroy();
+    lease.discard();
+  };
+  const closed = (): void => {
+    if (!res.writableFinished) stop();
+  };
+  res.on("close", closed);
   upstream.on("error", () => {
     if (!res.headersSent) res.writeHead(502);
     res.end();
@@ -168,8 +187,12 @@ export function forwardHttp(
     const replyHeaders = { ...reply.headers };
     delete replyHeaders[SESSION_HEADER];
     res.writeHead(reply.statusCode!, replyHeaders);
-    pipeline(reply, res, () => {
-      stop();
+    pipeline(reply, res, (error) => {
+      if (error || !req.complete || !reply.complete || stream.destroyed) stop();
+      else {
+        completed = true;
+        release();
+      }
     });
   });
   pipeline(req, upstream, (error) => {

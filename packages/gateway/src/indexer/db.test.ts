@@ -286,7 +286,7 @@ describe("gateway schema reconciliation", () => {
 
       expect(reconcileIndexForGatewaySchema(gatewayDb, db, 1)).toEqual({
         ran: true,
-        gatewaySchemaVersion: 70,
+        gatewaySchema: "70",
         removedDocuments: 2,
         removedChunks: 1,
       });
@@ -322,7 +322,7 @@ describe("gateway schema reconciliation", () => {
 
       expect(reconcileIndexForGatewaySchema(gatewayDb, db)).toEqual({
         ran: false,
-        gatewaySchemaVersion: 70,
+        gatewaySchema: "70",
         removedDocuments: 0,
         removedChunks: 0,
       });

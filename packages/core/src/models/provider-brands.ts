@@ -34,6 +34,7 @@ export const PROVIDER_BRANDS: Readonly<Record<string, ProviderBrand>> = {
   meta: { id: "meta", label: "Meta" },
   moonshot: { id: "moonshot", label: "Moonshot AI" },
   regolo: { id: "regolo", label: "Regolo AI" },
+  tinfoil: { id: "tinfoil", label: "Tinfoil" },
   openrouter: { id: "openrouter", label: "OpenRouter" },
   ollama: { id: "ollama", label: "Ollama" },
   ollaya: { id: "ollaya", label: "Ollaya" },
@@ -78,6 +79,11 @@ export interface ModelDisplay {
   available: boolean;
   /** True when nothing is configured for this role (disabled/unresolved). */
   configured: boolean;
+  /**
+   * Set when the model runs on a confidential backend: requests reach it only
+   * through a verified hardware enclave, encrypted. Clients mark the name.
+   */
+  confidential?: true;
 }
 
 /**
@@ -131,6 +137,7 @@ export function resolveModelDisplay(assignment: ResolvedAssignment): ModelDispla
         modelName: assignment.model,
         available: assignment.available,
         configured: true,
+        ...(assignment.confidential ? { confidential: true as const } : {}),
       };
     }
     case "replay": {
@@ -184,6 +191,7 @@ export function resolveModelDisplay(assignment: ResolvedAssignment): ModelDispla
         modelName: assignment.model,
         available: assignment.available,
         configured: true,
+        ...(assignment.confidential ? { confidential: true as const } : {}),
       };
     }
     case "disabled":

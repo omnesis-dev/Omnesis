@@ -323,14 +323,16 @@
           they share one source selection by default, and an advanced choice gives each its own.
         </p>
         <p>
-          A source-restricted Direct permission gets search, document fetch, URL lookup, analytics
-          schema discovery, and SQL only. Call <code>list_tables</code> before
-          <code>run_sql</code> to discover permitted tables and their columns. Follow the returned
-          <code>nextOffset</code> with another call using that <code>offset</code> until it is null;
-          each page defaults to 20 tables, with an optional <code>limit</code> from 1 to 100.
-          Discovery returns only the current grant’s permitted schema, without row data. Analytics
-          tables that several source accounts write to stay outside a source-restricted access
-          level, even when every contributing account is selected.
+          A source-restricted Direct permission gets search, document fetch, URL lookup, source
+          coverage, analytics schema discovery, and SQL only. <code>list_sources</code> names the
+          sources a connection may read, with each one's document count, date range and whether its
+          index is complete. Call <code>list_tables</code> before <code>run_sql</code> to discover
+          permitted tables and their columns. Follow the returned <code>nextOffset</code> with
+          another call using that <code>offset</code> until it is null; each page defaults to 20
+          tables, with an optional <code>limit</code> from 1 to 100. Discovery returns only the
+          current grant’s permitted schema, without row data. Analytics tables that several source
+          accounts write to stay outside a source-restricted access level, even when every
+          contributing account is selected.
         </p>
 
         <h3 id="notes">Notes</h3>
@@ -379,6 +381,143 @@
             every other connection working.
           </li>
         </ul>
+
+        <h3 id="agent-hosts">Agent hosts that say who is calling</h3>
+        <p>
+          An agent host runs many agents and calls Omnesis through one connection for all of them.
+          When the host attaches a signed caller identity to each tool call, you can bind that
+          connection to the host and give each of its agents its own access level. A bound
+          connection then answers a tool call only with the host's assertion, and only within the
+          level of the agent that makes the call; an agent you have not given a level, a person you
+          have not named, or an assertion that fails any check gets nothing. The connection's own
+          level stays the ceiling: an agent's level can narrow it but never widen it.
+        </p>
+        <p>
+          The assertion arrives in the <code>X-Agent-Host-Identity</code> header beside the
+          connection's access token. It is an ES256 JWT of type
+          <code>agent-host-identity+jwt</code> naming the person in <code>sub</code>, the calling
+          agent as <code>instance:&lt;id&gt;</code> in <code>act</code>, and each agent that asked
+          it nested inside as its own <code>act</code>. Every agent in that chain is named in lower
+          case, as <code>instance:</code> followed by a letter and then letters, digits and hyphens,
+          up to 41 characters, exactly as a grant names it; an assertion naming any agent another
+          way is refused. Omnesis checks the signature against the keys the host publishes at
+          <code>&lt;issuer&gt;/.well-known/jwks.json</code> (cached for five minutes and fetched
+          again for a key it has not seen), that the type, issuer and audience are exactly the ones
+          you configured, that it has not expired, allowing five seconds of clock difference, that
+          it lives no longer than two minutes, and that its <code>jti</code> has not been used
+          before. The issuer is an <code>https://</code> origin, or an <code>http://</code> loopback
+          origin for a host on the same machine; the audience is one of this gateway's MCP URLs as
+          the host saved it, without query, fragment or trailing slash, and a binding to any other
+          audience is refused. A person is compared lower-cased and must be plain ASCII that Unicode
+          NFKC normalization leaves unchanged; any other <code>sub</code> is refused.
+        </p>
+        <p>
+          A call is granted by the calling agent and the person together. When other agents asked
+          it, the call gets only what every agent in that chain may read: a delegate never reaches
+          the wider level of the agent that asked it, and an agent in the chain without a level
+          leaves the call with nothing. Because an agent that misbehaves can leave earlier agents
+          out of the chain the host reports, give each agent a level that is safe on its own.
+          Without an assertion a bound connection can still list its tools, under the connection's
+          own level, but every tool call is refused. Revoking an agent's level or editing the level
+          applies to the next call, and a call already running releases nothing once its level
+          changes. Each agent, acting for each person, has Answer tasks and conversations of its
+          own: another agent of the same host cannot read or continue them, even on the same level.
+          Each tool call's entry in the access ledger (<code>GET /admin/access/audit</code>) names
+          the calling agent, the agents that asked it and the agent levels it used.
+        </p>
+        <p>
+          A host that starts agents often, including one-off workers, can give a person's agents a
+          default instead of a level each. The default is an access level that every agent of the
+          host acting for that person gets when you have not given that agent a level of its own. A
+          level given to an agent by name always wins over the default, even when it is narrower.
+          The default changes nothing about the checks above: it applies only to an assertion that
+          passes every one of them and whose <code>sub</code> is that person, it belongs to one
+          binding, and the connection's own level stays its ceiling. In a delegated call, each agent
+          in the chain without a level of its own is cut by the default. Clearing the default
+          refuses those agents again from the next call, and a call already running when the default
+          changes, or when an agent it covered is given a level of its own, releases nothing. The
+          ledger entry of each tool call lists, in <code>hostAgentGrants</code>, every agent in the
+          chain with <code>"grant": "exact"</code> for a level given by name or
+          <code>"grant": "default"</code> for the person's default.
+        </p>
+        <p>
+          While a person has a default, the host's <code>sub</code> is the only thing that decides
+          which of that person's agents the default reaches: any agent of the host that the host
+          says acts for that person, and that you have not named, gets it. Set a default only for a
+          person whose agents the host attributes correctly, and name an agent to treat it
+          differently. To keep one agent out, deny it: an agent given <strong>No access</strong> by
+          name gets nothing, whatever the default, and a call it takes part in is refused as
+          <code>denied</code>. Removing an agent's level or denial while its person has a default
+          would hand the agent that default, so Omnesis refuses the removal unless you say the
+          default is meant. A denial applies to one person: an agent denied for one person can still
+          act for another person under that person's default, so deny it for each person it should
+          not act for. A grant is saved under the agent's lower-case name, and giving an agent a
+          level or denial replaces every grant that names it in any letter case.
+        </p>
+        <p>
+          In the portal, bind a connection from its menu under Settings → Access with
+          <strong>Agent host…</strong>: enter the host's issuer and choose the address of this
+          gateway that the host saved, which the dialog lists. <strong>Check host</strong> fetches
+          the keys the issuer publishes and says how many it could sign with, so a mistyped issuer
+          shows before any call depends on it. The same dialog, reopened with
+          <strong>Edit host…</strong> in the Agent hosts section, changes the host or unbinds the
+          connection. Under each bound connection, <strong>Name an agent</strong> gives an agent a
+          level or <strong>No access</strong> before it first calls. A level that allows more than
+          the connection's own level is marked, since a call gets only what both allow.
+        </p>
+        <p>
+          Unbinding a connection, which gives every caller the connection's own level again, giving
+          an agent or a person's other agents a level, and removing an agent onto its person's
+          default can widen what agents read. Once a passkey is confirmed on a linked Omnesis
+          account (see <a href="setup#new-devices">New devices</a>), each of them asks for that
+          passkey when it is made through the relay, like moving a device to another access level.
+          Binding a connection or changing its host, denying an agent, clearing a default and
+          removing an agent onto nothing only narrow access and never ask.
+        </p>
+        <p>
+          The binding and the agents' levels are set from a portal session: bind a connection with
+          <code>PUT /admin/access/connections/&lt;connection&gt;/host-identity</code> and a body of
+          <code
+            >{"issuer": "https://agents.example.com", "audience":
+            "https://omnesis.example.com/mcp"}</code
+          >; give an agent a level with
+          <code>POST /admin/access/connections/&lt;connection&gt;/host-agents</code> and
+          <code
+            >{"person": "maya.reeves@example.com", "agent": "instance:researcher-1", "levelId":
+            "&lt;level&gt;"}</code
+          >, or <code>"levelId": null</code> to deny it; change an agent's level or denial in one
+          step with <code>PUT</code> on the same path and the same body; revoke one with
+          <code>DELETE /admin/access/host-agents/&lt;id&gt;</code>, which answers
+          <code>409</code> with <code>default-would-apply</code> while its person has a default and
+          revokes it onto the default only with <code>?fallback=default</code>; and list them with
+          <code>GET /admin/access/host-identity</code>, which also lists the addresses a binding may
+          name under <code>audiences</code> and marks each level that allows more than the
+          connection's own with <code>"beyondConnection": true</code>; check an issuer's keys with
+          <code>POST /admin/access/host-identity/check</code> and
+          <code>{"issuer": "https://agents.example.com"}</code>. Changing the issuer or audience, or
+          removing the binding with <code>DELETE</code> on the binding, revokes every agent's level,
+          and a level that an agent still uses cannot be deleted. Removing the connection does the
+          same, and drops its binding.
+        </p>
+        <p>
+          Under Settings → Access → Agent hosts, each agent has its level or
+          <strong>No access</strong>, and while its person has a default,
+          <strong>Remove</strong> asks whether the agent should get that default or be denied. Set a
+          person's default there with <strong>Default for other agents</strong>, or with
+          <code>PUT /admin/access/connections/&lt;connection&gt;/host-agent-default</code> and
+          <code>{"person": "maya.reeves@example.com", "levelId": "&lt;level&gt;"}</code>; the person
+          is an email address. Setting it again replaces it. Clear it by choosing
+          <strong>No access</strong>, or with <code>DELETE</code> on the same path and
+          <code>?person=maya.reeves%40example.com</code>.
+          <code>GET /admin/access/host-identity</code> lists each binding's defaults under
+          <code>defaults</code>, apart from its agents, for every connection you have not removed. A
+          connection whose access has expired is listed with <code>"state": "expired"</code> and
+          shown as Expired: nothing calls through it, but its agents' levels and defaults stand,
+          keep their levels in use, and can still be denied, removed and cleared, until you remove
+          the connection. Changing the issuer or audience, removing the binding or removing the
+          connection clears its defaults with its agents' levels. A default is cleared only on its
+          own path, never with <code>DELETE /admin/access/host-agents/&lt;id&gt;</code>.
+        </p>
 
         <h2 id="privacy-policy">Privacy policy</h2>
         <p>
@@ -441,6 +580,70 @@
           You approve or deny each held answer on its own. Editing a policy requires a signed-in
           portal session; the mobile apps list the policies and show each one's text under their own
           Settings, but do not edit them.
+        </p>
+
+        <h2 id="approval-hook">External privacy approval service</h2>
+        <p>
+          The owner can configure one HTTPS hook to receive pending privacy approvals across all
+          agents and workflows. Your service acknowledges receipt, shows the disclosure, verifies
+          who is deciding, and later submits an approval or denial. The app uses the same pending
+          approval: the first valid decision wins, retries cannot change it, and delivery failures
+          leave the app flow available.
+        </p>
+        <p>
+          Your service displays Omnesis's complete plain-text review, offers Approve and Decline,
+          and returns the decision with opaque context. It does not need to interpret individual
+          approval types; future types can use the same integration. This also covers proposed
+          changes to Watch instructions.
+        </p>
+        <p>
+          <strong
+            >The service receives proposed disclosures before you approve their release</strong
+          >
+          and can decide every pending privacy approval. Trust it with that data and authority.
+          Callback authentication identifies the service; the service must show the complete
+          disclosure and authenticate the deciding person. Device enrollment and agent access
+          approvals are separate and are not delegated.
+        </p>
+        <p>
+          Open <strong>Settings → Access</strong> in the portal, then choose
+          <strong>Configure hook</strong> in the page header. The page is
+          <code>/portal/settings/access/approval-hook</code>. Enter your service's HTTPS webhook URL
+          and choose bearer-only authentication or bearer plus a signature. Signed mode takes the
+          service's PEM-encoded Ed25519 public key; its private key stays with the service. With a
+          key, the gateway verifies a fresh signed challenge containing no disclosure data before
+          each delivery, and requires a separate signature plus bearer on each callback. Without a
+          key, HTTPS authenticates the recipient and the bearer authenticates decisions. Incoming
+          approval events carry an HTTP message signature in both modes so your service can
+          authenticate them before showing their contents.
+        </p>
+        <p>
+          Saving shows a generated, decision-only bearer credential once. Copy it and transfer it
+          securely to the service before leaving the page, then choose
+          <strong>I’ve saved the credential</strong>. Settings show a saved configuration summary
+          and never reveal the credential again. Choose <strong>Edit configuration</strong> to
+          change the URL, authentication mode or public key; <strong>Cancel</strong> discards the
+          draft. The current configuration remains active until a replacement is confirmed and
+          saved. Use the same page to rotate a lost or exposed credential or disable the hook.
+          Rotation and replacement generate a new credential and invalidate the old credential and
+          event receipts. Disabling stops delivery and revokes callbacks; app approvals remain
+          available. These actions cannot undo data already sent or decisions already made.
+          Configuration takes effect without a restart.
+        </p>
+        <p>
+          The HTTPS API offers the same settings: configure with
+          <code>PUT /admin/privacy/approval-hook</code>, an owner/admin credential and a JSON
+          <code>url</code>, optionally including <code>publicKey</code>. The response returns
+          <code>bearerToken</code> once. Rotate it with
+          <code>POST /admin/privacy/approval-hook/rotate</code>; disable delivery and revoke it with
+          <code>DELETE /admin/privacy/approval-hook</code>. Your service submits decisions to
+          <code>POST /privacy/approval-hook/decisions</code>. See the
+          <a href="https://github.com/omnesis-dev/Omnesis/blob/main/docs/approval-hook.md"
+            >integration protocol</a
+          >
+          for event fields, recipient challenges, signing examples, retries and both authentication
+          modes. Watch usage remains subject to its
+          <a href="experimental">experimental gate and opt-in</a>.
         </p>
 
         <h2 id="audit">Audit</h2>
@@ -635,6 +838,12 @@
               <td>xAI's servers</td>
               <td>a public HTTPS address</td>
               <td><a href="#grok-bot">Grok bot</a></td>
+            </tr>
+            <tr>
+              <td>Muse</td>
+              <td>Meta's servers</td>
+              <td>a public HTTPS address</td>
+              <td><a href="#muse">Muse</a></td>
             </tr>
             <tr>
               <td>Antigravity CLI</td>
@@ -1309,6 +1518,14 @@
           <strong>Grok bot</strong>. Copy the prompt into Grok bot: it includes this gateway's MCP
           address and asks Grok bot to authenticate with OAuth. Complete the sign-in and review the
           requested access before approving it.
+        </p>
+
+        <h3 id="muse">Muse</h3>
+        <p>
+          In the portal, open <strong>Settings → Access → Connect an agent</strong> and choose
+          <strong>Muse</strong>. Copy the prompt into Muse: it includes this gateway's MCP address
+          and asks Muse to install the server and authenticate with OAuth. Complete the sign-in and
+          review the requested access before approving it.
         </p>
 
         <h3 id="antigravity">Antigravity</h3>

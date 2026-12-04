@@ -41,6 +41,7 @@ export function policyBody(overrides: Partial<WebCapturePolicy> = {}): WebCaptur
     rules: DEFAULT_WEB_CAPTURE_RULES,
     removedPages: [],
     removedPagesTruncated: false,
+    screenshots: { enabled: false },
     ...overrides,
   };
 }
@@ -90,6 +91,11 @@ export class FakePageChrome {
   readonly openOptionsPage = { calls: 0 };
   readonly permissionRequests: chrome.permissions.Permissions[] = [];
   hostPermission = true;
+  readonly connectionOrigins = new Set<string>();
+  /** Whether Chrome's `<all_urls>` screenshot grant is held. */
+  screenshotPermission = false;
+  /** What the next screenshot-grant prompt answers. */
+  grantScreenshots = true;
   contentScriptRegistered = true;
   activeTab: chrome.tabs.Tab | undefined = { id: 7, url: "https://news.example.com/story" };
   tabStatus: unknown = { state: "watching" };
@@ -145,12 +151,21 @@ export class FakePageChrome {
     permissions: {
       getAll: (): Promise<chrome.permissions.Permissions> =>
         Promise.resolve({
-          origins: this.hostPermission ? ["https://*/*"] : [],
+          origins: [
+            ...(this.hostPermission ? ["https://*/*"] : []),
+            ...(this.screenshotPermission ? ["<all_urls>"] : []),
+            ...this.connectionOrigins,
+          ],
           permissions: ["storage", "alarms"],
         }),
       request: (permissions: chrome.permissions.Permissions): Promise<boolean> => {
         this.permissionRequests.push(permissions);
-        this.hostPermission = true;
+        if (permissions.origins?.includes("<all_urls>")) {
+          this.screenshotPermission = this.grantScreenshots;
+          return Promise.resolve(this.grantScreenshots);
+        }
+        if (permissions.origins?.includes("https://*/*")) this.hostPermission = true;
+        else for (const origin of permissions.origins ?? []) this.connectionOrigins.add(origin);
         return Promise.resolve(true);
       },
     },

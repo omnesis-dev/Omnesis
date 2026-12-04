@@ -18,7 +18,7 @@ import {
 import { dirname, join, relative } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
-import { type SourceInstance } from "@omnesis/source-sdk";
+import { hostConfigIssues, nodePathProbe, type SourceInstance } from "@omnesis/source-sdk";
 import { fakeSourceHost } from "@omnesis/source-sdk/testing";
 import { SourceId, ProviderId } from "@omnesis/types";
 import definition from "./index.js";
@@ -144,13 +144,19 @@ describe("local-files sync", () => {
   });
 
   test("editing a file after an atomic save retains its inherited stable identity", async () => {
+    // Both versions carry one modification time, as two saves inside one
+    // filesystem timestamp tick do; the save is told apart by its new file.
+    const tick = new Date("2026-03-01T09:00:00Z");
     write(root, "plan.txt", "Fictional initial plan");
+    utimesSync(join(root, "plan.txt"), tick, tick);
     const source = await createInstance(root);
     const first = await source.sync(null);
     const id = first.documents[0]!.externalId;
     write(root, "replacement.txt", "Fictional replacement plan");
+    utimesSync(join(root, "replacement.txt"), tick, tick);
     renameSync(join(root, "replacement.txt"), join(root, "plan.txt"));
     const second = await source.sync(first.cursor);
+    expect(second.documents[0]!.content).toContain("Fictional replacement plan");
     expect(second.documents[0]!.externalId).toBe(id);
     write(root, "plan.txt", "Fictional plan edited after replacement");
     const future = new Date(Date.now() + 10_000);
@@ -158,6 +164,35 @@ describe("local-files sync", () => {
     const third = await source.sync(second.cursor);
     expect(third.documents[0]!.externalId).toBe(id);
     expect(third.presentExternalIds).toEqual([id]);
+  });
+
+  test("a change inside one timestamp tick is read when the file's size or identity moved", async () => {
+    const tick = new Date("2026-03-01T09:00:00Z");
+    write(root, "draft.txt", "Fictional draft, version one");
+    utimesSync(join(root, "draft.txt"), tick, tick);
+    const source = await createInstance(root);
+    const first = await source.sync(null);
+    const id = first.documents[0]!.externalId;
+
+    // Saved over atomically with the same length and modification time.
+    write(root, "draft.tmp.txt", "Fictional draft, version two");
+    utimesSync(join(root, "draft.tmp.txt"), tick, tick);
+    renameSync(join(root, "draft.tmp.txt"), join(root, "draft.txt"));
+    const second = await source.sync(first.cursor);
+    expect(second.documents.map((doc) => doc.externalId)).toEqual([id]);
+    expect(second.documents[0]!.content).toContain("version two");
+
+    // Rewritten in place to a new length, modification time unchanged.
+    write(root, "draft.txt", "Fictional draft, version three and longer");
+    utimesSync(join(root, "draft.txt"), tick, tick);
+    const third = await source.sync(second.cursor);
+    expect(third.documents.map((doc) => doc.externalId)).toEqual([id]);
+    expect(third.documents[0]!.content).toContain("version three");
+
+    // Nothing moved: nothing is read again.
+    const fourth = await source.sync(third.cursor);
+    expect(fourth.documents).toEqual([]);
+    expect(fourth.presentExternalIds).toEqual([id]);
   });
 
   test("a stored brace glob keeps excluding files after configuration parsing", async () => {
@@ -195,48 +230,96 @@ describe("local-files sync", () => {
     ]);
   });
 
-  test("prunes git repos, linked worktrees, and obsidian vaults", async () => {
+  test("indexes documents in git repos and linked worktrees while preserving exclusions", async () => {
     write(root, "keep.txt", "ordinary document that stays indexed here");
     write(root, "repo/.git/HEAD", "ref: refs/heads/main");
-    write(root, "repo/README.md", "# working tree readme that must not index");
-    write(root, "repo/notes.txt", "working tree notes that must not index");
-    // A linked worktree (or submodule) carries a .git *file*, not a dir.
+    write(root, "repo/.git/internal.md", "git metadata must never be indexed");
+    write(root, "repo/README.md", "# working tree readme");
+    write(root, "repo/notes.txt", "working tree notes");
+    write(root, "repo/.env", "FICTIONAL_SECRET=excluded");
+    write(root, "repo/node_modules/dependency/README.md", "dependency documentation");
+    write(root, "repo/build/output.txt", "generated build output");
+    write(root, "repo/src/main.ts", "export const example = true;");
+    // A linked worktree or submodule carries a .git file, not a directory.
     write(root, "wt/.git", "gitdir: /elsewhere/main/.git/worktrees/wt");
-    write(root, "wt/code.md", "worktree notes that must not index either");
+    write(root, "wt/code.md", "worktree notes");
     write(root, "vault/.obsidian/app.json", "{}");
+    write(root, "vault/.git/HEAD", "ref: refs/heads/main");
     write(root, "vault/daily.md", "vault note that belongs to the obsidian source");
     const instance = await createInstance(root);
     const result = await instance.sync(null);
-    expect(result.documents.map((d) => d.title)).toEqual(["keep.txt"]);
+    expect(result.documents.map((d) => d.title).sort()).toEqual([
+      "README.md",
+      "code.md",
+      "keep.txt",
+      "notes.txt",
+    ]);
     expect(result.hasMore).toBe(false);
+    const unchanged = await instance.sync(result.cursor as LocalFilesSyncCursor);
+    expect(unchanged.documents).toHaveLength(0);
+    expect(unchanged.presentExternalIds?.sort()).toEqual(
+      result.documents.map((d) => d.externalId).sort(),
+    );
   });
 
-  test("files under a new repo marker leave the snapshot on the next scan", async () => {
+  test("adding git metadata keeps indexed documents and their identities in the snapshot", async () => {
     write(root, "proj/a.txt", "first project file with indexable text");
     write(root, "proj/b.md", "# second project file with indexable text");
-    // A file outside the folder that becomes a repo. Without it the expected
-    // snapshot is empty, which is also what a source that had stopped
-    // enumerating altogether would publish — and that reads to the gateway as
-    // "delete the whole corpus". The survivor is what separates the two.
     write(root, "keep.txt", "a file outside the folder that becomes a repo");
     const instance = await createInstance(root);
     const first = await instance.sync(null);
     expect(first.documents).toHaveLength(3);
 
-    // The folder becomes a repo after it was indexed. This source names no
-    // tombstones: a file it stops walking is one it no longer vouches for,
-    // and the gateway deletes it once the omission clears the absence gates.
-    // Saying "gone" outright would be a claim the source cannot make — the
-    // files are still on disk, they are simply no longer indexable.
     write(root, "proj/.git/HEAD", "ref: refs/heads/main");
+    write(root, "proj/.git/internal.md", "git metadata must never be indexed");
     const second = await instance.sync(first.cursor as LocalFilesSyncCursor);
     expect(second.documents).toHaveLength(0);
     expect(second.deletedExternalIds ?? []).toHaveLength(0);
-    // The read still covered the configured folder, so the omission is a
-    // finding rather than a gap: the whole-source form, naming the survivor
-    // and only the survivor.
-    const survivor = first.documents.find((doc) => doc.title === "keep.txt")!.externalId;
-    expect(second.presentExternalIds).toEqual([survivor]);
+    expect(second.presentExternalIds?.sort()).toEqual(
+      first.documents.map((doc) => doc.externalId).sort(),
+    );
+    write(root, "proj/new.md", "new document inside the repository");
+    const third = await instance.sync(second.cursor as LocalFilesSyncCursor);
+    expect(third.documents.map((doc) => doc.title)).toEqual(["new.md"]);
+    expect(third.presentExternalIds).toHaveLength(4);
+  });
+
+  test("discovers repository documents from an installed cursor without rebuilding", async () => {
+    write(root, "keep.txt", "ordinary document indexed before repository discovery");
+    const instance = await createInstance(root);
+    const first = await instance.sync(null);
+    // A cursor from before repository traversal contains only the sibling.
+    write(root, "repo/.git/HEAD", "ref: refs/heads/main");
+    write(root, "repo/README.md", "# newly eligible repository documentation");
+    const second = await instance.sync(first.cursor);
+    expect(second.documents.map((doc) => doc.title)).toEqual(["README.md"]);
+    expect(second.presentExternalIds).toContain(first.documents[0]!.externalId);
+    const third = await instance.sync(second.cursor);
+    expect(third.documents).toHaveLength(0);
+    expect(third.presentExternalIds?.sort()).toEqual(second.presentExternalIds?.sort());
+  });
+
+  test("git metadata cannot be indexed through file or directory aliases", async () => {
+    write(root, "repo/.git/config", "fictional git metadata that must not be read");
+    write(root, "repo/.git/objects/internal.md", "fictional internal metadata");
+    write(root, "repo/README.md", "# eligible repository documentation");
+    symlinkSync(join(root, "repo/.git/config"), join(root, "repo/config.txt"));
+    symlinkSync(join(root, "repo/.git"), join(root, "repo/metadata"), "dir");
+    const instance = await createInstance(root);
+    const result = await instance.sync(null);
+    expect(result.documents.map((doc) => doc.title)).toEqual(["README.md"]);
+  });
+
+  test("git metadata is refused as a root directly or through an alias", async () => {
+    write(root, "repo/.git/objects/internal.md", "fictional internal metadata");
+    const alias = join(root, "metadata");
+    symlinkSync(join(root, "repo/.git"), alias, "dir");
+    for (const metadataRoot of [join(root, "repo/.git"), join(root, "repo/.git/objects"), alias]) {
+      expect(
+        hostConfigIssues(definition.config!, { roots: [metadataRoot] }, nodePathProbe),
+      ).toEqual([expect.objectContaining({ message: expect.stringContaining("protected") })]);
+      await expect(createInstance(metadataRoot)).rejects.toThrow(/protected/);
+    }
   });
 
   test("progress reports a running total across pages", async () => {
@@ -257,7 +340,6 @@ describe("local-files sync", () => {
           phase: "incremental",
           total: 120,
           processed: 120,
-          percentComplete: 100,
         });
         expect(cursor.cycleProcessed).toBeUndefined();
         expect(cursor.cycleQueueTotal).toBeUndefined();
@@ -268,7 +350,7 @@ describe("local-files sync", () => {
     expect(seen).toEqual([50, 100, 120]);
   });
 
-  test("progress counts emitted docs, so a cycle with skips ends below 100%", async () => {
+  test("progress counts files worked through, so a cycle with skips still reaches its total", async () => {
     for (let i = 0; i < 60; i++) {
       write(root, `ok${i}.txt`, `indexable file number ${i} with enough text`);
     }
@@ -280,33 +362,40 @@ describe("local-files sync", () => {
     const instance = await createInstance(root);
     let cursor: LocalFilesSyncCursor | null = null;
     let total = 0;
+    const seen: number[] = [];
     for (;;) {
       const result = await instance.sync(cursor);
       total += result.documents.length;
       cursor = result.cursor as LocalFilesSyncCursor;
+      seen.push(result.progress?.processed ?? -1);
       if (!result.hasMore) {
-        expect(result.progress).toMatchObject({
-          total: 120,
-          processed: 60,
-          percentComplete: 50,
-        });
+        expect(result.progress).toMatchObject({ total: 120, processed: 120 });
         break;
       }
     }
     expect(total).toBe(60);
+    expect(seen).toEqual([50, 100, 120]);
+
+    // An unchanged tree queues nothing, so a re-check reports no total.
+    const again = await instance.sync(cursor);
+    expect(again.documents).toEqual([]);
+    expect(again.progress).toBeUndefined();
   });
 
-  test("create refuses a root that is a git repo", async () => {
+  test.each(["directory", "file"])("accepts a git repository root with a .git %s", async (kind) => {
     const repo = join(root, "proj");
-    mkdirSync(join(repo, ".git"), { recursive: true });
-    await expect(
-      definition.create!({
-        accountId: "host",
-        sourceId,
-        providerId,
-        config: { roots: [repo], exclude: [] },
-      }),
-    ).rejects.toThrow(/git repository/);
+    write(root, "proj/README.md", "# selected repository documentation");
+    if (kind === "directory") {
+      write(root, "proj/.git/internal.md", "git metadata must never be indexed");
+    } else {
+      write(root, "proj/.git", "gitdir: /elsewhere/main/.git/worktrees/proj");
+    }
+    expect(
+      hostConfigIssues(definition.config!, { roots: [repo], exclude: [] }, nodePathProbe),
+    ).toEqual([]);
+    const instance = await createInstance(repo);
+    const result = await instance.sync(null);
+    expect(result.documents.map((doc) => doc.title)).toEqual(["README.md"]);
   });
 
   test("binary files extract through the injected pipeline", async () => {
@@ -503,6 +592,7 @@ describe("local-files sync", () => {
       const second = await instance.sync(cursor);
       expect(second.presentExternalIds).toBeUndefined();
       expect(second.presentClaims).toBeUndefined();
+      expect(second.membershipCoverage).toBeUndefined();
       blindCursor = second.cursor as LocalFilesSyncCursor;
       expect(Object.keys(blindCursor.fileMap)).toContain(join(root, "keep.txt"));
     } finally {
@@ -543,7 +633,10 @@ describe("local-files sync", () => {
       // No whole-source snapshot — one folder is unreadable — but the folder
       // that read cleanly still says exactly what it holds.
       expect(second.presentExternalIds).toBeUndefined();
-      expect(second.presentClaims).toEqual([{ partition: healthy, ids: [staysId] }]);
+      expect(second.presentClaims).toEqual([
+        { partition: healthy, ids: [staysId], membershipCoverage: "all-history" },
+      ]);
+      expect(second.membershipCoverage).toBeUndefined();
       expect(second.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
       // And the dark folder's own files are still tracked, so nothing under
       // it is proposed for deletion.
@@ -720,6 +813,7 @@ describe("local-files sync", () => {
 
       expect(second.documents).toHaveLength(0);
       expect(second.presentExternalIds).toContain(oldId);
+      expect(second.membershipCoverage).toBe("all-history");
     });
   });
 

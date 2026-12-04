@@ -24,6 +24,7 @@ class HealthCursorTest {
         val cursor = HealthCursor(
             tokens = mapOf("Weight" to "tok-1", "HeartRate" to "tok-2", "SleepSession" to "tok-3"),
             lastFullSyncAt = "2026-06-10T08:15:00.000Z",
+            presence = mapOf("hc_body" to HealthPresenceState(2, "2026-06-10T08:15:00Z", "2026-06-10T08:15:00Z")),
         )
         assertEquals(cursor, HealthCursor.fromJsonElement(cursor.toJsonElement()))
     }

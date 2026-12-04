@@ -32,6 +32,7 @@ import { atomicWriteFileSync } from "./atomic-write.js";
 import {
   GATEWAY_ANALYTICS_STORE_FILE,
   GATEWAY_INDEX_STORE_FILE,
+  GATEWAY_PREVIEW_STORE_FILE,
   GATEWAY_STORE_FILE,
   OPERATOR_INSTRUCTIONS_FILENAME,
   WATCH_JOURNAL_FILENAME,
@@ -117,6 +118,7 @@ export const BACKUP_STORE_NAMES = [
   GATEWAY_STORE_FILE,
   GATEWAY_INDEX_STORE_FILE,
   WATCH_JOURNAL_FILENAME,
+  GATEWAY_PREVIEW_STORE_FILE,
   GATEWAY_ANALYTICS_STORE_FILE,
 ] as const;
 
@@ -146,6 +148,7 @@ export const DERIVED_INDEX_FILE_PATTERN = /^index(?:-\d+)?\.usearch(?:\..+)?$/;
  */
 const CONFIG_COPY_NAMES = [
   "omnesis.json",
+  "privacy-approval-hook.json",
   OPERATOR_INSTRUCTIONS_FILENAME,
   ".env",
   "token",
@@ -412,6 +415,7 @@ export function gatewayStoreFiles(
         ]
       : []),
     { name: WATCH_JOURNAL_FILENAME, path: join(configDir, WATCH_JOURNAL_FILENAME) },
+    { name: GATEWAY_PREVIEW_STORE_FILE, path: join(configDir, GATEWAY_PREVIEW_STORE_FILE) },
     {
       name: GATEWAY_ANALYTICS_STORE_FILE,
       path: env.OMNESIS_ANALYTICS_DB_PATH ?? join(configDir, GATEWAY_ANALYTICS_STORE_FILE),

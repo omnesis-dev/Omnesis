@@ -30,7 +30,7 @@ public enum PhoneSetupPresentationPolicy {
 
 /// Local, pairing-scoped memory of phone setup: which device finished it and
 /// where an unfinished run stood. Kept in `UserDefaults` rather than the
-/// Keychain, and cleared on unpair.
+/// Keychain, and cleared when a pairing names another device.
 public struct PhoneSetupProgressStore: Sendable {
     public enum Keys {
         public static let completedForDeviceId = "phoneSetup.completedForDeviceId"

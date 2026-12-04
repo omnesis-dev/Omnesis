@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { getTailscale } from "./tailscale-api.js";
 import { useVisiblePoll } from "./use-visible-poll.js";
 
@@ -27,10 +27,11 @@ export function tailscalePollInterval(state) {
 
 const TIMEOUT_MS = 10_000;
 /**
- * A change that may ask for the owner's passkey first (turning the device on)
- * waits for the person, not only for the network.
+ * A change that may ask for the owner's passkey first (turning the device on,
+ * signing it in) waits for the person, not only for the network. The other
+ * changes the page makes never ask: see routes/tailscale.ts.
  */
-const STEP_UP_OPERATIONS = new Set(["enable"]);
+const STEP_UP_OPERATIONS = new Set(["enable", "sign-in"]);
 const STEP_UP_TIMEOUT_MS = 130_000;
 
 function messageOf(error, timedOut) {
@@ -112,7 +113,7 @@ export function useTailscaleAdmin() {
     setState(next);
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     void refresh();
     return () => {

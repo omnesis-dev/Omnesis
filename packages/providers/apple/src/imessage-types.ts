@@ -18,18 +18,53 @@ export interface AppleIMessageSyncCursor extends Record<string, unknown> {
    */
   cycleQueueTotal?: number;
   /**
-   * Signature of the snapshot ID set we last reported to the gateway —
-   * a content hash over the current day-doc signatures and attachment child IDs.
-   * iMessage rows are mutable (edits, unsends, tapback removals, attachment
-   * metadata), so this must track more than `COUNT/MAX(ROWID)`.
+   * Rows read so far in the current cycle, written beside `cycleQueueTotal`
+   * and cleared with it. A malformed value reads as 0 (see `cycle-progress.ts`).
+   */
+  cycleProcessed?: number;
+  /**
+   * Written by releases before `dayIndex`: the signature of the last
+   * snapshot they sent. Accepted so their cursors still read, and not used.
    */
   lastSnapshotSignature?: string;
   /**
-   * Per parent day-doc signature keyed by externalId (`chatIdentifier:YYYY-MM-DD`).
-   * Lets the source re-emit just the days whose rendered content changed when
-   * there are no new ROWIDs to pull.
+   * Written by releases before `dayIndex`, and read only to carry a cursor
+   * they wrote over: every day-chat's full signature, keyed by its
+   * externalId (`chatIdentifier:YYYY-MM-DD`).
    */
   lastDaySignatures?: Record<string, string>;
+  /**
+   * A short record of every day-chat rendered, and what the source needs to
+   * tell cheaply where `chat.db` changed since (see `imessage-day-index.ts`).
+   * An `IMessageDayIndexData`, typed `unknown` on purpose: the source reads
+   * it with `readDayIndex`, which keeps whatever parts of it read cleanly.
+   */
+  dayIndex?: unknown;
+  /**
+   * How far the re-rendering of older day-chats that hold photos, videos or
+   * PDFs has got. A day rendered before `version` lacks what a later
+   * rendering adds (its media children, their thumbnails), so the source
+   * re-renders such days a share at a time, newest first. `before` is the
+   * last day-chat re-rendered: the walk resumes with the days older than it.
+   * Without `before` at the current version the walk is done; a missing field
+   * or an older version starts it again from the newest day. A sync from no
+   * cursor renders every day afresh, so it starts done.
+   */
+  mediaBackfill?: IMessageMediaBackfill;
+  /**
+   * Set by a pass that ran with thumbnails switched off in the source's
+   * settings. The photos, videos and PDFs written meanwhile got none, so the
+   * first pass with thumbnails back on starts `mediaBackfill` again from the
+   * newest day: re-rendering those days offers their thumbnails, a share at a
+   * time, and the ones already saved are skipped by the thumbnail ledger.
+   */
+  thumbnailsOff?: boolean;
+}
+
+/** See `AppleIMessageSyncCursor.mediaBackfill`. */
+export interface IMessageMediaBackfill {
+  version: number;
+  before?: string;
 }
 
 export function isAppleIMessageSyncCursor(v: unknown): v is AppleIMessageSyncCursor {
@@ -37,6 +72,7 @@ export function isAppleIMessageSyncCursor(v: unknown): v is AppleIMessageSyncCur
   const c = v as Record<string, unknown>;
   if (typeof c.lastRowId !== "number") return false;
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
+  // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   if (c.lastSnapshotSignature !== undefined && typeof c.lastSnapshotSignature !== "string")
     return false;
   if (c.lastDaySignatures !== undefined) {
@@ -45,6 +81,16 @@ export function isAppleIMessageSyncCursor(v: unknown): v is AppleIMessageSyncCur
       if (typeof k !== "string" || typeof v !== "string") return false;
     }
   }
+  if (c.mediaBackfill !== undefined) {
+    const backfill = c.mediaBackfill as Record<string, unknown> | null;
+    if (!backfill || typeof backfill !== "object") return false;
+    if (typeof backfill.version !== "number") return false;
+    if (backfill.before !== undefined && typeof backfill.before !== "string") return false;
+  }
+  if (c.thumbnailsOff !== undefined && typeof c.thumbnailsOff !== "boolean") return false;
+  // `dayIndex` is deliberately unchecked here: the source reads a malformed
+  // one as absent and checks the whole history once, rather than starting
+  // the source over.
   return true;
 }
 
@@ -70,6 +116,19 @@ export interface RawIMessage {
   replyToGuid: string | null;
   threadOriginatorGuid: string | null;
   groupTitle: string | null;
+  /** The chat row this message was read through; a message can be in several. */
+  chatRowId: number | null;
+  /**
+   * Columns newer macOS releases add. Absent from the row (not just null) when
+   * the database's schema lacks the column, so an older chat.db reads cleanly.
+   */
+  isRead?: number | null;
+  isDelivered?: number | null;
+  dateRead?: number | null;
+  dateEdited?: number | null;
+  dateRetracted?: number | null;
+  /** chat.guid, e.g. `iMessage;-;+15550100001`. */
+  chatGuid?: string | null;
   chatIdentifier: string;
   chatDisplayName: string | null;
   /**
@@ -123,6 +182,18 @@ export interface ParsedIMessage {
   replyToGuid?: string;
   threadOriginatorGuid?: string;
   contactId?: string;
+  /**
+   * The name the Mac's Contacts give `contactId`, when exactly one card
+   * matches it. Rendered beside the handle, never in place of it.
+   */
+  senderName?: string;
+  /** message.is_read: owner read it (incoming) or the recipient did (outgoing). Unset on schemas without the column. */
+  isRead?: boolean;
+  isDelivered?: boolean;
+  /** message.date_read; unset when never read or unknown. */
+  dateRead?: Date;
+  dateEdited?: Date;
+  dateRetracted?: Date;
 }
 
 /**
@@ -162,6 +233,8 @@ export interface IMessageChatInfo {
   displayName: string | null;
   isGroup: boolean;
   service: string;
+  /** chat.guid, the identifier Messages automation addresses a chat by. */
+  chatGuid?: string;
   /**
    * Full participant roster (phone/email handle strings, from
    * `chat_handle_join`) for a group chat, so members who stayed silent on a
@@ -169,4 +242,10 @@ export interface IMessageChatInfo {
    * undefined/empty when the roster is unknown.
    */
   participantHandles?: string[];
+  /**
+   * Contact names for the chat's own handles — the other party of a 1:1 chat
+   * (keyed by `chatIdentifier`) or a group's roster — keyed by raw handle.
+   * Only handles exactly one contact card names are present.
+   */
+  handleNames?: Readonly<Record<string, string>>;
 }

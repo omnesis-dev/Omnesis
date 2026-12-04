@@ -26,6 +26,16 @@ import UserNotifications
 /// silently swallowed.
 @available(iOS 17.0, *)
 public final class OmnesisAppDelegate: NSObject, UIApplicationDelegate {
+    public var onDidReceiveForegroundApproval: (@Sendable () -> Void)? {
+        didSet {
+            guard bufferedForegroundApproval, let callback = onDidReceiveForegroundApproval else { return }
+            bufferedForegroundApproval = false
+            callback()
+        }
+    }
+
+    private var bufferedForegroundApproval = false
+
     /// Closure invoked when iOS hands back the APNs device token.
     /// The app wires this to a closure that calls
     /// `PushRegistrar.report(...)`.
@@ -104,6 +114,22 @@ public final class OmnesisAppDelegate: NSObject, UIApplicationDelegate {
         onDidFailRegister?(error)
     }
 
+    /// Phone-sized displays stay upright; roomy ones — an iPad, a foldable's
+    /// inner display — turn with the device. Decided from the size of the
+    /// display the window is on, so a foldable folds back to upright on its
+    /// outer display, and a narrow iPad pane never pins the whole iPad
+    /// upright. The Info.plist lists every orientation this can allow.
+    public func application(
+        _: UIApplication,
+        supportedInterfaceOrientationsFor window: UIWindow?
+    )
+        -> UIInterfaceOrientationMask {
+        guard let size = window?.windowScene?.screen.bounds.size ?? window?.bounds.size,
+              AdaptiveLayout.allowsRotation(windowSize: size)
+        else { return .portrait }
+        return .all
+    }
+
     public func application(
         _: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
@@ -147,13 +173,23 @@ extension OmnesisAppDelegate: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        switch PushTarget.fromUserInfo(notification.request.content.userInfo) {
+        handleForegroundNotification(userInfo: notification.request.content.userInfo)
+        completionHandler(NotificationPresentationPolicy.foregroundOptions)
+    }
+
+    func handleForegroundNotification(userInfo: [AnyHashable: Any]) {
+        switch PushTarget.fromUserInfo(userInfo) {
+        case .privacyApproval?:
+            if let callback = onDidReceiveForegroundApproval {
+                callback()
+            } else {
+                bufferedForegroundApproval = true
+            }
         case .pairingRequests?, .tailscaleJoinRequests?:
             Task { @MainActor in PendingPairingRequests.shared.requestRefresh() }
         default:
             break
         }
-        completionHandler(NotificationPresentationPolicy.foregroundOptions)
     }
 
     /// User tapped (or interacted with) a notification.

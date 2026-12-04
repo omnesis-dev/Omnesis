@@ -381,10 +381,13 @@ describe("GoogleDriveSource", () => {
       const result = await source.sync(null);
 
       expect(result.documents[0].content).toContain("Document content here");
-      expect(drive.files.export).toHaveBeenCalledWith({
-        fileId: "file-1",
-        mimeType: "text/plain",
-      });
+      expect(drive.files.export).toHaveBeenCalledWith(
+        {
+          fileId: "file-1",
+          mimeType: "text/plain",
+        },
+        { responseType: "stream" },
+      );
     });
 
     test("exports Google Sheets as CSV", async () => {
@@ -398,10 +401,13 @@ describe("GoogleDriveSource", () => {
       const result = await source.sync(null);
 
       expect(result.documents[0].content).toContain("col1,col2");
-      expect(drive.files.export).toHaveBeenCalledWith({
-        fileId: "file-1",
-        mimeType: "text/csv",
-      });
+      expect(drive.files.export).toHaveBeenCalledWith(
+        {
+          fileId: "file-1",
+          mimeType: "text/csv",
+        },
+        { responseType: "stream" },
+      );
     });
 
     test("exports Google Slides as plain text", async () => {
@@ -415,10 +421,13 @@ describe("GoogleDriveSource", () => {
       const result = await source.sync(null);
 
       expect(result.documents[0].content).toContain("Slide 1 text");
-      expect(drive.files.export).toHaveBeenCalledWith({
-        fileId: "file-1",
-        mimeType: "text/plain",
-      });
+      expect(drive.files.export).toHaveBeenCalledWith(
+        {
+          fileId: "file-1",
+          mimeType: "text/plain",
+        },
+        { responseType: "stream" },
+      );
     });
 
     test("downloads uploaded text files directly", async () => {
@@ -434,7 +443,7 @@ describe("GoogleDriveSource", () => {
       expect(result.documents[0].content).toContain("Plain text file content");
       expect(drive.files.get).toHaveBeenCalledWith(
         { fileId: "file-1", alt: "media" },
-        { responseType: "text" },
+        { responseType: "stream" },
       );
     });
 
@@ -498,6 +507,66 @@ describe("GoogleDriveSource", () => {
       expect(result.documents).toHaveLength(0);
     });
 
+    test.each(
+      [
+        { status: 500, kind: "transient", reason: undefined },
+        { status: 503, kind: "transient", reason: undefined },
+        { status: 429, kind: "rate-limit", reason: undefined },
+        { status: 403, kind: "rate-limit", reason: "userRateLimitExceeded" },
+        { status: 401, kind: "auth", reason: undefined },
+      ].flatMap((failure) => ["text", "export", "binary"].map((route) => ({ ...failure, route }))),
+    )(
+      "a $status response on $route retains the checkpoint until recovery",
+      async ({ status, kind, reason, route }) => {
+        mockDriveFilesList(drive, [
+          makeDriveFile({
+            mimeType:
+              route === "export"
+                ? "application/vnd.google-apps.document"
+                : route === "binary"
+                  ? "application/pdf"
+                  : "text/plain",
+            size: "10",
+          }),
+        ]);
+        const failure = Object.assign(new Error("Synthetic download refusal"), {
+          code: status,
+          errors: reason ? [{ reason }] : [],
+          response: { status, headers: { "retry-after": "3" } },
+        });
+        const download = vi
+          .fn()
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValue({ data: Buffer.from("Recovered content") });
+        if (route === "export") drive.files.export = download;
+        else drive.files.get = download;
+        const active = createDriveSource(drive, {
+          attachmentConfig: resolveAttachmentConfig({ extractAttachments: true }),
+          extractAttachment: async () => ({ text: "Recovered content", truncated: false }),
+        });
+        const cursor = {
+          phase: "bootstrap",
+          pageToken: "saved-page",
+          startPageToken: "saved-checkpoint",
+          listQuery: "trashed=false",
+        };
+        const before = structuredClone(cursor);
+        await expect(active.sync(cursor)).rejects.toMatchObject({
+          kind,
+          ...(kind === "rate-limit" ? { retryAfterMs: 3000 } : {}),
+          ...(kind === "auth" ? { scope: "connection" } : {}),
+        });
+        expect(cursor).toEqual(before);
+        const recovered = await active.sync(cursor);
+        expect(recovered.documents).toHaveLength(1);
+        expect(recovered.documents[0]!.content).toContain("Recovered content");
+        expect(recovered.cursor).toMatchObject({
+          phase: "incremental",
+          startPageToken: "saved-checkpoint",
+        });
+      },
+    );
+
     test("handles export errors gracefully", async () => {
       mockDriveFilesList(drive, [makeDriveFile()]);
       drive.files.export = vi.fn(() => Promise.reject(new Error("Export failed")));
@@ -548,7 +617,7 @@ describe("GoogleDriveSource", () => {
       );
       expect(drive.files.get).toHaveBeenCalledWith(
         { fileId: "pdf-1", alt: "media" },
-        { responseType: "arraybuffer" },
+        { responseType: "stream" },
       );
       const doc = result.documents[0];
       expect(doc.content).toContain("Annual report extracted body");
@@ -734,6 +803,82 @@ describe("GoogleDriveSource", () => {
       expect(result.documents).toHaveLength(0);
     });
 
+    test.each([32, 33])(
+      "bounds actual binary downloads (%i bytes) independently of metadata",
+      async (length) => {
+        mockDriveFilesList(drive, [
+          makeDriveFile({
+            id: "bounded-pdf",
+            mimeType: "application/pdf",
+            name: "example.pdf",
+            size: "1",
+          }),
+        ]);
+        let closed = false;
+        async function* content() {
+          try {
+            yield Buffer.alloc(length, 7);
+          } finally {
+            closed = true;
+          }
+        }
+        drive.files.get = vi.fn(async () => ({ data: content() }));
+        const extract = vi.fn(async () => ({ text: "Read content", truncated: false }));
+        const bounded = createDriveSource(drive, {
+          attachmentConfig: {
+            enabled: true,
+            maxSizeBytes: 32,
+            maxTextLength: 100,
+            allowedTypes: ["application/pdf"],
+          },
+          extractAttachment: extract,
+        });
+        const result = await bounded.sync(null);
+        expect(closed).toBe(true);
+        expect(result.documents).toHaveLength(length === 32 ? 1 : 0);
+        expect(extract).toHaveBeenCalledTimes(length === 32 ? 1 : 0);
+        expect(drive.files.get).toHaveBeenCalledWith(
+          { fileId: "bounded-pdf", alt: "media" },
+          { responseType: "stream" },
+        );
+      },
+    );
+
+    test.each(["text", "export"] as const)(
+      "bounds streamed %s content when metadata supplies no size",
+      async (route) => {
+        mockDriveFilesList(drive, [
+          makeDriveFile({
+            mimeType: route === "text" ? "text/plain" : "application/vnd.google-apps.document",
+            size: undefined,
+          }),
+        ]);
+        let closed = false;
+        async function* content() {
+          try {
+            for (let i = 0; i < 20; i++) yield Buffer.alloc(1024 * 1024, 0x61);
+          } finally {
+            closed = true;
+          }
+        }
+        if (route === "text") drive.files.get = vi.fn(async () => ({ data: content() }));
+        else drive.files.export = vi.fn(async () => ({ data: content() }));
+        const result = await source.sync(null);
+        expect(closed).toBe(true);
+        expect(result.documents).toHaveLength(0);
+      },
+    );
+
+    test("a download stream that fails mid-body retains the sync cursor for retry", async () => {
+      mockDriveFilesList(drive, [makeDriveFile({ mimeType: "text/plain", size: "1" })]);
+      async function* content() {
+        yield Buffer.from("partial");
+        throw new Error("ECONNRESET");
+      }
+      drive.files.get = vi.fn(async () => ({ data: content() }));
+      await expect(source.sync(null)).rejects.toMatchObject({ kind: "network" });
+    });
+
     test("skips PDF whose size exceeds attachmentConfig.maxSizeBytes", async () => {
       const pdf = makeDriveFile({
         id: "pdf-huge",
@@ -804,7 +949,7 @@ describe("GoogleDriveSource", () => {
       expect(extractAttachment).not.toHaveBeenCalled();
       expect(drive.files.get).toHaveBeenCalledWith(
         { fileId: "txt-1", alt: "media" },
-        { responseType: "text" },
+        { responseType: "stream" },
       );
     });
   });
@@ -1474,5 +1619,78 @@ describe("GoogleDriveSource text that once stalled address extraction", () => {
     expect(performance.now() - start).toBeLessThan(5_000);
     const mentioned = result.documents[0]!.metadata.people?.filter((p) => p.role === "mentioned");
     expect(mentioned?.flatMap((p) => p.emails ?? [])).toEqual(["david.lin@example.org"]);
+  });
+});
+
+describe("GoogleDriveSource identifiers and ownership flags", () => {
+  test("requests the fields it emits", async () => {
+    const drive = createMockDrive();
+    mockDriveFilesList(drive, []);
+    await createDriveSource(drive).sync(null);
+    const fields = (drive.files.list as any).mock.calls[0][0].fields as string;
+    for (const f of [
+      "parents",
+      "driveId",
+      "headRevisionId",
+      "version",
+      "ownedByMe",
+      "starred",
+      "capabilities(canEdit)",
+      "lastModifyingUser(me)",
+    ]) {
+      expect(fields).toContain(f);
+    }
+  });
+
+  test("emits ids and flags from a shared-drive file", async () => {
+    const drive = createMockDrive();
+    mockDriveFilesList(drive, [
+      makeDriveFile({
+        parents: ["folder-a"],
+        driveId: "shared-drive-1",
+        headRevisionId: "rev-9",
+        version: "42",
+        ownedByMe: false,
+        starred: true,
+        capabilities: { canEdit: false },
+        lastModifyingUser: { me: true },
+      }),
+    ]);
+    drive.files.export = vi.fn(() => Promise.resolve({ data: "body" }));
+
+    const result = await createDriveSource(drive).sync(null);
+    expect(result.documents[0]!.metadata.extra).toMatchObject({
+      fileId: "file-1",
+      parents: ["folder-a"],
+      driveId: "shared-drive-1",
+      headRevisionId: "rev-9",
+      version: "42",
+      ownedByMe: false,
+      canEdit: false,
+      starred: true,
+      lastModifyingUserIsMe: true,
+    });
+  });
+
+  test("omits what Drive did not report but keeps the file id", async () => {
+    const drive = createMockDrive();
+    mockDriveFilesList(drive, [makeDriveFile()]);
+    drive.files.export = vi.fn(() => Promise.resolve({ data: "body" }));
+
+    const extra = (await createDriveSource(drive).sync(null)).documents[0]!.metadata
+      .extra as Record<string, unknown>;
+    expect(extra.fileId).toBe("file-1");
+    for (const k of [
+      "parents",
+      "driveId",
+      "headRevisionId",
+      "version",
+      "ownedByMe",
+      "canEdit",
+      "starred",
+      "lastModifyingUserIsMe",
+    ]) {
+      expect(k in extra).toBe(false);
+    }
   });
 });

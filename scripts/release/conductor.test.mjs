@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "vitest";
-import { parseArgs } from "./conductor.mjs";
+import { afterEach, expect, test } from "vitest";
+import { parseArgs, readPendingChangesets, readRepoState } from "./conductor.mjs";
 import { formatReleasePrBody, formatTagDryRun, formatVersionDryRun } from "./plan.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -25,7 +27,19 @@ function runConductor(args) {
 test("parses the subcommand, its version argument and every flag", () => {
   expect(parseArgs(["version", "1.2.3", "--dry-run"])).toEqual({
     subcommand: "version",
-    options: { dryRun: true, sign: false, allowFailedInstallE2e: false, requestedVersion: "1.2.3" },
+    options: {
+      dryRun: true,
+      sign: false,
+      allowFailedInstallE2e: false,
+      allowSchemaChange: false,
+      requestedVersion: "1.2.3",
+    },
+  });
+  expect(parseArgs(["tag", "--allow-schema-change"]).options.allowSchemaChange).toBe(true);
+  expect(parseArgs(["pr", "--base", "release/0.8"]).options.base).toBe("release/0.8");
+  expect(parseArgs(["sync-main", "0.8.2", "--dry-run"])).toMatchObject({
+    subcommand: "sync-main",
+    options: { requestedVersion: "0.8.2", dryRun: true },
   });
   expect(parseArgs(["tag", "--sign"]).options.sign).toBe(true);
   expect(parseArgs(["tag", "--allow-failed-install-e2e"]).options.allowFailedInstallE2e).toBe(true);
@@ -44,6 +58,7 @@ test("parses the subcommand, its version argument and every flag", () => {
 test("rejects an unknown flag and a second positional argument", () => {
   expect(() => parseArgs(["plan", "--publish"])).toThrow(/Unknown flag/u);
   expect(() => parseArgs(["tag", "1.2.3", "1.2.4"])).toThrow(/Unexpected argument/u);
+  expect(() => parseArgs(["pr", "--base"])).toThrow(/--base needs a value/u);
 });
 
 test("a version dry run prints the exact sequence the real run would execute", () => {
@@ -90,6 +105,9 @@ test("a tag dry run never suggests pushing, and says whether it would sign", () 
   expect(unsigned).toContain("never pushed by this script");
   expect(unsigned).not.toContain("git push");
   expect(formatTagDryRun({ tag: "v0.5.0", version: "0.5.0", sign: true })).toContain("git tag -s");
+  expect(
+    formatTagDryRun({ tag: "v0.8.2", version: "0.8.2", sign: false, allowSchemaChange: true }),
+  ).toContain("preflight-tag.mjs v0.8.2 --allow-schema-change");
 });
 
 test("the PR body carries the changelog section and what merging sets in motion", () => {
@@ -98,6 +116,13 @@ test("the PR body carries the changelog section and what merging sets in motion"
   expect(body).toContain("- Something shipped.");
   expect(body).toContain("npm run release -- tag");
   expect(formatReleasePrBody("0.5.0", null)).toContain("No changelog section for this version yet");
+  expect(body).toContain("lands the release commit on `main`");
+});
+
+test("a patch release's PR body names its branch and the dispatch that validates it", () => {
+  const body = formatReleasePrBody("0.8.2", "- A fix.", "release/0.8");
+  expect(body).toContain("lands the release commit on `release/0.8`");
+  expect(body).toContain("gh workflow run full-validation.yml --ref release/0.8");
 });
 
 test("an unknown subcommand prints the usage and exits non-zero", () => {
@@ -108,7 +133,17 @@ test("an unknown subcommand prints the usage and exits non-zero", () => {
 });
 
 test("no subcommand prints the usage", () => {
-  expect(runConductor([]).out).toMatch(/plan \[x\.y\.z\]/u);
+  const { out } = runConductor([]);
+  expect(out).toMatch(/plan \[x\.y\.z\]/u);
+  expect(out).toMatch(/sync-main <x\.y\.z>/u);
+  expect(out).toMatch(/--base <branch>/u);
+  expect(out).toMatch(/--allow-schema-change/u);
+});
+
+test("sync-main needs the patch release's version", () => {
+  const result = runConductor(["sync-main"]);
+  expect(result.code).toBe(1);
+  expect(result.out).toMatch(/Usage: release sync-main <x\.y\.z>/u);
 });
 
 test("the tag dry run changes nothing in the repository", () => {
@@ -131,4 +166,69 @@ test("the version command refuses a version that is not strict SemVer", () => {
   const result = runConductor(["version", "1.2", "--dry-run"]);
   expect(result.code).toBe(1);
   expect(result.out).toMatch(/strict SemVer/u);
+});
+
+const changesetFixtures = [];
+afterEach(() => {
+  for (const root of changesetFixtures.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function changesetWorkspace(frontmatter) {
+  const root = mkdtempSync(join(tmpdir(), "omnesis-release-workspaces-"));
+  changesetFixtures.push(root);
+  mkdirSync(join(root, ".changeset"));
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ workspaces: ["packages/*", "extension"] }),
+  );
+  for (const [directory, name] of [
+    ["packages/cli", "omnesis"],
+    ["packages/core", "@omnesis/core"],
+    ["extension", "@omnesis/browser-extension"],
+  ]) {
+    mkdirSync(join(root, directory), { recursive: true });
+    writeFileSync(
+      join(root, directory, "package.json"),
+      JSON.stringify({ name, version: "0.8.1" }),
+    );
+  }
+  writeFileSync(
+    join(root, ".changeset/fixture.md"),
+    `---\n${frontmatter}\n---\n\nInvented release note.\n`,
+  );
+  return root;
+}
+
+test("pending changesets accept actual scoped and unscoped workspace names", () => {
+  const root = changesetWorkspace(
+    'omnesis: minor\n"@omnesis/core": patch\n"@omnesis/browser-extension": none',
+  );
+  expect(readPendingChangesets(root)).toMatchObject([
+    {
+      packages: ["omnesis", "@omnesis/core", "@omnesis/browser-extension"],
+      bumps: ["minor", "patch", "none"],
+    },
+  ]);
+});
+
+test.each(["@omnesis/cli", "nonexistent-package"])(
+  "release state rejects unknown %s before planning or writing versions",
+  (unknown) => {
+    const root = changesetWorkspace(`omnesis: minor\n"${unknown}": patch`);
+    const paths = ["package.json", "packages/cli/package.json", ".changeset/fixture.md"];
+    const before = paths.map((path) => readFileSync(join(root, path), "utf8"));
+    // Native state files deliberately do not exist: invalid package names must
+    // fail in the shared plan/version state reader before later release steps.
+    expect(() => readRepoState(root, "0.9.0")).toThrow(
+      `.changeset/fixture.md names unknown workspace package(s): ${unknown}`,
+    );
+    expect(paths.map((path) => readFileSync(join(root, path), "utf8"))).toEqual(before);
+  },
+);
+
+test("unknown package names cannot hide behind an unrecognized bump", () => {
+  const root = changesetWorkspace('omnesis: minor\n"missing-package": typo');
+  expect(() => readPendingChangesets(root)).toThrow(
+    "unknown workspace package(s): missing-package",
+  );
 });

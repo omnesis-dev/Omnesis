@@ -7,6 +7,7 @@ import { syncPage } from "@omnesis/source-sdk";
 import { COMMITS_RENDER_VERSION, commitToDocument } from "./normalizer.js";
 import { commitExternalId } from "./types.js";
 import { reconcileMissingRepos, resolveRepoList } from "./repo-selection.js";
+import { commitQueries, commitSelection, selectionKey } from "./commit-selection.js";
 import {
   gapRepo,
   resumeRepoSnapshot,
@@ -14,6 +15,7 @@ import {
   withRepoSnapshot,
 } from "./repo-snapshot.js";
 import { INCREMENTAL_MARGIN_MS, SNAPSHOT_INTERVAL_MS, shouldEnterSnapshotMode } from "./threads.js";
+import type { CommitQuery } from "./commit-selection.js";
 import type { SourceConfig } from "@omnesis/core";
 import type { DocumentInput, ProviderId, SourceId } from "@omnesis/types";
 import type { SyncResult } from "@omnesis/source-sdk";
@@ -46,6 +48,8 @@ export interface GithubCommitsSourceOptions {
   client: GithubClient;
   providerId: ProviderId;
   sourceId: SourceId;
+  /** The account's GitHub login, for `authorIsSelf`. */
+  selfLogin?: string;
   dataCutoff?: string;
   sourceConfig?: SourceConfig;
   snapshotIntervalMs?: number;
@@ -53,9 +57,11 @@ export interface GithubCommitsSourceOptions {
 }
 
 /**
- * One document per commit on each repo's default branch — message, author,
- * stats, and changed-file paths; never the diff. Discovery lists commits
- * with a `since` pinned at lane start (committer-date watermark); freshness
+ * One document per commit on each repo's default branch — or every branch,
+ * and only some authors' commits, as the source's commit selection says
+ * (see `commit-selection.ts`) — with message, author, stats, and changed-file
+ * paths; never the diff. Discovery lists commits with a `since` pinned at
+ * lane start (committer-date watermark); freshness
  * is judged by the known-sha set, never by listing order. A daily snapshot
  * re-lists everything so force-pushed-away commits sweep via
  * `presentExternalIds` and force-pushed-in commits are noticed as unknown
@@ -84,7 +90,27 @@ export class GithubCommitsSource {
   private async runSync(
     cursor: GithubCommitsCursor | null,
   ): Promise<SyncResult<GithubCommitsCursor>> {
+    // A recognized legacy cursor can decode without its saved documents
+    // carrying current metadata. Re-read under the same external identities;
+    // the next committed page carries the current render tag exactly once.
     const cur: GithubCommitsCursor = { ...(cursor ?? {}), renderVersion: COMMITS_RENDER_VERSION };
+    if (cursor && cursor.renderVersion !== COMMITS_RENDER_VERSION) {
+      // Keep repository omission evidence: a format refresh must not bypass
+      // the ordinary two-strike protection when discovery misses a repository.
+      cur.repos = Object.fromEntries(
+        Object.entries(cursor.repos ?? {}).map(([repo, state]) => [
+          repo,
+          { ...state, knownShas: undefined },
+        ]),
+      );
+      cur.pending = [];
+      cur.discoveryQueue = undefined;
+      cur.lane = undefined;
+      cur.snapshot = undefined;
+      cur.snapshotRepos = undefined;
+      cur.snapshotMode = false;
+      cur.lastSnapshotAt = undefined;
+    }
     const pending: string[] = [...(cur.pending ?? [])];
     const pendingSet = new Set(pending);
 
@@ -95,11 +121,27 @@ export class GithubCommitsSource {
         this.opts.sourceConfig as Record<string, unknown> | undefined,
       );
       cur.discoveryQueue = [...repoList];
-      cur.snapshotMode = shouldEnterSnapshotMode(
-        cur,
-        this.now,
-        this.opts.snapshotIntervalMs ?? SNAPSHOT_INTERVAL_MS,
+      const selection = commitSelection(
+        this.opts.sourceConfig as Record<string, unknown> | undefined,
+        this.opts.selfLogin,
       );
+      // A changed selection is read in full at once: a narrower one has
+      // documents to sweep, and a wider one has history older than every
+      // watermark to discover. Neither waits for the daily snapshot. The
+      // known shas go too: they record what this source has indexed, and a
+      // narrowing sweep un-indexes commits a later widening must fetch again.
+      const selectionChanged = selectionKey(selection) !== selectionKey(cur.selection);
+      cur.selection = selectionKey(selection) === "" ? undefined : selection;
+      if (selectionChanged) {
+        for (const state of Object.values(cur.repos ?? {})) delete state.knownShas;
+      }
+      cur.snapshotMode =
+        selectionChanged ||
+        shouldEnterSnapshotMode(
+          cur,
+          this.now,
+          this.opts.snapshotIntervalMs ?? SNAPSHOT_INTERVAL_MS,
+        );
       const reconciled = reconcileMissingRepos({
         repoList,
         knownRepos: Object.keys(cur.repos ?? {}),
@@ -112,6 +154,7 @@ export class GithubCommitsSource {
       cur.snapshot = cur.snapshotMode
         ? startRepoSnapshot(cur.snapshotRepos ?? [], reconciled)
         : undefined;
+      if (selectionChanged) log.info(`Commit selection changed — reading every repository in full`);
       log.info(
         `Cycle start: ${repoList.length} repos, snapshot=${cur.snapshotMode ? "yes" : "no"}`,
       );
@@ -218,7 +261,6 @@ export class GithubCommitsSource {
         const state = this.repoState(cur, repo);
         cur.lane = {
           repo,
-          page: 1,
           since: cur.snapshotMode
             ? this.opts.dataCutoff
             : (marginBefore(state.wm) ?? this.opts.dataCutoff),
@@ -254,12 +296,31 @@ export class GithubCommitsSource {
     const lane = cur.lane!;
     const state = this.repoState(cur, lane.repo);
     const snapshot = cur.snapshotMode === true;
+    if (!lane.queries) {
+      const branches = cur.selection?.allBranches
+        ? await this.opts.client.listBranches(lane.repo)
+        : undefined;
+      if (branches && state.branchWm) {
+        const live = new Set(branches);
+        for (const b of Object.keys(state.branchWm)) if (!live.has(b)) delete state.branchWm[b];
+      }
+      lane.queries = commitQueries(cur.selection, branches);
+      lane.query = 0;
+      // A lane resumed from a cursor written before listings existed is the
+      // single default-branch listing, already `page` pages in.
+      lane.listingPage = lane.page ?? 1;
+      delete lane.page;
+    }
+    const query = lane.queries[lane.query ?? 0];
     const known = new Set(state.knownShas ?? []);
-    const { rows, hasNextPage } = await this.opts.client.listCommits(
-      lane.repo,
-      lane.since,
-      lane.page ?? 1,
-    );
+    const { rows, hasNextPage } = query
+      ? await this.listQuery(
+          lane.repo,
+          this.querySince(cur, state, query),
+          lane.listingPage ?? 1,
+          query,
+        )
+      : { rows: [], hasNextPage: false };
     const freshShas: string[] = [];
     // Accumulated under this repository, not into one account-wide list: which
     // repository an id came from is what lets a walk that could not read one of
@@ -287,23 +348,48 @@ export class GithubCommitsSource {
       }
       const date = row.commit.committer?.date ?? row.commit.author?.date;
       if (date && (!lane.newWm || date > lane.newWm)) lane.newWm = date;
+      if (date && query?.branch !== undefined && (!lane.branchNewWm || date > lane.branchNewWm)) {
+        lane.branchNewWm = date;
+      }
     }
     if (freshShas.length > 0) {
       const merged = [...(state.knownShas ?? []), ...freshShas];
       state.knownShas =
         merged.length > MAX_KNOWN_SHAS ? merged.slice(merged.length - MAX_KNOWN_SHAS) : merged;
     }
+    // The repository is read once the last page of its last listing is in.
+    const nextQuery = (lane.query ?? 0) + 1;
+    const repoDone = !hasNextPage && nextQuery >= lane.queries.length;
+    // A branch is read once its last author's listing is (queries run branch
+    // by branch). Each branch keeps its own watermark: a branch pushed late
+    // carries commits older than another branch's newest, and one shared
+    // watermark would list it from past them.
+    if (
+      !hasNextPage &&
+      query?.branch !== undefined &&
+      (repoDone || lane.queries[nextQuery]?.branch !== query.branch)
+    ) {
+      const seen = lane.branchNewWm;
+      const prior = state.branchWm?.[query.branch];
+      if (!lane.dropped && seen && (!prior || seen > prior)) {
+        state.branchWm = { ...state.branchWm, [query.branch]: seen };
+      }
+      lane.branchNewWm = undefined;
+    }
     if (snapshot) {
       withRepoSnapshot(cur, (enumeration) => {
         enumeration.add(lane.repo, presentThisPage);
-        // The last page of this repository's listing is the only place its set
-        // becomes complete. Every other way out — a permission error, an
-        // unknown error, a cycle that ends mid-listing — leaves before here.
-        if (!hasNextPage) enumeration.cover(lane.repo);
+        // The last page of this repository's last listing is the only place
+        // its set becomes complete. Every other way out — a permission error,
+        // an unknown error, a cycle that ends mid-listing — leaves before here.
+        if (repoDone) enumeration.cover(lane.repo);
       });
     }
     if (hasNextPage) {
-      lane.page = (lane.page ?? 1) + 1;
+      lane.listingPage = (lane.listingPage ?? 1) + 1;
+    } else if (!repoDone) {
+      lane.query = nextQuery;
+      lane.listingPage = 1;
     } else {
       // Fold the observed max committer date into the watermark only on a
       // completed, drop-free walk — an interrupted or capped walk re-runs
@@ -312,6 +398,50 @@ export class GithubCommitsSource {
         state.wm = lane.newWm;
       }
       cur.lane = undefined;
+    }
+  }
+
+  /**
+   * Where a listing starts: the lane's `since` for the default branch, and a
+   * branch's own watermark for a named branch — or the cutoff for a branch
+   * never read and on every snapshot, which reads full history.
+   */
+  private querySince(
+    cur: GithubCommitsCursor,
+    state: RepoCommitState,
+    query: CommitQuery,
+  ): string | undefined {
+    if (query.branch === undefined) return cur.lane?.since;
+    if (cur.snapshotMode) return this.opts.dataCutoff;
+    return marginBefore(state.branchWm?.[query.branch]) ?? this.opts.dataCutoff;
+  }
+
+  /**
+   * One page of one listing. A branch deleted after the lane listed the
+   * repository's branches answers with an error; when a fresh branch list
+   * confirms it is gone, it is an empty listing — its commits that are on no
+   * other branch are genuinely gone — rather than a repository left unread.
+   * A repository that itself vanished fails the fresh list and stays a gap.
+   */
+  private async listQuery(
+    repo: string,
+    since: string | undefined,
+    page: number,
+    query: CommitQuery,
+  ) {
+    try {
+      return await this.opts.client.listCommits(repo, since, page, query);
+    } catch (err) {
+      if (
+        query.branch === undefined ||
+        !(err instanceof SyncError && (err.kind === "permission" || err.kind === "unknown"))
+      ) {
+        throw err;
+      }
+      const branches = await this.opts.client.listBranches(repo);
+      if (branches.includes(query.branch)) throw err;
+      log.info(`Branch ${query.branch} of ${repo} was deleted mid-walk — nothing left to list`);
+      return { rows: [], hasNextPage: false };
     }
   }
 
@@ -334,7 +464,11 @@ export class GithubCommitsSource {
         const detail = await this.opts.client.getCommit(repo, sha);
         const committedAt = detail.commit.committer?.date ?? detail.commit.author?.date;
         if (!(this.opts.dataCutoff && committedAt && committedAt < this.opts.dataCutoff)) {
-          docs.push(commitToDocument(detail, repo, this.opts.providerId, this.opts.sourceId));
+          docs.push(
+            commitToDocument(detail, repo, this.opts.providerId, this.opts.sourceId, {
+              selfLogin: this.opts.selfLogin,
+            }),
+          );
         }
       } catch (err) {
         if (err instanceof SyncError && err.kind === "permission") {

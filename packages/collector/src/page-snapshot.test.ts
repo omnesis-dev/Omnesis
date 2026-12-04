@@ -15,6 +15,28 @@ import { assertsPresence, pageSnapshot } from "./page-snapshot.js";
 const log = () => ({ error: vi.fn() });
 
 describe("a completed page's assertion", () => {
+  test("only complete certified inventories carry coverage, including empty inventories", () => {
+    expect(
+      pageSnapshot(
+        "example:inventory",
+        { hasMore: false, presentExternalIds: [], membershipCoverage: "all-history" },
+        log(),
+      ),
+    ).toEqual({ presentExternalIds: [], membershipCoverage: "all-history" });
+    for (const page of [
+      { hasMore: false, membershipCoverage: "all-history" as const },
+      { hasMore: true, presentExternalIds: [], membershipCoverage: "all-history" as const },
+      { hasMore: false, presentClaims: [], membershipCoverage: "all-history" as const },
+    ])
+      expect(pageSnapshot("example:inventory", page, log())).toEqual({});
+    const claims = [
+      { partition: "complete", ids: [], membershipCoverage: "all-history" as const },
+      { partition: "windowed", ids: [] },
+    ];
+    expect(
+      pageSnapshot("example:inventory", { hasMore: false, presentClaims: claims }, log()),
+    ).toEqual({ presentClaims: claims });
+  });
   test("only attempted assertions report assessment, including successful recovery", () => {
     const assessed = vi.fn();
     pageSnapshot("example:local", { hasMore: false }, log(), assessed);
@@ -161,5 +183,66 @@ describe("a completed page's assertion", () => {
 
   test("nothing asserted carries no observation", () => {
     expect(assertsPresence(pageSnapshot("apple-notes", { hasMore: false }, log()))).toBe(false);
+  });
+});
+
+describe("staged inventory page authority", () => {
+  const inventoryPage = {
+    id: "11111111-1111-4111-8111-111111111111",
+    generation: "scope-generation",
+    sequence: 0,
+    additions: ["one-item"],
+    removals: [],
+  };
+  test("bounded partial appends are transport, not absence observations", () => {
+    const assessment = vi.fn();
+    const snapshot = pageSnapshot(
+      "example:inventory",
+      { hasMore: true, inventoryPage },
+      log(),
+      assessment,
+      true,
+    );
+    expect(snapshot).toEqual({ inventoryPage });
+    expect(assertsPresence(snapshot)).toBe(false);
+    expect(assessment).not.toHaveBeenCalled();
+  });
+  test("only negotiated terminal seals become absence assertions", () => {
+    const sealed = { ...inventoryPage, seal: true as const };
+    expect(
+      pageSnapshot("example:inventory", { hasMore: false, inventoryPage: sealed }, log()),
+    ).toEqual({});
+    expect(
+      pageSnapshot(
+        "example:inventory",
+        { hasMore: true, inventoryPage: sealed },
+        log(),
+        undefined,
+        true,
+      ),
+    ).toEqual({});
+    const snapshot = pageSnapshot(
+      "example:inventory",
+      { hasMore: false, inventoryPage: sealed },
+      log(),
+      undefined,
+      true,
+    );
+    expect(assertsPresence(snapshot)).toBe(true);
+    for (const mixed of [
+      { presentExternalIds: [] },
+      { presentClaims: [] },
+      { membershipCoverage: "all-history" as const },
+    ]) {
+      expect(
+        pageSnapshot(
+          "example:inventory",
+          { hasMore: false, inventoryPage: sealed, ...mixed },
+          log(),
+          undefined,
+          true,
+        ),
+      ).toEqual({});
+    }
   });
 });

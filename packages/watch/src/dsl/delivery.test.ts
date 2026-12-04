@@ -179,3 +179,63 @@ describe("recognising the notify kind on a document nothing has parsed", () => {
     }
   });
 });
+
+describe("a connected app's event delivery", () => {
+  it("names the connection and, optionally, its label", () => {
+    const parsed = watchDslSchema.parse(
+      watchWith({ kind: "mcp-event", connection: "grant-0001", label: "Invoices from Stellar" }),
+    );
+
+    expect(parsed.watch.delivery).toEqual({
+      kind: "mcp-event",
+      connection: "grant-0001",
+      label: "Invoices from Stellar",
+    });
+    expect(
+      watchDslSchema.parse(watchWith({ kind: "mcp-event", connection: "grant-0001" })).watch
+        .delivery,
+    ).toEqual({ kind: "mcp-event", connection: "grant-0001" });
+  });
+
+  it("refuses a block without a connection, or with anything an agent wake carries", () => {
+    expect(() => watchDslSchema.parse(watchWith({ kind: "mcp-event" }))).toThrow();
+    expect(() => watchDslSchema.parse(watchWith({ kind: "mcp-event", connection: "" }))).toThrow();
+    expect(() =>
+      watchDslSchema.parse(
+        watchWith({ kind: "mcp-event", connection: "grant-0001", instruction: "Reply." }),
+      ),
+    ).toThrow();
+    expect(() =>
+      watchDslSchema.parse(
+        watchWith({ kind: "mcp-event", connection: "grant-0001", label: "x".repeat(201) }),
+      ),
+    ).toThrow();
+  });
+
+  it("names an agent host's agent and its thread, bounded", () => {
+    const agent = {
+      issuer: "https://host.example.com",
+      person: "maya@example.com",
+      agent: "instance:planner",
+    };
+    expect(
+      watchDslSchema.parse(
+        watchWith({ kind: "mcp-event", connection: "grant-0001", agent, thread: "thread-42" }),
+      ).watch.delivery,
+    ).toEqual({ kind: "mcp-event", connection: "grant-0001", agent, thread: "thread-42" });
+    expect(() =>
+      watchDslSchema.parse(
+        watchWith({ kind: "mcp-event", connection: "grant-0001", thread: "t".repeat(201) }),
+      ),
+    ).toThrow();
+    expect(() =>
+      watchDslSchema.parse(
+        watchWith({
+          kind: "mcp-event",
+          connection: "grant-0001",
+          agent: { ...agent, extra: "no" },
+        }),
+      ),
+    ).toThrow();
+  });
+});

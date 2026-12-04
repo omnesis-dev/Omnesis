@@ -208,6 +208,7 @@ describe("what the continuing build rebuilds from an offer", () => {
       {
         command: "npm",
         args: ["install", "-g", "omnesis@0.4.10", "--registry", "https://packages.example.org"],
+        retriesNpmPublishLag: true,
       },
     ]);
   });

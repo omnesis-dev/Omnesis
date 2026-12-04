@@ -9,6 +9,8 @@ import { gatewayIdSchema } from "./accounts.js";
 import { connectOrigin, relayOrigin, SESSION_HEADER, websocketUrl } from "./network.js";
 import { recordRelayedClient } from "./relay-client-address.js";
 import { OwnedCleanupLifecycle } from "./owned-cleanup-lifecycle.js";
+import { DEFAULT_TUNNEL_LIMITS } from "./tunnels.js";
+import { TunnelSessionRenewal } from "./tunnel-session-renewal.js";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 
@@ -17,12 +19,34 @@ const log = createLogger("gateway:cloud-relay");
 const DIRECT_HEADER = "x-omnesis-tunnel-direct";
 /** After a named address could not be reached, how long the relay's own address is used. */
 const DIRECT_RETRY_MS = 5 * 60_000;
+/** Bound outage load without delaying the first recovery attempt. */
+const RECONNECT_MAX_MS = 30_000;
+/** A briefly accepted socket is not evidence that an outage has ended. */
+const RECONNECT_STABLE_MS = 30_000;
 const controlMessage = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("ready"),
       version: z.literal(1),
       heartbeatMs: z.number().int().positive().max(715_827_882),
+      rejectChannels: z.literal(true).optional(),
+      sessionExpiresAt: z
+        .number()
+        .int()
+        .positive()
+        .max(Math.floor(Number.MAX_SAFE_INTEGER / 1000))
+        .optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("renewed"),
+      version: z.literal(1),
+      expiresAt: z
+        .number()
+        .int()
+        .positive()
+        .max(Math.floor(Number.MAX_SAFE_INTEGER / 1000)),
     })
     .strict(),
   z
@@ -76,9 +100,11 @@ export class GatewayTunnel {
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private readonly maxChannels: number;
   private readonly reconnectMs: number;
+  private reconnectFailures = 0;
   private readonly cleanup = new OwnedCleanupLifecycle(() => this.stop());
   private sessionJoin: Promise<void> = Promise.resolve();
   private connectionAttempt: Promise<void> | undefined;
+  private renewal: TunnelSessionRenewal | undefined;
   private readonly connections = new Set<Promise<void>>();
   private readonly resourceClosures = new Set<Promise<void>>();
   /**
@@ -96,7 +122,7 @@ export class GatewayTunnel {
       throw new Error("Tunnel destination must be a local gateway");
     }
     this.gatewayId = gatewayIdSchema.parse(options.gatewayId);
-    this.maxChannels = options.maxChannels ?? 16;
+    this.maxChannels = options.maxChannels ?? DEFAULT_TUNNEL_LIMITS.maxStreamsPerGateway;
     this.reconnectMs = options.reconnectMs ?? 1000;
     for (const value of [this.maxChannels, this.reconnectMs]) {
       if (!Number.isSafeInteger(value) || value <= 0)
@@ -141,15 +167,23 @@ export class GatewayTunnel {
     const sessionAbort = new AbortController();
     this.sessionAbort = sessionAbort;
     this.connectionAttempt = Promise.resolve()
-      .then(() => this.acquireSession(sessionAbort))
+      .then(async () => {
+        await this.sessionJoin;
+        sessionAbort.signal.throwIfAborted();
+        return this.acquireSession(sessionAbort);
+      })
       .then((session) => {
         if (this.stopped || generation !== this.generation) return;
         const endpoint = this.direct ?? this.relay;
+        let routingSession = session;
+        this.renewal = undefined;
         const control = new WebSocket(websocketUrl(endpoint, "/_relay/v1/tunnel"), {
           headers: {
             [SESSION_HEADER]: session,
             "x-omnesis-gateway-id": this.gatewayId,
             "x-omnesis-tunnel-protocol": "2",
+            "x-omnesis-reject-channels": "1",
+            "x-omnesis-tunnel-renewal": "1",
             ...(endpoint === this.relay && Date.now() >= this.directRefusedUntil
               ? { [DIRECT_HEADER]: "1" }
               : {}),
@@ -163,6 +197,8 @@ export class GatewayTunnel {
         this.control = control;
         let watchdogMs = 90_000;
         let ready = false;
+        let readyAt: number | undefined;
+        let rejectChannels = false;
         const heartbeat = (): void => {
           clearTimeout(this.watchdog);
           this.watchdog = setTimeout(() => control.terminate(), watchdogMs);
@@ -183,21 +219,63 @@ export class GatewayTunnel {
             return;
           }
           if (message.type === "ready") {
+            if (ready) {
+              control.terminate();
+              return;
+            }
             ready = true;
+            readyAt = performance.now();
+            rejectChannels = message.rejectChannels === true;
             this.connectionState = "online";
             this.lastConnectedAt = new Date().toISOString();
             this.lastError = undefined;
             watchdogMs = message.heartbeatMs * 3;
             heartbeat();
+            if (message.sessionExpiresAt !== undefined) {
+              this.renewal = new TunnelSessionRenewal({
+                expiresAt: message.sessionExpiresAt,
+                session: routingSession,
+                acquire: (controller) => this.acquireSession(controller),
+                joined: () => this.sessionJoin,
+                invalidate: () => this.options.invalidateSession?.(),
+                send: (token) =>
+                  control.send(JSON.stringify({ type: "renew", version: 1, session: token })),
+                adopt: (token) => {
+                  routingSession = token;
+                },
+                observe: (error) => {
+                  if (!this.cleanup.observe(error) && !this.stopped)
+                    log.warn(
+                      "Cloud relay session renewal unavailable; retaining the accepted deadline",
+                    );
+                },
+                terminate: () => control.terminate(),
+              });
+            }
             for (const accepted of this.onlineWaiters) accepted();
             this.onlineWaiters.clear();
           }
+          if (message.type === "renewed") {
+            if (!this.renewal?.accept(message.expiresAt)) control.terminate();
+          }
           if (message.type === "open") {
             if (this.channels.size >= this.maxChannels) {
-              control.close(1013, "Channel limit reached");
+              // Capacity accounting closes asynchronously at each end. Refuse only this ticket;
+              // a relay without rejection support expires its reservation on its own deadline.
+              if (rejectChannels)
+                control.send(
+                  JSON.stringify({ type: "reject", version: 1, ticket: message.ticket }),
+                );
               return;
             }
-            this.openChannel(endpoint, message.ticket, session, generation, message.client);
+            this.openChannel(
+              endpoint,
+              message.ticket,
+              routingSession,
+              generation,
+              message.client,
+              () => routingSession,
+            );
           }
         });
         control.on("error", () => {
@@ -206,8 +284,11 @@ export class GatewayTunnel {
         control.once("close", () => {
           if (generation !== this.generation || this.control !== control) return;
           sessionAbort.abort();
+          this.renewal?.stop();
           clearTimeout(this.watchdog);
           this.control = undefined;
+          if (readyAt !== undefined && performance.now() - readyAt >= RECONNECT_STABLE_MS)
+            this.reconnectFailures = 0;
           if (endpoint !== this.relay && !ready) {
             // The named address does not serve this gateway; the relay's own still does.
             this.direct = undefined;
@@ -268,6 +349,7 @@ export class GatewayTunnel {
     session: string,
     generation: number,
     client: string | undefined,
+    currentSession: () => string,
   ): void {
     const ws = new WebSocket(websocketUrl(endpoint, "/_relay/v1/data"), {
       headers: { [SESSION_HEADER]: session, "x-omnesis-relay-ticket": ticket },
@@ -278,7 +360,7 @@ export class GatewayTunnel {
     });
     this.retainClose(ws);
     ws.once("unexpected-response", (request, response) =>
-      this.refusedHandshake(ws, request, response, generation),
+      this.refusedHandshake(ws, request, response, generation, session === currentSession()),
     );
     const dial = new AbortController();
     this.dialing.add(dial);
@@ -345,10 +427,12 @@ export class GatewayTunnel {
     request: ClientRequest,
     response: IncomingMessage,
     generation: number,
+    currentSession = true,
   ): void {
     try {
       if (
         response.statusCode === 401 &&
+        currentSession &&
         !this.stopped &&
         generation === this.generation &&
         this.invalidatedGeneration !== generation
@@ -370,10 +454,17 @@ export class GatewayTunnel {
     if (this.stopped || this.reconnect) return;
     this.connectionState = "offline";
     this.lastError = "tunnel-disconnected";
+    // Every failure widens the jitter window. The configured interval remains the floor,
+    // so an outage cannot produce a burst of zero-delay credential exchanges.
+    const ceiling = Math.min(
+      Math.max(this.reconnectMs, RECONNECT_MAX_MS),
+      this.reconnectMs * 2 ** Math.min(this.reconnectFailures++, 16),
+    );
+    const delay = this.reconnectMs + Math.floor(Math.random() * (ceiling - this.reconnectMs));
     this.reconnect = setTimeout(() => {
       this.reconnect = undefined;
       this.start();
-    }, this.reconnectMs);
+    }, delay);
   }
 
   stop(): void {
@@ -381,6 +472,7 @@ export class GatewayTunnel {
     this.stopped = true;
     this.generation++;
     this.sessionAbort?.abort();
+    this.renewal?.stop();
     clearTimeout(this.reconnect);
     clearTimeout(this.watchdog);
     for (const dial of this.dialing) dial.abort();
@@ -398,6 +490,7 @@ export class GatewayTunnel {
     this.stop();
     return this.cleanup.close(async () => {
       await this.connectionAttempt;
+      await this.renewal?.close();
       await Promise.all([...this.connections]);
       await Promise.all([...this.resourceClosures]);
     });

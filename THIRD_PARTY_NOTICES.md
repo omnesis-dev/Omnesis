@@ -141,8 +141,8 @@ license for each is listed below.
 | `style-mod.js`               | `style-mod`                | 4.1.4   | MIT                   | Copyright (C) 2018 by Marijn Haverbeke and others                                                                                                      |
 | `w3c-keyname.js`             | `w3c-keyname`              | 2.2.8   | MIT                   | Copyright (C) 2016 by Marijn Haverbeke and others                                                                                                      |
 | `marked.js`                  | `marked`                   | 18.0.14 | MIT                   | Copyright (c) 2018+ MarkedJS (https://github.com/markedjs/); Copyright (c) 2011-2018 Christopher Jeffrey (https://github.com/chjj/)                    |
-| `preact.js`                  | `preact`                   | 10.29.8 | MIT                   | Copyright (c) 2015-present Jason Miller                                                                                                                |
-| `preact-hooks.js`            | `preact` (`preact/hooks`)  | 10.29.8 | MIT                   | Copyright (c) 2015-present Jason Miller                                                                                                                |
+| `preact.js`                  | `preact`                   | 11.2.0  | MIT                   | Copyright (c) 2015-present Jason Miller                                                                                                                |
+| `preact-hooks.js`            | `preact` (`preact/hooks`)  | 11.2.0  | MIT                   | Copyright (c) 2015-present Jason Miller                                                                                                                |
 | `htm-preact.js`              | `htm` (`htm/preact`)       | 3.1.1   | Apache-2.0            | Copyright (c) Jason Miller and htm contributors                                                                                                        |
 | `qrcode.js`                  | `qrcode` (node-qrcode)     | 1.5.4   | MIT                   | Copyright (c) 2012 Ryan Day                                                                                                                            |
 | `sql-formatter.js`           | `sql-formatter`            | 15.9.0  | MIT                   | Copyright (c) 2016-2020 ZeroTurnaround LLC; 2020-2021 George Leslie-Waksman and other contributors; 2021-Present inferrinizzard and other contributors |
@@ -394,26 +394,6 @@ rasterize the gateway's shared Omnesis Lab icons. It is licensed under
 [license](https://github.com/BigBadaboom/androidsvg/blob/master/LICENSE)
 is available with the source.
 
-The Omnesis Demo iPhone app also uses **WebRTC M155**, distributed as the standalone
-**shiguredo-webrtc-build m155.8059.4.1** XCFramework. It contains WebRTC and
-its linked third-party libraries, whose respective licenses and copyright
-notices are reproduced verbatim in
-[`ios/Resources/ThirdParty/WebRTC-LICENSE.md`](ios/Resources/ThirdParty/WebRTC-LICENSE.md)
-and bundled with the Omnesis Demo app. The production Omnesis app does not include
-WebRTC. The pinned build distribution's
-[license](ios/Resources/ThirdParty/WebRTC-Build-LICENSE.txt) and
-[notices](ios/Resources/ThirdParty/WebRTC-Build-NOTICE.md) are retained alongside it.
-This is the aggregate generated for the upstream binary, not a replacement license
-for its components. Omnesis does not modify the framework's code. Its device and
-simulator frameworks include the upstream privacy manifest.
-
-The local Swift package wrapper pins the
-[release archive](https://github.com/shiguredo-webrtc-build/webrtc-build/releases/tag/m155.8059.4.1)
-and its SHA-256 checksum. The
-[pinned build source](https://github.com/shiguredo-webrtc-build/webrtc-build/tree/2c8c64dec452ffd05057ae1463d78670619ff81a)
-identifies WebRTC commit `5bd86a2f17a35dfc986b87d058f511e45805bd1d` and
-uses WebRTC's dependency-based license generator for the iOS SDK build.
-
 ## 7. Runtime npm production dependencies
 
 The published `@omnesis/*` packages (and the Docker image, which bakes in their
@@ -425,13 +405,13 @@ de-duplicating by `name@version`. It includes optional production dependencies
 (e.g. platform-specific native binaries), so multiple platform variants of the
 same library each appear as a distinct entry.
 
-**532 distinct third-party production packages**, grouped by their declared SPDX
+**540 distinct third-party production packages**, grouped by their declared SPDX
 license expression:
 
 | Count | License (as declared in package metadata)            |
 | ----: | ---------------------------------------------------- |
 |   383 | MIT                                                  |
-|    38 | Apache-2.0                                           |
+|    46 | Apache-2.0                                           |
 |    30 | ISC                                                  |
 |    16 | BSD-3-Clause                                         |
 |    14 | MPL-2.0                                              |
@@ -453,6 +433,15 @@ license expression:
 |     1 | 0BSD                                                 |
 |     1 | Unlicense                                            |
 
+The gateway's optional `sherpa-onnx-node` (Apache-2.0), which tells the
+speakers of recorded conversations apart, adds itself and its seven
+platform-specific native packages (`sherpa-onnx-<platform>`), all Apache-2.0.
+The speaker models it runs are not distributed: the gateway downloads them on
+first use from Hugging Face, pinned by checksum — the pyannote
+segmentation-3.0 model (MIT, CNRS) and the 3D-Speaker ERes2Net base speaker
+embedding model (Apache-2.0, Alibaba), both exported to ONNX by the sherpa-onnx
+project.
+
 The experimental Telegram provider adds the MTProto client `@mtcute/*`
 (`core`, `node`, `file-id`, `tl-runtime`, `wasm`, `html-parser`,
 `markdown-parser`) and its `@fuman/*` utilities (`io`, `net`, `node`, `utils`),
@@ -466,6 +455,19 @@ converts Traditional Chinese characters to Simplified. The conversion
 dictionaries `opencc-js` ships are built from `opencc-data` and licensed under
 Apache-2.0; the package carries that notice in its `THIRD_PARTY_LICENSES.md`
 and the license text in `LICENSES/Apache-2.0.txt`.
+
+Confidential inference through Tinfoil adds the Tinfoil SDK `tinfoil` and its
+verifier `@tinfoilsh/verifier` (both Apache-2.0, authored by Tinfoil), which
+check an enclave's attestation and encrypt requests to it. Their dependencies
+are the encrypted HTTP body protocol `ehbp`, `hpke` and `@panva/hpke-noble`
+(MIT), the `@noble/*` cryptography libraries (`ciphers`, `curves`, `hashes`,
+`post-quantum`, MIT), the Sigstore and TUF verifiers
+`@freedomofpress/sigstore-browser` and `@freedomofpress/tuf-browser` (MIT) with
+`@freedomofpress/crypto-browser` (Apache-2.0), and, because the SDK also offers
+OpenAI and AI SDK clients, `openai`, `@ai-sdk/openai-compatible`,
+`@ai-sdk/provider`, `@ai-sdk/provider-utils` and `@workflow/serde` (Apache-2.0)
+with `@standard-schema/spec`, `eventsource-parser` and `@types/ws` (MIT) and
+`json-schema` (AFL-2.1 OR BSD-3-Clause).
 
 Notes on the non-normalized rows: the two `Apache 2.0` entries (`usearch`,
 `qrcode-terminal`) are Apache-2.0; the three bare `BSD` entries (`duck`,
@@ -503,6 +505,13 @@ The patch also modifies the bundled NumKong ARM64 capability header to include
 `windows.h` before architecture-dependent SDK headers, and scopes MSVC x86
 capability detection to x86 targets. NumKong is Apache-2.0;
 its original copyright and license notices remain in the distribution.
+
+The WhatsApp provider installs `@whiskeysockets/baileys@7.0.0-rc14`
+(MIT, Rajeh Taher) modified by
+`patches/@whiskeysockets+baileys+7.0.0-rc14.patch`, applied by `patch-package`
+on install. The patch advertises the native macOS platform for full-history
+desktop pairing and the Windows hybrid web sub-platform. The package retains
+its upstream MIT license notice.
 
 ### Copyleft and weak-copyleft dependencies (individual callout)
 

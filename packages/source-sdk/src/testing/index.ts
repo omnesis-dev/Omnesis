@@ -44,8 +44,11 @@ export {
   fakeProviderHost,
   fakeSourceHost,
   fakeAnalytics,
+  fakePreviewSink,
   recordingLogger,
   type FakeAnalytics,
+  type FakePreviewSink,
+  type RecordedPreviewOffer,
   type FakeHostOptions,
   type RecordingLogger,
 } from "./fake-host.js";
@@ -64,3 +67,5 @@ export {
   setFixtureMode,
   setFixtureDirectoryWritable,
 } from "./file-permissions.js";
+
+export { probeLoopbackCallbackPort, withLoopbackCallbackPort } from "./loopback-port.js";

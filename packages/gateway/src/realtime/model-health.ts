@@ -39,7 +39,6 @@ export function observeLiveProvider(
         let closed: ReturnType<typeof session.close> | undefined;
         return {
           id: session.id,
-          sdp: session.sdp,
           send: (event) => session.send(event),
           close: () =>
             (closed ??= session.close().then((result) => {

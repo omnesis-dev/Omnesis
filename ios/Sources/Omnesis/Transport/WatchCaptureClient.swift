@@ -7,7 +7,7 @@ import Foundation
 struct WatchCaptureClient: Sendable {
     let baseURL: URL
     let token: String
-    var session: URLSessionLike = OmnesisURLSession.shared
+    var session: URLSessionLike = OmnesisURLSession.client
 
     func route(_ text: String) async throws -> WatchCaptureRoute {
         struct Response: Decodable { let route: WatchCaptureRoute }

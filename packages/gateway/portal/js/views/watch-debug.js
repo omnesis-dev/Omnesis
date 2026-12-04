@@ -25,7 +25,7 @@
  */
 
 import { html } from "htm/preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { getWatchV2Watch, getWatchV2WatchState, listWatchV2Watches } from "../api.js";
 import { navigate } from "../lib/router.js";
@@ -283,7 +283,7 @@ function WatchDefinitionRoute({ watchId, seq }) {
   // Escape closes the pane, which is the reflex a slide-in panel earns. A pane
   // opened on an event closes by navigating, because that is where its
   // selection lives.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!selection && seq === null) return undefined;
     const onKeyDown = (event) => {
       if (event.key !== "Escape") return;

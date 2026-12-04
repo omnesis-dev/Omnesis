@@ -377,6 +377,14 @@
           unchanged. An older gateway, or one with graph context disabled, continues to serve
           ordinary search results; older apps continue to search an upgraded gateway.
         </p>
+        <p>
+          In the portal, a result whose document has a preview image — a page screenshot, a
+          thumbnail of a photo, video or PDF — shows it as a thumbnail, as does the source's recent
+          list. A document page shows the files the document carries as a row of tiles above its
+          text, each with its thumbnail or a placeholder for its file type and its filename.
+          Selecting a tile opens the original where the source keeps it; the small button on the
+          tile opens the attachment's own document page.
+        </p>
 
         <h2 id="query-syntax">Query syntax</h2>
         <p>
@@ -436,6 +444,12 @@
             </tbody>
           </table>
         </div>
+        <p>
+          In the portal and the iPhone app, a row of chips under the search box names each source
+          type you have. Selecting a chip adds its <code>source:</code> filter to the query and
+          selecting it again removes it, so a chip is lit whenever the query holds its filter, typed
+          or not. Several chips together match any of their sources.
+        </p>
         <p>
           Values with spaces take quotes (<code>with:"Maya Reeves"</code>). Dates are ISO
           <code>YYYY-MM-DD</code> or a relative keyword: <code>today</code>, <code>yesterday</code>,
@@ -595,6 +609,17 @@ Messages  12.9</pre>
           can inspect your data but never modify it or reach outside the database. Which tables
           exist depends on which
           <a href="sources">sources</a> you have connected.
+        </p>
+        <p>
+          <code>omnesis sql --db sqlite</code> queries the document database instead, read-only and
+          on a thread of its own, with a time limit: 15 seconds, or what
+          <a href="operating#configuration"><code>gateway.sql.timeout</code></a> sets, between 1 and
+          60 seconds. A query that reaches it is stopped and answers with an error that suggests
+          narrowing it, for example by filtering on <code>source_id</code> and a time range instead
+          of scanning whole tables. SQLite cannot stop a query partway through a step, so a stopped
+          query can keep working in the background until that step ends; while two are still winding
+          down, new ones are refused for a moment. <code>omnesis sql</code> waits 65 seconds for an
+          answer; <code>--timeout</code> sets that wait in seconds.
         </p>
         <p>
           A timestamp stored with its zone comes back as a UTC instant

@@ -606,6 +606,48 @@ const deliverySchema = z
           .optional(),
       })
       .strict(),
+    z
+      .object({
+        /**
+         * A connected app (an MCP client holding an access grant) is told the
+         * watch fired, through that connection's own event log.
+         *
+         * Written by the gateway for a watch a connection asked for, never by
+         * a compiler or by hand: the connection named here is the one that
+         * asked, and the event it receives carries identifiers and its own
+         * words, never corpus content.
+         */
+        kind: z.literal("mcp-event"),
+        /** The access grant the connection holds. */
+        connection: z.string().min(1).max(128),
+        /** The connection's own short name for the watch, when it gave one. */
+        label: z.string().min(1).max(200).optional(),
+        /**
+         * What the connection said it wants the watch for, shown to the owner
+         * when the watch is reviewed and read by the privacy reviewer.
+         */
+        purpose: z.string().min(1).max(500).optional(),
+        /**
+         * The agent that asked, when the connection is an agent host running
+         * many agents: the host's issuer, the person the agent acts for and
+         * the agent. The watch is that agent's alone, and every firing names
+         * it so the host can route it back.
+         */
+        agent: z
+          .object({
+            issuer: z.string().min(1).max(512),
+            person: z.string().min(1).max(320),
+            agent: z.string().min(1).max(64),
+          })
+          .strict()
+          .optional(),
+        /**
+         * The host's own name for the conversation the agent asked from,
+         * carried verbatim into every firing; nothing reads it.
+         */
+        thread: z.string().min(1).max(200).optional(),
+      })
+      .strict(),
   ])
   .describe("where a firing is delivered; absent means nowhere");
 

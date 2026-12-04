@@ -5,7 +5,12 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { accountStateDir, buildProviderHost, buildSourceHost } from "./source-host-builder.js";
+import {
+  accountStateDir,
+  buildProviderHost,
+  buildSourceHost,
+  sourceSavesPreviews,
+} from "./source-host-builder.js";
 import type { GatewayClient } from "@omnesis/source-sdk";
 
 function tempConfigDir(): string {
@@ -262,4 +267,142 @@ describe("a provider context", () => {
     });
     expect(source.stateDir).toBe(provider.stateDir);
   });
+});
+
+describe("document previews", () => {
+  function outboxSpy() {
+    const sinks: Array<{ sourceId: string; providerId: string }> = [];
+    const outbox = {
+      sinkFor: (source: { sourceId: string; providerId: string }) => {
+        sinks.push(source);
+        return { offer: () => Promise.resolve("deferred" as const) };
+      },
+    };
+    return { outbox, sinks };
+  }
+
+  it("lends a sink, bound to the source, only to a source that declares previews", () => {
+    const { outbox, sinks } = outboxSpy();
+    const declared = buildSourceHost({
+      ...inputs("/cfg"),
+      sourceId: "acme-photos:person@example.com",
+      sourceType: "acme-photos",
+      declaresAnalytics: false,
+      providerId: "acme:person@example.com",
+      previewOutbox: outbox,
+      declaresPreviews: true,
+    });
+    expect(declared.previews).toBeDefined();
+    expect(sinks).toEqual([
+      { sourceId: "acme-photos:person@example.com", providerId: "acme:person@example.com" },
+    ]);
+
+    const undeclared = buildSourceHost({
+      ...inputs("/cfg"),
+      sourceId: "acme-mail:person@example.com",
+      sourceType: "acme-mail",
+      declaresAnalytics: false,
+      previewOutbox: outbox,
+      declaresPreviews: false,
+    });
+    expect(undeclared.previews).toBeUndefined();
+    expect(sinks).toHaveLength(1);
+  });
+
+  it("are saved by a declaring source unless its settings switch them off", () => {
+    expect(sourceSavesPreviews(true, undefined)).toBe(true);
+    expect(sourceSavesPreviews(true, {})).toBe(true);
+    expect(sourceSavesPreviews(true, { documentPreviews: true })).toBe(true);
+    expect(sourceSavesPreviews(true, { documentPreviews: false })).toBe(false);
+    expect(sourceSavesPreviews(false, { documentPreviews: true })).toBe(false);
+    expect(sourceSavesPreviews(undefined, undefined)).toBe(false);
+  });
+
+  it("is absent without an outbox, and never offered to a provider context", () => {
+    const host = buildSourceHost({
+      ...inputs("/cfg"),
+      sourceId: "acme-photos:person@example.com",
+      sourceType: "acme-photos",
+      declaresAnalytics: false,
+      declaresPreviews: true,
+    });
+    expect(host.previews).toBeUndefined();
+    const provider = buildProviderHost(inputs("/cfg"));
+    expect((provider as unknown as Record<string, unknown>).previews).toBeUndefined();
+  });
+});
+
+describe("known document ID presence", () => {
+  it("binds provider/source, exposes only requested IDs and bounds each query", async () => {
+    const configDir = tempConfigDir();
+    try {
+      const checkExistingExternalIds = vi.fn(async () => ["canonical", "unrequested"]);
+      const host = buildSourceHost({
+        ...inputs(configDir),
+        sourceId: "acme-mail:person@example.com",
+        sourceType: "acme-mail",
+        providerId: "acme:person@example.com",
+        declaresAnalytics: false,
+        gateway: { checkExistingExternalIds } as unknown as GatewayClient,
+      });
+      expect(await host.checkExistingExternalIds!(["canonical", "canonical", "missing"])).toEqual([
+        "canonical",
+      ]);
+      expect(checkExistingExternalIds).toHaveBeenCalledWith(
+        "acme:person@example.com",
+        "acme-mail:person@example.com",
+        ["canonical", "missing"],
+      );
+      expect(await host.checkExistingExternalIds!([])).toEqual([]);
+      await expect(
+        host.checkExistingExternalIds!(Array.from({ length: 501 }, (_, i) => `id-${i}`)),
+      ).rejects.toThrow("500");
+      expect(checkExistingExternalIds).toHaveBeenCalledOnce();
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+});
+
+it("version proof is source-bound, bounded and keeps an immutable import policy", async () => {
+  const configDir = tempConfigDir();
+  try {
+    const policy = { maxAge: "1d" };
+    const checkExistingDocumentVersions = vi.fn(async (): Promise<string[] | undefined> => [
+      "canonical",
+      "unrequested",
+    ]);
+    const host = buildSourceHost({
+      ...inputs(configDir),
+      sourceId: "acme-mail:person@example.com",
+      sourceType: "acme-mail",
+      declaresAnalytics: false,
+      importPolicy: policy,
+      gateway: { checkExistingDocumentVersions } as unknown as GatewayClient,
+    });
+    policy.maxAge = "2d";
+    expect(host.importPolicy).toEqual({ maxAge: "1d" });
+    expect(Object.isFrozen(host.importPolicy)).toBe(true);
+    const version = { externalId: "canonical", contentHash: "expected-version" };
+    expect(await host.checkExistingDocumentVersions!([version, version])).toEqual(["canonical"]);
+    expect(checkExistingDocumentVersions).toHaveBeenCalledWith(
+      "acme:person@example.com",
+      "acme-mail:person@example.com",
+      [version],
+    );
+    checkExistingDocumentVersions.mockResolvedValueOnce(undefined);
+    expect(await host.checkExistingDocumentVersions!([version])).toBeUndefined();
+    await expect(
+      host.checkExistingDocumentVersions!([
+        version,
+        { ...version, contentHash: "another-version" },
+      ]),
+    ).rejects.toThrow("Conflicting");
+    await expect(
+      host.checkExistingDocumentVersions!(Array.from({ length: 501 }, () => version)),
+    ).rejects.toThrow("500");
+    expect(checkExistingDocumentVersions).toHaveBeenCalledTimes(2);
+  } finally {
+    rmSync(configDir, { recursive: true, force: true });
+  }
 });

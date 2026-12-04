@@ -7,7 +7,7 @@ import { createCorpusAuthorization } from "../access/corpus-authorization.js";
 import { tokenAnswerOwnerId, tokenIdOfAnswerOwner } from "./token-answer-owner.js";
 import type { AccessGrantCapability } from "../access/types.js";
 
-function answerScope(rule: Partial<AccessGrantCapability> = {}) {
+function answerScope(rule: Omit<Partial<AccessGrantCapability>, "watches"> = {}) {
   return createCorpusAuthorization(
     {
       principalId: "device:dev-1",
@@ -25,6 +25,7 @@ function answerScope(rule: Partial<AccessGrantCapability> = {}) {
         policyFamilyId: "11111111-1111-4111-8111-111111111111",
         policyRevision: "rev-1",
         privacyPolicy: "11111111-1111-4111-8111-111111111111",
+        watches: "off",
         ...rule,
       },
     ],

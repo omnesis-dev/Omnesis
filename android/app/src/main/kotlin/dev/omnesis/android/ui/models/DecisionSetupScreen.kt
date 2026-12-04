@@ -253,10 +253,11 @@ private fun DecisionHomePane(
             BackendBrandIcon(key = display?.providerId?.takeIf { it.isNotBlank() } ?: "http", size = 24.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Assigned model", style = MaterialTheme.typography.labelSmall, color = c.textMuted)
-                MiddleEllipsisText(
+                NameWithConfidentialShield(
                     text = display?.modelName?.takeIf { it.isNotBlank() } ?: assignment?.model.orEmpty(),
                     style = MaterialTheme.typography.titleSmall,
                     color = c.textPrimary,
+                    confidential = display?.confidential == true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 val where = assigned?.decision?.let(DecisionSetup::where)
@@ -392,12 +393,12 @@ private fun ProviderRow(provider: Provider, overview: ModelsOverview, onChoose: 
         BackendBrandIcon(key = DecisionSetup.brandId(provider), size = 22.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    provider.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                NameWithConfidentialShield(
+                    text = provider.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = c.textPrimary,
-                    maxLines = 1,
+                    confidential = DecisionSetup.isConfidential(provider),
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 if ((provider as? Provider.Preset)?.preset?.isTypeSafe == true) Pill("REFERENCE", c.accent)
             }

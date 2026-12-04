@@ -19,10 +19,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
+  CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS,
+  CLAUDE_CODE_MCP_OUTPUT_TOKENS,
+  CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS,
+  CLAUDE_CODE_TOOL_RESULT_FILE_CHARS,
   ClaudeCodeBackend,
   ClaudeCodeRuntime,
   buildClaudeCodeEnv,
   claudeCodeSessionArgs,
+  claudeCodeToolNamingNote,
   claudeCodeUserContent,
   convertToolsToMcp,
   findManagedPolicyConflict,
@@ -204,6 +209,21 @@ describe("Claude Code session lockdown", () => {
     expect(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
     expect(env.DISABLE_AUTOUPDATER).toBe("1");
     expect(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC).toBe("1");
+  });
+
+  it("pins the MCP tool-output limit whatever the operator exported", () => {
+    expect(buildClaudeCodeEnv({ PATH: "/bin" }).MAX_MCP_OUTPUT_TOKENS).toBe(
+      String(CLAUDE_CODE_MCP_OUTPUT_TOKENS),
+    );
+    expect(
+      buildClaudeCodeEnv({ PATH: "/bin", MAX_MCP_OUTPUT_TOKENS: "500" }, ["MAX_MCP"])
+        .MAX_MCP_OUTPUT_TOKENS,
+    ).toBe("25000");
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS).toBe(45_000);
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS).toBeLessThan(CLAUDE_CODE_TOOL_RESULT_FILE_CHARS);
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS / 4).toBeLessThanOrEqual(
+      CLAUDE_CODE_MCP_OUTPUT_TOKENS / 2,
+    );
   });
 });
 
@@ -575,6 +595,7 @@ describe("Claude Code runtime against a scripted CLI", () => {
     expect(run.envKeys).not.toContain("ANTHROPIC_AUTH_TOKEN");
     expect(run.envKeys).not.toContain("OMNESIS_PRIVATE_TOKEN");
     expect(run.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS).toBe("1");
+    expect(run.env.MAX_MCP_OUTPUT_TOKENS).toBe(String(CLAUDE_CODE_MCP_OUTPUT_TOKENS));
     expect(run.args).toContain("--model");
   });
 
@@ -705,6 +726,124 @@ describe("Claude Code runtime against a scripted CLI", () => {
 
   const searchTool = () => tool("search", () => ({ kind: "error", code: "x", message: "x" }));
 
+  describe("a model calling an Omnesis tool by its bare name", () => {
+    const bareTurn = async (env: Record<string, string>) => {
+      const { runtime } = setup({
+        OMNESIS_FAKE_CLAUDE_SCENARIO: "bare-tool",
+        OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "budget" }),
+        ...env,
+      });
+      const calls: unknown[] = [];
+      const search = tool("search", (args) => {
+        calls.push(args);
+        return { kind: "error", code: "synthetic", message: "three synthetic hits" };
+      });
+      const events = await collect(
+        new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(input({ tools: [search] })),
+      );
+      return { events, calls };
+    };
+
+    it("recovers once the CLI refuses the call and the model retries with the offered name", async () => {
+      const { events, calls } = await bareTurn({});
+      expect(end(events).failure).toBeUndefined();
+      expect(end(events).stopReason).toBe("end_turn");
+      expect(calls).toEqual([{ query: "budget" }]);
+      expect(events.filter((e) => e.type === "agent.tool.start").map((e) => e.payload)).toEqual([
+        expect.objectContaining({ toolCallId: "toolu_fake_1", tool: "search" }),
+      ]);
+      expect(text(events)).toContain("three synthetic hits");
+    });
+
+    it(`allows ${CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS} refused calls in a turn`, async () => {
+      const { events, calls } = await bareTurn({
+        OMNESIS_FAKE_CLAUDE_BARE_CALLS: String(CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS),
+      });
+      expect(end(events).stopReason).toBe("end_turn");
+      expect(calls).toHaveLength(1);
+    });
+
+    it("fails the turn once the model keeps calling tools that do not exist", async () => {
+      const { events, calls } = await bareTurn({
+        OMNESIS_FAKE_CLAUDE_BARE_CALLS: String(CLAUDE_CODE_MAX_REFUSED_TOOL_CALLS + 1),
+      });
+      expect(end(events)).toMatchObject({
+        stopReason: "error",
+        failure: { code: "claude_code_unknown_tool_loop", backend: "claude-code" },
+      });
+      expect(end(events).failure?.message).toMatch(/kept calling tools that do not exist/);
+      expect(agentFailureScope(end(events).failure!)).toBe("request");
+      expect(calls).toEqual([]);
+    });
+
+    it.each([
+      ["ok", "a result that is not an error", /should have refused/],
+      ["repeat", "a second result", /should have refused/],
+      ["reuse-id", "an offered call under the refused call's id", /reused the id/],
+    ])("fails closed when the CLI follows a refused call with %s (%s)", async (mode, _, why) => {
+      const { events, calls } = await bareTurn({ OMNESIS_FAKE_CLAUDE_BARE_RESULT: mode });
+      expect(end(events)).toMatchObject({
+        stopReason: "error",
+        failure: { code: "claude_code_native_tool_unavailable" },
+      });
+      expect(end(events).failure?.message).toMatch(why);
+      expect(calls).toEqual([]);
+    });
+
+    it("fails closed on a bare call that carries no id", async () => {
+      const { events, calls } = await bareTurn({ OMNESIS_FAKE_CLAUDE_BARE_RESULT: "no-id" });
+      expect(end(events)).toMatchObject({
+        stopReason: "error",
+        failure: { code: "claude_code_native_tool_unavailable" },
+      });
+      expect(end(events).failure?.message).toMatch(/without a call id/);
+      expect(calls).toEqual([]);
+    });
+
+    it("fails closed on a bare call under the id of an Omnesis call that already ran", async () => {
+      const { events, calls } = await bareTurn({
+        OMNESIS_FAKE_CLAUDE_BARE_CALLS: "0",
+        OMNESIS_FAKE_CLAUDE_BARE_RESULT: "after-call",
+      });
+      expect(end(events)).toMatchObject({
+        stopReason: "error",
+        failure: { code: "claude_code_native_tool_unavailable" },
+      });
+      expect(end(events).failure?.message).toMatch(/reused the id of an Omnesis tool call/);
+      expect(calls).toEqual([{ query: "budget" }]);
+    });
+
+    it("keeps the bare-name note off a turn without tools", async () => {
+      const { runtime, records } = setup({});
+      await collect(new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(input()));
+      const [run] = records();
+      const init = run.received.find((frame) => frame.type === "control_request") as {
+        request: { systemPrompt: string[] };
+      };
+      expect(init.request.systemPrompt).toEqual(["You are the Omnesis agent."]);
+    });
+
+    it("tells the model the prefixed names its tools are served under", async () => {
+      const { runtime, records } = setup({
+        OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+        OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "budget" }),
+      });
+      await collect(
+        new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(
+          input({ tools: [searchTool()] }),
+        ),
+      );
+      const [run] = records();
+      const init = run.received.find((frame) => frame.type === "control_request") as {
+        request: { systemPrompt: string[] };
+      };
+      expect(init.request.systemPrompt).toEqual([
+        `You are the Omnesis agent.\n\n${claudeCodeToolNamingNote([searchTool()])}`,
+      ]);
+      expect(init.request.systemPrompt[0]).toContain("`search` as `mcp__omnesis__search`");
+    });
+  });
+
   it.each([
     ["no-init", "finishes without reporting its session"],
     ["untyped-init", "reports a session without a tool list"],
@@ -725,6 +864,9 @@ describe("Claude Code runtime against a scripted CLI", () => {
     ["unknown-block", "produces a block type Omnesis does not accept"],
     ["stream-native-tool", "streams the start of a built-in tool call"],
     ["unknown-omnesis-tool", "calls an mcp__omnesis__ tool Omnesis did not provide"],
+    ["bare-unknown-tool", "calls a bare name that is no Omnesis tool"],
+    ["bare-before-init", "calls a bare Omnesis tool name before reporting its session"],
+    ["foreign-mcp-tool", "calls a tool of an MCP server Omnesis did not configure"],
   ])("fails closed when the CLI %s (%s)", async (scenario) => {
     const { runtime, dir } = setup({ OMNESIS_FAKE_CLAUDE_SCENARIO: scenario });
     const events = await collect(
@@ -1133,5 +1275,124 @@ describe("Claude Code runtime against a scripted CLI", () => {
     const { runtime, dir } = setup();
     await collect(new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(input()));
     expect(readdirSync(join(dir, "workspace"))).toEqual([]);
+  });
+});
+
+describe("Claude Code tool results within the CLI's output limits", () => {
+  const PREFIX = "Tool said: ";
+
+  function hits(query: string, count: number, snippetChars: number): ToolResult {
+    return {
+      kind: "search.results",
+      query,
+      durationMs: 9,
+      results: Array.from({ length: count }, (_, i) => ({
+        documentId: `doc_${i}_${query.replace(/\W/g, "_")}`,
+        sourceType: "notes",
+        sourceId: "notes_synthetic",
+        title: `Synthetic Q4 budget note ${i}`,
+        snippet: "Line item for the synthetic budget review. "
+          .repeat(snippetChars / 43 + 1)
+          .slice(0, snippetChars),
+      })),
+    };
+  }
+
+  async function deliver(outcome: ToolResult) {
+    const { runtime } = setup({
+      OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+      OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "budget" }),
+    });
+    const events = await collect(
+      new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(
+        input({ tools: [tool("search_many", () => outcome)] }),
+      ),
+    );
+    expect(end(events).stopReason).toBe("end_turn");
+    const said = text(events);
+    expect(said.startsWith(PREFIX)).toBe(true);
+    const recorded = events
+      .filter((e) => e.type === "agent.tool.result")
+      .map((e) => (e.payload as { result: ToolResult }).result);
+    expect(recorded).toHaveLength(1);
+    const errorSuffix = " (error)";
+    const isError = said.endsWith(errorSuffix);
+    return {
+      delivered: said.slice(PREFIX.length, isError ? -errorSuffix.length : undefined),
+      isError,
+      recorded: recorded[0]!,
+    };
+  }
+
+  it("hands a normal-size result to the model unchanged", async () => {
+    const outcome = {
+      kind: "search.batch",
+      items: [hits("q1", 3, 120), { kind: "error", code: "synthetic", message: "no index" }],
+    } as ToolResult;
+    const { delivered, isError, recorded } = await deliver(outcome);
+    expect(delivered).toBe(JSON.stringify(outcome));
+    expect(recorded).toEqual(outcome);
+    expect(isError).toBe(false);
+  });
+
+  it("drops whole trailing batch items so a search_many result stays under the limits", async () => {
+    const items = Array.from({ length: 16 }, (_, i) => hits(`synthetic query ${i}`, 8, 450));
+    const outcome = { kind: "search.batch", items } as ToolResult;
+    expect(JSON.stringify(outcome).length).toBeGreaterThan(60_000);
+
+    const { delivered, isError, recorded } = await deliver(outcome);
+    expect(delivered.length).toBeLessThanOrEqual(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS);
+    expect(isError).toBe(false);
+
+    const parsed = JSON.parse(delivered) as Extract<ToolResult, { kind: "search.batch" }>;
+    expect(parsed).toEqual(recorded);
+    expect(parsed.items).toHaveLength(16);
+    const kept = parsed.items.findIndex((item) => item.kind === "error");
+    expect(kept).toBeGreaterThan(0);
+    expect(parsed.items.slice(0, kept)).toEqual(items.slice(0, kept));
+    for (const item of parsed.items.slice(kept)) {
+      expect(item).toMatchObject({ kind: "error", code: "result_too_large" });
+      expect((item as { message: string }).message).toContain(
+        `only the first ${kept} of 16 queries came back`,
+      );
+    }
+  });
+
+  it("budgets 45,000 characters, under both of the CLI's limits", () => {
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS).toBe(45_000);
+    expect(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS).toBeLessThan(CLAUDE_CODE_TOOL_RESULT_FILE_CHARS);
+  });
+
+  it("hands over a result of exactly the budget unchanged", async () => {
+    const base = { kind: "error", code: "synthetic", message: "" } as const;
+    const outcome = {
+      ...base,
+      message: "x".repeat(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS - JSON.stringify(base).length),
+    } as ToolResult;
+    expect(JSON.stringify(outcome)).toHaveLength(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS);
+
+    const { delivered, recorded } = await deliver(outcome);
+    expect(delivered).toBe(JSON.stringify(outcome));
+    expect(recorded).toEqual(outcome);
+  });
+
+  it("marks only a call that failed as a whole as an error", async () => {
+    const failed = { kind: "error", code: "synthetic", message: "index unavailable" } as ToolResult;
+    expect((await deliver(failed)).isError).toBe(true);
+  });
+
+  it("cuts an oversized result that is not a batch, with a truncation note", async () => {
+    const outcome = hits("synthetic marathon entry form", 160, 450);
+    expect(JSON.stringify(outcome).length).toBeGreaterThan(CLAUDE_CODE_TOOL_RESULT_FILE_CHARS);
+
+    const { delivered, isError, recorded } = await deliver(outcome);
+    expect(delivered.length).toBeLessThanOrEqual(CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS);
+    expect(isError).toBe(false);
+    const cut = delivered.indexOf("\n…\n");
+    expect(JSON.stringify(outcome).startsWith(delivered.slice(0, cut))).toBe(true);
+    expect(JSON.parse(delivered.slice(cut + 3))).toMatchObject({
+      truncated: { returnedCharacters: cut, totalCharacters: JSON.stringify(outcome).length },
+    });
+    expect(recorded).toEqual(outcome);
   });
 });

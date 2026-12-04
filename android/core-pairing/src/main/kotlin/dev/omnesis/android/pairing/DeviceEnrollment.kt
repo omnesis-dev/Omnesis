@@ -75,6 +75,13 @@ object DeviceEnrollmentContract {
     ): ByteArray = cloudTranscript(listOf(
         "omnesis-device-token-rotation-v1", deviceId, gatewaySpkiFingerprint, challenge, deviceKeyThumbprint(devicePublicKey),
     ))
+
+    /**
+     * What a paired device signs to put its device key on the row it is paired as. The token
+     * names the device and the signature proves the key, so no TLS key is bound in.
+     */
+    fun deviceKeyBindingTranscript(deviceId: String, challenge: String, devicePublicKey: String): ByteArray =
+        cloudTranscript(listOf("omnesis-device-key-binding-v1", deviceId, challenge, deviceKeyThumbprint(devicePublicKey)))
 }
 
 /** This install's P-256 key. */

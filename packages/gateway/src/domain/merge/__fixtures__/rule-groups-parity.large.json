@@ -619,7 +619,8 @@
        "personId": "p-39-loser-0",
        "sourceIds": [],
        "when": "2026-01-14T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -680,7 +681,8 @@
         "source-0"
        ],
        "when": "2026-01-13T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0076",
@@ -693,7 +695,8 @@
         "source-3"
        ],
        "when": "2026-01-13T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0075",
@@ -704,7 +707,8 @@
        "personId": "p-38-loser-0",
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -762,7 +766,8 @@
         "source-2"
        ],
        "when": "2026-01-13T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0073",
@@ -773,7 +778,8 @@
        "personId": "p-37-loser-0",
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -824,7 +830,8 @@
        "personId": "p-36-loser-0",
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -885,7 +892,8 @@
         "source-1"
        ],
        "when": "2026-01-12T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0070",
@@ -898,7 +906,8 @@
         "source-0"
        ],
        "when": "2026-01-12T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0069",
@@ -909,7 +918,8 @@
        "personId": "p-35-loser-0",
        "sourceIds": [],
        "when": "2026-01-12T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -967,7 +977,8 @@
         "source-3"
        ],
        "when": "2026-01-12T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0067",
@@ -978,7 +989,8 @@
        "personId": "p-34-loser-0",
        "sourceIds": [],
        "when": "2026-01-12T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1029,7 +1041,8 @@
        "personId": "p-33-loser-0",
        "sourceIds": [],
        "when": "2026-01-12T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1090,7 +1103,8 @@
         "source-2"
        ],
        "when": "2026-01-11T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0064",
@@ -1103,7 +1117,8 @@
         "source-1"
        ],
        "when": "2026-01-11T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0063",
@@ -1114,7 +1129,8 @@
        "personId": "p-32-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1172,7 +1188,8 @@
         "source-0"
        ],
        "when": "2026-01-11T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0061",
@@ -1183,7 +1200,8 @@
        "personId": "p-31-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1234,7 +1252,8 @@
        "personId": "p-30-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1295,7 +1314,8 @@
         "source-3"
        ],
        "when": "2026-01-10T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0058",
@@ -1308,7 +1328,8 @@
         "source-2"
        ],
        "when": "2026-01-10T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0057",
@@ -1319,7 +1340,8 @@
        "personId": "p-29-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1377,7 +1399,8 @@
         "source-1"
        ],
        "when": "2026-01-10T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0055",
@@ -1388,7 +1411,8 @@
        "personId": "p-28-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1439,7 +1463,8 @@
        "personId": "p-27-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1500,7 +1525,8 @@
         "source-0"
        ],
        "when": "2026-01-09T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0052",
@@ -1513,7 +1539,8 @@
         "source-3"
        ],
        "when": "2026-01-09T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0051",
@@ -1524,7 +1551,8 @@
        "personId": "p-26-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1582,7 +1610,8 @@
         "source-2"
        ],
        "when": "2026-01-09T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0049",
@@ -1593,7 +1622,8 @@
        "personId": "p-25-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1644,7 +1674,8 @@
        "personId": "p-24-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1705,7 +1736,8 @@
         "source-1"
        ],
        "when": "2026-01-08T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0046",
@@ -1718,7 +1750,8 @@
         "source-0"
        ],
        "when": "2026-01-08T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0045",
@@ -1729,7 +1762,8 @@
        "personId": "p-23-loser-0",
        "sourceIds": [],
        "when": "2026-01-08T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1787,7 +1821,8 @@
         "source-3"
        ],
        "when": "2026-01-08T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0043",
@@ -1798,7 +1833,8 @@
        "personId": "p-22-loser-0",
        "sourceIds": [],
        "when": "2026-01-08T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1849,7 +1885,8 @@
        "personId": "p-21-loser-0",
        "sourceIds": [],
        "when": "2026-01-08T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1910,7 +1947,8 @@
         "source-2"
        ],
        "when": "2026-01-07T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0040",
@@ -1923,7 +1961,8 @@
         "source-1"
        ],
        "when": "2026-01-07T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0039",
@@ -1934,7 +1973,8 @@
        "personId": "p-20-loser-0",
        "sourceIds": [],
        "when": "2026-01-07T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -1992,7 +2032,8 @@
         "source-0"
        ],
        "when": "2026-01-07T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0037",
@@ -2003,7 +2044,8 @@
        "personId": "p-19-loser-0",
        "sourceIds": [],
        "when": "2026-01-07T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2054,7 +2096,8 @@
        "personId": "p-18-loser-0",
        "sourceIds": [],
        "when": "2026-01-07T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2115,7 +2158,8 @@
         "source-3"
        ],
        "when": "2026-01-06T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0034",
@@ -2128,7 +2172,8 @@
         "source-2"
        ],
        "when": "2026-01-06T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0033",
@@ -2139,7 +2184,8 @@
        "personId": "p-17-loser-0",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2197,7 +2243,8 @@
         "source-1"
        ],
        "when": "2026-01-06T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0031",
@@ -2208,7 +2255,8 @@
        "personId": "p-16-loser-0",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2259,7 +2307,8 @@
        "personId": "p-15-loser-0",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2320,7 +2369,8 @@
         "source-0"
        ],
        "when": "2026-01-05T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0028",
@@ -2333,7 +2383,8 @@
         "source-3"
        ],
        "when": "2026-01-05T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0027",
@@ -2344,7 +2395,8 @@
        "personId": "p-14-loser-0",
        "sourceIds": [],
        "when": "2026-01-05T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2402,7 +2454,8 @@
         "source-2"
        ],
        "when": "2026-01-05T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0025",
@@ -2413,7 +2466,8 @@
        "personId": "p-13-loser-0",
        "sourceIds": [],
        "when": "2026-01-05T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2464,7 +2518,8 @@
        "personId": "p-12-loser-0",
        "sourceIds": [],
        "when": "2026-01-05T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2525,7 +2580,8 @@
         "source-1"
        ],
        "when": "2026-01-04T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0022",
@@ -2538,7 +2594,8 @@
         "source-0"
        ],
        "when": "2026-01-04T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0021",
@@ -2549,7 +2606,8 @@
        "personId": "p-11-loser-0",
        "sourceIds": [],
        "when": "2026-01-04T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2607,7 +2665,8 @@
         "source-3"
        ],
        "when": "2026-01-04T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0019",
@@ -2618,7 +2677,8 @@
        "personId": "p-10-loser-0",
        "sourceIds": [],
        "when": "2026-01-04T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2669,7 +2729,8 @@
        "personId": "p-9-loser-0",
        "sourceIds": [],
        "when": "2026-01-04T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2730,7 +2791,8 @@
         "source-2"
        ],
        "when": "2026-01-03T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0016",
@@ -2743,7 +2805,8 @@
         "source-1"
        ],
        "when": "2026-01-03T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0015",
@@ -2754,7 +2817,8 @@
        "personId": "p-8-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2812,7 +2876,8 @@
         "source-0"
        ],
        "when": "2026-01-03T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0013",
@@ -2823,7 +2888,8 @@
        "personId": "p-7-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2874,7 +2940,8 @@
        "personId": "p-6-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -2935,7 +3002,8 @@
         "source-3"
        ],
        "when": "2026-01-02T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0010",
@@ -2948,7 +3016,8 @@
         "source-2"
        ],
        "when": "2026-01-02T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0009",
@@ -2959,7 +3028,8 @@
        "personId": "p-5-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -3017,7 +3087,8 @@
         "source-1"
        ],
        "when": "2026-01-02T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0007",
@@ -3028,7 +3099,8 @@
        "personId": "p-4-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -3079,7 +3151,8 @@
        "personId": "p-3-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -3140,7 +3213,8 @@
         "source-0"
        ],
        "when": "2026-01-01T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0004",
@@ -3153,7 +3227,8 @@
         "source-3"
        ],
        "when": "2026-01-01T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0003",
@@ -3164,7 +3239,8 @@
        "personId": "p-2-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -3222,7 +3298,8 @@
         "source-2"
        ],
        "when": "2026-01-01T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0001",
@@ -3233,7 +3310,8 @@
        "personId": "p-1-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -3284,7 +3362,8 @@
        "personId": "p-0-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -3770,7 +3849,8 @@
        "personId": "p-39-loser-0",
        "sourceIds": [],
        "when": "2026-01-14T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -3831,7 +3911,8 @@
         "source-0"
        ],
        "when": "2026-01-13T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0076",
@@ -3844,7 +3925,8 @@
         "source-3"
        ],
        "when": "2026-01-13T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0075",
@@ -3855,7 +3937,8 @@
        "personId": "p-38-loser-0",
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -3913,7 +3996,8 @@
         "source-2"
        ],
        "when": "2026-01-13T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0073",
@@ -3924,7 +4008,8 @@
        "personId": "p-37-loser-0",
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -3985,7 +4070,8 @@
         "source-1"
        ],
        "when": "2026-01-12T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0070",
@@ -3998,7 +4084,8 @@
         "source-0"
        ],
        "when": "2026-01-12T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0069",
@@ -4009,7 +4096,8 @@
        "personId": "p-35-loser-0",
        "sourceIds": [],
        "when": "2026-01-12T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4067,7 +4155,8 @@
         "source-3"
        ],
        "when": "2026-01-12T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0067",
@@ -4078,7 +4167,8 @@
        "personId": "p-34-loser-0",
        "sourceIds": [],
        "when": "2026-01-12T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4129,7 +4219,8 @@
        "personId": "p-33-loser-0",
        "sourceIds": [],
        "when": "2026-01-12T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4187,7 +4278,8 @@
         "source-0"
        ],
        "when": "2026-01-11T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0061",
@@ -4198,7 +4290,8 @@
        "personId": "p-31-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4249,7 +4342,8 @@
        "personId": "p-30-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4310,7 +4404,8 @@
         "source-3"
        ],
        "when": "2026-01-10T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0058",
@@ -4323,7 +4418,8 @@
         "source-2"
        ],
        "when": "2026-01-10T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0057",
@@ -4334,7 +4430,8 @@
        "personId": "p-29-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4385,7 +4482,8 @@
        "personId": "p-27-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4446,7 +4544,8 @@
         "source-0"
        ],
        "when": "2026-01-09T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0052",
@@ -4459,7 +4558,8 @@
         "source-3"
        ],
        "when": "2026-01-09T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0051",
@@ -4470,7 +4570,8 @@
        "personId": "p-26-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4528,7 +4629,8 @@
         "source-2"
        ],
        "when": "2026-01-09T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0049",
@@ -4539,7 +4641,8 @@
        "personId": "p-25-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4600,7 +4703,8 @@
         "source-1"
        ],
        "when": "2026-01-08T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0046",
@@ -4613,7 +4717,8 @@
         "source-0"
        ],
        "when": "2026-01-08T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0045",
@@ -4624,7 +4729,8 @@
        "personId": "p-23-loser-0",
        "sourceIds": [],
        "when": "2026-01-08T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4682,7 +4788,8 @@
         "source-3"
        ],
        "when": "2026-01-08T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0043",
@@ -4693,7 +4800,8 @@
        "personId": "p-22-loser-0",
        "sourceIds": [],
        "when": "2026-01-08T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4744,7 +4852,8 @@
        "personId": "p-21-loser-0",
        "sourceIds": [],
        "when": "2026-01-08T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4802,7 +4911,8 @@
         "source-0"
        ],
        "when": "2026-01-07T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0037",
@@ -4813,7 +4923,8 @@
        "personId": "p-19-loser-0",
        "sourceIds": [],
        "when": "2026-01-07T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4864,7 +4975,8 @@
        "personId": "p-18-loser-0",
        "sourceIds": [],
        "when": "2026-01-07T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -4925,7 +5037,8 @@
         "source-3"
        ],
        "when": "2026-01-06T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0034",
@@ -4938,7 +5051,8 @@
         "source-2"
        ],
        "when": "2026-01-06T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0033",
@@ -4949,7 +5063,8 @@
        "personId": "p-17-loser-0",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5000,7 +5115,8 @@
        "personId": "p-15-loser-0",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5061,7 +5177,8 @@
         "source-0"
        ],
        "when": "2026-01-05T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0028",
@@ -5074,7 +5191,8 @@
         "source-3"
        ],
        "when": "2026-01-05T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0027",
@@ -5085,7 +5203,8 @@
        "personId": "p-14-loser-0",
        "sourceIds": [],
        "when": "2026-01-05T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5143,7 +5262,8 @@
         "source-2"
        ],
        "when": "2026-01-05T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0025",
@@ -5154,7 +5274,8 @@
        "personId": "p-13-loser-0",
        "sourceIds": [],
        "when": "2026-01-05T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5215,7 +5336,8 @@
         "source-1"
        ],
        "when": "2026-01-04T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0022",
@@ -5228,7 +5350,8 @@
         "source-0"
        ],
        "when": "2026-01-04T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0021",
@@ -5239,7 +5362,8 @@
        "personId": "p-11-loser-0",
        "sourceIds": [],
        "when": "2026-01-04T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5297,7 +5421,8 @@
         "source-3"
        ],
        "when": "2026-01-04T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0019",
@@ -5308,7 +5433,8 @@
        "personId": "p-10-loser-0",
        "sourceIds": [],
        "when": "2026-01-04T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5359,7 +5485,8 @@
        "personId": "p-9-loser-0",
        "sourceIds": [],
        "when": "2026-01-04T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5417,7 +5544,8 @@
         "source-0"
        ],
        "when": "2026-01-03T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0013",
@@ -5428,7 +5556,8 @@
        "personId": "p-7-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5479,7 +5608,8 @@
        "personId": "p-6-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5540,7 +5670,8 @@
         "source-3"
        ],
        "when": "2026-01-02T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0010",
@@ -5553,7 +5684,8 @@
         "source-2"
        ],
        "when": "2026-01-02T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0009",
@@ -5564,7 +5696,8 @@
        "personId": "p-5-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5615,7 +5748,8 @@
        "personId": "p-3-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5676,7 +5810,8 @@
         "source-0"
        ],
        "when": "2026-01-01T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0004",
@@ -5689,7 +5824,8 @@
         "source-3"
        ],
        "when": "2026-01-01T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0003",
@@ -5700,7 +5836,8 @@
        "personId": "p-2-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -5758,7 +5895,8 @@
         "source-2"
        ],
        "when": "2026-01-01T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0001",
@@ -5769,7 +5907,8 @@
        "personId": "p-1-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -5981,7 +6120,8 @@
        "personId": "p-36-loser-0",
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6042,7 +6182,8 @@
         "source-2"
        ],
        "when": "2026-01-11T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0064",
@@ -6055,7 +6196,8 @@
         "source-1"
        ],
        "when": "2026-01-11T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0063",
@@ -6066,7 +6208,8 @@
        "personId": "p-32-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6124,7 +6267,8 @@
         "source-1"
        ],
        "when": "2026-01-10T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0055",
@@ -6135,7 +6279,8 @@
        "personId": "p-28-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6186,7 +6331,8 @@
        "personId": "p-24-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6247,7 +6393,8 @@
         "source-2"
        ],
        "when": "2026-01-07T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0040",
@@ -6260,7 +6407,8 @@
         "source-1"
        ],
        "when": "2026-01-07T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0039",
@@ -6271,7 +6419,8 @@
        "personId": "p-20-loser-0",
        "sourceIds": [],
        "when": "2026-01-07T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6329,7 +6478,8 @@
         "source-1"
        ],
        "when": "2026-01-06T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0031",
@@ -6340,7 +6490,8 @@
        "personId": "p-16-loser-0",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6391,7 +6542,8 @@
        "personId": "p-12-loser-0",
        "sourceIds": [],
        "when": "2026-01-05T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6452,7 +6604,8 @@
         "source-2"
        ],
        "when": "2026-01-03T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0016",
@@ -6465,7 +6618,8 @@
         "source-1"
        ],
        "when": "2026-01-03T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0015",
@@ -6476,7 +6630,8 @@
        "personId": "p-8-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6534,7 +6689,8 @@
         "source-1"
        ],
        "when": "2026-01-02T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0007",
@@ -6545,7 +6701,8 @@
        "personId": "p-4-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6596,7 +6753,8 @@
        "personId": "p-0-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -6784,7 +6942,8 @@
         "source-0"
        ],
        "when": "2026-01-03T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0013",
@@ -6795,7 +6954,8 @@
        "personId": "p-7-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6846,7 +7006,8 @@
        "personId": "p-6-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6907,7 +7068,8 @@
         "source-3"
        ],
        "when": "2026-01-02T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0010",
@@ -6920,7 +7082,8 @@
         "source-2"
        ],
        "when": "2026-01-02T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0009",
@@ -6931,7 +7094,8 @@
        "personId": "p-5-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -6989,7 +7153,8 @@
         "source-1"
        ],
        "when": "2026-01-02T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0007",
@@ -7000,7 +7165,8 @@
        "personId": "p-4-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -7051,7 +7217,8 @@
        "personId": "p-3-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -7112,7 +7279,8 @@
         "source-0"
        ],
        "when": "2026-01-01T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0004",
@@ -7125,7 +7293,8 @@
         "source-3"
        ],
        "when": "2026-01-01T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0003",
@@ -7136,7 +7305,8 @@
        "personId": "p-2-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -7194,7 +7364,8 @@
         "source-2"
        ],
        "when": "2026-01-01T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0001",
@@ -7205,7 +7376,8 @@
        "personId": "p-1-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -7256,7 +7428,8 @@
        "personId": "p-0-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -7888,7 +8061,8 @@
        "personId": "p-39-loser-0",
        "sourceIds": [],
        "when": "2026-01-14T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -7949,7 +8123,8 @@
         "source-0"
        ],
        "when": "2026-01-13T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0076",
@@ -7962,7 +8137,8 @@
         "source-3"
        ],
        "when": "2026-01-13T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0075",
@@ -7973,7 +8149,8 @@
        "personId": "p-38-loser-0",
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8031,7 +8208,8 @@
         "source-2"
        ],
        "when": "2026-01-13T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0073",
@@ -8042,7 +8220,8 @@
        "personId": "p-37-loser-0",
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8093,7 +8272,8 @@
        "personId": "p-36-loser-0",
        "sourceIds": [],
        "when": "2026-01-13T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8154,7 +8334,8 @@
         "source-1"
        ],
        "when": "2026-01-12T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0070",
@@ -8167,7 +8348,8 @@
         "source-0"
        ],
        "when": "2026-01-12T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0069",
@@ -8178,7 +8360,8 @@
        "personId": "p-35-loser-0",
        "sourceIds": [],
        "when": "2026-01-12T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8236,7 +8419,8 @@
         "source-3"
        ],
        "when": "2026-01-12T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0067",
@@ -8247,7 +8431,8 @@
        "personId": "p-34-loser-0",
        "sourceIds": [],
        "when": "2026-01-12T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8298,7 +8483,8 @@
        "personId": "p-33-loser-0",
        "sourceIds": [],
        "when": "2026-01-12T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8359,7 +8545,8 @@
         "source-2"
        ],
        "when": "2026-01-11T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0064",
@@ -8372,7 +8559,8 @@
         "source-1"
        ],
        "when": "2026-01-11T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0063",
@@ -8383,7 +8571,8 @@
        "personId": "p-32-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8441,7 +8630,8 @@
         "source-0"
        ],
        "when": "2026-01-11T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0061",
@@ -8452,7 +8642,8 @@
        "personId": "p-31-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8503,7 +8694,8 @@
        "personId": "p-30-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8564,7 +8756,8 @@
         "source-3"
        ],
        "when": "2026-01-10T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0058",
@@ -8577,7 +8770,8 @@
         "source-2"
        ],
        "when": "2026-01-10T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0057",
@@ -8588,7 +8782,8 @@
        "personId": "p-29-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8646,7 +8841,8 @@
         "source-1"
        ],
        "when": "2026-01-10T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0055",
@@ -8657,7 +8853,8 @@
        "personId": "p-28-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8708,7 +8905,8 @@
        "personId": "p-27-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8769,7 +8967,8 @@
         "source-0"
        ],
        "when": "2026-01-09T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0052",
@@ -8782,7 +8981,8 @@
         "source-3"
        ],
        "when": "2026-01-09T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0051",
@@ -8793,7 +8993,8 @@
        "personId": "p-26-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8851,7 +9052,8 @@
         "source-2"
        ],
        "when": "2026-01-09T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0049",
@@ -8862,7 +9064,8 @@
        "personId": "p-25-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8913,7 +9116,8 @@
        "personId": "p-24-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -8974,7 +9178,8 @@
         "source-1"
        ],
        "when": "2026-01-08T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0046",
@@ -8987,7 +9192,8 @@
         "source-0"
        ],
        "when": "2026-01-08T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0045",
@@ -8998,7 +9204,8 @@
        "personId": "p-23-loser-0",
        "sourceIds": [],
        "when": "2026-01-08T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9056,7 +9263,8 @@
         "source-3"
        ],
        "when": "2026-01-08T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0043",
@@ -9067,7 +9275,8 @@
        "personId": "p-22-loser-0",
        "sourceIds": [],
        "when": "2026-01-08T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9118,7 +9327,8 @@
        "personId": "p-21-loser-0",
        "sourceIds": [],
        "when": "2026-01-08T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9179,7 +9389,8 @@
         "source-2"
        ],
        "when": "2026-01-07T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0040",
@@ -9192,7 +9403,8 @@
         "source-1"
        ],
        "when": "2026-01-07T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0039",
@@ -9203,7 +9415,8 @@
        "personId": "p-20-loser-0",
        "sourceIds": [],
        "when": "2026-01-07T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9261,7 +9474,8 @@
         "source-0"
        ],
        "when": "2026-01-07T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0037",
@@ -9272,7 +9486,8 @@
        "personId": "p-19-loser-0",
        "sourceIds": [],
        "when": "2026-01-07T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9323,7 +9538,8 @@
        "personId": "p-18-loser-0",
        "sourceIds": [],
        "when": "2026-01-07T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9384,7 +9600,8 @@
         "source-3"
        ],
        "when": "2026-01-06T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0034",
@@ -9397,7 +9614,8 @@
         "source-2"
        ],
        "when": "2026-01-06T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0033",
@@ -9408,7 +9626,8 @@
        "personId": "p-17-loser-0",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9466,7 +9685,8 @@
         "source-1"
        ],
        "when": "2026-01-06T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0031",
@@ -9477,7 +9697,8 @@
        "personId": "p-16-loser-0",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9528,7 +9749,8 @@
        "personId": "p-15-loser-0",
        "sourceIds": [],
        "when": "2026-01-06T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9589,7 +9811,8 @@
         "source-0"
        ],
        "when": "2026-01-05T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0028",
@@ -9602,7 +9825,8 @@
         "source-3"
        ],
        "when": "2026-01-05T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0027",
@@ -9613,7 +9837,8 @@
        "personId": "p-14-loser-0",
        "sourceIds": [],
        "when": "2026-01-05T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9671,7 +9896,8 @@
         "source-2"
        ],
        "when": "2026-01-05T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0025",
@@ -9682,7 +9908,8 @@
        "personId": "p-13-loser-0",
        "sourceIds": [],
        "when": "2026-01-05T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9733,7 +9960,8 @@
        "personId": "p-12-loser-0",
        "sourceIds": [],
        "when": "2026-01-05T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9794,7 +10022,8 @@
         "source-1"
        ],
        "when": "2026-01-04T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0022",
@@ -9807,7 +10036,8 @@
         "source-0"
        ],
        "when": "2026-01-04T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0021",
@@ -9818,7 +10048,8 @@
        "personId": "p-11-loser-0",
        "sourceIds": [],
        "when": "2026-01-04T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9876,7 +10107,8 @@
         "source-3"
        ],
        "when": "2026-01-04T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0019",
@@ -9887,7 +10119,8 @@
        "personId": "p-10-loser-0",
        "sourceIds": [],
        "when": "2026-01-04T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9938,7 +10171,8 @@
        "personId": "p-9-loser-0",
        "sourceIds": [],
        "when": "2026-01-04T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -9999,7 +10233,8 @@
         "source-2"
        ],
        "when": "2026-01-03T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0016",
@@ -10012,7 +10247,8 @@
         "source-1"
        ],
        "when": "2026-01-03T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0015",
@@ -10023,7 +10259,8 @@
        "personId": "p-8-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10081,7 +10318,8 @@
         "source-0"
        ],
        "when": "2026-01-03T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0013",
@@ -10092,7 +10330,8 @@
        "personId": "p-7-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10143,7 +10382,8 @@
        "personId": "p-6-loser-0",
        "sourceIds": [],
        "when": "2026-01-03T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10204,7 +10444,8 @@
         "source-3"
        ],
        "when": "2026-01-02T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0010",
@@ -10217,7 +10458,8 @@
         "source-2"
        ],
        "when": "2026-01-02T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0009",
@@ -10228,7 +10470,8 @@
        "personId": "p-5-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10286,7 +10529,8 @@
         "source-1"
        ],
        "when": "2026-01-02T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0007",
@@ -10297,7 +10541,8 @@
        "personId": "p-4-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10348,7 +10593,8 @@
        "personId": "p-3-loser-0",
        "sourceIds": [],
        "when": "2026-01-02T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10409,7 +10655,8 @@
         "source-0"
        ],
        "when": "2026-01-01T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0004",
@@ -10422,7 +10669,8 @@
         "source-3"
        ],
        "when": "2026-01-01T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0003",
@@ -10433,7 +10681,8 @@
        "personId": "p-2-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10491,7 +10740,8 @@
         "source-2"
        ],
        "when": "2026-01-01T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0001",
@@ -10502,7 +10752,8 @@
        "personId": "p-1-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10553,7 +10804,8 @@
        "personId": "p-0-loser-0",
        "sourceIds": [],
        "when": "2026-01-01T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }
@@ -10710,7 +10962,8 @@
         "source-0"
        ],
        "when": "2026-01-11T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0061",
@@ -10721,7 +10974,8 @@
        "personId": "p-31-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10772,7 +11026,8 @@
        "personId": "p-30-loser-0",
        "sourceIds": [],
        "when": "2026-01-11T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10833,7 +11088,8 @@
         "source-3"
        ],
        "when": "2026-01-10T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0058",
@@ -10846,7 +11102,8 @@
         "source-2"
        ],
        "when": "2026-01-10T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0057",
@@ -10857,7 +11114,8 @@
        "personId": "p-29-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10908,7 +11166,8 @@
        "personId": "p-27-loser-0",
        "sourceIds": [],
        "when": "2026-01-10T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -10969,7 +11228,8 @@
         "source-0"
        ],
        "when": "2026-01-09T00:00:02.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0052",
@@ -10982,7 +11242,8 @@
         "source-3"
        ],
        "when": "2026-01-09T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0051",
@@ -10993,7 +11254,8 @@
        "personId": "p-26-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     },
@@ -11051,7 +11313,8 @@
         "source-2"
        ],
        "when": "2026-01-09T00:00:01.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       },
       {
        "ruleId": "r-0049",
@@ -11062,7 +11325,8 @@
        "personId": "p-25-loser-0",
        "sourceIds": [],
        "when": "2026-01-09T00:00:00.000Z",
-       "reason": null
+       "reason": null,
+       "judgement": null
       }
      ]
     }

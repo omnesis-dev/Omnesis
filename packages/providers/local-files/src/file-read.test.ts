@@ -115,7 +115,7 @@ describe("Windows guarded local file reads", () => {
             : path;
       return nativeLstat(observed, opts);
     }) as typeof fs.lstatSync);
-    const read = vi.spyOn(fs, "readFileSync").mockImplementationOnce(((...args) => {
+    const read = vi.spyOn(fs, "readFileSync").mockImplementationOnce(((...args: unknown[]) => {
       const bytes = Reflect.apply(nativeRead, fs, args);
       expect(bytes.toString()).toBe("Allowed fictional note");
       readComplete = true;

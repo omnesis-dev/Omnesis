@@ -7,7 +7,7 @@ enum VoiceConnectionKind: Equatable { case realtime, live }
 
 struct LiveVoiceCall: Decodable, Equatable {
     struct Transport: Decodable, Equatable { let type: String
-        let sdp: String
+        let path: String
     }
 
     let id: String
@@ -42,14 +42,15 @@ struct LiveVoiceEnd: Decodable {
 /// ignores any provider identity carried by lifecycle events.
 struct LiveVoiceAPI {
     let pairing: Pairing
-    var session: URLSessionLike = OmnesisURLSession.shared
+    var session: URLSessionLike = OmnesisURLSession.client
     var statusStream: (@Sendable (String) -> AsyncThrowingStream<LiveVoiceStatus, Error>)?
 
-    func create(sdp: String, conversationID: String?, clientSessionID: String) async throws -> LiveVoiceCall {
-        var body: [String: String] = ["sdp": sdp, "timeZone": TimeZone.current.identifier, "clientSessionId": clientSessionID]
+    func create(conversationID: String?, clientSessionID: String) async throws -> LiveVoiceCall {
+        var body: [String: String] = ["transport": "websocket", "timeZone": TimeZone.current.identifier, "clientSessionId": clientSessionID]
         body["conversationId"] = conversationID
         let call: LiveVoiceCall = try await request("", method: "POST", body: body)
-        guard call.transport.type == "webrtc", !call.transport.sdp.isEmpty, UUID(uuidString: call.id) != nil else {
+        guard call.transport.type == "websocket", UUID(uuidString: call.id) != nil,
+              call.transport.path == "/agent/realtime/sessions/\(call.id)/media" else {
             throw RealtimeCallFailure(code: "protocol_error", fatal: true, retryable: true)
         }
         return call

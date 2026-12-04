@@ -72,6 +72,7 @@ export class InferenceHealth {
   constructor(
     private readonly selection: (role: CapabilityRole) => Selection,
     private readonly statePath?: string,
+    private readonly lifetimeSignal?: AbortSignal,
   ) {}
 
   private restore(): void {
@@ -258,6 +259,9 @@ export class InferenceHealth {
     const finish = (error?: unknown) => {
       if (finished) return;
       finished = true;
+      // Teardown can interrupt healthy providers without aborting each request.
+      // Neither those failures nor late successes change pre-shutdown evidence.
+      if (this.lifetimeSignal?.aborted) return;
       if (this.selection(role).identity !== selected.identity) return;
       let state = this.states.get(role);
       if (!state || state.identity !== selected.identity) {

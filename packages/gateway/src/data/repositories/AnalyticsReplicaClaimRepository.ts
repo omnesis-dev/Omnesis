@@ -20,8 +20,16 @@
  * the status counts) covers both planes through the shared table.
  */
 
+import {
+  snapshotParamsMatch,
+  assertSnapshotParamsCurrent,
+  SnapshotParamsChangedError,
+  type SnapshotParamsBinding,
+} from "../../absence/snapshot-binding.js";
 import { pendingPageOmissionsCodec } from "../json-columns.js";
 import {
+  consumeRestorerObservation,
+  recordRestorerObservationResult,
   judgeTombstones,
   listDisputedExternalIds,
   listRestoredExternalIdsByDevice,
@@ -35,12 +43,16 @@ import { resetAllMemberCursors, resetSiblingMemberCursors } from "./SyncStateRep
 import { observationSpacingMs, type SnapshotAbsencePolicy } from "./AbsenceRepository.js";
 import type { Db } from "../types.js";
 
+/** Indexed replay lookups stay below SQLite's bound-parameter ceiling. */
+const OMISSION_REPLAY_CHUNK = 500;
+
 /** The ledger namespace of one analytics table's rows. */
 export function analyticsClaimNamespace(tableName: string): string {
   return `analytics:${tableName}`;
 }
 
 export interface AnalyticsTombstoneArgs {
+  paramsBinding?: SnapshotParamsBinding;
   sourceId: string;
   tableName: string;
   /** The member whose tombstones these are. */
@@ -75,23 +87,32 @@ export function judgeAnalyticsTombstones(
   db: Db,
   a: AnalyticsTombstoneArgs,
 ): AnalyticsTombstoneVerdict {
-  return db.transaction((): AnalyticsTombstoneVerdict => {
-    const namespace = analyticsClaimNamespace(a.tableName);
-    const verdict = judgeTombstones(db, namespace, a.sourceId, a.deviceId, a.existingIds, a.now);
-    const fresh = a.deletionAuthority ? verdict.fresh : [];
-    const deferred = a.deletionAuthority ? [] : verdict.fresh;
-    if (fresh.length > 0) {
-      recordDeletionClaims(db, namespace, a.sourceId, a.deviceId, fresh, a.now);
-      resetSiblingMemberCursors(db, a.sourceId, a.deviceId);
-    }
-    pruneUncontestedClaims(db, a.sourceId, a.now);
-    return {
-      apply: [...fresh, ...verdict.settled],
-      deferred,
-      disputed: verdict.disputed,
-      newlyDisputed: verdict.newlyDisputed,
-    };
-  })();
+  try {
+    return db.transaction((): AnalyticsTombstoneVerdict => {
+      if (!snapshotParamsMatch(db, a.sourceId, a.paramsBinding))
+        return { apply: [], deferred: [...a.existingIds], disputed: [], newlyDisputed: 0 };
+      const namespace = analyticsClaimNamespace(a.tableName);
+      const verdict = judgeTombstones(db, namespace, a.sourceId, a.deviceId, a.existingIds, a.now);
+      const fresh = a.deletionAuthority ? verdict.fresh : [];
+      const deferred = a.deletionAuthority ? [] : verdict.fresh;
+      if (fresh.length > 0) {
+        recordDeletionClaims(db, namespace, a.sourceId, a.deviceId, fresh, a.now);
+        resetSiblingMemberCursors(db, a.sourceId, a.deviceId);
+      }
+      pruneUncontestedClaims(db, a.sourceId, a.now);
+      assertSnapshotParamsCurrent(db, a.sourceId, a.paramsBinding);
+      return {
+        apply: [...fresh, ...verdict.settled],
+        deferred,
+        disputed: verdict.disputed,
+        newlyDisputed: verdict.newlyDisputed,
+      };
+    })();
+  } catch (error) {
+    if (error instanceof SnapshotParamsChangedError)
+      return { apply: [], deferred: [...a.existingIds], disputed: [], newlyDisputed: 0 };
+    throw error;
+  }
 }
 
 export interface AnalyticsPresenceArgs {
@@ -173,53 +194,102 @@ export function recordAnalyticsRestorerOmissions(
   db: Db,
   a: AnalyticsRestorerSnapshotArgs,
 ): string[] {
-  return db.transaction(() => {
-    if (a.observation) {
-      const prior = db
-        .prepare<[string, number], { matured_keys: string }>(
-          "SELECT matured_keys FROM pending_source_page_observations WHERE page_id = ? AND ordinal = ?",
-        )
-        .get(a.observation.pageId, a.observation.ordinal);
-      if (prior) return pendingPageOmissionsCodec.parse(prior.matured_keys);
-    }
-    const namespace = analyticsClaimNamespace(a.tableName);
-    // Naming a formerly deleted key is positive evidence, just like sending
-    // its row. It invalidates a retry intent before a later omission can act.
-    recordPresenceClaims(db, namespace, a.sourceId, a.deviceId, a.snapshot.named, a.now);
-    const matured = recordRestorerOmissions(
-      db,
-      namespace,
-      a.sourceId,
-      a.deviceId,
-      a.snapshot,
-      {
-        minObservations: a.absencePolicy.minObservations,
-        minAgeMs: a.absencePolicy.minAgeMs,
-        spacingMs: observationSpacingMs(a.absencePolicy),
-      },
-      a.now,
-    );
-    const omitted = new Set(a.snapshot.omitted);
-    const settled = db
-      .prepare<[string, string, string], { external_id: string }>(
-        "SELECT external_id FROM replica_deletion_claims WHERE namespace = ? AND source_id = ? AND device_id = ? AND role = 'deleted'",
-      )
-      .all(namespace, a.sourceId, a.deviceId)
-      .filter((row) => omitted.has(row.external_id))
-      .map((row) => row.external_id);
-    // These are candidates, not permission to delete: the DuckDB transaction
-    // rejudges each against every current restorer before removing any row.
-    const candidates = [...new Set([...matured, ...settled])];
-    if (a.observation)
-      db.prepare(
-        "INSERT INTO pending_source_page_observations (page_id, ordinal, matured_keys) VALUES (?, ?, ?)",
-      ).run(
-        a.observation.pageId,
-        a.observation.ordinal,
-        pendingPageOmissionsCodec.serialize(candidates),
+  try {
+    return db.transaction(() => {
+      if (!snapshotParamsMatch(db, a.sourceId, a.snapshot.snapshotParamsBinding)) return [];
+      const namespace = analyticsClaimNamespace(a.tableName);
+      const complete = (candidates: string[]) => {
+        if (a.observation)
+          db.prepare(
+            "INSERT OR IGNORE INTO pending_source_page_observations (page_id,ordinal,matured_keys) VALUES (?,?,?)",
+          ).run(
+            a.observation.pageId,
+            a.observation.ordinal,
+            pendingPageOmissionsCodec.serialize(candidates),
+          );
+        assertSnapshotParamsCurrent(db, a.sourceId, a.snapshot.snapshotParamsBinding);
+        return candidates;
+      };
+      const replay = (keys: readonly string[]) => {
+        const eligible = new Set<string>();
+        for (let i = 0; i < keys.length; i += OMISSION_REPLAY_CHUNK) {
+          const chunk = keys.slice(i, i + OMISSION_REPLAY_CHUNK);
+          const rows = db
+            .prepare<unknown[], { external_id: string }>(
+              `SELECT external_id FROM replica_deletion_claims
+          WHERE namespace=? AND source_id=? AND device_id=? AND external_id IN (${chunk.map(() => "?").join(",")})
+            AND (role='deleted' OR (role='restored' AND omissions>=? AND first_omitted_at<=?))`,
+            )
+            .all(
+              namespace,
+              a.sourceId,
+              a.deviceId,
+              ...chunk,
+              a.absencePolicy.minObservations,
+              a.now - a.absencePolicy.minAgeMs,
+            );
+          for (const row of rows) eligible.add(row.external_id);
+        }
+        return keys.filter((key) => eligible.has(key));
+      };
+      if (a.observation) {
+        const prior = db
+          .prepare<[string, number], { matured_keys: string }>(
+            "SELECT matured_keys FROM pending_source_page_observations WHERE page_id = ? AND ordinal = ?",
+          )
+          .get(a.observation.pageId, a.observation.ordinal);
+        if (prior) return replay(pendingPageOmissionsCodec.parse(prior.matured_keys));
+      }
+      const receipt = consumeRestorerObservation(
+        db,
+        namespace,
+        a.sourceId,
+        a.deviceId,
+        a.snapshot,
+        a.now,
       );
-    return candidates;
-  })();
+      if (!receipt.fresh) return complete(replay(receipt.maturedKeys));
+      // Naming a formerly deleted key is positive evidence, just like sending
+      // its row. It invalidates a retry intent before a later omission can act.
+      recordPresenceClaims(db, namespace, a.sourceId, a.deviceId, a.snapshot.named, a.now);
+      const matured = recordRestorerOmissions(
+        db,
+        namespace,
+        a.sourceId,
+        a.deviceId,
+        { ...a.snapshot, observationId: undefined },
+        {
+          minObservations: a.absencePolicy.minObservations,
+          minAgeMs: a.absencePolicy.minAgeMs,
+          spacingMs: observationSpacingMs(a.absencePolicy),
+        },
+        a.now,
+      );
+      const omitted = new Set(a.snapshot.omitted);
+      const settled = db
+        .prepare<[string, string, string], { external_id: string }>(
+          "SELECT external_id FROM replica_deletion_claims WHERE namespace = ? AND source_id = ? AND device_id = ? AND role = 'deleted'",
+        )
+        .all(namespace, a.sourceId, a.deviceId)
+        .filter((row) => omitted.has(row.external_id))
+        .map((row) => row.external_id);
+      // These are candidates, not permission to delete: the DuckDB transaction
+      // rejudges each against every current restorer before removing any row.
+      const candidates = [...new Set([...matured, ...settled])];
+      recordRestorerObservationResult(
+        db,
+        namespace,
+        a.sourceId,
+        a.deviceId,
+        a.snapshot,
+        candidates,
+      );
+      return complete(candidates);
+    })();
+  } catch (error) {
+    if (error instanceof SnapshotParamsChangedError) return [];
+    throw error;
+  }
 }
 
 export interface AnalyticsSweepCandidate {

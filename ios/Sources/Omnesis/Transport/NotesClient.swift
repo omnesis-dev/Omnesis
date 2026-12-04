@@ -18,12 +18,19 @@ public final class NotesClient: Sendable {
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
-    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.shared) {
+    public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.client) {
         self.baseURL = baseURL
         self.token = token
         self.session = session
         self.decoder = JSONDecoder()
         self.encoder = JSONEncoder()
+    }
+
+    /// A capability-held voice note resumes only when the gateway advertises dictation readiness.
+    public func voiceNotesAvailable() async throws -> Bool {
+        struct VoiceStatus: Decodable { let dictation: DictationStatus? }
+        let (data, _) = try await dispatch(method: "GET", path: "/status", body: nil)
+        return try decodeOrThrow(VoiceStatus.self, from: data).dictation?.routesToGateway == true
     }
 
     /// `POST /notes` — create one note. Capture entry points pass the

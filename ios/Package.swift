@@ -72,8 +72,6 @@ let package = Package(
                 "AdminCoordinatorInternalSourcesTests.swift",
                 "AdminCoordinatorNoticesTests.swift",
                 "AdminCoordinatorResyncTests.swift",
-                // Constructs HealthSampleProbeView (SwiftUI + UIKit-gated).
-                "HealthSampleProbeViewTests.swift",
                 // Hosts the search breadcrumbs' UIKit text views in a window.
                 "SearchBreadcrumbInteractionTests.swift",
                 // Hosts the Timeline drawer's UIKit blur in a window.

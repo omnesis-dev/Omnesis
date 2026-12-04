@@ -3,6 +3,41 @@
 
 import Foundation
 
+/// The original pairing that owns a durable capture. Tokens, credential
+/// generations and selected transport routes may change without changing it.
+public struct NotePairingOwner: Codable, Equatable, Sendable {
+    public let origin: String
+    public let deviceId: String
+
+    public init?(baseURL: URL, deviceId: String) {
+        guard !deviceId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
+              let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = components.host?.lowercased(), !host.isEmpty,
+              components.user == nil, components.password == nil else { return nil }
+        components.scheme = scheme
+        components.host = host
+        if components.port == (scheme == "https" ? 443 : 80) { components.port = nil }
+        components.path = ""
+        components.query = nil
+        components.fragment = nil
+        guard let origin = components.url?.absoluteString else { return nil }
+        self.origin = origin
+        self.deviceId = deviceId
+    }
+
+    public var metadata: [String: String] {
+        ["captureOwnerOrigin": origin, "captureOwnerDeviceId": deviceId]
+    }
+
+    public init?(metadata: [String: Any]) {
+        guard let origin = metadata["captureOwnerOrigin"] as? String,
+              let url = URL(string: origin),
+              let deviceId = metadata["captureOwnerDeviceId"] as? String else { return nil }
+        self.init(baseURL: url, deviceId: deviceId)
+    }
+}
+
 // Gateway dictation for watch notes: the contract both ends share.
 //
 // The watch cannot reach the gateway itself, so when gateway dictation is on
@@ -33,6 +68,8 @@ public enum WatchVoiceFormat {
 /// session's application context: whether to record for the gateway, and how
 /// large a recording it accepts.
 public struct WatchDictationGate: Equatable, Sendable {
+    public let owner: NotePairingOwner?
+    public let captureOwnershipVersion: Int
     public let captureSupported: Bool
     public let decisionGate: Bool
     public let active: Bool
@@ -49,7 +86,17 @@ public struct WatchDictationGate: Equatable, Sendable {
     /// watch goes back to system dictation rather than act on old news.
     public static let staleAfter: TimeInterval = 7 * 24 * 60 * 60
 
-    public init(active: Bool, maxAudioBytes: Int, updatedAt: Date, decisionGate: Bool = false, captureSupported: Bool = false) {
+    public init(
+        active: Bool,
+        maxAudioBytes: Int,
+        updatedAt: Date,
+        decisionGate: Bool = false,
+        captureSupported: Bool = false,
+        owner: NotePairingOwner? = nil,
+        captureOwnershipVersion: Int = 1
+    ) {
+        self.owner = owner
+        self.captureOwnershipVersion = captureOwnershipVersion
         self.captureSupported = captureSupported
         self.decisionGate = decisionGate
         self.active = active
@@ -59,15 +106,16 @@ public struct WatchDictationGate: Equatable, Sendable {
 
     /// iPhone side: the application context carrying this gate.
     public var applicationContext: [String: Any] {
-        [
-            Self.contextKey: [
-                Self.activeKey: active ? "1" : "0",
-                "decisionGate": decisionGate ? "1" : "0",
-                "captureSupported": captureSupported ? "1" : "0",
-                Self.maxAudioBytesKey: String(maxAudioBytes),
-                Self.updatedAtKey: String(updatedAt.timeIntervalSince1970),
-            ],
+        var fields = [
+            Self.activeKey: active ? "1" : "0",
+            "decisionGate": decisionGate ? "1" : "0",
+            "captureSupported": captureSupported ? "1" : "0",
+            "captureOwnershipVersion": String(captureOwnershipVersion),
+            Self.maxAudioBytesKey: String(maxAudioBytes),
+            Self.updatedAtKey: String(updatedAt.timeIntervalSince1970),
         ]
+        if let owner { fields.merge(owner.metadata) { _, value in value } }
+        return [Self.contextKey: fields]
     }
 
     /// Watch side: the gate in a received application context, or nil when
@@ -84,7 +132,9 @@ public struct WatchDictationGate: Equatable, Sendable {
             maxAudioBytes: bytes,
             updatedAt: Date(timeIntervalSince1970: seconds),
             decisionGate: fields["decisionGate"] == "1",
-            captureSupported: fields["captureSupported"] == "1"
+            captureSupported: fields["captureSupported"] == "1",
+            owner: NotePairingOwner(metadata: fields),
+            captureOwnershipVersion: fields["captureOwnershipVersion"].flatMap(Int.init) ?? 0
         )
     }
 
@@ -106,6 +156,7 @@ public enum WatchCaptureRoute: String, Codable, Sendable {
 }
 
 public struct WatchVoiceRecording: Equatable, Sendable {
+    public let owner: NotePairingOwner?
     /// Nil marks the existing in-app note flow. Complication captures carry a route.
     public let route: WatchCaptureRoute?
     /// The answer being followed up, independent of the voice continuity timeout.
@@ -133,8 +184,10 @@ public struct WatchVoiceRecording: Equatable, Sendable {
         captureTime: NoteCaptureTime,
         locale: String?,
         route: WatchCaptureRoute? = nil,
-        conversationId: String? = nil
+        conversationId: String? = nil,
+        owner: NotePairingOwner? = nil
     ) {
+        self.owner = owner
         self.route = route
         self.conversationId = conversationId
         self.ref = ref
@@ -154,6 +207,7 @@ public struct WatchVoiceRecording: Equatable, Sendable {
         if let route { fields["captureRoute"] = route.rawValue }
         if let conversationId { fields["conversationId"] = conversationId }
         if let locale { fields[Self.localeKey] = locale }
+        if let owner { fields.merge(owner.metadata) { _, value in value } }
         return fields
     }
 
@@ -176,7 +230,8 @@ public struct WatchVoiceRecording: Equatable, Sendable {
             locale: metadata[Self.localeKey] as? String,
             route: route,
             conversationId: route == .ask ? (metadata["conversationId"] as? String)
-                .flatMap { !$0.isEmpty && $0.count <= 200 ? $0 : nil } : nil
+                .flatMap { !$0.isEmpty && $0.count <= 200 ? $0 : nil } : nil,
+            owner: NotePairingOwner(metadata: metadata)
         )
     }
 }
@@ -228,6 +283,11 @@ public enum WatchVoiceDismissal {
 /// note once however many copies reach it. Pure, so the logic lane covers the
 /// policy.
 public enum WatchOutboxPolicy {
+    /// A missing capability is an older phone that cannot enforce owners.
+    public static func canTransferCaptures(to gate: WatchDictationGate?) -> Bool {
+        gate?.captureOwnershipVersion == 1
+    }
+
     /// How long a note may wait for the iPhone before it is dropped.
     public static let retention: TimeInterval = 7 * 24 * 60 * 60
     /// The most notes kept waiting; the oldest beyond it are dropped. Two
@@ -256,7 +316,7 @@ public enum WatchOutboxPolicy {
 
         /// A note dictated as text (`WatchNoteWire`), with no recording.
         public var isTextNote: Bool {
-            WatchNoteWire.text(from: metadata) != nil
+            WatchNoteWire.text(from: metadata) != nil || SiriAskWire.question(from: metadata) != nil
         }
     }
 
@@ -309,14 +369,19 @@ public enum WatchOutboxPolicy {
         _ entries: [Entry],
         carried: Set<String>,
         trigger: Trigger,
-        now: Date
+        now: Date,
+        phoneGate: WatchDictationGate? = nil
     )
         -> [String: Action] {
         let newestFirst = entries.filter { $0.ref != nil }.sorted { $0.queuedAt > $1.queuedAt }
         var actions: [String: Action] = [:]
         for (index, entry) in newestFirst.enumerated() {
             guard let ref = entry.ref else { continue }
-            if index >= maxEntries || now.timeIntervalSince(entry.queuedAt) > retention {
+            if !canTransferCaptures(to: phoneGate) {
+                actions[ref] = .wait
+            } else if SiriAskWire.question(from: entry.metadata) == nil,
+                      NotePairingOwner(metadata: entry.metadata) != nil,
+                      index >= maxEntries || now.timeIntervalSince(entry.queuedAt) > retention {
                 actions[ref] = .drop
             } else if carried.contains(ref) {
                 actions[ref] = .wait
@@ -340,5 +405,44 @@ public enum WatchOutboxPolicy {
             return due > now ? due : nil
         }
         return dues.min()
+    }
+}
+
+/// Upgrade a legacy OS-only transfer without losing its sole retained copy.
+/// Cancellation happens only after the local outbox owns durable payload bytes.
+public enum WatchLegacyTransferAdoption {
+    public static func adopt(
+        metadata: [String: Any], sourceAudio: URL?, directory: URL,
+        cancel: () -> Void
+    ) throws {
+        let payload = WatchCaptureEnvelope.unwrap(metadata)
+        guard let ref = payload["ref"] as? String, UUID(uuidString: ref) != nil else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        let recording = WatchVoiceRecording(metadata: payload)
+        guard recording != nil || WatchNoteWire.text(from: payload) != nil || SiriAskWire.question(from: payload) != nil else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if recording != nil {
+            let destination = directory.appendingPathComponent(ref + "." + WatchVoiceFormat.fileExtension)
+            if !FileManager.default.fileExists(atPath: destination.path) {
+                guard let sourceAudio else { throw CocoaError(.fileNoSuchFile) }
+                try FileManager.default.copyItem(at: sourceAudio, to: destination)
+            }
+            try flush(destination)
+        }
+        let queuedAt = WatchRelayQueue.envelope(from: payload)?.queuedAt ?? recording?.captureTime.capturedAt ?? Date()
+        let entry = WatchOutboxPolicy.Entry(metadata: payload.compactMapValues { $0 as? String }, queuedAt: queuedAt)
+        let destination = directory.appendingPathComponent(ref + ".json")
+        try JSONEncoder().encode(entry).write(to: destination, options: .atomic)
+        try flush(destination)
+        cancel()
+    }
+
+    private static func flush(_ url: URL) throws {
+        let handle = try FileHandle(forUpdating: url)
+        defer { try? handle.close() }
+        try handle.synchronize()
     }
 }

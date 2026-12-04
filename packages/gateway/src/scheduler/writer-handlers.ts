@@ -22,18 +22,16 @@ import {
   type SyncRemediation,
 } from "@omnesis/types";
 import {
+  membershipInventoryContext,
+  pruneMembershipInventories,
+  type InventoryScope,
+} from "../data/repositories/MembershipInventoryRepository.js";
+import {
   reconcileStorageRetentionBindings,
   bindStorageRetentionPolicy,
   type ReconcileStorageRetentionBindingsInput,
   type BindStorageRetentionPolicyInput,
 } from "../storage/retention-bindings.js";
-import {
-  startHistoryCleanupJob,
-  updateHistoryCleanupJob,
-  cancelHistoryCleanupJob,
-  type StartHistoryCleanupJob,
-  type UpdateHistoryCleanupJob,
-} from "../storage/history-cleanup-store.js";
 import {
   startStorageTrimJob,
   applyStorageTrimPage,
@@ -51,7 +49,6 @@ import {
   cancelNoteHandoff,
   type NoteHandoff,
 } from "../brain/note-agent/handoffs.js";
-import { finalizeSubscriptionCompletionEgress } from "../subscriptions/store-completion-egress.js";
 import { upsertConversationDocument } from "../sources/omnesis-chat/document-writer.js";
 import { clearMorningBriefMessageItems } from "../brain/storage/morning-brief-items.js";
 
@@ -109,6 +106,14 @@ function sliceDeadline(token: PreemptToken, sliceMs: number): () => boolean {
 const NEAR_DUP_APPLY_SLICE_MS = 100;
 
 import { type SourceSyncMeta, type SyncCursor } from "@omnesis/source-sdk";
+import {
+  startHistoryCleanupJob,
+  updateHistoryCleanupJob,
+  cancelHistoryCleanupJob,
+  type StartHistoryCleanupJob,
+  type UpdateHistoryCleanupJob,
+} from "../storage/history-cleanup-store.js";
+import { finalizeSubscriptionCompletionEgress } from "../subscriptions/store-completion-egress.js";
 import { recordLiveVoiceUsage, type LiveVoiceUsageSample } from "../realtime/live-voice-usage.js";
 import {
   applyBriefReaction,
@@ -206,7 +211,45 @@ import {
   finalizeSubscriptionFiringAnswerEgress,
   expireSubscriptions,
   reconcileSubscriptionsPolicy,
+  retireConnectionSubscriptions,
+  finalizeConnectionFiringAnswerEgress,
 } from "../subscriptions/store-mutations.js";
+import {
+  claimFiringFollowUps,
+  recordFiringOwnerTold,
+  type FiringFollowUpReason,
+} from "../subscriptions/store-firing-delivery.js";
+import { removeConnectionHook, setConnectionHook } from "../mcp/events/connection-hook.js";
+import {
+  confirmWatchHook,
+  proposeWatchHook,
+  removeWatchHook,
+  setWatchHook,
+} from "../mcp/events/watch-hook.js";
+import {
+  decideWatchInstructionsChange,
+  removeWatchInstructions,
+  requestWatchInstructionsChange,
+  saveWatchInstructions,
+} from "../subscriptions/watch-instructions.js";
+import {
+  claimWebhookDeliveries,
+  pruneMcpEvents,
+  settleWebhookDelivery,
+  subscribeWebhook,
+  unsubscribeWebhook,
+  type ClaimedWebhookDelivery,
+  type WebhookSubscribeInput,
+  type WebhookSubscribeResult,
+} from "../mcp/events/store.js";
+import {
+  closeAllEventStreams,
+  closeEventStream,
+  issueEventTicket,
+  openEventStream,
+  recordStreamDeliveries,
+  revokeEventTickets,
+} from "../mcp/events/stream-store.js";
 import {
   pruneActivityRetentionBatch,
   reclaimActivityRetentionPages,
@@ -227,6 +270,12 @@ import {
   registerOAuthClient,
   reissueExecutionDeviceTokens,
   renameAccessPrincipal,
+  createHostAgentGrant,
+  removeHostIdentityBinding,
+  revokeHostAgentGrant,
+  setHostAgentDefault,
+  setHostAgentGrant,
+  setHostIdentityBinding,
   upsertOAuthMetadataClient,
   revokeAccessEntity,
   touchPrincipalCredentialUsageBatch,
@@ -387,7 +436,7 @@ import {
   revokeSyncAttempt,
   resetMemberCursor,
   resetSourceCursors,
-  reserveReauthReminder,
+  reserveActiveReauthReminder,
   releaseReauthReminder,
   type SourceStatsAggregation,
   type UpsertWithCursorArgs,
@@ -449,11 +498,13 @@ import {
   consumePairing,
   redeemDevicePairing,
   rotateDeviceToken,
+  bindDeviceKey,
   revokePairing,
   redeemAgentIntegrationPairing,
   cleanupExpiredPairings,
   renameDevice,
   type RelayPushConsentOutcome,
+  type DeviceRevocationInitiator,
   type CreatePairingOptions,
 } from "../data/repositories/DeviceRepository.js";
 import {
@@ -501,7 +552,7 @@ import {
   markSourceRemoved,
   markSourceCleanupDone,
   clearSourceRemoved,
-  clearSourceRemovedIfCleanupDone,
+  clearRemovedSourcesHostedBy,
 } from "../data/repositories/SourceRepository.js";
 import {
   completeSourceStreamCleanup,
@@ -540,6 +591,45 @@ import {
   deletePendingVoiceNote,
   type NewPendingVoiceNote,
 } from "../voice-notes/storage.js";
+import {
+  insertRecordingSession,
+  insertRecordingChunk,
+  finishRecordingSession,
+  abandonRecordingSession,
+  rescheduleRecordingChunk,
+  settleRecordingChunk,
+  purgeRecordingAudio,
+  setRecordingTitle,
+  dismissRecordingSuggestion,
+  type RecordingChunkSettling,
+  markRecordingSessionProjected,
+  assignRecordingVoices,
+  closeRecordingConversations,
+  setRecordingConversationTitle,
+  markRecordingConversationProjected,
+  type ClosedRecordingConversation,
+  setRecordingSpeaker,
+  setRecordingVoiceProfile,
+  deleteRecordingVoiceProfile,
+  setRecordingKnownVoice,
+  deleteRecordingKnownVoices,
+  type RecordingKnownVoice,
+  type RecordingSpeakerMapping,
+  type RecordingVoiceMatch,
+  type RecordingVoiceProfile,
+  type RecordingVoiceProfileScope,
+  addRecordingParticipant,
+  removeRecordingParticipant,
+  type NewRecordingParticipant,
+  deleteRecordingSession,
+  insertRecordingMark,
+  type NewRecordingSession,
+  type NewRecordingChunk,
+  type RecordingMark,
+  type InsertRecordingChunkOutcome,
+  type RecordingChunkSettlement,
+  type FinishRecordingOutcome,
+} from "../recordings/storage.js";
 import {
   insertAgentMessage,
   type AgentMessageRow,
@@ -656,9 +746,16 @@ import {
 } from "../data/pairing-generation-fence.js";
 import { applyTranscriptionVocabularyBatch } from "../transcribe/vocabulary/storage.js";
 import { advanceTranscriptionVocabularyRebuild } from "../transcribe/vocabulary/rebuild.js";
+import type { DeviceForgetOptions } from "../data/repositories/DeviceRetirementRepository.js";
+import type { VoiceWindow } from "../recordings/voices/voices.js";
 import type { WorthAnswer } from "../worth/answers.js";
 import type { SelfIdentitySource } from "../self-identity-sources.js";
 import type {
+  HostAgentDefaultInput,
+  HostAgentGrantCreateInput,
+  HostAgentGrantRevokeInput,
+  HostIdentityBindingInput,
+  HostIdentityUnbindInput,
   AccessPrincipalRenameInput,
   AccessRevocationInput,
   AccessConnectionLevelInput,
@@ -698,6 +795,9 @@ import type {
   ResolveSubscriptionApprovalMutation,
   RevokeSubscriptionMutation,
   ReviseSubscriptionMutation,
+  RetireConnectionSubscriptionsMutation,
+  FinalizeConnectionFiringAnswerEgressMutation,
+  SetSubscriptionStatusMutation,
   SettleSubscriptionEvaluationMutation,
   SettleSubscriptionDeliveryMutation,
   UseSubscriptionFiringAnswerAuthorityMutation,
@@ -838,6 +938,9 @@ export const writerHandlers = {
     sourceId: string,
     externalId: string,
   ) => completeDocumentRetention(db, providerId, sourceId, externalId),
+  "db.membershipInventoryContext": (db: Db, args: InventoryScope) =>
+    db.transaction(() => membershipInventoryContext(db, args))(),
+  "db.pruneMembershipInventories": (db: Db) => pruneMembershipInventories(db),
   "db.applySnapshotAbsencePlan": (
     db: Db,
     plan: SnapshotAbsencePlan,
@@ -934,8 +1037,9 @@ export const writerHandlers = {
     errorMessage: string,
     deviceId?: string,
     remediation?: SyncRemediation,
+    reporterDeviceId?: string,
   ): void => {
-    setSyncError(db, sourceId, errorMessage, deviceId ?? "", remediation);
+    setSyncError(db, sourceId, errorMessage, deviceId ?? "", remediation, reporterDeviceId);
   },
 
   "db.recoverReauthReminder": (
@@ -957,9 +1061,16 @@ export const writerHandlers = {
     deviceId: string,
     now: number,
     cfg: ReauthBackoffConfig,
+    sourceId?: string,
   ) =>
-    reserveReauthReminder(db, principal, deviceId, now, cfg.reservationTtlMs, (existing) =>
-      isReminderDue(existing, now, cfg),
+    reserveActiveReauthReminder(
+      db,
+      principal,
+      deviceId,
+      now,
+      cfg.reservationTtlMs,
+      (existing) => isReminderDue(existing, now, cfg),
+      sourceId,
     ),
   "db.releaseReauthReminder": (db: Db, token: string) => releaseReauthReminder(db, token),
   "notifications.commitReauthReminder": (
@@ -1157,6 +1268,18 @@ export const writerHandlers = {
   "access.deviceLevelSet": (db: Db, input: AccessDeviceLevelInput) => setDeviceLevel(db, input),
   "access.principalRename": (db: Db, input: AccessPrincipalRenameInput) =>
     renameAccessPrincipal(db, input),
+  "access.hostIdentityBind": (db: Db, input: HostIdentityBindingInput) =>
+    setHostIdentityBinding(db, input),
+  "access.hostIdentityUnbind": (db: Db, input: HostIdentityUnbindInput) =>
+    removeHostIdentityBinding(db, input),
+  "access.hostAgentGrantCreate": (db: Db, input: HostAgentGrantCreateInput) =>
+    createHostAgentGrant(db, input),
+  "access.hostAgentGrantRevoke": (db: Db, input: HostAgentGrantRevokeInput) =>
+    revokeHostAgentGrant(db, input),
+  "access.hostAgentDefaultSet": (db: Db, input: HostAgentDefaultInput) =>
+    setHostAgentDefault(db, input),
+  "access.hostAgentGrantSet": (db: Db, input: HostAgentGrantCreateInput) =>
+    setHostAgentGrant(db, input),
   "access.revoke": (db: Db, input: AccessRevocationInput) => revokeAccessEntity(db, input),
   "access.mcpInvocationAudit": (db: Db, input: McpToolInvocationAuditInput): boolean =>
     recordMcpToolInvocationAudit(db, input),
@@ -1189,13 +1312,14 @@ export const writerHandlers = {
       onlineDeviceIds?: readonly DeviceId[];
     },
   ) => createOrAdoptDevice(db, input),
-  "devices.deleteDevice": (db: Db, id: string) =>
-    forgetDeviceWithPermissionInvalidation(db, DeviceId(id)),
+  "devices.deleteDevice": (db: Db, id: string, options?: DeviceForgetOptions) =>
+    forgetDeviceWithPermissionInvalidation(db, DeviceId(id), options),
   "devices.revokeDevice": (
     db: Db,
     id: string,
     pairingFence?: PairingGenerationFence,
     expectedImpactFingerprint?: string,
+    revokedBy?: DeviceRevocationInitiator,
   ) =>
     withPairingGenerationFence(db, pairingFence, () =>
       revokeDeviceWithPermissionInvalidation(
@@ -1203,6 +1327,7 @@ export const writerHandlers = {
         DeviceId(id),
         Date.now(),
         expectedImpactFingerprint,
+        revokedBy,
       ),
     ),
   "devices.renameDevice": (db: Db, id: string, name: string) =>
@@ -1317,6 +1442,8 @@ export const writerHandlers = {
   "devices.revokePairing": (db: Db, pairingCode: string) => revokePairing(db, pairingCode),
   "devices.rotateDeviceToken": (db: Db, input: Parameters<typeof rotateDeviceToken>[1]) =>
     rotateDeviceToken(db, input),
+  "devices.bindDeviceKey": (db: Db, id: string, devicePublicKey: string) =>
+    bindDeviceKey(db, DeviceId(id), devicePublicKey),
   "devices.redeemAgentIntegrationPairing": (
     db: Db,
     input: Parameters<typeof redeemAgentIntegrationPairing>[1],
@@ -1508,6 +1635,7 @@ export const writerHandlers = {
     memberScopedParams: readonly string[],
     replicaVersionPolicy?: "source-updated-at",
     pairingFence?: PairingGenerationFence,
+    contractAuthorityDeviceId?: string,
   ) =>
     withPairingGenerationFence(db, pairingFence, () =>
       prepareSourceModeTransition(
@@ -1518,6 +1646,7 @@ export const writerHandlers = {
         undefined,
         memberScopedParams,
         replicaVersionPolicy,
+        contractAuthorityDeviceId === undefined ? undefined : DeviceId(contractAuthorityDeviceId),
       ),
     ),
   "sources.adoptModeTransitionBatch": (db: Db, id: string) =>
@@ -1542,8 +1671,8 @@ export const writerHandlers = {
     markSourceRemoved(db, SourceId(id), opts),
   "sources.markSourceCleanupDone": (db: Db, id: string) => markSourceCleanupDone(db, SourceId(id)),
   "sources.clearSourceRemoved": (db: Db, id: string) => clearSourceRemoved(db, SourceId(id)),
-  "sources.clearSourceRemovedIfCleanupDone": (db: Db, id: string) =>
-    clearSourceRemovedIfCleanupDone(db, SourceId(id)),
+  "sources.clearRemovedSourcesHostedBy": (db: Db, deviceId: string, sourceTypes: string[]) =>
+    clearRemovedSourcesHostedBy(db, DeviceId(deviceId), sourceTypes),
   "sources.upsertDocumentProfiles": (
     db: Db,
     entries: readonly SourceDocumentProfileEntry[],
@@ -1767,7 +1896,8 @@ export const writerHandlers = {
     failure?: AnswerFailureSummary,
   ): boolean => failAnswerTask(db, taskId, ownerId, now, failure),
   "privacy.approvalResolve": (db: Db, input: ResolveApprovalInput) =>
-    resolvePrivacyApproval(db, input),
+    // A decision may wait in the writer queue past the presented deadline.
+    resolvePrivacyApproval(db, { ...input, now: Date.now() }),
   "privacy.approvalsExpire": (db: Db, now: number): number => expirePrivacyApprovals(db, now),
   "privacy.answersRecover": (db: Db, now: number): number => recoverInterruptedAnswerTasks(db, now),
   "privacy.auditAppend": (db: Db, inputs: ReadonlyArray<AppendAnswerAuditEventInput>): void =>
@@ -1801,19 +1931,10 @@ export const writerHandlers = {
     settleAnswerCompletionDelivery(db, input),
   "subscriptions.create": (db: Db, input: CreateSubscriptionMutation) =>
     createSubscription(db, input),
-  "subscriptions.setStatus": (
-    db: Db,
-    input: {
-      subscriptionId: string;
-      integrationDeviceId: string;
-      expectedRevision: number;
-      status: "active" | "paused";
-      policyRevision: string;
-      updatedAt: number;
-    },
-  ) => setSubscriptionStatus(db, input),
+  "subscriptions.setStatus": (db: Db, input: SetSubscriptionStatusMutation) =>
+    setSubscriptionStatus(db, input),
   "subscriptions.resolveApproval": (db: Db, input: ResolveSubscriptionApprovalMutation) =>
-    resolveSubscriptionApproval(db, input),
+    resolveSubscriptionApproval(db, { ...input, resolvedAt: Date.now() }),
   "subscriptions.privacyReviewRecord": (db: Db, input: RecordSubscriptionPrivacyReviewMutation) =>
     recordSubscriptionPrivacyReview(db, input),
   "subscriptions.revoke": (db: Db, input: RevokeSubscriptionMutation) =>
@@ -1851,6 +1972,66 @@ export const writerHandlers = {
     input: FinalizeSubscriptionFiringAnswerEgressMutation,
   ) => finalizeSubscriptionFiringAnswerEgress(db, input),
   "subscriptions.expire": (db: Db, now: number): number => expireSubscriptions(db, now),
+  "subscriptions.retireConnections": (db: Db, input: RetireConnectionSubscriptionsMutation) =>
+    retireConnectionSubscriptions(db, input),
+  "subscriptions.connectionAnswerEgressFinalize": (
+    db: Db,
+    input: FinalizeConnectionFiringAnswerEgressMutation,
+  ) => finalizeConnectionFiringAnswerEgress(db, input),
+  "mcpEvents.subscribe": (db: Db, input: WebhookSubscribeInput): WebhookSubscribeResult =>
+    subscribeWebhook(db, input),
+  "mcpEvents.unsubscribe": (db: Db, input: { id: string; grantId: string; now: number }) =>
+    unsubscribeWebhook(db, input),
+  "mcpEvents.setConnectionHook": (db: Db, input: Parameters<typeof setConnectionHook>[1]) =>
+    setConnectionHook(db, input),
+  "mcpEvents.removeConnectionHook": (db: Db, input: Parameters<typeof removeConnectionHook>[1]) =>
+    removeConnectionHook(db, input),
+  "mcpEvents.setWatchHook": (db: Db, input: Parameters<typeof setWatchHook>[1]) =>
+    setWatchHook(db, input),
+  "mcpEvents.proposeWatchHook": (db: Db, input: Parameters<typeof proposeWatchHook>[1]) =>
+    proposeWatchHook(db, input),
+  "mcpEvents.confirmWatchHook": (db: Db, input: Parameters<typeof confirmWatchHook>[1]) =>
+    confirmWatchHook(db, input),
+  "mcpEvents.removeWatchHook": (db: Db, input: Parameters<typeof removeWatchHook>[1]) =>
+    removeWatchHook(db, input),
+  "watchInstructions.save": (db: Db, input: Parameters<typeof saveWatchInstructions>[1]) =>
+    saveWatchInstructions(db, input),
+  "watchInstructions.requestChange": (
+    db: Db,
+    input: Parameters<typeof requestWatchInstructionsChange>[1],
+  ) => requestWatchInstructionsChange(db, input),
+  "watchInstructions.decide": (
+    db: Db,
+    input: Parameters<typeof decideWatchInstructionsChange>[1],
+  ) => decideWatchInstructionsChange(db, { ...input, now: Date.now() }),
+  "watchInstructions.remove": (db: Db, input: Parameters<typeof removeWatchInstructions>[1]) =>
+    removeWatchInstructions(db, input),
+  "mcpEvents.claim": (db: Db, input: { now: number; limit: number }): ClaimedWebhookDelivery[] =>
+    claimWebhookDeliveries(db, input),
+  "mcpEvents.settle": (db: Db, input: Parameters<typeof settleWebhookDelivery>[1]) =>
+    settleWebhookDelivery(db, input),
+  "mcpEvents.prune": (db: Db, input: { now: number; limit: number }) => pruneMcpEvents(db, input),
+  "mcpEvents.issueTicket": (db: Db, input: Parameters<typeof issueEventTicket>[1]) =>
+    issueEventTicket(db, input),
+  "mcpEvents.revokeTickets": (db: Db, input: Parameters<typeof revokeEventTickets>[1]) =>
+    revokeEventTickets(db, input),
+  "mcpEvents.openStream": (db: Db, input: Parameters<typeof openEventStream>[1]) =>
+    openEventStream(db, input),
+  "mcpEvents.closeStream": (db: Db, input: Parameters<typeof closeEventStream>[1]) =>
+    closeEventStream(db, input),
+  "mcpEvents.closeAllStreams": (db: Db, now: number) => closeAllEventStreams(db, now),
+  "mcpEvents.recordStreamDeliveries": (
+    db: Db,
+    input: Parameters<typeof recordStreamDeliveries>[1],
+  ) => recordStreamDeliveries(db, input),
+  "subscriptions.claimFiringFollowUps": (
+    db: Db,
+    input: { now: number; limit: number; streamClosedMs?: number },
+  ) => claimFiringFollowUps(db, input),
+  "subscriptions.recordFiringOwnerTold": (
+    db: Db,
+    input: { firingId: string; reason: FiringFollowUpReason; now: number },
+  ) => recordFiringOwnerTold(db, input),
   "subscriptions.reconcilePolicy": (db: Db, policyRevision: string, reconciledAt: number): number =>
     reconcileSubscriptionsPolicy(db, policyRevision, reconciledAt),
   "cognition.bootstrapMarkProcessed": (db: Db, docIds: readonly string[], nowIso: string): number =>
@@ -2049,6 +2230,95 @@ export const writerHandlers = {
   "voiceNotes.reschedule": (db: Db, noteId: string, attempts: number, nextAttemptAt: string) =>
     reschedulePendingVoiceNote(db, noteId, attempts, nextAttemptAt),
   "voiceNotes.delete": (db: Db, noteId: string) => deletePendingVoiceNote(db, noteId),
+  // Recorded conversations: a phone's session and its uploaded chunks, and
+  // the transcription queue's bookkeeping over them.
+  "recordings.createSession": (db: Db, session: NewRecordingSession): boolean =>
+    insertRecordingSession(db, session),
+  "recordings.insertChunk": (db: Db, chunk: NewRecordingChunk): InsertRecordingChunkOutcome =>
+    insertRecordingChunk(db, chunk),
+  "recordings.finishSession": (
+    db: Db,
+    id: string,
+    chunkCount: number,
+    endedAt: string,
+    now: string,
+  ): FinishRecordingOutcome => finishRecordingSession(db, id, chunkCount, endedAt, now),
+  "recordings.abandonSession": (db: Db, id: string, now: string): boolean =>
+    abandonRecordingSession(db, id, now),
+  "recordings.rescheduleChunk": (
+    db: Db,
+    sessionId: string,
+    seq: number,
+    attempts: number,
+    nextAttemptAt: string,
+  ) => rescheduleRecordingChunk(db, sessionId, seq, attempts, nextAttemptAt),
+  "recordings.settleChunk": (
+    db: Db,
+    sessionId: string,
+    seq: number,
+    outcome: RecordingChunkSettlement,
+    settling: RecordingChunkSettling,
+  ): boolean => settleRecordingChunk(db, sessionId, seq, outcome, settling),
+  "recordings.purgeAudio": (db: Db, settledBefore: string): number =>
+    purgeRecordingAudio(db, settledBefore),
+  "recordings.setTitle": (db: Db, id: string, title: string | null): boolean =>
+    setRecordingTitle(db, id, title),
+  "recordings.dismissSuggestion": (
+    db: Db,
+    sessionId: string,
+    key: string,
+    dismissedAt: string,
+  ): boolean => dismissRecordingSuggestion(db, sessionId, key, dismissedAt),
+  "recordings.markProjected": (db: Db, id: string, revision: number) =>
+    markRecordingSessionProjected(db, id, revision),
+  "recordings.assignVoices": (
+    db: Db,
+    sessionId: string,
+    chunks: Array<{ seq: number; windows: VoiceWindow[] }>,
+    matches: RecordingVoiceMatch[] = [],
+  ) => assignRecordingVoices(db, sessionId, chunks, matches),
+  "recordings.setVoiceProfile": (db: Db, profile: RecordingVoiceProfile) =>
+    setRecordingVoiceProfile(db, profile),
+  "recordings.deleteVoiceProfile": (db: Db, scope: RecordingVoiceProfileScope): boolean =>
+    deleteRecordingVoiceProfile(db, scope),
+  "recordings.setKnownVoice": (db: Db, voice: RecordingKnownVoice) =>
+    setRecordingKnownVoice(db, voice),
+  "recordings.deleteKnownVoices": (db: Db, id?: string): number =>
+    deleteRecordingKnownVoices(db, id),
+  "recordings.closeConversations": (
+    db: Db,
+    sessionId: string,
+    spans: ClosedRecordingConversation[],
+    closedAt: string,
+  ): number => closeRecordingConversations(db, sessionId, spans, closedAt),
+  "recordings.setConversationTitle": (
+    db: Db,
+    sessionId: string,
+    n: number,
+    title: string | null,
+  ): boolean => setRecordingConversationTitle(db, sessionId, n, title),
+  "recordings.markConversationProjected": (
+    db: Db,
+    sessionId: string,
+    n: number,
+    contentHash: string | null,
+  ) => markRecordingConversationProjected(db, sessionId, n, contentHash),
+  "recordings.setSpeaker": (
+    db: Db,
+    sessionId: string,
+    speaker: number,
+    mapping: RecordingSpeakerMapping,
+  ): boolean => setRecordingSpeaker(db, sessionId, speaker, mapping),
+  "recordings.addParticipant": (
+    db: Db,
+    sessionId: string,
+    participant: NewRecordingParticipant,
+    addedAt: string,
+  ): boolean => addRecordingParticipant(db, sessionId, participant, addedAt),
+  "recordings.removeParticipant": (db: Db, sessionId: string, key: string): boolean =>
+    removeRecordingParticipant(db, sessionId, key),
+  "recordings.deleteSession": (db: Db, id: string): boolean => deleteRecordingSession(db, id),
+  "recordings.addMark": (db: Db, mark: RecordingMark): boolean => insertRecordingMark(db, mark),
   "notes.applyTranscript": (db: Db, id: string, expected: string, text: string, nowIso: string) =>
     applyNoteEntryTranscript(db, id, expected, text, nowIso),
 
@@ -2067,11 +2337,6 @@ export const writerHandlers = {
   // already-active version is a no-op. Single transaction inside the
   // helper, so this op doesn't need to yield.
   "nearDup.bumpAlgo": (db: Db, config: ResolvedNearDupConfig) => bumpNearDupAlgo(db, config),
-  // One-shot pass through the four near-dup tables, deleting up to
-  // `chunkSize` rows tagged with non-active algos. Returns
-  // `{cleared, done}` — the periodic task calls this in a loop until
-  // `done: true`. Not yieldable; one pass fits in <100ms.
-  "nearDup.algoSweepStep": (db: Db, config: ResolvedNearDupConfig) => algoSweepStep(db, config),
   "nearDup.generationSweepStep": (db: Db, config: ResolvedNearDupConfig) =>
     generationSweepStep(db, config),
   // OCC dirty-mark for the DF refresh job. Direct callers (admin
@@ -2440,6 +2705,16 @@ export const writerYieldableHandlers = {
       retargeted: result.retargeted,
     };
   },
+
+  /**
+   * One pass through the four near-dup tables, deleting up to
+   * `algoSweepChunkSize` rows per table tagged with non-active algos. The
+   * token is checked after each delete; a preempted pass returns what it
+   * cleared with `done: false`, and the periodic task's next tick runs a
+   * fresh pass, so there is no resume state to carry.
+   */
+  "nearDup.algoSweepStep": (db: Db, token: PreemptToken, config: ResolvedNearDupConfig) =>
+    algoSweepStep(db, config, { token }),
 
   /**
    * Yieldable apply of a NearDupApplyBatch. Bounded chunk transactions

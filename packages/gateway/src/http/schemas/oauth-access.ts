@@ -3,6 +3,12 @@
 
 import { z } from "zod";
 
+import {
+  WATCH_APPROVAL_MODES,
+  WATCHES_NEED_ANSWER_MESSAGE,
+  watchesLackAnswerOverEverySource,
+} from "../../access/store-rules.js";
+
 export const oauthRegisterBody = z
   .object({
     client_name: z
@@ -88,18 +94,15 @@ const accessSources = z
       });
     }
   });
+/** Notes names no sources: it does not read the corpus. */
+const noAccessSources = z
+  .object({ mode: z.literal("all"), sourceIds: z.array(z.string()).length(0) })
+  .strict();
 const accessRules = z
   .array(
     z.discriminatedUnion("capability", [
       z.object({ capability: z.literal("direct"), sources: accessSources }).strict(),
-      z
-        .object({
-          capability: z.literal("notes"),
-          sources: z
-            .object({ mode: z.literal("all"), sourceIds: z.array(z.string()).length(0) })
-            .strict(),
-        })
-        .strict(),
+      z.object({ capability: z.literal("notes"), sources: noAccessSources }).strict(),
       z
         .object({
           capability: z.literal("answer"),
@@ -108,13 +111,17 @@ const accessRules = z
             z.object({ mode: z.literal("reviewed"), policyFamilyId: z.string().uuid() }).strict(),
             z.object({ mode: z.literal("unreviewed") }).strict(),
           ]),
+          watches: z.enum(WATCH_APPROVAL_MODES).optional(),
         })
         .strict(),
     ]),
   )
   .min(1)
   .max(3)
-  .refine((rules) => new Set(rules.map((rule) => rule.capability)).size === rules.length);
+  .refine((rules) => new Set(rules.map((rule) => rule.capability)).size === rules.length)
+  .refine((rules) => !watchesLackAnswerOverEverySource(rules), {
+    message: WATCHES_NEED_ANSWER_MESSAGE,
+  });
 
 const accessName = z.string().trim().min(1).max(120);
 
@@ -246,4 +253,39 @@ export const accessExecutionBindingBody = z
  */
 export const accessExecutionReissueBody = z
   .object({ clientId: z.string().min(1).max(256) })
+  .strict();
+
+export const accessHostIdentityBody = z
+  .object({
+    issuer: z.string().min(1).max(2_048),
+    audience: z.string().min(1).max(2_048),
+  })
+  .strict();
+
+export const accessHostIdentityCheckBody = z
+  .object({ issuer: z.string().min(1).max(2_048) })
+  .strict();
+
+export const accessHostAgentDefaultBody = z
+  .object({
+    person: z.string().min(1).max(320),
+    levelId: z.string().uuid(),
+  })
+  .strict();
+
+export const accessHostAgentDefaultQuery = z
+  .object({ person: z.string().min(1).max(320) })
+  .strict();
+
+/** `levelId: null` denies the agent any access, whatever the person's default. */
+export const accessHostAgentBody = z
+  .object({
+    person: z.string().min(1).max(320),
+    agent: z.string().min(1).max(160),
+    levelId: z.string().uuid().nullable(),
+  })
+  .strict();
+
+export const accessHostAgentRevokeQuery = z
+  .object({ fallback: z.literal("default").optional() })
   .strict();

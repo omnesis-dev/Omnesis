@@ -34,15 +34,17 @@
  * without either a real child process or the native deps.
  */
 
+import { createRequire } from "node:module";
 import { createLogger, ownedProcessCleanupReceipt } from "@omnesis/core";
-import { PCM_SAMPLE_RATE, decodeToPcm16kMono, type AudioDecoder } from "./audio-decode.js";
+import { type AudioDecoder } from "./audio-decode.js";
+import { transcribeAudio } from "./transcribe-audio.js";
 import {
   encodeFrame,
   type WhisperRequestHeader,
   type WhisperWorkerMessage,
 } from "./whisper-worker-protocol.js";
 import { adaptTranscriptionVocabulary } from "./vocabulary-adapter.js";
-import { transcribeInChunks, type ChunkTranscript } from "./chunks.js";
+import { type ChunkTranscript } from "./chunks.js";
 import type { TranscribeCapability, TranscriptionResult } from "@omnesis/core";
 
 const log = createLogger("gateway:transcribe:whisper");
@@ -66,20 +68,19 @@ import {
 
 export type WhisperModuleLoader = () => Promise<{ Whisper: unknown }>;
 
-/** Default loader: import the optional `smart-whisper` native module. */
-export const defaultWhisperLoader: WhisperModuleLoader = () =>
-  import(SMART_WHISPER_SPECIFIER) as Promise<{ Whisper: unknown }>;
+const requireWhisper = createRequire(import.meta.url);
 
 /**
- * Why a local Whisper model cannot run when `whisperDepsAvailable` is false.
- * `smart-whisper` is an optional dependency that compiles whisper.cpp when
- * Omnesis is installed and is left out where that build fails: on a host
- * without a C/C++ toolchain, and on Linux with GCC 14 or later, whose compiler
- * rejects the whisper.cpp source it bundles (#891). Installing again does not
- * help there, so the message points at a transcription server instead.
+ * The CommonJS runtime can become usable after its native addon or home is
+ * repaired. Node removes failed CommonJS loads from its cache, allowing the
+ * next runtime probe to retry initialization in the same gateway process.
  */
+export const defaultWhisperLoader: WhisperModuleLoader = async () =>
+  requireWhisper(SMART_WHISPER_SPECIFIER) as { Whisper: unknown };
+
+/** A failed import can mean a missing build, permissions, or a native loader error. */
 export const LOCAL_WHISPER_UNAVAILABLE =
-  "Local Whisper models cannot run on this gateway: their whisper.cpp engine could not be built on this machine when Omnesis was installed. Assign the transcriber to a transcription server instead.";
+  "Local Whisper models cannot run on this gateway: their whisper.cpp runtime could not be loaded. Check the gateway logs for the import error, or assign the transcriber to a transcription server.";
 
 /** Whether the local-transcription native module is installed and loads. */
 export async function whisperDepsAvailable(
@@ -90,6 +91,9 @@ export async function whisperDepsAvailable(
     return typeof (mod as { Whisper?: unknown })?.Whisper === "function";
   } catch (error) {
     if (ownedProcessCleanupReceipt(error)) throw error;
+    log.warn(
+      `Local Whisper runtime import failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
     return false;
   }
 }
@@ -133,7 +137,7 @@ export class WhisperTranscriber implements TranscribeCapability {
   private readonly offloadSeconds: number;
   private readonly requestTimeoutMs: number | undefined;
   private readonly spawnWorker: WhisperWorkerSpawner;
-  private readonly decodeAudio: AudioDecoder;
+  private readonly decodeAudio?: AudioDecoder;
   private worker: WhisperWorkerProcess | null = null;
   private startingWorker: WhisperWorkerProcess | null = null;
   private starting: Promise<WhisperWorkerProcess> | null = null;
@@ -160,9 +164,7 @@ export class WhisperTranscriber implements TranscribeCapability {
     this.offloadSeconds = opts.offloadSeconds ?? DEFAULT_OFFLOAD_SECONDS;
     this.requestTimeoutMs = opts.requestTimeoutMs;
     this.spawnWorker = opts.spawnWorker ?? defaultWhisperSpawner;
-    this.decodeAudio =
-      opts.decodeAudio ??
-      ((bytes, _mime, options) => decodeToPcm16kMono(bytes, { signal: options?.signal }));
+    this.decodeAudio = opts.decodeAudio;
   }
 
   cleanupFailure(): unknown {
@@ -245,7 +247,11 @@ export class WhisperTranscriber implements TranscribeCapability {
     this.pending.delete(msg.id);
     clearTimeout(pending.timer);
     if (msg.type === "result")
-      pending.resolve({ text: msg.text, ...(msg.language ? { language: msg.language } : {}) });
+      pending.resolve({
+        text: msg.text,
+        ...(msg.language ? { language: msg.language } : {}),
+        ...(msg.segments ? { segments: msg.segments } : {}),
+      });
     else pending.reject(new Error(msg.error));
   }
 
@@ -334,7 +340,6 @@ export class WhisperTranscriber implements TranscribeCapability {
     signal: AbortSignal,
   ): Promise<TranscriptionResult> {
     signal.throwIfAborted();
-    const pcm = await this.decodeAudio(audio, mimeType, { signal });
     this.assertOpen();
     signal.throwIfAborted();
     const vocabularyHint = opts?.vocabulary
@@ -343,19 +348,25 @@ export class WhisperTranscriber implements TranscribeCapability {
           maxPromptTokens: opts.maxPromptTokens,
         })
       : undefined;
-    const { text, language } = await transcribeInChunks(
-      pcm,
-      { minTimeoutMs: opts?.minTimeoutMs },
-      (chunk, ms) =>
+    const { text, language, segments, durationSec } = await transcribeAudio(
+      audio,
+      mimeType,
+      { decodeAudio: this.decodeAudio, signal, minTimeoutMs: opts?.minTimeoutMs },
+      (chunk, ms, chunkSignal) =>
         this.request(
           chunk,
           opts?.language ?? "auto",
           vocabularyHint,
           this.requestTimeoutMs ?? ms,
-          signal,
+          chunkSignal,
         ),
     );
-    return { text, language, durationSec: pcm.length / PCM_SAMPLE_RATE };
+    return {
+      text,
+      language,
+      durationSec,
+      ...(segments ? { segments } : {}),
+    };
   }
 
   /** A chunk's deadline covers cold model loading as well as inference. */

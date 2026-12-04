@@ -302,6 +302,7 @@ export function PctBar({ pct }) {
     <div class="index-pctbar ${tone}">
       <div class="index-pctbar-fill" style=${`width: ${p}%`}></div>
       <span class="index-pctbar-label">${Math.round(p)}%</span>
+      <span class="index-pctbar-fill-label" aria-hidden="true" style=${`clip-path: inset(0 ${100 - p}% 0 0)`}>${Math.round(p)}%</span>
     </div>
   `;
 }

@@ -107,6 +107,15 @@ export function parseRoute() {
     return { view: "people", tab: "rules", query: "" };
   }
 
+  // /portal/sources/add[/<type>] — the Add a source page: the catalogue, or
+  // one source type's flow. Matched before a source's own pages, whose ids
+  // carry an account and never read as `add`.
+  const addSourceMatch = path.match(/^\/portal\/sources\/add(?:\/([^/]+))?\/?$/);
+  if (addSourceMatch) {
+    const sourceType = addSourceMatch[1] ? decodePathSegment(addSourceMatch[1]) : null;
+    return { view: "sources", addSource: true, sourceType };
+  }
+
   const sourceRecentMatch = path.match(/^\/portal\/sources\/(.+?)\/recent\/?$/);
   if (sourceRecentMatch) {
     return { view: "source-recent", sourceId: decodeURIComponent(sourceRecentMatch[1]) };
@@ -132,6 +141,15 @@ export function parseRoute() {
     const taskView = TASK_VIEW_KEYS.includes(tasksMatch[1]) ? tasksMatch[1] : "today";
     const focusTaskId = new URLSearchParams(location.search).get("task");
     return { view: "tasks", taskView, ...(focusTaskId ? { focusTaskId } : {}) };
+  }
+
+  // /portal/recordings[/<id>] — recorded conversations (experimental): the
+  // list, or one recording with its speakers and chunks.
+  const recordingsMatch = path.match(/^\/portal\/recordings(?:\/([^/]+))?\/?$/);
+  if (recordingsMatch) {
+    if (!recordingsMatch[1]) return { view: "recordings", recordingId: null };
+    const recordingId = decodePathSegment(recordingsMatch[1]);
+    return { view: "recordings", recordingId };
   }
 
   if (path === "/portal/capture" || path === "/portal/capture/") {
@@ -176,6 +194,18 @@ export function parseRoute() {
       tab: "access",
       modelsSection: null,
       accessLevelId,
+    };
+  }
+
+  // Gateway-wide approval delegation is configured from the Access inventory.
+  if (/^\/portal\/settings\/(?:access\/)?approval-hook\/?$/.test(path)) {
+    const canonicalPath = "/portal/settings/access/approval-hook";
+    return {
+      view: "settings",
+      tab: "access",
+      modelsSection: null,
+      accessApprovalHook: true,
+      ...(path.replace(/\/$/, "") === canonicalPath ? {} : { redirectTo: canonicalPath + location.search }),
     };
   }
 
@@ -265,6 +295,9 @@ export function parseRoute() {
       modelsSection,
       ...(pairRequest ? { pair: pairRequest } : {}),
       ...(deviceRequest ? { device: deviceRequest } : {}),
+      ...(deviceRequest && ["repair", "forget"].includes(new URLSearchParams(location.search).get("deviceAction"))
+        ? { deviceAction: new URLSearchParams(location.search).get("deviceAction") }
+        : {}),
       // Carry the query string across the rewrite: a tab that grows URL-carried
       // state must not lose it just because the caller used an older spelling.
       ...(isCanonical ? {} : { redirectTo: `${canonicalPath}${location.search}` }),
@@ -306,6 +339,20 @@ export function parseRoute() {
       watchId: null,
       watchFiringId: null,
       ...(path.startsWith("/portal/watches/") ? {} : { redirectTo: canonical }),
+    };
+  }
+
+  // /portal/watches/compiles/<runId> — how a watch request was compiled.
+  const watchCompileMatch = path.match(/^\/portal\/watches\/compiles\/([^/]+)\/?$/);
+  if (watchCompileMatch) {
+    const watchCompileId = decodePathSegment(watchCompileMatch[1]);
+    if (watchCompileId === null) return { view: "search" };
+    return {
+      view: "watches",
+      watchApprovalId: null,
+      watchId: null,
+      watchFiringId: null,
+      watchCompileId,
     };
   }
 
@@ -407,6 +454,36 @@ export function parseRoute() {
       conversationId,
       taskId: null,
       directTab: false,
+      directSessionId: null,
+    };
+  }
+
+  // One watch review, opened from the Audit page's Watches tab.
+  const watchReviewMatch = path.match(/^\/portal\/audit\/watches\/reviews\/([^/]+)\/?$/);
+  if (watchReviewMatch) {
+    const watchReviewId = decodePathSegment(watchReviewMatch[1]);
+    if (watchReviewId === null) return { view: "search" };
+    return {
+      view: "privacy",
+      approvalId: null,
+      conversationId: null,
+      taskId: null,
+      directTab: false,
+      watchesTab: true,
+      watchReviewId,
+      directSessionId: null,
+    };
+  }
+
+  // Watch activity by connected agents: the Audit page's Watches tab.
+  if (/^\/portal\/audit\/watches\/?$/.test(path)) {
+    return {
+      view: "privacy",
+      approvalId: null,
+      conversationId: null,
+      taskId: null,
+      directTab: false,
+      watchesTab: true,
       directSessionId: null,
     };
   }

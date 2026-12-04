@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Migrations identified by key.
+ *
+ * Every migration after the numbered chain (`LEGACY_SCHEMA_HEAD`) lives here.
+ * A database records the keys it has applied in `applied_migrations`, and the
+ * runner applies, in list order, every key it has not. A key is permanent: a
+ * migration ported from a fork or cherry-picked onto a release branch keeps
+ * its key, so a database that already ran it never runs it again under
+ * another name. An obsolete migration becomes a no-op tombstone under the
+ * same key rather than being removed.
+ *
+ * Because a release branch or a fork can apply these in a different order
+ * than this list does, each `up` must reach the same schema whichever of the
+ * other migrations already ran; the convergence test
+ * (`migration-convergence.test.ts`) replays every recorded release's order to
+ * prove it. Like every migration, `up` must also be idempotent.
+ *
+ * To add one, append an entry whose key is today's date and a short name, and
+ * decide `invalidatesSourceCursors` explicitly.
+ */
+
+import { createHash } from "node:crypto";
+import { addRealtimeCallingLabFeature } from "../lab/store.js";
+import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
+import { createReplicaSnapshotObservationsTable } from "./migration-replica-snapshot-observations.js";
+import { addApprovalHookAttribution } from "./migration-approval-hook.js";
+import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
+import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js";
+import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
+import { addWatchHookColumns } from "./migration-watch-hooks.js";
+import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
+import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
+import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
+import type { Db } from "./types.js";
+
+export interface KeyedMigration {
+  /** `YYYY-MM-DD-short-name`. Unique and never reused or renamed. */
+  readonly key: string;
+  /** One-line description, used in logs and `applied_migrations.description`. */
+  readonly description: string;
+  /**
+   * Runs `up` outside the runner's transaction, for SQLite's 12-step rebuild
+   * of a table other tables reference. Such a migration owns its BEGIN/COMMIT
+   * and verifies itself with `PRAGMA foreign_key_check` before committing; the
+   * runner records the key only after `up` returns.
+   */
+  readonly ownTransaction?: boolean;
+  /**
+   * The migration changes how the gateway interprets a stored sync cursor, so
+   * a gateway that does not know it must not resume from a cursor written
+   * after it. Required on every keyed migration: each one is decided on.
+   * Cursor writes are stamped with every flagged key the writing build knows
+   * (`CURSOR_COMPAT_KEYS`), and a gateway that does not know one of a row's
+   * keys resets that source.
+   */
+  readonly invalidatesSourceCursors: boolean;
+  /** Imperative body. Runs inside a transaction unless `ownTransaction` is set. */
+  up(db: Db): void;
+}
+
+/**
+ * The keyed migrations a database has applied, one row per key. Created by
+ * `runSchemaSetup` and again, in the same transaction, when the runner puts a
+ * database into keyed mode.
+ */
+export function createAppliedMigrationsTable(db: Db): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS applied_migrations (
+      key TEXT PRIMARY KEY,
+      description TEXT NOT NULL,
+      applied_at INTEGER NOT NULL,
+      duration_ms INTEGER NOT NULL
+    )
+  `);
+}
+
+export function tableExists(db: Db, table: string): boolean {
+  return (
+    db
+      .prepare<[string], { present: number }>(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?",
+      )
+      .get(table) !== undefined
+  );
+}
+
+export function hasColumn(db: Db, table: string, column: string): boolean {
+  return db
+    .prepare<[string], { name: string }>("SELECT name FROM pragma_table_info(?)")
+    .all(table)
+    .some((row) => row.name === column);
+}
+
+/**
+ * A value that changes whenever a migration is applied to `db`: the
+ * `user_version` of a numbered database, or a digest of the applied keys of a
+ * keyed one. Stores derived from `omnesis.db` compare it with the value they
+ * last reconciled against.
+ */
+export function migrationGeneration(db: Db): string {
+  const version =
+    db.prepare<[], { user_version: number }>("PRAGMA user_version").get()?.user_version ?? 0;
+  if (version !== KEYED_SCHEMA_VERSION) return String(version);
+  const keys = tableExists(db, "applied_migrations")
+    ? db
+        .prepare<[], { key: string }>("SELECT key FROM applied_migrations ORDER BY key")
+        .all()
+        .map((row) => row.key)
+    : [];
+  return `keyed:${createHash("sha256").update(keys.join("\n")).digest("hex").slice(0, 16)}`;
+}
+
+/** The shape every key takes. */
+export const MIGRATION_KEY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * Ordered keyed migrations. Append only; see the module comment.
+ */
+export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
+  {
+    key: "2026-12-01-sync-cursor-compat-keys",
+    description: "stamp each sync cursor with the keyed migrations that changed cursors",
+    invalidatesSourceCursors: false,
+    up(db) {
+      if (!hasColumn(db, "sync_state", "cursor_compat_keys")) {
+        db.exec("ALTER TABLE sync_state ADD COLUMN cursor_compat_keys TEXT NOT NULL DEFAULT ''");
+      }
+    },
+  },
+  {
+    key: "2026-12-02-realtime-calling-lab",
+    description: "add the explicit real-time calling Lab opt-in",
+    invalidatesSourceCursors: false,
+    up: addRealtimeCallingLabFeature,
+  },
+  {
+    key: "2026-12-02-mcp-watch-events",
+    description:
+      "let MCP connections own watches: grant-owned subscriptions, and the MCP Events tables",
+    // Rebuilds `subscriptions`, which other tables reference, so it toggles
+    // foreign keys and owns its transaction.
+    ownTransaction: true,
+    invalidatesSourceCursors: false,
+    up: migrateMcpWatchEvents,
+  },
+  {
+    key: "2026-12-02-watch-firing-delivery",
+    description: "record what became of each watch firing: route, delivered, handled, gave up",
+    invalidatesSourceCursors: false,
+    up: migrateWatchFiringDelivery,
+  },
+  {
+    key: "2026-12-02-watch-agent-hosts",
+    description:
+      "record the agent host agent that keeps each connection watch, and the connection's own hook",
+    invalidatesSourceCursors: false,
+    up: addWatchAgentHostColumns,
+  },
+  {
+    key: "2026-12-03-watch-hooks",
+    description: "let a watch deliver to its own hook: a signed webhook or a Claude scheduled task",
+    invalidatesSourceCursors: false,
+    up: addWatchHookColumns,
+  },
+  {
+    key: "2026-12-03-mcp-event-streams",
+    description: "record MCP Events push streams and the delivery tickets that open one per watch",
+    invalidatesSourceCursors: false,
+    up: createMcpEventStreamTables,
+  },
+  {
+    key: "2026-12-03-watch-instructions",
+    description:
+      "keep what a connection's watch says to do when it fires, and a change waiting for the owner",
+    invalidatesSourceCursors: false,
+    up: createWatchInstructionsTable,
+  },
+  {
+    key: "2026-12-03-snapshot-membership-coverage",
+    description: "retain full-history membership authority on corroborated omission evidence",
+    invalidatesSourceCursors: false,
+    up(db) {
+      for (const table of ["document_absences", "replica_deletion_claims"]) {
+        if (!hasColumn(db, table, "membership_coverage"))
+          db.exec(`ALTER TABLE ${table} ADD COLUMN membership_coverage TEXT
+            CHECK (membership_coverage IS NULL OR membership_coverage = 'all-history')`);
+        if (!hasColumn(db, table, "membership_coverage_nonce"))
+          db.exec(`ALTER TABLE ${table} ADD COLUMN membership_coverage_nonce TEXT`);
+      }
+      createReplicaSnapshotObservationsTable(db);
+      // Older keyed binaries may reopen additive migrations. Their writes must
+      // not leave a certificate on evidence they changed without coverage.
+      db.exec(`CREATE TRIGGER IF NOT EXISTS document_absences_revoke_coverage
+        AFTER UPDATE OF observations, first_absent_at, last_absent_at, generation, provider_id, source_id, stream_id, external_id ON document_absences
+        WHEN OLD.membership_coverage IS NOT NULL AND NEW.membership_coverage_nonce IS OLD.membership_coverage_nonce
+        BEGIN UPDATE document_absences SET membership_coverage = NULL WHERE document_id = NEW.document_id; END;
+        CREATE TRIGGER IF NOT EXISTS replica_claims_revoke_coverage
+        AFTER UPDATE OF omissions, first_omitted_at, last_omitted_at, role, namespace, source_id, external_id, device_id ON replica_deletion_claims
+        WHEN OLD.membership_coverage IS NOT NULL AND NEW.membership_coverage_nonce IS OLD.membership_coverage_nonce
+        BEGIN UPDATE replica_deletion_claims SET membership_coverage = NULL
+          WHERE namespace = NEW.namespace AND source_id = NEW.source_id
+            AND external_id = NEW.external_id AND device_id = NEW.device_id; END;`);
+    },
+  },
+  {
+    key: "2026-12-03-staged-membership-inventories",
+    description: "stage bounded whole-source membership with replay-safe scope generations",
+    invalidatesSourceCursors: false,
+    up: createMembershipInventoryTables,
+  },
+  {
+    key: "2026-12-03-approval-hook-attribution",
+    description: "attribute watch privacy decisions to the configured approval service",
+    invalidatesSourceCursors: false,
+    up: addApprovalHookAttribution,
+  },
+];
+
+/**
+ * Every migration of `list` that changes how cursors are read, as a cursor
+ * stamp: the keys sorted and joined by commas, or `''` when there are none.
+ * Every such key matters, not only the newest: a release branch can carry a
+ * later cursor-changing migration without an earlier one.
+ */
+export function cursorChangingKeys(list: readonly KeyedMigration[]): string {
+  return list
+    .filter((m) => m.invalidatesSourceCursors)
+    .map((m) => m.key)
+    .sort()
+    .join(",");
+}
+
+/** The keys a cursor stamp names. */
+export function stampKeys(stamp: string): string[] {
+  return stamp === "" ? [] : stamp.split(",");
+}
+
+/**
+ * Every keyed migration this build knows that changes how cursors are read,
+ * or `''` while none does. Every cursor write stamps it on
+ * `sync_state.cursor_compat_keys`.
+ */
+export const CURSOR_COMPAT_KEYS: string = cursorChangingKeys(KEYED_MIGRATIONS);

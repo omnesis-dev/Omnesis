@@ -83,6 +83,14 @@ data class AnalyticsTableSchema(
     val exampleQueries: List<String>? = null,
     val semanticTimeColumn: String? = null,
     val record: RecordDisplaySpec? = null,
+    /**
+     * The column that carries the source account (the `<account>` of
+     * `<type>:<account>`) on every row. With it the gateway keeps two accounts
+     * of one source type apart in a shared table and scopes each account's
+     * deletions to its own rows; without it, a deleting page into a table
+     * another account also writes is refused.
+     */
+    val sharedDiscriminatorColumn: String? = null,
 )
 
 /**
@@ -102,6 +110,10 @@ data class AnalyticsIngestBody(
     val sourceId: String? = null,
     val deletedIds: List<String>? = null,
     val deleteKeyColumn: String? = null,
+    /** Complete current membership, named by the table's declared deletion key. */
+    val presentKeys: List<Map<String, JsonElement>>? = null,
+    /** Identifies one observation across request retries. */
+    val observationId: String? = null,
 )
 
 @Serializable

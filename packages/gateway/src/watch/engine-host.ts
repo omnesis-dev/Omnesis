@@ -59,6 +59,7 @@ import {
   type WatchLiveState,
   holdingSpecs,
   SINGLETON_KEY,
+  watchWaitsForTheIndex,
 } from "@omnesis/watch";
 import { assertNever } from "@omnesis/core";
 import { watchV2FiringKey } from "../subscriptions/watch-v2-plan.js";
@@ -92,8 +93,16 @@ import type { EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 
 const log: Logger = createLogger("gateway").child("watch-v2:engine");
 
-/** Journal events handed to one watch in one tick. */
-const DEFAULT_EVENTS_PER_WATCH = 200;
+/**
+ * Journal events handed to one watch in one tick.
+ *
+ * The slice is read and decoded synchronously on the main thread, so its size
+ * is a stall budget as much as a throughput knob: a thousand events decode in
+ * a few milliseconds on a fast host and stay well under the 50 ms stall bar on
+ * a slow one. Most events in a backlog concern no watch and are passed over
+ * without a transaction, so a slice this size drains a backlog quickly.
+ */
+const DEFAULT_EVENTS_PER_WATCH = 1_000;
 
 /**
  * How far into a watch's parked queue a skip looks for the failing nomination.
@@ -181,8 +190,11 @@ export interface EngineHostDeps {
   readonly delivery?: () => WatchDeliveryPort | null;
   readonly deliveryCaps?: Partial<DeliveryCaps>;
   /**
-   * Where an `agent-wake` firing goes. Absent on an install with no agent
-   * integration, where such a watch runs and records and wakes nobody.
+   * Where an `agent-wake` or `mcp-event` firing goes. Both are reported into
+   * the watch's anchor among the subscriptions, which wakes a paired agent or
+   * writes a connection's event, so they share this port and its caps. Absent
+   * on an install with no agent integration, where such a watch runs and
+   * records and wakes nobody.
    */
   readonly wake?: () => WatchDeliveryPort | null;
   /**
@@ -290,6 +302,17 @@ export interface WatchNotification {
   readonly condition: string;
   /** Semantic time of the firing — what a wake records as the instant. */
   readonly firedAt: string;
+  /**
+   * The short name a connected app gave its watch, for the event it is told
+   * through. Present only on an `mcp-event` firing whose watch carries one.
+   */
+  readonly label?: string;
+  /**
+   * The host's name for the conversation an agent host's agent asked from,
+   * carried into the event. Present only on an `mcp-event` firing whose watch
+   * carries one.
+   */
+  readonly thread?: string;
   /**
    * The documents that made the firing true, if any.
    *
@@ -980,6 +1003,7 @@ export class WatchEngineHost {
     let check = validateWatch(stored.dsl, reading);
     let dsl = stored.dsl;
     let referenceDigest = check.valid ? reading.digest() : null;
+    let referenceEntries = check.valid ? reading.surfaceEntries() : null;
     /**
      * Why this watch is being held for review rather than paused as broken,
      * when it is. Null while it still validates, and while it does not
@@ -1038,6 +1062,7 @@ export class WatchEngineHost {
           check = revalidated;
           dsl = candidate;
           referenceDigest = surface;
+          referenceEntries = rereading.surfaceEntries();
         } else if (revalidated.valid) {
           // The interesting refusal, and the reason this check exists. The
           // watch would have passed; it is held anyway, because something it
@@ -1075,10 +1100,14 @@ export class WatchEngineHost {
     // which after the first pass is only when something the watch reads has
     // actually changed underneath a still-valid definition — a person merge,
     // say, which the install-wide fingerprint does not cover at all.
-    if (referenceDigest !== null && referenceDigest !== stored.referenceDigest) {
+    if (
+      referenceDigest !== null &&
+      (referenceDigest !== stored.referenceDigest || stored.referenceEntries == null)
+    ) {
       const digest = referenceDigest;
+      const entries = referenceEntries;
       await this.deps.writes.run(() =>
-        Promise.resolve(this.deps.definitions.recordReferenceDigest(stored.id, digest)),
+        Promise.resolve(this.deps.definitions.recordReferenceDigest(stored.id, digest, entries)),
       );
     }
 
@@ -1098,9 +1127,10 @@ export class WatchEngineHost {
       );
     }
 
+    const parsedWatch = watchDslSchema.parse(dsl).watch;
     const from = this.state.cursor(watchId);
     const events = this.deps.journal.read(from, this.eventsPerWatch);
-    const documents = await this.documentsFor(events);
+    const documents = await this.documentsFor(parsedWatch, events);
 
     // Run even with nothing new to read. A watch whose outstanding work is a
     // deadline — a recurring digest, a wait that has run out — has no event to
@@ -1108,7 +1138,7 @@ export class WatchEngineHost {
     // waiting for an unrelated document to arrive and drag the clock past it.
     // A parked nomination waiting on judge budget is in the same position.
     const trace = await new WatchEngine({
-      watch: watchDslSchema.parse(dsl).watch,
+      watch: parsedWatch,
       watchId,
       ontology,
       // The types the validation above already worked out. A `sql` node binding
@@ -1227,7 +1257,7 @@ export class WatchEngineHost {
             noun: "notified you",
             plural: "notification(s)",
           }
-        : kind === "agent-wake"
+        : kind === "agent-wake" || kind === "mcp-event"
           ? {
               caps: this.wakeCaps,
               spentByWatch: (id, day) => this.state.wokeOn(id, day),
@@ -1306,6 +1336,12 @@ export class WatchEngineHost {
           authoredCopy: authored,
           condition: watch.nl_query?.replace(/\s+/g, " ").trim() || stored.name,
           firedAt: firing.firedAt,
+          ...(watch.delivery.kind === "mcp-event" && watch.delivery.label !== undefined
+            ? { label: watch.delivery.label }
+            : {}),
+          ...(watch.delivery.kind === "mcp-event" && watch.delivery.thread !== undefined
+            ? { thread: watch.delivery.thread }
+            : {}),
           documentIds: firing.documentIds,
           payload: firing.payload,
         });
@@ -1543,12 +1579,17 @@ export class WatchEngineHost {
    * will ask about are read here first, off the main thread, and the run's
    * lookups are answered from them.
    */
-  private async documentsFor(events: readonly JournalEvent[]): Promise<PrefetchedJournalDocuments> {
+  private async documentsFor(
+    watch: WatchDefinition,
+    events: readonly JournalEvent[],
+  ): Promise<PrefetchedJournalDocuments> {
     const documents = new PrefetchedJournalDocuments((docId, atSeq) =>
       this.deps.journal.documentAt(docId, atSeq),
     );
     const reader = this.deps.journalHistories;
-    if (!reader) return documents;
+    // A watch with no node waiting for the index never looks a document up
+    // for an index event, so reading those histories would be wasted.
+    if (!reader || !watchWaitsForTheIndex(watch)) return documents;
     const wanted = events.flatMap((event) =>
       event.kind === "doc.indexed" ? [{ docId: event.payload.docId, atSeq: event.seq }] : [],
     );

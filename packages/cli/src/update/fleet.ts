@@ -75,6 +75,7 @@ export interface FleetUpdateDeps {
    * that commit. Defaults to `plan`.
    */
   connectedPlan?(): Promise<FleetUpdatePlan>;
+  /** Commands the named devices; an empty list commands none. */
   command(deviceIds: string[]): Promise<FleetUpdateOutcome[]>;
   /** Resolves true when the operator approved; false cancels that target. */
   approve(message: string): Promise<boolean>;
@@ -321,8 +322,9 @@ export async function runFleetUpdate(deps: FleetUpdateDeps): Promise<FleetUpdate
       deps.log(`  Skipped ${device.name}.`);
     }
   }
-  if (approved.length === 0) return summary;
-
+  // Sent even when nothing was approved: the request is also how the gateway
+  // learns this run's target, and it closes out the earlier update result of
+  // every device already on it. An empty list commands no device.
   const dispatched = new Map<string, string>();
   for (const outcome of await deps.command(approved)) {
     deps.log(`  ${outcome.name}: ${outcome.state}${outcome.detail ? ` — ${outcome.detail}` : ""}`);

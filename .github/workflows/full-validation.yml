@@ -3,9 +3,11 @@ name: full-validation
 run-name: "full-validation (${{ github.event_name }}${{ github.event_name == 'workflow_dispatch' && format(', lanes: {0}', inputs.lanes) || '' }})"
 
 # Main pushes run every Linux lane. Scheduled runs sweep every lane twice daily;
-# manual runs default to the same full sweep. Pull requests run the affected
-# lanes, including macOS whenever the scope planner selects it. Every main push
-# keeps its own run; the README badge combines completed Linux and full verdicts.
+# manual runs default to the same full sweep, on any branch: a patch release
+# cut on a release branch is validated by dispatching one there. Pull requests
+# into main or a release branch run the affected lanes, including macOS
+# whenever the scope planner selects it. Every main push keeps its own run; the
+# README badge combines completed Linux and full verdicts.
 #
 # Pull requests — fork pull requests included, once a maintainer approves the
 # run — execute with the plain `pull_request` trigger: a read-only token and no
@@ -15,7 +17,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, "release/**"]
   schedule:
     - cron: "17 1,13 * * *"
   workflow_dispatch:

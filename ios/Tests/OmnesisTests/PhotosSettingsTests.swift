@@ -74,6 +74,33 @@ final class PhotosSettingsTests: XCTestCase {
         XCTAssertEqual(settings.accessEpoch, 3)
     }
 
+    /// An asset counts as delivered only in the epoch it was pushed in. Kept
+    /// settings, as an unpair leaves them, resume in that epoch; reset
+    /// settings turned on again start a new one, which replays the library
+    /// to the device as a pairing that names another device needs.
+    func testKeptSettingsResumeInTheDeliveredEpochAndResetOnesReplay() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("photos-epoch-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let index = AnalyzedAssetStore(directory: directory)
+        let settings = PhotosSettings(defaults: DictionaryDefaults())
+        XCTAssertTrue(settings.observeAccess(.full))
+        settings.enable()
+        await index.record(localIdentifier: "asset-1", richlyAnalyzed: false, epoch: settings.accessEpoch)
+        try await index.flush()
+
+        XCTAssertFalse(settings.observeAccess(.full))
+        settings.enable()
+        let resumed = await index.wasPushed("asset-1", inEpoch: settings.accessEpoch)
+        XCTAssertTrue(resumed, "kept settings skip an asset already delivered")
+
+        settings.reset()
+        XCTAssertTrue(settings.observeAccess(.full))
+        settings.enable()
+        let replayed = await index.wasPushed("asset-1", inEpoch: settings.accessEpoch)
+        XCTAssertFalse(replayed, "reset settings deliver the asset again")
+    }
+
     func testSkippedReconcileDoesNotAdvanceSchedule() {
         let settings = PhotosSettings(defaults: DictionaryDefaults())
         let now = Date()

@@ -67,8 +67,8 @@ describe("SourcesView extension promo", () => {
     apiMocks.getAdminSources.mockResolvedValue({ items: [gmailRow()] });
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -101,7 +101,7 @@ describe("SourcesView extension promo", () => {
     await act(async () => {
       render(h(SourcesView, {}), host);
     });
-    await vi.waitFor(() => expect(host.textContent).not.toContain("Loading…"));
+    await vi.waitFor(() => expect(host.textContent).not.toContain("Loading sources…"));
     expect(host.textContent).not.toContain("Install the Chrome extension");
   });
 
@@ -110,8 +110,23 @@ describe("SourcesView extension promo", () => {
     await act(async () => {
       render(h(SourcesView, {}), host);
     });
-    expect(host.textContent).toContain("Loading…");
+    expect(host.textContent).toContain("Loading sources…");
     expect(host.querySelector(".ext-promo")).toBeNull();
+  });
+
+  test("keeps source operations ahead of dismissible collection suggestions", async () => {
+    await act(async () => { render(h(SourcesView, {}), host); });
+    await vi.waitFor(() => expect(host.querySelector(".sources-collection-options")).not.toBeNull());
+    const table = host.querySelector(".sources-table-wrap-v2");
+    const suggestions = host.querySelector(".sources-collection-options");
+    expect(table?.compareDocumentPosition(suggestions!)).toBe(4);
+    const hide = [...host.querySelectorAll("button")].find((button) => button.textContent === "Hide suggestions")!;
+    await act(async () => { hide.click(); });
+    expect(host.querySelector(".ext-promo")).toBeNull();
+    expect(host.querySelector(".sources-table-wrap-v2")).not.toBeNull();
+    const show = [...host.querySelectorAll("button")].find((button) => button.textContent === "More ways to collect")!;
+    await act(async () => { show.click(); });
+    expect(host.querySelector(".ext-promo")).not.toBeNull();
   });
 
 });

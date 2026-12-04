@@ -64,8 +64,8 @@ const text = (role, body) => ({ role, parts: [{ kind: "text", text: body }] });
 
 describe("Agent conversation reading anchor", () => {
   let host, originalDocument, originalWindow;
-  afterEach(() => {
-    if (host) render(null, host);
+  afterEach(async () => {
+    if (host) await act(() => render(null, host));
     vi.unstubAllGlobals();
     if (originalDocument === undefined) delete globalThis.document;
     else globalThis.document = originalDocument;

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   approvalDeviceTranscript,
   approveWithPasskey,
+  confirmAppStepUp,
   GatewayPasskeyError,
   gatewayPasskeyProof,
   onGatewayOrigin,
@@ -277,5 +278,60 @@ describe("stepping up for one administrative action", () => {
     await expect(
       stepUp(detail, { post: vi.fn().mockResolvedValue(ok(ceremony)) }),
     ).rejects.toBeInstanceOf(GatewayPasskeyError);
+  });
+});
+
+describe("confirming an app's step-up on the gateway's page", () => {
+  const CEREMONY = "ceremony-id";
+  const CALLBACK = `omnesis-step-up://done?ceremony=${CEREMONY}`;
+  const ok = (body: unknown) => new Response(JSON.stringify(body));
+
+  test("asks for the ceremony's options, prompts, and returns where to send the app back", async () => {
+    const proof = { type: "gateway-passkey", challenge: CHALLENGE };
+    const prove = vi.fn().mockResolvedValue(proof);
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(ok({ ...ceremony, purpose: "step-up" }))
+      .mockResolvedValueOnce(ok({ callback: CALLBACK }));
+    vi.stubGlobal("fetch", transport);
+    const signal = new AbortController().signal;
+    expect(await confirmAppStepUp({ ceremony: CEREMONY, signal }, { prove })).toBe(CALLBACK);
+    expect(transport.mock.calls.map(([path, init]) => [path, JSON.parse(init.body), init.signal])).toEqual([
+      ["/devices/step-up/options", { ceremony: CEREMONY }, signal],
+      ["/devices/step-up", { ceremony: CEREMONY, proof }, signal],
+    ]);
+    expect(prove).toHaveBeenCalledWith({ ...ceremony, purpose: "step-up" }, { signal });
+  });
+
+  test("without a signal, the prompt is given none", async () => {
+    const prove = vi.fn().mockResolvedValue({ type: "gateway-passkey" });
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(ok(ceremony))
+      .mockResolvedValueOnce(ok({ callback: CALLBACK }));
+    vi.stubGlobal("fetch", transport);
+    expect(await confirmAppStepUp({ ceremony: CEREMONY }, { prove })).toBe(CALLBACK);
+    expect(prove).toHaveBeenCalledWith(ceremony, {});
+    expect(transport.mock.calls[0]![1]).not.toHaveProperty("signal");
+  });
+
+  test("a spent ceremony, a refused passkey and any other failure each say what to do", async () => {
+    const prove = vi.fn().mockResolvedValue({ type: "gateway-passkey" });
+    for (const [responses, message] of [
+      [[new Response("{}", { status: 404 })], "This confirmation expired or was already used. Start again from the app."],
+      [[ok(ceremony), new Response("{}", { status: 403 })], "That passkey is for a different Omnesis account."],
+      [[ok(ceremony), new Response("{}", { status: 500 })], "Couldn't confirm. Try again."],
+    ] as const) {
+      const transport = vi.fn();
+      for (const response of responses) transport.mockResolvedValueOnce(response);
+      vi.stubGlobal("fetch", transport);
+      const refusal = confirmAppStepUp({ ceremony: CEREMONY }, { prove });
+      await expect(refusal).rejects.toBeInstanceOf(GatewayPasskeyError);
+      await expect(refusal).rejects.toThrow(message);
+    }
+    // With no injected prompt it uses the real one, which refuses an off-origin page.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(ceremony)));
+    vi.stubGlobal("location", { origin: "https://elsewhere.example.test" });
+    await expect(confirmAppStepUp({ ceremony: CEREMONY })).rejects.toThrow("Open this page at");
   });
 });

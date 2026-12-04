@@ -20,10 +20,12 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import {
+  getStatus,
   getPrivacySubscription,
   getWatchV2Watch,
   listSubscriptionApprovals,
   listWatchV2Watches,
+  restampWatchV2Watches,
 } from "../api.js";
 import { LoadMore } from "../components/load-more.js";
 import { Loading } from "../components/loading.js";
@@ -34,7 +36,31 @@ import { errorMessage, privacyCollection } from "./shared/privacy-vocabulary.js"
 import { SubscriptionApprovalList, SubscriptionApprovalRoute } from "./watches/approval.js";
 import { PrivacySubscriptionFiringRoute } from "./watches/firing.js";
 import { InstalledWatchList, InstalledWatchRoute } from "./watches/installed.js";
-import { installedWatchDocument } from "./watches/vocabulary.js";
+import {
+  installedWatchDocument,
+  isDriftedWatch,
+  watchCompilerNotice,
+  watchDiagnosticsList,
+} from "./watches/vocabulary.js";
+import { WatchCompileRoute } from "./watches/compile.js";
+import { AgentWatchRequestList, useAgentWatchRequests } from "./watches/requests.js";
+
+/** The notice about compiling new watches, once `/status` has answered. */
+function useWatchCompilerNotice() {
+  const [notice, setNotice] = useState(null);
+  useEffect(() => {
+    let live = true;
+    getStatus()
+      .then((status) => {
+        if (live) setNotice(watchCompilerNotice(status));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return notice;
+}
 
 /**
  * Every watch the runtime is running.
@@ -48,6 +74,7 @@ function useInstalledWatches() {
   const [watches, setWatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [reloadCount, setReloadCount] = useState(0);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -70,13 +97,91 @@ function useInstalledWatches() {
     return () => {
       if (generation.current === current) generation.current += 1;
     };
-  }, []);
+  }, [reloadCount]);
 
-  return { watches, loading, error };
+  return { watches, loading, error, refresh: () => setReloadCount((count) => count + 1) };
 }
 
-function WatchesDashboard() {
+/**
+ * Summary banner above the Watches list when one or more watches are paused
+ * due to ontology drift, plus the outcome of a bulk re-stamp pass.
+ */
+export function DriftedWatchesBanner({
+  driftedCount,
+  busy = false,
+  onRestampAll = null,
+  outcome = null,
+  error = null,
+}) {
+  const restamped = Array.isArray(outcome?.restamped) ? outcome.restamped : [];
+  const resumed = restamped.filter((entry) => entry?.resumed).length;
+  const refused = Array.isArray(outcome?.refused) ? outcome.refused : [];
+  const hasOutcome = outcome !== null && outcome !== undefined;
+  return html`
+    ${driftedCount > 0
+      ? html`<div class="privacy-banner warning watch-drift-banner">
+          <div class="watch-drift-banner-body">
+            <p class="watch-drift-banner-text">
+              ${driftedCount === 1
+                ? "1 watch is paused because the ontology it reads changed."
+                : `${driftedCount} watches are paused because the ontology they read changed.`}
+            </p>
+          </div>
+          ${onRestampAll
+            ? html`<div class="watch-drift-banner-actions">
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  disabled=${busy}
+                  onClick=${onRestampAll}
+                >
+                  ${busy ? "Re-stamping…" : "Re-stamp all"}
+                </button>
+              </div>`
+            : null}
+        </div>`
+      : null}
+    ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
+    ${hasOutcome && refused.length === 0
+      ? html`<div class="privacy-banner success" role="status">
+          Re-stamped ${restamped.length} watch${restamped.length === 1 ? "" : "es"}${resumed > 0
+            ? ` (${resumed} resumed)`
+            : ""}.
+        </div>`
+      : null}
+    ${hasOutcome && refused.length > 0
+      ? html`<div class="privacy-banner warning watch-drift-banner" role="alert">
+          <div class="watch-drift-banner-body">
+            <p class="watch-drift-banner-text">
+              Re-stamped ${restamped.length} watch${restamped.length === 1 ? "" : "es"}${resumed > 0
+                ? ` (${resumed} resumed)`
+                : ""}; ${refused.length} refused and left paused.
+            </p>
+            <ul class="watch-drift-diagnostics">
+              ${refused.map((entry, index) => {
+                const first = watchDiagnosticsList(entry?.diagnostics)[0];
+                return html`<li key=${`${entry?.id ?? entry?.name ?? index}`}>
+                  <strong>${entry?.name ?? "Watch"}</strong>${first
+                    ? html`: ${first.code ? html`<code>${first.code}</code>${" "}` : null}${first.message}`
+                    : ""}
+                </li>`;
+              })}
+            </ul>
+          </div>
+        </div>`
+      : null}
+  `;
+}
+
+export function WatchesDashboard() {
   const installed = useInstalledWatches();
+  const [restampingAll, setRestampingAll] = useState(false);
+  const [bulkOutcome, setBulkOutcome] = useState(null);
+  const [bulkError, setBulkError] = useState(null);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+
+  const compilerNotice = useWatchCompilerNotice();
   const approvalPage = useCursorPage({
     resetKey: "pending-watch-approvals",
     pageSize: 50,
@@ -96,8 +201,37 @@ function WatchesDashboard() {
       totalCount: Number.isFinite(payload?.totalCount) ? payload.totalCount : null,
     }),
   });
+  // A request that finishes compiling becomes an approval or a watch, so both
+  // lists are read again when one leaves the compiling list.
+  const agentRequests = useAgentWatchRequests(() => {
+    approvalPage.refresh();
+    installed.refresh();
+  });
   // A watch request arriving or decided elsewhere moves the pinned requests at once.
-  usePortalSignal("watches", approvalPage.refresh);
+  usePortalSignal("watches", () => {
+    approvalPage.refresh();
+    agentRequests.reload();
+  });
+
+  const driftedCount = installed.watches.filter(isDriftedWatch).length;
+
+  async function restampAll() {
+    if (restampingAll) return;
+    setRestampingAll(true);
+    setBulkOutcome(null);
+    setBulkError(null);
+    try {
+      const result = await restampWatchV2Watches();
+      if (!mounted.current) return;
+      setBulkOutcome(result);
+      installed.refresh();
+    } catch (err) {
+      if (!mounted.current) return;
+      setBulkError(err?.serverMessage ?? errorMessage(err));
+    } finally {
+      if (mounted.current) setRestampingAll(false);
+    }
+  }
 
   return html`
     <div class="privacy-view">
@@ -107,6 +241,15 @@ function WatchesDashboard() {
           <span class="experimental-tag">Experimental</span>
         </div>
       </header>
+      ${compilerNotice
+        ? html`<div class="privacy-banner warning" role="status">
+            ${compilerNotice}
+            ${" "}<a href="/portal/settings/models" onClick=${(event) => {
+              event.preventDefault();
+              navigate("/portal/settings/models");
+            }}>Assign one in Models</a>.
+          </div>`
+        : null}
       ${approvalPage.error
         ? html`<div class="privacy-banner error" role="alert">Failed to load watch requests: ${errorMessage(approvalPage.error)}</div>`
         : null}
@@ -116,6 +259,16 @@ function WatchesDashboard() {
       ${approvalPage.loading || installed.loading
         ? html`<${Loading} label="Loading watches…" />`
         : html`<div class="watch-list">
+            ${installed.error
+              ? null
+              : html`<${DriftedWatchesBanner}
+                  driftedCount=${driftedCount}
+                  busy=${restampingAll}
+                  onRestampAll=${restampAll}
+                  outcome=${bulkOutcome}
+                  error=${bulkError}
+                />`}
+            <${AgentWatchRequestList} requests=${agentRequests.requests} />
             <${SubscriptionApprovalList} approvals=${approvalPage.items} />
             <${LoadMore}
               hasMore=${approvalPage.hasMore}
@@ -224,7 +377,15 @@ function WatchRedirect({ watchId }) {
   return html`<div class="privacy-view"><${Loading} label="Opening the watch…" /></div>`;
 }
 
-export function WatchesView({ watchApprovalId = null, watchId = null, watchFiringId = null }) {
+export function WatchesView({
+  watchApprovalId = null,
+  watchId = null,
+  watchFiringId = null,
+  watchCompileId = null,
+}) {
+  if (watchCompileId) {
+    return html`<${WatchCompileRoute} key=${watchCompileId} runId=${watchCompileId} />`;
+  }
   if (watchApprovalId) {
     return html`<${SubscriptionApprovalRoute} key=${watchApprovalId} approvalId=${watchApprovalId} />`;
   }

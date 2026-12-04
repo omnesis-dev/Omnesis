@@ -157,6 +157,20 @@ export const ANCHOR_DEVICE_GONE_NOTE =
   "the device it wakes is no longer paired; install it again from that device";
 
 /**
+ * The note a watch carries when the connected app it tells may not own watches
+ * right now: its access no longer grants both Watches and Answer.
+ *
+ * The same class of fault as the device-gone note, and the same answer: the
+ * watch belongs to that connection and may be re-pointed at nobody else. Unlike
+ * a device, the connection is still there — an operator who edited its access
+ * level can give the access back — so giving it back and resuming the watch is
+ * what brings it back. A connection whose grant is revoked or expired is gone
+ * for good, and its watches are removed rather than held.
+ */
+export const ANCHOR_CONNECTION_GONE_NOTE =
+  "the connected app it tells no longer has Watches and Answer access; give that access back, then resume it";
+
+/**
  * Whether this note says the watch is stopped for want of a wake record.
  *
  * There is more than one reason a record cannot be made and they say different
@@ -168,7 +182,11 @@ export const ANCHOR_DEVICE_GONE_NOTE =
  * fault filed as somebody's decision.
  */
 export function isUnarmedNote(note: string | null): boolean {
-  return note === ANCHOR_UNMINTED_NOTE || note === ANCHOR_DEVICE_GONE_NOTE;
+  return (
+    note === ANCHOR_UNMINTED_NOTE ||
+    note === ANCHOR_DEVICE_GONE_NOTE ||
+    note === ANCHOR_CONNECTION_GONE_NOTE
+  );
 }
 
 /**

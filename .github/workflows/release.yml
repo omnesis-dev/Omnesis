@@ -41,9 +41,14 @@ env:
 
 jobs:
   # ------------------------------------------------------------------
-  # verify — the tag says what the tree says, and a full-validation run
-  # on main (or a manual one) passed at this exact commit. Nothing is built
-  # until both hold.
+  # verify — the tag says what the tree says, and a scheduled or all-lanes
+  # manual full-validation run passed at this exact commit, on whichever
+  # branch carries it. Nothing is built until both hold. It also reports
+  # which moving pointers this release takes: the highest stable version
+  # keeps them (scripts/release/highest-version.mjs), so a patch to an older
+  # line never moves an install backwards. Each job that moves a pointer
+  # decides again from the remote's tags right before it writes, so a rerun
+  # or a release pushed meanwhile is accounted for.
   # ------------------------------------------------------------------
   verify:
     runs-on: ubuntu-latest
@@ -85,16 +90,6 @@ jobs:
           echo "sha=$target_sha" >> "$GITHUB_OUTPUT"
           echo "short_sha=${target_sha:0:7}" >> "$GITHUB_OUTPUT"
 
-      - name: The tagged commit is on main
-        env:
-          REPOSITORY_TOKEN: ${{ github.token }}
-        run: |
-          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$REPOSITORY_TOKEN" | base64 | tr -d '\n')"
-          git -c "http.${GITHUB_SERVER_URL}/.extraheader=$auth_header" \
-            fetch origin main:refs/remotes/origin/main
-          git merge-base --is-ancestor "${{ steps.version.outputs.sha }}" origin/main \
-            || { echo "The tagged commit is not an ancestor of main."; exit 1; }
-
       - name: Full validation passed at the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,6 +101,24 @@ jobs:
 
       - name: The published installer mirrors the canonical one
         run: cmp scripts/install.sh website/install.sh
+
+      - name: Historical upgrades passed at the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          set -o pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/upgrade-compatibility.yml/runs?head_sha=${TARGET_SHA}&per_page=100" \
+            | node scripts/release/upgrade-compat-gate.mjs "$TARGET_SHA"
+
+      # The checkout fetched every tag. A lower version released after a
+      # higher one publishes under its line's npm dist-tag, leaves the
+      # repository's Latest release alone, and moves its images' major.minor
+      # tag only when it is the highest of its line.
+      - name: Report the moving release pointers
+        run: |
+          node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" > "$RUNNER_TEMP/pointers"
+          echo "::notice::Pointers for $RELEASE_TAG: $(tr '\n' ' ' < "$RUNNER_TEMP/pointers")"
 
       - name: Report the arming state
         id: arming
@@ -208,6 +221,8 @@ jobs:
             sleep 1
           done
 
+      # The throwaway registry holds only this version, so `latest` names it
+      # there, which is what the package install below resolves.
       - name: Local-registry round trip
         run: |
           npm set "//localhost:$VERDACCIO_PORT/:_authToken" "verdaccio-release"
@@ -274,6 +289,13 @@ jobs:
             echo "Remote tag $RELEASE_TAG no longer resolves to the verified commit."
             exit 1
           }
+          # The npm dist-tag, decided from the remote's tags now: a rerun or a
+          # release pushed since verify must not move `latest` backwards.
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" GIT_CONFIG_VALUE_0="$auth_header" \
+            node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" --remote > "$RUNNER_TEMP/pointers"
+          dist_tag=$(sed -n 's/^npm_dist_tag=//p' "$RUNNER_TEMP/pointers")
+          [ -n "$dist_tag" ] || { echo "Could not decide the npm dist-tag."; exit 1; }
+          echo "NPM_DIST_TAG=$dist_tag" >> "$GITHUB_ENV"
 
       - name: Publish to configured registry
         if: needs.verify.outputs.armed == 'true' && vars.OMNESIS_RELEASE_REGISTRY != ''
@@ -284,7 +306,7 @@ jobs:
             || { echo "OMNESIS_RELEASE_REGISTRY_TOKEN is required for configured-registry publication."; exit 1; }
           npm run release:publish -- \
             --registry "$PACKAGE_REGISTRY" \
-            --tag latest \
+            --tag "$NPM_DIST_TAG" \
             --access public
 
       - name: Re-attest remote tag before npmjs publication
@@ -302,6 +324,13 @@ jobs:
             echo "Remote tag $RELEASE_TAG no longer resolves to the verified commit."
             exit 1
           }
+          # The npm dist-tag, decided from the remote's tags now: a rerun or a
+          # release pushed since verify must not move `latest` backwards.
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" GIT_CONFIG_VALUE_0="$auth_header" \
+            node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" --remote > "$RUNNER_TEMP/pointers"
+          dist_tag=$(sed -n 's/^npm_dist_tag=//p' "$RUNNER_TEMP/pointers")
+          [ -n "$dist_tag" ] || { echo "Could not decide the npm dist-tag."; exit 1; }
+          echo "NPM_DIST_TAG=$dist_tag" >> "$GITHUB_ENV"
 
       - name: Publish to npmjs with provenance
         if: needs.verify.outputs.armed == 'true' && vars.OMNESIS_RELEASE_REGISTRY == ''
@@ -312,7 +341,7 @@ jobs:
         run: |
           npm run release:publish -- \
             --registry https://registry.npmjs.org \
-            --tag latest \
+            --tag "$NPM_DIST_TAG" \
             --access public
 
       - name: Publication dry run (not armed)
@@ -378,12 +407,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.verify.outputs.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Verify fixed release revision
         env:
           TARGET_SHA: ${{ needs.verify.outputs.sha }}
         run: test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+
+      - name: Record content-bound telemetry build provenance
+        run: node scripts/release/telemetry-build.mjs --write-proof
 
       # A hosted runner's free disk varies, and an image built twice (loaded
       # for the boot test, then exported) can exceed it: release 0.7.5's
@@ -517,15 +550,32 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Whether the major.minor tag moves, decided from the remote's tags now.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Decide the line tag
+        id: pointers
+        env:
+          REPOSITORY_TOKEN: ${{ github.token }}
+        run: |
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$REPOSITORY_TOKEN" | base64 | tr -d '\n')"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" GIT_CONFIG_VALUE_0="$auth_header" \
+            node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" --remote > "$RUNNER_TEMP/pointers"
+          grep -q '^line_tag=\(true\|false\)$' "$RUNNER_TEMP/pointers"
+          cat "$RUNNER_TEMP/pointers" >> "$GITHUB_OUTPUT"
+
       - name: Compute image tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ${{ env.IMAGE_REPOSITORY }}
           flavor: latest=false
+          # The major.minor tag follows the highest release of its line.
           tags: |
             type=semver,pattern={{version}},value=${{ env.RELEASE_TAG }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ env.RELEASE_TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.RELEASE_TAG }},enable=${{ steps.pointers.outputs.line_tag == 'true' }}
             type=raw,value=sha-${{ needs.verify.outputs.short_sha }}
 
       - name: Re-attest remote tag before image tagging
@@ -610,10 +660,17 @@ jobs:
             echo "Remote tag $RELEASE_TAG no longer resolves to the verified commit."
             exit 1
           }
+          # GitHub marks a new release Latest unless told otherwise; only the
+          # highest stable version takes it, decided from the remote's tags now.
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" GIT_CONFIG_VALUE_0="$auth_header" \
+            node scripts/release/highest-version.mjs pointers "$RELEASE_TAG" --remote > "$RUNNER_TEMP/pointers"
+          latest=$(sed -n 's/^latest=//p' "$RUNNER_TEMP/pointers")
+          [ "$latest" = true ] || [ "$latest" = false ] || { echo "Could not decide Latest."; exit 1; }
           gh release create "$RELEASE_TAG" \
             --verify-tag \
             --target "${{ needs.verify.outputs.sha }}" \
             --title "Omnesis ${RELEASE_TAG#v}" \
+            --latest="$latest" \
             --notes-file release/NOTES.md \
             release/artifacts/install.sh \
             release/SHA256SUMS.txt

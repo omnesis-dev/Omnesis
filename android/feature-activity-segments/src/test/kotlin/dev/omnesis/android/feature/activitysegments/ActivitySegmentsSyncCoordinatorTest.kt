@@ -39,6 +39,14 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import dev.omnesis.android.transport.LiveSyncPass
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 
 /**
  * The coordinator's gateway contract, exercised end-to-end: real
@@ -53,6 +61,7 @@ class ActivitySegmentsSyncCoordinatorTest {
     private lateinit var buffer: ActivityTransitionBuffer
     private lateinit var history: ActivitySegmentsHistoryStore
     private val events = mutableListOf<Pair<String, JsonObject>>()
+    private val livePass = LiveSyncPass()
     private val syncReads = AtomicInteger()
     private var stateResponseStatus = 200
     private var stateResponse = """{"cursor":{"historyProjectionVersion":1,"lastConsumedId":0}}"""
@@ -102,6 +111,7 @@ class ActivitySegmentsSyncCoordinatorTest {
             hasPermission = { hasPermission },
             availability = { availability },
             sendEvent = { type, payload -> synchronized(events) { events += type to payload } },
+            livePass = livePass,
             clock = { Instant.ofEpochMilli(nowMillis) },
         )
     }
@@ -134,6 +144,19 @@ class ActivitySegmentsSyncCoordinatorTest {
             val request = server.takeRequest()
             if (request.method != "GET") return request
         }
+    }
+
+    /** Each pass's opening `syncing` and how it ended; the progress reports in between are left out. */
+    private fun lifecycle(): List<JsonObject> = synchronized(events) {
+        events.map { it.second }.filterNot { it["state"]!!.jsonPrimitive.content == "syncing" && "progress" in it }
+    }
+
+    private fun eventStates(): List<String> = lifecycle().map { it["state"]!!.jsonPrimitive.content }
+
+    /** The progress reports a pass sent between opening and ending. */
+    private fun progressReports(): List<JsonObject> = synchronized(events) {
+        events.map { it.second }.filter { it["state"]!!.jsonPrimitive.content == "syncing" && "progress" in it }
+            .map { it["progress"]!!.jsonObject }
     }
 
     @Test
@@ -280,6 +303,9 @@ class ActivitySegmentsSyncCoordinatorTest {
         val result = coordinator(settings).syncNow()
 
         assertEquals(ActivitySegmentsSyncCoordinator.SyncResult.SourcePaused("Activity Segments is paused in Omnesis"), result)
+        // The pass ends saying so: the gateway is never left showing it syncing.
+        assertEquals(listOf("syncing", "idle"), eventStates())
+        assertNull(livePass.progress.value)
         assertEquals(true, settings.activitySegmentsEnabled)
         assertEquals(2, buffer.readAll().size)
     }
@@ -695,5 +721,21 @@ class ActivitySegmentsSyncCoordinatorTest {
 
         assertEquals(0, buffer.quarantinedCount())
         assertTrue(settings.pushRefusals.skipped.isEmpty())
+    }
+
+    @Test
+    fun `a cancelled pass ends idle instead of leaving the source syncing`() = runTest {
+        // Nothing buffered: the pass is cancelled before it reads the buffer.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val coordinator = coordinator()
+
+        val pass = launch(Dispatchers.IO) { coordinator.syncNow() }
+        // The pass is waiting on the gateway when it is cancelled.
+        assertNotNull(server.takeRequest(10, TimeUnit.SECONDS))
+        assertNotNull(livePass.progress.value)
+        pass.cancelAndJoin()
+
+        assertEquals(listOf("syncing", "idle"), eventStates())
+        assertNull(livePass.progress.value)
     }
 }

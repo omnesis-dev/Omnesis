@@ -340,8 +340,8 @@ class MtcuteTelegramAdapter implements TelegramAdapter {
     opts: { maxBytes: number; signal?: AbortSignal },
   ): Promise<TgDownloaded> {
     return downloadWithReferenceRefresh(target, opts.maxBytes, {
-      download: (fileId) =>
-        this.guard(() => this.downloadCapped(fileId, opts.maxBytes, opts.signal)),
+      download: (fileId, size) =>
+        this.guard(() => this.downloadCapped(fileId, size, opts.maxBytes, opts.signal)),
       refetch: async (chatId, msgId) => {
         const [fresh] = await this.getMessages(chatId, [msgId]);
         return fresh ?? null;
@@ -354,21 +354,33 @@ class MtcuteTelegramAdapter implements TelegramAdapter {
    * the caller can refuse an oversized file without fetching all of it.
    * mtcute's `limit` cannot cap a download: it accepts only divisors of 1 MiB
    * or the exact file size, and anything else throws before a byte is read.
+   *
+   * The known `size` lets mtcute request only the file's own parts; without
+   * it every worker asks for parts past the end. mtcute's part requests
+   * retry Telegram's `-503` answers until aborted, and the iterator returning
+   * does not abort them, so `done` is aborted once the read ends.
    */
   private async downloadCapped(
     fileId: string,
+    size: number | undefined,
     maxBytes: number,
     signal: AbortSignal | undefined,
   ): Promise<Uint8Array> {
     const chunks: Uint8Array[] = [];
     let total = 0;
-    for await (const chunk of this.client.downloadAsIterable(fileId, {
-      abortSignal: signal,
-      stallTimeout: MEDIA_DOWNLOAD_STALL_MS,
-    })) {
-      chunks.push(chunk);
-      total += chunk.byteLength;
-      if (total > maxBytes) break;
+    const done = new AbortController();
+    try {
+      for await (const chunk of this.client.downloadAsIterable(fileId, {
+        abortSignal: signal ? AbortSignal.any([signal, done.signal]) : done.signal,
+        stallTimeout: MEDIA_DOWNLOAD_STALL_MS,
+        ...(size !== undefined && size > 0 ? { fileSize: size } : {}),
+      })) {
+        chunks.push(chunk);
+        total += chunk.byteLength;
+        if (total > maxBytes) break;
+      }
+    } finally {
+      done.abort();
     }
     const data = new Uint8Array(total);
     let at = 0;

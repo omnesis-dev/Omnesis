@@ -1037,6 +1037,7 @@ describe("AppleContactsSource — snapshot reconciliation", () => {
     expect(page1.hasMore).toBe(true);
     expect(page1.presentClaims).toBeUndefined();
     expect(page1.presentExternalIds).toBeUndefined();
+    expect(page1.membershipCoverage).toBeUndefined();
 
     // Drain remaining pages. Final one emits the snapshot.
     let cursor = page1.cursor;
@@ -1125,6 +1126,89 @@ describe("AppleContactsSource — boundary-tied pagination", () => {
       expect(emitted.has(id)).toBe(true);
     }
     expect(emitted.size).toBe(TIED_COUNT);
+  });
+});
+
+describe("AppleContactsSource — bootstrap progress across address books", () => {
+  let tmpDir: string;
+  let provider: AppleProvider;
+
+  // Two books: the first holds 120 cards, the second 20 of its own plus 10
+  // duplicates of the first book's earliest cards. The queue total counts
+  // every book's rows, duplicates included: 150.
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), "omnesis-contacts-progress-test-"));
+    const base = new Date("2030-02-01T00:00:00Z").getTime();
+    const at = (minute: number) => new Date(base + minute * 60_000);
+    const seed = (store: string, cards: Array<{ uniqueId: string; minute: number }>) => {
+      const dbPath = join(tmpDir, "Sources", store, "AddressBook-v22.abcddb");
+      mkdirSync(dirname(dbPath), { recursive: true });
+      const db = createTestDb(dbPath);
+      db.transaction(() => {
+        cards.forEach((card, i) => {
+          insertContact(db, i + 1, {
+            firstName: `Member${card.minute}`,
+            uniqueId: card.uniqueId,
+            creationDate: at(card.minute),
+            modificationDate: at(card.minute),
+          });
+          insertEmail(db, i + 1, i + 1, `member${card.minute}@example.com`);
+        });
+      })();
+      db.close();
+    };
+    const card = (prefix: string, n: number, minute: number) => ({
+      uniqueId: `uuid-${prefix}-${String(n).padStart(3, "0")}`,
+      minute,
+    });
+    seed(
+      "store-one",
+      Array.from({ length: 120 }, (_, i) => card("c", i, i)),
+    );
+    seed("store-two", [
+      ...Array.from({ length: 10 }, (_, i) => card("c", i, i)),
+      ...Array.from({ length: 20 }, (_, i) => card("d", i, 120 + i)),
+    ]);
+    provider = new AppleProvider({
+      contactsDirPath: tmpDir,
+      accountId: "progress@example.com",
+    });
+  });
+
+  afterEach(async () => {
+    await closeFixture(provider, tmpDir);
+  });
+
+  const newSource = () =>
+    new AppleContactsSource(provider, {
+      sourceId: "apple-contacts:progress@example.com",
+      providerId: "apple:progress@example.com",
+    });
+
+  test("progress counts every book's consumed rows and restarts with the next bootstrap", async () => {
+    const source = newSource();
+    // Page 1 consumes the first 100 distinct cards: 100 rows from the first
+    // book and the 10 duplicates of them in the second.
+    const p1 = await source.sync(null);
+    expect(p1.hasMore).toBe(true);
+    expect(p1.progress).toEqual({ phase: "bootstrap", processed: 110, total: 150 });
+    expect(p1.cursor.cycleProcessed).toBe(110);
+
+    const p2 = await source.sync(p1.cursor);
+    expect(p2.hasMore).toBe(false);
+    expect(p2.progress).toEqual({ phase: "bootstrap", processed: 150, total: 150 });
+    expect(p2.cursor.cycleProcessed).toBeUndefined();
+
+    const again = await newSource().sync(null);
+    expect(again.progress).toEqual({ phase: "bootstrap", processed: 110, total: 150 });
+  });
+
+  test("a cursor with a malformed cycleProcessed is accepted and counts from 0", async () => {
+    const source = newSource();
+    const p1 = await source.sync(null);
+    const p2 = await source.sync({ ...p1.cursor, cycleProcessed: { rows: 3 } });
+    expect(p2.documents).toHaveLength(40);
+    expect(p2.progress).toEqual({ phase: "bootstrap", processed: 40, total: 150 });
   });
 });
 
@@ -1284,6 +1368,7 @@ describe("AppleContactsSource — partial address-book reads", () => {
     const result = await newSource(provider).sync(null);
     expect(result.hasMore).toBe(false);
     expect(books(result)).toEqual([]);
+    expect(result.membershipCoverage).toBe("all-history");
     expect(result.presentExternalIds?.sort()).toEqual([
       "uuid-david",
       "uuid-jamie",
@@ -1304,6 +1389,10 @@ describe("AppleContactsSource — partial address-book reads", () => {
     // whole snapshot protects it too, and pays with the readable book's
     // deletion detection for as long as the other stays broken.
     expect(books(result)).toEqual(["store-one"]);
+    expect(result.membershipCoverage).toBeUndefined();
+    expect(result.presentClaims?.every((claim) => claim.membershipCoverage === "all-history")).toBe(
+      true,
+    );
     expect(result.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
     expect(vouched(result)).toEqual(["uuid-jamie", "uuid-maya"]);
   });
@@ -1327,6 +1416,10 @@ describe("AppleContactsSource — partial address-book reads", () => {
 
     expect(result.documents.map((d) => d.externalId).sort()).toEqual(["uuid-jamie", "uuid-maya"]);
     expect(books(result)).toEqual(["store-one"]);
+    expect(result.membershipCoverage).toBeUndefined();
+    expect(result.presentClaims?.every((claim) => claim.membershipCoverage === "all-history")).toBe(
+      true,
+    );
   });
 
   test("an address book directory with no database file yet is a gap, not an absence", async () => {
@@ -1339,6 +1432,10 @@ describe("AppleContactsSource — partial address-book reads", () => {
 
     expect(result.documents.map((d) => d.externalId).sort()).toEqual(["uuid-jamie", "uuid-maya"]);
     expect(books(result)).toEqual(["store-one"]);
+    expect(result.membershipCoverage).toBeUndefined();
+    expect(result.presentClaims?.every((claim) => claim.membershipCoverage === "all-history")).toBe(
+      true,
+    );
   });
 
   test("the skipped address book is named in a warning, not swallowed", async () => {
@@ -1350,6 +1447,10 @@ describe("AppleContactsSource — partial address-book reads", () => {
     try {
       const result = await newSource(provider).sync(null);
       expect(books(result)).toEqual(["store-one"]);
+      expect(result.membershipCoverage).toBeUndefined();
+      expect(
+        result.presentClaims?.every((claim) => claim.membershipCoverage === "all-history"),
+      ).toBe(true);
       const lines = warn.mock.calls.map((c) => String(c[0])).join("\n");
       expect(lines).toContain("store-two");
       expect(lines).toContain("Snapshot withheld");
@@ -1453,6 +1554,59 @@ describe("AppleContactsSource — what the cheap snapshot signature must notice"
     db.close();
   };
 
+  test("a quiet address book freshly confirms hard deletions on later days", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 1));
+    const day = 24 * 60 * 60_000;
+    try {
+      const db = createTestDb(dbPath);
+      for (let pk = 1; pk <= 2; pk++) {
+        insertContact(db, pk, {
+          firstName: "Fictional",
+          uniqueId: `quiet-contact-${pk}`,
+          creationDate: LAST_WEEK,
+          modificationDate: YESTERDAY,
+        });
+      }
+      db.close();
+      const source = newSource();
+      let result = await source.sync(null);
+      withDb((writer) => writer.prepare("DELETE FROM ZABCDRECORD WHERE Z_PK = 1").run());
+      result = await source.sync(result.cursor);
+      expect(result.presentExternalIds).toEqual(["quiet-contact-2"]);
+      const quiet = await source.sync(result.cursor);
+      expect(quiet.presentExternalIds).toBeUndefined();
+      const legacy = { ...result.cursor };
+      delete legacy.lastSnapshotListedAt;
+      const watermark = legacy.lastModifiedTimestamp;
+      result = await source.sync(legacy);
+      expect(result.documents).toEqual([]);
+      expect(result.presentExternalIds).toEqual(["quiet-contact-2"]);
+      expect(result.cursor.lastModifiedTimestamp).toBe(watermark);
+      for (let elapsed = 1; elapsed <= 2; elapsed++) {
+        clock.mockReturnValue(Date.UTC(2026, 0, 1) + elapsed * day);
+        result = await source.sync(result.cursor);
+        expect(result.documents).toEqual([]);
+        expect(result.presentExternalIds).toEqual(["quiet-contact-2"]);
+      }
+      withDb((writer) =>
+        writer.prepare("UPDATE ZABCDRECORD SET ZUNIQUEID = 'fresh-contact' WHERE Z_PK = 2").run(),
+      );
+      clock.mockReturnValue(Date.UTC(2026, 0, 1) + 3 * day);
+      result = await source.sync(result.cursor);
+      expect(result.presentExternalIds).toEqual(["fresh-contact"]);
+      withDb((writer) => writer.prepare("DELETE FROM ZABCDRECORD").run());
+      result = await source.sync(result.cursor);
+      expect(result.presentExternalIds).toEqual([]);
+      expect(result.membershipCoverage).toBe("all-history");
+      clock.mockReturnValue(Date.UTC(2026, 0, 1) + 4 * day);
+      result = await source.sync(result.cursor);
+      expect(result.presentExternalIds).toEqual([]);
+      expect(result.membershipCoverage).toBe("all-history");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   test("an equal-count exchange of contacts still re-enumerates the snapshot", async () => {
     // The collision the cheap signature has to survive. One contact leaves the
     // address book in the same cycle another joins it, carrying the same
@@ -1526,5 +1680,6 @@ describe("AppleContactsSource — what the cheap snapshot signature must notice"
     const second = await newSource().sync(first.cursor);
     expect(second.presentExternalIds).toBeUndefined();
     expect(second.presentClaims).toBeUndefined();
+    expect(second.membershipCoverage).toBeUndefined();
   });
 });

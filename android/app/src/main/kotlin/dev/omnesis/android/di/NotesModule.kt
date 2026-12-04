@@ -16,6 +16,7 @@ import dev.omnesis.android.notes.PendingNotesStore
 import dev.omnesis.android.notes.VoiceNoteFiles
 import java.io.File
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.transport.gatewayCaptureOwnerKey
 import javax.inject.Singleton
 
 @Module
@@ -35,7 +36,13 @@ object NotesModule {
         audioFiles: VoiceNoteFiles,
     ): NotesRepository = NotesRepository(
         store = PendingNotesStore(context),
-        gateway = { session.session?.let { NotesGateway(it.notes, it.pairing.deviceId) } },
+        gateway = {
+            session.session?.let { captured ->
+                NotesGateway(captured.notes, captured.pairing.deviceId,
+                    gatewayCaptureOwnerKey(captured.pairing.url, captured.pairing.deviceId),
+                    isCurrent = { session.session === captured && session.current() != null })
+            }
+        },
         audioFiles = audioFiles,
         requestBackgroundDrain = { PendingNotesDrainScheduler.schedule(context) },
     )

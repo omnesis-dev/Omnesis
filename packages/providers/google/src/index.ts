@@ -3,7 +3,7 @@
 
 import { join } from "node:path";
 import { DEFAULT_CONFIG_DIR, listBrokeredAccountIds, resolveAttachmentConfig } from "@omnesis/core";
-import { defineProvider } from "@omnesis/source-sdk";
+import { config, defineProvider } from "@omnesis/source-sdk";
 import {
   GoogleProvider,
   discoverAccounts,
@@ -25,6 +25,8 @@ import { googleBrokerSpec, type GoogleBrokerPurpose } from "./broker.js";
 import {
   gmailDocumentEventProfile,
   googleCalendarDocumentEventProfile,
+  googleDriveDocumentEventProfile,
+  googleContactsDocumentEventProfile,
 } from "./document-event-profiles.js";
 import {
   gmailStateSpec,
@@ -69,6 +71,20 @@ interface GoogleContext {
 function authFor(ctx: GoogleContext, purpose: GoogleBrokerPurpose) {
   return ctx.auth ?? ctx.provider.getAuth(purpose);
 }
+
+/**
+ * A Gmail account's settings. An account added before the setting existed
+ * stores no value and keeps indexing its drafts. It is an advanced setting so
+ * adding an account asks nothing new; it is changed on the existing source.
+ */
+const gmailSettings = config.object({
+  indexDrafts: config.boolean({
+    label: "Index drafts",
+    help: "Makes your unsent drafts searchable, each as its own document. Turn off to stop reading drafts and remove the ones already indexed.",
+    default: true,
+    advanced: true,
+  }),
+});
 
 // ── Provider Definition ──────────────────────────────────────────────
 
@@ -204,7 +220,8 @@ export default defineProvider<GoogleContext>({
           status: "active",
         },
       ],
-      async create({ accountId, dataCutoff, sourceConfig, host }, ctx) {
+      config: gmailSettings,
+      async create({ accountId, dataCutoff, sourceConfig, config: settings, host }, ctx) {
         const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
           defaultEnabled: true,
           includeAudioTypes: host?.includeAudioTypes,
@@ -213,8 +230,18 @@ export default defineProvider<GoogleContext>({
           attachmentConfig,
           extractAttachment: host?.extractAttachment,
           isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
+          indexDrafts: settings?.indexDrafts !== false,
+          checkExistingExternalIds: host?.checkExistingExternalIds,
+          importPolicy: host?.importPolicy,
+          checkExistingDocumentVersions: host?.checkExistingDocumentVersions,
+          now: host ? () => host.now().getTime() : undefined,
+          draftIdentityPath: host ? join(host.stateDir, "gmail-draft-identities.json") : undefined,
+          configDir: host?.configDir,
         });
-        return { sync: (cursor, opts) => source.sync(cursor, opts) };
+        return {
+          supportsMembershipInventory: true,
+          sync: (cursor, opts) => source.sync(cursor, opts),
+        };
       },
     },
     {
@@ -304,6 +331,7 @@ export default defineProvider<GoogleContext>({
         // `sync`.
         state: googleDriveStateSpec,
       },
+      documentEventProfile: googleDriveDocumentEventProfile,
       async create({ accountId, dataCutoff, sourceConfig, host }, ctx) {
         // Drive defaults to extracting binary file content (PDFs, Office,
         // …) so a search for "annual report" hits the PDF in your Drive
@@ -316,8 +344,12 @@ export default defineProvider<GoogleContext>({
         const source = new GoogleDriveSource(authFor(ctx, "drive"), accountId, dataCutoff, {
           attachmentConfig,
           extractAttachment: host?.extractAttachment,
+          now: host ? () => host.now().getTime() : undefined,
         });
-        return { sync: (cursor) => source.sync(cursor) };
+        return {
+          supportsMembershipInventory: true,
+          sync: (cursor, opts) => source.sync(cursor, opts),
+        };
       },
     },
     {
@@ -337,6 +369,7 @@ export default defineProvider<GoogleContext>({
         // `sync`.
         state: googleContactsStateSpec,
       },
+      documentEventProfile: googleContactsDocumentEventProfile,
       async create(_options, ctx) {
         const source = new GoogleContactsSource(authFor(ctx, "contacts"), ctx.accountId);
         return { sync: (cursor) => source.sync(cursor) };

@@ -53,9 +53,10 @@ import {
 } from "../api.js";
 import { sourceIcon, sourceLabel, refreshSourceMeta, sourceIconResolves } from "../lib/format.js";
 import { navigate } from "../lib/router.js";
-import { AddSourceModal } from "./add-source.js";
+import { ADD_SOURCE_PATH } from "./add-source.js";
 import { ExtensionPromoCard, shouldShowExtensionPromo } from "../components/extension-promo.js";
 import { IosPromoCard } from "../components/ios-promo.js";
+import { SourceSettingsModal, sourceSettingsSections } from "../components/source-settings.js";
 import { AndroidPromoCard } from "../components/android-promo.js";
 import { shouldShowMobilePromos } from "../components/mobile-promo.js";
 import { AgentPromoCard, useAgentPromoVisible } from "../components/agent-promo.js";
@@ -68,14 +69,19 @@ import {
   KeywordMigrationBar,
 } from "../components/index-hero.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
+import { useDialogFocus } from "../components/dialog-focus.js";
+import { RowActionMenu } from "../components/row-action-menu.js";
+import { Loading } from "../components/loading.js";
 import { ResyncModal } from "../components/resync-modal.js";
 import { RESYNC_WHOLE_SOURCE, resyncChoices, resyncOptions } from "../lib/resync-options.js";
 import { MemberPickerModal } from "../components/member-picker-modal.js";
 import { joinCandidates } from "../lib/join-candidates.js";
 import { ImportHistoryModal } from "../components/import-history-modal.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
+import { sourcesRefreshIntervalMs } from "../lib/sources-poll.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
 import { SourceNoticeIcons, noticesForDevice } from "../components/source-notices.js";
+import { SyncProgress, syncProgressModel } from "../components/sync-progress.js";
 import {
   accountRowLabel,
   groupExpanded,
@@ -85,7 +91,6 @@ import {
   sourceStateLabel,
 } from "../lib/source-grouping.js";
 
-const REFRESH_MS = 2000;
 // How long the "Sync sent to …" note stays on a row after a manual sync.
 const SYNC_NOTE_MS = 6000;
 
@@ -142,7 +147,7 @@ export function pluralizeUnit(unit, n) {
 }
 
 export function sourceCanManualSync(source) {
-  return !source?.pushBased;
+  return !source?.pushBased && !source?.archived;
 }
 
 export function resolveSourceDisplayCount({ documents, units, analytics, primaryCount }) {
@@ -175,11 +180,19 @@ export function sourceActionMenuItems({
   canJoin = false,
   canDetach = false,
   internal = false,
+  archived = false,
+  hasSettings = false,
 } = {}) {
   // Gateway-internal sources (a dataset the gateway hosts itself) have no sync engine,
   // no registration and no device to act on — the only meaningful action is
   // opening their recent documents. Document deletion lives on that page.
   if (internal) return [{ action: "recent", label: "See recent" }];
+  if (archived) return [
+    { action: "recent", label: "See recent" },
+    ...(multiDevice && canJoin ? [{ action: "join-member", label: "Join a device…" }] : []),
+    { action: "debug", label: "Debug" },
+    { action: "remove", label: "Remove", danger: true },
+  ];
   return [
     { action: "recent", label: "See recent" },
     ...(canManualSync ? [{ action: "sync", label: "Sync", disabled: paused }] : []),
@@ -190,6 +203,7 @@ export function sourceActionMenuItems({
           { action: "detach-member", label: "Detach a device…", disabled: !canDetach },
         ]
       : []),
+    ...(hasSettings ? [{ action: "settings", label: "Settings…" }] : []),
     { action: "debug", label: "Debug" },
     ...(canManualSync ? [{ action: "resync", label: "Resync…" }] : []),
     ...(canImport ? [{ action: "import-history", label: importLabel || "Import full history" }] : []),
@@ -245,10 +259,17 @@ export function memberDetachBody(s, d) {
  * device syncing a handoff source is simply the one whose line says it is
  * syncing or has synced; no other marker singles it out.
  *
+ * A syncing member also carries `progress` — what `syncProgressModel` makes
+ * of that member's own report — so each device's pass shows its own phase
+ * and count. Every other line's `progress` is null.
+ *
  * Pure: `now` is the clock the relative times are measured against.
  */
 export function buildMemberLines(source, deviceById, syncStatus, now = Date.now()) {
-  const members = source?.members?.length ? source.members : source?.deviceId ? [source.deviceId] : [];
+  if (source?.archived) return [];
+  const archivedIds = new Set((source?.archivedDevices ?? []).map((device) => device.deviceId));
+  const members = (source?.members?.length ? source.members : source?.deviceId ? [source.deviceId] : [])
+    .filter((id) => !archivedIds.has(id));
   const handoff = source?.multiDeviceMode === "handoff";
   return members.map((deviceId) => {
     const device = deviceById?.get(deviceId);
@@ -289,9 +310,22 @@ export function buildMemberLines(source, deviceById, syncStatus, now = Date.now(
       online: device?.online ?? null,
       label,
       tone,
+      progress: status?.state === "syncing" ? syncProgressModel(status.progress) : null,
       notices: noticesForDevice(syncStatus, deviceId),
     };
   });
+}
+
+/**
+ * The pass in flight shown under a row's state pill, or null. A source whose
+ * member lines already show each syncing device's own pass shows none there:
+ * the source-wide status is one of those members' reports and would only
+ * repeat it.
+ */
+export function sourceRowProgress(state, syncStatus, memberLines) {
+  if (state !== "syncing") return null;
+  if (memberLines.length > 1 && memberLines.some((m) => m.progress)) return null;
+  return syncProgressModel(syncStatus?.progress);
 }
 
 /**
@@ -526,8 +560,8 @@ function WholeSourceIcon() {
   ><rect x="2" y="2" width="12" height="3" rx="0.8"/><rect x="2" y="6.5" width="12" height="3" rx="0.8"/><rect x="2" y="11" width="12" height="3" rx="0.8"/></svg>`;
 }
 
-function StatePill({ state }) {
-  return html`<span class=${`sources-state state-${state}`}>${sourceStateLabel(state)}</span>`;
+function StatePill({ state, label }) {
+  return html`<span class=${`sources-state state-${state}`}>${label ?? sourceStateLabel(state)}</span>`;
 }
 
 
@@ -560,6 +594,13 @@ export function sourceMetaRefresh(rows, coveredSynced, resolves = sourceIconReso
 
 export function SourcesView({ demo = false } = {}) {
   const [sources, setSources] = useState([]);
+  const [collectionOptionsHidden, setCollectionOptionsHidden] = useState(() => {
+    try { return localStorage.getItem("omnesis.collection-options-hidden") === "1"; } catch { return false; }
+  });
+  const hideCollectionOptions = (hidden) => {
+    setCollectionOptionsHidden(hidden);
+    try { localStorage.setItem("omnesis.collection-options-hidden", hidden ? "1" : "0"); } catch { /* Preference is optional. */ }
+  };
   const [loading, setLoading] = useState(true);
   const agentPromoVisible = useAgentPromoVisible();
   const [errors, dispatchError] = useReducer(sourcesErrorReducer, {
@@ -570,11 +611,15 @@ export function SourcesView({ demo = false } = {}) {
   const [indexStats, setIndexStats] = useState(null);
   const [busy, setBusy] = useState({}); // sourceId → action being performed
   const [drawer, setDrawer] = useState(null); // { sourceId, debug?, error? }
-  const [showAdd, setShowAdd] = useState(false);
   const [confirmState, setConfirmState] = useState(null); // { title, body, confirmLabel, danger, onConfirm } | null
   // sourceType → historyImport spec, for sources that support a one-time
   // backup/artifact import. Drives the "Import full history" action.
   const [importSpecByType, setImportSpecByType] = useState({});
+  // Source types whose descriptors declare `documentPreviews`, which gives
+  // their sources the switch for saving previews.
+  const [previewTypes, setPreviewTypes] = useState(() => new Set());
+  // The source whose settings dialog is open, by id.
+  const [settingsFor, setSettingsFor] = useState(null);
   const [importState, setImportState] = useState(null); // { sourceId, spec } | null
   // Every device the gateway knows, so a row can name its members and offer
   // the ones that could join.
@@ -590,6 +635,8 @@ export function SourcesView({ demo = false } = {}) {
   const [syncNotes, dispatchSyncNote] = useReducer(syncNotesReducer, {});
   const syncNoteTimers = useRef(new Map());
   const refreshing = useRef(false);
+  const activeRefresh = useRef(null);
+  const mounted = useRef(true);
   // Synced source ids the icon meta cache already reflects; null until the
   // first poll, whose rows the startup load covers.
   const metaCoveredSynced = useRef(null);
@@ -598,18 +645,24 @@ export function SourcesView({ demo = false } = {}) {
   const [groupToggles, setGroupToggles] = useState({});
 
   async function refresh() {
-    if (refreshing.current) return;
+    if (!mounted.current || refreshing.current) return;
     refreshing.current = true;
+    const controller = new AbortController();
+    activeRefresh.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+    const signal = controller.signal;
     try {
       const [registeredRes, syncRes, statusRes, devicesRes, indexRes, descriptorsRes] =
         await Promise.all([
-          getAdminSources(),
-          getAdminSyncStatus(),
-          getOverallStatus(),
-          listDevices().catch(() => ({ items: [] })),
-          getIndexStats().catch(() => null),
-          getSourceDescriptorsUnion().catch(() => ({ items: [] })),
+          getAdminSources(signal),
+          getAdminSyncStatus(signal),
+          getOverallStatus(signal),
+          listDevices(signal).catch(() => ({ items: [] })),
+          getIndexStats(signal).catch(() => null),
+          getSourceDescriptorsUnion(signal).catch(() => ({ items: [] })),
         ]);
+      if (!mounted.current) return;
+      signal.throwIfAborted();
 
       // Map sourceType → historyImport spec for sources that advertise the
       // generic one-time-import capability. Empty when no collector is
@@ -623,12 +676,15 @@ export function SourcesView({ demo = false } = {}) {
       // generic noun.
       const primaryCountByType = {};
       const descriptorUnitByType = {};
+      const previewTypeIds = new Set();
       for (const d of descriptorsRes.items || []) {
         if (d.historyImport) importSpecs[d.id] = d.historyImport;
+        if (d.documentPreviews === true) previewTypeIds.add(d.id);
         if (d.primaryCount) primaryCountByType[d.id] = d.primaryCount;
         if (d.unitName) descriptorUnitByType[d.id] = d.unitName;
       }
       setImportSpecByType(importSpecs);
+      setPreviewTypes(previewTypeIds);
 
       const registered = registeredRes.items || [];
       const pendingRemovals = registeredRes.pendingRemovals || [];
@@ -647,7 +703,9 @@ export function SourcesView({ demo = false } = {}) {
           type: r.type,
           accountId: r.accountId,
           deviceId: r.deviceId,
-          deviceName: deviceById.get(r.deviceId)?.name ?? r.deviceId.slice(0, 8),
+          deviceName: r.archived ? "Historical data" : (deviceById.get(r.deviceId)?.name ?? r.deviceId.slice(0, 8)),
+          archived: r.archived === true,
+          archivedDevices: r.archivedDevices ?? [],
           deviceKind: deviceById.get(r.deviceId)?.kind ?? null,
           // Owner first. A source the gateway reports no membership for has
           // exactly its owner.
@@ -760,8 +818,10 @@ export function SourcesView({ demo = false } = {}) {
       });
 
       const metaRefresh = sourceMetaRefresh(merged, metaCoveredSynced.current);
+      if (metaRefresh.refresh) await refreshSourceMeta(signal);
+      if (!mounted.current) return;
+      signal.throwIfAborted();
       metaCoveredSynced.current = metaRefresh.covered;
-      if (metaRefresh.refresh) await refreshSourceMeta();
 
       setSources(merged);
       setDevices(devices);
@@ -778,21 +838,30 @@ export function SourcesView({ demo = false } = {}) {
       setIndexStats(indexRes ?? null);
       dispatchError({ type: "refresh-succeeded" });
     } catch (e) {
-      dispatchError({ type: "refresh-failed", message: String(e.message || e) });
+      if (mounted.current) dispatchError({
+        type: "refresh-failed",
+        message: signal.aborted ? "Sources took too long to load. Check the connection and try again." : String(e.message || e),
+      });
     } finally {
-      setLoading(false);
+      clearTimeout(timeout);
+      controller.abort();
+      activeRefresh.current = null;
+      if (mounted.current) setLoading(false);
       refreshing.current = false;
     }
   }
 
   useEffect(() => {
+    mounted.current = true;
     refresh();
     const timers = syncNoteTimers.current;
     return () => {
+      mounted.current = false;
+      activeRefresh.current?.abort();
       for (const t of timers.values()) clearTimeout(t);
     };
   }, []);
-  useVisiblePoll(refresh, REFRESH_MS);
+  useVisiblePoll(refresh, sourcesRefreshIntervalMs({ sources, indexStats, busy }));
 
   const deviceById = new Map(devices.map((d) => [d.id, d]));
 
@@ -852,6 +921,9 @@ export function SourcesView({ demo = false } = {}) {
   }, [memberPicker, pickerSource]);
 
   // The row the Resync dialog is about, followed the same way.
+  const settingsSourceRow = settingsFor
+    ? (sources.find((s) => s.id === settingsFor && !s.removing) ?? null)
+    : null;
   const resyncSourceRow = resyncDialog
     ? (sources.find((s) => s.id === resyncDialog && !s.removing) ?? null)
     : null;
@@ -930,6 +1002,8 @@ export function SourcesView({ demo = false } = {}) {
 
   function renderSourceRow(s, { grouped = false, label = sourceLabel(s.id) } = {}) {
     const importSpec = importSpecByType[s.type];
+    const hasSettings =
+      !s.internal && !s.archived && sourceSettingsSections(s, previewTypes).length > 0;
     return html`
       <${SourceRow}
         key=${s.id}
@@ -943,6 +1017,7 @@ export function SourcesView({ demo = false } = {}) {
         syncNote=${syncNotes[s.id]?.text}
         onSync=${() => handleSync(s)}
         onResync=${() => setResyncDialog(s.id)}
+        onSettings=${hasSettings ? () => setSettingsFor(s.id) : null}
         onDebug=${() => handleDebug(s)}
         onRemove=${() => handleRemove(s)}
         onPauseToggle=${() => handlePauseToggle(s)}
@@ -967,7 +1042,7 @@ export function SourcesView({ demo = false } = {}) {
           <h1>Sources</h1>
         </div>
         <div class="sources-header-right">
-          <button class="btn-primary sources-add-btn" onClick=${() => setShowAdd(true)}>+ Add source</button>
+          <button class="btn-primary sources-add-btn" onClick=${() => navigate(ADD_SOURCE_PATH)}>+ Add source</button>
         </div>
       </div>
 
@@ -1004,13 +1079,6 @@ export function SourcesView({ demo = false } = {}) {
       ${indexStats && html`<${MigrationBar} versions=${indexStats.indexVersions} />`}
       ${indexStats && html`<${KeywordMigrationBar} lexical=${indexStats.lexicalIndex} />`}
 
-      ${!loading && demo === false
-        && (shouldShowExtensionPromo({ sources }) || shouldShowMobilePromos({ sources }) || agentPromoVisible)
-        && html`<div class="sources-promo-row">
-          ${shouldShowExtensionPromo({ sources }) && html`<${ExtensionPromoCard} />`}
-          ${shouldShowMobilePromos({ sources }) && html`<${IosPromoCard} /><${AndroidPromoCard} />`}
-          ${agentPromoVisible && html`<${AgentPromoCard} />`}
-        </div>`}
 
       ${showLegacyMigrationBanner(overall, sources) && html`
         <div class="sources-banner-v2 info">
@@ -1023,7 +1091,7 @@ export function SourcesView({ demo = false } = {}) {
 
 
       ${loading
-        ? html`<div class="sources-empty-v2">Loading…</div>`
+        ? html`<${Loading} label="Loading sources…" />`
         : sources.length === 0
           ? html`<div class="sources-empty-v2">
               <p>No sources yet.</p>
@@ -1070,20 +1138,27 @@ export function SourcesView({ demo = false } = {}) {
             </div>
           `}
 
+      ${!loading && demo === false
+        && (shouldShowExtensionPromo({ sources }) || shouldShowMobilePromos({ sources }) || agentPromoVisible)
+        && html`<section class="sources-collection-options" aria-label="More ways to collect">
+          ${collectionOptionsHidden
+            ? html`<button class="btn-secondary" onClick=${() => hideCollectionOptions(false)}>More ways to collect</button>`
+            : html`<div class="sources-collection-options-head"><div><h2>More ways to collect</h2><p>Add another way to bring your data together.</p></div><button class="btn-tiny" onClick=${() => hideCollectionOptions(true)}>Hide suggestions</button></div>
+              <div class="sources-promo-row">
+                ${shouldShowExtensionPromo({ sources }) && html`<${ExtensionPromoCard} />`}
+                ${shouldShowMobilePromos({ sources }) && html`<${IosPromoCard} /><${AndroidPromoCard} />`}
+                ${agentPromoVisible && html`<${AgentPromoCard} />`}
+              </div>`}
+        </section>`}
+
       ${drawer && html`<${DebugDrawer} drawer=${drawer} onClose=${() => setDrawer(null)} />`}
 
-      ${showAdd && html`<${AddSourceModal}
-        onClose=${() => setShowAdd(false)}
-        onAdded=${async () => {
-          // Refresh behind the modal, which stays open on its own result
-          // screen — that screen is where a join or a move says what the
-          // device that gained the source still needs (its own sign-in).
-          // Re-fetch the icon meta cache too, so the new source's icon
-          // renders without a hard refresh — without this the row shows up
-          // with the generic 📄 fallback until reload.
-          await refreshSourceMeta();
-          refresh();
-        }}
+      ${settingsSourceRow && html`<${SourceSettingsModal}
+        key=${`settings:${settingsSourceRow.id}`}
+        source=${settingsSourceRow}
+        label=${sourceLabel(settingsSourceRow.id)}
+        sections=${sourceSettingsSections(settingsSourceRow, previewTypes)}
+        onClose=${() => setSettingsFor(null)}
       />`}
 
       <${ConfirmModal}
@@ -1239,6 +1314,7 @@ function SourceRow({
   syncNote,
   onSync,
   onResync,
+  onSettings,
   onDebug,
   onRemove,
   onPauseToggle,
@@ -1253,12 +1329,12 @@ function SourceRow({
   // A removing source has no sync state to report — it has already stopped.
   // `removing` describes the purge that is still draining behind it.
   const state = sourceRowState(s);
-  const progress = s.syncStatus?.progress;
   const lastSyncAt = s.syncStatus?.lastSyncAt;
   const canManualSync = sourceCanManualSync(s);
   const multiDevice = (s.multiDeviceMode ?? "exclusive") !== "exclusive";
   // Several members → one line each; a single host keeps the plain chip.
   const memberLines = multiDevice ? buildMemberLines(s, deviceById, s.syncStatus) : [];
+  const progress = sourceRowProgress(state, s.syncStatus, memberLines);
 
   return html`
     <tr class=${`source-row-v2 state-${state}${grouped ? " source-row-grouped" : ""}`}>
@@ -1269,39 +1345,18 @@ function SourceRow({
             <span class="source-display-name" title=${s.id}>${label}</span>
             ${!grouped && html`<span class="source-id-inline"><code>${s.id}</code></span>`}
             ${s.discoveredOnly && html`<span class="source-discovered-tag" title="Discovered via sync.status only — not in /admin/sources">discovered</span>`}
-            ${!s.enabled && html`<span class="source-paused-tag">paused</span>`}
+            ${!s.enabled && !s.archived && html`<span class="source-paused-tag">paused</span>`}
           </div>
         </div>
       </td>
       <td class="source-state-cell">
-        <${StatePill} state=${state} />
+        <${StatePill} state=${state} label=${s.archived ? "Historical" : undefined} />
         ${s.removing && html`
           <div class="source-removing-line" title="Removal is durable — the source has already stopped syncing. Deleting what it ingested runs in the background and is queued behind indexing, so on a large source it can take several minutes.">
             deleting all source data; re-add after cleanup…
           </div>
         `}
-        ${state === "syncing" && progress?.processed != null
-          && (progress.total != null || progress.processed > 0)
-          && html`
-          <div class="source-progress">
-            ${progress.total != null
-              ? (() => {
-                  // Bar shows visual progress; text renders alongside so
-                  // big counts (`10/146246`, `7/486192`) aren't clipped by
-                  // the bar's fixed width like they would be if the label
-                  // lived inside the bar.
-                  const pct = Math.max(0, Math.min(100, (progress.processed / progress.total) * 100));
-                  const tone = pct >= 100 ? "ok" : pct > 0 ? "partial" : "zero";
-                  return html`
-                    <div class="index-pctbar ${tone}" title=${`${Math.round(pct)}% (${progress.processed}/${progress.total})`}>
-                      <div class="index-pctbar-fill" style=${`width: ${pct}%`}></div>
-                    </div>
-                    <span class="source-progress-text">${progress.processed}/${progress.total}</span>
-                  `;
-                })()
-              : html`<span>${progress.processed} processed</span>`}
-          </div>
-        `}
+        ${progress && html`<${SyncProgress} model=${progress} />`}
       </td>
       <td class="source-num">
         ${fmtNumber(s.displayCount ?? s.documentCount)}
@@ -1313,6 +1368,8 @@ function SourceRow({
       <td class="source-device-cell">
         ${s.removing
           ? html`<span class="source-device-none">—</span>`
+          : s.archived
+            ? html`<span class="source-device-none">Historical data</span>`
           : memberLines.length > 1
             ? html`<div class="source-device-members">
                 ${memberLines.map(
@@ -1325,6 +1382,7 @@ function SourceRow({
                       <span class=${`source-device-member-status tone-${m.tone}`}>${m.label}</span>
                       <${SourceNoticeIcons} notices=${m.notices} deviceName=${m.name} />
                     </div>
+                    ${m.progress && html`<${SyncProgress} key=${`${m.deviceId}:progress`} model=${m.progress} slim />`}
                   `,
                 )}
               </div>`
@@ -1339,6 +1397,7 @@ function SourceRow({
                 />
               </div>`}
         ${syncNote && html`<div class="source-sync-note" role="status">${syncNote}</div>`}
+        ${(s.archivedDevices ?? []).map((device) => html`<div class="source-history-label" key=${device.deviceId}>History from ${device.name}</div>`)}
       </td>
       <td class="sources-actions-v2">
         ${s.removing
@@ -1346,6 +1405,7 @@ function SourceRow({
           : busy
           ? html`<span class="source-busy">${busy}…</span>`
           : html`<${SourceActionMenu}
+              archived=${!!s.archived}
               paused=${!s.enabled}
               canImport=${!!(importSpec && onImportHistory)}
               canManualSync=${canManualSync}
@@ -1358,6 +1418,8 @@ function SourceRow({
               onPauseToggle=${onPauseToggle}
               onJoinMember=${onJoinMember}
               onDetachMember=${onDetachMember}
+              hasSettings=${!!onSettings}
+              onSettings=${onSettings}
               onDebug=${onDebug}
               onResync=${onResync}
               onImportHistory=${onImportHistory}
@@ -1585,39 +1647,6 @@ function ActivityCell({ activity }) {
   `;
 }
 
-/**
- * ARIA menu keyboard navigation. Wired on the `role="menu"` container —
- * arrow keys cycle focus across visible `role="menuitem"` buttons,
- * Home/End jump to the first/last, Escape closes the popover. Mirrors
- * the helper in `views/devices.js`.
- */
-function handleMenuKeyNav(event, onClose) {
-  const items = Array.from(event.currentTarget.querySelectorAll('[role="menuitem"]'));
-  if (items.length === 0) return;
-  const idx = items.indexOf(document.activeElement);
-  if (event.key === "ArrowDown") {
-    event.preventDefault();
-    items[(idx + 1 + items.length) % items.length]?.focus();
-  } else if (event.key === "ArrowUp") {
-    event.preventDefault();
-    items[(idx - 1 + items.length) % items.length]?.focus();
-  } else if (event.key === "Home") {
-    event.preventDefault();
-    items[0]?.focus();
-  } else if (event.key === "End") {
-    event.preventDefault();
-    items[items.length - 1]?.focus();
-  } else if (event.key === "Escape" && onClose) {
-    event.preventDefault();
-    onClose();
-  }
-}
-
-/**
- * Kebab (⋯) popover menu for per-row actions. Uses fixed positioning so
- * the popover escapes the table wrapper's overflow clipping, and flips
- * above the trigger when there isn't room below.
- */
 function SourceActionMenu({
   paused,
   canManualSync = true,
@@ -1627,26 +1656,26 @@ function SourceActionMenu({
   canJoin = false,
   canDetach = false,
   internal = false,
+  archived = false,
+  hasSettings = false,
   onRecent,
   onSync,
   onPauseToggle,
   onJoinMember,
   onDetachMember,
+  onSettings,
   onDebug,
   onResync,
   onImportHistory,
   onRemove,
 }) {
-  const [open, setOpen] = useState(false);
-  const [style, setStyle] = useState(null);
-  const triggerRef = useRef(null);
-  const menuRef = useRef(null);
   const handlers = {
     recent: onRecent,
     sync: onSync,
     "pause-toggle": onPauseToggle,
     "join-member": onJoinMember,
     "detach-member": onDetachMember,
+    settings: onSettings,
     debug: onDebug,
     resync: onResync,
     "import-history": onImportHistory,
@@ -1661,77 +1690,25 @@ function SourceActionMenu({
     canJoin,
     canDetach,
     internal,
+    archived,
+    hasSettings,
   });
 
-  function toggle() {
-    if (open) { setOpen(false); return; }
-    const rect = triggerRef.current.getBoundingClientRect();
-    const menuH = items.length * 36; // approximate item height × count
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const flipped = spaceBelow < menuH && rect.top > menuH;
-    const right = window.innerWidth - rect.right;
-    setStyle(flipped
-      ? { bottom: (window.innerHeight - rect.top + 4) + "px", right: right + "px" }
-      : { top: (rect.bottom + 4) + "px", right: right + "px" });
-    setOpen(true);
-  }
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocMouse = (e) => {
-      if (menuRef.current?.contains(e.target)) return;
-      if (triggerRef.current?.contains(e.target)) return;
-      setOpen(false);
-    };
-    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
-    const onScroll = () => setOpen(false);
-    document.addEventListener("mousedown", onDocMouse);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
-    return () => {
-      document.removeEventListener("mousedown", onDocMouse);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [open]);
-
-  const run = (fn) => () => { setOpen(false); fn(); };
-  const styleStr = style ? Object.entries(style).map(([k, v]) => `${k}:${v}`).join(";") : "";
-
-  return html`
-    <div class="source-action-menu">
-      <button
-        ref=${triggerRef}
-        class="btn-tiny source-action-trigger"
-        title="Actions"
-        aria-label="Actions"
-        aria-haspopup="menu"
-        aria-expanded=${open}
-        onClick=${toggle}
-      >⋯</button>
-      ${open && html`
-        <div ref=${menuRef} class="source-action-popover" role="menu" style=${styleStr}
-          onKeyDown=${(e) => handleMenuKeyNav(e, () => setOpen(false))}>
-          ${items.map((item) => html`
-            <button
-              class=${`source-action-item${item.danger ? " danger" : ""}`}
-              role="menuitem"
-              onClick=${run(handlers[item.action])}
-              disabled=${item.disabled}
-            >${item.label}</button>
-          `)}
-        </div>
-      `}
-    </div>
-  `;
+  return html`<${RowActionMenu}
+    className="source-action-menu"
+    triggerClass="source-action-trigger"
+    popoverClass="source-action-popover"
+    itemClass="source-action-item"
+    items=${items.map((item) => ({ ...item, onSelect: handlers[item.action] }))}
+  />`;
 }
 
 function DebugDrawer({ drawer, onClose }) {
+  const panelRef = useRef(null);
+  useDialogFocus({ panelRef, onClose });
   return html`
     <div class="sources-drawer-backdrop" onClick=${onClose}>
-      <div class="sources-drawer" onClick=${(e) => e.stopPropagation()}>
+      <div class="sources-drawer" ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-label="Source diagnostics" onClick=${(e) => e.stopPropagation()}>
         <div class="sources-drawer-header">
           <h3>Debug — <code>${drawer.sourceId}</code></h3>
           <button class="btn-tiny" onClick=${onClose}>close</button>

@@ -102,9 +102,33 @@ const FORBIDDEN_TABLES = new Set([
   // Voice notes waiting on the transcriber hold the raw recordings; a clone
   // gets the notes' text, never the audio or the unfinished work.
   "voice_note_transcriptions",
+  // A recorded conversation's ledger holds its chunks' audio and the queue's
+  // unfinished work; a clone gets the finished transcripts as documents.
+  // The moments marked in a recording, the conversations it was split into,
+  // its speakers, the people present without a turn and the suggestions the
+  // owner dismissed all point into those sessions.
+  "recording_chunks",
+  "recording_conversations",
+  "recording_marks",
+  "recording_participants",
+  "recording_sessions",
+  "recording_speakers",
+  "recording_suggestion_dismissals",
+  // The owner's enrolled voice is biometric and belongs to this installation;
+  // a clone recognises nobody until its owner enrols there. The single-voice
+  // table of older gateways is named too, for a source not yet upgraded.
+  "recording_voice_profile",
+  "recording_voice_profiles",
+  // So are the voices of others the owner enrolled: a clone recognises them
+  // only once they are enrolled there.
+  "recording_known_voices",
   "access_audit_events",
   "access_grant_capabilities",
   "access_grants",
+  // Agent hosts bound to a connection and the access level of each of their
+  // agents belong to this installation's connections, like the grants above.
+  "access_host_agent_grants",
+  "access_host_identity_bindings",
   "access_level_capabilities",
   "access_levels",
   "access_principals",
@@ -164,12 +188,28 @@ const FORBIDDEN_TABLES = new Set([
   "subscription_revisions",
   "subscription_workflow_disclosure",
   "subscriptions",
+  // An MCP connection's event log, the webhooks it registered (with their
+  // signing secrets) and the outbox: delivery authority and state for this
+  // installation's connections, never a seed.
+  "mcp_event_deliveries",
+  "mcp_event_subscriptions",
+  "mcp_events",
+  // Push streams a client holds open and the receive-only tickets that open
+  // one: live delivery authority for this installation, never a seed.
+  "mcp_event_streams",
+  "mcp_event_tickets",
+  // What a connection's watch says to do when it fires: a connection's own
+  // text, approved by this installation's owner, never a seed.
+  "watch_instructions",
 ]);
 
 // Export is deliberately default-deny. Adding a production table requires an
 // explicit classification here or above so schema drift cannot silently move
 // credentials, delivery payloads, leases, or other live authority into a seed.
 const SAFE_TABLES = new Set([
+  // Which keyed migrations the copied schema has applied; it travels with
+  // the `user_version` the artifact records, so a clone runs none twice.
+  "applied_migrations",
   "agent_messages",
   "brief_citations",
   "brief_claims",
@@ -197,6 +237,8 @@ const SAFE_TABLES = new Set([
   "dev_annotations",
   "device_doctor_runs",
   "devices",
+  // Forgotten identities and retained source origins are canonical history, not credentials.
+  "forgotten_devices",
   "doc_annotation_evidence",
   "doc_annotations",
   "date_mention_judgements",
@@ -311,11 +353,19 @@ const SAFE_TABLES = new Set([
   "refresh_meta",
   "removed_documents",
   "removed_sources",
+  // Which devices hosted each removed source: the tombstone's own detail.
+  "removed_source_hosts",
   "replica_deletion_claims",
+  "replica_snapshot_observations",
+  "membership_inventory_scopes",
+  "membership_inventory_stages",
+  "membership_inventory_items",
+  "membership_inventory_pages",
   "retired_loops",
   "schema_migrations",
   "source_document_profiles",
   "source_devices",
+  "source_device_archives",
   "source_inventories",
   "source_inventory_documents",
   // A source family's declared name and glyph: product strings the
@@ -398,6 +448,11 @@ const SAFE_ROW_FILTERS = new Map([
   // Replica deletion verdicts describe one installation's members disagreeing
   // about items; a clone starts with no dispute to inherit.
   ["replica_deletion_claims", "0"],
+  ["replica_snapshot_observations", "0"],
+  ["membership_inventory_scopes", "0"],
+  ["membership_inventory_stages", "0"],
+  ["membership_inventory_items", "0"],
+  ["membership_inventory_pages", "0"],
   // A cleanup journal carries live destructive work for one installation.
   // Keep its schema in a seed, never its pending or completed jobs.
   ["source_stream_cleanups", "0"],
@@ -788,6 +843,10 @@ export function installSeededStateArtifact(artifactDirectory, stateDirectory, op
   if (manifest.productVersion !== options?.productVersion) {
     throw new Error("seeded-state product version does not match this runtime");
   }
+  // Every build with keyed migrations reports the same schema version, so this
+  // guards only against a numbered schema newer than the runtime; the exact
+  // product-version match above is what ties an artifact to the migrations
+  // its database applied.
   if (
     !Number.isSafeInteger(options?.maxSchemaVersion) ||
     manifest.schemaVersion > options.maxSchemaVersion

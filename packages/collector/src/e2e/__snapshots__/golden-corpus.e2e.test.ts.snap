@@ -25,14 +25,14 @@ exports[`Golden-corpus regression net (e2e-minimal) > Jane Doe — full person c
 exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-self people by document count + alias signature 1`] = `
 [
   {
+    "aliasCount": 7,
+    "documentCount": 24,
+    "identifyingName": "John Smith",
+  },
+  {
     "aliasCount": 6,
     "documentCount": 22,
     "identifyingName": "Jane Doe",
-  },
-  {
-    "aliasCount": 4,
-    "documentCount": 19,
-    "identifyingName": "John Smith",
   },
   {
     "aliasCount": 5,
@@ -45,6 +45,11 @@ exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-s
     "identifyingName": "Alex Chen",
   },
   {
+    "aliasCount": 3,
+    "documentCount": 10,
+    "identifyingName": "<unknown>",
+  },
+  {
     "aliasCount": 5,
     "documentCount": 5,
     "identifyingName": "Dave Ortiz",
@@ -55,14 +60,19 @@ exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-s
     "identifyingName": "Claire Smith",
   },
   {
-    "aliasCount": 3,
-    "documentCount": 4,
-    "identifyingName": "Carol Nakamura",
+    "aliasCount": 2,
+    "documentCount": 5,
+    "identifyingName": "Jamie Lopez",
+  },
+  {
+    "aliasCount": 2,
+    "documentCount": 5,
+    "identifyingName": "Maya Reeves",
   },
   {
     "aliasCount": 3,
-    "documentCount": 3,
-    "identifyingName": "Daniel Harper",
+    "documentCount": 4,
+    "identifyingName": "Carol Nakamura",
   },
 ]
 `;
@@ -90,6 +100,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "google-contacts:john.smith@example.com": 3,
     "google-drive:john.smith@example.com": 3,
     "granola-meetings:john.smith@example.com": 3,
+    "kondo:900000101": 5,
     "lunchflow-accounts:default": 4,
     "maildir:mail-synth-johnsmith": 3,
     "notion-databases:user_john_smith": 4,
@@ -99,12 +110,15 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "outlook-calendar:john.smith@example.com": 5,
     "outlook-email:john.smith@example.com": 3,
     "plaid:plaid-item-johnsmith": 2,
+    "quo-calls:ORexample01": 3,
+    "quo-messages:ORexample01": 7,
     "screen-time:john.smith@icloud.example": 3,
+    "slack:TEXAMPLE-USELF00": 1,
     "strava-activities:7000000": 3,
     "things:local": 3,
     "whatsapp-messages:+15550100": 3,
   },
-  "total": 105,
+  "total": 121,
 }
 `;
 
@@ -207,6 +221,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > the source list contains e
   "google-drive:john.smith@example.com",
   "granola-meetings:john.smith@example.com",
   "health-connect:android-synth-johnsmith",
+  "kondo:900000101",
   "lunchflow-accounts:default",
   "maildir:mail-synth-johnsmith",
   "notion-databases:user_john_smith",
@@ -216,7 +231,10 @@ exports[`Golden-corpus regression net (e2e-minimal) > the source list contains e
   "outlook-calendar:john.smith@example.com",
   "outlook-email:john.smith@example.com",
   "plaid:plaid-item-johnsmith",
+  "quo-calls:ORexample01",
+  "quo-messages:ORexample01",
   "screen-time:john.smith@icloud.example",
+  "slack:TEXAMPLE-USELF00",
   "strava-activities:7000000",
   "things:local",
   "whatsapp-messages:+15550100",

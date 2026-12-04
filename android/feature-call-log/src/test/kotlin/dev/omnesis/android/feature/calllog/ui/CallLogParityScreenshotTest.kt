@@ -4,7 +4,7 @@
 package dev.omnesis.android.feature.calllog.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import dev.omnesis.android.transport.SyncPassProgress
 
 /**
  * Render-review screenshots for the Call Log settings section across its
@@ -44,8 +45,8 @@ class CallLogParityScreenshotTest {
         }
     }
 
-    private fun section(state: CallLogViewModel.UiState): @Composable () -> Unit = {
-        Column(
+    private fun section(state: CallLogViewModel.UiState, showDetails: Boolean = false): @Composable () -> Unit = {
+        Box(
             Modifier
                 .fillMaxWidth()
                 .background(OmTheme.colors.bgPrimary)
@@ -53,6 +54,7 @@ class CallLogParityScreenshotTest {
         ) {
             CallLogSettingsSectionContent(
                 state = state,
+                showDetails = showDetails,
                 onSetUp = {},
                 onSyncNow = {},
                 onOpenAppSettings = {},
@@ -66,6 +68,18 @@ class CallLogParityScreenshotTest {
         hasPermission = true,
         lastResult = CallLogSyncCoordinator.SyncResult.Success(42),
     )
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_light() = capture("call_log_manage_light", dark = false) {
+        section(enabledState(), showDetails = true)()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun manage_dark() = capture("call_log_manage_dark", dark = true) {
+        section(enabledState(), showDetails = true)()
+    }
 
     @Test
     fun settings_disabled_light() =
@@ -161,5 +175,11 @@ class CallLogParityScreenshotTest {
                     lastResult = CallLogSyncCoordinator.SyncResult.NeedsAttention("authentication failed — re-pair this device"),
                 ),
             )()
+        }
+
+    @Test
+    fun settings_progress_determinate_light() =
+        capture("call_log_settings_progress_determinate_light", dark = false) {
+            section(enabledState().copy(lastResult = null, pass = SyncPassProgress("checking-history", "Checking your call history", processed = 812, total = 1_460)))()
         }
 }

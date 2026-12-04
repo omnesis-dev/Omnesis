@@ -13,9 +13,13 @@ Pushing that tag triggers `.github/workflows/release.yml`, which creates the
 GitHub Release, publishes the container images and, once npm publication is
 armed, the packages (§ [The tag-triggered workflow](#the-tag-triggered-workflow)).
 
-A release is an annotated `vX.Y.Z` tag on `main`. Both distribution channels
-resolve from it: a source install checks out the tag and builds it, and a
-package install resolves the matching npm dist-tag. `install.sh --method auto`
+A release is an annotated `vX.Y.Z` tag. It may be cut on `main` or on a release branch. A
+[frozen release candidate](#frozen-release-candidates) starts at a chosen main
+commit; a [patch release](#patch-releases) starts at an earlier release tag. Whatever installs "the newest release"
+resolves the highest stable version, never the most recently tagged one. Both
+distribution channels resolve from a release tag: a source install checks out
+the tag and builds it, and a package install resolves the matching npm
+dist-tag. `install.sh --method auto`
 prefers the package when the registry serves it and falls back to source
 otherwise, so a host with no compiler works as soon as packages are published
 and keeps working before that. `omnesis update` follows whichever channel the
@@ -62,7 +66,7 @@ Publishing flips both at **stage time**, never in the repo:
   rewrites `main`/`types`/`exports`/`bin` from `src/*.ts` to `dist/*.js`
   (+ `types` conditions), pins each `"*"` workspace dependency to the lockstep
   version, strips `devDependencies`/`scripts`, and adds the publish-only fields
-  `repository`, `engines` (`node >=24.0.0`), and `publishConfig` (npm
+  `repository`, `engines` (`node >=24.22.1 <25 || >=26.12.1`), and `publishConfig` (npm
   `access`).
 - `scripts/release/stage-packages.mjs` — copies each publishable package to
   `release/staging/<name>/` with the transformed manifest, the built `dist/`
@@ -70,10 +74,22 @@ Publishing flips both at **stage time**, never in the repo:
   are declared per package in `EXTRA_ASSETS`: the gateway's `portal/` and the
   agent integration's OpenClaw manifest/entry plus Hermes adapter bundle. Staging
   rejects compiled modules whose TypeScript source no longer exists, preventing
-  incremental-build residue from entering a release.
+  incremental-build residue from entering a release. Gateway staging also writes
+  `dist/telemetry-build.json`: a clean commit is reported only when the constant
+  public upstream advertises it as a main/tag ref or it is proved reachable from
+  its main tip. Unknown, modified or
+  offline builds use `custom`; provenance failure never blocks packaging. Official image workflows
+  generate a gitignored, content-bound proof before Docker removes Git metadata.
+  The git-less build accepts that proof only while the Docker source inputs still
+  match; changed, missing or unverified archive inputs report `custom`. Local
+  checkouts always verify their live history rather than reuse an archive proof.
 - `scripts/release/publish.mjs --registry <url> [--tag <dist-tag>]
 [--access public|restricted] [--dry-run]` — stages and packs every package,
   then publishes the packed tarballs in dependency order (`publish-graph.mjs`).
+  Without `--tag`, the dist-tag is `latest` when the product version is the
+  highest stable `vX.Y.Z` tag in the checkout and `release-X.Y` otherwise
+  (`highest-version.mjs`); the release workflow decides it from the remote's
+  tags right before it publishes and passes it.
   `--registry` is required on purpose: publishing to a local verdaccio for an
   E2E test and publishing to npmjs are the same deliberate command with no
   implicit default. `--dry-run` is the one exemption — it stops after
@@ -127,8 +143,9 @@ The browser extension is distributed independently from npm. On the exact clean
 release checkout, run:
 
 ```bash
-git fetch --quiet origin main
-release_commit="$(git rev-parse origin/main)"
+release_branch=main # release/X.Y for a patch release
+git fetch --quiet origin "$release_branch"
+release_commit="$(git rev-parse "origin/$release_branch")"
 test "$(git rev-parse HEAD)" = "$release_commit"
 OMNESIS_EXTENSION_RELEASE_COMMIT="$release_commit" \
   npm --prefix extension run package:store:release
@@ -221,6 +238,13 @@ checks the portal and health endpoint, requires graceful shutdown, verifies that
 each instance mints a distinct bootstrap credential, and confirms the immutable
 seed was not modified.
 
+The compiled-image CI and release probe, `scripts/docker/image-smoke.sh`, reports
+its role, boot and phase. On failure it captures container state and the last
+200 log lines before removing its disposable containers, preserving the original
+exit status even if diagnostics or cleanup fail. Fixture API errors name the
+mode, method, path and request budget without credentials, query strings or
+request/response bodies. These diagnostics do not extend request deadlines.
+
 ### Seeded-state artifacts
 
 `npm run seeded-state -- create <spec.json> <output-dir>` creates a content-
@@ -262,6 +286,9 @@ npm run release -- tag [x.y.z]      preflight, then create the annotated tag
 npm run release -- status           current tag, npm dist-tags, image tags, store versions
 npm run release -- github-release [x.y.z] --run <id>
                                     create the release page a release run could not
+npm run release -- sync-main <x.y.z>
+                                    commit a patch release's changelog, version and
+                                    consumed changesets onto a branch off main
 ```
 
 Every subcommand takes `--dry-run` and every subcommand is re-runnable: each
@@ -271,7 +298,9 @@ its answer; `version` and `tag` are the commands that refuse.
 
 **`plan`** resolves the target version the way changesets will (the strongest
 pending bump, or the version you name) and prints each step as done, to do,
-blocked, or external, with the reason. The tag step names every unmet
+blocked, or external, with the reason. Planning and versioning reject a changeset
+that names a package absent from the repository's workspace manifests, before
+writing release files. The tag step names every unmet
 precondition at once — a dirty tree, pending changesets, a tag that already
 exists on origin — rather than failing on one at a time.
 
@@ -298,24 +327,30 @@ in CI and destructive in a worktree that shares its dependency tree.
 
 **`pr`** opens the release pull request with the `packages/cli/CHANGELOG.md`
 section for this version as its body, or refreshes the body of the PR that
-already exists for the branch.
+already exists for the branch. The pull request targets `main`; `--base
+<branch>` targets a release branch instead (`plan` takes
+the same option). It refuses to run from the branch it targets.
 
-**`tag`** runs the existing preflight — fetch origin, require a clean tree at
-a commit on `origin/main` (main may have moved past the release commit while
-its CI ran; the later commits are not in the release, and the preflight says
-how many there are), rerun the version guard, refuse an existing local or
-remote tag, refuse a commit with no green `full-validation` run from the
-twice-daily schedule or an all-lanes manual dispatch (the local enforcement of step 7 below: an
-unvalidated commit would fail release verification and burn the version
-number; a full run is started with
-`gh workflow run full-validation.yml --ref main`), and refuse while the
-install/update lanes on `main` are red (the newest scheduled or full dispatch of
-`install-e2e.yml`, or a push run newer than it; see `docs/install-e2e.md`
-§ Release gate) — and then creates the annotated tag on the verified commit.
+**`tag`** runs the existing preflight — fetch origin, require a clean tree,
+report the branch and how HEAD diverges from `origin/main` (commits main lacks,
+and main's commits that are not in the release; neither is a refusal) and, for
+a version below the highest release, the npm dist-tag it publishes under; rerun
+the version guard, refuse a schema change on a commit main lacks (§ [Patch
+releases](#patch-releases); `--allow-schema-change` overrides it), refuse an
+existing local or remote tag, require the [historical upgrade cohort](upgrade-compatibility.md)
+to pass on the exact commit with every currently pinned baseline, refuse a commit
+with no green `full-validation`
+run from the twice-daily schedule or an all-lanes manual dispatch at that exact
+commit (the local enforcement of step 7 below: an unvalidated commit would fail
+release verification and burn the version number; a full run of a branch's
+tip is started with `gh workflow run full-validation.yml --ref <branch>`), and
+refuse while the install/update lanes on `main` are red (the newest scheduled
+or full dispatch of `install-e2e.yml`, or a push run newer than it; see
+`docs/install-e2e.md` § Release gate) — and then creates the annotated tag on the verified commit.
 `--allow-failed-install-e2e` overrides only the install/update refusal, for an
 emergency release, and prints the red run it overrode; nothing overrides the
-full-validation refusal, because release verification would refuse the tag
-anyway. Pass
+full-validation or historical-upgrade refusal, because release verification
+would refuse the tag anyway. Pass
 `--sign` to sign it with your configured release key. **It never pushes.** The
 push is what arms every downstream publication, so it stays one deliberate,
 separately typed command:
@@ -330,16 +365,20 @@ slot for the mobile store versions. Each remote
 probe fails soft and says "unavailable" rather than erroring: an unpublished
 package and an unreachable registry are both answers.
 
+**`sync-main <x.y.z>`** records a patch release on `main` (§ [Patch
+releases](#patch-releases)).
+
 **`github-release --run <id>`** creates the GitHub Release page for a
 release workflow run whose `verify`, `packages`, `images` and
 `images-manifest` jobs succeeded but whose `github-release` job did not create
 the page. It refuses a run that is not a release run, a push run for another
 tag, artifacts built for another version, and an installer that does not match
-its checksum. It downloads that run's `release-artifacts` and composes the
-notes and checksum list with `scripts/release/github-release.mjs`, the code the
-workflow runs, from the changelog at the tagged commit. Then it creates the
-page with your own `gh` login on the remote tag's commit. A page that already
-exists is left alone.
+its checksum. It marks the page as the repository's Latest release only when
+its version is the highest stable tag on origin. It downloads that run's
+`release-artifacts` and composes the notes and checksum list with
+`scripts/release/github-release.mjs`, the code the workflow runs, from the
+changelog at the tagged commit. Then it creates the page with your own `gh`
+login on the remote tag's commit. A page that already exists is left alone.
 
 ### The boundary
 
@@ -359,8 +398,9 @@ Cutting the tag stays a human decision.
 
 Pushing the tag also starts the `site` workflow. It rebuilds omnesis.dev from
 `main` with `website/docs/` and the installer files taken from the newest stable
-tag, so the live documentation and installer flip to the release the moment it
-is cut, while the blog and landing page keep publishing from `main` and `main`'s
+tag — the highest version, so a patch to an older line leaves the site on the
+newer release — so the live documentation and installer flip to the release
+the moment it is cut, while the blog and landing page keep publishing from `main` and `main`'s
 docs stay reachable, unlinked, at `/docs-edge/`. A documentation fix for the
 live site is therefore a patch release; `/docs-edge/` shows the fix as soon as
 it merges.
@@ -434,6 +474,10 @@ installer against the newest tag that exists.
 
 ## Cutting a release
 
+For a release that follows main, use the steps below. To freeze its scope
+while main advances, use [Frozen release candidates](#frozen-release-candidates)
+instead; both paths use the same versioning, validation and publication gates.
+
 1. Branch off `main`. The release commit lands through a pull request, and
    `pr` refuses to run from `main`.
 2. `npx changeset` — describe the change, pick the bump. The `omnesis` entry
@@ -443,11 +487,16 @@ installer against the newest tag that exists.
    blocked.
 4. `npm run release -- version <x.y.z>` — every manifest, the lockfile, the
    plugin and extension manifests, the native project files, the recorded CLI
-   surface, and the lockstep guard.
+   surface, the release's migrations in its order
+   (`scripts/release/released-migrations.json`, which
+   `migration-convergence.test.ts` replays), and the lockstep guard, which
+   requires that entry.
 5. `npm run build && npm run typecheck && npm test` — full validation.
 6. Commit, then `npm run release -- pr`. It pushes the branch, then opens the
    pull request or, when one is open, refreshes its title and body.
 7. Merge the release commit to `main` and wait for its main-branch CI verdict.
+   Dispatch `gh workflow run upgrade-compatibility.yml --ref main` and require a
+   green full historical cohort at that exact commit too.
 8. On a clean checkout of the release commit (`git checkout --detach <sha>`
    when main has moved on since), `npm run release -- tag` — preflight, then the
    annotated tag on the verified commit.
@@ -463,17 +512,295 @@ git -c gpg.format=ssh \
   verify-tag v<version>
 ```
 
+## Frozen release candidates
+
+Freeze the scope of the next release by branching from one selected commit on
+main, before auditing it. The first tag of a minor release, such as `v0.9.0`,
+can point to the final commit on `release/0.9`; that commit need never be merged
+into main. No prerelease tag or published artifact is needed to name a candidate.
+
+Codex can run this workflow with `$release-candidate`; Claude Code uses
+`/release-candidate`. Both read the canonical
+[shared skill](../.agents/skills/release-candidate/SKILL.md). For example:
+
+```text
+Prepare a candidate for 0.9.0 from main commit <full-sha>.
+Audit it and prepare fixes; do not tag or publish it.
+```
+
+An audit-only request stops after findings and evidence; it does not authorize
+fixes, versioning, pushes or CI dispatch. Preparation includes fixes and
+qualification as requested, while tagging, publication and merges retain their
+own authorization. State the active scope in the audit record.
+
+### Freeze and record the scope
+
+Resolve a requested main tip once after fetching, or use the operator's chosen
+commit. Verify it is on fetched main, then create a separate worktree:
+
+```bash
+git fetch origin main --tags
+candidate_base=$(git rev-parse '<chosen-main-commit>^{commit}')
+git merge-base --is-ancestor "$candidate_base" origin/main
+git worktree add ../omnesis-release-0.9 -b release/0.9 "$candidate_base"
+cd ../omnesis-release-0.9
+scripts/setup-worktree.sh
+```
+
+Run these commands with failure checking; a failed ancestry check must stop
+creation. If the branch or worktree already exists, inspect and resume it rather
+than resetting it. Keep the primary checkout on main. When the requested scope includes remote
+collaboration or qualification, push the candidate before opening PRs or
+starting CI (both need its remote ref):
+
+```bash
+git push --set-upstream origin release/0.9
+```
+
+An audit-only or local-only request does not authorize this push. Protect
+`release/**` like main and land candidate changes through PRs into that branch.
+Do not merge or rebase main into the candidate to catch up.
+
+Keep an audit record at an operator-chosen location, defaulting to the ignored
+`release/candidates/0.9.0.md` in the candidate worktree. Record the target version,
+branch, **immutable initial base SHA**, current candidate SHA, audit scope,
+findings and owners, main fix SHAs and their cherry-picks, check commands and
+results with tested SHAs/run links, and remaining release authorization. Include
+that path and those SHAs in every handoff. This local record is not shared by a
+push; supply it to a session on another machine or copy its content to an
+explicitly requested shared tracking location. If it is lost, recover the initial
+base from a recorded handoff or the operator, rather than guessing from a moving
+main or silently selecting a new base.
+
+### Audit and fix only the candidate
+
+Audit the actual frozen tree, including interactions between its changes since
+the preceding release. Use the `omnesis-review` checklist and select deeper
+checks for the changed areas. A review of the candidate's fixes alone does not
+qualify the full release. Report what was reviewed and what remains unverified;
+a green test suite is evidence for the audit, not a substitute for it.
+
+For a defect present on main, fix it there in a separate worktree and land the
+fix with its regression test and changeset. Then cherry-pick the landed commit
+with `git cherry-pick -x <main-fix-sha>` onto a branch off the candidate and open
+its PR against `release/0.9`. Review dependencies and conflict resolutions;
+rerun the affected tests on the candidate. A fix depending on unrelated work on
+main needs an adapted backport, not an implicit expansion of release scope.
+Candidate-only defects may be fixed there; record why main needs no change.
+Coordinate ownership before starting duplicate fixes. Never assume a fix on main
+is already present on the candidate.
+
+A new candidate commit supersedes validation of its predecessor. Keep the base
+SHA fixed and update the current SHA and evidence. Resume against those recorded
+values; ask the operator before changing the release scope or selected base.
+
+### Qualify and publish the final commit
+
+1. Run `npm run release -- plan 0.9.0 --base release/0.9`. Ensure the pending
+   changesets actually produce the requested version; do not discard unrelated
+   candidate changesets to force a version number.
+2. On a branch off `release/0.9`, run `npm run release -- version 0.9.0`,
+   review the notes and migration record, commit, and open the release PR with
+   `npm run release -- pr --base release/0.9`. Merge it when authorized.
+3. Run the required local checks under the repository's admission rules,
+   including the affected gate, and test upgrades from supported earlier
+   releases in disposable installations. Check source, package and Docker
+   channels where applicable; never exercise an upgrade against live user data.
+4. Dispatch `gh workflow run full-validation.yml --ref release/0.9 -f lanes=all`.
+   Record the run and its `head_sha`; require a passing all-lanes run on the
+   final release SHA. A PR's affected-lane result does not satisfy this gate.
+   If the branch advances while validation runs, validate the new tip or check
+   out the recorded validated SHA explicitly; never tag a newly resolved tip
+   using an older run's evidence.
+5. Dispatch `gh workflow run upgrade-compatibility.yml --ref release/0.9` and
+   require its full historical cohort to pass at the same final SHA. See
+   [Historical upgrade compatibility](upgrade-compatibility.md) for the cohort,
+   mixed-version journeys and limits.
+6. Present the exact SHA, version, audit findings, upgrade evidence, check
+   results and remaining blockers for the operator's release decision. Once
+   tagging is authorized, on a clean checkout of that SHA run
+   `npm run release -- tag 0.9.0`. Pushing `git push origin v0.9.0` publishes;
+   do so only when publication is authorized. Never move an existing tag.
+7. In a separate worktree based on current `origin/main`, using main's current
+   tooling, record the release with `npm run release -- sync-main 0.9.0`
+   and review its generated branch through a PR. Do not run it in the primary
+   checkout or switch the candidate worktree to main. This command also works for
+   the first minor release cut on a branch: it records metadata, not a merge
+   of the candidate's code. Ensure fixes and migration keys reach main too.
+
+All existing gates apply: the install/update gate on main, one release lineage
+per minor line, and the schema check described under [Patch releases](#patch-releases).
+The schema check compares against the preceding reachable release even for a
+new minor candidate. If its numbered migration head differs, inspect every
+numbered migration before considering `--allow-schema-change`; do not use that
+flag automatically. Keyed migrations retain their keys across backports.
+
+After `v0.9.0` ships, keep `0.9.x` on the lineage containing it. Main can keep
+advancing independently toward `0.10.0`; do not cut a separate `0.9.x` there
+unless it contains the existing releases of that line.
+
+Installed clients follow stable release tags, npm versions or released images,
+not the branch name. A higher stable version cut this way is eligible for
+ordinary `omnesis update` from older versions. Actual migration and runtime
+compatibility still require upgrade testing. An audit-ready but untagged
+candidate is not offered by stable update resolution.
+
+## Patch releases
+
+A patch release carries fixes to users of an earlier release without the rest
+of `main`. It is cut on a release branch that starts at the release it
+patches, and nothing requires its commits to come from `main`:
+
+1. `git switch -c release/0.8 v0.8.1` and push the branch. Protect `release/**`
+   branches like `main`: a full-validation run of the branch is what admits its
+   tag, and it runs the branch's own workflow file.
+2. Add the fixes, as cherry-picks (`git cherry-pick -x <sha>`, which keeps the
+   changeset that came with the fix) or as commits made on the branch, each with
+   its changeset. Land them through pull requests against `release/0.8`.
+3. Cut the release on a branch off `release/0.8` exactly as from `main` —
+   `plan`, `version 0.8.2`, commit — then
+   `npm run release -- pr --base release/0.8`, and merge.
+4. Validate the merged commit: the scheduled sweep runs only on `main`, so
+   dispatch a full run of the branch with
+   `gh workflow run full-validation.yml --ref release/0.8` and wait for it to
+   pass at that commit. A pull request against a release branch runs the
+   affected lanes once the branch's `full-validation.yml` lists `release/**`
+   among its pull-request branches; one cut from a release older than that
+   needs the dispatch alone. Also dispatch
+   `gh workflow run upgrade-compatibility.yml --ref release/0.8` and require
+   its historical cohort on the same SHA.
+5. On a clean checkout of the merged commit, `npm run release -- tag`, then
+   `git push origin v0.8.2`.
+6. Optionally, `npm run release -- sync-main 0.8.2` from a checkout of `main`.
+
+**A release from before patch releases.** The branch carries the tooling of
+the release it starts from, and the tag-triggered run uses the tagged commit's
+own `release.yml`. A release cut before patch releases existed therefore still
+requires its tag to be on `main` and publishes as `latest`. Bring the
+patch-release tooling onto the branch first, as its own commit, copying these
+files and no others: `main`'s other release scripts and their tests describe
+`main`'s installer and CLI, and fail against the older tree.
+
+```bash
+git checkout origin/main -- .github/workflows/release.yml \
+  .github/workflows/upgrade-compatibility.yml .prettierignore \
+  scripts/upgrade-compat/ scripts/lib/is-entry-script.mjs \
+  scripts/lib/boot-budget.mjs scripts/lib/gateway-boot-budget.json \
+  scripts/ci/npm-ci.mjs scripts/ci/production-network.sh \
+  scripts/lib/bootstrap-platform.mjs scripts/lib/check-process.mjs \
+  scripts/lib/check-process-runtime.mjs packages/core/src/parent-shutdown.ts \
+  packages/core/src/node-command.ts packages/platform/src/owned-process-cleanup.ts \
+  scripts/release/upgrade-compat-gate.mjs 'scripts/release/upgrade-*.test.mjs' \
+  packages/gateway/src/testing/schema-shape.ts \
+  scripts/install-e2e/release-skew.mjs scripts/install-e2e/release-skew.test.mjs \
+  scripts/release/ci-verdict.mjs scripts/release/ci-verdict.test.mjs \
+  scripts/release/conductor.mjs scripts/release/conductor.test.mjs \
+  scripts/release/highest-version.mjs scripts/release/highest-version.test.mjs \
+  scripts/release/patch-schema-check.mjs scripts/release/patch-schema-check.test.mjs \
+  scripts/release/plan.mjs scripts/release/plan.test.mjs \
+  scripts/release/preflight-tag.mjs scripts/release/preflight-tag.test.mjs \
+  scripts/release/publish.mjs scripts/release/sync-main.mjs scripts/release/sync-main.test.mjs \
+  scripts/release/telemetry-build.mjs scripts/release/telemetry-build.test.mjs \
+  scripts/release/check-product-version.mjs scripts/release/check-product-version.test.mjs \
+  scripts/release/released-migrations.mjs scripts/release/released-migrations.test.mjs \
+  scripts/release/released-migrations.json
+```
+
+Then check that `npm run release -- plan --base release/0.8` runs and that the
+copied tests pass on the branch before cutting the release.
+Register `scripts/upgrade-compat/*.mjs` as entry points in that branch's
+`knip.json`, since the checkout-loaded actor is launched by file path.
+
+**One branch per minor line.** Once a line has a release cut from a branch,
+only that branch releases in it: `plan` and `tag` refuse a version whose
+`major.minor` line already has a release the commit does not contain. Were
+`main` and `release/0.8` both to release under 0.8, either one's next patch
+would become the highest version without the other's changes. After
+`sync-main` carries v0.8.2 onto `main`, `main`'s next release is v0.9.0: give it
+a minor changeset.
+
+**The install/update gate.** `tag` refuses while the install and update lanes
+on `main` are red, for a patch release too; `--allow-failed-install-e2e`
+releases it anyway when that failure does not concern the patch.
+
+**Highest version wins.** Every pointer that names "the newest release"
+resolves the highest stable version, so a lower patch released after a higher
+release (v0.8.3 after v0.9.0) never moves anyone backwards. The release
+workflow publishes the packages under the npm dist-tag `latest` only when the
+version is the highest stable tag, and under `release-X.Y` otherwise; marks
+the GitHub Release as Latest under the same rule; and moves the images'
+`major.minor` tag only to the highest release of that line, while the exact
+`X.Y.Z` and `sha-*` tags are always written. The site, the installer's source
+and Docker resolution, and `omnesis update` for source, package and Docker
+installs all choose the numerically highest `vX.Y.Z`; an update that would
+lower the installed version is refused without `--force`. A host on the patch
+that later updates to a release from `main` moves forward by version, and the
+update names only the patch's commits whose change the target lacks: a
+cherry-picked fix is not reported as left behind.
+
+**Schema changes.** The gateway's numbered migrations are numbered by `main`:
+one added only on a release branch takes a number `main` gives to a different
+migration, so a host that installs the patch would skip or misapply `main`'s
+migration of that number on its next upgrade. When the release commit has
+commits `main` lacks, `tag` compares the numbered schema head
+(`packages/gateway/src/data/schema-version.ts`, read from each commit with
+`git show`) at HEAD with its value at the base release — the highest stable
+tag HEAD contains — and refuses a difference; pass `--allow-schema-change` only
+when every numbered migration on the branch is `main`'s own, cherry-picked
+unchanged at the number `main` gave it. Keyed migrations, which follow the
+numbered chain, are identified by key and may ship in a patch: `tag` lists the
+ones the branch adds, and names any `origin/main` does not have yet. Each must
+reach `main` under the same key (as a no-op if `main` does not need it) before
+`main`'s next release, and `migration-convergence.test.ts` on `main` replays the
+patch's order once `sync-main` records it.
+
+**Recording the patch on `main`.** `npm run release -- sync-main <x.y.z>`
+reads the release from its tag and the base release it was cut from, and
+commits on a new branch `sync-main/v<x.y.z>` off `origin/main`:
+
+- the changelog sections the release added, in every changelog that gained
+  one, placed in version order; a section `main` already has is skipped;
+- the product version, when `main` is below it, so that `main`'s next release
+  is numbered after the patch. It writes everything `version` writes except the
+  CLI surface, which becomes the patch's recorded surface: the CLI the newest
+  release ships;
+- the deletion of the changesets the release consumed, when `main` takes its
+  version, so `main`'s next release does not announce them again. A `main`
+  already past the patch's line keeps them: its own users have not received
+  those changes yet;
+- the release's entry in `scripts/release/released-migrations.json`, whatever
+  version `main` is at, so `main`'s convergence test replays the order in which
+  the patch applied its migrations. A keyed migration that exists only on the
+  branch must reach `main` under the same key first, or in the same pull
+  request: the convergence test fails on a recorded key `main` does not list.
+
+It never pushes; it prints the push and `gh pr create` commands. It does
+nothing for a release already on `main` or one `main` already carries, and
+`--dry-run` prints the plan alone. Run it from a checkout of `main`, whose
+tooling writes `main`'s files, whatever the release branch carries.
+
+The installer release-skew lane holds the branch's `install.sh` to the highest
+release, as on `main`; the site never serves a patch branch's installer while a
+higher release exists. On a release branch that does not contain the highest
+release, its recorded CLI surface is its own line's latest release.
+
 ## The tag-triggered workflow
 
 `.github/workflows/release.yml` fires on a pushed `v*` tag (and on manual
 dispatch against an existing tag). In order:
 
 - **verify** — the tag equals the checked-in product version
-  (`check-product-version.mjs`), the tagged commit is an ancestor of `main`, a
-  `full-validation` run started by the twice-daily schedule or an all-lanes manual dispatch
-  succeeded at that exact commit (`ci-verdict.mjs` over the workflow's runs; a pull-request run or
-  a later descendant cannot bless the tag), and `website/install.sh` still
-  mirrors `scripts/install.sh` byte for byte.
+  (`check-product-version.mjs`), a `full-validation` run started by the
+  twice-daily schedule or an all-lanes manual dispatch on any branch succeeded
+  at that exact commit (`ci-verdict.mjs` over the workflow's runs; a
+  pull-request run or a later descendant cannot bless the tag), and
+  `website/install.sh` still mirrors `scripts/install.sh` byte for byte. It
+  also reports the moving pointers the release takes
+  (`highest-version.mjs pointers`): the npm dist-tag, whether the GitHub
+  Release is marked Latest, and whether the images' `major.minor` tag moves.
+  Each job that moves one decides it again from the remote's tags
+  (`pointers --remote`) right before the write, so a rerun after a higher
+  release, or two releases pushed close together, never moves one backwards.
 - **packages** — build, then the local-registry round trip: publish the staged
   graph to a throwaway Verdaccio, install it through
   `install.sh --method package`, and check the installed `--version` against the

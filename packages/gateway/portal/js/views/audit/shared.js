@@ -441,8 +441,13 @@ export function privacyPauseCopy(review) {
   };
 }
 
+/** Whether a review is the fallback written when the automatic check could not run. */
+export function privacyAutomaticCheckFellBack(review) {
+  return AUTOMATIC_CHECK_FALLBACKS.has(review?.fallbackCause);
+}
+
 export function reviewFindings(review) {
-  return AUTOMATIC_CHECK_FALLBACKS.has(review?.fallbackCause) ? [] : review?.findings ?? [];
+  return privacyAutomaticCheckFellBack(review) ? [] : review?.findings ?? [];
 }
 
 export function PrivacyFindingChips({ findings, limit = 4 }) {

@@ -13,6 +13,7 @@ import {
   createLogger,
   fetchWithInferenceUrlPolicy,
   InferenceUrlPolicyError,
+  type ConfidentialInferenceConfig,
   type DecisionAuth,
 } from "@omnesis/core";
 import type { ConcurrencyLimiter } from "./limiter.js";
@@ -25,6 +26,8 @@ export interface DecisionTransportOptions {
   apiKey?: string;
   auth?: DecisionAuth;
   allowRemoteInference: boolean;
+  /** Set when the backend is confidential: requests go only to its verified enclave, sealed. */
+  confidential?: ConfidentialInferenceConfig;
   /** Names the provider in error messages, e.g. "TypeSafe" or "Ollaya". */
   label?: string;
   /** Per-attempt timeout. */
@@ -86,6 +89,7 @@ export class DecisionTransport {
           { method: "POST", headers: this.headers(), body, signal },
           {
             allowRemoteInference: this.opts.allowRemoteInference,
+            ...(this.opts.confidential ? { confidential: this.opts.confidential } : {}),
             ...(this.opts.fetchFn ? { fetchFn: this.opts.fetchFn } : {}),
           },
         );

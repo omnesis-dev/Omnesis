@@ -19,7 +19,7 @@ import {
   type VerifiedSignIn,
 } from "@omnesis/cloud-relay";
 import { SCOPE_ADMIN, SCOPE_READ, SCOPE_PUSH_CLAIM } from "@omnesis/types";
-import { createDatabase } from "../../db.js";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createServer } from "../../server.js";
 import { fixedPublicAddress } from "../../public-address.js";
 import { PortalSignals } from "../../portal-signals/hub.js";
@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.stubEnv("OMNESIS_CLOUD_RELAY_GOOGLE_CREDENTIALS_FILE", undefined);
   dir = mkdtempSync(join(tmpdir(), "omnesis-google-routes-"));
   path = join(dir, "gateway.sqlite");
-  db = createDatabase(path);
+  db = createFreshTestDatabase(path);
   admin = createToken(db, createDevice(db, { name: "Fictional admin", kind: "cli" }).id, [
     SCOPE_ADMIN,
   ]).token;
@@ -1654,4 +1654,53 @@ test("a passkey sign-in on the gateway's page with a passkey the account doesn't
   const failed = await send();
   expect(failed.status).toBe(401);
   expect(JSON.stringify(await failed.json())).not.toContain("PASSKEY_NOT_ON_ACCOUNT");
+});
+
+test("account enrollment pairs a browser with only its web capture scope after owner approval", async () => {
+  const server = app();
+  const fields = {
+    requestId: randomUUID(),
+    kind: "browser" as const,
+    name: "Fictional browser",
+    secret: randomBytes(32).toString("hex"),
+  };
+  const identityToken = await new SignJWT({ nonce: googlePairingNonce(fields) })
+    .setIssuer(issuer)
+    .setSubject(subject)
+    .setAudience("omnesis-cloud-relay")
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .setProtectedHeader({ alg: "HS256" })
+    .sign(key);
+  const pending = await submit(server, { ...fields, identityToken }, "/devices/account");
+  expect(pending.status).toBe(200);
+  expect(await pending.json()).toMatchObject({ status: "pending" });
+  const approval = await post(
+    server,
+    "/admin/cloud-pairing/decision",
+    { requestId: fields.requestId, approve: true },
+    admin,
+  );
+  expect(approval.status).toBe(200);
+  const poll = await post(server, "/devices/account/poll", {
+    requestId: fields.requestId,
+    secret: fields.secret,
+  });
+  const { pairingCode } = (await poll.json()) as { pairingCode: string };
+  const paired = await post(server, "/devices/pair", { pairingCode });
+  expect(paired.status).toBe(200);
+  const credential = (await paired.json()) as {
+    token: string;
+    scopes: string[];
+    device: { kind: string };
+  };
+  expect(credential.device.kind).toBe("browser");
+  expect(credential.scopes).toEqual(["write:web"]);
+  expect(
+    (
+      await server.request("/admin/cloud-pairing/requests", {
+        headers: { authorization: `Bearer ${credential.token}` },
+      })
+    ).status,
+  ).toBe(403);
 });

@@ -1,6 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isDeepStrictEqual } from "node:util";
+import {
+  appendMembershipInventory,
+  InventoryParamsChangedError,
+  membershipInventoryContext,
+  type InventoryScope,
+} from "./MembershipInventoryRepository.js";
+import {
+  snapshotParamsMatch,
+  assertSnapshotParamsCurrent,
+  SnapshotParamsChangedError,
+  type SnapshotParamsBinding,
+} from "../../absence/snapshot-binding.js";
+import type { MembershipInventoryPage, MembershipInventoryContext } from "@omnesis/source-sdk";
+import { assertImportWindowAuthority } from "../../absence/import-window.js";
 import {
   recordSourceInventoryPage,
   recordSourceInventoryDocument,
@@ -31,7 +46,9 @@ import {
   recordDeletionClaims,
   recordPresenceClaims,
   recordRestorerOmissions,
+  readRestorerSnapshotScope,
   type RestorerSnapshot,
+  type RestorerSnapshotScope,
 } from "./ReplicaDeletionClaimRepository.js";
 import {
   setSyncState,
@@ -650,6 +667,7 @@ export function upsertDocuments(
           options.replicaClaimant.deviceId,
           group.externalIds,
           at,
+          { deferScopeRevision: true },
         );
       }
     }
@@ -1344,11 +1362,12 @@ export function getRecentDocuments(
   return db
     .prepare<(string | number)[], RecentDocument>(
       `SELECT document.id, document.source_id, document.external_id,
-              document.stream_id AS device_id, origin_device.name AS device_name,
+              document.stream_id AS device_id, COALESCE(archived_origin.name, origin_device.name) AS device_name,
               document.title, SUBSTR(document.content, 1, 150) AS content_preview,
               document.metadata, document.source_created_at, document.source_updated_at
        FROM documents AS document
        LEFT JOIN devices AS origin_device ON origin_device.id = document.stream_id
+       LEFT JOIN forgotten_devices AS archived_origin ON archived_origin.device_id = document.stream_id
        WHERE document.source_id = ?
          ${cursorPredicate}
        ORDER BY document.source_created_at DESC, document.id DESC
@@ -1940,6 +1959,33 @@ export function checkExistingExternalIds(
 // belt-and-braces guard for that path).
 // ─────────────────────────────────────────────────────────────────────────
 
+function sameSnapshotScope(
+  a: RestorerSnapshotScope | undefined,
+  b: RestorerSnapshotScope | undefined,
+): boolean {
+  return (
+    a !== undefined &&
+    b !== undefined &&
+    a.providerId === b.providerId &&
+    a.sourceId === b.sourceId &&
+    a.streamId === b.streamId &&
+    a.generation === b.generation &&
+    a.revision === b.revision
+  );
+}
+
+function rebaseRestorerSnapshot(
+  snapshot: RestorerSnapshot | undefined,
+  expected: RestorerSnapshotScope | undefined,
+  actual: RestorerSnapshotScope | undefined,
+  invalidated: boolean | undefined,
+): RestorerSnapshot | undefined {
+  if (!snapshot?.scope) return snapshot;
+  return invalidated || actual === undefined || !sameSnapshotScope(snapshot.scope, expected)
+    ? undefined
+    : { ...snapshot, scope: actual };
+}
+
 /** One replicated member's page, as far as the deletion ledger is concerned. */
 export interface ReplicaVerdictArgs {
   providerId: string;
@@ -1982,6 +2028,11 @@ export interface ReplicaVerdictOutcome {
  * same path as a tombstone.
  */
 export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerdictOutcome {
+  if (
+    a.restorerSnapshot &&
+    !snapshotParamsMatch(db, a.sourceId, a.restorerSnapshot.snapshotParamsBinding)
+  )
+    a = { ...a, restorerSnapshot: undefined };
   const matured =
     a.restorerSnapshot !== undefined && a.absencePolicy
       ? recordRestorerOmissions(
@@ -1998,6 +2049,9 @@ export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerd
           a.now,
         )
       : [];
+  // Even an omission that has not matured mutates deletion evidence. Revoke
+  // that evidence with the page cursor if its import authority changed.
+  assertImportWindowAuthority(a.restorerSnapshot?.importWindow);
   const tombstones = [...a.tombstones, ...matured];
   if (tombstones.length === 0) return { deletedDocumentIds: [], disputed: [], newlyDisputed: 0 };
   const verdict = judgeTombstones(db, a.providerId, a.sourceId, a.deviceId, tombstones, a.now);
@@ -2032,6 +2086,7 @@ export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerd
     a.streamId,
   );
   pruneUncontestedClaims(db, a.sourceId, a.now);
+  assertImportWindowAuthority(a.restorerSnapshot?.importWindow);
   return {
     deletedDocumentIds: [...freshDeletedIds, ...settledDeletedIds],
     disputed: verdict.disputed,
@@ -2084,6 +2139,9 @@ export function applyReplicaOmissions(db: Db, a: ReplicaOmissionArgs): ReplicaVe
  * `POST /documents/with-cursor` HTTP route.
  */
 export interface UpsertWithCursorArgs {
+  snapshotParamsBinding?: SnapshotParamsBinding;
+  inventoryPage?: MembershipInventoryPage;
+  inventoryScope?: InventoryScope;
   initialInventory?: { id: string; startedAt: string };
   pendingPageId?: string;
   providerId: string;
@@ -2186,6 +2244,10 @@ export interface UpsertWithCursorArgs {
 }
 
 export interface UpsertWithCursorResult {
+  membershipInventory?: MembershipInventoryContext;
+  inventoryRejected?: true;
+  parametersRejected?: true;
+  snapshotDeferred?: true;
   /** Replicated rows ignored because the gateway already held an equal-or-newer source version. */
   ignoredReplicaDocuments: Array<{ sourceId: string; externalId: string }>;
   /**
@@ -2270,6 +2332,18 @@ function writeEpochIsRejected(
   return (writeEpoch !== undefined || currentWriteEpoch > 0) && writeEpoch !== currentWriteEpoch;
 }
 
+function inventoryFactoryBinding(
+  scope: InventoryScope | undefined,
+): SnapshotParamsBinding | undefined {
+  return scope?.paramsFingerprint === undefined
+    ? undefined
+    : {
+        fingerprint: scope.paramsFingerprint,
+        deviceId: scope.deviceId,
+        importPolicy: scope.importPolicy,
+      };
+}
+
 export function upsertWithCursor(
   db: Db,
   args: UpsertWithCursorArgs,
@@ -2289,6 +2363,7 @@ export function upsertWithCursor(
       };
     }
     const cursorRow = a.cursorDeviceId ?? "";
+    let snapshotRelabelled = false;
     if (a.pendingPageId !== undefined) {
       const pending = getPendingSourcePage(db, a.sourceId, cursorRow);
       if (!pending || pending.id !== a.pendingPageId)
@@ -2297,10 +2372,59 @@ export function upsertWithCursor(
           ignoredReplicaDocuments: [],
           rejected: true,
         };
+      const preparedFingerprint = (
+        pending.payload.result as { snapshotParamsFingerprint?: string } | undefined
+      )?.snapshotParamsFingerprint;
+      snapshotRelabelled = preparedFingerprint !== a.snapshotParamsBinding?.fingerprint;
       if (pending.cursorCommitted)
         return {
           tombstoneDeletedDocumentIds: [],
           ignoredReplicaDocuments: [],
+          ...(a.inventoryScope &&
+          snapshotParamsMatch(db, a.sourceId, inventoryFactoryBinding(a.inventoryScope))
+            ? { membershipInventory: membershipInventoryContext(db, a.inventoryScope) }
+            : {}),
+        };
+    }
+    if (
+      (a.deletedExternalIds?.length ?? 0) > 0 &&
+      (snapshotRelabelled || !snapshotParamsMatch(db, a.sourceId, a.snapshotParamsBinding))
+    )
+      return {
+        tombstoneDeletedDocumentIds: [],
+        ignoredReplicaDocuments: [],
+        rejected: true,
+        parametersRejected: true,
+      };
+    if (!snapshotParamsMatch(db, a.sourceId, inventoryFactoryBinding(a.inventoryScope)))
+      return {
+        tombstoneDeletedDocumentIds: [],
+        ignoredReplicaDocuments: [],
+        rejected: true,
+        parametersRejected: true,
+      };
+    let inventoryContext: MembershipInventoryContext | undefined;
+    if (a.inventoryPage) {
+      if (!a.inventoryScope || !a.pendingPageId)
+        throw new Error("Staged membership requires a durable prepared page");
+      const prepared = getPendingSourcePage(db, a.sourceId, cursorRow);
+      const saved = (
+        prepared?.payload.result as { inventoryPage?: MembershipInventoryPage } | undefined
+      )?.inventoryPage;
+      if (!isDeepStrictEqual(saved, a.inventoryPage))
+        throw new Error("Membership page does not match its durable preparation");
+      inventoryContext =
+        appendMembershipInventory(db, a.inventoryScope, a.inventoryPage) ?? undefined;
+      if (!inventoryContext)
+        return {
+          tombstoneDeletedDocumentIds: [],
+          ignoredReplicaDocuments: [],
+          rejected: true,
+          inventoryRejected: true,
+          membershipInventory: membershipInventoryContext(db, {
+            ...a.inventoryScope,
+            paramsFingerprint: undefined,
+          }),
         };
     }
     const streamId = a.streamId ?? "";
@@ -2331,7 +2455,11 @@ export function upsertWithCursor(
         };
       }
     }
-    let plan = a.hasMore ? undefined : a.absencePlan;
+    const snapshotDeferred =
+      snapshotRelabelled || !snapshotParamsMatch(db, a.sourceId, a.snapshotParamsBinding);
+    let plan = a.hasMore || snapshotDeferred ? undefined : a.absencePlan;
+    let restorerSnapshot = a.hasMore || snapshotDeferred ? undefined : a.restorerSnapshot;
+    const expectedScope = restorerSnapshot?.scope ?? plan;
     if (a.documents && a.documents.length > 0) {
       const upserted = upsertDocuments(
         db,
@@ -2354,16 +2482,7 @@ export function upsertWithCursor(
                   sourceId: a.sourceId,
                   specs: a.documentTemporalProjections,
                 },
-          absencePlanScope:
-            plan === undefined
-              ? undefined
-              : {
-                  providerId: plan.providerId,
-                  sourceId: plan.sourceId,
-                  streamId: plan.streamId,
-                  generation: plan.generation,
-                  revision: plan.revision,
-                },
+          absencePlanScope: expectedScope,
         },
         canonicalizers,
       );
@@ -2376,9 +2495,17 @@ export function upsertWithCursor(
       }
       ignoredReplicaDocuments.push(...upserted.ignoredReplicaDocuments);
       acceptedDocumentCount += upserted.acceptedDocumentCount;
+      restorerSnapshot = rebaseRestorerSnapshot(
+        restorerSnapshot,
+        expectedScope,
+        upserted.absencePlanScope,
+        upserted.absencePlanInvalidated,
+      );
       if (plan !== undefined) {
         plan =
-          upserted.absencePlanInvalidated || upserted.absencePlanScope === undefined
+          !sameSnapshotScope(plan, expectedScope) ||
+          upserted.absencePlanInvalidated ||
+          upserted.absencePlanScope === undefined
             ? undefined
             : { ...plan, revision: upserted.absencePlanScope.revision };
       }
@@ -2418,13 +2545,18 @@ export function upsertWithCursor(
         }
       }
     } else {
+      // The page's own role transitions are ordered after its omission verdict.
+      // Rebase only a plan that was current before those in-transaction writes.
+      const planWasCurrent =
+        plan !== undefined &&
+        sameSnapshotScope(plan, readRestorerSnapshotScope(db, a.providerId, a.sourceId, streamId));
       const outcome = applyReplicaVerdicts(db, {
         providerId: a.providerId,
         sourceId: a.sourceId,
         deviceId: a.replicaClaimDeviceId,
         tombstones: a.deletedExternalIds ?? [],
         deletionAuthority: a.deletionAuthority,
-        restorerSnapshot: a.hasMore ? undefined : a.restorerSnapshot,
+        restorerSnapshot,
         absencePolicy: a.absencePolicy,
         wipeEpoch: a.wipeEpoch,
         cursorRow,
@@ -2432,6 +2564,10 @@ export function upsertWithCursor(
         resetSiblingCursorRows: a.resetSiblingCursorRows,
         now: Date.now(),
       });
+      if (planWasCurrent && plan !== undefined) {
+        const scope = readRestorerSnapshotScope(db, a.providerId, a.sourceId, streamId);
+        plan = { ...plan, generation: scope.generation, revision: scope.revision };
+      }
       tombstoneDeletedIds = outcome.deletedDocumentIds;
       if (outcome.disputed.length > 0) {
         disputedDeletions = outcome.disputed;
@@ -2495,7 +2631,12 @@ export function upsertWithCursor(
         new Date().toISOString(),
       );
     }
+    if ((a.deletedExternalIds?.length ?? 0) > 0)
+      assertSnapshotParamsCurrent(db, a.sourceId, a.snapshotParamsBinding);
+    assertSnapshotParamsCurrent(db, a.sourceId, inventoryFactoryBinding(a.inventoryScope));
     return {
+      ...(inventoryContext ? { membershipInventory: inventoryContext } : {}),
+      ...(snapshotDeferred ? { snapshotDeferred: true as const } : {}),
       tombstoneDeletedDocumentIds: tombstoneDeletedIds,
       ...(tombstoneCascade === undefined ? {} : { tombstoneCascade }),
       ignoredReplicaDocuments,
@@ -2505,7 +2646,18 @@ export function upsertWithCursor(
         : { disputedDeletions, newlyDisputedDeletions: newlyDisputedDeletions ?? 0 }),
     };
   });
-  return txn(args);
+  try {
+    return txn(args);
+  } catch (error) {
+    if (error instanceof SnapshotParamsChangedError || error instanceof InventoryParamsChangedError)
+      return {
+        tombstoneDeletedDocumentIds: [],
+        ignoredReplicaDocuments: [],
+        rejected: true,
+        parametersRejected: true,
+      };
+    throw error;
+  }
 }
 
 /**
@@ -2581,6 +2733,7 @@ export function upsertWithCursorYieldable(
   const chunkSize = opts.chunkSize ?? UPSERT_WITH_CURSOR_CHUNK_SIZE;
   const canonicalizers = opts.canonicalizers;
   const docs = args.documents ?? [];
+  let snapshotRelabelled = false;
   if (args.pendingPageId !== undefined) {
     const pending = getPendingSourcePage(db, args.sourceId, args.cursorDeviceId ?? "");
     if (!pending || pending.id !== args.pendingPageId || pending.cursorCommitted) {
@@ -2593,6 +2746,23 @@ export function upsertWithCursorYieldable(
         },
       };
     }
+    const fingerprint = (
+      pending.payload.result as { snapshotParamsFingerprint?: string } | undefined
+    )?.snapshotParamsFingerprint;
+    snapshotRelabelled = fingerprint !== args.snapshotParamsBinding?.fingerprint;
+  }
+
+  if ((args.deletedExternalIds?.length ?? 0) > 0) {
+    if (snapshotRelabelled || !snapshotParamsMatch(db, args.sourceId, args.snapshotParamsBinding))
+      return {
+        kind: "done",
+        value: {
+          tombstoneDeletedDocumentIds: [],
+          ignoredReplicaDocuments: [],
+          rejected: true,
+          parametersRejected: true,
+        },
+      };
   }
 
   // A resumed yield re-enters this function after other writer ops had a
@@ -2626,6 +2796,7 @@ export function upsertWithCursorYieldable(
   // transaction boundaries: it commits each sub-chunk independently and
   // collapses to one doc per transaction when any doc is >=1MB, so a
   // single fat row never parks the writer next to a full peer chunk.
+  const expectedScope = args.restorerSnapshot?.scope ?? args.absencePlan;
   const finalChunkStart = Math.max(0, docs.length - chunkSize);
   const preFinal = docs.slice(0, finalChunkStart);
   const {
@@ -2660,16 +2831,7 @@ export function upsertWithCursorYieldable(
               sourceId: args.sourceId,
               specs: args.documentTemporalProjections,
             },
-      absencePlanScope:
-        args.absencePlan === undefined
-          ? undefined
-          : {
-              providerId: args.absencePlan.providerId,
-              sourceId: args.absencePlan.sourceId,
-              streamId: args.absencePlan.streamId,
-              generation: args.absencePlan.generation,
-              revision: args.absencePlan.revision,
-            },
+      absencePlanScope: expectedScope,
     },
     canonicalizers,
   );
@@ -2690,7 +2852,10 @@ export function upsertWithCursorYieldable(
     };
   }
   const rebasedPlan =
-    args.absencePlan === undefined || absencePlanInvalidated || absencePlanScope === undefined
+    args.absencePlan === undefined ||
+    !sameSnapshotScope(args.absencePlan, expectedScope) ||
+    absencePlanInvalidated ||
+    absencePlanScope === undefined
       ? undefined
       : { ...args.absencePlan, revision: absencePlanScope.revision };
   if (remaining.length > 0) {
@@ -2710,6 +2875,12 @@ export function upsertWithCursorYieldable(
         ...args,
         documents: [...remaining, ...docs.slice(finalChunkStart)],
         absencePlan: rebasedPlan,
+        restorerSnapshot: rebaseRestorerSnapshot(
+          args.restorerSnapshot,
+          expectedScope,
+          absencePlanScope,
+          absencePlanInvalidated,
+        ),
         ignoredReplicaDocuments: [
           ...(args.ignoredReplicaDocuments ?? []),
           ...ignoredReplicaDocuments,
@@ -2732,6 +2903,12 @@ export function upsertWithCursorYieldable(
     ...args,
     documents: docs.slice(finalChunkStart),
     absencePlan: rebasedPlan,
+    restorerSnapshot: rebaseRestorerSnapshot(
+      args.restorerSnapshot,
+      expectedScope,
+      absencePlanScope,
+      absencePlanInvalidated,
+    ),
     ignoredReplicaDocuments: [...(args.ignoredReplicaDocuments ?? []), ...ignoredReplicaDocuments],
     acceptedDocumentsBeforeResume:
       (args.acceptedDocumentsBeforeResume ?? 0) + acceptedDocumentCount,

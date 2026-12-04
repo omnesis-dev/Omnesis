@@ -30,6 +30,7 @@ describe("corpus authorization", () => {
           releaseMode: null,
           policyFamilyId: null,
           policyRevision: null,
+          watches: "off",
           privacyPolicy: null,
         },
       ],
@@ -45,6 +46,7 @@ describe("corpus authorization", () => {
           releaseMode: null,
           policyFamilyId: null,
           policyRevision: null,
+          watches: "off",
           privacyPolicy: null,
         },
       ],
@@ -70,6 +72,7 @@ describe("corpus authorization", () => {
           releaseMode: "reviewed",
           policyFamilyId: "policy-family-example",
           policyRevision: "policy-revision-example",
+          watches: "off",
           privacyPolicy: "policy-v2",
         },
       ],
@@ -94,6 +97,7 @@ describe("corpus authorization", () => {
           releaseMode: "reviewed",
           policyFamilyId: "policy-family-example",
           policyRevision: "policy-revision-one",
+          watches: "off",
           privacyPolicy: "Fictional first policy.",
         },
       ],
@@ -114,6 +118,7 @@ describe("corpus authorization", () => {
           releaseMode: "reviewed",
           policyFamilyId: "policy-family-example",
           policyRevision: "policy-revision-two",
+          watches: "off",
           privacyPolicy: "Fictional revised policy.",
         },
       ],
@@ -129,6 +134,7 @@ describe("corpus authorization", () => {
           releaseMode: "reviewed",
           policyFamilyId: "policy-family-example",
           policyRevision: "policy-revision-one",
+          watches: "off",
           privacyPolicy: "Fictional first policy.",
         },
       ],
@@ -137,6 +143,52 @@ describe("corpus authorization", () => {
 
     expect(externalAnswerOwnerId(revisedPolicy)).toBe(externalAnswerOwnerId(authorization));
     expect(externalAnswerOwnerId(changedSources)).not.toBe(externalAnswerOwnerId(authorization));
+  });
+
+  test("gives each agent of an agent host, acting for each person, its own Answer owner", () => {
+    const authorization = createCorpusAuthorization(
+      identity,
+      [
+        {
+          capability: "answer",
+          sourceMode: "all",
+          sourceIds: [],
+          releaseMode: "unreviewed",
+          policyFamilyId: null,
+          policyRevision: null,
+          watches: "off",
+          privacyPolicy: null,
+        },
+      ],
+      "answer",
+    )!;
+    const unbound = externalAnswerOwnerId(authorization);
+    const caller = {
+      issuer: "https://agents.example.org",
+      person: "maya.reeves@example.com",
+      agent: "instance:researcher-1",
+    };
+    const researcher = externalAnswerOwnerId(authorization, caller);
+    const planner = externalAnswerOwnerId(authorization, {
+      ...caller,
+      agent: "instance:planner-7",
+    });
+    const forAnotherPerson = externalAnswerOwnerId(authorization, {
+      ...caller,
+      person: "jamie.lopez@example.com",
+    });
+    const fromAnotherHost = externalAnswerOwnerId(authorization, {
+      ...caller,
+      issuer: "https://agents.example.net",
+    });
+
+    expect(unbound).toMatch(
+      /^principal:principal-example:grant:grant-example:credential:credential-example:answer-scope:[A-Za-z0-9_-]+$/,
+    );
+    expect(researcher).toMatch(new RegExp(`^${unbound}:host:[A-Za-z0-9_-]+$`));
+    expect(new Set([unbound, researcher, planner, forAnotherPerson, fromAnotherHost]).size).toBe(5);
+    expect(researcher).not.toContain("maya.reeves");
+    expect(externalAnswerOwnerId(authorization, { ...caller })).toBe(researcher);
   });
 
   test("fails closed for a stored empty allowlist and normalizes an empty denylist", () => {
@@ -150,6 +202,7 @@ describe("corpus authorization", () => {
           releaseMode: "unreviewed",
           policyFamilyId: null,
           policyRevision: null,
+          watches: "off",
           privacyPolicy: null,
         },
       ],
@@ -165,6 +218,7 @@ describe("corpus authorization", () => {
           releaseMode: null,
           policyFamilyId: null,
           policyRevision: null,
+          watches: "off",
           privacyPolicy: null,
         },
       ],
@@ -189,6 +243,7 @@ describe("corpus authorization", () => {
             releaseMode: "unreviewed",
             policyFamilyId: "policy-family-example",
             policyRevision: "policy-revision-example",
+            watches: "off",
             privacyPolicy: null,
           },
         ],
@@ -204,6 +259,7 @@ describe("corpus authorization", () => {
       releaseMode: null,
       policyFamilyId: null,
       policyRevision: null,
+      watches: "off" as const,
       privacyPolicy: null,
     };
     expect(createCorpusAuthorization(identity, [notes], "answer")).toBeNull();

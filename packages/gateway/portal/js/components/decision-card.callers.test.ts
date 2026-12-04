@@ -25,6 +25,9 @@ const api = vi.hoisted(() => ({
   getKnowledgeBatch: vi.fn(),
   getDocumentSummariesBulk: vi.fn(),
   getKnowledgeNode: vi.fn(),
+  listMergeCandidates: vi.fn(),
+  listMergeRuleGroups: vi.fn(),
+  getMergeJudgeDecision: vi.fn(),
 }));
 vi.mock("../api.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 
@@ -34,6 +37,8 @@ import { DecisionContextDetails } from "../views/knowledge-decision-context.js";
 import { PendingWorkDetails } from "../views/knowledge-pending-details.js";
 import { ObservationDetail } from "../views/cognition-observations.js";
 import { BatchDetail } from "../views/cognition-maintenance.js";
+import { MergeCandidatesView } from "../views/merge-candidates.js";
+import { MergeRulesView } from "../views/merge-rules.js";
 
 const ledger = (over = {}) => ({
   id: "dec_ledger", purpose: "task-check", lane: "same_task", verdict: "pass", score: 3, threshold: 2,
@@ -82,8 +87,8 @@ beforeEach(() => {
   host = parsed.document.querySelector("#root");
   for (const fn of Object.values(api)) fn.mockReset();
 });
-afterEach(() => {
-  render(null, host);
+afterEach(async () => {
+  await act(() => render(null, host));
   if (originalDocument === undefined) delete globalThis.document; else globalThis.document = originalDocument;
   if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
 });
@@ -136,6 +141,89 @@ describe("every decision surface renders the shared card", () => {
     api.getDocumentSummariesBulk.mockResolvedValue({ docs: {} });
     await mount(h(BatchDetail, { id: "batch_fixture" }));
     expectShared(["dec_knowledge"]);
+  });
+});
+
+describe("the merge judge's verdicts on the people merge views", () => {
+  const judgement = (over = {}) => ledger({
+    id: "dec_judge", purpose: "merge-judge", lane: "unsure", verdict: "pass", score: 2, threshold: 3,
+    rubricVersion: "merge-judge-v1", recordId: "mc_fixture", runId: null, kind: "legacy", scoreScale: "ordinal",
+    ...over,
+  });
+  const person = (id: string, name: string, email: string) => ({
+    id, canonicalName: name, aliases: [{ aliasType: "email", alias: email }], sourceIds: [],
+  });
+
+  it("a pending candidate the judge left, with its request and answer from the people route", async () => {
+    api.listMergeCandidates.mockResolvedValue({
+      items: [{
+        id: "mc_fixture", clusterId: "mc_fixture", status: "pending",
+        resolvedSideA: [person("p_a", "Dana Whitfield", "dana@example.com")],
+        resolvedSideB: [person("p_b", "Dana Whitfield", "dwhitfield@example.org")],
+        adjudicationVerdict: "unsure", adjudicationReason: "decision-scripted-v1 judged that the evidence cannot tell",
+        adjudicatedAt: "2026-10-01T08:59:59.000Z", needsOperator: true,
+        judgement: judgement({ createdAt: Date.parse("2026-10-01T09:00:00.000Z") }),
+      }],
+      counts: { pending: 1, accepted: 0, denied: 0 },
+      pageInfo: { hasMore: false, nextCursor: null, limit: 20 },
+    });
+    api.getMergeJudgeDecision.mockResolvedValue({
+      input: { availability: "unavailable", request: null, response: null, error: null },
+      retained: { request: { state: "Merge candidate mc_fixture", questions: {} }, response: { model: "decision-scripted-v1", answers: {} }, requestFidelity: "stored" },
+    });
+    await mount(h(MergeCandidatesView, {}));
+    expectShared(["dec_judge"]);
+    // The judge's own stamp is shown by its card, not repeated as a bare line.
+    expect(host.querySelector(".mc-adjudication")).toBeNull();
+    const card = cards()[0]!;
+    expect(card.textContent).toContain("Merge judge");
+    expect(card.textContent).toContain("Left for you to decide.");
+    expect(card.textContent).toContain("Merge candidate mc_fixture");
+    const payload = card.querySelector(".cognition-decision-details:last-of-type") as HTMLDetailsElement;
+    payload.setAttribute("open", "");
+    payload.open = true;
+    await act(async () => { payload.dispatchEvent(new window.Event("toggle")); });
+    await flush();
+    expect(api.getMergeJudgeDecision).toHaveBeenCalledWith("dec_judge");
+    expect(card.textContent).toContain("Merge candidate mc_fixture");
+  });
+
+  it("keeps a later Brain adjudication's line beside the judge's card", async () => {
+    api.listMergeCandidates.mockResolvedValue({
+      items: [{
+        id: "mc_fixture", clusterId: "mc_fixture", status: "pending",
+        resolvedSideA: [person("p_a", "Dana Whitfield", "dana@example.com")],
+        resolvedSideB: [person("p_b", "Dana Whitfield", "dwhitfield@example.org")],
+        adjudicationVerdict: "unsure", adjudicationReason: "The background agent could not tell.",
+        adjudicatedAt: "2026-10-02T09:00:00.000Z", needsOperator: false,
+        judgement: judgement({ createdAt: Date.parse("2026-10-01T09:00:00.000Z") }),
+      }],
+      counts: { pending: 1, accepted: 0, denied: 0 },
+      pageInfo: { hasMore: false, nextCursor: null, limit: 20 },
+    });
+    await mount(h(MergeCandidatesView, {}));
+    expectShared(["dec_judge"]);
+    expect(host.querySelector(".mc-adjudication")?.textContent).toContain("The background agent could not tell.");
+  });
+
+  it("a rule the judge created", async () => {
+    api.listMergeRuleGroups.mockResolvedValue({
+      items: [{
+        key: "p_a", person: person("p_a", "Dana Whitfield", "dana@example.com"), name: "Dana Whitfield",
+        canonicalEmail: "dana@example.com", sourceIds: [], kinds: ["system"], ruleIds: ["rule_judge", "rule_other"], groupIds: [],
+        latest: "2026-10-01T09:00:00.000Z",
+        sources: [
+          { ruleId: "rule_judge", groupId: null, alias: "dwhitfield@example.org", aliasType: "email", name: "Dana Whitfield", personId: "p_b", sourceIds: [], when: null, reason: "decision-scripted-v1 judged these to be the same person", judgement: judgement({ id: "dec_merge", lane: "merge", score: 3.8 }) },
+          { ruleId: "rule_other", groupId: null, alias: "dana.w@example.net", aliasType: "email", name: "Dana Whitfield", personId: "p_c", sourceIds: [], when: null, reason: "exact-name auto-detect", judgement: null },
+        ],
+      }],
+      pageInfo: { hasMore: false, nextCursor: null, limit: 25 },
+    });
+    await mount(h(MergeRulesView, {}));
+    expectShared(["dec_merge"]);
+    expect(cards()[0]!.textContent).toContain("Merged as an undoable rule.");
+    const reasons = [...host.querySelectorAll(".mr-card-source-reason")].map((node) => node.textContent);
+    expect(reasons).toEqual(["exact-name auto-detect"]);
   });
 });
 

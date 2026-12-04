@@ -3,6 +3,8 @@
 
 import type {
   SubscriptionApprovalDetail,
+  SubscriptionApprovalInstructions,
+  SubscriptionApprovalDestination,
   SubscriptionApprovalSummary,
   SubscriptionCondition,
   SubscriptionDetail,
@@ -14,16 +16,36 @@ import type {
   SubscriptionSummary,
   SubscriptionWatchGrounding,
 } from "@omnesis/types";
+import type { HostWatchAgent } from "./host-watch-agent.js";
 import type { SubscriptionCompiledPlan } from "./store-codecs.js";
 import type { PrivacyPolicyRevisionGuard, RecordedAnswerEgress } from "../privacy/store-types.js";
 import type { PrivacyReviewRecord } from "@omnesis/types/privacy";
 import type { FiringAnswerEvidence } from "../privacy/firing-evidence.js";
 
+/**
+ * Who owns a record: a paired agent device, or a connected app's access grant.
+ *
+ * Exactly one, as the table's CHECK holds. A device owner is woken over its own
+ * connection; a connection owner is told through its MCP event log.
+ */
+export type SubscriptionOwner =
+  | { readonly kind: "device"; readonly deviceId: string }
+  | {
+      readonly kind: "connection";
+      readonly grantId: string;
+      /**
+       * The agent host's agent the record is kept for, when the connection
+       * carries many. A record without one belongs to the connection as a
+       * whole, and is never reached by an agent's call.
+       */
+      readonly agent?: HostWatchAgent;
+    };
+
 export interface CreateSubscriptionMutation {
   id: string;
   approvalId: string;
   workflowId: string;
-  integrationDeviceId: string;
+  owner: SubscriptionOwner;
   ownerId: string;
   clientRequestId: string;
   requestFingerprint: string;
@@ -86,6 +108,54 @@ export type ReviseSubscriptionMutationResult =
   | { outcome: "stale_revision" }
   | { outcome: "terminal" };
 
+export interface SetSubscriptionStatusMutation {
+  subscriptionId: string;
+  owner: SubscriptionOwner;
+  expectedRevision: number;
+  status: "active" | "paused";
+  policyRevision: string;
+  updatedAt: number;
+}
+
+/**
+ * One bounded pass retiring what connections that lost their access still
+ * hold. See `retireConnectionSubscriptions`.
+ */
+export interface RetireConnectionSubscriptionsMutation {
+  now: number;
+  /** At most this many records and this many event endpoints per pass. */
+  limit: number;
+}
+
+export interface RetireConnectionSubscriptionsMutationResult {
+  /** Records revoked this pass, so the caller can remove the watches behind them. */
+  revokedSubscriptionIds: string[];
+  /** Event endpoints terminated this pass. */
+  terminatedEndpoints: number;
+}
+
+/**
+ * The release of a connection's Answer about one of its watch's firings. See
+ * `finalizeConnectionFiringAnswerEgress`.
+ */
+export interface FinalizeConnectionFiringAnswerEgressMutation {
+  grantId: string;
+  /** The agent host's agent asking, which may release only its own firings. */
+  agent?: HostWatchAgent;
+  firingId: string;
+  taskId: string;
+  egressId: string;
+  recordedAt: number;
+  /** The MCP invocation the answer leaves through, fenced on its live authority. */
+  mcpInvocationAudit?: import("../access/types.js").McpToolInvocationAuditInput;
+  /** Whether the caller declared it accepts Answer citations. */
+  includeCitations?: boolean;
+}
+
+export type FinalizeConnectionFiringAnswerEgressMutationResult =
+  | { outcome: "recorded"; egress: RecordedAnswerEgress }
+  | { outcome: "not_found" | "unavailable" | "task_scope_mismatch" | "task_unreleased" };
+
 export type SetSubscriptionStatusMutationResult =
   | { outcome: "updated"; subscription: SubscriptionDetail }
   | { outcome: "not_found" }
@@ -102,7 +172,8 @@ export type SetSubscriptionStatusMutationResult =
  * approved its own request. `operator` is the operator's own conversational
  * request: an operator watch delivers to their own phone and crosses no
  * egress boundary, so asking for it IS approving it — there is no separate
- * device tap to attribute.
+ * device tap to attribute. `hook` is the configured external service; its
+ * authentication identifies that service, never the person deciding in its UI.
  *
  * All consumers of this union are exhaustive, so a new authority is a
  * compile error until it says what the audit trail calls it and which device,
@@ -111,7 +182,22 @@ export type SetSubscriptionStatusMutationResult =
 export type SubscriptionApprovalResolvedBy =
   | { kind: "device"; deviceId: string | null; tokenId: string | null }
   | { kind: "policy" }
-  | { kind: "operator" };
+  | { kind: "operator" }
+  | { kind: "hook" };
+
+/** Exact grant material presented to an external approval service. */
+export interface SubscriptionApprovalHookSnapshot {
+  subscriptionExpiresAt: number | null;
+  grantMaxLifetimeMs: number;
+  watchId: string | null;
+  instructions: SubscriptionApprovalInstructions | null;
+  destination: SubscriptionApprovalDestination | null;
+  revision: number;
+  disclosureCategoriesJson: string;
+  privacyReviewJson: string | null;
+  answerDisclosureRevision: number;
+  existenceDisclosureRevision: number;
+}
 
 export interface ResolveSubscriptionApprovalMutation {
   approvalId: string;
@@ -119,6 +205,7 @@ export interface ResolveSubscriptionApprovalMutation {
   resolvedBy: SubscriptionApprovalResolvedBy;
   policyRevision: string;
   policyGuard?: PrivacyPolicyRevisionGuard;
+  hookSnapshot?: SubscriptionApprovalHookSnapshot;
   expectedAnswerDisclosureRevision?: number;
   expectedExistenceDisclosureRevision?: number;
   grantId: string;
@@ -163,7 +250,7 @@ export type RecordSubscriptionPrivacyReviewMutationResult =
 
 export interface RevokeSubscriptionMutation {
   subscriptionId: string;
-  integrationDeviceId: string;
+  owner: SubscriptionOwner;
   revokedAt: number;
   /**
    * Why the record was revoked, when something other than a person revoked it.
@@ -278,13 +365,26 @@ export interface FireSubscriptionMutation {
   indexEventKey: string;
   evidenceDocumentIds: string[];
   policyRevision: string;
+  /** When the event that met the condition happened, which can be long past. */
   firedAt: number;
+  /** When Omnesis recorded the firing; an agent's time to ask about it counts from here. */
+  recordedAt: number;
   /**
    * What the plan recorded as satisfying the condition, for a firing that
    * carries no documents. Captured now because a query run when the agent
    * finally asks can return a different row, or none.
    */
   observation?: Record<string, unknown>;
+  /**
+   * The short name a connection gave its watch, carried into the event a
+   * connection-owned record writes. Ignored for a device-owned record.
+   */
+  label?: string;
+  /**
+   * The thread an agent host's agent asked from, carried into the same
+   * event. Ignored for a device-owned record.
+   */
+  thread?: string;
 }
 
 export type FireSubscriptionMutationResult =
@@ -547,7 +647,8 @@ export type RevokeSubscriptionMutationResult =
 
 export interface StoredSubscriptionRow {
   id: string;
-  integration_device_id: string;
+  integration_device_id: string | null;
+  access_grant_id: string | null;
   workflow_id: string;
   current_revision: number;
   status: SubscriptionStatus;
@@ -560,8 +661,15 @@ export interface StoredSubscriptionRow {
   compile_run_id: string | null;
   privacy_categories_json: string;
   policy_revision: string;
-  integration_name: string;
-  integration_kind: string;
+  /** The owning device's name and kind; null for a connection-owned record. */
+  integration_name: string | null;
+  integration_kind: string | null;
+  /** The owning connection's display name; null for a device-owned record. */
+  connection_name: string | null;
+  /** The agent host's agent a connection's record is kept for; null when none. */
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
   workflow_name: string;
   workflow_purpose: string;
   revoked_at: number | null;
@@ -578,15 +686,24 @@ export interface StoredSubscriptionApprovalRow {
   expires_at: number;
   resolved_at: number | null;
   workflow_id: string;
-  integration_device_id: string;
+  integration_device_id: string | null;
+  access_grant_id: string | null;
   condition_json: string;
   reaction_json: string;
   interpretation_json: string;
   grounding_json: string | null;
   privacy_categories_json: string;
   policy_revision: string;
-  integration_name: string;
-  integration_kind: string;
+  integration_name: string | null;
+  integration_kind: string | null;
+  connection_name: string | null;
+  host_issuer: string | null;
+  host_person: string | null;
+  host_agent: string | null;
   workflow_name: string;
   workflow_purpose: string;
+  /** 1 when a privacy review of the request is stored. */
+  reviewed: number;
+  /** Who resolved the request: `policy`, `device` or `operator`. */
+  resolved_by: string | null;
 }

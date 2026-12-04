@@ -1789,6 +1789,11 @@ final class PreviewSnapshotTests: XCTestCase {
     /// the home-indicator strip. That safe-area-specific behaviour is
     /// verified by hand against a real app process via the
     /// `DEMO_AGENT_PREVIEW=tall` launch route (see `OmnesisApp`).
+    ///
+    /// The capture pass can still apply the simulator screen's own insets
+    /// to a window sized for another display. `ignoresHostSafeArea` lays the
+    /// view out across the whole window instead, so a render sized for a
+    /// display other than the one the simulator is showing keeps its width.
     private func renderInWindow(
         _ view: some View,
         name: String,
@@ -1796,7 +1801,8 @@ final class PreviewSnapshotTests: XCTestCase {
         capturePresentedChrome: Bool = false,
         settle: TimeInterval = 0.6,
         size: CGSize? = nil,
-        primeLayout: Bool = false
+        primeLayout: Bool = false,
+        ignoresHostSafeArea: Bool = false
     ) {
         let isDark = scheme == .dark
         let screen = CGRect(origin: .zero, size: size ?? UIScreen.main.bounds.size)
@@ -1806,6 +1812,7 @@ final class PreviewSnapshotTests: XCTestCase {
                 .environment(\.appearanceStore, AppearanceStore(mode: isDark ? .dark : .light))
                 .preferredColorScheme(scheme)
         )
+        if ignoresHostSafeArea { host.safeAreaRegions = [] }
         host.overrideUserInterfaceStyle = isDark ? .dark : .light
         window.overrideUserInterfaceStyle = isDark ? .dark : .light
         window.rootViewController = host
@@ -1857,6 +1864,7 @@ final class PreviewSnapshotTests: XCTestCase {
         bufferedBatches: Int = 0,
         oldestBufferedAge: TimeInterval? = nil,
         quarantinedBatches: Int = 0,
+        heldUndeliverableBatches: Int = 0,
         retryPhase: PushHealth.RetryPhase = .idle,
         labelForSourceId: @escaping (String) -> String = { $0 }
     )
@@ -1867,7 +1875,7 @@ final class PreviewSnapshotTests: XCTestCase {
                     blockedSourceIds: blockedSourceIds,
                     bufferedBatches: bufferedBatches,
                     oldestBufferedAge: oldestBufferedAge,
-                    quarantinedBatches: quarantinedBatches,
+                    undelivered: PushHealth.Undelivered(setAside: quarantinedBatches, held: heldUndeliverableBatches),
                     labelForSourceId: labelForSourceId,
                     retryPhase: retryPhase,
                     onRetry: {},
@@ -1943,6 +1951,20 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(
             pushHealthCanvas(quarantinedBatches: 1),
             name: "185-push-health-undelivered-single"
+        )
+    }
+
+    /// The set-aside space is full, so batches the gateway refuses wait in
+    /// the upload queue; the row says so and what frees them.
+    func testPushHealthBannerUndeliveredWithNoRoomToSetAside() {
+        snapshot(
+            pushHealthCanvas(
+                bufferedBatches: 4,
+                oldestBufferedAge: 60 * 60,
+                quarantinedBatches: 25,
+                heldUndeliverableBatches: 3
+            ),
+            name: "185a-push-health-undelivered-held"
         )
     }
 
@@ -2088,6 +2110,14 @@ final class PreviewSnapshotTests: XCTestCase {
             indexStats: PreviewMocks.indexStats
         )
         snapshot(SourcesView(menuOpen: .constant(false)).environment(store), name: "02d-sources-internal-row")
+    }
+
+    func testSourceDetailHistorical() {
+        let store = AppStore.preview(sources: [PreviewMocks.sourceHistorical])
+        snapshot(
+            NavigationStack { SourceDetailView(sourceId: PreviewMocks.sourceHistorical.id) }.environment(store),
+            name: "03a-source-detail-historical"
+        )
     }
 
     func testSourceDetailSyncing() {
@@ -2402,6 +2432,34 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(SearchView(menuOpen: .constant(false)).environment(store), name: "10-search-empty")
     }
 
+    /// The source chip row: two invented Gmail accounts fold into one chip,
+    /// chips run by document count, and the one the query names is filled.
+    private func searchWithSourceChips(_ query: String) -> some View {
+        SearchView(menuOpen: .constant(false), initialQuery: query)
+            .environment(AppStore.preview(
+                sources: PreviewMocks.searchChipSources,
+                statusSnapshot: PreviewMocks.searchChipStatusSnapshot,
+                sourceLabelByType: PreviewMocks.searchChipLabelByType
+            ))
+    }
+
+    func testSearchSourceChips() {
+        snapshot(searchWithSourceChips("invoice source:gmail"), name: "10c-search-source-chips")
+        snapshot(searchWithSourceChips(""), name: "10d-search-source-chips-none")
+    }
+
+    func testSearchSourceChipsLargeText() {
+        snapshot(
+            searchWithSourceChips("source:whatsapp-messages").environment(\.dynamicTypeSize, .accessibility2),
+            name: "10e-search-source-chips-large-text"
+        )
+    }
+
+    func testSearchSourceChipsWide() {
+        let view = searchWithSourceChips("invoice source:gmail source:apple-health")
+        snapshot(view, name: "10f-search-source-chips-ipad", size: CGSize(width: 1366, height: 1024))
+    }
+
     func testSearchResults() {
         // We don't drive the live search field — just snapshot the
         // result-row composition directly so we can see the actual rows.
@@ -2435,6 +2493,125 @@ final class PreviewSnapshotTests: XCTestCase {
         }
         // Taller canvas so the pipeline footer appears in-frame.
         snapshot(body.environment(store), name: "11-search-results", size: CGSize(width: 393, height: 1400))
+    }
+
+    // MARK: - Document previews
+
+    private func searchRows(_ items: [SearchResultItem], store: AppStore) -> some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                        SearchResultRow(item: item, store: store)
+                            .padding(.horizontal, Theme.Spacing.md)
+                            .padding(.vertical, 10)
+                        if idx < items.count - 1 {
+                            Divider().background(Theme.borderLight).padding(.leading, 44)
+                        }
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.sm)
+            }
+            .background(Theme.bgPrimary.ignoresSafeArea())
+            .navigationTitle("Search")
+        }
+        .environment(store)
+        .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+    }
+
+    /// Rows with a landscape and a tall thumbnail, one whose image is still
+    /// loading on the first frame, and one without a preview, side by side.
+    func testSearchResultFromGatewayNamedSource() {
+        // A source the app has no built-in name for is named by the label
+        // the gateway publishes, never by its raw type id.
+        let store = AppStore.preview(sourceLabelByType: PreviewMocks.gatewayNamedSourceLabels)
+        let body = NavigationStack {
+            ScrollView {
+                SearchResultRow(item: PreviewMocks.searchResultFromGatewayNamedSource, store: store)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, Theme.Spacing.lg)
+            }
+            .background(Theme.bgPrimary.ignoresSafeArea())
+            .navigationTitle("Search")
+        }
+        .environment(store)
+        snapshot(body, name: "10-search-gateway-named-source")
+    }
+
+    func testSearchResultsWithPreviews() {
+        PreviewMocks.primeDocumentPreviewImages()
+        snapshot(
+            searchRows(PreviewMocks.searchResultsWithPreviews, store: AppStore.preview()),
+            name: "11p-search-results-previews"
+        )
+    }
+
+    /// After loading settles, the row whose image the gateway no longer
+    /// serves keeps its tile, with a muted glyph, and the same height.
+    func testSearchResultsPreviewFailure() {
+        PreviewMocks.primeDocumentPreviewImages()
+        for scheme in [ColorScheme.dark, .light] {
+            renderInWindow(
+                searchRows(PreviewMocks.searchResultsWithPreviews, store: AppStore.preview()),
+                name: scheme == .dark ? "11q-search-results-preview-failed" : "11q-search-results-preview-failed-light",
+                scheme: scheme,
+                size: CGSize(width: 393, height: 852)
+            )
+        }
+    }
+
+    func testSourceRecentDocumentsWithPreviews() {
+        PreviewMocks.primeDocumentPreviewImages()
+        let view = NavigationStack {
+            SourceRecentPreviewWrapper(arm: .documents(PreviewMocks.recentDocumentsWithPreviews))
+        }
+        .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+        snapshot(view.environment(AppStore.preview()), name: "40p-source-recent-documents-previews")
+    }
+
+    func testDocumentDetailWithPreview() {
+        PreviewMocks.primeDocumentPreviewImages()
+        let view = NavigationStack {
+            DocumentDetailPreviewWrapper(
+                doc: PreviewMocks.documentDetailWithPreview,
+                meta: "Web · Page · 5h ago",
+                annotations: []
+            )
+        }
+        .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+        snapshot(view.environment(AppStore.preview()), name: "30p-document-detail-preview", size: CGSize(width: 393, height: 1000))
+    }
+
+    /// A tall capture is shown from its top in a capped frame, and before
+    /// the image arrives the frame already has the preview's shape.
+    func testDocumentPreviewBannerShapes() {
+        PreviewMocks.primeDocumentPreviewImages()
+        let view = ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                DocumentPreviewBanner(preview: PreviewMocks.tallPagePreview)
+                DocumentPreviewBanner(preview: DocumentPreview(
+                    url: "/documents/not-primed/preview",
+                    contentType: "image/webp",
+                    width: 1600,
+                    height: 1000,
+                    capturedAt: PreviewMocks.webPagePreview.capturedAt
+                ))
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary.ignoresSafeArea())
+        .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+        snapshot(view.environment(AppStore.preview()), name: "30q-document-preview-banner-shapes", size: CGSize(width: 393, height: 1100))
+    }
+
+    func testDocumentPreviewFullScreen() {
+        PreviewMocks.primeDocumentPreviewImages()
+        let view = DocumentPreviewFullScreen(preview: PreviewMocks.webPagePreview)
+            .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+            .environment(AppStore.preview())
+        snapshot(view, name: "30r-document-preview-full-screen")
     }
 
     func testSearchBreadcrumbs() {
@@ -3206,6 +3383,33 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(list.environment(store), name: "192c-devices-forget-refused")
     }
 
+    func testForgetDeviceKeepHistory() {
+        snapshotPresented(forgetDeviceSheet(data: .keep), name: "192d-devices-forget-keep")
+    }
+
+    func testForgetDeviceDeleteData() {
+        snapshotPresented(forgetDeviceSheet(data: .delete), name: "192e-devices-forget-delete")
+    }
+
+    private func forgetDeviceSheet(data: DeviceForgetData) -> some View {
+        NavigationStack {
+            DevicesList(devices: PreviewMocks.devicesWithRevoked, tokensByDevice: [:])
+                .background(Theme.bgPrimary)
+                .navigationTitle("Devices")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        .sheet(isPresented: .constant(true)) {
+            ForgetDeviceConfirmation(
+                device: PreviewMocks.deviceRevoked,
+                impact: PreviewMocks.deviceForgetCatalogImpact,
+                initialData: data,
+                onRefresh: { PreviewMocks.deviceForgetCatalogImpact },
+                onForget: { _, _ in }
+            )
+        }
+        .environment(AppStore.preview(sourceIconByType: PreviewMocks.deviceForgetIcons))
+    }
+
     func testDevicesEmpty() {
         // Empty-state copy + icon when no devices are paired.
         let store = AppStore.preview()
@@ -3589,6 +3793,129 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view, name: "31d-inspector-graph-tab-same-entity")
     }
 
+    /// Graph tab rows for attachments: the preview beside each child that
+    /// has one (a video's with its play badge), and the strip's file-type
+    /// placeholder for a child without one or whose preview the gateway no
+    /// longer serves. Rendered in a window so that missing preview settles
+    /// into its placeholder before the capture.
+    func testInspectorGraphTabAttachmentPreviews() {
+        PreviewMocks.primeDocumentPreviewImages()
+        let view = DocumentInspectorSheet(
+            doc: PreviewMocks.documentDetailWithAttachments,
+            people: [],
+            refs: nil,
+            attachments: PreviewMocks.attachmentsMixed,
+            initialTab: .graph
+        )
+        .environment(AppStore.preview())
+        .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+        renderInWindow(view, name: "31f-inspector-graph-tab-attachment-previews")
+    }
+
+    // MARK: - Attachment strip
+
+    private func attachmentStrip(_ attachments: [DocumentAttachment]) -> some View {
+        NavigationStack {
+            ScrollView {
+                DocumentAttachmentStrip(attachments: attachments)
+                    .padding(Theme.Spacing.lg)
+            }
+            .background(Theme.bgPrimary.ignoresSafeArea())
+        }
+        .environment(AppStore.preview())
+        .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+    }
+
+    private static let stripCanvas = CGSize(width: 393, height: 240)
+
+    func testAttachmentStripWithPreviews() {
+        PreviewMocks.primeDocumentPreviewImages()
+        snapshot(
+            attachmentStrip(PreviewMocks.attachmentsWithPreviews),
+            name: "30r-attachment-strip-previews",
+            size: Self.stripCanvas
+        )
+    }
+
+    /// Mixed: previews, typed placeholders, and (after loading settles in a
+    /// window) a missing preview falling back to its placeholder.
+    func testAttachmentStripMixed() {
+        PreviewMocks.primeDocumentPreviewImages()
+        for scheme in [ColorScheme.dark, .light] {
+            renderInWindow(
+                attachmentStrip(PreviewMocks.attachmentsMixed),
+                name: scheme == .dark ? "30s-attachment-strip-mixed" : "30s-attachment-strip-mixed-light",
+                scheme: scheme,
+                size: Self.stripCanvas
+            )
+        }
+    }
+
+    func testAttachmentStripWithoutPreviews() {
+        snapshot(
+            attachmentStrip(PreviewMocks.attachmentsWithoutPreviews),
+            name: "30t-attachment-strip-no-previews",
+            size: Self.stripCanvas
+        )
+    }
+
+    func testAttachmentStripLongFilename() {
+        PreviewMocks.primeDocumentPreviewImages()
+        snapshot(
+            attachmentStrip(PreviewMocks.attachmentsLongFilename),
+            name: "30u-attachment-strip-long-filename",
+            size: Self.stripCanvas
+        )
+    }
+
+    func testAttachmentStripLargeText() {
+        PreviewMocks.primeDocumentPreviewImages()
+        snapshot(
+            attachmentStrip(PreviewMocks.attachmentsMixed).environment(\.dynamicTypeSize, .accessibility3),
+            name: "30v-attachment-strip-large-text",
+            size: CGSize(width: 393, height: 520)
+        )
+    }
+
+    /// The document page with its strip on the Duo's displays: folded (a
+    /// phone), and open upright and on its side, where the strip has room
+    /// for every tile.
+    func testAttachmentStripDuo() {
+        PreviewMocks.primeDocumentPreviewImages()
+        let page = NavigationStack {
+            DocumentDetailPreviewWrapper(
+                doc: PreviewMocks.documentDetailWithAttachments,
+                meta: "Chat · Conversation · 2h ago",
+                annotations: [],
+                attachments: PreviewMocks.attachmentsMixed
+            )
+        }
+        .environment(AppStore.preview())
+        .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+        for (label, size) in [
+            ("outer", Self.duoOuter),
+            ("upright", Self.duoInnerUpright),
+            ("side", Self.duoInnerOnItsSide),
+        ] {
+            renderSized(page, name: "30w-attachment-strip-duo-\(label)", size: size)
+        }
+        renderSized(page, name: "30w-attachment-strip-duo-side-light", scheme: .light, size: Self.duoInnerOnItsSide)
+    }
+
+    func testDocumentDetailWithAttachments() {
+        PreviewMocks.primeDocumentPreviewImages()
+        let view = NavigationStack {
+            DocumentDetailPreviewWrapper(
+                doc: PreviewMocks.documentDetailWithAttachments,
+                meta: "Chat · Conversation · 2h ago",
+                annotations: [],
+                attachments: PreviewMocks.attachmentsMixed
+            )
+        }
+        .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+        snapshot(view.environment(AppStore.preview()), name: "30x-document-detail-attachments", size: CGSize(width: 393, height: 760))
+    }
+
     // MARK: - Source recent items
 
     func testSourceRecentDocuments() {
@@ -3699,6 +4026,77 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    // MARK: - Settings hierarchy
+
+    func testSettingsHierarchyOverview() {
+        snapshot(
+            SettingsView(initialDestination: .root, previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore()),
+            name: "settings-hierarchy-overview",
+            size: CGSize(width: 393, height: 2300)
+        )
+    }
+
+    func testSettingsHierarchySources() {
+        for source in PhoneSourceSettings.allCases {
+            snapshot(
+                SettingsView(initialDestination: .source(source), previewData: true)
+                    .environment(PreviewMocks.settingsSourcesStore()),
+                name: "settings-manage-\(source.rawValue.components(separatedBy: ":")[0])",
+                size: CGSize(width: 393, height: source == .appleHealth ? 1800 : 1300)
+            )
+        }
+    }
+
+    func testSettingsHierarchySafari() {
+        snapshot(
+            SettingsView(initialDestination: .safari, previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore()),
+            name: "settings-manage-safari",
+            size: CGSize(width: 393, height: 1300)
+        )
+    }
+
+    func testSettingsHierarchyDisabledSources() {
+        for source in PhoneSourceSettings.allCases {
+            let store = AppStore.preview(pairedDeviceId: "dev_iphone", appleHealthEnabled: false)
+            snapshot(
+                SettingsView(initialDestination: .source(source), previewData: true).environment(store),
+                name: "settings-manage-off-\(source.rawValue.components(separatedBy: ":")[0])",
+                size: CGSize(width: 393, height: 1300)
+            )
+        }
+    }
+
+    func testSettingsHierarchyStatusVariants() {
+        let health = PreviewMocks.localSourceStatus(sourceId: "apple-health:local", state: "syncing")
+        let movement = PreviewMocks.localSourceStatus(sourceId: "activity-segments:local", state: "error")
+        let photos = PreviewMocks.localSourceStatus(sourceId: "photos:local", state: "permission-degraded")
+        snapshot(
+            SettingsView(initialDestination: .root, previewData: true)
+                .environment(AppStore.preview(
+                    statusesBySource: [health.sourceId: health, movement.sourceId: movement, photos.sourceId: photos],
+                    pairedDeviceId: "dev_iphone",
+                    statusSnapshot: PreviewMocks.statusSnapshot,
+                    activitySegmentsEnabled: true,
+                    coreLocationVisitsEnabled: true,
+                    photosEnabled: true
+                )),
+            name: "settings-hierarchy-status-variants",
+            size: CGSize(width: 393, height: 2300)
+        )
+    }
+
+    func testSettingsHierarchyLargeText() {
+        snapshot(
+            SettingsView(initialDestination: .source(.photos), previewData: true)
+                .environment(PreviewMocks.settingsSourcesStore())
+                .dynamicTypeSize(.accessibility2),
+            name: "settings-manage-photos-large-text",
+            size: CGSize(width: 393, height: 2000)
+        )
+    }
+
     // MARK: - Settings
 
     func testSettingsConnected() async throws {
@@ -3806,7 +4204,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         snapshot(
             SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "50c-settings-source-status-loading"
+            name: "50c-settings-source-status-loading",
+            size: CGSize(width: 393, height: 2000)
         )
     }
 
@@ -3837,7 +4236,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         snapshot(
             SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "50d-settings-source-status-syncing"
+            name: "50d-settings-source-status-syncing",
+            size: CGSize(width: 393, height: 2000)
         )
     }
 
@@ -3886,7 +4286,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         snapshot(
             SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "52-settings-apple-health-disabled"
+            name: "52-settings-apple-health-disabled",
+            size: CGSize(width: 393, height: 2300)
         )
     }
 
@@ -4412,11 +4813,11 @@ final class PreviewSnapshotTests: XCTestCase {
             }
             .listRowBackground(Theme.bgSecondary)
             Section("Photos") {
-                PhoneSetupWhatsSent(copy: PhotosSetupStep.copy, isExpanded: true)
+                PhoneSetupLedgerView(ledger: PhotosSetupStep.copy.ledger!, style: .plain)
             }
             .listRowBackground(Theme.bgSecondary)
             Section("Movement") {
-                PhoneSetupWhatsSent(copy: MovementSetupStep.copy)
+                PhoneSetupLedgerView(ledger: MovementSetupStep.copy.ledger!, style: .plain)
             }
             .listRowBackground(Theme.bgSecondary)
         }
@@ -4647,22 +5048,6 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
-    func testSettingsDeveloperMode() {
-        // Paired to a gateway in developer mode: the Gateway section grows a
-        // "Health sample probe" entry under Configure Devices. Tall canvas so
-        // the render reaches that row — on the default one it sits below the
-        // fold and the case would assert nothing.
-        let store = AppStore.preview(
-            statusSnapshot: PreviewMocks.statusSnapshotDeveloper,
-            indexStats: PreviewMocks.indexStats
-        )
-        snapshot(
-            SettingsView(initialDestination: .root, previewData: true).environment(store),
-            name: "193-settings-developer-mode",
-            size: CGSize(width: 393, height: 1300)
-        )
-    }
-
     func testSettingsPhotosEnabledFooter() {
         // Photos on: its section's footer carries the leave-the-source copy.
         // Tall canvas so the render reaches the Photos section at the bottom.
@@ -4680,33 +5065,6 @@ final class PreviewSnapshotTests: XCTestCase {
             name: "193b-settings-photos-enabled",
             size: CGSize(width: 393, height: 1300)
         )
-    }
-
-    func testHealthSampleProbe() {
-        // The developer probe: samples grouped per HealthKit type, uuid + end
-        // date in monospace, Copy all in the toolbar, and a read-access
-        // request at the foot of the list — a type with no grant reads the
-        // same as a type with no data. Then the empty state, which names both
-        // causes, and the same screen mid-request.
-        let store = AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotDeveloper)
-        let populated = NavigationStack {
-            HealthSampleProbeView(previewRows: PreviewMocks.healthSampleProbeRows)
-        }
-        // Tall canvas so the render reaches the request section under the
-        // last type group.
-        snapshot(
-            populated.environment(store),
-            name: "194-health-sample-probe",
-            size: CGSize(width: 393, height: 1100)
-        )
-        let empty = NavigationStack {
-            HealthSampleProbeView(previewRows: [])
-        }
-        snapshot(empty.environment(store), name: "194b-health-sample-probe-empty")
-        let requesting = NavigationStack {
-            HealthSampleProbeView(previewRows: [], previewRequesting: true)
-        }
-        snapshot(requesting.environment(store), name: "194c-health-sample-probe-requesting")
     }
 
     // MARK: - HomeView (full app shell)
@@ -5330,8 +5688,6 @@ final class PreviewSnapshotTests: XCTestCase {
     /// to the leading ~⅔ and the docked Timeline column fills the
     /// trailing ~⅓, both legible at once. The headline new layout.
     func testAgentIPadLandscapeSplitOpen() {
-        AgentLayout.idiomOverride = true
-        defer { AgentLayout.idiomOverride = nil }
         let store = AppStore.preview(agentPreview: iPadSplitSeed())
         let view = AgentView(
             menuOpen: .constant(false),
@@ -5339,15 +5695,28 @@ final class PreviewSnapshotTests: XCTestCase {
             previewCitationsOpen: true,
             previewWidth: 1366
         ).environment(store)
-        snapshot(view, name: "76-agent-ipad-landscape-split-open", size: CGSize(width: 1366, height: 1024))
+        let size = CGSize(width: 1366, height: 1024)
+        renderSized(view, name: "76-agent-ipad-landscape-split-open", size: size)
+        renderSized(view, name: "76-agent-ipad-landscape-split-open-light", scheme: .light, size: size)
+    }
+
+    /// The smaller iPad in landscape still fits the conversation, its
+    /// toolbar and the composer beside the open Timeline.
+    func testAgentIPadCompactLandscapeSplitOpen() {
+        let size = CGSize(width: 1180, height: 820)
+        let view = AgentView(
+            menuOpen: .constant(false),
+            previewLayoutMode: .sidePanel,
+            previewCitationsOpen: true,
+            previewWidth: size.width
+        ).environment(AppStore.preview(agentPreview: iPadSplitSeed()))
+        renderSized(view, name: "76c-agent-ipad-compact-landscape-split-open", size: size)
     }
 
     /// iPad landscape with the Timeline closed — the conversation spans
     /// the full width, no sticky-tab gutter (those belong to overlay
     /// mode). Confirms the split collapses cleanly to a plain chat.
     func testAgentIPadLandscapeSplitClosed() {
-        AgentLayout.idiomOverride = true
-        defer { AgentLayout.idiomOverride = nil }
         let store = AppStore.preview(agentPreview: iPadSplitSeed())
         let view = AgentView(
             menuOpen: .constant(false),
@@ -5355,15 +5724,15 @@ final class PreviewSnapshotTests: XCTestCase {
             previewCitationsOpen: false,
             previewWidth: 1366
         ).environment(store)
-        snapshot(view, name: "77-agent-ipad-landscape-split-closed", size: CGSize(width: 1366, height: 1024))
+        let size = CGSize(width: 1366, height: 1024)
+        renderSized(view, name: "77-agent-ipad-landscape-split-closed", size: size)
+        renderSized(view, name: "77-agent-ipad-landscape-split-closed-light", scheme: .light, size: size)
     }
 
     /// iPad portrait keeps the iPhone overlay: opening the Timeline
     /// slides a near-full-width drawer over the conversation. Verifies
     /// iPad-portrait == iPhone behaviour.
     func testAgentIPadPortraitOverlay() {
-        AgentLayout.idiomOverride = true
-        defer { AgentLayout.idiomOverride = nil }
         let store = AppStore.preview(agentPreview: iPadSplitSeed())
         let view = AgentView(
             menuOpen: .constant(false),
@@ -5664,9 +6033,8 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(store), name: "85-menu-reveal-overflowing-end")
     }
 
-    /// iPad landscape. The menu is ~1066pt wide there, which throws the Ask
-    /// capsule and the Settings button to opposite ends of the action bar —
-    /// a layout no phone-width render can show.
+    /// iPad landscape. The container is wide enough that the menu docks as a
+    /// sidebar beside the app instead of opening under it.
     func testMenuRevealOpenIPadLandscape() {
         let store = AppStore.preview(agentPreview: PreviewMocks.agentConversationsRich)
         let view = MenuRevealContainer(isOpen: .constant(true)) {
@@ -5678,11 +6046,339 @@ final class PreviewSnapshotTests: XCTestCase {
         } content: {
             AgentView(menuOpen: .constant(true))
         }
-        snapshot(
-            view.environment(store),
-            name: "86-menu-reveal-ipad-landscape",
-            size: CGSize(width: 1366, height: 1024)
+        let size = CGSize(width: 1366, height: 1024)
+        renderSized(view.environment(store), name: "86-menu-reveal-ipad-landscape", size: size)
+        renderSized(view.environment(store), name: "86-menu-reveal-ipad-landscape-light", scheme: .light, size: size)
+    }
+
+    // MARK: - iPhone Duo
+
+    /// The foldable's displays, in points: folded (outer), and open upright
+    /// and on its side (inner).
+    private static let duoOuter = CGSize(width: 466, height: 678)
+    private static let duoInnerUpright = CGSize(width: 669, height: 951)
+    private static let duoInnerOnItsSide = CGSize(width: 951, height: 669)
+
+    private func duoHome(
+        menuOpen: Bool,
+        agent: AppStore.AgentPreviewSeed = PreviewMocks.agentConversationsRich
+    )
+        -> some View {
+        let store = AppStore.preview(agentPreview: agent)
+        return MenuRevealContainer(isOpen: .constant(menuOpen)) {
+            MainMenuDrawer(
+                isOpen: .constant(menuOpen),
+                selection: .constant(.agent),
+                onOpenSettings: {}
+            )
+        } content: {
+            AgentView(menuOpen: .constant(menuOpen))
+        }
+        .environment(store)
+    }
+
+    /// Renders in a window of `size` whichever display the simulator is
+    /// showing, without that display's insets.
+    private func renderSized(_ view: some View, name: String, scheme: ColorScheme = .dark, size: CGSize) {
+        renderInWindow(view, name: name, scheme: scheme, size: size, ignoresHostSafeArea: true)
+    }
+
+    /// Folded, the outer display is a phone: the menu is still the drawer the
+    /// app slides aside to reveal.
+    func testDuoOuterDisplayMenuDrawer() {
+        renderSized(duoHome(menuOpen: true), name: "400a-duo-outer-menu-drawer", size: Self.duoOuter)
+        renderSized(
+            duoHome(menuOpen: true),
+            name: "400a-duo-outer-menu-drawer-light",
+            scheme: .light,
+            size: Self.duoOuter
         )
+    }
+
+    /// Unfolded on its side, the menu stands beside the app as a sidebar.
+    func testDuoInnerOnItsSideDockedSidebar() {
+        renderSized(duoHome(menuOpen: false), name: "400b-duo-inner-side-sidebar", size: Self.duoInnerOnItsSide)
+        renderSized(
+            duoHome(menuOpen: false),
+            name: "400b-duo-inner-side-sidebar-light",
+            scheme: .light,
+            size: Self.duoInnerOnItsSide
+        )
+    }
+
+    /// Unfolded upright: still a sidebar, with the section keeping a phone's
+    /// width beside it.
+    func testDuoInnerUprightDockedSidebar() {
+        renderSized(duoHome(menuOpen: false), name: "400c-duo-inner-upright-sidebar", size: Self.duoInnerUpright)
+    }
+
+    /// Opening the foldable with the drawer open hands the menu to the
+    /// sidebar: no scrim, no slid-aside app.
+    func testDuoInnerWithDrawerOpenShowsTheSidebar() {
+        renderSized(duoHome(menuOpen: true), name: "400d-duo-inner-drawer-open", size: Self.duoInnerOnItsSide)
+    }
+
+    /// The agent screen given the whole inner display on its side splits the
+    /// Timeline beside the conversation, as on an iPad.
+    func testDuoInnerAgentSplit() {
+        var seed = PreviewMocks.agentRichTranscript
+        seed.trailAnnotations = PreviewMocks.trailVoucherAnnotations
+        XCTAssertEqual(AgentLayout.mode(for: Self.duoInnerOnItsSide), .sidePanel)
+        let view = AgentView(
+            menuOpen: .constant(false),
+            previewLayoutMode: .sidePanel,
+            previewCitationsOpen: true,
+            previewWidth: Self.duoInnerOnItsSide.width
+        ).environment(AppStore.preview(agentPreview: seed))
+        renderSized(view, name: "400e-duo-inner-agent-split", size: Self.duoInnerOnItsSide)
+        renderSized(view, name: "400e-duo-inner-agent-split-light", scheme: .light, size: Self.duoInnerOnItsSide)
+    }
+
+    /// A conversation beside the docked sidebar keeps the phone layout, with
+    /// the Timeline as a drawer, and fits the width the sidebar leaves it.
+    func testDuoInnerConversationBesideTheSidebar() {
+        var seed = PreviewMocks.agentRichTranscript
+        seed.trailAnnotations = PreviewMocks.trailVoucherAnnotations
+        for (label, size) in [("upright", Self.duoInnerUpright), ("side", Self.duoInnerOnItsSide)] {
+            renderSized(
+                duoHome(menuOpen: false, agent: seed),
+                name: "400i-duo-inner-\(label)-conversation",
+                size: size
+            )
+        }
+    }
+
+    private func duoCapture(size: CGSize) -> some View {
+        CaptureView(speech: .preview(state: .listening), previewText: PreviewMocks.voiceEntryText)
+            .environment(AppStore.preview())
+            .environment(\.foldHinge, AdaptiveLayout.hinge(windowSize: size))
+    }
+
+    /// Tell Omnesis unfolded on its side: the mic in the leading pane, the
+    /// note and Done in the trailing one, and nothing on the crease.
+    func testDuoCaptureSideBySide() {
+        let size = Self.duoInnerOnItsSide
+        XCTAssertEqual(
+            CaptureView.arrangement(
+                hinge: AdaptiveLayout.hinge(windowSize: size),
+                frameInWindow: CGRect(origin: .zero, size: size)
+            ),
+            .sideBySide(leading: size.width / 2 - AdaptiveLayout.hingeClearance)
+        )
+        renderSized(duoCapture(size: size), name: "400f-duo-capture-side-by-side", size: size)
+        renderSized(duoCapture(size: size), name: "400f-duo-capture-side-by-side-light", scheme: .light, size: size)
+    }
+
+    /// Upright: the note above the crease, the mic and Done below it, on the
+    /// half a half-folded phone stands on.
+    func testDuoCaptureStacked() {
+        let size = Self.duoInnerUpright
+        XCTAssertEqual(
+            CaptureView.arrangement(
+                hinge: AdaptiveLayout.hinge(windowSize: size),
+                frameInWindow: CGRect(origin: .zero, size: size)
+            ),
+            .stacked(
+                top: size.height / 2 - AdaptiveLayout.hingeClearance,
+                bottom: size.height / 2 - AdaptiveLayout.hingeClearance
+            )
+        )
+        renderSized(duoCapture(size: size), name: "400g-duo-capture-stacked", size: size)
+    }
+
+    // MARK: - Device and text-size matrix
+
+    /// Current iPhones and iPads, in points, upright unless named otherwise.
+    private static let matrixDevices: [(name: String, size: CGSize)] = [
+        ("se", CGSize(width: 375, height: 667)),
+        ("iphone-e", CGSize(width: 390, height: 844)),
+        ("iphone", CGSize(width: 402, height: 874)),
+        ("air", CGSize(width: 420, height: 912)),
+        ("pro-max", CGSize(width: 440, height: 956)),
+        ("duo-outer", CGSize(width: 466, height: 678)),
+        ("duo-inner-side", CGSize(width: 951, height: 669)),
+        ("ipad-mini", CGSize(width: 744, height: 1133)),
+        ("ipad-air-side", CGSize(width: 1180, height: 820)),
+        ("ipad-pro-side", CGSize(width: 1376, height: 1032)),
+    ]
+
+    /// The default text size and the largest the app allows on every device;
+    /// the largest standard size on the smallest phone.
+    private static let matrixTextSizes: [(name: String, size: DynamicTypeSize)] = [
+        ("default", .large),
+        ("ax3", .accessibility3),
+    ]
+
+    private func renderMatrix(_ surface: String, _ build: (CGSize) -> some View) {
+        for device in Self.matrixDevices {
+            for text in Self.matrixTextSizes {
+                renderSized(
+                    build(device.size).dynamicTypeSize(text.size),
+                    name: "500-\(surface)-\(device.name)-\(text.name)",
+                    size: device.size
+                )
+            }
+        }
+        renderSized(
+            build(Self.matrixDevices[0].size).dynamicTypeSize(.xxxLarge),
+            name: "500-\(surface)-se-xxxl",
+            size: Self.matrixDevices[0].size
+        )
+    }
+
+    func testMatrixHome() {
+        // At the default text size every design size is exactly as designed.
+        for size: CGFloat in [9, 11, 13, 15, 17, 20, 22, 28, 34] {
+            XCTAssertEqual(ScaledType.size(size, at: .large), size, accuracy: 0.01)
+        }
+        XCTAssertGreaterThan(ScaledType.size(17, at: .accessibility3), 17)
+        renderMatrix("home") { _ in
+            MenuRevealContainer(isOpen: .constant(false)) {
+                MainMenuDrawer(isOpen: .constant(false), selection: .constant(.agent), onOpenSettings: {})
+            } content: {
+                AgentView(menuOpen: .constant(false))
+            }
+            .environment(AppStore.preview(agentPreview: PreviewMocks.agentConversationsRich))
+        }
+    }
+
+    func testMatrixHomeMenuOpen() {
+        renderMatrix("menu") { _ in
+            MenuRevealContainer(isOpen: .constant(true)) {
+                MainMenuDrawer(isOpen: .constant(true), selection: .constant(.agent), onOpenSettings: {})
+            } content: {
+                AgentView(menuOpen: .constant(true))
+            }
+            .environment(AppStore.preview(agentPreview: PreviewMocks.agentConversationsRich))
+        }
+    }
+
+    func testMatrixAgentTranscript() {
+        renderMatrix("agent") { _ in
+            AgentView(menuOpen: .constant(false))
+                .environment(AppStore.preview(agentPreview: PreviewMocks.agentRichTranscript))
+        }
+    }
+
+    func testMatrixCapture() {
+        renderMatrix("capture") { size in
+            CaptureView(speech: .preview(state: .listening), previewText: PreviewMocks.voiceEntryText)
+                .environment(AppStore.preview())
+                .environment(\.foldHinge, AdaptiveLayout.hinge(windowSize: size))
+        }
+    }
+
+    func testMatrixSources() {
+        renderMatrix("sources") { _ in
+            SourcesView(menuOpen: .constant(false)).environment(AppStore.preview(
+                sources: PreviewMocks.sources,
+                statusesBySource: PreviewMocks.syncStatuses,
+                deviceNames: PreviewMocks.deviceNames,
+                statusSnapshot: PreviewMocks.statusSnapshot,
+                indexStats: PreviewMocks.indexStats
+            ))
+        }
+    }
+
+    func testMatrixPeople() {
+        renderMatrix("people") { _ in
+            PeoplePreviewWrapper().environment(AppStore.preview())
+        }
+    }
+
+    func testMatrixSettings() {
+        renderMatrix("settings") { _ in
+            SettingsView(initialDestination: .root, previewData: true).environment(AppStore.preview())
+        }
+    }
+
+    /// The outer display's system strip down the trailing side, which the
+    /// app's content stays clear of.
+    private static let duoOuterStripWidth: CGFloat = 84
+
+    /// Folded, with the Timeline closed: nothing of the parked panel may show
+    /// in the strip beside the conversation. The strip is stood in for by a
+    /// trailing safe-area inset of its width, which the render shows as
+    /// background.
+    func testDuoOuterClosedTimelineStaysOutOfTheStrip() {
+        var seed = PreviewMocks.agentRichTranscript
+        seed.trailAnnotations = PreviewMocks.trailVoucherAnnotations
+        let view = AgentView(menuOpen: .constant(false))
+            .environment(AppStore.preview(agentPreview: seed))
+            .safeAreaInset(edge: .trailing, spacing: 0) {
+                Color.clear.frame(width: Self.duoOuterStripWidth)
+            }
+        renderSized(view, name: "400j-duo-outer-timeline-closed-strip", size: Self.duoOuter)
+    }
+
+    // MARK: - iPhone Duo — accessibility
+
+    /// At an accessibility text size the docked sidebar widens so its rows
+    /// stay legible, on the inner display on its side.
+    func testDuoInnerOnItsSideSidebarLargeText() {
+        renderSized(
+            duoHome(menuOpen: false).dynamicTypeSize(.accessibility3),
+            name: "401a-duo-inner-side-sidebar-ax3",
+            size: Self.duoInnerOnItsSide
+        )
+    }
+
+    /// Upright at an accessibility text size the sidebar would leave the
+    /// section too narrow, so the menu stays a drawer and the section keeps
+    /// the full width.
+    func testDuoInnerUprightLargeTextKeepsTheDrawer() {
+        XCTAssertFalse(MenuReveal.docksMenu(containerWidth: Self.duoInnerUpright.width, largeText: true))
+        renderSized(
+            duoHome(menuOpen: false).dynamicTypeSize(.accessibility3),
+            name: "401b-duo-inner-upright-ax3",
+            size: Self.duoInnerUpright
+        )
+    }
+
+    /// Upright at an accessibility text size the stacked halves are too short
+    /// for the note, so Tell Omnesis keeps its single column.
+    func testDuoCaptureUprightLargeTextKeepsTheColumn() {
+        let size = Self.duoInnerUpright
+        XCTAssertEqual(
+            CaptureView.arrangement(
+                hinge: AdaptiveLayout.hinge(windowSize: size),
+                frameInWindow: CGRect(origin: .zero, size: size),
+                largeText: true
+            ),
+            .column
+        )
+        renderSized(
+            duoCapture(size: size).dynamicTypeSize(.accessibility3),
+            name: "401c-duo-capture-upright-ax3",
+            size: size
+        )
+    }
+
+    /// On its side the panes are tall enough at an accessibility text size,
+    /// so the mic stays clear of the crease.
+    func testDuoCaptureSideBySideLargeText() {
+        let size = Self.duoInnerOnItsSide
+        renderSized(
+            duoCapture(size: size).dynamicTypeSize(.accessibility3),
+            name: "401d-duo-capture-side-by-side-ax3",
+            size: size
+        )
+    }
+
+    /// Beside a docked sidebar the crease falls near the capture surface's
+    /// leading edge, too close for two panes: it stays one column, whose
+    /// centre is already clear of the crease.
+    func testDuoCaptureBesideTheSidebarStaysOneColumn() {
+        let size = Self.duoInnerOnItsSide
+        let sidebar = MenuReveal.sidebarWidth(forContainerWidth: size.width)
+        XCTAssertEqual(
+            CaptureView.arrangement(
+                hinge: AdaptiveLayout.hinge(windowSize: size),
+                frameInWindow: CGRect(x: sidebar, y: 0, width: size.width - sidebar, height: size.height)
+            ),
+            .column
+        )
+        renderSized(duoCapture(size: Self.duoOuter), name: "400h-duo-outer-capture", size: Self.duoOuter)
     }
 
     /// The attention banner rides with the app rather than hanging over the
@@ -7395,6 +8091,84 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    /// A watch owned by a connected app names the connection where a
+    /// device-owned one names its owner device.
+    func testPrivacySubscriptionApprovalConnectedApp() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalConnectionDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsf-privacy-subscription-connected-app",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// A watch whose agent supplied a Claude task shows the task by its
+    /// trigger id, quotes the instructions the agent saved, and approves the
+    /// watch and the task together.
+    func testPrivacySubscriptionApprovalClaudeTask() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsfb-privacy-subscription-claude-task",
+            size: CGSize(width: 393, height: 1900)
+        )
+    }
+
+    /// The privacy policy allowed the watch: its check, and no actions.
+    func testPrivacySubscriptionApprovalPolicyAllowed() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalPolicyAllowedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsg-privacy-subscription-policy-allowed",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The privacy policy brought the watch to the owner: its check, then the decision.
+    func testPrivacySubscriptionApprovalPolicyAsked() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalPolicyAskedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsh-privacy-subscription-policy-asked",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The privacy policy refused the watch: its check, and no actions.
+    func testPrivacySubscriptionApprovalPolicyRefused() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalPolicyRefusedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111tsi-privacy-subscription-policy-refused",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
     func testPrivacySubscriptionApprovalLoading() {
         let view = NavigationStack {
             PrivacySubscriptionApprovalDetailView(previewLoading: true)
@@ -7437,7 +8211,7 @@ final class PreviewSnapshotTests: XCTestCase {
             menuOpen: .constant(false),
             previewExchanges: PreviewMocks.privacyExchangeFeed,
             previewNextCursor: "activity-next",
-            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval],
+            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval, PreviewMocks.subscriptionApprovalReviewed],
             previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention
         )
         .environment(AppStore.preview())
@@ -7811,11 +8585,15 @@ final class PreviewSnapshotTests: XCTestCase {
     func testPrivacyApprovalSheet() {
         let view = PrivacyApprovalSheet(previewDetail: PreviewMocks.privacyApprovalDetail)
             .environment(AppStore.preview())
-        snapshot(
-            view,
-            name: "111sg-privacy-approval-sheet",
-            size: CGSize(width: 393, height: 1000)
-        )
+        renderInWindow(view, name: "111sg-privacy-approval-sheet")
+        renderInWindow(view, name: "111sg-privacy-approval-sheet-light", scheme: .light)
+    }
+
+    func testPrivacyApprovalLongAnswerOpensAtControls() {
+        let view = PrivacyApprovalSheet(previewDetail: PreviewMocks.privacyLongApprovalDetail)
+            .environment(AppStore.preview())
+        renderInWindow(view, name: "111sg-long-approval-controls")
+        renderInWindow(view, name: "111sg-long-approval-controls-light", scheme: .light)
     }
 
     func testPrivacyApprovalSheetLoading() {
@@ -8218,6 +8996,101 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "112c-add-backend-preset-grid")
     }
 
+    // MARK: - Confidential inference shield
+
+    /// The add-backend grid with the confidential Tinfoil preset: its name
+    /// carries the green shield, the ordinary presets carry none.
+    func testConfidentialAddBackendPresetGrid() {
+        let view = AddBackendSheet(presets: ConfidentialPreviewData.presets)
+        snapshot(view.environment(AppStore.preview()), name: "112i-confidential-add-backend-preset-grid")
+    }
+
+    /// The capability list with the agent on a confidential backend: the
+    /// shield follows "Tinfoil · deepseek-v4-1-flash" on the Agent card only.
+    func testConfidentialModelsCapabilityList() {
+        let view = NavigationStack {
+            ModelsContent(overview: ConfidentialPreviewData.overview())
+                .background(Theme.bgPrimary.ignoresSafeArea())
+                .navigationTitle("Models")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        snapshot(view.environment(AppStore.preview()), name: "111v-confidential-models-capability-list")
+    }
+
+    /// The Backends list: the confidential Tinfoil row beside ordinary ones.
+    func testConfidentialBackendsList() {
+        let view = NavigationStack {
+            BackendsContent(backends: ConfidentialPreviewData.backendRows(), presets: ConfidentialPreviewData.presets)
+                .background(Theme.bgPrimary.ignoresSafeArea())
+                .navigationTitle("Backends")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        snapshot(view.environment(AppStore.preview()), name: "112j-confidential-backends-list")
+    }
+
+    /// The picker's first pane: a confidential recent model and the
+    /// confidential Tinfoil tile in the backend grid.
+    func testConfidentialModelPickerRecentAndGrid() throws {
+        let view = try ModelPickerSheet(
+            cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == "agent" }),
+            overview: ConfidentialPreviewData.overview(),
+            currentlyConfigured: true,
+            previewSelectedBackend: nil,
+            previewRecent: ConfidentialPreviewData.recentEntries()
+        )
+        snapshot(view.environment(AppStore.preview()), name: "111w-confidential-model-picker-recent-and-grid")
+    }
+
+    /// The picker's model list for the confidential backend.
+    func testConfidentialModelPickerModelList() throws {
+        let view = try ModelPickerSheet(
+            cap: XCTUnwrap(ModelsPreviewData.capabilities.first { $0.role == "agent" }),
+            overview: ConfidentialPreviewData.overview(),
+            currentlyConfigured: true,
+            previewSelectedBackend: "tinfoil"
+        )
+        snapshot(view.environment(AppStore.preview()), name: "111x-confidential-model-picker-model-list")
+    }
+
+    /// The Decision model's provider list with Tinfoil among the providers to add.
+    func testConfidentialDecisionProviderList() {
+        let view = NavigationStack { DecisionProviderList(overview: ConfidentialPreviewData.overview()) }
+        snapshot(view.environment(AppStore.preview()), name: "112k-confidential-decision-provider-list")
+    }
+
+    /// The shield at several text sizes, including a Dynamic Type style, and
+    /// the explanation bubble's content.
+    func testConfidentialShieldSizesAndExplanation() {
+        let view = VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text("Tinfoil")
+                .foregroundStyle(Theme.textPrimary)
+                .confidentialShield(true)
+                .font(.system(size: 15, weight: .semibold))
+            Text("Tinfoil · deepseek-v4-1-flash")
+                .foregroundStyle(Theme.textSecondary)
+                .confidentialShield(true)
+                .font(.system(size: 13))
+            Text("A confidential model with a name long enough that it must truncate before the shield")
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .confidentialShield(true)
+                .font(.system(size: 13))
+            Text("Dynamic Type title")
+                .foregroundStyle(Theme.textPrimary)
+                .confidentialShield(true)
+                .font(.title)
+            ConfidentialShieldExplanation()
+                .background(Theme.bgSecondary)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
+            Spacer(minLength: 0)
+        }
+        .padding(Theme.Spacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "112l-confidential-shield-sizes", size: CGSize(width: 393, height: 420))
+    }
+
     func testBackendsServingChatAndDecisionModels() {
         // One list: each row says whether it serves chat models, decision
         // models or both; a decision-only row has no Test button.
@@ -8494,6 +9367,41 @@ final class PreviewSnapshotTests: XCTestCase {
         }
     }
 
+    /// Settings → Safari in each state the pairing and its credential can be in.
+    func testSafariCaptureSettingsStates() {
+        struct SafariCase {
+            let status: SafariCaptureStatus
+            var outcome: SafariCaptureConfirmation?
+            var height: CGFloat = 1300
+            let name: String
+        }
+        let cases = [
+            SafariCase(status: .ready, name: "ready"),
+            SafariCase(status: .preparing, name: "connecting"),
+            SafariCase(status: .blocked(.confirmWithPasskey), name: "confirm-with-passkey"),
+            SafariCase(status: .blocked(.confirmWithPasskey), outcome: .cancelled, name: "passkey-page-closed"),
+            SafariCase(status: .blocked(.confirmWithPasskey), outcome: .notConfirmed, name: "passkey-not-confirmed"),
+            SafariCase(status: .blocked(.stepUp(.required)), name: "passkey-on-older-gateway"),
+            SafariCase(status: .blocked(.stepUp(.unavailable)), name: "security-lock"),
+            SafariCase(status: .blocked(.gatewayUpdateNeeded), name: "gateway-update-needed"),
+            SafariCase(status: .unpaired, name: "unpaired"),
+        ]
+        for safariCase in cases {
+            let form = Form {
+                SafariCaptureSettingsSection(
+                    pairing: nil,
+                    status: safariCase.status,
+                    outcome: safariCase.outcome
+                )
+            }
+            snapshot(
+                form,
+                name: "safari-capture-settings-\(safariCase.name)",
+                size: CGSize(width: 393, height: safariCase.height)
+            )
+        }
+    }
+
     func testSettingsVoiceSectionStates() {
         struct VoiceCase {
             let status: DictationStatus
@@ -8751,8 +9659,8 @@ final class PreviewSnapshotTests: XCTestCase {
 
     func testPendingNotesDiagnosticSheetPopulated() {
         let store = AppStore.preview()
-        store.notes.installPreviewState(pending: PreviewMocks.pendingNotes)
-        snapshot(
+        PreviewMocks.installVoiceRecovery(in: store)
+        voiceSnapshot(
             PendingNotesDiagnosticSheet().environment(store),
             name: "145-unsent-notes-diagnostics",
             size: CGSize(width: 393, height: 852)
@@ -9152,6 +10060,48 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    /// The folded outer display of a book-style iPhone: a short, nearly
+    /// square screen with almost no top safe area. A source-attention banner
+    /// there once sat over the Ask screen's floating menu and conversation
+    /// buttons, leaving no way into the menu: the banner was a
+    /// `.safeAreaInset`, which a section's NavigationStack does not pass on.
+    /// Rendered in a real window: at this size the offscreen host lays the
+    /// Ask screen out larger than the canvas and crops it. The landing (no
+    /// conversation) is the screen the report showed; the keyboard variant
+    /// stands in for a focused composer by taking the keyboard's height off
+    /// the screen; the conversation variant adds the trailing buttons.
+    func testHomeAttentionBannerKeepsTopButtonsOnFoldedDisplay() {
+        let size = CGSize(width: 466, height: 678)
+        func home(_ agentPreview: AppStore.AgentPreviewSeed? = nil) -> some View {
+            let store = AppStore.preview(
+                sources: PreviewMocks.sources,
+                statusesBySource: PreviewMocks.syncStatuses,
+                deviceNames: PreviewMocks.deviceNames,
+                statusSnapshot: PreviewMocks.statusSnapshot,
+                indexStats: PreviewMocks.indexStats,
+                sourcePermissionHealth: PreviewMocks.sourcePermissionHealth,
+                agentPreview: agentPreview
+            )
+            return HomeView()
+                .environment(store)
+                .environment(store.notificationRouter)
+        }
+        // The folded keyboard takes about 310pt; a bottom inset would not
+        // reach past the section's NavigationStack, so shorten the screen.
+        let keyboardSize = CGSize(width: size.width, height: size.height - 310)
+        for scheme in [ColorScheme.dark, .light] {
+            let suffix = scheme == .light ? "-light" : ""
+            renderInWindow(home(), name: "343-home-attention-banner-folded\(suffix)", scheme: scheme, size: size)
+            renderInWindow(home(), name: "343b-home-attention-banner-folded-keyboard\(suffix)", scheme: scheme, size: keyboardSize)
+            renderInWindow(
+                home(PreviewMocks.agentConversationsRich),
+                name: "343c-home-attention-banner-folded-conversation\(suffix)",
+                scheme: scheme,
+                size: size
+            )
+        }
+    }
+
     func testAccessAuthorizationCodeGate() {
         snapshot(
             AccessAuthorizationSheet()
@@ -9344,6 +10294,64 @@ final class PreviewSnapshotTests: XCTestCase {
             .environment(AppStore.preview()),
             name: "193h-access-authorization-policy-link",
             size: CGSize(width: 393, height: 1200)
+        )
+    }
+
+    /// Answer's watches box where Omnesis Lab's Watches is on, checked with
+    /// Answer over every source: the privacy policy decides each watch.
+    func testAccessAuthorizationWatches() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watches
+            )
+            .environment(AppStore.preview()),
+            name: "193i-access-authorization-watches",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The watches box disabled, with the reason, while Answer is narrower
+    /// than every source.
+    func testAccessAuthorizationWatchesBlocked() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesBlocked
+            )
+            .environment(AppStore.preview()),
+            name: "193j-access-authorization-watches-blocked",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The review's line under Answer for a grant that keeps watches.
+    func testAccessAuthorizationWatchesReview() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesReview
+            )
+            .environment(AppStore.preview()),
+            name: "193k-access-authorization-watches-review",
+            size: CGSize(width: 393, height: 800)
+        )
+    }
+
+    /// The watches box checked with "Ask me for every watch" chosen beneath it.
+    func testAccessAuthorizationWatchesAsk() {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: PreviewMocks.accessOverview,
+                mode: .watchesAsk
+            )
+            .environment(AppStore.preview()),
+            name: "193l-access-authorization-watches-ask",
+            size: CGSize(width: 393, height: 1500)
         )
     }
 
@@ -10706,5 +11714,80 @@ private struct VoiceScrollExpansionButton: UIViewRepresentable {
         @objc func activate() {
             action()
         }
+    }
+}
+
+// MARK: - Sync progress
+
+extension PreviewSnapshotTests {
+    /// The shared progress line in each state a running sync can be in.
+    func testSyncProgressLineStates() {
+        let view = VStack(alignment: .leading, spacing: 18) {
+            SyncProgressLine(progress: PreviewMocks.syncProgressDeterminate)
+            SyncProgressLine(progress: PreviewMocks.syncProgressIndeterminate)
+            SyncProgressLine(progress: PreviewMocks.syncProgressStarting)
+            SyncProgressLine(progress: PreviewMocks.syncProgressFinishedPhase)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "280-sync-progress-line-states", size: CGSize(width: 393, height: 260))
+    }
+
+    /// Settings with this phone's sources mid-sync: Photos walking a library
+    /// it mostly sent already (a bar and "N of M"), Activity Segments with a
+    /// running count only, Apple Health done.
+    func testSettingsLocalSourcesProgress() {
+        let store = AppStore.preview(
+            statusesBySource: [
+                "apple-health:local": PreviewMocks.syncStatusLocalHealth,
+                "photos:local": PreviewMocks.syncStatusLocalPhotosWalking,
+                "activity-segments:local": PreviewMocks.syncStatusLocalActivityCounting,
+            ],
+            pairedDeviceId: "dev_iphone",
+            statusSnapshot: PreviewMocks.statusSnapshot,
+            indexStats: PreviewMocks.indexStats,
+            activitySegmentsEnabled: true,
+            photosEnabled: true,
+            photosAccess: .full
+        )
+        snapshot(
+            SettingsView(initialDestination: .root, previewData: true).environment(store),
+            name: "281-settings-local-sources-progress",
+            size: CGSize(width: 393, height: 2600)
+        )
+    }
+
+    /// The phone-setup outcome while Photos walks the library.
+    func testPhoneSetupOutcomeLibraryWalk() {
+        let host = PhoneSetupPreviewHost()
+        host.photosEnabled = true
+        host.statuses[PhotosSetupStep.sourceId] = PhoneSetupLiveStatus(PreviewMocks.syncStatusLocalPhotosWalking)
+        let coordinator = PhoneSetupPreview.coordinator(
+            host: host,
+            screen: .step(index: 0),
+            selection: [PhotosSetupStep.sourceId],
+            outcomes: [PhotosSetupStep.sourceId: .on]
+        )
+        phoneSetupSnapshot(coordinator, name: "282-phone-setup-outcome-library-walk")
+    }
+
+    /// The sources list and a phone source's detail while it walks its list.
+    func testSourcesPhoneSourceProgress() {
+        let store = AppStore.preview(
+            sources: [PreviewMocks.sourceGmail, PreviewMocks.sourceLocalPhotos],
+            statusesBySource: [
+                PreviewMocks.sourceGmail.id: PreviewMocks.syncStatusSyncing,
+                PreviewMocks.sourceLocalPhotos.id: PreviewMocks.syncStatusLocalPhotosWalking,
+            ],
+            deviceNames: PreviewMocks.deviceNames,
+            statusSnapshot: PreviewMocks.statusSnapshot,
+            indexStats: PreviewMocks.indexStats
+        )
+        snapshot(SourcesView(menuOpen: .constant(false)).environment(store), name: "283-sources-phone-source-progress")
+        snapshot(
+            NavigationStack { SourceDetailView(sourceId: PreviewMocks.sourceLocalPhotos.id) }.environment(store),
+            name: "284-source-detail-phone-source-progress"
+        )
     }
 }

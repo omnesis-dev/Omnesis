@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { snapshotParamsMatch, snapshotReceiptMatches } from "../../absence/snapshot-binding.js";
+import type { AbsenceImportPolicy } from "../../absence/import-window.js";
+import type { Db } from "../../data/types.js";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { createLogger } from "@omnesis/core";
@@ -8,7 +11,8 @@ import { RowKeyError } from "@omnesis/source-sdk";
 import { sourceTypeOf } from "@omnesis/types";
 import { AnalyticsPageReceiptConflict } from "../../analytics/page-receipt-store.js";
 import { catalogOwnerIds } from "../../analytics/catalog-store.js";
-import { BadRequestError, ConflictError, InsufficientStorageError } from "../errors.js";
+import { AnalyticsTableNotShareableError } from "../../analytics/table-manager.js";
+import { BadRequestError, ConflictError, HttpError, InsufficientStorageError } from "../errors.js";
 import { hasFreeDiskSpace, type DiskSpaceCheck } from "../../disk-guard.js";
 import { epochScope, type SourceWriteEpochFence } from "../../source-write-epoch-fence.js";
 import type { EventBus } from "../../events.js";
@@ -28,6 +32,11 @@ import type {
 const log = createLogger("gateway:http").child("analytics");
 
 export interface AnalyticsIngestInput {
+  snapshotImportPolicy?: AbsenceImportPolicy;
+  /** Immutable prepared-page binding captured once before asynchronous analytics work. */
+  snapshotReceiptValid?: boolean;
+  snapshotParamsFingerprint?: string;
+  snapshotDeviceId?: string;
   /** Computed at the service boundary, before lease-dependent transformations. */
   receiptDigest?: string;
   pendingPageId?: string;
@@ -78,6 +87,10 @@ export interface AnalyticsIngestInput {
 }
 
 export interface AnalyticsIngestResult {
+  /** Changed constructor parameters refused an uncommitted negative page without applying its mutations. */
+  rejected?: true;
+  reason?: "parameters";
+  reconcileDeferred?: true;
   ingested: number;
   deleted: number;
   absence?: AnalyticsAbsenceOutcome;
@@ -104,6 +117,14 @@ export interface AnalyticsReplicaLedger {
   recordRestorerOmissions(args: AnalyticsRestorerSnapshotArgs): Promise<string[]>;
 }
 
+/**
+ * The stable code of a page refused because it would delete from an analytics
+ * table another account of its source type shares, under a schema that names
+ * no account column. Answered with 409: the payload is sound, and the same
+ * page lands once the producer declares the column or the other account goes.
+ */
+export const ANALYTICS_TABLE_NOT_SHAREABLE = "ANALYTICS_TABLE_NOT_SHAREABLE";
+
 export class AnalyticsService {
   constructor(
     private readonly analyticsDb: AnalyticsDb,
@@ -124,7 +145,34 @@ export class AnalyticsService {
       readonly minFreeBytes: number;
       readonly check?: (path: string, minFreeBytes: number) => DiskSpaceCheck;
     },
+    private readonly sourceDb?: Db,
+    private readonly importPolicy?: () => AbsenceImportPolicy,
   ) {}
+
+  private snapshotReceiptValid(body: AnalyticsIngestInput): boolean {
+    if (!body.pendingPageId || !body.sourceId || !this.sourceDb) return true;
+    return snapshotReceiptMatches(
+      this.sourceDb,
+      body.sourceId,
+      body.cursorRow ?? "",
+      body.pendingPageId,
+      body.snapshotParamsFingerprint,
+    );
+  }
+
+  private snapshotParamsValid(body: AnalyticsIngestInput): boolean {
+    if (body.snapshotReceiptValid === false) return false;
+    if (body.snapshotParamsFingerprint === undefined) return true;
+    return (
+      !!this.sourceDb &&
+      !!body.sourceId &&
+      snapshotParamsMatch(this.sourceDb, body.sourceId, {
+        fingerprint: body.snapshotParamsFingerprint,
+        importPolicy: body.snapshotImportPolicy,
+        deviceId: body.snapshotDeviceId ?? body.replicaClaimDeviceId ?? body.cursorRow ?? "",
+      })
+    );
+  }
 
   async ingest(
     body: AnalyticsIngestInput,
@@ -146,16 +194,28 @@ export class AnalyticsService {
                   deleteKeyColumn: body.deleteKeyColumn,
                   presentIds: body.presentIds,
                   presentKeys: body.presentKeys,
+                  snapshotParamsFingerprint: body.snapshotParamsFingerprint,
                 }),
               )
               .digest("hex");
       return await this.ingestWithFence(
-        { ...body, receiptDigest },
+        {
+          ...body,
+          receiptDigest,
+          snapshotReceiptValid: this.snapshotReceiptValid(body),
+          snapshotImportPolicy: this.importPolicy?.(),
+        },
         assertSourceWireAuthority,
         pageWriteAuthority,
       );
     } catch (error) {
+      if (error instanceof AnalyticsPageReceiptConflict) throw new ConflictError(error.message);
       if (error instanceof RowKeyError) throw new BadRequestError(error.message);
+      if (error instanceof AnalyticsTableNotShareableError)
+        throw new HttpError(409, ANALYTICS_TABLE_NOT_SHAREABLE, error.message, {
+          tableName: error.tableName,
+          sourceId: error.sourceId,
+        });
       throw error;
     }
   }
@@ -257,8 +317,34 @@ export class AnalyticsService {
     );
   }
 
+  private hasExplicitNegatives(body: AnalyticsIngestInput): boolean {
+    return (body.deletedIds?.length ?? 0) > 0 || (body.deletedKeys?.length ?? 0) > 0;
+  }
+
+  private async refusedNegativePage(
+    body: AnalyticsIngestInput,
+  ): Promise<AnalyticsIngestResult | undefined> {
+    if (!this.hasExplicitNegatives(body) || this.snapshotParamsValid(body)) return undefined;
+    if (body.sourceId && body.pendingPageId && body.writeOrdinal !== undefined) {
+      const committed = await this.analyticsDb.committedPageReceipt(
+        body.sourceId,
+        body.streamId ?? "",
+        {
+          pageId: body.pendingPageId,
+          ordinal: body.writeOrdinal,
+          cursorRow: body.cursorRow ?? "",
+          digest: body.receiptDigest!,
+        },
+      );
+      if (committed) return { ingested: committed.ingested, deleted: committed.deleted };
+    }
+    return { rejected: true, reason: "parameters", ingested: 0, deleted: 0 };
+  }
+
   private async ingestFenced(body: AnalyticsIngestInput): Promise<AnalyticsIngestResult> {
     if (this.epochRejected(body)) return { ingested: 0, deleted: 0 };
+    const refused = await this.refusedNegativePage(body);
+    if (refused) return refused;
     return this.writePage(body);
   }
 
@@ -277,11 +363,15 @@ export class AnalyticsService {
     ledger: AnalyticsReplicaLedger,
   ): Promise<AnalyticsIngestResult> {
     if (this.epochRejected(body)) return { ingested: 0, deleted: 0 };
+    const refused = await this.refusedNegativePage(body);
+    if (refused) return refused;
     const now = Date.now();
     const tableName = body.tableName;
     const policy = this.absencePolicy?.();
     let matured: string[] = [];
-    const vouches = body.presentIds !== undefined || body.presentKeys !== undefined;
+    const vouches =
+      this.snapshotParamsValid(body) &&
+      (body.presentIds !== undefined || body.presentKeys !== undefined);
     if (vouches && policy) {
       // Resolved off the writer: restorations and settled verdicts cross to it.
       // The latter survive a failed DuckDB commit after SQLite settled a key.
@@ -294,21 +384,32 @@ export class AnalyticsService {
         const named = await this.analyticsDb.pageRowKeys(body);
         const present = new Set(named.present ?? []);
         const tombstoned = new Set(named.deleted ?? []);
-        matured = await ledger.recordRestorerOmissions({
-          observation:
-            body.pendingPageId !== undefined && body.writeOrdinal !== undefined
-              ? { pageId: body.pendingPageId, ordinal: body.writeOrdinal }
-              : undefined,
-          sourceId,
-          tableName,
-          deviceId,
-          snapshot: {
-            named: restored.filter((key) => present.has(key)),
-            omitted: restored.filter((key) => !present.has(key) && !tombstoned.has(key)),
-          },
-          absencePolicy: policy,
-          now,
-        });
+        if (this.snapshotParamsValid(body))
+          matured = await ledger.recordRestorerOmissions({
+            observation:
+              body.pendingPageId !== undefined && body.writeOrdinal !== undefined
+                ? { pageId: body.pendingPageId, ordinal: body.writeOrdinal }
+                : undefined,
+            sourceId,
+            tableName,
+            deviceId,
+            snapshot: {
+              snapshotParamsBinding:
+                body.snapshotParamsFingerprint === undefined
+                  ? undefined
+                  : {
+                      fingerprint: body.snapshotParamsFingerprint,
+                      importPolicy: body.snapshotImportPolicy,
+                      deviceId: body.snapshotDeviceId ?? deviceId,
+                    },
+              observationId: body.observationId,
+              streamId: body.streamId,
+              named: restored.filter((key) => present.has(key)),
+              omitted: restored.filter((key) => !present.has(key) && !tombstoned.has(key)),
+            },
+            absencePolicy: policy,
+            now,
+          });
       }
     }
     let verdict: AnalyticsTombstoneVerdict | undefined;
@@ -329,25 +430,40 @@ export class AnalyticsService {
           tableName,
           deviceId,
           existingIds,
+          paramsBinding:
+            body.snapshotParamsFingerprint === undefined
+              ? undefined
+              : {
+                  fingerprint: body.snapshotParamsFingerprint,
+                  importPolicy: body.snapshotImportPolicy,
+                  deviceId: body.snapshotDeviceId ?? deviceId,
+                },
           deletionAuthority: body.deletionAuthority === true,
           now,
         });
         return { apply: verdict.apply, deferred: verdict.deferred.length > 0 };
       },
     };
-    const result = await this.writePage(
+    const written = await this.writePage(
       {
         ...body,
         // The matured omissions are already ledger keys, so they ride beside
         // the page's own deletions rather than being merged into a spelling
         // that cannot express them.
-        ledgerDeletedKeys: matured,
+        ledgerDeletedKeys: this.snapshotParamsValid(body) ? matured : [],
         presentIds: body.deletionAuthority ? body.presentIds : undefined,
         presentKeys: body.deletionAuthority ? body.presentKeys : undefined,
       },
       hooks,
       deviceId,
     );
+    const result = {
+      ...written,
+      ...((body.presentIds !== undefined || body.presentKeys !== undefined) &&
+      !this.snapshotParamsValid(body)
+        ? { reconcileDeferred: true as const }
+        : {}),
+    };
     if (!verdict) return result;
     if (verdict.disputed.length > 0) {
       const line = `${verdict.disputed.length} row deletion(s) asserted by device ${deviceId} on ${sourceId}/${tableName} kept in dispute — another member still holds the rows`;
@@ -385,6 +501,9 @@ export class AnalyticsService {
                 digest: body.receiptDigest!,
               }
             : undefined,
+        ...(this.hasExplicitNegatives(body) && body.snapshotParamsFingerprint !== undefined
+          ? { negativeParamsValid: () => this.snapshotParamsValid(body) }
+          : {}),
         tableName: body.tableName,
         records: body.records,
         schema: body.schema,
@@ -393,8 +512,11 @@ export class AnalyticsService {
         deletedKeys: body.deletedKeys,
         ledgerDeletedKeys: body.ledgerDeletedKeys,
         deleteKeyColumn: body.deleteKeyColumn,
-        presentIds: body.presentIds,
-        presentKeys: body.presentKeys,
+        presentIds: this.snapshotParamsValid(body) ? body.presentIds : undefined,
+        presentKeys: this.snapshotParamsValid(body) ? body.presentKeys : undefined,
+        ...(body.snapshotParamsFingerprint === undefined
+          ? {}
+          : { snapshotParamsValid: () => this.snapshotParamsValid(body) }),
         observationId: body.observationId,
         absencePolicy: this.absencePolicy?.(),
         streamId: body.streamId,
@@ -416,7 +538,13 @@ export class AnalyticsService {
       throw error;
     }
 
-    return result;
+    return {
+      ...result,
+      ...((body.presentIds !== undefined || body.presentKeys !== undefined) &&
+      !this.snapshotParamsValid(body)
+        ? { reconcileDeferred: true as const }
+        : {}),
+    };
   }
 
   async sql(sql: string, limit?: number, sourceId?: string) {

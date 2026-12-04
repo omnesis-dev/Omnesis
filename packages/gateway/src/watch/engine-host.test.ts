@@ -1084,6 +1084,47 @@ describe("delivering a firing", () => {
     expect(SENT[0]?.body).toContain("alice-writes");
   });
 
+  it("tells a connected app through the wake port, carrying its label, never the push port", async () => {
+    // A connection's event is reported into the watch's anchor exactly as an
+    // agent wake is, so it shares that port and its allowance.
+    journal.commit({ events: [mail(1, "d1111111-0000-4000-8000-000000000001", "one")] });
+    const dsl = fromAlice(await fingerprint()) as { watch: Record<string, unknown> };
+    dsl.watch.delivery = { kind: "mcp-event", connection: "grant-example", label: "sender check" };
+    addWatch(dsl, 0);
+    const woken: WatchNotification[] = [];
+    const host = new WatchEngineHost({
+      db: hostDb,
+      journal,
+      definitions,
+      analytics: NO_ANALYTICS,
+      judge: NEVER_ASKED,
+      recall: { score: () => 0 },
+      traces: new WatchTraceStore(hostDb),
+      writes: new WriteLease(),
+      ontology: { db, analyticsDb: null, semanticallyIndexed: () => true },
+      delivery: () => ({
+        send: (notification) => {
+          SENT.push(notification);
+          return Promise.resolve({ delivered: 1 });
+        },
+      }),
+      wake: () => ({
+        send: (notification) => {
+          woken.push(notification);
+          return Promise.resolve({ delivered: 1 });
+        },
+      }),
+      wakeCaps: { perWatchDailyCap: 5 },
+    });
+
+    const result = await host.evaluate();
+
+    expect(result.delivered).toBe(1);
+    expect(SENT).toEqual([]);
+    expect(woken).toHaveLength(1);
+    expect(woken[0]?.label).toBe("sender check");
+  });
+
   it("keeps its own allowance per day, and says so in the trace when it is spent", async () => {
     // The cap is the product decision: two firings and a cap of one means one
     // banner. The second firing is still a firing — a row, a trace record —
@@ -2216,6 +2257,38 @@ describe("a host with a journal history reader", () => {
     } finally {
       journal.documentAt = direct;
       reader.close();
+    }
+  });
+
+  it("reads nothing ahead, and nothing on the main thread, for a watch that does not wait for the index", async () => {
+    journal.commit({
+      events: [
+        mail(1, FIRST, "one"),
+        {
+          kind: "doc.indexed",
+          occurredAt: at(1),
+          observedAt: at(1),
+          payload: { docId: FIRST, eventIndexedAt: at(1) },
+        },
+      ],
+    });
+    addWatch(fromAlice(await fingerprint()), 0);
+    let readAhead = 0;
+    const direct = journal.documentAt.bind(journal);
+    journal.documentAt = () => {
+      throw new Error("the main thread read the journal for a document");
+    };
+    try {
+      const result = await hostWith(() => {
+        readAhead += 1;
+        return Promise.resolve(new Map());
+      }).evaluate();
+
+      expect(result.firings).toBe(1);
+      expect(result.paused).toBe(0);
+      expect(readAhead).toBe(0);
+    } finally {
+      journal.documentAt = direct;
     }
   });
 

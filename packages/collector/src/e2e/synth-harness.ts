@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { ownedProcessCleanupReceipt } from "@omnesis/core";
-
 /**
  * E2E harness for the synthetic-providers framework.
  *
@@ -22,8 +20,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "nod
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer, type AddressInfo } from "node:net";
-import type { ChildProcess } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { ownedProcessCleanupReceipt } from "@omnesis/core";
 import {
   type SourceOrProviderDefinition,
   type SourceDescriptor,
@@ -85,9 +83,17 @@ import { e2eGatewayEnv, e2eTsxCommand, gatewayBootBudgetMs } from "./gateway-env
 import {
   gatewayFetch,
   gatewayJson,
+  gatewayLogTail,
   reindexMissing,
   type GatewayEndpoint,
 } from "./gateway-request.js";
+import {
+  gatewayProcessExit,
+  observeCollectorSocket,
+  waitForCollectorSocket,
+  type CollectorSocketObserver,
+} from "./collector-socket-wait.js";
+import type { ChildProcess } from "node:child_process";
 
 async function getFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -186,6 +192,25 @@ export function syntheticGatewayEnv(
   return { ...base, ...GATEWAY_ENV_BY_MODE[mode] };
 }
 
+/**
+ * Whether the harness's collector offers a descriptor under a gateway mode.
+ * The collector runs with the gateway's flags, as a gateway-hosted one does,
+ * so an experimental source is offered only where experimental surfaces are
+ * visible (the collector's own `experimentalDescriptorHidden` rule) — a
+ * stable gateway never hosts one, whatever the universe seeds.
+ */
+export function syntheticModeOffersDescriptor(
+  descriptor: Pick<SourceDescriptor, "experimental">,
+  gatewayMode: SyntheticGatewayMode,
+): boolean {
+  const selected = GATEWAY_ENV_BY_MODE[requireSyntheticGatewayMode(gatewayMode)];
+  return (
+    !descriptor.experimental ||
+    selected.OMNESIS_SYNTHETIC === "1" ||
+    selected.OMNESIS_EXPERIMENTAL === "1"
+  );
+}
+
 /** Verify the public health signal before a suite exercises the selected surface. */
 export function assertSyntheticGatewayVisibility(
   gatewayMode: SyntheticGatewayMode,
@@ -213,7 +238,7 @@ export interface SyntheticHarnessOptions {
    */
   gatewayMode: SyntheticGatewayMode;
   /** Persist explicit Lab opt-ins before ingesting any fixture documents. Requires experimental mode. */
-  labFeatures?: Partial<Record<"brain" | "tasks" | "watches", boolean>>;
+  labFeatures?: Partial<Record<"brain" | "tasks" | "watches" | "recordings", boolean>>;
   /** Collector locale context to persist on every source-emitted document. */
   ingestionContext?: DocumentIngestionContext;
   /**
@@ -469,7 +494,9 @@ export class SyntheticE2EHarness {
   private allDescriptors: SourceDescriptor[] = [];
   private universe: string;
   private gatewayMode: SyntheticGatewayMode;
-  private readonly labFeatures: Partial<Record<"brain" | "tasks" | "watches", boolean>>;
+  private readonly labFeatures: Partial<
+    Record<"brain" | "tasks" | "watches" | "recordings", boolean>
+  >;
   private agentBackend: "off" | "replay";
   private embedderBackend: "off" | "fake";
   private transcriberBackend: "off" | "replay";
@@ -575,6 +602,7 @@ export class SyntheticE2EHarness {
     // (default / e2e-minimal) ship every fixture, so nothing is skipped there.
     const sourceConfigs: Record<string, SourceConfig> = {};
     for (const desc of allDescriptors) {
+      if (!syntheticModeOffersDescriptor(desc, this.gatewayMode)) continue;
       let accounts: DiscoveredAccount[];
       try {
         accounts = (await desc.discover?.()) ?? [];
@@ -661,12 +689,15 @@ export class SyntheticE2EHarness {
       for (const host of hosts) {
         sourcesByDevice.get(host.id)![sourceId] = {
           ...sourceConfig,
-          params: {
-            ...sourceConfig.params,
-            // Synth twins may use this generic, test-only context to model
-            // distinct local stores while preserving cross-host identities.
-            __syntheticDeviceId: host.id,
-          },
+          ...(host.kind === "collector"
+            ? {
+                params: {
+                  ...sourceConfig.params,
+                  // Collector twins can model distinct member-local stores.
+                  __syntheticDeviceId: host.id,
+                },
+              }
+            : {}),
         };
       }
       ownedByDevice.get(hosts[0]!.id)!.push(sourceId);
@@ -687,11 +718,11 @@ export class SyntheticE2EHarness {
       if (d.multiDevice?.replicaVersionPolicy) {
         announcedReplicaVersionPolicies[String(d.id)] = d.multiDevice.replicaVersionPolicy;
       }
-      // The formula a real collector uses, not a re-derivation of it. A
-      // harness that computes this differently agrees with production only
-      // while no source declares an advanced member-scoped setting, and then
-      // stops covering the contract it exists to cover — silently.
-      announcedMemberScopedParams[String(d.id)] = d.memberScopedParamNames ?? [];
+      // Preserve the descriptor's production contract and declare the
+      // collector twin's fixture-store selector as member-local too.
+      announcedMemberScopedParams[String(d.id)] = [
+        ...new Set([...(d.memberScopedParamNames ?? []), "__syntheticDeviceId"]),
+      ];
     }
 
     let primaryDevice: HarnessDevice | null = null;
@@ -790,13 +821,17 @@ export class SyntheticE2EHarness {
       reportSetupFailures(setupFailures, hostAssignments, this.universe, log);
       let ws: GatewayWsClient | undefined;
       if (entry.kind === "collector") {
-        ws = new GatewayWsClient(this.gatewayUrl, created.token, { capabilities });
+        const observer = observeCollectorSocket();
+        ws = new GatewayWsClient(this.gatewayUrl, created.token, {
+          capabilities,
+          ...observer.clientOptions,
+        });
         ws.onCommand(async (command) => {
           if (command.type === "sources.snapshot") return { ok: true, applied: true };
           throw new Error(`Unsupported synthetic harness command: ${command.type}`);
         });
         ws.connect();
-        await this.waitForDeviceOnline(created.device.id);
+        await this.waitForCollectorOnline(created.device.id, ws, observer);
       }
       const device: HarnessDevice = {
         rosterId: entry.id,
@@ -826,9 +861,24 @@ export class SyntheticE2EHarness {
       const registered = await device.gateway.bulkUpsertSources(
         ids.map((id) => {
           const sep = id.indexOf(":");
+          const type = id.slice(0, sep);
+          const config = device.sourceConfigs[id]!;
+          const memberNames = new Set(
+            device.kind === "collector" ? announcedMemberScopedParams[type] : [],
+          );
+          const sharedParams: Record<string, string> = {};
+          const memberParams: Record<string, string> = {};
+          for (const [key, value] of Object.entries(config.params ?? {})) {
+            (memberNames.has(key) ? memberParams : sharedParams)[key] = value;
+          }
           return {
-            type: SourceType(id.slice(0, sep)),
+            type: SourceType(type),
             accountId: AccountId(id.slice(sep + 1)),
+            config: {
+              ...config,
+              params: Object.keys(sharedParams).length ? sharedParams : undefined,
+            },
+            ...(memberNames.size ? { memberConfig: { params: memberParams } } : {}),
             enabled: true,
           };
         }),
@@ -1225,7 +1275,7 @@ export class SyntheticE2EHarness {
       | {
           whileStopped?: () => void | Promise<void>;
           gatewayMode?: SyntheticGatewayMode;
-          labFeatures?: Partial<Record<"brain" | "tasks" | "watches", boolean>>;
+          labFeatures?: Partial<Record<"brain" | "tasks" | "watches" | "recordings", boolean>>;
           /** Replaces the constructor's `extraGatewayEnv` for this and later starts. */
           extraGatewayEnv?: SyntheticHarnessOptions["extraGatewayEnv"];
           /**
@@ -1624,16 +1674,35 @@ export class SyntheticE2EHarness {
     return this.gateway.getSyncState(SourceId(sourceId));
   }
 
-  private async waitForDeviceOnline(deviceId: string): Promise<void> {
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline) {
-      const { items } = await this.gatewayJson<{ items: Array<{ id: string; online: boolean }> }>(
-        "/admin/devices",
-      );
-      if (items.some((device) => device.id === deviceId && device.online)) return;
-      await new Promise((resolve) => setTimeout(resolve, 50));
+  /**
+   * Wait for a collector's command socket to complete its handshake; see
+   * `collector-socket-wait.ts`. A socket that never gets there is closed, so
+   * its reconnect loop does not outlive the failed start.
+   */
+  private async waitForCollectorOnline(
+    deviceId: string,
+    ws: GatewayWsClient,
+    observer: CollectorSocketObserver,
+  ): Promise<void> {
+    try {
+      await waitForCollectorSocket({
+        label: deviceId,
+        authenticated: () => ws.isAuthenticated(),
+        online: async () => {
+          const { items } = await this.gatewayJson<{
+            items: Array<{ id: string; online: boolean }>;
+          }>("/admin/devices");
+          return items.some((device) => device.id === deviceId && device.online);
+        },
+        observer,
+        gatewayExit: () => gatewayProcessExit(this.gatewayProcess),
+        budgetMs: gatewayBootBudgetMs(),
+        diagnostics: () => gatewayLogTail(join(this.tempDir, "gateway.log")),
+      });
+    } catch (error) {
+      ws.disconnect();
+      throw error;
     }
-    throw new Error(`Synthetic collector ${deviceId} did not become ready within 10000ms`);
   }
 
   async destroy(): Promise<void> {
@@ -1809,6 +1878,8 @@ export class SyntheticE2EHarness {
     const omnesisJson: Record<string, unknown> = { ...suppliedGatewayConfig };
     if (Object.keys(inferenceBackends).length || Object.keys(inferenceAssignments).length) {
       omnesisJson.inference = {
+        // Keep inference settings a suite supplied (e.g. `recordings`).
+        ...((suppliedGatewayConfig as { inference?: Record<string, unknown> }).inference ?? {}),
         ...(Object.keys(inferenceBackends).length ? { backends: inferenceBackends } : {}),
         ...(Object.keys(inferenceAssignments).length ? { assignments: inferenceAssignments } : {}),
         ...(this.extraInference?.allowRemoteInference !== undefined

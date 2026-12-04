@@ -269,15 +269,16 @@ export function oauthTokenRateLimiter(): RateLimiter {
 }
 
 /**
- * Per-credential limiter for the authenticated `POST /documents` ingest
- * endpoint. The collector is a legitimate high-volume client (batched
+ * Per-credential limiter for the authenticated document ingest endpoints
+ * (`POST /documents` and its siblings, and `PUT /documents/preview` with its
+ * own instance). The collector is a legitimate high-volume client (batched
  * bootstrap ingestion), so the ceiling is deliberately generous — 20 req/s
  * burst — far above realistic batched ingestion, yet still a backstop
  * against a pathological write loop.
  */
-export function documentsRateLimiter(): RateLimiter {
+export function documentsRateLimiter(surface = "POST /documents"): RateLimiter {
   return new RateLimiter({
-    surface: "POST /documents",
+    surface,
     burst: { capacity: 1_200, windowMs: 60_000 },
     hourly: { capacity: 60_000, windowMs: 3_600_000 },
   });
@@ -313,5 +314,19 @@ export function notesRateLimiter(): RateLimiter {
     surface: "POST /notes",
     burst: { capacity: 120, windowMs: 60_000 },
     hourly: { capacity: 2_000, windowMs: 3_600_000 },
+  });
+}
+
+/**
+ * Per-credential limiter for the recorded-conversation upload routes. A phone uploads
+ * about one chunk a minute while it records, and drains a backlog of a few
+ * hundred after a long stretch offline; the ceiling clears such a drain in a
+ * few minutes while still stopping a runaway client.
+ */
+export function recordingsRateLimiter(): RateLimiter {
+  return new RateLimiter({
+    surface: "/recordings",
+    burst: { capacity: 300, windowMs: 60_000 },
+    hourly: { capacity: 3_000, windowMs: 3_600_000 },
   });
 }

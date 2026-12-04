@@ -28,12 +28,10 @@ settings:
     SWIFT_VERSION: "5.9"
     CODE_SIGN_STYLE: Automatic
     PRODUCT_BUNDLE_IDENTIFIER: $(OMNESIS_BUNDLE_ID)
-    MARKETING_VERSION: "0.7.8"
+    MARKETING_VERSION: "0.8.1"
     CURRENT_PROJECT_VERSION: "349"
     TARGETED_DEVICE_FAMILY: "1,2" # iPhone + iPad
-    # The pinned WebRTC binary has an arm64 simulator slice. Apply this
-    # consistently to apps, hosted tests and their embedded iOS targets;
-    # physical-device and watchOS architectures retain Xcode's defaults.
+    # Use one simulator architecture across apps, tests and embedded targets.
     "ARCHS[sdk=iphonesimulator*]": arm64
     SWIFT_STRICT_CONCURRENCY: targeted
     # Point at our custom Info.plist + entitlements (instead of letting
@@ -61,8 +59,6 @@ packages:
   SwiftASN1:
     url: https://github.com/apple/swift-asn1.git
     exactVersion: 1.7.4
-  WebRTC:
-    path: Vendor/WebRTC
   SwiftDraw:
     url: https://github.com/swhitty/SwiftDraw.git
     exactVersion: 0.29.0
@@ -184,8 +180,10 @@ targets:
       # over the gateway's pinned connection.
       - target: OmnesisNotificationService
         embed: true
-      # No WebRTC: realtime voice ships in OmnesisDemo only, so this app
-      # carries no non-Apple encryption (see TESTFLIGHT.md § Export compliance).
+      # Captures the pages read in Safari, through the paired gateway
+      # connection the app provisions for it.
+      - target: OmnesisSafariExtension
+        embed: true
       - package: SwiftASN1
       - package: SwiftDraw
     settings:
@@ -233,8 +231,6 @@ targets:
       - path: Resources/Assets.xcassets
       - path: Resources/BrandSymbols.xcassets
       - path: Resources/Fonts
-      - path: Resources/ThirdParty
-        buildPhase: resources
       - path: Resources/AppPrivacy/PrivacyInfo.xcprivacy
     dependencies:
       # Its own watch app and complications, paired with this app rather
@@ -243,13 +239,11 @@ targets:
         embed: true
       - package: SwiftASN1
       - package: SwiftDraw
-      - package: WebRTC
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(OMNESIS_BUNDLE_ID).demo
         PRODUCT_NAME: OmnesisDemo
-        # Realtime voice and its WebRTC transport build into this app only.
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) OMNESIS_REALTIME_VOICE
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) OMNESIS_DEMO
         INFOPLIST_FILE: Info-Demo.plist
         OMNESIS_ENTITLEMENTS_FILE: Omnesis-Demo.entitlements
         CODE_SIGN_ENTITLEMENTS: $(OMNESIS_ENTITLEMENTS_FILE)
@@ -284,6 +278,7 @@ targets:
       - path: Sources/Omnesis/Pairing/PairingCredentialBundle.swift
       - path: Sources/Omnesis/Pairing/PairingTlsMode.swift
       - path: Sources/Omnesis/Pairing/PinnedSession.swift
+      - path: Sources/Omnesis/Transport/RouteHealingSession.swift
       - path: Sources/Omnesis/Pairing/PinnedTrustPlatformOperations.swift
       - path: Sources/Omnesis/Pairing/GatewayKeyFingerprint.swift
       - path: Sources/Omnesis/Transport/GatewayDirectRoute.swift
@@ -342,6 +337,7 @@ targets:
       - path: Sources/Omnesis/Tasks/TaskWidgetDeepLink.swift
       - path: Sources/Omnesis/Pairing/Keychain.swift
       - path: Sources/Omnesis/Pairing/PinnedSession.swift
+      - path: Sources/Omnesis/Transport/RouteHealingSession.swift
       - path: Sources/Omnesis/Pairing/PinnedTrustPlatformOperations.swift
       - path: Sources/Omnesis/Pairing/GatewayKeyFingerprint.swift
       - path: Sources/Omnesis/Transport/GatewayDirectRoute.swift
@@ -365,6 +361,63 @@ targets:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Omnesis Widgets App Store
+
+  # OmnesisSafariExtension — the Safari Web Extension embedded in the
+  # production Omnesis app. Its JavaScript reads the pages the person stays on
+  # and holds no gateway address or credential: every upload is a message to
+  # SafariWebExtensionHandler, which sends an allow-listed request to the
+  # paired gateway with a web-capture-only token. Resources/ is built from
+  # extension/src/safari by `npm run build:safari -w extension` and committed.
+  OmnesisSafariExtension:
+    type: app-extension
+    dependencies:
+      - package: SwiftASN1
+    platform: iOS
+    sources:
+      - path: Sources/OmnesisSafariExtension
+        excludes:
+          - PrivacyInfo.xcprivacy
+          - Resources
+      - path: Sources/OmnesisSafariExtension/PrivacyInfo.xcprivacy
+      # Flat on purpose: every file lands in the root of the extension bundle,
+      # where Safari reads manifest.json and resolves the paths it names.
+      - path: Sources/OmnesisSafariExtension/Resources
+        buildPhase: resources
+      # Dual-target members: the bridge, its request allow-list and the
+      # credential it reads, with the pairing's own Keychain and trust rule.
+      - path: Sources/Omnesis/SafariCapture/SafariBridge.swift
+      - path: Sources/Omnesis/SafariCapture/SafariBridgeRequest.swift
+      - path: Sources/Omnesis/SafariCapture/SafariCaptureCredentials.swift
+      - path: Sources/Omnesis/Pairing/GatewayTrustPolicy.swift
+      - path: Sources/Omnesis/Pairing/Keychain.swift
+      - path: Sources/Omnesis/Pairing/PairingTlsMode.swift
+      - path: Sources/Omnesis/Pairing/PinnedSession.swift
+      - path: Sources/Omnesis/Transport/RouteHealingSession.swift
+      - path: Sources/Omnesis/Pairing/PinnedTrustPlatformOperations.swift
+      - path: Sources/Omnesis/Pairing/GatewayKeyFingerprint.swift
+      - path: Sources/Omnesis/Transport/GatewayDirectRoute.swift
+      - path: Sources/Omnesis/Transport/GatewayDirectProbe.swift
+      - path: Sources/Omnesis/Transport/GatewaySOCKSHandshake.swift
+      - path: Sources/Omnesis/Transport/GatewayRoutingProxy.swift
+      - path: Sources/Omnesis/Transport/GatewayNetworkTransport.swift
+      - path: Sources/Omnesis/Transport/GatewayTLSNetworkConnection.swift
+      - path: Sources/Omnesis/Transport/GatewayUnavailableProxy.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(OMNESIS_BUNDLE_ID).safari-extension
+        PRODUCT_NAME: OmnesisSafariExtension
+        INFOPLIST_FILE: Sources/OmnesisSafariExtension/Info.plist
+        # Dedicated shared Keychain group for the web-capture credential.
+        CODE_SIGN_ENTITLEMENTS: OmnesisSafariExtension.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: Omnesis Safari Extension App Store
 
   # OmnesisWatch — the Apple Watch companion app (single-target SwiftUI
   # watchOS app, WKApplication). It holds no gateway pairing: its
@@ -429,8 +482,7 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Omnesis.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Omnesis"
 
-  # Hosted in OmnesisDemo, the only app that builds realtime voice: the tests
-  # that drive its WebRTC transport.
+  # Hosted demo app capability checks.
   OmnesisDemoTests:
     type: bundle.unit-test
     platform: iOS
@@ -438,7 +490,6 @@ targets:
       - path: Tests/OmnesisDemoTests
     dependencies:
       - target: OmnesisDemo
-      - package: WebRTC
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

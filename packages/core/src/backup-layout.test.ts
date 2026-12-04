@@ -54,6 +54,7 @@ function stoppedGateway(): string {
   writeFileSync(join(configDir, "analytics.db"), "analytics-store");
   writeFileSync(join(configDir, "analytics.db.wal"), "analytics-wal");
   writeFileSync(join(configDir, "omnesis.json"), '{"gateway":{"port":17600}}\n');
+  writeFileSync(join(configDir, "privacy-approval-hook.json"), "null\n");
   writeFileSync(join(configDir, "token"), "token-envelope");
   mkdirSync(join(configDir, "keyring", "storage-keys"), { recursive: true });
   writeFileSync(join(configDir, "keyring", "storage-keys", "main-db.json"), "wrapped-key");
@@ -91,6 +92,7 @@ describe("writeOfflineBackup", () => {
         "omnesis.db-shm",
         "omnesis.db-wal",
         "omnesis.json",
+        "privacy-approval-hook.json",
         "provider-example/account-one/credentials.json",
         "token",
         "watch.db",
@@ -100,6 +102,7 @@ describe("writeOfflineBackup", () => {
     expect(existsSync(join(path, "index.db"))).toBe(false);
     expect(existsSync(join(path, "models"))).toBe(false);
     expect(readFileSync(join(path, "omnesis.db-wal"), "utf8")).toBe("uncheckpointed-pages");
+    expect(readFileSync(join(path, "privacy-approval-hook.json"), "utf8")).toBe("null\n");
     expect(readFileSync(join(path, "keyring", "storage-keys", "main-db.json"), "utf8")).toBe(
       "wrapped-key",
     );
@@ -134,6 +137,7 @@ describe("writeOfflineBackup", () => {
       "omnesis.db",
       "index.db",
       "watch.db",
+      "previews.db",
       "analytics.db",
     ]);
     const { path } = writeOfflineBackup({
@@ -264,6 +268,10 @@ describe("what a backup owns", () => {
       expect(backupScopeEntryFor(name)).toEqual({ name, kind: "derived" });
     }
     expect(backupScopeEntryFor("omnesis.json")).toEqual({ name: "omnesis.json", kind: "config" });
+    expect(backupScopeEntryFor("privacy-approval-hook.json")).toEqual({
+      name: "privacy-approval-hook.json",
+      kind: "config",
+    });
     expect(backupScopeEntryFor(".env")).toEqual({ name: ".env", kind: "config" });
     expect(backupScopeEntryFor("tls/cert.pem")).toEqual({ name: "tls", kind: "config" });
     expect(backupScopeEntryFor("sweeps/weekly/review.md")).toEqual({

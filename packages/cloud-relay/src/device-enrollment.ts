@@ -15,7 +15,7 @@ const base64url = /^[A-Za-z0-9_-]+$/;
 export const enrollmentOpaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const devicePublicKeySchema = z.string().min(64).max(256).regex(base64url);
 export const deviceSignatureSchema = z.string().min(64).max(256).regex(base64url);
-export const deviceKindSchema = z.enum(["ios", "android", "collector", "cli", "portal"]);
+export const deviceKindSchema = z.enum(["ios", "android", "collector", "cli", "portal", "browser"]);
 
 const sha256 = (value: Buffer | string): Buffer => createHash("sha256").update(value).digest();
 const hex = (value: Buffer | string): string => sha256(value).toString("hex");
@@ -304,6 +304,27 @@ export function tokenRotationTranscript(input: {
       "omnesis-device-token-rotation-v1",
       input.deviceId,
       input.gatewaySpkiFingerprint,
+      input.challenge,
+      deviceKeyThumbprint(input.devicePublicKey),
+    ]),
+  );
+}
+
+/**
+ * What a paired device signs to put its device key on the device record it already holds. Its
+ * token says which device it is; the signature proves it holds the key, so a later sign-in with
+ * that key lands on this record. No TLS key is bound in: the binding gives the signer nothing its
+ * token does not already give it.
+ */
+export function deviceKeyBindingTranscript(input: {
+  deviceId: string;
+  challenge: string;
+  devicePublicKey: string;
+}): Buffer {
+  return Buffer.from(
+    JSON.stringify([
+      "omnesis-device-key-binding-v1",
+      input.deviceId,
       input.challenge,
       deviceKeyThumbprint(input.devicePublicKey),
     ]),

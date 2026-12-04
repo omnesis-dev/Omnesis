@@ -21,6 +21,7 @@ export const PORTAL_PROVIDER_BRANDS = {
   meta: { id: "meta", label: "Meta" },
   moonshot: { id: "moonshot", label: "Moonshot AI" },
   regolo: { id: "regolo", label: "Regolo AI" },
+  tinfoil: { id: "tinfoil", label: "Tinfoil" },
   openrouter: { id: "openrouter", label: "OpenRouter" },
   ollama: { id: "ollama", label: "Ollama" },
   ollaya: { id: "ollaya", label: "Ollaya" },

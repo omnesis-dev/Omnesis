@@ -29,12 +29,16 @@ import {
   DRIVE_TEXT_MIME_PREFIXES,
 } from "./constants.js";
 import { googleApiStatus, mapGoogleApiError } from "./api-error.js";
+import { readGoogleDownload } from "./download-response.js";
+import { appendDriveMembership } from "./drive-membership-inventory.js";
+import { googleMembershipBudget, type GoogleMembershipBudget } from "./google-membership-budget.js";
+import type { DriveMembershipCursor } from "./drive-membership-inventory.js";
 import type {
   AttachmentExtractionConfig,
   AttachmentExtractFn,
   ExtractionResult,
 } from "@omnesis/core";
-import type { SyncCursor, SyncResult } from "@omnesis/source-sdk";
+import type { SyncCursor, SyncResult, SyncOptions } from "@omnesis/source-sdk";
 import type { DocumentInput, PersonMention } from "@omnesis/types";
 
 const log = createLogger("source:google-drive");
@@ -64,6 +68,13 @@ export interface DriveSyncCursor extends SyncCursor {
   unordered?: true;
   /** Start page token for changes.list during incremental sync */
   startPageToken?: string;
+  /** Optional bounded metadata checkpoints; legacy content cursors remain valid. */
+  membership?: DriveMembershipCursor;
+  membershipCheckedAt?: string;
+  membershipCompletedId?: string;
+  membershipRetryAt?: number;
+  membershipRetrySetAt?: number;
+  membershipFailures?: number;
 }
 
 export function isDriveSyncCursor(v: unknown): v is DriveSyncCursor {
@@ -182,6 +193,7 @@ function friendlyTypeName(mimeType: string): string {
 export interface GoogleDriveSourceOptions {
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  now?: () => number;
 }
 
 /**
@@ -196,6 +208,8 @@ export class GoogleDriveSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private readonly now: () => number;
+  private membershipRun?: { id: string; budget: GoogleMembershipBudget };
 
   constructor(
     auth: OAuth2Client,
@@ -208,13 +222,15 @@ export class GoogleDriveSource {
     this.providerId = ProviderId(accountId ? `google:${accountId}` : "google");
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.now = opts?.now ?? Date.now;
     if (dataCutoff) {
       this.dataCutoff = new Date(dataCutoff);
       log.info(`Data cutoff: ${dataCutoff}`);
     }
   }
 
-  async sync(cursor: SyncCursor | null): Promise<SyncResult> {
+  async sync(cursor: SyncCursor | null, options?: SyncOptions): Promise<SyncResult> {
+    const inventoryBudget = this.inventoryBudget(options);
     const state = validateDriveSyncCursor(cursor) ?? {
       phase: "bootstrap",
     };
@@ -225,18 +241,117 @@ export class GoogleDriveSource {
     // failure above all — reaching the collector as kind `unknown` with a
     // message that names neither the API nor the request.
     try {
+      let result: SyncResult;
       if (state.phase === "bootstrap" || !state.startPageToken) {
         log.debug("Running bootstrap sync", { pageToken: state.pageToken });
-        return await this.bootstrapSync(state);
+        result = await this.bootstrapSync(state);
+      } else {
+        log.debug("Running incremental sync", {
+          startPageToken: state.startPageToken,
+        });
+        result = await this.incrementalSync(state);
       }
-
-      log.debug("Running incremental sync", {
-        startPageToken: state.startPageToken,
+      // Older gateways negotiate no inventory context and retain the exact
+      // ordinary content path, including its small legacy cursor.
+      if (!options?.membershipInventory) return result;
+      // Compute at each dispatch: pinning and listing consume different parts
+      // of the remaining host window. Short configured runs still make progress.
+      const requestOptions = () => ({
+        signal: options.signal,
+        timeout: inventoryBudget
+          ? Math.max(
+              1,
+              Math.min(
+                30_000,
+                inventoryBudget.deadline - this.now() - inventoryBudget.commitReserveMs,
+              ),
+            )
+          : 30_000,
+        retry: false,
       });
-      return await this.incrementalSync(state);
+      return await appendDriveMembership(
+        state,
+        result,
+        options,
+        {
+          pinChanges: async () =>
+            (
+              await this.drive.changes.getStartPageToken(
+                { supportsAllDrives: true },
+                requestOptions(),
+              )
+            ).data.startPageToken,
+          listFiles: async (pageToken) => {
+            const { data } = await this.drive.files.list(
+              {
+                q: "trashed=false",
+                pageSize: GOOGLE_PAGE_SIZE,
+                pageToken,
+                fields: "nextPageToken,incompleteSearch,files(id)",
+                spaces: "drive",
+                corpora: "user",
+                includeItemsFromAllDrives: true,
+                supportsAllDrives: true,
+              },
+              requestOptions(),
+            );
+            return {
+              ids: (data.files ?? []).map((file) => file.id),
+              nextPageToken: data.nextPageToken,
+              incompleteSearch: data.incompleteSearch,
+            };
+          },
+          listChanges: async (pageToken) => {
+            const { data } = await this.drive.changes.list(
+              {
+                pageToken,
+                pageSize: GOOGLE_PAGE_SIZE,
+                fields: "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,trashed))",
+                spaces: "drive",
+                includeRemoved: true,
+                includeItemsFromAllDrives: true,
+                supportsAllDrives: true,
+              },
+              requestOptions(),
+            );
+            return {
+              changes: (data.changes ?? []).map((change) => ({
+                id: change.fileId,
+                present: this.membershipChangePresent(change),
+              })),
+              nextPageToken: data.nextPageToken,
+              newStartPageToken: data.newStartPageToken,
+            };
+          },
+        },
+        this.now(),
+        inventoryBudget,
+      );
     } catch (error: unknown) {
       throw mapGoogleApiError(error);
     }
+  }
+
+  private inventoryBudget(options?: SyncOptions): GoogleMembershipBudget | undefined {
+    const run = options?.membershipInventory ? options.run : undefined;
+    if (run?.deadline === undefined || !Number.isFinite(run.deadline)) return undefined;
+    if (this.membershipRun?.id !== run.id) {
+      this.membershipRun = {
+        id: run.id,
+        budget: googleMembershipBudget(run.deadline, this.now),
+      };
+    }
+    return this.membershipRun.budget;
+  }
+
+  private membershipChangePresent(change: drive_v3.Schema$Change): boolean {
+    if (
+      (change.removed != null && typeof change.removed !== "boolean") ||
+      (change.file?.trashed != null && typeof change.file.trashed !== "boolean")
+    ) {
+      throw new Error("Malformed Drive membership change flags");
+    }
+    return !change.removed && !change.file?.trashed;
   }
 
   private async bootstrapSync(state: DriveSyncCursor): Promise<SyncResult> {
@@ -529,9 +644,9 @@ export class GoogleDriveSource {
         tags: [],
         documentType: "file",
         people: people.length > 0 ? people : undefined,
-        // `extra` does NOT carry folder path / driveLocation today.
-        // Adding `path`, `driveLocation`, `driveName`, `parentIds` is gated
-        // on extending DRIVE_FILE_FIELDS + a folder-cache resolver.
+        // `extra` carries the raw `parents` / `driveId` ids but no resolved
+        // folder path / driveLocation; that is gated on a folder-cache
+        // resolver.
         extra: {
           // Extractor-emitted extras first (e.g. `ocr`/`ocrPageCount` when a
           // scanned/image-only page was OCR'd) so Drive carries the same
@@ -540,6 +655,21 @@ export class GoogleDriveSource {
           ...(extracted.extra ?? {}),
           mimeType,
           shared: file.shared ?? false,
+          fileId: file.id,
+          ...(file.parents?.length ? { parents: file.parents } : {}),
+          ...(file.driveId ? { driveId: file.driveId } : {}),
+          ...(file.headRevisionId ? { headRevisionId: file.headRevisionId } : {}),
+          ...(file.version ? { version: file.version } : {}),
+          ...(file.ownedByMe !== undefined && file.ownedByMe !== null
+            ? { ownedByMe: file.ownedByMe }
+            : {}),
+          ...(file.capabilities?.canEdit !== undefined && file.capabilities.canEdit !== null
+            ? { canEdit: file.capabilities.canEdit }
+            : {}),
+          ...(file.starred !== undefined && file.starred !== null ? { starred: file.starred } : {}),
+          ...(file.lastModifyingUser?.me !== undefined && file.lastModifyingUser.me !== null
+            ? { lastModifyingUserIsMe: file.lastModifyingUser.me }
+            : {}),
           fileSize: file.size ? parseInt(file.size, 10) : undefined,
           ...(extracted.pages !== undefined ? { pages: extracted.pages } : {}),
           ...(extracted.truncated ? { truncated: true } : {}),
@@ -569,18 +699,26 @@ export class GoogleDriveSource {
     try {
       const exportMimeType = DRIVE_EXPORT_MAP[mimeType];
       if (exportMimeType) {
-        const res = await this.drive.files.export({
-          fileId,
-          mimeType: exportMimeType,
-        });
-        const text = typeof res.data === "string" ? res.data : String(res.data);
-        return { text, truncated: false };
+        const res = await this.drive.files.export(
+          {
+            fileId,
+            mimeType: exportMimeType,
+          },
+          { responseType: "stream" },
+        );
+        const bytes = await readGoogleDownload(res.data, DRIVE_MAX_CONTENT_SIZE);
+        if (bytes === null) return null;
+        return { text: new TextDecoder().decode(bytes), truncated: false };
       }
 
       if (isTextMimeType(mimeType)) {
-        const res = await this.drive.files.get({ fileId, alt: "media" }, { responseType: "text" });
-        const text = typeof res.data === "string" ? res.data : String(res.data);
-        return { text, truncated: false };
+        const res = await this.drive.files.get(
+          { fileId, alt: "media" },
+          { responseType: "stream" },
+        );
+        const bytes = await readGoogleDownload(res.data, DRIVE_MAX_CONTENT_SIZE);
+        if (bytes === null) return null;
+        return { text: new TextDecoder().decode(bytes), truncated: false };
       }
 
       // Binary files (PDF, Office, EML, …) — route through the shared
@@ -592,6 +730,7 @@ export class GoogleDriveSource {
         if (!check.extract) return null;
 
         const bytes = await this.downloadBytes(fileId);
+        if (bytes === null) return null;
         if (bytes.length === 0) {
           // Drive sometimes returns empty bytes for files that are listed in
           // metadata but have no usable payload (e.g. uploaded as zero-byte
@@ -619,6 +758,14 @@ export class GoogleDriveSource {
       // null by the collector's shared extractor; permanent extraction failures
       // (corrupt PDF, unsupported type, genuinely-no-text) also stay null.
       if (isTransientSyncError(error)) throw error;
+      const mapped = mapGoogleApiError(error);
+      if (
+        mapped.kind === "network" ||
+        mapped.kind === "transient" ||
+        mapped.kind === "auth" ||
+        mapped.kind === "rate-limit"
+      )
+        throw mapped;
       const msg = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to extract content from file ${fileId} (${mimeType}): ${msg}`);
       return null;
@@ -626,28 +773,11 @@ export class GoogleDriveSource {
   }
 
   /**
-   * Download a Drive file's raw bytes. Used by the binary-extraction path —
-   * Workspace docs go through `files.export`, plain-text MIME types go
-   * through `files.get` with `responseType: "text"`, and only binaries that
-   * the shared attachment pipeline can decode (PDF / Office / EML) come
-   * through here.
+   * Stream a binary file under the configured actual-byte ceiling. Metadata
+   * can describe an earlier version of the file than the bytes downloaded.
    */
-  private async downloadBytes(fileId: string): Promise<Uint8Array> {
-    const res = await this.drive.files.get(
-      { fileId, alt: "media" },
-      { responseType: "arraybuffer" },
-    );
-    // googleapis returns ArrayBuffer when responseType is "arraybuffer" in
-    // Node, but the typings widen it to `any`. The two real-world shapes
-    // are ArrayBuffer (production) and Uint8Array (test mocks); Node's
-    // Buffer extends Uint8Array, so the Uint8Array branch covers it too.
-    // The final warning is a safety net for any unexpected runtime shape.
-    const data = res.data as unknown;
-    if (data instanceof Uint8Array) return data;
-    if (data instanceof ArrayBuffer) return new Uint8Array(data);
-    log.warn(
-      `downloadBytes ${fileId}: unexpected response shape (${(data as { constructor?: { name?: string } } | null)?.constructor?.name}), returning empty`,
-    );
-    return new Uint8Array(0);
+  private async downloadBytes(fileId: string): Promise<Uint8Array | null> {
+    const res = await this.drive.files.get({ fileId, alt: "media" }, { responseType: "stream" });
+    return readGoogleDownload(res.data, this.attachmentConfig.maxSizeBytes);
   }
 }

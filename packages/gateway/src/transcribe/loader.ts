@@ -6,7 +6,7 @@
  * the transcription analog of `loadCompletionFromResolved`.
  *
  * Backends:
- *   - `local`  → in-process whisper.cpp (`smart-whisper`).
+ *   - `local`  → whisper.cpp (`smart-whisper`) in an isolated subprocess.
  *   - `http`   → a backend declared in `inference.backends`, through its
  *                OpenAI-compatible transcription endpoint (a GPU whisper
  *                server, speaches, vLLM, llama-server, Ollama, a hosted API)
@@ -29,7 +29,12 @@ import {
 import { SyntheticTranscriber } from "./synthetic-transcriber.js";
 import { HttpTranscriber } from "./http-transcriber.js";
 import { ChatAudioTranscriber } from "./chat-audio-transcriber.js";
-import { isUnreadableAudio, type AudioDecoder } from "./audio-decode.js";
+import {
+  audioDecoderAvailable,
+  AUDIO_DECODER_UNAVAILABLE,
+  isAudioInputFailure,
+  type AudioDecoder,
+} from "./audio-decode.js";
 import type { ResolvedAssignment, TranscribeCapability } from "@omnesis/core";
 import type { WhisperModuleLoader, WhisperWorkerSpawner } from "./whisper-transcriber.js";
 
@@ -39,6 +44,10 @@ const log = createLogger("gateway:transcribe:loader");
 
 export interface LoadTranscriberDeps {
   health?: InferenceHealth;
+  /** Injectable decoder startup probe; an injected decoder needs no bundled executable. */
+  checkAudioDecoder?: (signal?: AbortSignal) => Promise<boolean>;
+  /** Own cancellation of runtime probes performed while loading. */
+  signal?: AbortSignal;
   /**
    * Injectable native-module loader, used only for the availability probe
    * (tests / a non-default install path). The model itself loads in the worker
@@ -55,16 +64,59 @@ export interface LoadTranscriberDeps {
   fetchFn?: typeof fetch;
 }
 
+export interface TranscriberRuntimeReadiness {
+  runnable: boolean;
+  reason?: string;
+}
+
+/** Runtime prerequisites shared by status probes and capability loading. */
+export async function transcriberRuntimeReadiness(
+  resolved: ResolvedAssignment,
+  deps: LoadTranscriberDeps = {},
+): Promise<TranscriberRuntimeReadiness> {
+  if (resolved.kind === "local" && !(await whisperDepsAvailable(deps.loadModule)))
+    return { runnable: false, reason: LOCAL_WHISPER_UNAVAILABLE };
+  if (
+    (resolved.kind === "local" || resolved.kind === "http") &&
+    !deps.decodeAudio &&
+    !(await (deps.checkAudioDecoder?.(deps.signal) ??
+      audioDecoderAvailable({ signal: deps.signal })))
+  )
+    return { runnable: false, reason: AUDIO_DECODER_UNAVAILABLE };
+  return { runnable: true };
+}
+
 export async function loadTranscriberFromResolved(
   resolved: ResolvedAssignment,
   deps: LoadTranscriberDeps = {},
 ): Promise<TranscribeCapability | null> {
+  return (await loadTranscriberWithReadiness(resolved, deps)).capability;
+}
+
+/** Return the runtime evidence with its capability, so status cannot invent readiness. */
+export async function loadTranscriberWithReadiness(
+  resolved: ResolvedAssignment,
+  deps: LoadTranscriberDeps = {},
+): Promise<{ capability: TranscribeCapability | null; runtime?: TranscriberRuntimeReadiness }> {
   const beginModelCall = deps.health?.callFactory(resolved.role);
+  let runtime: TranscriberRuntimeReadiness | undefined;
+  if (
+    (resolved.kind === "local" && resolved.available) ||
+    (resolved.kind === "http" && resolved.available && resolved.model)
+  ) {
+    runtime = await transcriberRuntimeReadiness(resolved, deps);
+    if (!runtime.runnable) {
+      log.warn(runtime.reason ?? "The transcription runtime is unavailable.");
+      return { capability: null, runtime };
+    }
+  }
   const provider = await loadProvider(resolved, deps);
   // A recording that does not decode says nothing about the model.
-  return provider && deps.health
-    ? deps.health.observe(resolved, provider, ["transcribe"], beginModelCall, isUnreadableAudio)
-    : provider;
+  const capability =
+    provider && deps.health
+      ? deps.health.observe(resolved, provider, ["transcribe"], beginModelCall, isAudioInputFailure)
+      : provider;
+  return { capability, runtime };
 }
 
 async function loadProvider(
@@ -77,10 +129,6 @@ async function loadProvider(
         log.warn(
           `Transcriber model ${resolved.catalogId} not available: ${resolved.reason ?? "not installed"}`,
         );
-        return null;
-      }
-      if (!(await whisperDepsAvailable(deps.loadModule))) {
-        log.warn(LOCAL_WHISPER_UNAVAILABLE);
         return null;
       }
       return new WhisperTranscriber({
@@ -117,6 +165,7 @@ async function loadProvider(
           model: resolved.model,
           apiKey: deps.getBackendApiKey?.(resolved.backendKey),
           allowRemoteInference: resolved.allowRemoteInference,
+          confidential: resolved.confidential,
           maxChunkSeconds: resolved.transcription?.maxChunkSeconds,
           fetchFn: deps.fetchFn,
           decodeAudio: deps.decodeAudio,

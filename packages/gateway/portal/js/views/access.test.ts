@@ -12,6 +12,15 @@ const api = vi.hoisted(() => ({
   deleteAccessLevel: vi.fn(),
   getAccessAuthorization: vi.fn(),
   getAccessOverview: vi.fn(),
+  getApprovalHook: vi.fn(),
+  getHostIdentity: vi.fn(),
+  bindHostIdentity: vi.fn(),
+  unbindHostIdentity: vi.fn(),
+  checkHostKeys: vi.fn(),
+  setHostAgentDefault: vi.fn(),
+  clearHostAgentDefault: vi.fn(),
+  setHostAgentLevel: vi.fn(),
+  revokeHostAgent: vi.fn(),
   listDevices: vi.fn(),
   lookupAccessAuthorization: vi.fn(),
   moveConnectionLevel: vi.fn(),
@@ -328,8 +337,8 @@ describe("AccessView", () => {
     host = parsed.document.querySelector("#root") as unknown as HTMLElement;
   });
 
-  afterEach(() => {
-    render(null, host);
+  afterEach(async () => {
+    await act(() => render(null, host));
     vi.useRealTimers();
     restoreFocus();
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
@@ -360,6 +369,30 @@ describe("AccessView", () => {
     return [...host.querySelectorAll<HTMLButtonElement>(".access-actions button")]
       .find((button) => button.textContent?.trim() === "Connect an agent");
   }
+
+  test("Configure hook is only a header action and does not load hook settings", async () => {
+    await mount();
+    const link = host.querySelector<HTMLAnchorElement>('.access-header .access-actions a[href="/portal/settings/access/approval-hook"]')!;
+    expect(link?.textContent?.trim()).toBe("Configure hook");
+    expect(host.querySelectorAll('a[href="/portal/settings/access/approval-hook"]')).toHaveLength(1);
+    expect(host.querySelector(".access-approval-hook, #access-hook-title")).toBeNull();
+    expect(api.getApprovalHook).not.toHaveBeenCalled();
+    await act(() => { link.click(); });
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/access/approval-hook");
+    await remount({ levelId: "missing-level" });
+    expect(host.querySelector('a[href="/portal/settings/access/approval-hook"]')).toBeNull();
+    expect(api.getApprovalHook).not.toHaveBeenCalled();
+  });
+
+  test("Configure hook stays available if the independent agent inventory cannot load", async () => {
+    api.getAccessOverview.mockRejectedValueOnce(new Error("Fictional inventory failure."));
+    await mount();
+    const link = host.querySelector<HTMLAnchorElement>('.access-header .access-actions a[href="/portal/settings/access/approval-hook"]')!;
+    expect(link?.textContent?.trim()).toBe("Configure hook");
+    expect(api.getApprovalHook).not.toHaveBeenCalled();
+    await act(() => { link.click(); });
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/access/approval-hook");
+  });
 
   const OAUTH = { resource: "https://gateway.example.org/mcp" };
 
@@ -747,7 +780,7 @@ describe("AccessView", () => {
     expect(others.querySelector(".access-level-subhead")?.textContent).toBe("Connected agents (1)");
     expect(others.querySelector(".access-level-edit")).toBeNull();
     expect(others.querySelector(".access-level-head .row-action-trigger")).toBeNull();
-    expect(await menuItems("Actions for Fictional helper")).toEqual(["Rename", "Move to another access level…", "Remove"]);
+    expect(await menuItems("Actions for Fictional helper")).toEqual(["Rename", "Move to another access level…", "Agent host…", "Remove"]);
   });
 
   test("shows the empty state only when there is no level and no connection", async () => {
@@ -790,7 +823,7 @@ describe("AccessView", () => {
     });
     await mount();
     expect(connectionRow("Fictional laptop").querySelector(".access-state-pending")?.textContent).toBe("pending");
-    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Remove"]);
+    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Agent host…", "Remove"]);
   });
 
   test("always shows connection facts without collapsible rows or nested panels", async () => {
@@ -957,10 +990,42 @@ describe("AccessView", () => {
     expect(api.getAccessOverview).toHaveBeenCalledTimes(2);
   });
 
+  test("binds a connection to an agent host from its menu, on the gateway's own address", async () => {
+    api.getAccessOverview.mockResolvedValue(levelOverview);
+    api.getHostIdentity.mockResolvedValue({
+      bindings: [],
+      audiences: ["https://omnesis.example.com/mcp"],
+    });
+    api.bindHostIdentity.mockResolvedValue({ binding: { issuer: "https://agents.example.com" } });
+    await mount();
+    await chooseAction("Actions for Fictional laptop", "Agent host…");
+    const dialog = host.querySelector(".access-host-binding")!;
+    expect(dialog).not.toBeNull();
+    expect(host.textContent).toContain("Bind this connection to the agent host that calls through it");
+    const issuer = dialog.querySelector<HTMLInputElement>("input[type=url]")!;
+    await act(async () => {
+      Object.defineProperty(issuer, "value", { configurable: true, get: () => "https://agents.example.com" });
+      issuer.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      dialog.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+    });
+    for (let i = 0; i < 6; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(api.bindHostIdentity).toHaveBeenCalledWith(
+      "principal-laptop",
+      "https://agents.example.com",
+      "https://omnesis.example.com/mcp",
+    );
+    expect(host.querySelector(".access-host-binding")).toBeNull();
+    expect(host.querySelector(".access-notice")?.textContent).toBe(
+      "“Fictional laptop” is bound to https://agents.example.com. Each tool call now needs the host's signature.",
+    );
+  });
+
   test("removes a connection that shares its level without touching the level", async () => {
     api.getAccessOverview.mockResolvedValue(levelOverview);
     await mount();
-    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Remove"]);
+    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Agent host…", "Remove"]);
     await chooseAction("Actions for Fictional laptop", "Remove");
 
     expect(host.querySelector(".confirm-modal-title")?.textContent).toBe("Remove “Fictional laptop”?");
@@ -1079,7 +1144,7 @@ describe("AccessView", () => {
     expect(connectionRow("Fictional tablet").getAttribute("class")).not.toContain("is-inactive");
     // It is not active access, but it is still a live connection a new sign-in can take over.
     expect(host.querySelector(".access-header p")?.textContent).toContain("2 active connections.");
-    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Remove"]);
+    expect(await menuItems("Actions for Fictional laptop")).toEqual(["Rename", "Move to another access level…", "Agent host…", "Remove"]);
     expect(host.querySelector('[id="access-connection-grant-principal-laptop"] .access-muted')?.textContent).toBe("No active sign-in");
 
     // Approved and never signed in is access granted, still waiting for its first sign-in.
@@ -1661,6 +1726,7 @@ describe("AccessView", () => {
       "chatgpt",
       "claude-apps",
       "grok-bot",
+      "muse",
       "antigravity",
       "openclaw",
       "hermes",
@@ -1711,6 +1777,26 @@ describe("AccessView", () => {
     expect(api.pairDevice).not.toHaveBeenCalled();
   });
 
+  test("selecting Muse shows a copyable install prompt for this gateway", async () => {
+    api.getAccessOverview.mockResolvedValue({ principals: [], oauth: OAUTH });
+    await mount({ connectOpen: true });
+    const card = host.querySelector<HTMLButtonElement>("button[data-agent='muse']")!;
+    expect(card.textContent).toContain("Muse");
+    expect(card.querySelector(".provider-icon")?.getAttribute("style")).toContain("/model-logos/meta.svg");
+    await act(async () => { card.click(); });
+    const steps = host.querySelector(".access-agent-steps")!;
+    expect(steps.getAttribute("data-agent")).toBe("muse");
+    expect(steps.textContent).toContain("Paste this into Muse");
+    expect(steps.querySelector("code")?.textContent).toBe(
+      "Please install this MCP server in Muse: https://gateway.example.org/mcp (Omnesis). Authenticate with OAuth.",
+    );
+    expect(steps.querySelector("button[title='Copy command for Muse']")).not.toBeNull();
+    expect(steps.querySelector(".access-agent-docs a")?.getAttribute("href")).toBe(
+      "https://omnesis.dev/docs/connect#muse",
+    );
+    expect(api.pairDevice).not.toHaveBeenCalled();
+  });
+
   test("points a hosted app at publishing the gateway in Connectivity, and warns about a private address", async () => {
     api.getAccessOverview.mockResolvedValue({
       principals: [],
@@ -1720,7 +1806,7 @@ describe("AccessView", () => {
     const warned = [...host.querySelectorAll("button[data-agent]")]
       .filter((card) => card.querySelector(".access-agent-warning"))
       .map((card) => card.getAttribute("data-agent"));
-    expect(warned).toEqual(["chatgpt", "claude-apps", "grok-bot"]);
+    expect(warned).toEqual(["chatgpt", "claude-apps", "grok-bot", "muse"]);
     expect(host.querySelector("button[data-agent='chatgpt'] .access-agent-warning")?.getAttribute("aria-label")).toBe(
       "Cannot connect to this gateway",
     );
@@ -2255,6 +2341,42 @@ describe("AccessView", () => {
       expect(host.querySelector(".access-impact strong")?.textContent).toBe("No connections use this access level yet");
       expect(host.querySelector(".access-impact li")).toBeNull();
       expect(saveButton().textContent).toBe("Save changes");
+    });
+
+    test("says that turning watches off holds the connections' watches", async () => {
+      const watching = (rules: Array<{ capability: string }>) =>
+        rules.map((rule) =>
+          rule.capability === "answer"
+            ? { ...rule, sources: { mode: "all", sourceIds: [] }, watches: "ask" }
+            : rule,
+        );
+      api.getAccessOverview.mockResolvedValue({
+        ...levelOverview,
+        levels: levelOverview.levels.map((level) =>
+          level.id === "level-research" ? { ...level, rules: watching(level.rules) } : level,
+        ),
+        principals: levelOverview.principals.map((principal) => ({
+          ...principal,
+          grants: principal.grants.map((grant) => ({
+            ...grant,
+            rules: watching(grant.rules as Array<{ capability: string }>),
+          })),
+        })),
+      });
+      await mount({ levelId: "level-research" });
+      const notice =
+        "Their watches are held while watches are off, and resume once you turn watches back on for this access level.";
+      await act(async () => continueButton().click());
+      const box = host.querySelector<HTMLInputElement>(".grant-builder-watches input")!;
+      expect(Object.hasOwn(box, "checked") ? box.checked : box.hasAttribute("checked")).toBe(true);
+      await act(async () => continueButton().click());
+      expect(host.querySelector(".access-impact")?.textContent).not.toContain(notice);
+
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")]
+        .find((candidate) => candidate.textContent === "Back")!.click());
+      await check(host.querySelector<HTMLInputElement>(".grant-builder-watches input")!, false);
+      await act(async () => continueButton().click());
+      expect(host.querySelector(".access-impact-watches")?.textContent).toBe(notice);
     });
 
     test("names the devices an edit reaches alongside the connections", async () => {

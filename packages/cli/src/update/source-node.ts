@@ -41,6 +41,7 @@ export async function assertSourceTargetNode(
   run: CommandRunner,
   rootDir: string,
   commit: string,
+  checkServices?: (range: string) => Promise<void>,
 ): Promise<void> {
   const manifest = await run(
     { command: "git", args: ["show", "--no-textconv", `${commit}:package.json`], cwd: rootDir },
@@ -67,4 +68,5 @@ export async function assertSourceTargetNode(
     );
   }
   assertSourceNodeVersion(parsed, node.stdout.trim());
+  await checkServices?.(sourceManifestSchema.parse(parsed).engines.node);
 }

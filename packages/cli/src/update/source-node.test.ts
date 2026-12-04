@@ -5,16 +5,20 @@ import { describe, expect, it, vi } from "vitest";
 import { assertSourceNodeVersion, assertSourceTargetNode } from "./source-node.js";
 import type { CommandRunner } from "../commands/update.js";
 
-const manifest = { engines: { node: ">=24.16.0 <25 || >=26.1.0" } };
+const manifest = { engines: { node: ">=24.22.1 <25 || >=26.12.1" } };
 
 describe("source Node requirements", () => {
   it.each([
     ["24.15.0", false],
-    ["24.16.0", true],
-    ["24.22.0", true],
+    ["24.16.0", false],
+    ["24.22.0", false],
+    ["24.22.1", true],
+    ["24.23.0", true],
     ["25.0.0", false],
     ["26.0.0", false],
-    ["26.1.0", true],
+    ["26.1.0", false],
+    ["26.12.0", false],
+    ["26.12.1", true],
     ["26.1.0-rc.1", false],
     ["garbage", false],
   ])("checks Node %s against the target requirement", (version, supported) => {

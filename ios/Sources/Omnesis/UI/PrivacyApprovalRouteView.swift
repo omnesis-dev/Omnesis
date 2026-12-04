@@ -17,12 +17,19 @@ struct PrivacyApprovalRoute: View {
     let onResolved: (String) -> Void
 
     @State private var detail: PrivacyApprovalDetail?
-    @State private var loading = true
+    @State private var awaitingInitialLoad = true
     @State private var loadError: Error?
     @State private var actionError: String?
     @State private var busy: String?
     @State private var resolution: PrivacyResolutionCopy?
     @State private var gate = PrivacyApprovalRequestGate()
+    @State private var refreshState = PrivacyApprovalRefreshState()
+    @State private var refreshRequested = false
+    @State private var refreshTask: Task<Void, Never>?
+
+    private var loading: Bool {
+        awaitingInitialLoad || gate.loading
+    }
 
     private let isPreview: Bool
 
@@ -41,7 +48,7 @@ struct PrivacyApprovalRoute: View {
         self.approvalId = previewDetail?.id ?? "preview-approval"
         self.onResolved = { _ in }
         self._detail = State(initialValue: previewDetail)
-        self._loading = State(initialValue: previewLoading)
+        self._awaitingInitialLoad = State(initialValue: previewLoading)
         self._loadError = State(initialValue: previewLoadError)
         self.isPreview = true
     }
@@ -57,7 +64,12 @@ struct PrivacyApprovalRoute: View {
                 guard !isPreview else { return }
                 await load()
             }
-            .onDisappear { gate.invalidate() }
+            .onChange(of: store.notificationRouter.approvalRevision) { _, _ in requestRefresh() }
+            .onDisappear {
+                refreshTask?.cancel()
+                refreshRequested = false
+                gate.invalidate()
+            }
     }
 
     @ViewBuilder
@@ -68,7 +80,7 @@ struct PrivacyApprovalRoute: View {
             GatewayErrorView(
                 context: "load the review",
                 error: loadError,
-                onRetry: { Task { await load() } }
+                onRetry: requestRefresh
             )
         } else if let detail {
             ScrollView {
@@ -79,6 +91,13 @@ struct PrivacyApprovalRoute: View {
                             tone: resolution.ok ? .ok : .warning
                         )
                     }
+                    if let policy = detail.review.reviewedPolicy {
+                        PrivacyReviewedUnderRow(policy: policy)
+                            .padding(Theme.Spacing.md)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.bgSecondary)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+                    }
                     if detail.status == .pending, resolution == nil {
                         PrivacyReviewCard(
                             review: PrivacyPendingReview(detail: detail),
@@ -87,28 +106,23 @@ struct PrivacyApprovalRoute: View {
                             onApprove: { resolve(approve: true) },
                             onDeny: { resolve(approve: false) }
                         )
+                        .controlSize(.large)
                     } else {
                         decidedNotice(detail)
-                    }
-                    if let policy = detail.review.reviewedPolicy {
-                        PrivacyReviewedUnderRow(policy: policy)
-                            .padding(Theme.Spacing.md)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.bgSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.sm)
                 .padding(.bottom, Theme.Spacing.xl)
             }
+            .defaultScrollAnchor(detail.status == .pending ? .bottom : .top)
         }
     }
 
     private func decidedNotice(_ detail: PrivacyApprovalDetail) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text("This review is already decided.")
-                .font(.system(size: 14, weight: .semibold))
+                .scaledFont(size: 14, weight: .semibold)
                 .foregroundStyle(Theme.textPrimary)
             NavigationLink(
                 value: PrivacyRoute.exchange(
@@ -117,7 +131,7 @@ struct PrivacyApprovalRoute: View {
                 )
             ) {
                 Label("See what happened", systemImage: "arrow.right.circle")
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(size: 13, weight: .semibold)
             }
             .foregroundStyle(Theme.accent)
         }
@@ -127,24 +141,47 @@ struct PrivacyApprovalRoute: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
     }
 
-    private func load() async {
-        guard let generation = gate.beginLoad(resolutionInFlight: busy != nil) else { return }
+    private func requestRefresh() {
+        guard !isPreview else { return }
+        refreshRequested = true
+        guard !loading, busy == nil,
+              let generation = gate.beginLoad(resolutionInFlight: false) else { return }
+        refreshTask = Task { await load(generation: generation) }
+    }
+
+    private func load(generation requestedGeneration: Int? = nil) async {
+        guard !Task.isCancelled else { return }
+        guard let generation = requestedGeneration ?? gate.beginLoad(resolutionInFlight: busy != nil) else {
+            refreshRequested = true
+            return
+        }
+        guard gate.owns(generation) else { return }
+        refreshRequested = false
         guard let client = store.privacy else {
             if gate.owns(generation) {
-                loading = false
+                awaitingInitialLoad = false
+                gate.finishLoad(generation)
                 loadError = URLError(.cannotConnectToHost)
             }
             return
         }
-        loading = true
         defer {
-            if gate.owns(generation) { loading = false }
+            if gate.owns(generation) {
+                awaitingInitialLoad = false
+                gate.finishLoad(generation)
+                if refreshRequested { requestRefresh() }
+            }
         }
         do {
             let loaded = try await client.getApproval(id: approvalId)
-            guard gate.owns(generation) else { return }
+            guard !Task.isCancelled, gate.owns(generation), store.privacy === client else { return }
+            let resolvedElsewhere = refreshState.receive(status: loaded.status)
             detail = loaded
             loadError = nil
+            if resolvedElsewhere {
+                refreshRequested = false
+                onResolved(loaded.conversationId)
+            }
         } catch {
             if gate.owns(generation) { loadError = error }
         }
@@ -157,14 +194,18 @@ struct PrivacyApprovalRoute: View {
         actionError = nil
         Task {
             defer {
-                if gate.owns(generation) { busy = nil }
+                if gate.owns(generation) {
+                    busy = nil
+                    if refreshRequested { requestRefresh() }
+                }
             }
             do {
                 let response = approve
                     ? try await client.approve(id: approvalId)
                     : try await client.deny(id: approvalId)
+                guard gate.owns(generation), store.privacy === client else { return }
+                refreshRequested = false
                 onResolved(response.conversationId)
-                guard gate.owns(generation) else { return }
                 resolution = privacyResolutionCopy(
                     response,
                     agentName: externalAgentNarrativeName(detail.externalAgent)
@@ -172,6 +213,7 @@ struct PrivacyApprovalRoute: View {
             } catch {
                 if gate.owns(generation) {
                     actionError = GatewayErrorView.classify(error).title
+                    refreshRequested = true
                 }
             }
         }
@@ -182,6 +224,14 @@ struct PrivacyApprovalRoute: View {
 #Preview("Privacy approval deep link") {
     NavigationStack {
         PrivacyApprovalRoute(previewDetail: PreviewMocks.privacyApprovalDetail)
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Privacy approval — long answer, controls visible") {
+    NavigationStack {
+        PrivacyApprovalRoute(previewDetail: PreviewMocks.privacyLongApprovalDetail)
     }
     .environment(AppStore.preview())
     .omnesisColorScheme()

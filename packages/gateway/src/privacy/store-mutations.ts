@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import { assertNever } from "@omnesis/core";
 
+import { recordFiringHandled } from "../subscriptions/store-firing-delivery.js";
 import { appendAnswerAuditEvent, auditDisplay } from "./store-audit.js";
 import { detectCredentialHardStop } from "./reviewer.js";
 import { credentialScanText, parseStoredCitations } from "./answer-citations.js";
@@ -244,6 +245,11 @@ export function beginAnswerTask(db: PrivacyDb, input: BeginAnswerTaskInput): Beg
     db.prepare(
       "UPDATE answer_conversations SET active_task_id = ?, updated_at = ? WHERE id = ?",
     ).run(input.ids.taskId, input.now, conversationId);
+    // An agent asking about a watch firing is what handling it means, whatever
+    // the answer turns out to be.
+    if (input.subscriptionFiringId) {
+      recordFiringHandled(db, input.subscriptionFiringId, input.now);
+    }
     appendExternalRequestAudit(db, input.ids.taskId, input);
 
     return {
@@ -585,6 +591,13 @@ export function resolvePrivacyApproval(
       return responseForTask(db, joined.id);
     }
 
+    if (
+      input.expectedCandidateDigest &&
+      input.expectedCandidateDigest !== joined.candidate_digest
+    ) {
+      throw new AnswerStoreError("task_state_conflict", "The proposed disclosure changed.");
+    }
+
     if (input.action === "deny") {
       db.prepare(
         "UPDATE answer_approvals SET status = 'denied', resolved_at = ? WHERE id = ? AND status = 'pending'",
@@ -814,6 +827,7 @@ function appendApprovalResolutionAudit(
   resolution?: Pick<ResolveApprovalInput, "action" | "requestContext">,
 ): void {
   const status = outcome === "approved" ? "approved" : outcome === "expired" ? "expired" : "denied";
+  const actor = resolution?.requestContext.authority === "hook" ? "Approval hook" : "User";
   appendAnswerAuditEvent(db, {
     id: auditId(),
     taskId: task.id,
@@ -822,11 +836,11 @@ function appendApprovalResolutionAudit(
     display: auditDisplay({
       title:
         outcome === "approved"
-          ? "User approved"
+          ? `${actor} approved`
           : outcome === "user_denied"
-            ? "User denied"
+            ? `${actor} denied`
             : outcome === "hard_stop"
-              ? "User approved; system blocked"
+              ? `${actor} approved; system blocked`
               : "Approval expired",
       status,
       approvalId: task.approval_id,

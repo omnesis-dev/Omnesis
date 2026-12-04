@@ -12,8 +12,14 @@ details.
 - Every upload uses a strictly increasing integer build number. Confirm App
   Store Connect has no equal or higher build before uploading.
 - iOS and iPadOS 17 or later; iPhone and iPad device families.
-- Embedded targets: notification service, Control Center widget, and Apple Watch
-  companion with its complications extension.
+- Embedded targets: notification service, Control Center widget, Safari
+  extension, and Apple Watch companion with its complications extension.
+- The Safari extension (`OmnesisSafariExtension`, bundle id
+  `<base>.safari-extension`) signs a Release archive with the profile
+  `Omnesis Safari Extension App Store`. Its App ID, that profile and the export
+  options' mapping from the bundle id to it must exist before the first
+  archive that contains it; the App ID needs Keychain sharing for the
+  `<base>.safari` group, which the app's own App ID must list too.
 - Every mobile gateway URL is HTTPS. The app has no ATS arbitrary-load exception.
 - HealthKit is read-only and optional.
 
@@ -31,8 +37,9 @@ details.
    - `PrivacyInfo.xcprivacy` in the app and every embedded executable bundle;
    - no `NSAllowsArbitraryLoads` key;
    - no `WebRTC.framework` in the production app or any bundle it embeds;
-   - HealthKit, notification, widget, and Watch entitlements expected for their
-     respective targets;
+   - HealthKit, notification, widget, Safari extension, and Watch entitlements
+     expected for their respective targets;
+   - `manifest.json` at the root of `PlugIns/OmnesisSafariExtension.appex`;
    - the app's `webcredentials:` associated domain for the passkey domain, from a
      distribution profile with the Associated Domains capability, and the relay
      URL, Google client ID and its reversed-client-ID callback scheme in its
@@ -55,6 +62,10 @@ candidate build from TestFlight:
 - tap the Omnesis Watch complication, record, and test Ask, Tell, and automatic Send;
 - verify answers, manual playback, audio-only follow-ups, and Cancel returning to the watch face;
 - receive a content-free APNs wake and retrieve its content from the gateway;
+- turn on the Omnesis extension in Safari's settings, allow it on a website,
+  read a page for half a minute and find it on the gateway; open a Private
+  Browsing tab and confirm nothing from it arrives; pause from the Omnesis
+  button in Safari's page menu and confirm the next page is not saved;
 - enable selected HealthKit categories, sync, and confirm buffer drain;
 - deny HealthKit, Camera, Location, Photos, Motion, Microphone, Speech, and
   Notifications individually and confirm the rest of the app remains usable;
@@ -87,29 +98,15 @@ and Apple account; they are never committed.
 
 ## Export compliance
 
-The production app (`Omnesis`, `dev.omnesis.ios`) and every bundle it embeds use
-only encryption provided by Apple's operating system: HTTPS through
-`URLSession`, Keychain, and CryptoKit. It links no third-party cryptography —
-its only package, SwiftDraw, renders SVG — and has no ATS arbitrary-load
-exemption. Realtime voice, whose WebRTC framework implements DTLS/SRTP through
-BoringSSL, builds only into the demo app, so the production target neither links
-nor embeds WebRTC. Its `Info.plist` therefore sets
-`ITSAppUsesNonExemptEncryption` to `false`: the build is exempt and App Store
-Connect asks no export-compliance questions for it. Before an upload, confirm
-the archive still has no `WebRTC.framework` in any bundle and that the target's
-dependencies are unchanged.
-
-The demo app (`OmnesisDemo`) still bundles WebRTC and BoringSSL, so its
-encryption is not limited to Apple's operating system. `Info-Demo.plist` omits
-`ITSAppUsesNonExemptEncryption` so App Store Connect asks its current
-export-compliance questions for each demo build. Review that archive, including
-linked third-party libraries, against
-[Apple's export compliance requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/).
-Apple distinguishes standard algorithms implemented outside its operating system
-and requires a French encryption declaration when distributing such an app on the
-App Store in France; do not assume standard encryption is automatically exempt.
-Complete that determination for the intended distribution and obtain any
-requested documentation before making a demo build available to testers.
+Both app targets (`Omnesis` and `OmnesisDemo`) use encryption provided by Apple's
+operating system for networking and local secrets. Real-time calling captures and
+plays audio with `AVAudioEngine` and streams it over `URLSessionWebSocketTask` to
+the paired gateway. Neither target links or embeds WebRTC or BoringSSL.
+Both `Info.plist` and `Info-Demo.plist` set `ITSAppUsesNonExemptEncryption` to
+`false`. Before uploading either app, confirm its archive and embedded bundles
+contain no third-party encryption framework. Review any new cryptographic
+dependency against [Apple's export compliance requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)
+before changing that declaration.
 
 ## TestFlight
 

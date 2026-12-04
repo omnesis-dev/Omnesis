@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
-import { useState, useMemo, useEffect } from "preact/hooks";
+import { useState, useMemo, useEffect, useId, useRef } from "preact/hooks";
 import { getAdminConfig, setProviderCredentials } from "../api.js";
 import {
   resolveGatewayOrigin,
@@ -10,6 +10,7 @@ import {
   publicBaseUrlFromAdminConfig,
   expandSpecTokens,
 } from "@omnesis/core/credentials-tokens";
+import { dialogControls, useDialogFocus } from "../components/dialog-focus.js";
 import { SetupMarkdown } from "../components/setup-markdown.js";
 
 /**
@@ -89,6 +90,10 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [gatewayOrigin, setGatewayOrigin] = useState("");
+  const panelRef = useRef(null);
+  const titleId = useId();
+  const fieldsId = useId();
+  useDialogFocus({ panelRef, initialFocus: () => dialogControls(panelRef.current?.querySelector(".creds-wizard-body"))[0] ?? panelRef.current?.querySelector(".creds-wizard-btn-primary"), onClose: () => onClose(false), closeDisabled: submitting });
 
   // Resolve the gateway's externally-reachable origin on mount (prefer the
   // configured publicBaseUrl, else the portal's own origin), then seed any
@@ -213,10 +218,13 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
       </div>
       ${expandedSpec.fields.map((field) => html`
         <div class="creds-wizard-field" key=${field.name}>
-          <label class="creds-wizard-field-label" for=${`creds-${entry.fileKey}-${field.name}`}>${field.label}</label>
+          <label class="creds-wizard-field-label" for=${`${fieldsId}-${field.name}`}>${field.label}</label>
           <input
-            id=${`creds-${entry.fileKey}-${field.name}`}
+            id=${`${fieldsId}-${field.name}`}
             class=${errors[field.name] ? "creds-wizard-field-input error" : "creds-wizard-field-input"}
+            aria-required="true"
+            aria-invalid=${errors[field.name] ? "true" : undefined}
+            aria-describedby=${errors[field.name] ? `${fieldsId}-${field.name}-error` : undefined}
             type=${field.secret ? "password" : "text"}
             placeholder=${field.placeholder ?? ""}
             value=${fields[field.name] ?? ""}
@@ -226,12 +234,12 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
             spellcheck="false"
           />
           ${errors[field.name]
-            ? html`<div class="creds-wizard-field-error">${errors[field.name]}</div>`
+            ? html`<div id=${`${fieldsId}-${field.name}-error`} class="creds-wizard-field-error">${errors[field.name]}</div>`
             : null}
         </div>
       `)}
       ${submitError
-        ? html`<div class="creds-wizard-submit-error">${submitError}</div>`
+        ? html`<div class="creds-wizard-submit-error" role="alert">${submitError}</div>`
         : null}
     </form>
   `;
@@ -247,16 +255,14 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
   const primaryLabel = phase === -1 ? "Start" : phase < totalSteps - 1 ? "Continue" : phase === totalSteps - 1 ? "I have my credentials" : submitting ? "Saving..." : "Save credentials";
 
   return html`
-    <div class="creds-wizard-overlay" role="dialog" aria-modal="true" onClick=${(e) => {
-      // Stop propagation: the wizard is mounted inside the Add Source modal's
-      // backdrop, whose click handler closes that modal. Without this, every
-      // click in the wizard bubbles up and tears the whole stack down.
+    <div class="creds-wizard-overlay" onClick=${(e) => {
+      // Keep clicks inside this overlay from reaching the underlying flow.
       e.stopPropagation();
       if (e.target === e.currentTarget && !submitting) onClose(false);
     }}>
-      <div class="creds-wizard-modal" onClick=${(e) => e.stopPropagation()}>
+      <div ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} class="creds-wizard-modal" onClick=${(e) => e.stopPropagation()}>
         <header class="creds-wizard-header">
-          <h2 class="creds-wizard-title">${providerName} credentials</h2>
+          <h2 id=${titleId} class="creds-wizard-title">${providerName} credentials</h2>
           <button class="creds-wizard-close" onClick=${() => onClose(false)} disabled=${submitting} aria-label="Close">×</button>
         </header>
 
