@@ -120,6 +120,8 @@ const UNREADABLE_INPUT_MESSAGES = [
   "does not contain any stream",
   "Decoding requested, but no decoder found for:",
 ];
+const UNREADABLE_INPUT_CODEC_MESSAGE =
+  /^Decoder \(codec [^\r\n)]+\) not found for input stream #\d+:\d+\r?$/mu;
 
 /**
  * Box types that can open an ISO base media file: `ftyp` for MP4, M4A and
@@ -290,7 +292,9 @@ async function runFfmpeg(
   if (run.exitCode !== 0) {
     // A null code is a signal (the process was killed), whatever it printed.
     const unreadable =
-      run.exitCode !== null && UNREADABLE_INPUT_MESSAGES.some((m) => run.stderr.includes(m));
+      run.exitCode !== null &&
+      (UNREADABLE_INPUT_MESSAGES.some((m) => run.stderr.includes(m)) ||
+        UNREADABLE_INPUT_CODEC_MESSAGE.test(run.stderr));
     throw new AudioDecodeError(
       `ffmpeg exited ${run.exitCode}: ${run.stderr.trim().slice(0, 500)}`,
       { unreadable },
