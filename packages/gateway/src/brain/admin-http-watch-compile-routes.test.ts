@@ -88,7 +88,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   await app.close();
-  store.close?.();
+  // Join directory/index handles before removing the fixture tree.
+  await store.close();
   db.close();
   vi.unstubAllEnvs();
   for (const suffix of ["", "-wal", "-shm"]) {
