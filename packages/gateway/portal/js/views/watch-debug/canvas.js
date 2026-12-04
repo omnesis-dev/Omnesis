@@ -27,6 +27,7 @@
  */
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 
 import {
   isPlainObject,
@@ -219,7 +220,7 @@ function CellCount({ count }) {
   if (!Number.isInteger(count) || count < 1) return null;
   return html`<span
     class="watch-dag-count"
-    title=${`${count} live ${count === 1 ? "cell" : "cells"} on this node.`}
+    title=${t("debug.watchCanvas.cellTitle", { count, noun: t(count === 1 ? "debug.watchCanvas.cellSingular" : "debug.watchCanvas.cellPlural") })}
     >${count}</span
   >`;
 }
@@ -246,7 +247,7 @@ function NodeBoxBody({ node }) {
     <span class="watch-dag-node-type">${node.type}</span>
     <code class="watch-dag-node-id">${node.id}</code>
     <span class="watch-dag-node-summary">
-      ${summary ?? "This build does not know what this node type configures."}
+      ${summary ?? t("debug.watchCanvas.unknownNode")}
     </span>
     <${Badges} badges=${node.badges} />
   `;
@@ -260,16 +261,16 @@ function NodeBoxBody({ node }) {
 function SinkBoxBody({ node }) {
   const delivery = watchDeliveryFields(node.delivery);
   return html`
-    <span class="watch-dag-node-type">sink</span>
-    <code class="watch-dag-node-id">from ${node.node?.input ?? "—"}</code>
+    <span class="watch-dag-node-type">${t("debug.watchCanvas.sinkType")}</span>
+    <code class="watch-dag-node-id">${t("debug.watchCanvas.sinkFrom", { input: node.node?.input ?? "—" })}</code>
     <span class="watch-dag-node-summary">
       ${delivery
         ? delivery.kind === "agent-wake"
-          ? `Wakes ${delivery.fields[0][1] ?? "an agent"}`
+          ? t("debug.watchCanvas.wakesAgent", { agent: delivery.fields[0][1] ?? t("debug.watchCanvas.anAgent") })
           : delivery.kind === "mcp-event"
-            ? "Tells a connected app"
-            : "Notifies your devices"
-        : "Records the firing and tells nobody"}
+            ? t("debug.watchCanvas.tellsApp")
+            : t("debug.watchCanvas.notifiesDevices")
+        : t("debug.watchCanvas.recordsOnly")}
     </span>
     <${Badges} badges=${node.badges} />
   `;
@@ -287,7 +288,7 @@ function Badges({ badges }) {
       </span>`,
     )}
     ${hidden > 0
-      ? html`<span class="watch-dag-badge is-more" title="Open the node to see the rest."
+      ? html`<span class="watch-dag-badge is-more" title=${t("debug.watchCanvas.moreBadgesTitle")}
           >+${hidden}</span
         >`
       : null}

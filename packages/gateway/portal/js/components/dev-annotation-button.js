@@ -12,6 +12,7 @@
 import { html } from "htm/preact";
 import { deriveDevTarget } from "../lib/dev-target.js";
 import { openDevAnnotation } from "../lib/dev-annotate.js";
+import { t } from "../lib/i18n.js";
 
 export function DevAnnotationButton({ route, developer = false, activeConvoId = null }) {
   if (!developer) return null;
@@ -19,8 +20,8 @@ export function DevAnnotationButton({ route, developer = false, activeConvoId = 
   return html`
     <button
       class="dev-annotation-fab"
-      title="File a developer annotation on this view"
-      aria-label="File a developer annotation"
+      title=${t("debug.devAnnotation.fabTitle")}
+      aria-label=${t("debug.devAnnotation.fabAria")}
       onClick=${() =>
         openDevAnnotation(deriveDevTarget(route, window.location.pathname, activeConvoId))}
     >
