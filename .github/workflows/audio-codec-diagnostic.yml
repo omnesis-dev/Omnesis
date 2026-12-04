@@ -1,0 +1,67 @@
+# Temporary branch-only diagnostic; never merge this workflow into main.
+name: Audio codec stderr diagnostic
+
+on:
+  push:
+    branches: [diagnose/audio-codec-stderr]
+
+permissions:
+  contents: read
+
+jobs:
+  ffmpeg-stderr:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Keep diagnostic off production services
+        run: scripts/ci/production-network.sh isolate
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+          package-manager-cache: false
+      - name: Install only the lockfile's ffmpeg-static package in temporary storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package-lock.json").packages["node_modules/ffmpeg-static"].version')"
+          npm install --prefix "$RUNNER_TEMP/audio-codec-diagnostic" --no-audit --no-fund --save-exact "ffmpeg-static@$version"
+      - name: Capture complete stderr from the production decode arguments
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          import { createRequire } from 'node:module';
+          import { join } from 'node:path';
+          const require = createRequire(join(process.env.RUNNER_TEMP, 'audio-codec-diagnostic', 'package.json'));
+          const binary = require('ffmpeg-static');
+          const installed = require('ffmpeg-static/package.json');
+          const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages['node_modules/ffmpeg-static'];
+          assert.equal(installed.version, lock.version);
+          assert.equal(process.platform, 'darwin');
+          assert.equal(process.arch, 'arm64');
+          console.log(JSON.stringify({ commit: process.env.GITHUB_SHA, node: process.version,
+            platform: process.platform, architecture: process.arch, packageVersion: installed.version,
+            binarySha256: createHash('sha256').update(readFileSync(binary)).digest('hex') }));
+          const version = spawnSync(binary, ['-version'], { encoding: 'utf8', timeout: 15000, maxBuffer: 1048576 });
+          console.log('FFMPEG_VERSION ' + JSON.stringify({ status: version.status, signal: version.signal, stdout: version.stdout, stderr: version.stderr }));
+          assert.equal(version.status, 0);
+          const wav = Buffer.alloc(48);
+          wav.write('RIFF', 0); wav.writeUInt32LE(40, 4); wav.write('WAVEfmt ', 8);
+          wav.writeUInt32LE(16, 16); wav.writeUInt16LE(0x7fff, 20); wav.writeUInt16LE(1, 22);
+          wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28);
+          wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(4, 40);
+          const args = ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-f', 'f32le', '-ac', '1', '-ar', '16000', 'pipe:1'];
+          const result = spawnSync(binary, args, { input: wav, timeout: 15000, maxBuffer: 1048576 });
+          console.log('DECODE_RESULT ' + JSON.stringify({ args, status: result.status, signal: result.signal,
+            error: result.error?.message, stdoutBytes: result.stdout?.length, stderr: result.stderr?.toString('utf8') }));
+          assert.equal(result.error, undefined);
+          assert.notEqual(result.status, null);
+          assert.notEqual(result.status, 0);
+          NODE
+      - name: Verify no production service was contacted
+        if: always()
+        run: scripts/ci/production-network.sh verify
