@@ -301,7 +301,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             (
                 #"{"phase":"error","message":"The search model download did not finish. Check the connection before retrying.","searchModel":{"state":"needs-download"}}"#,
                 "The search model download did not finish. Check the connection before retrying.",
-                "Retry search model download"
+                "Install search"
             ),
         ]
         for (index, scenario) in scenarios.enumerated() {

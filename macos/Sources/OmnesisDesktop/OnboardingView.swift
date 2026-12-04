@@ -469,18 +469,20 @@ struct DesktopAccountProgressView: View {
 
 /// Confirms a finished account connection on the screens that follow it.
 struct DesktopAccountConnectedNote: View {
+    static let title = "Connected to your Omnesis account"
     let progress: DesktopAccountProgress
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(DesktopTheme.success)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(DesktopTheme.success).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-                Text("Connected to your Omnesis account").font(DesktopDesignTokens.Typography.body.weight(.medium))
+                Text(Self.title).font(DesktopDesignTokens.Typography.body.weight(.medium))
                 Text(progress.detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(Self.title). \(progress.detail)"))
         .accessibilityIdentifier("account-connected")
     }
 }
