@@ -1317,7 +1317,10 @@ export class ConnectionWatchService {
         );
     } else if (
       ![...this.compiles.values()].some(
-        (entry) => entry.watchId === watchId && keeperKey(entry.keeper) === keeperKey(keeper),
+        (entry) =>
+          entry.settledAt === null &&
+          entry.watchId === watchId &&
+          keeperKey(entry.keeper) === keeperKey(keeper),
       )
     ) {
       throw new ConnectionWatchError("not_found", "No such watch.");

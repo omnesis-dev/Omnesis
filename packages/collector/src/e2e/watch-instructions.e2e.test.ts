@@ -317,7 +317,12 @@ describe("a connection's watch keeps instructions the owner approves", () => {
       // spend it before the test's own mail arrives, and that firing is then
       // suppressed rather than delivered.
       extraGatewayConfig: {
-        gateway: { watch: { wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 } } },
+        gateway: {
+          watch: {
+            maxAutoApprovedFiringsPerDay: 10_000,
+            wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 },
+          },
+        },
       },
       extraInference: {
         backends: {
@@ -341,6 +346,38 @@ describe("a connection's watch keeps instructions the owner approves", () => {
     const gmail = harness.getSourceIds().filter((id) => id.startsWith("gmail:"));
     expect(gmail).not.toHaveLength(0);
     for (const id of gmail) await harness.triggerSyncAndWait(id, 60_000);
+
+    // A bootstrap batch can share one observation timestamp. Seed two distinct
+    // materialization turns so policy tests have a measured rate, not an
+    // unknown rate that correctly requires a separate owner decision.
+    async function replayHistory() {
+      try {
+        return await harness.gatewayJson<{ window: { events: number; observedMs: number } }>(
+          "/admin/watch/preflight",
+          { method: "POST", body: JSON.stringify({ dsl: { watch: COMPILED.watch }, days: 90 }) },
+        );
+      } catch {
+        return undefined;
+      }
+    }
+    await pushMail("Fictional replay seed one");
+    await waitFor(
+      "the first replay seed to materialize",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.events > 0 ? report : undefined;
+      },
+      60_000,
+    );
+    await pushMail("Fictional replay seed two");
+    await waitFor(
+      "a measured replay observation span",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.observedMs > 0 ? report : undefined;
+      },
+      60_000,
+    );
     ({ authToken: phoneAuth } = await harness.registerFakeIosDevice("Fictional owner phone"));
 
     const gateway = {
@@ -423,6 +460,7 @@ describe("a connection's watch keeps instructions the owner approves", () => {
           const { approval: detail } = await harness.gatewayJson<{
             approval: {
               condition: { description: string };
+              firingEstimate?: { perDay: number | null; requiresOwnerApproval: boolean };
               instructions?: { instructions: string | null; prefer: string | null };
             };
           }>(`/admin/privacy/subscription-approvals/${encodeURIComponent(id)}`);
@@ -433,6 +471,9 @@ describe("a connection's watch keeps instructions the owner approves", () => {
       60_000,
     );
     expect(approval.instructions).toEqual({ instructions: FIRST, prefer: "same_conversation" });
+    expect(approval.firingEstimate?.perDay).toEqual(expect.any(Number));
+    expect(approval.firingEstimate?.perDay).toBeLessThanOrEqual(10_000);
+    expect(approval.firingEstimate?.requiresOwnerApproval).toBe(false);
 
     // The other connection does not see the watch at all.
     const elsewhere = await callTool(other, "get_watch", { watchId });

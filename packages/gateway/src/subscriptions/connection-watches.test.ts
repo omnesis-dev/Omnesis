@@ -1846,6 +1846,26 @@ describe("delivery tickets for a connection's push stream", () => {
     expect(JSON.stringify(tickets())).not.toContain(ticket.ticket);
   });
 
+  it("does not mint a new ticket from a settled compile after its watch is deleted", async () => {
+    const started = await h.service.start(maya, {
+      condition: "A fictional parcel receipt arrives.",
+      idempotencyKey: "settled-compile-ticket",
+    });
+    expect(started.status).toBe("ready");
+    if (started.status !== "ready") throw new Error("expected completed compilation");
+    const watchId = started.watch.watchId;
+    await h.service.issueTicket(maya, watchId);
+    await h.service.delete(maya, watchId);
+    // An existing helper can still read the terminal lifecycle receipt.
+    expect(h.service.keepsLifecycleWatch({ grantId: maya.grantId, agent: null }, watchId)).toBe(
+      true,
+    );
+    expect(tickets()).toHaveLength(1);
+    expect(tickets()[0]!.revoked_reason).toBeNull();
+    await expect(h.service.issueTicket(maya, watchId)).rejects.toMatchObject({ code: "not_found" });
+    expect(tickets()).toHaveLength(1);
+  });
+
   it("refuses one for another connection's watch, or for a watch that has ended", async () => {
     const watch = await h.service.create(maya, {
       condition: "A parcel ships.",
