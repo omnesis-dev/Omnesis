@@ -549,3 +549,17 @@ extension URLRequest {
         return data
     }
 }
+
+extension SiriAskRunnerTests {
+    func testWatchCaptureCannotStartOnAnotherPairing() async throws {
+        let continuity = try continuityStore(resuming: nil, now: { Date() })
+        defer { continuity.discard() }
+        var worker = try runner(pairing: pairingService(), continuity: continuity.store, budget: 5, now: { Date() })
+        worker.expectedOwner = try NotePairingOwner(baseURL: XCTUnwrap(URL(string: "https://other.example.test")), deviceId: "device-a")
+        let result = await worker.runCapture(question: "A private queued question")
+        XCTAssertEqual(result.outcome, .notPaired)
+        let handed = await worker.handOff(question: "A private queued question")
+        XCTAssertEqual(handed.outcome, .notPaired)
+        XCTAssertTrue(StubGatewayProtocol.sessionCreates().isEmpty)
+    }
+}

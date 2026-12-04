@@ -25,7 +25,8 @@ enum WatchGatePublishing {
         paired: Bool,
         now: Date,
         decisionGate: Bool = false,
-        captureSupported: Bool = false
+        captureSupported: Bool = false,
+        owner: NotePairingOwner? = nil
     )
         -> WatchDictationGate? {
         guard paired else { return WatchDictationGate(active: false, maxAudioBytes: 0, updatedAt: now) }
@@ -36,7 +37,8 @@ enum WatchGatePublishing {
                 maxAudioBytes: 0,
                 updatedAt: now,
                 decisionGate: decisionGate,
-                captureSupported: captureSupported
+                captureSupported: captureSupported,
+                owner: owner
             )
         }
         return WatchDictationGate(
@@ -44,14 +46,17 @@ enum WatchGatePublishing {
             maxAudioBytes: status.maxAudioBytes,
             updatedAt: now,
             decisionGate: decisionGate,
-            captureSupported: captureSupported
+            captureSupported: captureSupported,
+            owner: owner
         )
     }
 
     /// Whether `gate` should replace `last`, the gate last published.
     static func shouldPublish(_ gate: WatchDictationGate, after last: WatchDictationGate?, now: Date) -> Bool {
         guard let last else { return true }
-        return gate.captureSupported != last.captureSupported
+        return gate.captureOwnershipVersion != last.captureOwnershipVersion
+            || gate.owner != last.owner
+            || gate.captureSupported != last.captureSupported
             || gate.decisionGate != last.decisionGate
             || gate.active != last.active
             || gate.maxAudioBytes != last.maxAudioBytes

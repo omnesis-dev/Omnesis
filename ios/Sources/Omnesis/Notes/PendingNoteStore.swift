@@ -14,6 +14,10 @@ public struct PendingNoteDeliveryFailure: Codable, Equatable, Sendable {
         case featureOff
         case unauthorized
         case rejected
+        case ownerUnknown
+        case pairingChanged
+        case recordingTooLarge
+        case manualRecovery
     }
 
     public let kind: Kind
@@ -65,6 +69,8 @@ public struct PendingNoteVoice: Codable, Equatable, Sendable {
 /// Carries the original capture time so a note drained hours (or days)
 /// later still lands in the day it was actually spoken.
 public struct PendingNote: Codable, Equatable, Sendable, Identifiable {
+    /// Nil marks captures made before their original pairing was recorded.
+    public let owner: NotePairingOwner?
     public let taskId: String?
     public let id: String
     /// Client-generated UUID sent as the `id` on `POST /notes` — the
@@ -91,6 +97,7 @@ public struct PendingNote: Codable, Equatable, Sendable, Identifiable {
     public let voice: PendingNoteVoice?
 
     public init(
+        owner: NotePairingOwner? = nil,
         id: String = PendingNote.makeId(),
         noteId: String? = UUID().uuidString.lowercased(),
         text: String,
@@ -103,6 +110,7 @@ public struct PendingNote: Codable, Equatable, Sendable, Identifiable {
         voice: PendingNoteVoice? = nil,
         taskId: String? = nil
     ) {
+        self.owner = owner
         self.id = id
         self.noteId = noteId
         self.text = text
@@ -135,6 +143,7 @@ public struct PendingNote: Codable, Equatable, Sendable, Identifiable {
     )
         -> PendingNote {
         PendingNote(
+            owner: owner,
             id: id,
             noteId: noteId,
             text: text,
@@ -175,6 +184,37 @@ public struct PendingNote: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// Invalidated synchronously when a coordinator changes client. The lock
+/// also fences filesystem acknowledgement against a concurrent session swap.
+public final class NoteDeliverySession: @unchecked Sendable {
+    private let lock = NSLock()
+    private var valid = true
+    private let ownerIsCurrent: @Sendable () -> Bool
+
+    public init(ownerIsCurrent: @escaping @Sendable () -> Bool = { true }) {
+        self.ownerIsCurrent = ownerIsCurrent
+    }
+
+    public func invalidate() {
+        lock.lock()
+        valid = false
+        lock.unlock()
+    }
+
+    public var isCurrent: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return valid && ownerIsCurrent()
+    }
+
+    public func ifCurrent<T>(_ operation: () throws -> T) rethrows -> T? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard valid, ownerIsCurrent() else { return nil }
+        return try operation()
+    }
+}
+
 /// Durable FIFO queue of notes captured while the gateway was
 /// unreachable (or rejected the write). One JSON file per note under
 /// `Application Support/Omnesis/pending-notes/`, protected with the
@@ -190,8 +230,8 @@ public struct PendingNote: Codable, Equatable, Sendable, Identifiable {
 /// consistent.
 ///
 /// Deliberately NOT wiped on re-pair: queued notes are user-authored
-/// content with no upstream source of truth, and they deliver
-/// perfectly well to whichever gateway the device pairs with next.
+/// content with no upstream source of truth. Only the original pairing may
+/// deliver them; unknown or different owners stay local for recovery.
 public actor PendingNoteStore {
     private let directory: URL
     private let fileManager: FileManager
@@ -270,7 +310,18 @@ public actor PendingNoteStore {
 
     /// Delete a delivered (or user-discarded) note. Missing file is a
     /// no-op — another instance may have drained it already.
-    public func remove(id: String) throws {
+    @discardableResult
+    public func remove(id: String, deliverySession: NoteDeliverySession? = nil) throws -> Bool {
+        if let deliverySession {
+            return try deliverySession.ifCurrent { try removeFiles(id: id)
+                return true
+            } ?? false
+        }
+        try removeFiles(id: id)
+        return true
+    }
+
+    private func removeFiles(id: String) throws {
         let url = fileURL(for: id)
         if fileManager.fileExists(atPath: url.path) {
             try fileManager.removeItem(at: url)

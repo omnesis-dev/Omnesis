@@ -14,10 +14,10 @@ import dev.omnesis.android.notes.NotesRepository
 import dev.omnesis.android.notes.RelayedCapture
 import dev.omnesis.android.notes.VoiceNoteAudio
 import dev.omnesis.android.notes.VoiceNoteFiles
-import dev.omnesis.android.notes.VoiceNoteNotSavedException
 import dev.omnesis.android.notifications.FcmPushManager
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.gatewayCaptureOwnerKey
 import dev.omnesis.android.ui.capture.CaptureSurface
 import dev.omnesis.android.wearprotocol.AskActivityEvent
 import dev.omnesis.android.wearprotocol.AskOutcome
@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 
 /** [WatchAsker] on the phone's own voice ask, so a watch question is the same turn a spoken phone ask is. */
 class RunnerWatchAsker(private val runner: VoiceAskRunner) : WatchAsker {
+    override fun forOwner(ownerKey: String?): WatchAsker? = runner.bindToOwner(ownerKey)?.let(::RunnerWatchAsker)
     override suspend fun ask(question: String, resuming: String?, onActivity: (AskActivityEvent) -> Unit): AskRun =
         runner.runRelayed(question, resuming, onActivity).toWatch()
 
@@ -82,12 +83,16 @@ class RepositoryWatchNoteSaver(
         ref: String,
         audio: File?,
         locale: String?,
+        ownerKey: String?,
+        holdForRecovery: Boolean,
     ): NoteOutcome {
         val relayed = RelayedCapture(
             noteId = RecordingInbox.canonicalRef(ref) ?: UUID.randomUUID().toString(),
             capturedAt = Instant.ofEpochMilli(captureTime.capturedAt),
             zone = CaptureZone.relayed(captureTime.timeZoneId, captureTime.utcOffsetSeconds),
             language = locale?.takeIf { it.isNotBlank() },
+            ownerKey = ownerKey,
+            holdForRecovery = holdForRecovery,
         )
         return try {
             // The note pipeline consumes the audio it is given, on refusal too. It gets a copy,
@@ -101,7 +106,7 @@ class RepositoryWatchNoteSaver(
                         copy.delete()
                         throw failure
                     }
-                    VoiceNoteAudio(copy, RecordingFormat.CONTENT_TYPE)
+                    VoiceNoteAudio(copy, RecordingFormat.CONTENT_TYPE, ownerKey)
                 }
             }
             when (notes.capture(text, CaptureSurface.WATCH, audio = voice, relayed = relayed)) {
@@ -114,39 +119,48 @@ class RepositoryWatchNoteSaver(
             NoteOutcome.REJECTED
         } catch (_: IllegalArgumentException) {
             NoteOutcome.REJECTED
-        } catch (_: VoiceNoteNotSavedException) {
-            NoteOutcome.CAPTURE_FAILED
         } catch (_: IOException) {
             NoteOutcome.CAPTURE_FAILED
         }
     }
 }
 
-/** [CaptureBackend] on the paired gateway's clients, resolved at each call so a re-pairing is followed. */
+/** Resolves one immutable gateway authority for a recording's original owner. */
 class SessionCaptureBackend(private val sessions: SessionManager) : CaptureBackend {
-    private fun session() = sessions.session ?: throw IOException("not paired")
-
-    override suspend fun status(): CaptureGatewayStatus {
-        val status = session().gateway.status()
-        return CaptureGatewayStatus(
-            gatewayDictation = status.dictation?.let { it.active && it.maxAudioBytes > 0 } == true,
-            completionNotifications = status.watchCapture?.completionNotifications == true,
-        )
-    }
-
-    override suspend fun transcribe(audio: File, locale: String?): String? =
-        session().notes.transcribeCapture(audio, RecordingFormat.CONTENT_TYPE, locale)
-
-    override suspend fun classify(text: String): CaptureRoute =
-        when (val route = session().notes.routeCapture(text).route) {
-            "ask" -> CaptureRoute.ASK
-            "note" -> CaptureRoute.NOTE
-            else -> throw IOException("unknown capture route $route")
+    override fun forOwner(ownerKey: String?): CaptureBackend? {
+        val captured = sessions.session ?: return null
+        val key = gatewayCaptureOwnerKey(captured.pairing.url, captured.pairing.deviceId)
+        if (ownerKey == null || key != ownerKey || sessions.current() == null) return null
+        return object : CaptureBackend {
+            override val ownerKey = key
+            override fun isCurrent() = sessions.session === captured && sessions.current() != null
+            private fun current(): SessionManager.GatewaySession {
+                if (!isCurrent()) throw IOException("pairing changed")
+                return captured
+            }
+            override suspend fun status(): CaptureGatewayStatus {
+                val status = current().gateway.status()
+                return CaptureGatewayStatus(
+                    gatewayDictation = status.dictation?.let { it.active && it.maxAudioBytes > 0 } == true,
+                    completionNotifications = status.watchCapture?.completionNotifications == true,
+                )
+            }
+            override suspend fun transcribe(audio: File, locale: String?): String? =
+                current().notes.transcribeCapture(audio, RecordingFormat.CONTENT_TYPE, locale)
+            override suspend fun classify(text: String): CaptureRoute = when (current().notes.routeCapture(text).route) {
+                "ask" -> CaptureRoute.ASK
+                "note" -> CaptureRoute.NOTE
+                else -> throw IOException("unknown capture route")
+            }
+            override suspend fun markSeen(conversationId: String, messageId: String) {
+                current().agent.markConversationSeen(conversationId, viewing = false, messageId = messageId)
+            }
         }
-
-    override suspend fun markSeen(conversationId: String, messageId: String) {
-        session().agent.markConversationSeen(conversationId, viewing = false, messageId = messageId)
     }
+    override suspend fun status(): CaptureGatewayStatus = throw IOException("capture owner required")
+    override suspend fun transcribe(audio: File, locale: String?): String? = throw IOException("capture owner required")
+    override suspend fun classify(text: String): CaptureRoute = throw IOException("capture owner required")
+    override suspend fun markSeen(conversationId: String, messageId: String) = throw IOException("capture owner required")
 }
 
 /** [RelayNotifier] on the app's own notification channels. */

@@ -3,6 +3,16 @@
 
 import Foundation
 
+/// Identity captured before a draft starts accepting text or audio. A context
+/// with no owner stays unowned even if the phone pairs before the draft is saved.
+public struct NoteCaptureContext: Equatable, Sendable {
+    public let owner: NotePairingOwner?
+
+    public init(owner: NotePairingOwner?) {
+        self.owner = owner
+    }
+}
+
 /// Serializes queue mutations across network suspension points. The
 /// coordinator is MainActor-isolated, but actor reentrancy still allows a
 /// discard or refresh to interleave while `drainPending()` awaits HTTP; this
@@ -51,7 +61,9 @@ public final class NotesCoordinator {
     @ObservationIgnored
     private var client: NotesClient?
     @ObservationIgnored
-    private var deviceId: String?
+    private var owner: NotePairingOwner?
+    @ObservationIgnored
+    private var deliverySession = NoteDeliverySession()
     @ObservationIgnored
     private let store: PendingNoteStore
     /// Resolves the device's location for a fresh in-app capture. Nil in
@@ -72,6 +84,8 @@ public final class NotesCoordinator {
     /// or `drainPending` must not overwrite them from disk / network.
     @ObservationIgnored
     private var previewPinned = false
+    @ObservationIgnored
+    private var previewAudio: [String: URL] = [:]
     #endif
 
     public init(
@@ -88,19 +102,22 @@ public final class NotesCoordinator {
     /// caller (`AppStore`) kicks the follow-up drain, keeping this
     /// deterministic for tests.
     public func rebuild(baseURL: URL, token: String, deviceId: String, session: URLSessionLike? = nil) {
+        deliverySession.invalidate()
+        deliverySession = NoteDeliverySession()
+        owner = NotePairingOwner(baseURL: baseURL, deviceId: deviceId)
         if let session {
             client = NotesClient(baseURL: baseURL, token: token, session: session)
         } else {
             client = NotesClient(baseURL: baseURL, token: token)
         }
-        self.deviceId = deviceId
     }
 
     /// Drop the client (unpair / re-pair gap). The pending queue stays
     /// on disk — see `PendingNoteStore` for why it survives re-pairs.
     public func teardown() {
+        deliverySession.invalidate()
+        owner = nil
         client = nil
-        deviceId = nil
     }
 
     /// Full unpair: also discard queued notes along with the rest of
@@ -121,6 +138,14 @@ public final class NotesCoordinator {
 
     // MARK: - Capture / edit / delete
 
+    public func beginCapture() -> NoteCaptureContext {
+        NoteCaptureContext(owner: owner)
+    }
+
+    public func isCurrent(_ capture: NoteCaptureContext) -> Bool {
+        capture.owner != nil && capture.owner == owner
+    }
+
     /// Save a note (POST, falling back to the durable queue).
     /// `audio` makes it a voice note — see `NoteCaptureService.capture`.
     public func save(
@@ -128,7 +153,8 @@ public final class NotesCoordinator {
         surface: NoteSurface,
         captureTime: NoteCaptureTime = .now(),
         audio: NoteAudio? = nil,
-        taskId: String? = nil
+        taskId: String? = nil,
+        captureContext: NoteCaptureContext? = nil
     ) async
         -> NoteCaptureService.Outcome {
         // Best-effort location for this fresh capture. Resolved before the
@@ -136,20 +162,27 @@ public final class NotesCoordinator {
         // there's no provider, no permission, or no fix in the budget.
         // This is the foreground surface, so it may prompt for permission
         // the first time.
+        let captureOwner: NotePairingOwner? = if let captureContext { captureContext.owner } else { owner }
+        let captureClient = captureOwner != nil && captureOwner == owner ? client : nil
+        let captureDevice = captureOwner?.deviceId
+        let captureSession = deliverySession
         let location = await locationProvider?.current(promptIfNeeded: true)
         let outcome = await NoteCaptureService.capture(
             text: text,
             surface: surface,
-            client: client,
-            deviceId: deviceId,
+            client: captureClient,
+            deviceId: captureDevice,
             store: store,
             captureTime: captureTime,
             location: location,
             audio: audio,
-            taskId: taskId
+            taskId: taskId,
+            owner: captureOwner,
+            deliverySession: captureSession
         )
         switch outcome {
         case .saved:
+            guard captureSession === deliverySession, captureSession.isCurrent else { return outcome }
             historyRevision += 1
             // A successful POST proves the gateway is reachable and
             // accepting notes — the moment to deliver anything queued
@@ -168,6 +201,14 @@ public final class NotesCoordinator {
             log.error("Note capture failed outright: \(reason, privacy: .private)")
         }
         return outcome
+    }
+
+    /// A local recording for explicit export from the recovery sheet.
+    public func pendingAudio(id: String) async -> URL? {
+        #if DEBUG
+        if previewPinned { return previewAudio[id] }
+        #endif
+        return await store.audioFile(for: id)
     }
 
     /// Discard a queued note before it delivers.
@@ -193,8 +234,8 @@ public final class NotesCoordinator {
     }
 
     /// Queued notes old enough to deserve attention. A normal first
-    /// failure gets a five-minute grace period; a failed redelivery is
-    /// visible immediately.
+    /// failure gets a five-minute grace period; a failed redelivery or
+    /// unavailable original pairing is visible immediately.
     public func warnedPending(now: Date = Date()) -> [PendingNote] {
         pending.filter { $0.warrantsDeliveryWarning(now: now) }
     }
@@ -225,14 +266,28 @@ public final class NotesCoordinator {
         #if DEBUG
         guard !previewPinned else { return }
         #endif
-        guard let client, !draining else { return }
+        guard let client, let owner, !draining else { return }
+        let session = deliverySession
         draining = true
         defer { draining = false }
         await queueGate.acquire()
         var delivered = 0
         for note in await store.list() {
+            guard session.isCurrent else { break }
+            guard note.deliveryDiagnostics?.lastFailure.kind != .recordingTooLarge,
+                  note.deliveryDiagnostics?.lastFailure.kind != .manualRecovery else { continue }
+            guard note.owner == owner else {
+                try? await store.recordFailedRedelivery(
+                    id: note.id,
+                    failure: .init(kind: note.owner == nil ? .ownerUnknown : .pairingChanged)
+                )
+                continue
+            }
+            let audio = await store.audioFile(for: note.id)
+            guard session.isCurrent else { break }
             do {
                 if note.voice != nil, let noteId = note.noteId {
+                    guard try await voiceCanResume(note, client: client), session.isCurrent else { continue }
                     try await VoiceNoteDelivery.deliver(
                         VoiceNoteUpload(
                             id: noteId,
@@ -241,12 +296,12 @@ public final class NotesCoordinator {
                             capturedTimeZoneId: note.capturedTimeZoneId,
                             capturedUtcOffsetSeconds: note.capturedUtcOffsetSeconds,
                             surface: note.surface,
-                            deviceId: deviceId,
+                            deviceId: owner.deviceId,
                             location: note.location,
                             language: note.voice?.locale,
                             taskId: note.taskId
                         ),
-                        audio: store.audioFile(for: note.id),
+                        audio: audio,
                         client: client,
                         location: note.location
                     )
@@ -258,38 +313,46 @@ public final class NotesCoordinator {
                         capturedTimeZoneId: note.capturedTimeZoneId,
                         capturedUtcOffsetSeconds: note.capturedUtcOffsetSeconds,
                         surface: note.surface,
-                        deviceId: deviceId,
+                        deviceId: owner.deviceId,
                         location: note.location,
                         taskId: note.taskId
                     )
                 }
-                try await store.remove(id: note.id)
+                guard try await store.remove(id: note.id, deliverySession: session) else { break }
                 delivered += 1
             } catch {
-                if let rejection = NoteCaptureService.deterministicRejection(error)
-                    ?? (error is VoiceNoteDelivery.TextlessVoiceNoteRefused ? VoiceNoteDelivery.refusedMessage : nil) {
-                    log.warning("Skipping queued note the gateway rejects: \(rejection, privacy: .public)")
-                    try? await store.recordFailedRedelivery(
-                        id: note.id,
-                        failure: PendingNoteDeliveryFailure(kind: .rejected),
-                        attemptedAt: Date()
-                    )
-                    continue
-                }
-                try? await store.recordFailedRedelivery(
-                    id: note.id,
-                    failure: NoteCaptureService.deliveryFailure(for: error),
-                    attemptedAt: Date()
-                )
+                guard session.isCurrent else { break }
+                if await recordDeliveryFailure(error, id: note.id) { continue }
                 break
             }
         }
         pending = await store.list()
         await queueGate.release()
-        if delivered > 0 {
+        if delivered > 0, session === deliverySession, session.isCurrent {
             historyRevision += 1
             log.info("Drained \(delivered, privacy: .public) queued notes to the gateway")
         }
+    }
+
+    private func voiceCanResume(_ note: PendingNote, client: NotesClient) async throws -> Bool {
+        guard note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              note.deliveryDiagnostics?.lastFailure.kind == .featureOff else { return true }
+        return try await client.voiceNotesAvailable()
+    }
+
+    /// Voice capability/size refusals preserve their original bytes and sanitized reason.
+    private func recordDeliveryFailure(_ error: Error, id: String) async -> Bool {
+        if error is VoiceNoteDelivery.TextlessVoiceNoteRefused {
+            try? await store.recordFailedRedelivery(id: id, failure: NoteCaptureService.deliveryFailure(for: error))
+            return true
+        }
+        if let rejection = NoteCaptureService.deterministicRejection(error) {
+            log.warning("Skipping queued note the gateway rejects: \(rejection, privacy: .public)")
+            try? await store.recordFailedRedelivery(id: id, failure: .init(kind: .rejected))
+            return true
+        }
+        try? await store.recordFailedRedelivery(id: id, failure: NoteCaptureService.deliveryFailure(for: error))
+        return false
     }
 }
 
@@ -300,9 +363,11 @@ extension NotesCoordinator {
     /// pins the coordinator so view lifecycle hooks (`.task` refresh /
     /// drain) can't overwrite the fixtures from disk or network.
     public func installPreviewState(
-        pending: [PendingNote] = []
+        pending: [PendingNote] = [],
+        audio: [String: URL] = [:]
     ) {
         previewPinned = true
+        previewAudio = audio
         self.pending = pending
     }
 }

@@ -38,16 +38,19 @@ object WearDataLayer {
     // Watch → phone messages.
 
     /** Request carrying an [AskRequest]; the reply is an [AskResult]. */
-    const val ASK_PATH = "/omnesis/ask"
+    const val ASK_PATH = "/omnesis/capture-v1/ask"
+    const val LEGACY_ASK_PATH = "/omnesis/ask"
 
     /** Request carrying a [TextNote]; the reply is a [NoteAck]. */
-    const val NOTE_PATH = "/omnesis/note"
+    const val NOTE_PATH = "/omnesis/capture-v1/note"
+    const val LEGACY_NOTE_PATH = "/omnesis/note"
 
     /**
      * A [VoiceNudge], sent after a recording or queued relay is put, to start
      * a phone app that a DataItem alone may not start promptly.
      */
-    const val VOICE_NUDGE_PATH = "/omnesis/voice-nudge"
+    const val VOICE_NUDGE_PATH = "/omnesis/capture-v1/voice-nudge"
+    const val LEGACY_VOICE_NUDGE_PATH = "/omnesis/voice-nudge"
 
     // Phone → watch messages.
 
@@ -109,7 +112,8 @@ object WearDataLayer {
      * item once it has copied the audio and says so with a
      * [RecordingReceipt].
      */
-    const val RECORDING_PATH_PREFIX = "/omnesis/recording/"
+    const val RECORDING_PATH_PREFIX = "/omnesis/capture-v1/recording/"
+    const val LEGACY_RECORDING_PATH_PREFIX = "/omnesis/recording/"
 
     /**
      * Prefix of a queued relay's DataItem, one per relay at [queuedPath],
@@ -117,7 +121,8 @@ object WearDataLayer {
      * the item once it has dealt with the relay, whatever became of it; a
      * note is also acknowledged on [NOTE_ACK_PATH].
      */
-    const val QUEUED_PATH_PREFIX = "/omnesis/queued/"
+    const val QUEUED_PATH_PREFIX = "/omnesis/capture-v1/queued/"
+    const val LEGACY_QUEUED_PATH_PREFIX = "/omnesis/queued/"
 
     /** DataMap key holding an encoded [WearMessage] as a byte array. */
     const val PAYLOAD_KEY = "payload"
@@ -130,10 +135,17 @@ object WearDataLayer {
     fun queuedPath(ref: String): String = QUEUED_PATH_PREFIX + ref
 
     /** The ref named by a recording DataItem's path, or null for any other path. */
-    fun recordingRef(path: String): String? = refAfter(RECORDING_PATH_PREFIX, path)
+    fun recordingRef(path: String): String? = refAfter(RECORDING_PATH_PREFIX, path) ?: refAfter(LEGACY_RECORDING_PATH_PREFIX, path)
 
     /** The ref named by a queued-relay DataItem path, or null for any other path. */
-    fun queuedRef(path: String): String? = refAfter(QUEUED_PATH_PREFIX, path)
+    fun queuedRef(path: String): String? = refAfter(QUEUED_PATH_PREFIX, path) ?: refAfter(LEGACY_QUEUED_PATH_PREFIX, path)
+
+    /** Legacy ingress has no trustworthy ownership capability, even if a payload claims one. */
+    fun isLegacyCapturePath(path: String): Boolean = path == LEGACY_ASK_PATH || path == LEGACY_NOTE_PATH ||
+        refAfter(LEGACY_RECORDING_PATH_PREFIX, path) != null || refAfter(LEGACY_QUEUED_PATH_PREFIX, path) != null
+
+    fun isRequestPath(path: String): Boolean = path == ASK_PATH || path == NOTE_PATH ||
+        path == LEGACY_ASK_PATH || path == LEGACY_NOTE_PATH
 
     private fun refAfter(prefix: String, path: String): String? {
         if (!path.startsWith(prefix)) return null

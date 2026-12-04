@@ -1173,15 +1173,28 @@ export class AppleIMessageSource {
     const rosterCache = new Map<string, string[]>();
     if (scope === "all") {
       const maxRowId = getMaxMessageRowId(db);
-      for (let from = 0; from < maxRowId; from += FULL_PASS_ROWS_PER_STEP) {
+      const batchEnd = db.prepare(`
+        SELECT MAX(ROWID) AS rowId FROM (
+          SELECT ROWID FROM message WHERE ROWID > ? AND ROWID <= ?
+          ORDER BY ROWID LIMIT ?
+        )
+      `);
+      // Pruning and restores can leave large ROWID gaps. Step over actual
+      // messages, keeping every chat link of the boundary message together.
+      for (let from = 0; from < maxRowId;) {
         await nextTurn();
+        const end = batchEnd.get(from, maxRowId, FULL_PASS_ROWS_PER_STEP) as {
+          rowId: number | null;
+        };
+        if (end.rowId === null) break;
         const rows = this.fetchMessageRows(
           db,
           `WHERE c.chat_identifier IS NOT NULL AND m.ROWID > ? AND m.ROWID <= ?
            ORDER BY c.chat_identifier ASC, m.date ASC, m.ROWID ASC`,
-          [from, from + FULL_PASS_ROWS_PER_STEP],
+          [from, end.rowId],
         );
         this.addDayMaterial(db, material, rows, cutoffNs, rosterCache);
+        from = end.rowId;
       }
     } else {
       for (const range of mergeDateRanges(scope.dates)) {
@@ -1602,6 +1615,7 @@ export class AppleIMessageSource {
       coverage === undefined ||
       coverage.context !== context ||
       coverage.unsent === true ||
+      (coverage.cutoff !== null && cutoffNs === null) ||
       rendered > 0 ||
       rebuilt.rendered.length > 0 ||
       vanished.length > 0;
@@ -1615,7 +1629,10 @@ export class AppleIMessageSource {
     const readInventory = () => (inventory ??= this.attachmentInventory(db, cutoffNs));
 
     let presentExternalIds: string[] | undefined;
-    if (relist) {
+    // A content cutoff makes this inventory incomplete for older indexed history.
+    // Older gateways cannot distinguish that omission from deletion, so withhold
+    // absence evidence for limited imports while continuing ordinary live sync.
+    if (relist && cutoffNs === null) {
       // Every day known, pending ones included: they are current documents.
       const days = new Set(index.keys());
       const ids = [...days];
@@ -2546,14 +2563,10 @@ function messageHighWater(db: Db): number {
 }
 
 function getMaxMessageRowId(db: Db): number {
-  try {
-    const row = db.prepare("SELECT COALESCE(MAX(ROWID), 0) as maxRowId FROM message").get() as {
-      maxRowId: number;
-    };
-    return row.maxRowId;
-  } catch {
-    return 0;
-  }
+  const row = db.prepare("SELECT COALESCE(MAX(ROWID), 0) as maxRowId FROM message").get() as {
+    maxRowId: number;
+  };
+  return row.maxRowId;
 }
 
 function normalizeAssociatedMessageGuid(guid: string | null): string | null {

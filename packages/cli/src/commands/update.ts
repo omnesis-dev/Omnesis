@@ -98,6 +98,8 @@ import {
   probeDockerSocket,
   type DockerSocketAccess,
 } from "../update/docker-socket.js";
+import { managedServiceNodeCheck } from "../update/service-node.js";
+import { assertPublishedTargetNode } from "../update/package-node.js";
 import { assertSourceTargetNode } from "../update/source-node.js";
 import { approveInteractive } from "../approve.js";
 import { restartHarness } from "../harness-restart.js";
@@ -509,6 +511,8 @@ export interface UpdateFlowDeps {
   run: CommandRunner;
   /** Refuse unsupported target source tooling before the checkout or services change. */
   checkSourceNode(rootDir: string, targetCommit: string): Promise<void>;
+  /** Refuse an unsupported exact published target before host changes. */
+  checkPackageNode(target: string, registry?: string): Promise<void>;
   /** Completion proof for installer-managed source and container applies. */
   applyState: UpdateApplyStateStore;
   /** Signal ownership transferred while an apply and what follows it are mutable. */
@@ -2172,6 +2176,7 @@ export async function updateNpmGlobal(
       console.log(`Already up to date (${normalizeVersion(deps.currentVersion)}).`);
       return target;
     }
+    await deps.checkPackageNode(target, opts.registry);
     const steps = planHostUpdate(deps.roles, {
       backup: false,
       restart: deps.restart,
@@ -2194,6 +2199,8 @@ export async function updateNpmGlobal(
     );
     return target;
   }
+
+  await deps.checkPackageNode(target, opts.registry);
 
   // Installed by exact version, not by dist-tag: everything the user was shown
   // and confirmed — the target, the upgrade/downgrade verdict, the --force
@@ -3601,12 +3608,16 @@ function hostUpdateDeps(ctx: HostUpdateContext): {
   };
 
   const commandedHarness = process.env[UPDATE_HARNESS_ENV]?.trim();
+  const checkServiceNodes = managedServiceNodeCheck(spawnRunner, roles, () => createSupervisor());
   const deps: UpdateFlowDeps = {
     run: spawnRunner,
     ...((HARNESSES as readonly string[]).includes(commandedHarness ?? "")
       ? { commandedHarness: commandedHarness as Harness }
       : {}),
-    checkSourceNode: (rootDir, commit) => assertSourceTargetNode(spawnRunner, rootDir, commit),
+    checkSourceNode: (rootDir, commit) =>
+      assertSourceTargetNode(spawnRunner, rootDir, commit, checkServiceNodes),
+    checkPackageNode: (target, registry) =>
+      assertPublishedTargetNode(spawnRunner, target, registry, checkServiceNodes),
     applyState: updateApplyStateStore(configDir),
     interruptions: updateInterruptionRouter,
     prepareSourceLauncher: (rootDir) => {

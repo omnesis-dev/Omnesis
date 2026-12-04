@@ -35,6 +35,7 @@ class FakeLink : PhoneLink {
 
     /** How the phone answers a request. */
     var respond: suspend (path: String, message: WearMessage?) -> LinkReply = { _, _ -> LinkReply.Failed() }
+    var custodyAck: ((String) -> Unit)? = null
 
     override suspend fun phoneReachable(): Boolean = reachable
 
@@ -44,7 +45,13 @@ class FakeLink : PhoneLink {
         val message = WearCodec.decode(payload)
         requests += path to message
         if (!reachable) return LinkReply.Unreachable(phoneCannotReceive = !installed)
-        return respond(path, message)
+        val reply = respond(path, message)
+        val result = (reply as? LinkReply.Reply)?.payload?.let(WearCodec::decode) as? dev.omnesis.android.wearprotocol.AskResult
+        if (path == dev.omnesis.android.wearprotocol.WearDataLayer.ASK_PATH && result?.ref != null &&
+            (result.toOutcome() is dev.omnesis.android.wearprotocol.AskOutcome.Answered ||
+                result.toOutcome() == dev.omnesis.android.wearprotocol.AskOutcome.EmptyAnswer ||
+                result.toOutcome() == dev.omnesis.android.wearprotocol.AskOutcome.StillWorking)) custodyAck?.invoke(result.ref!!)
+        return reply
     }
 
     override suspend fun send(path: String, payload: ByteArray): Boolean {
@@ -237,6 +244,14 @@ class WatchHarness(
     storage: File = Files.createTempDirectory("omnesis-wear").toFile(),
     val link: FakeLink = FakeLink(),
 ) : WatchRig(test, link, storage) {
+    init {
+        // The current phone acknowledges a durably accepted gateway turn.
+        link.custodyAck = { ref -> core.received(dev.omnesis.android.wearprotocol.WearDataLayer.NOTE_ACK_PATH,
+            WearCodec.encode(dev.omnesis.android.wearprotocol.NoteAck.of(dev.omnesis.android.wearprotocol.NoteOutcome.QUEUED_ON_PHONE, ref)), false) }
+        if (link.gate == null && !File(storage, "dictation-gate.json").exists()) {
+            core.gates.remember(DictationGate(false, 0, now, captureOwnershipSupported = true, ownerKey = "test-owner"))
+        }
+    }
     /** A gate the phone published just now. */
     fun publishGate(
         captureSupported: Boolean = true,
@@ -251,6 +266,8 @@ class WatchHarness(
             updatedAt = updatedAt,
             decisionGate = decisionGate,
             captureSupported = captureSupported,
+            captureOwnershipSupported = true,
+            ownerKey = "test-owner",
         )
     }
 

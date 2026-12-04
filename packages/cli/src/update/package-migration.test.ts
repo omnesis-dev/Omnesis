@@ -124,6 +124,9 @@ function harness(withServices = false, aliased = false) {
       return { code: 0, stdout: `${head}\n` };
     if (spec.command === "git" && spec.args[0] === "rev-list")
       return { code: 0, stdout: `${head}\n` };
+    if (spec.command === "npm" && spec.args[0] === "view" && spec.args.includes("engines"))
+      return { code: 0, stdout: JSON.stringify({ node: ">=24.22.1 <25 || >=26.12.1" }) };
+    if (spec.command === "node" && spec.args[0] === "-p") return { code: 0, stdout: "24.22.1" };
     if (spec.command === "npm" && spec.args[0] === "view") return { code: 0, stdout: "0.4.5\n" };
     if (spec.command === "npm" && spec.args[0] === "prefix")
       return { code: 0, stdout: "/root-owned\n" };
@@ -196,6 +199,38 @@ function harness(withServices = false, aliased = false) {
 }
 
 describe("source-to-package migration", () => {
+  test("refuses an unsupported target Node before package migration changes", async () => {
+    const { deps, events } = harness(true);
+    const original = deps.run;
+    deps.run = async (spec, mode, control) =>
+      spec.command === "node" ? { code: 0, stdout: "24.22.0" } : original(spec, mode, control);
+    await expect(
+      migrateSourceToPackage({ dryRun: false, keepCheckout: true, healthTimeoutMs: 10 }, deps),
+    ).rejects.toThrow("Packages and services have not been changed");
+    expect(
+      events.some(
+        (event) =>
+          event.startsWith("inherit:") || event.startsWith("reload:") || event === "confirm",
+      ),
+    ).toBe(false);
+  });
+
+  test("refuses unknown target engines before package migration changes", async () => {
+    const { deps, events } = harness(true);
+    const original = deps.run;
+    deps.run = async (spec, mode, control) =>
+      spec.args.includes("engines") ? { code: 0, stdout: "{}" } : original(spec, mode, control);
+    await expect(
+      migrateSourceToPackage({ dryRun: false, keepCheckout: true, healthTimeoutMs: 10 }, deps),
+    ).rejects.toThrow("Could not read the target package");
+    expect(
+      events.some(
+        (event) =>
+          event.startsWith("inherit:") || event.startsWith("reload:") || event === "confirm",
+      ),
+    ).toBe(false);
+  });
+
   test("accepts canonical installer ownership when invoked through a symlinked ancestor", async () => {
     const { fx, deps } = harness(false, true);
     expect(fx.argv1).not.toBe(join(fx.rootDir, "packages", "cli", "src", "index.ts"));
@@ -383,10 +418,11 @@ describe("source-to-package migration", () => {
   test("revalidates service-manager overrides after package installation", async () => {
     const { deps, events } = harness(true);
     const baseInspect = deps.supervisor.inspectDefinition.bind(deps.supervisor);
-    let inspections = 0;
     deps.supervisor.inspectDefinition = async (component, instance) => ({
       ...(await baseInspect(component, instance)),
-      overridePaths: ++inspections > 2 ? ["/run/user/1000/systemd/transient.conf"] : [],
+      overridePaths: events.some((event) => event.startsWith("inherit:npm install"))
+        ? ["/run/user/1000/systemd/transient.conf"]
+        : [],
     });
 
     await expect(
@@ -413,10 +449,11 @@ describe("source-to-package migration", () => {
   test("external definition drift makes rollback refuse reload and package removal", async () => {
     const { deps, events } = harness(true);
     const baseInspect = deps.supervisor.inspectDefinition.bind(deps.supervisor);
-    let inspections = 0;
     deps.supervisor.inspectDefinition = async (component, instance) => ({
       ...(await baseInspect(component, instance)),
-      overridePaths: ++inspections > 4 ? ["/run/user/1000/systemd/late.conf"] : [],
+      overridePaths: events.includes("reload:collector")
+        ? ["/run/user/1000/systemd/late.conf"]
+        : [],
     });
 
     await expect(

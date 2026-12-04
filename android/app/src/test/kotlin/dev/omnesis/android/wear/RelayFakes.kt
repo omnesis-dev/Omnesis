@@ -112,6 +112,8 @@ internal data class Asked(val mode: String, val question: String, val resuming: 
 internal class FakeAsker(
     var run: AskRun = AskRun(AskOutcome.Answered("Tuesday at ten"), "conversation-1", "message-1"),
 ) : WatchAsker {
+    var ownerKey = "test-owner"
+    override fun forOwner(ownerKey: String?): WatchAsker? = takeIf { ownerKey != null && ownerKey == this.ownerKey }
     val asked = mutableListOf<Asked>()
     var activity: List<AskActivityEvent> = emptyList()
     var gate: CompletableDeferred<Unit>? = null
@@ -151,6 +153,8 @@ internal data class SavedNote(
 /** Keeps every note it is handed and answers [outcome]. [gate] holds a save open until completed. */
 internal class FakeNotes(var outcome: NoteOutcome = NoteOutcome.SAVED) : WatchNoteSaver {
     val saved = mutableListOf<SavedNote>()
+    val ownerKeys = mutableListOf<String?>()
+    val recoveryOnly = mutableListOf<Boolean>()
     var gate: CompletableDeferred<Unit>? = null
 
     override suspend fun save(
@@ -159,10 +163,14 @@ internal class FakeNotes(var outcome: NoteOutcome = NoteOutcome.SAVED) : WatchNo
         ref: String,
         audio: File?,
         locale: String?,
+        ownerKey: String?,
+        holdForRecovery: Boolean,
     ): NoteOutcome {
         saved += SavedNote(text, captureTime, ref, audio?.readBytes(), locale)
+        ownerKeys += ownerKey
+        recoveryOnly += holdForRecovery
         gate?.await()
-        return outcome
+        return if (holdForRecovery && outcome != NoteOutcome.CAPTURE_FAILED) NoteOutcome.QUEUED_ON_PHONE else outcome
     }
 }
 
@@ -170,6 +178,11 @@ internal class FakeBackend(
     var gatewayDictation: Boolean = false,
     var completionNotifications: Boolean = true,
 ) : CaptureBackend {
+    override var ownerKey: String? = "test-owner"
+    var current = true
+    override fun isCurrent() = current
+    var statusCalls = 0
+    var afterStatus: () -> Unit = {}
     var statusFailure: Exception? = null
     var transcript: String? = "When is the budget review"
     var transcribeFailure: Exception? = null
@@ -180,7 +193,9 @@ internal class FakeBackend(
     val seen = mutableListOf<Pair<String, String>>()
 
     override suspend fun status(): CaptureGatewayStatus {
+        statusCalls += 1
         statusFailure?.let { throw it }
+        afterStatus()
         return CaptureGatewayStatus(gatewayDictation, completionNotifications)
     }
 
@@ -246,7 +261,7 @@ internal class RelayHarness(scope: CoroutineScope, directory: File) {
     val notifier = FakeNotifier()
     val scheduler = FakeScheduler()
     val store = FakeStateStore()
-    var knowledge = GateKnowledge(paired = true, status = RelayGatewayStatus(4_000_000, decisionGate = true))
+    var knowledge = GateKnowledge(paired = true, status = RelayGatewayStatus(4_000_000, decisionGate = true), ownerKey = "test-owner")
     private val clock = { CAPTURED_AT + 5_000 }
     private val handled = HandledRefs(store)
     private val textNotes = TextNoteRelay(notes, handled, notifier)
@@ -255,7 +270,7 @@ internal class RelayHarness(scope: CoroutineScope, directory: File) {
         scope = scope,
         gateway = gateway,
         gate = GatePublisher(gateway, store, clock),
-        asks = TextAskRelay(gateway, asker, handled),
+        asks = TextAskRelay(gateway, asker, handled, notes),
         notes = textNotes,
         queued = QueuedRelayHandler(gateway, asker, textNotes, handled, notifier, clock),
         recordings = RecordingPipeline(

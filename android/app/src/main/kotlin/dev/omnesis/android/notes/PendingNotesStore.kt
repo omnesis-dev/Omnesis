@@ -82,10 +82,15 @@ data class PendingNote(
     val taskId: String? = null,
     /** Where the clock stood at capture; null for a zone the gateway would not accept. */
     val zone: CaptureZone? = null,
+    /** Immutable capture destination; null is unowned and never adopted automatically. */
+    val ownerKey: String? = null,
+    /** Recovery copies never enter an automatic delivery queue. */
+    val recoveryOnly: Boolean = false,
 )
 
-/** A queued note warrants operator attention after one failed retry or five minutes. */
+/** Ownership holds need attention immediately; other notes after one failed retry or five minutes. */
 internal fun pendingNoteNeedsAttention(note: PendingNote, now: Instant = Instant.now()): Boolean {
+    if (note.recoveryOnly || note.ownerKey == null || note.lastFailure == NotesRepository.ORIGINAL_PAIRING_NOTE) return true
     if (note.retryCount > 0) return true
     val captured = runCatching { Instant.parse(note.capturedAt) }.getOrNull() ?: return true
     return !captured.isAfter(now) && Duration.between(captured, now) >= PENDING_WARNING_AGE
@@ -106,7 +111,7 @@ internal val PENDING_WARNING_AGE: Duration = Duration.ofMillis(PENDING_WARNING_A
  */
 class PendingNotesStore(context: Context) {
 
-    private val helper: SQLiteOpenHelper = object : SQLiteOpenHelper(context, DB_NAME, null, 7) {
+    private val helper: SQLiteOpenHelper = object : SQLiteOpenHelper(context, DB_NAME, null, 8) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 """CREATE TABLE $TABLE (
@@ -124,7 +129,9 @@ class PendingNotesStore(context: Context) {
                     $COL_TASK_ID TEXT,
                     $COL_TIME_ZONE_ID TEXT,
                     $COL_UTC_OFFSET_SECONDS INTEGER,
-                    $COL_RECORDING_ID TEXT
+                    $COL_RECORDING_ID TEXT,
+                    $COL_OWNER_KEY TEXT,
+                    $COL_RECOVERY_ONLY INTEGER NOT NULL DEFAULT 0
                 )""",
             )
         }
@@ -168,6 +175,11 @@ class PendingNotesStore(context: Context) {
                 // marked moment came from. It stays so the schema keeps its version.
                 db.execSQL("ALTER TABLE $TABLE ADD COLUMN $COL_RECORDING_ID TEXT")
             }
+            // Existing rows do not prove which gateway captured them.
+            if (oldVersion < 8) {
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN $COL_OWNER_KEY TEXT")
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN $COL_RECOVERY_ONLY INTEGER NOT NULL DEFAULT 0")
+            }
         }
     }
 
@@ -182,9 +194,13 @@ class PendingNotesStore(context: Context) {
         language: String? = null,
         taskId: String? = null,
         zone: CaptureZone? = null,
+        ownerKey: String? = null,
+        recoveryOnly: Boolean = false,
     ): Unit =
         withContext(Dispatchers.IO) {
             val values = ContentValues().apply {
+                put(COL_OWNER_KEY, ownerKey)
+                put(COL_RECOVERY_ONLY, if (recoveryOnly) 1 else 0)
                 put(COL_NOTE_ID, noteId)
                 put(COL_TEXT, text)
                 put(COL_CAPTURED_AT, capturedAt)
@@ -222,6 +238,8 @@ class PendingNotesStore(context: Context) {
                 COL_TASK_ID,
                 COL_TIME_ZONE_ID,
                 COL_UTC_OFFSET_SECONDS,
+                COL_OWNER_KEY,
+                COL_RECOVERY_ONLY,
             ),
             null,
             null,
@@ -229,6 +247,8 @@ class PendingNotesStore(context: Context) {
             null,
             "$COL_ID ASC",
         ).use { cursor ->
+            val recoveryIdx = cursor.getColumnIndexOrThrow(COL_RECOVERY_ONLY)
+            val ownerIdx = cursor.getColumnIndexOrThrow(COL_OWNER_KEY)
             val taskIdx = cursor.getColumnIndexOrThrow(COL_TASK_ID)
             val idIdx = cursor.getColumnIndexOrThrow(COL_ID)
             val noteIdIdx = cursor.getColumnIndexOrThrow(COL_NOTE_ID)
@@ -245,6 +265,8 @@ class PendingNotesStore(context: Context) {
             val offsetIdx = cursor.getColumnIndexOrThrow(COL_UTC_OFFSET_SECONDS)
             while (cursor.moveToNext()) {
                 rows += PendingNote(
+                    ownerKey = if (cursor.isNull(ownerIdx)) null else cursor.getString(ownerIdx),
+                    recoveryOnly = cursor.getInt(recoveryIdx) != 0,
                     id = cursor.getLong(idIdx),
                     noteId = cursor.getString(noteIdIdx),
                     text = cursor.getString(textIdx),
@@ -256,7 +278,8 @@ class PendingNotesStore(context: Context) {
                     audio = if (cursor.isNull(audioIdx) || cursor.isNull(mimeIdx)) {
                         null
                     } else {
-                        VoiceNoteAudio(File(cursor.getString(audioIdx)), cursor.getString(mimeIdx))
+                        VoiceNoteAudio(File(cursor.getString(audioIdx)), cursor.getString(mimeIdx),
+                            ownerKey = if (cursor.isNull(ownerIdx)) null else cursor.getString(ownerIdx))
                     },
                     language = if (cursor.isNull(languageIdx)) null else cursor.getString(languageIdx),
                     taskId = if (cursor.isNull(taskIdx)) null else cursor.getString(taskIdx),
@@ -283,14 +306,11 @@ class PendingNotesStore(context: Context) {
             )
         }
 
-    /**
-     * Keeps a voice note as a plain text note: its audio was refused (the gateway cannot
-     * transcribe voice notes) and has been deleted, so later drains send the text alone.
-     */
-    suspend fun dropAudio(id: Long): Unit = withContext(Dispatchers.IO) {
+    /** Retain a permanently refused voice capture for explicit recovery, never another automatic send. */
+    suspend fun markRecoveryOnly(id: Long, attemptedAt: String, reason: String): Unit = withContext(Dispatchers.IO) {
         helper.writableDatabase.execSQL(
-            "UPDATE $TABLE SET $COL_AUDIO_PATH = NULL, $COL_AUDIO_MIME = NULL WHERE $COL_ID = ?",
-            arrayOf<Any>(id),
+            "UPDATE $TABLE SET $COL_RECOVERY_ONLY = 1, $COL_LAST_ATTEMPT_AT = ?, $COL_LAST_FAILURE = ? WHERE $COL_ID = ?",
+            arrayOf<Any>(attemptedAt, reason, id),
         )
     }
 
@@ -299,6 +319,8 @@ class PendingNotesStore(context: Context) {
         helper.writableDatabase.delete(TABLE, "$COL_ID = ?", arrayOf(id.toString()))
         Unit
     }
+
+    internal fun close() = helper.close()
 
     private companion object {
         const val DB_NAME = "omnesis_pending_notes.db"
@@ -318,5 +340,7 @@ class PendingNotesStore(context: Context) {
         const val COL_TIME_ZONE_ID = "captured_time_zone_id"
         const val COL_UTC_OFFSET_SECONDS = "captured_utc_offset_seconds"
         const val COL_RECORDING_ID = "recording_id"
+        const val COL_OWNER_KEY = "owner_key"
+        const val COL_RECOVERY_ONLY = "recovery_only"
     }
 }

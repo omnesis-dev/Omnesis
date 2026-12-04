@@ -65,7 +65,7 @@ struct WatchDemoAutoPilot: ViewModifier {
             await Self.waitForFile(Self.readyMarker, pollsOf: .milliseconds(100), upTo: 150)
             try? await Task.sleep(for: .seconds(Self.leadIn))
 
-            WatchAskRouter.shared.submit(question: question)
+            WatchAskRouter.shared.submit(question: question, owner: WatchLink.shared.captureOwner)
 
             // The relay's own ceiling is 70s, so outwait it rather than
             // cutting the clip while the wrist is still spinning.
@@ -159,9 +159,9 @@ enum WatchStateStaging {
     /// filed under the wrong name is worse than no screenshot.
     static let known = [
         "idle", "received", "thinking", "searching", "reading",
-        "widest", "long-question", "answered", "working", "failed",
+        "widest", "long-question", "answered", "working", "failed", "ask-recovery",
         "note-idle", "note-done",
-        "capture-listening", "capture-follow-up", "capture-auto", "capture-ready", "capture-sent", "capture-error",
+        "capture-listening", "capture-follow-up", "capture-auto", "capture-ready", "capture-sent", "capture-held", "capture-error",
     ]
 
     /// How long a staged state is given to settle before its capture.
@@ -209,6 +209,8 @@ enum WatchStateStaging {
             WatchAskRouter.shared.answered(outcome: .stillWorking)
         case "failed":
             WatchAskRouter.shared.answered(outcome: .phoneUnreachable)
+        case "ask-recovery":
+            WatchAskRouter.shared.retainUnsavedQuestion("Where is the bicycle?", announce: false)
         case "long-question":
             WatchAskRouter.shared.stage(
                 question: longQuestion,
@@ -226,6 +228,9 @@ enum WatchStateStaging {
         case "capture-follow-up": WatchComplicationCapture.shared.stage(.recording, followUp: true)
         case "capture-auto": WatchComplicationCapture.shared.stage(.recording, automatic: true)
         case "capture-ready": WatchComplicationCapture.shared.stage(.ready)
+        case "capture-held":
+            WatchVoiceCapture.shared.phoneCaptureSupportChanged(false, hasPending: true)
+            WatchComplicationCapture.shared.stage(.sent(.note))
         case "capture-sent": WatchComplicationCapture.shared.stage(.sent(.note))
         case "capture-error": WatchComplicationCapture.shared.stage(.failed)
         default: WatchComplicationCapture.shared.stage(.recording)

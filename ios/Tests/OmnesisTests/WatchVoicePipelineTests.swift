@@ -46,7 +46,8 @@ final class WatchVoicePipelineTests: XCTestCase {
         WatchVoiceRecording(
             ref: ref,
             captureTime: NoteCaptureTime(capturedAt: now, timeZoneId: "Europe/London", utcOffsetSeconds: 0),
-            locale: "en_GB"
+            locale: "en_GB",
+            owner: NotePairingOwner(baseURL: URL(string: "https://gateway.example.test")!, deviceId: "watch-device")
         ).metadata
     }
 
@@ -65,8 +66,7 @@ final class WatchVoicePipelineTests: XCTestCase {
     private func pipeline(
         onDevice: String?,
         record: Record,
-        saves: Bool = true,
-        claimed: Set<String> = []
+        saves: Bool = true
     )
         -> WatchVoicePipeline {
         WatchVoicePipeline(
@@ -77,16 +77,17 @@ final class WatchVoicePipelineTests: XCTestCase {
             saveVoiceNote: { text, _, id, audio in
                 let bytes = (try? Data(contentsOf: audio.file))?.count ?? 0
                 record.add("voice note \(id) [\(text)] \(bytes) bytes \(audio.locale ?? "-")")
-                try? FileManager.default.removeItem(at: audio.file)
+                if saves { try? FileManager.default.removeItem(at: audio.file) }
                 return saves
             },
             notify: { record.add($0 == .voiceNoteFailed ? "notify: failed" : "notify: other") },
-            claim: { !claimed.contains($0) }
+            claim: { _ in true }
         )
     }
 
     private var inboxIsEmpty: Bool {
-        ((try? FileManager.default.contentsOfDirectory(atPath: inbox.directory.path)) ?? []).isEmpty
+        !((try? FileManager.default.contentsOfDirectory(atPath: inbox.directory.path)) ?? [])
+            .contains { !["receipts", "custody-v1"].contains($0) }
     }
 
     func testTheDevicesTranscriptRidesTheVoiceNote() async throws {
@@ -118,17 +119,38 @@ final class WatchVoicePipelineTests: XCTestCase {
 
         XCTAssertEqual(outcome, .failed)
         XCTAssertEqual(record.all.last, "notify: failed")
-        XCTAssertTrue(inboxIsEmpty)
+        XCTAssertFalse(inboxIsEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inbox.audioURL(item.id).path))
     }
 
     func testARecordingIsSavedOnce() async throws {
         let record = Record()
-        let item = try received(ref: "repeat")
-        let outcome = await pipeline(onDevice: spoken, record: record, claimed: ["repeat"]).handle(item, inbox: inbox)
+        let ref = UUID().uuidString
+        try inbox.recordDurableCustody(ref)
+        let item = try received(ref: ref)
+        let outcome = await pipeline(onDevice: spoken, record: record).handle(item, inbox: inbox)
 
         XCTAssertEqual(outcome, .dropped(.duplicate))
         XCTAssertTrue(record.all.isEmpty)
         XCTAssertTrue(inboxIsEmpty)
+    }
+
+    func testLegacySeenRecordingIsRetainedForManualRecovery() async throws {
+        let ref = UUID().uuidString
+        try inbox.complete(ref)
+        let item = try received(ref: ref)
+        let record = Record()
+        let outcome = await pipeline(onDevice: spoken, record: record).handle(item, inbox: inbox)
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertTrue(record.all.isEmpty)
+        XCTAssertFalse(inbox.hasDurableCustody(ref))
+        let pending = PendingNoteStore(directory: directory.appendingPathComponent("manual"))
+        let retained = try XCTUnwrap(inbox.claimLeftovers().first)
+        let accepted = await inbox.holdForRecovery(retained, store: pending, forceManual: true)
+        XCTAssertTrue(accepted)
+        let notes = await pending.list()
+        XCTAssertEqual(notes.first?.deliveryDiagnostics?.lastFailure.kind, .manualRecovery)
+        XCTAssertTrue(inbox.hasDurableCustody(ref))
     }
 
     func testMalformedMetadataIsDropped() async throws {
@@ -168,7 +190,7 @@ final class WatchVoicePipelineTests: XCTestCase {
     }
 
     /// An item that keeps ending the process is given up, with a notice.
-    func testAnItemThatNeverFinishesIsGivenUp() async throws {
+    func testAnItemThatExhaustedProcessingIsRetainedForRecovery() async throws {
         var item = try received()
         item.state.attempts = WatchVoicePipeline.maxAttempts
         try inbox.save(item)
@@ -178,7 +200,7 @@ final class WatchVoicePipelineTests: XCTestCase {
 
         XCTAssertEqual(outcome, .dropped(.exhausted))
         XCTAssertEqual(record.all, ["notify: failed"])
-        XCTAssertTrue(inboxIsEmpty)
+        XCTAssertFalse(inboxIsEmpty)
     }
 
     /// A scan running while an item is being worked on leaves it alone.
@@ -214,10 +236,91 @@ final class WatchVoicePipelineTests: XCTestCase {
     func testOrphanFilesAreSwept() throws {
         try FileManager.default.createDirectory(at: inbox.directory, withIntermediateDirectories: true)
         try Data([1]).write(to: inbox.directory.appendingPathComponent("lonely.m4a"))
-        let state = WatchVoiceInbox.State(metadata: metadata(ref: "gone"), transcript: spoken)
+        let state = WatchVoiceInbox.State(metadata: metadata(ref: "gone"), owner: nil, transcript: spoken)
         try JSONEncoder().encode(state).write(to: inbox.directory.appendingPathComponent("handed-over.json"))
 
         XCTAssertTrue(inbox.claimLeftovers().isEmpty)
         XCTAssertTrue(inboxIsEmpty)
+    }
+}
+
+extension WatchVoicePipelineTests {
+    func testWatchOwnerSurvivesInboxRestartAndMismatchedPairingNeverProcessesAudio() async throws {
+        let item = try received()
+        let owner = try XCTUnwrap(item.state.owner)
+        let restarted = WatchVoiceInbox(directory: directory.appendingPathComponent("inbox", isDirectory: true))
+        let restored = try XCTUnwrap(restarted.claimLeftovers().first)
+        XCTAssertEqual(restored.state.owner, owner)
+        let record = Record()
+        var worker = pipeline(onDevice: spoken, record: record)
+        worker.ownerIsCurrent = { _ in false }
+        let result = await worker.handle(restored, inbox: restarted)
+        XCTAssertEqual(result, .failed)
+        XCTAssertTrue(record.all.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: restarted.audioURL(item.id).path))
+        XCTAssertEqual(restarted.claimLeftovers().count, 1)
+    }
+
+    func testLegacyUnownedWatchAudioIsRetainedWithoutTranscriptionOrUpload() async throws {
+        let file = directory.appendingPathComponent("legacy.m4a")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: file)
+        let recording = WatchVoiceRecording(ref: UUID().uuidString, captureTime: .now(), locale: "en_GB")
+        let item = try XCTUnwrap(inbox.admit(file: file, metadata: recording.metadata))
+        let record = Record()
+        let result = await pipeline(onDevice: spoken, record: record).handle(item, inbox: inbox)
+        XCTAssertEqual(result, .failed)
+        XCTAssertTrue(record.all.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inbox.audioURL(item.id).path))
+    }
+}
+
+extension WatchVoicePipelineTests {
+    func testPairingSwitchDuringTranscriptionRetainsAudioWithoutSaveOrReceipt() async throws {
+        let item = try received()
+        let session = NoteDeliverySession()
+        let record = Record()
+        var worker = WatchVoicePipeline(
+            transcribeOnDevice: { _, _ in session.invalidate()
+                return "Local transcript"
+            },
+            saveVoiceNote: { _, _, _, _ in record.add("unexpected upload")
+                return true
+            },
+            notify: { _ in record.add("notification") },
+            claim: { _ in true }
+        )
+        worker.ownerIsCurrent = { _ in session.isCurrent }
+        let result = await worker.handle(item, inbox: inbox)
+        XCTAssertEqual(result, .failed)
+        XCTAssertTrue(record.all.isEmpty)
+        XCTAssertFalse(try inbox.wasCompleted(XCTUnwrap(WatchVoiceRecording(metadata: item.state.metadata)).ref))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inbox.audioURL(item.id).path))
+    }
+}
+
+extension WatchVoicePipelineTests {
+    func testOldWatchRecordingMovesToDurablePhoneRecoveryWithoutAdoptingPairing() async throws {
+        let file = directory.appendingPathComponent("older-watch.m4a")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let bytes = Data([4, 5, 6])
+        try bytes.write(to: file)
+        let recording = WatchVoiceRecording(ref: UUID().uuidString, captureTime: .now(), locale: "en_GB")
+        let item = try XCTUnwrap(inbox.admit(file: file, metadata: recording.metadata))
+        let pendingDirectory = directory.appendingPathComponent("pending")
+        let accepted = await inbox.holdForRecovery(item, store: PendingNoteStore(directory: pendingDirectory))
+        XCTAssertTrue(accepted)
+        let reopened = PendingNoteStore(directory: pendingDirectory)
+        let notes = await reopened.list()
+        let note = try XCTUnwrap(notes.first)
+        XCTAssertNil(note.owner)
+        XCTAssertEqual(note.noteId, recording.ref.lowercased())
+        let retainedAudio = await reopened.audioFile(for: note.id)
+        let audio = try XCTUnwrap(retainedAudio)
+        XCTAssertEqual(try Data(contentsOf: audio), bytes)
+        XCTAssertEqual(note.deliveryDiagnostics?.lastFailure.kind, .ownerUnknown)
+        XCTAssertTrue(note.warrantsDeliveryWarning())
+        XCTAssertTrue(inbox.hasDurableCustody(recording.ref))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: inbox.audioURL(item.id).path))
     }
 }

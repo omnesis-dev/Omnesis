@@ -44,11 +44,14 @@ class MainActivity : ComponentActivity(), MicPermissionGate.Host {
 
     /** What the text being entered on the system input screen is for, while that screen is up. */
     private var textInputPurpose: TextInputPurpose? = null
+    private var textInputOwner: String? = null
     private val textInput = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val purpose = textInputPurpose ?: return@registerForActivityResult
         textInputPurpose = null
+        val capturedOwner = textInputOwner
+        textInputOwner = null
         val entered = result.data?.let(RemoteInput::getResultsFromIntent)?.getCharSequence(TEXT_INPUT_KEY)
-        container.core.textEntered(purpose, entered?.toString())
+        container.core.textEntered(purpose, entered?.toString(), capturedOwner)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +61,7 @@ class MainActivity : ComponentActivity(), MicPermissionGate.Host {
         textInputPurpose = savedInstanceState?.getString(STATE_TEXT_INPUT_PURPOSE)?.let { saved ->
             TextInputPurpose.entries.firstOrNull { it.name == saved }
         }
+        textInputOwner = savedInstanceState?.getString(STATE_TEXT_INPUT_OWNER)
         // A restored screen is handed the intent that first opened it, which
         // nobody pressed just now.
         if (savedInstanceState == null) open(intent)
@@ -70,6 +74,7 @@ class MainActivity : ComponentActivity(), MicPermissionGate.Host {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         textInputPurpose?.let { outState.putString(STATE_TEXT_INPUT_PURPOSE, it.name) }
+        outState.putString(STATE_TEXT_INPUT_OWNER, textInputOwner)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -119,7 +124,7 @@ class MainActivity : ComponentActivity(), MicPermissionGate.Host {
     private fun perform(effect: WatchEffect) {
         when (effect) {
             WatchEffect.Leave -> leaveForWatchFace()
-            is WatchEffect.RequestTextInput -> openTextInput(effect.purpose)
+            is WatchEffect.RequestTextInput -> openTextInput(effect.purpose, effect.ownerKey)
         }
     }
 
@@ -131,7 +136,8 @@ class MainActivity : ComponentActivity(), MicPermissionGate.Host {
         finishAndRemoveTask()
     }
 
-    private fun openTextInput(purpose: TextInputPurpose) {
+    private fun openTextInput(purpose: TextInputPurpose, ownerKey: String?) {
+        if (textInputPurpose != null) return
         val label = when (purpose) {
             TextInputPurpose.QUESTION -> WearLine.ASK.text
             TextInputPurpose.NOTE -> WearLine.NOTE_TITLE.text
@@ -143,9 +149,11 @@ class MainActivity : ComponentActivity(), MicPermissionGate.Host {
         )
         try {
             textInputPurpose = purpose
+            textInputOwner = ownerKey
             textInput.launch(request)
         } catch (_: ActivityNotFoundException) {
             textInputPurpose = null
+            textInputOwner = null
             WearLog.error("This watch has no text input to open")
             container.haptics.play(WatchHaptic.FAILURE)
         }
@@ -156,6 +164,7 @@ class MainActivity : ComponentActivity(), MicPermissionGate.Host {
         const val EXTRA_ROUTE = "dev.omnesis.android.wear.extra.ROUTE"
         private const val TEXT_INPUT_KEY = "text"
         private const val STATE_TEXT_INPUT_PURPOSE = "textInputPurpose"
+        private const val STATE_TEXT_INPUT_OWNER = "textInputOwner"
 
         /**
          * Whether a launch asks for the recorder: its data, or failing that

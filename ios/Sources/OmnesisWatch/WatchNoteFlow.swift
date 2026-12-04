@@ -29,9 +29,9 @@ final class WatchNoteRouter {
 
     private(set) var state: State = .idle
 
-    func submit(text: String) {
+    func submit(text: String, owner: NotePairingOwner?) {
         WatchComplicationCapture.shared.cancel()
-        let message = WatchNoteWire.request(text: text, captureTime: .now(), ref: UUID().uuidString)
+        let message = WatchNoteWire.request(text: text, captureTime: .now(), ref: UUID().uuidString, owner: owner)
         do {
             try WatchVoiceOutbox.shared.add(textNote: message)
         } catch {
@@ -98,9 +98,13 @@ struct WatchNoteView: View {
     private func settled(text: String, sent: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if sent {
-                Label("Sent to your iPhone", systemImage: "checkmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.green)
+                Label(
+                    WatchVoiceCapture.shared.waitingForPhoneUpdate ? "Kept on Watch. Update/open the iPhone app." : "Sent to your iPhone",
+                    systemImage: "checkmark.circle.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(.green)
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 Label("Couldn't save", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)

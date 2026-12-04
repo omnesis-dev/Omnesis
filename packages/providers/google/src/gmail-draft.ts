@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Caleb Sima
 
 /**
- * The external id of a Gmail draft's document. A draft is indexed under its own
- * id, never its message's: the message id is what the sent mail keeps once the
- * draft is sent, and the sent mail is a document of its own.
+ * The namespace used by collectors that already wrote a draft-id cursor.
+ * Keep those identities, including their permanent deletions. Released/bare
+ * cursors instead anchor to the original raw message id, which older gateways
+ * already know; neither identity may change when the draft is edited.
  */
 export function gmailDraftExternalId(draftId: string): string {
   return `gmail-draft:${draftId}`;

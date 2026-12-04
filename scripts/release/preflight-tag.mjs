@@ -10,6 +10,7 @@ import { formatVerdict, fullCiVerdict, rerunCommand } from "./ci-verdict.mjs";
 import { OVERRIDE_FLAG, checkInstallE2eGate } from "./install-e2e-gate.mjs";
 import { releasePointers } from "./highest-version.mjs";
 import { ALLOW_SCHEMA_CHANGE_FLAG, patchSchemaChange } from "./patch-schema-check.mjs";
+import { checkUpgradeCompatibility } from "./upgrade-compat-gate.mjs";
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -68,11 +69,12 @@ function runGit(root, args) {
  * main's own. A minor line is released from one branch only: a tag whose line
  * already has a release HEAD does not contain is refused.
  *
- * Two workflow verdicts are read from the Actions API. The exact commit must
+ * Three workflow verdicts are read from the Actions API. The exact commit must
  * have a green `full-validation` run — release verification re-checks it, so
  * nothing overrides it here. And the install/update lanes on `main` must not
  * be red (`install-e2e-gate.mjs`); `allowFailedInstallE2e` overrides only that
- * refusal, for an emergency release.
+ * refusal, for an emergency release. Historical upgrade compatibility must
+ * also pass on this exact commit; neither override skips that evidence.
  */
 export function preflightTag(
   root = defaultRoot,
@@ -159,6 +161,7 @@ export function preflightTag(
   const notes = [
     ...where,
     formatVerdict(verdict),
+    checkUpgradeCompatibility(root, sha, { gh, ref: branch }),
     ...checkInstallE2eGate(root, { allowFailed: allowFailedInstallE2e, gh }),
   ];
   return { sha, notes };

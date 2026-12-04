@@ -25,4 +25,5 @@ class TaskCompletionCapture(
     val subject: String,
     val save: suspend (String) -> String?,
     val kind: TaskNoteKind = TaskNoteKind.COMPLETE,
+    val saveForOwner: suspend (String, String?) -> String? = { text, _ -> save(text) },
 )

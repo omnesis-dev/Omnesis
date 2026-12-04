@@ -773,7 +773,7 @@ describe("AppleIMessageSource incremental snapshot", () => {
       expect(later.presentExternalIds).toBeUndefined();
     }, 120_000);
 
-    test("a data cutoff moving later and then earlier reads only the days between", async () => {
+    test("a data cutoff moving later and then earlier retains history and reads only the days between", async () => {
       const at = (days: number) => new Date(NOW - days * DAY_MS).toISOString();
       seedHistory(fx, random(909), 1500);
       provider = await fx.provider();
@@ -790,12 +790,19 @@ describe("AppleIMessageSource incremental snapshot", () => {
           scopes.push(scope);
           return sign(db, cutoffNs, scope);
         });
-        const expected = await freshSync({ cutoff });
+        // Import limits do not remove already indexed history. A fresh limited
+        // import supplies updates and additions while the held older records stay.
+        const retained = new Map(gateway.sorted().map((doc) => [doc.externalId, doc]));
+        for (const doc of await freshSync({ cutoff })) retained.set(doc.externalId, doc);
+        const expected = [...retained.values()].sort((a, b) =>
+          a.externalId.localeCompare(b.externalId),
+        );
         for (let run = 0; run < 10 && !isEqual(gateway.sorted(), expected); run++) {
           cursor = await syncCycle(source, cursor, gateway);
         }
         expect(describeDifference(gateway.sorted(), expected), cutoff).toBe("");
         expect(scopes).not.toContain("all");
+        expect(gateway.deleted).toEqual([]);
       }
     }, 120_000);
 

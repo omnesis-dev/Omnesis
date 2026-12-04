@@ -1,5 +1,25 @@
 # @omnesis/provider-google
 
+## 0.9.0
+
+### Patch Changes
+
+- f9e2b89: Preserve Gmail draft identities across collector upgrades, edits and in-place resyncs so unchanged drafts deleted for good do not return under a new identity. Retain existing draft namespace identities and protect sent mail when retiring legacy raw draft identities.
+
+  Disabling draft indexing removes tracked drafts without making draft requests. Older untracked copies can remain and may need manual removal.
+
+  Older collectors can discard the added identity tracking. Unrecorded older revision aliases cannot be reconstructed, and deleting a legacy raw draft identity for good can also suppress sent mail that retains that same message id.
+
+- 78d3a33: Reconcile an indexed Gmail draft when it is sent or discarded between listing and reading it, while protecting ordinary sent mail. Keep its reconciliation bookmark when a successful reply is unreadable, so a later sync can update or remove the saved draft.
+
+  Preserve raw-message draft identities from released cursors during the first reconciliation after an upgrade, even when mail history has no changes. Only confirmed draft revisions that are not active identity anchors are eligible for raw-copy cleanup; ordinary sent mail is protected.
+
+- Updated dependencies [7462b90]
+  - @omnesis/core@0.9.0
+  - @omnesis/config@0.9.0
+  - @omnesis/source-sdk@0.9.0
+  - @omnesis/types@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

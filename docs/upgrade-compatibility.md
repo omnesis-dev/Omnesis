@@ -1,0 +1,108 @@
+# Historical upgrade compatibility
+
+`.github/workflows/upgrade-compatibility.yml` runs once daily on main and on
+manual dispatch for any branch. It checks an immutable candidate against actual
+historical release code, with isolated dependencies, gateways and state. It
+never publishes packages or tags and never reads an installed configuration.
+
+## Cohort and evidence
+
+The coverage floor is `v0.7.0`. Each minor line contributes its first stable
+release and its newest stable patch, deduplicated and sorted by numeric version.
+For example, `v0.7.0`, `v0.7.8`, `v0.8.0` and `v0.8.1` are four independent
+jobs. Intermediate patches remain covered by their ordinary regression tests;
+this is a representative historical cohort, not every patch ever published.
+New minor lines join automatically when their stable tags appear.
+
+A maintenance release tests versions no higher than its candidate version. A
+main run refuses when main's product version is behind a published release;
+record that release with `release -- sync-main` before qualification, rather
+than silently omitting it. A tag pointing to the candidate commit itself is
+excluded: running the same binary against itself proves no historical upgrade.
+An empty cohort is a failure.
+
+The planner records the candidate SHA and every tag's peeled commit SHA once.
+Matrix jobs check out those commits, install each checkout's own lockfile, and
+verify clean, unchanged checkouts before and after testing. They do not relabel
+candidate code as an older version. Each baseline job has its own timeout and
+failure result; one failure does not cancel the other baselines.
+
+## What the journeys prove
+
+| Journey                  | Evidence                                                                                                                                                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stored-state upgrade     | Released CRUD functions create real old schemas and fictional data; candidate code migrates the same files. Both plaintext and encrypted SQLite are checked.                                                                         |
+| Preserved state          | Documents and identities, permanent document deletions, source membership, cursor/epoch records, notes, people, access levels, grants and credentials retain their historical values and authority. Revoked authority stays revoked. |
+| Other persisted state    | Historical analytics records remain readable and update in place. Indexer and per-source sync settings retain their configured values.                                                                                               |
+| Migration convergence    | Upgraded schema matches a fresh candidate schema; integrity and foreign keys hold; another open is idempotent. New writes preserve existing document identity and cursor continuity.                                                 |
+| Gateway upgraded first   | A historical collector's actual HTTP, WebSocket and sync engine code continues against a candidate gateway, using its existing device credential and source cursor.                                                                  |
+| Running peers            | A second historical collector remains alive beside the other peer, observes gateway shutdown, reconnects automatically, and retains its identity and documents beside upgraded peers.                                                |
+| Collector upgraded first | The candidate collector's actual clients and sync engine operate against the historical gateway. The fixture substitutes only an external source's upstream data.                                                                    |
+| Existing MCP connections | Historical OAuth registration and authorization, actual client SDK reads, restricted-source denial, Notes denial and refresh credentials continue across gateway replacement.                                                        |
+| Browser capture          | Each release's actual extension push modules retain credentials and queue state, send documents and visit rows, update existing content and preserve the web-only grant boundary.                                                    |
+
+The state probe's stored cursor sentinel proves persistence and generic
+continuation; it does not prove every provider understands every historical
+provider-specific cursor. Provider bootstrap/incremental/snapshot tests and
+source-contract E2E remain necessary. The permanent-deletion probe replays the
+original item key; a provider that changes external IDs also needs suppression
+tests against its released identity formats. Inference is never used by these probes.
+
+These Node journeys do not execute whole iOS/Android apps, physical devices,
+Chrome's full UI, or installed OpenClaw/Hermes hosts. Their protocol and pure
+logic tests, native lanes, browser E2E and host integration tests remain separate
+release evidence. Capability fallbacks must still be reviewed for new native
+surfaces. A green historical cohort complements the full validation suite and
+installer lanes; it does not replace them or establish universal version
+compatibility.
+
+## Running and qualifying
+
+```sh
+gh workflow run upgrade-compatibility.yml --ref release/0.9
+```
+
+The workflow has no reduced-cohort input. Read the run's `head_sha`: if the
+branch advanced before dispatch, that run qualifies the new tip, not the SHA you
+previously reviewed. A candidate fix, version commit, merge or rebase requires
+new evidence on its resulting commit.
+
+For local investigation, install real locked dependencies in separate clean
+baseline and candidate checkouts, and use the host's normal E2E admission:
+
+```sh
+node scripts/upgrade-compat/run.mjs \
+  --baseline-checkout /tmp/upgrade-baseline \
+  --candidate-checkout /tmp/upgrade-candidate \
+  --baseline-tag v0.8.1 --baseline-sha <baseline-commit-sha> \
+  --candidate-sha <candidate-commit-sha> --output /tmp/upgrade-results
+```
+
+The output directory must be new or empty and outside both checkouts. It holds
+fictional test state and diagnostics. CI uploads only allowlisted summary
+reports, never database files, raw process logs, credentials or actor inputs.
+Production Omnesis domains are blocked for both runtimes, and test runtime mode
+and isolated configuration are explicit. Failed runs retain private scratch
+for diagnosis; remove only a run's owned scratch after its processes have ended.
+
+`release -- tag` and the tag-triggered release workflow both require a passing
+historical run on the exact release SHA. They read the latest eligible run and
+its exact attempt's jobs. Every currently selected baseline tag and SHA must
+have a unique successful job, alongside successful cohort and verdict jobs.
+New baseline tags or moved tags invalidate stale cohort evidence. Missing,
+failed, cancelled, partial and unreadable evidence is a refusal; the installer
+and schema override flags cannot skip this gate.
+
+## Downgrades
+
+These are forward-upgrade tests. A structurally readable SQLite file does not
+establish semantic downgrade safety: an old gateway cannot enforce authority
+restrictions or understand state introduced by newer code. The probe reports
+structural hazards for historical table/column/write shapes; it does not bless
+reopening upgraded state with an old binary.
+
+Prefer a forward fix. If reverting is necessary, stop the components and restore
+a coherent pre-upgrade backup using the documented recovery procedure. Backup
+is opt-in (`omnesis update --backup`), not an implicit safety net. Mobile pending
+upload formats and local schemas also evolve; a gateway backup does not restore
+an app's pending uploads. Record those risks in the candidate audit separately.

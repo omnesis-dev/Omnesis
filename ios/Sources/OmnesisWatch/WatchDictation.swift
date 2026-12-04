@@ -37,6 +37,7 @@ enum WatchDictation {
 
     static func start(_ complication: WatchComplication) async {
         guard !presenting else { return }
+        let captureOwner = WatchLink.shared.captureOwner
         WatchComplicationCapture.shared.cancel()
         presenting = true
         generation += 1
@@ -78,7 +79,7 @@ enum WatchDictation {
                 presenting = false
                 // Cancelling dictation leaves the flow's screen as it was.
                 guard let text, !text.isEmpty else { return }
-                submit(text, to: complication)
+                submit(text, to: complication, owner: captureOwner)
             }
         }
     }
@@ -97,10 +98,10 @@ enum WatchDictation {
         WatchVoiceCapture.shared.appDidEnterBackground()
     }
 
-    private static func submit(_ text: String, to complication: WatchComplication) {
+    private static func submit(_ text: String, to complication: WatchComplication, owner: NotePairingOwner?) {
         switch complication {
-        case .ask: WatchAskRouter.shared.submit(question: text)
-        case .note: WatchNoteRouter.shared.submit(text: text)
+        case .ask: WatchAskRouter.shared.submit(question: text, owner: owner)
+        case .note: WatchNoteRouter.shared.submit(text: text, owner: owner)
         }
     }
 

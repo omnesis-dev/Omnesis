@@ -83,6 +83,15 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     /// The gateway dictation gate the iPhone last published, once the session
     /// is active. Nil when there is none — the watch then uses system
     /// dictation.
+    var captureOwner: NotePairingOwner? {
+        guard WCSession.isSupported() else { return nil }
+        return WatchDictationGate(applicationContext: WCSession.default.receivedApplicationContext)?.owner
+    }
+
+    var canTransferCaptures: Bool {
+        WatchOutboxPolicy.canTransferCaptures(to: WatchDictationGate(applicationContext: WCSession.default.receivedApplicationContext))
+    }
+
     func dictationGate() async -> WatchDictationGate? {
         guard WCSession.isSupported() else { return nil }
         WCSession.default.delegate = self
@@ -94,9 +103,8 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     /// drop those that waited too long, and wake a reachable iPhone app so it
     /// receives what is outstanding (`WatchOutboxPolicy`). WatchConnectivity
     /// holds a transfer until the iPhone app runs, and carries it on after
-    /// this app exits; a note leaves the outbox only when the phone confirms
-    /// it — a transfer's `didFinish` without error, or its reply to a live
-    /// message. Returns the refs now carried.
+    /// this app exits. Only a positive versioned acknowledgement of app
+    /// custody releases the local copy. Returns the refs now carried.
     @discardableResult
     func flushOutbox(_ trigger: WatchOutboxPolicy.Trigger) -> Set<String> {
         guard WCSession.isSupported() else { return [] }
@@ -105,24 +113,38 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         outboxLock.lock()
         defer { outboxLock.unlock() }
         let outbox = WatchVoiceOutbox.shared
-        let transfers = session.outstandingFileTransfers
-        let queuedNotes = session.outstandingUserInfoTransfers.filter { WatchNoteWire.text(from: $0.userInfo) != nil }
-        var carried = Set(transfers.compactMap { $0.file.metadata?[WatchVoiceRecording.refKey] as? String })
-            .union(queuedNotes.compactMap { WatchNoteWire.ref(from: $0.userInfo) })
+        let (transfers, queuedNotes) = protectedTransfers(session)
+        var carried = Set(transfers
+            .compactMap { WatchCaptureEnvelope.unwrap($0.file.metadata ?? [:])[WatchVoiceRecording.refKey] as? String })
+            .union(queuedNotes.compactMap { WatchNoteWire.ref(from: WatchCaptureEnvelope.unwrap($0.userInfo)) })
         lock.lock()
         carried.formUnion(liveNoteSends)
         lock.unlock()
         let entries = outbox.entries()
+        let phoneGate = WatchDictationGate(applicationContext: session.receivedApplicationContext)
+        let capable = WatchOutboxPolicy.canTransferCaptures(to: phoneGate)
+        Task { @MainActor in
+            WatchVoiceCapture.shared.phoneCaptureSupportChanged(capable, hasPending: !entries.isEmpty)
+        }
+        guard capable else {
+            // Do not hand private captures to a phone that ignores owners.
+            // Keep the files even past ordinary outbox expiry until it updates.
+            transfers.forEach { $0.cancel() }
+            queuedNotes.forEach { $0.cancel() }
+            scheduleRetry(nil)
+            return []
+        }
         var dropped = 0
-        for (ref, action) in WatchOutboxPolicy.plan(entries, carried: carried, trigger: trigger, now: Date()) {
+        for (ref, action) in WatchOutboxPolicy.plan(entries, carried: carried, trigger: trigger, now: Date(), phoneGate: phoneGate) {
             switch action {
             case .send:
                 guard session.isCompanionAppInstalled, let entry = entries.first(where: { $0.ref == ref }) else { continue }
                 send(entry, ref: ref, session: session)
                 carried.insert(ref)
             case .drop:
-                transfers.filter { $0.file.metadata?[WatchVoiceRecording.refKey] as? String == ref }.forEach { $0.cancel() }
-                queuedNotes.filter { WatchNoteWire.ref(from: $0.userInfo) == ref }.forEach { $0.cancel() }
+                transfers.filter { WatchCaptureEnvelope.unwrap($0.file.metadata ?? [:])[WatchVoiceRecording.refKey] as? String == ref }
+                    .forEach { $0.cancel() }
+                queuedNotes.filter { WatchNoteWire.ref(from: WatchCaptureEnvelope.unwrap($0.userInfo)) == ref }.forEach { $0.cancel() }
                 carried.remove(ref)
                 outbox.drop(ref)
                 dropped += 1
@@ -148,28 +170,35 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     /// channel instead. Every copy carries the note's ref, so the phone saves
     /// it once.
     private func send(_ entry: WatchOutboxPolicy.Entry, ref: String, session: WCSession) {
+        guard canTransferCaptures else { return }
         switch WatchOutboxPolicy.transport(for: entry, phoneReachable: session.isReachable) {
         case .file:
-            session.transferFile(WatchVoiceOutbox.shared.audioURL(ref), metadata: entry.metadata)
+            session.transferFile(WatchVoiceOutbox.shared.audioURL(ref), metadata: WatchCaptureEnvelope.protect(entry.metadata))
         case .queuedTransfer:
-            session.transferUserInfo(Self.queued(entry))
+            session.transferUserInfo(WatchCaptureEnvelope.protect(Self.queued(entry)))
         case .liveMessage:
             lock.lock()
             liveNoteSends.insert(ref)
             lock.unlock()
             session.sendMessage(
-                entry.metadata,
-                replyHandler: { [weak self] _ in
-                    // Any reply means the phone has the note.
-                    self?.liveNoteSettled(ref)
-                    WatchVoiceOutbox.shared.remove(ref)
+                WatchCaptureEnvelope.protect(Self.queued(entry)),
+                replyHandler: { [weak self] reply in
+                    guard let self else { return }
+                    self.liveNoteSettled(ref)
+                    let gate = WatchDictationGate(applicationContext: WCSession.default.receivedApplicationContext)
+                    if WatchCaptureCustodyWire.confirms(ref: ref, message: reply, phoneGate: gate) {
+                        WatchVoiceOutbox.shared.remove(ref)
+                    } else {
+                        WatchVoiceOutbox.shared.recordFailure(ref)
+                        self.flushOutbox(.retry)
+                    }
                 },
                 errorHandler: { [weak self] error in
                     guard let self else { return }
                     self.log.info("Live note send failed, queueing it: \(String(describing: error), privacy: .public)")
                     self.liveNoteSettled(ref)
-                    if WCSession.default.activationState == .activated {
-                        WCSession.default.transferUserInfo(Self.queued(entry))
+                    if self.canTransferCaptures, WCSession.default.activationState == .activated {
+                        WCSession.default.transferUserInfo(WatchCaptureEnvelope.protect(Self.queued(entry)))
                     }
                 }
             )
@@ -198,41 +227,6 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
             guard !Task.isCancelled else { return }
             self?.flushOutbox(.retry)
         }
-    }
-
-    /// Relay a non-empty, trimmed question to the iPhone and return the
-    /// outcome it reports (or a watch-local relay failure).
-    func relayAsk(question: String, ref: String) async -> SiriAskOutcome {
-        guard WCSession.isSupported() else { return .watchLinkInactive }
-        // A background App Shortcut invocation may run `perform()` without
-        // the app's `init()` (and its `activate()`) ever having run, so set
-        // the delegate here too — otherwise the activation callback would
-        // never reach us and `ensureActivated()` would hang.
-        WCSession.default.delegate = self
-        await ensureActivated()
-        let session = WCSession.default
-        guard session.activationState == .activated else { return .watchLinkInactive }
-        // Activation completing does NOT mean the phone link is usable yet:
-        // `sendMessage` requires `isReachable`, which settles a moment later.
-        // A Siri ask launches this app fresh, so `deliver` waits for the flag
-        // before each send; otherwise the very first send loses that race and
-        // reports an unreachable phone that is actually sitting right there.
-        // A question the user replaced is not queued: its answer would arrive
-        // as a notification about something they have moved on from.
-        return await deliverOrQueue(
-            SiriAskWire.request(question: question, ref: ref),
-            session: session,
-            plan: RelayPlan(unreachable: .phoneUnreachable, queued: .queuedForPhone),
-            onWaking: {
-                WatchAskRouter.shared.report(
-                    activity: SiriAskActivitySnapshot(label: SiriAskActivity.wakingPhoneLabel),
-                    ref: ref
-                )
-            },
-            send: { message, diagnostics in
-                await self.send(message, session: session, ref: ref, diagnostics: diagnostics)
-            }
-        )
     }
 
     /// Send `message` until the phone takes it, answers with anything but
@@ -291,14 +285,15 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         guard !cancelled,
               !diagnostics.phoneCannotReceive,
               session.activationState == .activated,
-              session.isCompanionAppInstalled
+              session.isCompanionAppInstalled,
+              canTransferCaptures
         else { return plan.unreachable }
         let envelope = WatchRelayQueue.Envelope(
             queuedAt: Date(),
             attempts: attempts,
             lastErrorCode: diagnostics.lastErrorCode
         )
-        session.transferUserInfo(WatchRelayQueue.queued(message, envelope: envelope))
+        session.transferUserInfo(WatchCaptureEnvelope.protect(WatchRelayQueue.queued(message, envelope: envelope)))
         log.info("Relay queued for the iPhone after \(attempts, privacy: .public) live attempts")
         return plan.queued
     }
@@ -310,6 +305,7 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         diagnostics: RelayDiagnostics
     ) async
         -> SiriAskOutcome {
+        guard canTransferCaptures else { return .relayFailed }
         let attempt = UUID()
         return await withCheckedContinuation { continuation in
             lock.lock()
@@ -318,7 +314,7 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
             lock.unlock()
             displaced?.continuation.resume(returning: .phoneUnreachable)
             session.sendMessage(
-                message,
+                WatchCaptureEnvelope.protect(message),
                 replyHandler: { [weak self] reply in
                     self?.resolveRelay(SiriAskWire.outcome(from: reply), ref: ref, attempt: attempt)
                 },
@@ -449,22 +445,25 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         if activationState == .activated { flushOutbox(.linkMayHaveChanged) }
     }
 
-    /// A recording transfer ended. Delivered, the note leaves the outbox; a
-    /// failed one stays, and is sent again after a backoff — the next launch,
+    /// A recording transfer ended. The application custody receipt alone
+    /// releases its copy; transport success or failure retries after a backoff — the next launch,
     /// the iPhone becoming reachable, or the backoff running out.
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
-        guard let ref = fileTransfer.file.metadata?[WatchVoiceRecording.refKey] as? String else { return }
+        guard let ref = WatchCaptureEnvelope.unwrap(fileTransfer.file.metadata ?? [:])[WatchVoiceRecording.refKey] as? String
+        else { return }
         if let error {
             log.error("Recording transfer failed, will retry: \(String(describing: error), privacy: .public)")
-            WatchVoiceOutbox.shared.recordFailure(ref)
-            flushOutbox(.retry)
-        } else {
-            WatchVoiceOutbox.shared.remove(ref)
         }
+        WatchVoiceOutbox.shared.recordFailure(ref)
+        flushOutbox(.retry)
     }
 
     /// The iPhone app became reachable: hand over what waits, and wake it
     /// for what is outstanding.
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        flushOutbox(.linkMayHaveChanged)
+    }
+
     func sessionReachabilityDidChange(_ session: WCSession) {
         guard session.isReachable else { return }
         flushOutbox(.linkMayHaveChanged)
@@ -475,23 +474,24 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     }
 
     /// A queued relay ended. A text note the phone received leaves the
-    /// outbox; one that failed stays, and is sent again after a backoff. A
+    /// outbox only after an application custody receipt; transport completion
+    /// alone retains the copy for a backed-off retry. A
     /// queued question is not retried — its answer would come long after it
     /// mattered.
     func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {
-        guard WatchNoteWire.text(from: userInfoTransfer.userInfo) != nil,
-              let ref = WatchNoteWire.ref(from: userInfoTransfer.userInfo)
-        else { return }
+        let payload = WatchCaptureEnvelope.unwrap(userInfoTransfer.userInfo)
+        guard let ref = WatchNoteWire.ref(from: payload) else { return }
         if let error {
             log.error("Queued note transfer failed, will retry: \(String(describing: error), privacy: .public)")
-            WatchVoiceOutbox.shared.recordFailure(ref)
-            flushOutbox(.retry)
-        } else {
-            WatchVoiceOutbox.shared.remove(ref)
         }
+        WatchVoiceOutbox.shared.recordFailure(ref)
+        flushOutbox(.retry)
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        if receiveCustodyAcknowledgement(message) { replyHandler(["received": "1"])
+            return
+        }
         guard message["captureUpdate"] as? String == "answer",
               let ref = message["ref"] as? String,
               let result = SiriAskWire.resultOutcome(from: message) else {
@@ -509,7 +509,21 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        if receiveCustodyAcknowledgement(userInfo) { return }
         _ = receiveCaptureUpdate(userInfo)
+    }
+
+    private func receiveCustodyAcknowledgement(_ message: [String: Any]) -> Bool {
+        let gate = WatchDictationGate(applicationContext: WCSession.default.receivedApplicationContext)
+        guard let ref = WatchCaptureCustodyWire.acceptedRef(from: message, phoneGate: gate) else { return false }
+        for entry in WatchVoiceOutbox.shared.entries() {
+            if let original = entry.ref, UUID(uuidString: original)?.uuidString.lowercased() == ref {
+                WatchVoiceOutbox.shared.remove(original)
+                liveNoteSettled(original)
+            }
+        }
+        flushOutbox(.linkMayHaveChanged)
+        return true
     }
 
     private func receiveCaptureUpdate(_ message: [String: Any]) -> Bool {
@@ -529,6 +543,7 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
     /// else on this channel is ignored — the ask itself travels as a reply to
     /// the watch's own `sendMessage`, never as an inbound message.
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        if receiveCustodyAcknowledgement(message) { return }
         if receiveCaptureUpdate(message) { return }
         if let result = SiriAskWire.resultOutcome(from: message) {
             // A result without a ref comes from a phone build that predates
@@ -542,6 +557,89 @@ final class WatchLink: NSObject, WCSessionDelegate, @unchecked Sendable {
             WatchAskRouter.shared.report(activity: activity.snapshot, ref: activity.ref)
             WatchComplicationCapture.shared.report(activity.snapshot, ref: activity.ref)
         }
+    }
+}
+
+extension WatchLink {
+    /// Replace pre-upgrade flat transfers before counting them as carried.
+    /// A cached capability cannot authorize an old recipient to dispatch them.
+    private func protectedTransfers(_ session: WCSession) -> ([WCSessionFileTransfer], [WCSessionUserInfoTransfer]) {
+        let files = session.outstandingFileTransfers.filter {
+            guard $0.file.metadata?[WatchCaptureEnvelope.key] is String else {
+                let transfer = $0
+                do {
+                    try WatchVoiceOutbox.shared.adoptLegacy(metadata: transfer.file.metadata ?? [:], audio: transfer.file.fileURL) {
+                        transfer.cancel()
+                    }
+                } catch { reportLegacyTransferFailure() }
+                return false
+            }
+            return true
+        }
+        let text = session.outstandingUserInfoTransfers.filter {
+            let payload = WatchCaptureEnvelope.unwrap($0.userInfo)
+            guard WatchNoteWire.text(from: payload) != nil || SiriAskWire.question(from: payload) != nil else { return false }
+            guard $0.userInfo[WatchCaptureEnvelope.key] is String else {
+                let transfer = $0
+                do {
+                    try WatchVoiceOutbox.shared.adoptLegacy(metadata: transfer.userInfo) { transfer.cancel() }
+                } catch { reportLegacyTransferFailure() }
+                return false
+            }
+            return true
+        }
+        return (files, text)
+    }
+
+    private func reportLegacyTransferFailure() {
+        log.error("Could not keep an older capture locally; original OS transfer retained")
+        Task { @MainActor in
+            WatchAskRouter.shared.showRecoveryFailure()
+        }
+    }
+
+    /// Relay a non-empty, trimmed question to the iPhone and return the
+    /// outcome it reports (or a watch-local relay failure).
+    func relayAsk(question: String, ref: String, owner: NotePairingOwner?) async throws -> SiriAskOutcome {
+        let payload = WatchRelayQueue.queued(
+            SiriAskWire.request(question: question, ref: ref, owner: owner),
+            envelope: .init(queuedAt: Date(), attempts: 0, lastErrorCode: nil)
+        )
+        try WatchVoiceOutbox.shared.add(textNote: payload)
+        guard WCSession.isSupported() else { return .watchLinkInactive }
+        // A background App Shortcut invocation may run `perform()` without
+        // the app's `init()` (and its `activate()`) ever having run, so set
+        // the delegate here too — otherwise the activation callback would
+        // never reach us and `ensureActivated()` would hang.
+        WCSession.default.delegate = self
+        await ensureActivated()
+        let session = WCSession.default
+        guard session.activationState == .activated else { return .watchLinkInactive }
+        guard canTransferCaptures else {
+            flushOutbox(.linkMayHaveChanged)
+            return .failed(reason: "Question kept on your Watch. Update and open the iPhone app.")
+        }
+        // Activation completing does NOT mean the phone link is usable yet:
+        // `sendMessage` requires `isReachable`, which settles a moment later.
+        // A Siri ask launches this app fresh, so `deliver` waits for the flag
+        // before each send; otherwise the very first send loses that race and
+        // reports an unreachable phone that is actually sitting right there.
+        // A question the user replaced is not queued: its answer would arrive
+        // as a notification about something they have moved on from.
+        return await deliverOrQueue(
+            payload,
+            session: session,
+            plan: RelayPlan(unreachable: .phoneUnreachable, queued: .queuedForPhone),
+            onWaking: {
+                WatchAskRouter.shared.report(
+                    activity: SiriAskActivitySnapshot(label: SiriAskActivity.wakingPhoneLabel),
+                    ref: ref
+                )
+            },
+            send: { message, diagnostics in
+                await self.send(message, session: session, ref: ref, diagnostics: diagnostics)
+            }
+        )
     }
 }
 

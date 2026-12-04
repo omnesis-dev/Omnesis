@@ -76,7 +76,7 @@ The installer supports **macOS** and **Linux**. The **Windows x64** runtime runs
 curl -fsSL https://omnesis.dev/install.sh | sh
 ```
 
-The installer checks for Node 24.16 or newer within Node 24, or Node 26.1 or newer, and installs Node 24 if needed, installs the newest stable release, sets up TLS, registers the gateway and a collector as background services, and downloads an embedding model. It asks at most a few questions, such as which embedding model to use. [Install](https://omnesis.dev/docs/install) covers the requirements and every flag. `omnesis uninstall` removes it again, all of it or the parts you name, and keeps your data unless you add `--purge`.
+The installer checks for Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, and installs Node 24 if needed, installs the newest stable release, sets up TLS, registers the gateway and a collector as background services, and downloads an embedding model. It asks at most a few questions, such as which embedding model to use. [Install](https://omnesis.dev/docs/install) covers the requirements and every flag. `omnesis uninstall` removes it again, all of it or the parts you name, and keeps your data unless you add `--purge`.
 
 For Docker on a Linux server or NAS, add `--docker --combined` to run the gateway and collector in one container. `--docker --gateway-only` runs a gateway for collectors on other machines. See the [Docker and Unraid guide](https://omnesis.dev/docs/install#docker) for persistent storage, encryption, networking, and the included Compose configuration.
 
@@ -189,7 +189,7 @@ A development checkout is for working on Omnesis; to use it, install with the co
 
 Building a new source? The contract is on [Building sources](https://omnesis.dev/docs/building-sources), and the repository ships a shared `source-review` skill for Codex (`$source-review`) and Claude Code (`/source-review`) (`.agents/skills/source-review/SKILL.md`) that checks a source against it before you open the pull request.
 
-Preparing a release? [The release guide](docs/releasing.md#frozen-release-candidates) describes freezing a candidate while development continues on main. Codex (`$release-candidate`) and Claude Code (`/release-candidate`) share the [release-candidate workflow](.agents/skills/release-candidate/SKILL.md).
+Preparing a release? [The release guide](docs/releasing.md#frozen-release-candidates) describes freezing a candidate while development continues on main. Codex (`$release-candidate`) and Claude Code (`/release-candidate`) share the [release-candidate workflow](.agents/skills/release-candidate/SKILL.md). [Historical upgrade CI](docs/upgrade-compatibility.md) checks actual released runtimes and is required on the exact release commit.
 
 Contributions are covered by a Contributor License Agreement — a copyright assignment plus a relicensing grant; see [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CLA.md`](CLA.md).
 

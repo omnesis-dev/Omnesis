@@ -70,7 +70,7 @@ struct CaptureView: View {
     /// Only system controls and shortcuts opt into Ask/Tell routing.
     let unified: Bool
     var suspended: Bool
-    var onAsk: ((String) -> Void)?
+    var onAsk: ((String, NoteCaptureContext) -> Void)?
     @State var routingFailed = false
     @State var submissionTask: Task<Void, Never>?
     @State var preparedAudio: URL?
@@ -102,6 +102,7 @@ struct CaptureView: View {
     @State var voiceNote = VoiceNoteCaptureState()
     /// The voice note's recording, set up when its first run starts.
     @State var recording: DictationAudioRecorder?
+    @State var noteCaptureContext: NoteCaptureContext?
     @FocusState var keyboardFocused: Bool
 
     enum Phase: Equatable {
@@ -119,7 +120,7 @@ struct CaptureView: View {
         completion: NoteCaptureCompletion? = nil,
         unified: Bool = false,
         suspended: Bool = false,
-        onAsk: ((String) -> Void)? = nil,
+        onAsk: ((String, NoteCaptureContext) -> Void)? = nil,
         speech: SpeechRecognizer = SpeechRecognizer(),
         previewText: String = "",
         previewPhase: Phase = .capturing,
@@ -209,6 +210,7 @@ struct CaptureView: View {
                 })
             }
             .onAppear {
+                _ = contextForDraft()
                 if voiceNoteLimit == nil, completion == nil, taskContext == nil { voiceNoteLimit = store.voiceNoteAudioLimit }
                 // Listen immediately, requesting permission on the first capture.
                 if !suspended, phase == .capturing, speech.state == .idle, !voiceNote.hasRecording,
@@ -428,9 +430,14 @@ struct CaptureView: View {
     }
 
     private func micTapped() {
+        guard preparedAudio == nil else {
+            saveError = "Save or discard the retained recording before recording again."
+            return
+        }
         switch speech.state {
         case .listening: stopDictation()
         case .idle:
+            _ = contextForDraft()
             keyboardFocused = false
             // Snapshot what's already captured/typed — the recognizer
             // resets its transcript on start, and partials compose onto
@@ -466,6 +473,7 @@ struct CaptureView: View {
 
     private func save() async {
         guard canSave else { return }
+        let captureContext = contextForDraft()
         if isVoiceNote, voiceNote.hasRecording {
             await saveVoiceNote()
             return
@@ -478,6 +486,11 @@ struct CaptureView: View {
         keyboardFocused = false
         withAnimation(.easeInOut(duration: 0.15)) { phase = .saving }
         if let completion {
+            guard store.notes.isCurrent(captureContext) else {
+                phase = .capturing
+                saveError = "Pairing changed. Keep this text before reconnecting to its original gateway."
+                return
+            }
             // The Tasks screen confirms the change itself, with Undo.
             if await completion.save(noteText) {
                 close()
@@ -487,7 +500,13 @@ struct CaptureView: View {
             }
             return
         }
-        let outcome = await store.notes.save(text: noteText, surface: surface, captureTime: captureTime, taskId: taskContext?.id)
+        let outcome = await store.notes.save(
+            text: noteText,
+            surface: surface,
+            captureTime: captureTime,
+            taskId: taskContext?.id,
+            captureContext: captureContext
+        )
         await settle(outcome)
     }
 
@@ -629,6 +648,7 @@ extension CaptureView {
     /// capture is a voice note and has no typed text. Every later run adds
     /// to the same recording.
     fileprivate func prepareRecording() {
+        _ = contextForDraft()
         guard recording == nil, preparedAudio == nil, let voiceNoteLimit, text.isEmpty else { return }
         let recording = DictationAudioRecorder(maxAudioBytes: voiceNoteLimit)
         self.recording = recording
@@ -650,33 +670,6 @@ extension CaptureView {
         recording = nil
         speech.audioSink = nil
         voiceNote.discard()
-    }
-
-    /// Save the voice note at once: the recording and, as its text until the
-    /// gateway transcribes it, the phone's hidden transcript. Nothing waits
-    /// for the gateway. A recording that could not be kept whole leaves the
-    /// transcript as a plain note.
-    func saveVoiceNote() async {
-        let captureTime = NoteCaptureTime.now()
-        if speech.isListening { speech.stopListening() }
-        voiceNote.stopRun(at: Date())
-        let noteText = voiceNote.hiddenTranscript
-        let audio = recording?.finish().map { NoteAudio(file: $0, locale: Locale.current.identifier) }
-        recording = nil
-        speech.audioSink = nil
-        withAnimation(.easeInOut(duration: 0.15)) { phase = .saving }
-        let outcome = await store.notes.save(
-            text: noteText,
-            surface: surface,
-            captureTime: captureTime,
-            audio: audio,
-            taskId: taskContext?.id
-        )
-        if case .saved = outcome {} else if case .queued = outcome {} else {
-            // The recording is gone either way; what remains is a typed note.
-            voiceNote.discard()
-        }
-        await settle(outcome)
     }
 }
 

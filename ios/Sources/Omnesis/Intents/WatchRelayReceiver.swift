@@ -60,8 +60,9 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
     private let listeningSince: Date
     private let lock = NSLock()
     private var handledRefs = WatchRelayRecentRefs()
-    private var liveAsks = LiveAskLedger<([String: Any]) -> Void>()
-    private let voiceInbox = WatchVoiceInbox()
+    private let voiceInbox: WatchVoiceInbox
+    private let noteCustody: WatchNoteCustody
+    private let textAskCustody: WatchTextAskCustody
     private let capturePipeline = WatchCapturePipeline()
     private let gateStore = WatchDictationGateStore()
 
@@ -76,6 +77,10 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
         self.makeHandOffRunner = makeHandOffRunner
         self.notifications = notifications
         self.now = now
+        let inbox = WatchVoiceInbox()
+        self.voiceInbox = inbox
+        self.noteCustody = WatchNoteCustody(inbox: inbox)
+        self.textAskCustody = WatchTextAskCustody(inbox: inbox)
         listeningSince = now()
         super.init()
     }
@@ -169,6 +174,7 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
         didReceiveMessage message: [String: Any],
         replyHandler: @escaping ([String: Any]) -> Void
     ) {
+        let message = WatchCaptureEnvelope.unwrap(message)
         // Route by message kind. A note is saved locally through the
         // shared capture service; everything else is treated as an ask.
         if let noteText = WatchNoteWire.text(from: message) {
@@ -177,14 +183,17 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
                 return
             }
             log.info("Watch note received live \(self.sinceListening, privacy: .public) after launch")
-            guard claim(WatchNoteWire.ref(from: message)) else {
-                // An earlier copy is already being saved; say it reached the
-                // phone rather than save it twice.
-                replyHandler(WatchNoteWire.reply(for: .reachedPhone))
-                return
-            }
-            handleNote(noteText, captureTime: captureTime, id: WatchNoteWire.ref(from: message)) {
-                replyHandler(WatchNoteWire.reply(for: $0))
+            handleNote(
+                noteText,
+                captureTime: captureTime,
+                id: WatchNoteWire.ref(from: message),
+                owner: NotePairingOwner(metadata: message)
+            ) {
+                replyHandler(WatchCaptureCustodyWire.noteReply(
+                    for: $0,
+                    ref: WatchNoteWire.ref(from: message),
+                    durablyAccepted: WatchCaptureCustodyWire.positive($0)
+                ))
             }
             return
         }
@@ -196,12 +205,15 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
         // straggler belonging to the previous one.
         let ref = SiriAskWire.ref(from: message)
         log.info("Watch ask received live \(self.sinceListening, privacy: .public) after launch")
-        guard claimLiveAsk(ref, replyHandler: replyHandler) else { return }
         // Progress is best-effort: a wrist that leaves the foreground simply
         // keeps its last snapshot, and an update must never disturb the ask.
         let reporter = WatchAskActivityReporter(session: session, ref: ref)
         reporter.report(.relayReceived)
-        let runner = makeRunner { reporter.report($0) }
+        let owner = NotePairingOwner(metadata: message)
+        var runner = makeRunner { reporter.report($0) }
+        runner.expectedOwner = owner
+        let pinnedRunner = runner
+        let mayRun = ownerIsCurrent(owner) && WatchRelayQueue.captureIsFresh(message, now: now()) && claim(ref)
         Task {
             // Keep the (possibly background-woken) app alive for the turn,
             // ending the assertion as soon as the reply is sent. The turn
@@ -209,7 +221,10 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
             // begin/end touch `UIApplication` and hop to it.
             let assertion = WatchRelayBackgroundAssertion()
             await assertion.begin()
-            let outcome = await runner.run(question: question)
+            let outcome = await self.textAskCustody.accept(question: question, ref: ref, owner: owner, mayRun: mayRun) {
+                await pinnedRunner.run(question: question)
+            }
+            if let ref, self.voiceInbox.hasDurableCustody(ref) { self.sendCustodyAcknowledgement(ref) }
             self.log.info("Watch ask settled as \(outcome.tag, privacy: .public) \(self.sinceListening, privacy: .public) after launch")
             // Two delivery paths for one answer. The reply is primary, but it
             // is a single point of failure: a turn that settles inside the
@@ -224,57 +239,49 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
                 SiriAskWire.result(for: outcome, ref: ref),
                 replyHandler: nil
             ) { _ in }
-            let reply = SiriAskWire.reply(for: outcome)
-            replyHandler(reply)
-            for duplicate in self.settleLiveAsk(ref, reply: reply) {
-                duplicate(reply)
+            var reply = SiriAskWire.reply(for: outcome)
+            if let ref, self.voiceInbox.hasDurableCustody(ref) {
+                reply.merge(WatchCaptureCustodyWire.acknowledgement(ref: ref)) { _, value in value }
             }
+            replyHandler(reply)
             await assertion.end()
         }
-    }
-
-    /// Claim a live ask, or answer a later copy of one: held until the first
-    /// copy settles, or given its reply if it already has. False when this
-    /// copy is not the one to run.
-    private func claimLiveAsk(_ ref: String?, replyHandler: @escaping ([String: Any]) -> Void) -> Bool {
-        guard let ref else { return true }
-        lock.lock()
-        let claim = liveAsks.claim(ref, isNew: handledRefs.insert(ref), waiter: replyHandler)
-        lock.unlock()
-        switch claim {
-        case .run:
-            return true
-        case .held:
-            return false
-        case .reply(let reply):
-            replyHandler(reply)
-            return false
-        case .untracked:
-            replyHandler(SiriAskWire.reply(for: .stillWorking))
-            return false
-        }
-    }
-
-    /// Record a live ask's reply and return the later copies waiting on it.
-    private func settleLiveAsk(_ ref: String?, reply: [String: String]) -> [([String: Any]) -> Void] {
-        guard let ref else { return [] }
-        lock.lock()
-        defer { lock.unlock() }
-        return liveAsks.settle(ref, reply: reply)
     }
 
     /// A relay the watch queued after its live sends failed. A note is saved
     /// like a live one; a question is handed to the gateway, and how it ended
     /// reaches the person as a notification.
     public func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        let userInfo = WatchCaptureEnvelope.unwrap(userInfo)
         log.info("Queued watch relay received \(self.sinceListening, privacy: .public) after launch")
+        if let question = SiriAskWire.question(from: userInfo) {
+            let owner = NotePairingOwner(metadata: userInfo)
+            let ref = SiriAskWire.ref(from: userInfo)
+            var runner = makeHandOffRunner()
+            runner.expectedOwner = owner
+            let pinnedRunner = runner
+            let mayRun = ownerIsCurrent(owner) && WatchRelayQueue.captureIsFresh(userInfo, now: now()) && claim(ref)
+            Task {
+                _ = await self.textAskCustody.accept(question: question, ref: ref, owner: owner, mayRun: mayRun) {
+                    await pinnedRunner.handOff(question: question).outcome
+                }
+                if let ref, self.voiceInbox.hasDurableCustody(ref) { self.sendCustodyAcknowledgement(ref) }
+            }
+            return
+        }
         let handler = WatchQueuedRelayHandler(
             route: { payload in
+                if WatchNoteWire.text(from: payload) != nil {
+                    var temporary = WatchRelayRecentRefs()
+                    return WatchRelayInbox.route(queued: payload, now: self.now(), handled: &temporary)
+                }
                 self.lock.lock()
                 defer { self.lock.unlock() }
                 return WatchRelayInbox.route(queued: payload, now: self.now(), handled: &self.handledRefs)
             },
-            saveNote: { text, captureTime, id in await self.saveNote(text, captureTime: captureTime, id: id) },
+            saveNote: { text, captureTime, id in
+                _ = await self.acceptNote(text, captureTime: captureTime, id: id, owner: NotePairingOwner(metadata: userInfo))
+            },
             ask: { await self.handOff($0) },
             notify: { await self.notify($0) }
         )
@@ -293,9 +300,12 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
     /// before anything else.
     public func session(_ session: WCSession, didReceive file: WCSessionFile) {
         log.info("Watch recording received \(self.sinceListening, privacy: .public) after launch")
-        guard let item = voiceInbox.admit(file: file.fileURL, metadata: file.metadata ?? [:]) else {
+        guard let item = voiceInbox.admit(file: file.fileURL, metadata: WatchCaptureEnvelope.unwrap(file.metadata ?? [:])) else {
             log.error("Could not keep a watch recording")
             return
+        }
+        if let recording = WatchVoiceRecording(metadata: item.state.metadata) {
+            sendCustodyAcknowledgement(recording.ref)
         }
         processRecording(item)
     }
@@ -303,125 +313,6 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
     func retryComplicationCaptures() {
         for item in voiceInbox.claimLeftovers() {
             processRecording(item)
-        }
-    }
-
-    private func processRecording(_ item: WatchVoiceInbox.Item) {
-        if WatchVoiceRecording(metadata: item.state.metadata)?.route != nil {
-            processComplicationRecording(item)
-            return
-        }
-        let pipeline = WatchVoicePipeline(
-            transcribeOnDevice: { await OnDeviceFileTranscriber.transcribe($0, locale: $1) },
-            saveVoiceNote: { text, captureTime, id, audio in
-                let outcome = await self.saveNote(text, captureTime: captureTime, id: id, audio: audio)
-                return outcome == .saved || outcome == .queuedOnPhone
-            },
-            notify: { await self.notify($0) },
-            claim: { self.claim($0) }
-        )
-        let inbox = voiceInbox
-        Task {
-            let assertion = WatchRelayBackgroundAssertion()
-            await assertion.begin()
-            let outcome = await pipeline.handle(item, inbox: inbox)
-            self.log.info("Watch recording settled as \(String(describing: outcome), privacy: .private)")
-            await assertion.end()
-        }
-    }
-
-    private func processComplicationRecording(_ item: WatchVoiceInbox.Item) {
-        Task {
-            guard let pairing = try? PairingService().current() else {
-                voiceInbox.release(item)
-                return
-            }
-            guard let recording = WatchVoiceRecording(metadata: item.state.metadata) else {
-                voiceInbox.discard(item)
-                return
-            }
-            let client = WatchCaptureClient(baseURL: pairing.url, token: pairing.token)
-            let assertion = WatchRelayBackgroundAssertion()
-            await assertion.begin()
-            await capturePipeline.handle(item, inbox: voiceInbox, deps: .init(
-                gatewayDictation: {
-                    let status = try await SearchClient(baseURL: pairing.url, token: pairing.token).getStatus()
-                    return status.dictation?.routesToGateway == true
-                },
-                transcribeGateway: { file, locale in
-                    let status = try await SearchClient(baseURL: pairing.url, token: pairing.token).getStatus()
-                    guard status.dictation?.routesToGateway == true else { throw GatewayClient.Error.invalidResponse }
-                    return try await client.transcribe(file, locale: locale, legacyGateway: status.watchCapture == nil)
-                },
-                transcribeLocal: { await OnDeviceFileTranscriber.transcribe($0, locale: $1) },
-                classify: { try await client.route($0) },
-                saveNote: { text, recording, audio in
-                    // Note capture consumes its audio, including on rejection. Keep
-                    // the inbox original until durable acceptance is confirmed.
-                    var ownedAudio: NoteAudio?
-                    if let audio {
-                        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
-                        do { try FileManager.default.copyItem(at: audio.file, to: copy) } catch { return false }
-                        ownedAudio = NoteAudio(file: copy, locale: recording.locale)
-                    }
-                    defer { if let ownedAudio { try? FileManager.default.removeItem(at: ownedAudio.file) } }
-                    let outcome = await self.saveNote(text, captureTime: recording.captureTime, id: recording.ref, audio: ownedAudio)
-                    return outcome == .saved || outcome == .queuedOnPhone
-                },
-                ask: { question in
-                    await self.answerCapture(question, recording: recording, pairing: pairing)
-                },
-                notify: { notice in
-                    let body = switch notice {
-                    case .delayed:
-                        "Your recording is kept for retry. Open Omnesis on iPhone and check the gateway connection. "
-                            + "For iPhone transcription, enable Speech Recognition in Settings and use a supported language."
-                    case .expired:
-                        "Your recording couldn't be processed for a week and was removed. Please record it again."
-                    case .interruptedAsk:
-                        "Your question's delivery was interrupted. Check the conversation on your phone before asking again."
-                    }
-                    await self.post(title: "Check your Watch capture", body: body, userInfo: [:])
-                },
-                resolved: { route in
-                    self.sendCaptureUpdate(["captureUpdate": "route", "ref": recording.ref, "route": route.rawValue])
-                }
-            ))
-            await assertion.end()
-        }
-    }
-
-    private func answerCapture(_ question: String, recording: WatchVoiceRecording, pairing: Pairing) async {
-        let reporter = WatchAskActivityReporter(session: WCSession.default, ref: recording.ref)
-        let status = try? await SearchClient(baseURL: pairing.url, token: pairing.token).getStatus()
-        let result: SiriAskRunner.CaptureResult
-        if status?.watchCapture?.completionNotifications == true {
-            result = await self.makeRunner { reporter.report($0) }
-                .runCapture(question: question, completionNotifications: true, resuming: recording.conversationId)
-        } else {
-            let handed = await self.makeHandOffRunner().handOff(question: question, resuming: recording.conversationId)
-            result = SiriAskRunner.CaptureResult(
-                outcome: handed.outcome,
-                conversationId: handed.conversationId,
-                messageId: nil,
-                notifyLocally: true
-            )
-        }
-        let outcome = result.outcome
-        let conversationId = result.conversationId
-        let messageId = result.messageId
-        let notifyLocally = result.notifyLocally
-        var message = SiriAskWire.result(for: outcome, ref: recording.ref)
-        message["captureUpdate"] = "answer"
-        if let conversationId { message["conversationId"] = conversationId }
-        let displayed = await self.sendCaptureAnswer(message)
-        if displayed, case .answered = outcome, let conversationId, let messageId {
-            try? await AgentClient(baseURL: pairing.url, token: pairing.token)
-                .markConversationSeen(id: conversationId, viewing: false, messageId: messageId)
-        }
-        if !displayed, notifyLocally,
-           let notice = QueuedAskNotice.notice(for: outcome, conversationId: conversationId) {
-            await self.post(title: notice.title, body: notice.body, userInfo: notice.userInfo)
         }
     }
 
@@ -491,7 +382,9 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
             log.error("Could not post a watch relay notification: \(String(describing: error), privacy: .public)")
         }
     }
+}
 
+extension WatchRelayReceiver {
     /// Save a watch note through the shared capture service. The phone
     /// attaches its own location (the watch relays none), so a watch note is
     /// geotagged like one captured on the phone. Background, no UI — never
@@ -506,18 +399,35 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
         _ text: String,
         captureTime: NoteCaptureTime,
         id: String?,
-        audio: NoteAudio? = nil
+        audio: NoteAudio? = nil,
+        owner: NotePairingOwner?
     ) async
         -> WatchNoteOutcome {
         let location = await NoteLocationProvider.shared.current(promptIfNeeded: false)
-        let outcome = await WatchNoteOutcome(capture: NoteCaptureService.captureStandalone(
-            text: text,
-            surface: .watch,
-            captureTime: captureTime,
-            location: location,
-            noteId: id.flatMap(UUID.init(uuidString:))?.uuidString.lowercased(),
-            audio: audio
-        ))
+        let captured: NoteCaptureService.Outcome = if let owner {
+            await NoteCaptureService.captureStandalone(
+                text: text,
+                surface: .watch,
+                captureTime: captureTime,
+                location: location,
+                noteId: id.flatMap(UUID.init(uuidString:))?.uuidString.lowercased(),
+                audio: audio,
+                owner: owner
+            )
+        } else {
+            await NoteCaptureService.capture(
+                text: text,
+                surface: .watch,
+                client: nil,
+                deviceId: nil,
+                store: PendingNoteStore(),
+                captureTime: captureTime,
+                location: location,
+                noteId: id.flatMap(UUID.init(uuidString:))?.uuidString.lowercased(),
+                audio: audio
+            )
+        }
+        let outcome = WatchNoteOutcome(capture: captured)
         log.info("Watch note settled as \(outcome.tag, privacy: .public)")
         return outcome
     }
@@ -528,14 +438,218 @@ public final class WatchRelayReceiver: NSObject, WCSessionDelegate, @unchecked S
         _ text: String,
         captureTime: NoteCaptureTime,
         id: String?,
+        owner: NotePairingOwner?,
         completion: @escaping (WatchNoteOutcome) -> Void
     ) {
         Task {
             let assertion = WatchRelayBackgroundAssertion()
             await assertion.begin()
-            await completion(self.saveNote(text, captureTime: captureTime, id: id))
+            await completion(self.acceptNote(text, captureTime: captureTime, id: id, owner: owner))
             await assertion.end()
         }
+    }
+
+    private func acceptNote(
+        _ text: String,
+        captureTime: NoteCaptureTime,
+        id: String?,
+        owner: NotePairingOwner?
+    ) async
+        -> WatchNoteOutcome {
+        let outcome = await noteCustody.accept(ref: id) {
+            await self.saveNote(text, captureTime: captureTime, id: id, owner: owner)
+        }
+        if WatchCaptureCustodyWire.positive(outcome), let id { sendCustodyAcknowledgement(id) }
+        return outcome
+    }
+
+    private func sendCustodyAcknowledgement(_ ref: String) {
+        let acknowledgement = WatchCaptureCustodyWire.acknowledgement(ref: ref)
+        guard !acknowledgement.isEmpty else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        session.transferUserInfo(acknowledgement)
+        if session.isReachable { session.sendMessage(acknowledgement, replyHandler: nil) { _ in } }
+    }
+
+    private func ownerIsCurrent(_ owner: NotePairingOwner?) -> Bool {
+        guard let owner, let pairing = try? PairingService().current() else { return false }
+        return NotePairingOwner(baseURL: pairing.url, deviceId: pairing.deviceId) == owner
+    }
+
+    private func processRecording(_ item: WatchVoiceInbox.Item) {
+        guard let capture = WatchVoiceRecording(metadata: item.state.metadata) else {
+            voiceInbox.discard(item)
+            return
+        }
+        if voiceInbox.hasDurableCustody(capture.ref) {
+            voiceInbox.discard(item)
+            return
+        }
+        if voiceInbox.wasCompleted(capture.ref) || item.state.askStarted == true
+            || Date().timeIntervalSince(capture.captureTime.capturedAt) > WatchOutboxPolicy.retention {
+            Task { await holdRecording(item, forceManual: true) }
+            return
+        }
+        guard ownerIsCurrent(item.state.owner), item.state.attempts < WatchVoicePipeline.maxAttempts else {
+            // An old Watch may have no capture owner. Keep its original audio
+            // locally, where the user can recover it without sending it anywhere.
+            Task { await holdRecording(item) }
+            return
+        }
+        if WatchVoiceRecording(metadata: item.state.metadata)?.route != nil {
+            processComplicationRecording(item)
+            return
+        }
+        let pipeline = WatchVoicePipeline(
+            transcribeOnDevice: { await OnDeviceFileTranscriber.transcribe($0, locale: $1) },
+            saveVoiceNote: { text, captureTime, id, audio in
+                let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+                do { try FileManager.default.copyItem(at: audio.file, to: copy) } catch { return false }
+                defer { try? FileManager.default.removeItem(at: copy) }
+                let outcome = await self.saveNote(
+                    text,
+                    captureTime: captureTime,
+                    id: id,
+                    audio: NoteAudio(file: copy, locale: audio.locale),
+                    owner: item.state.owner
+                )
+                return outcome == .saved || outcome == .queuedOnPhone
+            },
+            notify: { await self.notify($0) },
+            claim: { self.claim($0) },
+            ownerIsCurrent: { self.ownerIsCurrent($0) }
+        )
+        let inbox = voiceInbox
+        Task {
+            let assertion = WatchRelayBackgroundAssertion()
+            await assertion.begin()
+            let outcome = await pipeline.handle(item, inbox: inbox)
+            self.log.info("Watch recording settled as \(String(describing: outcome), privacy: .private)")
+            await assertion.end()
+        }
+    }
+
+    private func holdRecording(_ item: WatchVoiceInbox.Item, forceManual: Bool = false) async {
+        guard await voiceInbox.holdForRecovery(item, store: PendingNoteStore(), forceManual: forceManual) else { return }
+        await post(
+            title: "Watch recording kept on iPhone",
+            body: "Open Unsent notes on your iPhone to retry delivery or export the recording. It won't be sent to another pairing.",
+            userInfo: [:]
+        )
+    }
+
+    private func processComplicationRecording(_ item: WatchVoiceInbox.Item) {
+        Task {
+            guard self.ownerIsCurrent(item.state.owner), let pairing = try? PairingService().current() else {
+                voiceInbox.release(item)
+                return
+            }
+            guard let recording = WatchVoiceRecording(metadata: item.state.metadata) else {
+                voiceInbox.discard(item)
+                return
+            }
+            let client = WatchCaptureClient(baseURL: pairing.url, token: pairing.token)
+            let assertion = WatchRelayBackgroundAssertion()
+            await assertion.begin()
+            await capturePipeline.handle(item, inbox: voiceInbox, deps: .init(
+                gatewayDictation: {
+                    let status = try await SearchClient(baseURL: pairing.url, token: pairing.token).getStatus()
+                    return status.dictation?.routesToGateway == true
+                },
+                transcribeGateway: { file, locale in
+                    let status = try await SearchClient(baseURL: pairing.url, token: pairing.token).getStatus()
+                    guard status.dictation?.routesToGateway == true else { throw GatewayClient.Error.invalidResponse }
+                    return try await client.transcribe(file, locale: locale, legacyGateway: status.watchCapture == nil)
+                },
+                transcribeLocal: { await OnDeviceFileTranscriber.transcribe($0, locale: $1) },
+                classify: { try await client.route($0) },
+                saveNote: { text, recording, audio in
+                    // Note capture consumes its audio, including on rejection. Keep
+                    // the inbox original until durable acceptance is confirmed.
+                    var ownedAudio: NoteAudio?
+                    if let audio {
+                        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+                        do { try FileManager.default.copyItem(at: audio.file, to: copy) } catch { return false }
+                        ownedAudio = NoteAudio(file: copy, locale: recording.locale)
+                    }
+                    defer { if let ownedAudio { try? FileManager.default.removeItem(at: ownedAudio.file) } }
+                    let outcome = await self.saveNote(
+                        text,
+                        captureTime: recording.captureTime,
+                        id: recording.ref,
+                        audio: ownedAudio,
+                        owner: recording.owner
+                    )
+                    return outcome == .saved || outcome == .queuedOnPhone
+                },
+                ask: { question in
+                    await self.answerCapture(question, recording: recording, pairing: pairing)
+                },
+                notify: { notice in
+                    let body = switch notice {
+                    case .delayed:
+                        "Your recording is kept for retry. Open Omnesis on iPhone and check the gateway connection. "
+                            + "For iPhone transcription, enable Speech Recognition in Settings and use a supported language."
+                    case .expired:
+                        "Your recording is kept in Unsent notes on iPhone for manual recovery."
+                    case .interruptedAsk:
+                        "Your question's delivery was interrupted. Check the conversation on your phone before asking again."
+                    }
+                    await self.post(title: "Check your Watch capture", body: body, userInfo: [:])
+                },
+                ownerIsCurrent: { self.ownerIsCurrent($0) },
+                resolved: { route in
+                    self.sendCaptureUpdate(["captureUpdate": "route", "ref": recording.ref, "route": route.rawValue])
+                }
+            ))
+            if let retained = voiceInbox.claimLeftovers(only: item.id).first {
+                if retained.state.askStarted == true {
+                    await holdRecording(retained, forceManual: true)
+                } else {
+                    voiceInbox.release(retained)
+                }
+            }
+            await assertion.end()
+        }
+    }
+
+    private func answerCapture(_ question: String, recording: WatchVoiceRecording, pairing: Pairing) async -> Bool {
+        let reporter = WatchAskActivityReporter(session: WCSession.default, ref: recording.ref)
+        let status = try? await SearchClient(baseURL: pairing.url, token: pairing.token).getStatus()
+        let result: SiriAskRunner.CaptureResult
+        if status?.watchCapture?.completionNotifications == true {
+            var runner = self.makeRunner { reporter.report($0) }
+            runner.expectedOwner = recording.owner
+            result = await runner.runCapture(question: question, completionNotifications: true, resuming: recording.conversationId)
+        } else {
+            var runner = self.makeHandOffRunner()
+            runner.expectedOwner = recording.owner
+            let handed = await runner.handOff(question: question, resuming: recording.conversationId)
+            result = SiriAskRunner.CaptureResult(
+                outcome: handed.outcome,
+                conversationId: handed.conversationId,
+                messageId: nil,
+                notifyLocally: true
+            )
+        }
+        let outcome = result.outcome
+        let conversationId = result.conversationId
+        let messageId = result.messageId
+        let notifyLocally = result.notifyLocally
+        var message = SiriAskWire.result(for: outcome, ref: recording.ref)
+        message["captureUpdate"] = "answer"
+        if let conversationId { message["conversationId"] = conversationId }
+        let displayed = await self.sendCaptureAnswer(message)
+        if displayed, case .answered = outcome, let conversationId, let messageId {
+            try? await AgentClient(baseURL: pairing.url, token: pairing.token)
+                .markConversationSeen(id: conversationId, viewing: false, messageId: messageId)
+        }
+        if !displayed, notifyLocally,
+           let notice = QueuedAskNotice.notice(for: outcome, conversationId: conversationId) {
+            await self.post(title: notice.title, body: notice.body, userInfo: notice.userInfo)
+        }
+        return outcome.gatewayAcceptedCapture
     }
 }
 

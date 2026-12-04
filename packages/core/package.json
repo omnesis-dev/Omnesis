@@ -1,6 +1,6 @@
 {
   "name": "@omnesis/core",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "src/index.ts",
@@ -23,7 +23,8 @@
     "./portal-fleet-update": "./src/subpath/portal-fleet-update.ts",
     "./credentials-tokens": "./src/subpath/credentials-tokens.ts",
     "./push": "./src/push/index.ts",
-    "./mobile-permission-health": "./src/subpath/mobile-permission-health.ts"
+    "./mobile-permission-health": "./src/subpath/mobile-permission-health.ts",
+    "./runtime-node": "./src/subpath/runtime-node.ts"
   },
   "dependencies": {
     "@omnesis/config": "*",

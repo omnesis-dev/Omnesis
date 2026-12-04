@@ -23,6 +23,7 @@ All paths below are local files. Use `Read` (or `Grep` to find the right page), 
 
 | Topic                                                                                                                                                  | Where                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| Historical upgrade CI, mixed-version coverage and exact-commit release gate                                                                            | `docs/upgrade-compatibility.md`     |
 | Release preparation, frozen candidates, patch branches and publication                                                                                 | `docs/releasing.md`                 |
 | Engineering conventions (façade splits, defineSource, zod-at-boundary, …) — read first when establishing or imitating a pattern                        | `docs/conventions.md`               |
 | iOS-specific agent rules (XcodeGen, device deploy, SwiftUI preview + snapshot self-critique loop, TestFlight) — read before editing anything in `ios/` | `ios/AGENTS.md` (= `ios/CLAUDE.md`) |
@@ -37,7 +38,7 @@ The repo at a glance:
 packages/core/         shared types, branded IDs, define-source helpers, people-utils, attachments, the shared doctor health check (`@omnesis/core/doctor`)
 packages/config/       config schema (omnesisConfigSchema, zod validators, defaults)
 packages/gateway-client/ shared HTTP + WS GatewayClient implementation (HttpGatewayClient, GatewayWsClient) — extracted from collector
-packages/gateway/      HTTP server, SQLite store, indexer, scheduler, search, analytics-db (src/index.ts is the early HTTPS bootstrap; src/runtime.ts composes services)
+packages/gateway/      HTTP server, SQLite store, indexer, scheduler, search, analytics-db (src/index.ts qualifies Node before configuration, src/bootstrap.ts owns early HTTPS startup, and src/runtime.ts composes services)
 packages/collector/    sync engine, source manager, auth subprocess
 packages/cli/          unified `omnesis` CLI — read commands hit /search, /documents, /analytics, /status, /whoami; admin commands hit /admin/*; also hosts the daemons (`gateway serve` / `collector run`) and the `service`/`update`/`uninstall` lifecycle commands (`uninstall` discovers an install from disk in `src/uninstall/`)
 packages/providers/*   one package per provider (google, apple, notion, whatsapp, …)
@@ -296,6 +297,11 @@ How versioning, migrations, and cross-version compatibility are encoded — the 
 
 Read `docs/releasing.md` before touching anything publish-related. The essentials:
 
+The daily/manual historical upgrade cohort (`docs/upgrade-compatibility.md`) and
+full validation must both pass on the exact tagged commit. Keep baseline
+checkouts and test state isolated; never substitute candidate code with an old
+version label as evidence of historical compatibility.
+
 - `npm run release -- <plan|version|pr|tag|status|github-release|sync-main>` is the single entry point; it owns everything from the changeset to the annotated tag (including the iOS and Android version fields) and never pushes. Pushing the tag triggers `.github/workflows/release.yml`, which always creates the GitHub Release with the changelog section and publishes the release images unless the repository variable `OMNESIS_IMAGE_PUBLISH` is `0`; its npm publishing step stays a dry run until `OMNESIS_RELEASE_PUBLISH` is `1`.
 - All `@omnesis/*` packages version in **lockstep** (one product version, served on `GET /health`, printed by `omnesis --version`, tagged `vX.Y.Z`).
 - Repo manifests stay **src-pointing** (`main`/`exports`/`bin` → `src/*.ts`); `scripts/release/` transforms them to `dist/*.js` at publish-stage time, never in the repo.
@@ -309,7 +315,7 @@ Read `docs/releasing.md` before touching anything publish-related. The essential
 ## Shell commands
 
 - Use `rm -f` (not bare `rm`). The sandbox runs `rm` interactively, which appears to succeed but silently skips deletion. Verify with `ls`.
-- Node 24 is required. Ensure `node` and `npm` resolve to that toolchain before running repository scripts.
+- Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, is required. Ensure `node` and `npm` resolve to that toolchain before running repository scripts.
 - Environment footguns (sandbox-blocked foreground `sleep`, `pkill -f` self-match, zsh `noclobber` `>!`, Playwright `networkidle` on SSE/WS pages, the worktree symlink-farm) are consolidated in [`docs/agent-gotchas.md`](docs/agent-gotchas.md). To kill throwaway processes by pattern without killing yourself or no-op'ing on a wrong pattern, source `scripts/lib/safe_kill` (drops `$$`/`$PPID`, fail-loud on a zero/self-only match) instead of bare `pkill -f`.
 
 ## Source roadmap process

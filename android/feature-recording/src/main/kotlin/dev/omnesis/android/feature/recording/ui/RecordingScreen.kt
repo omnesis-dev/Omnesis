@@ -456,7 +456,7 @@ private fun RecentRow(recent: RecentRecording, onDelete: (String) -> Unit) {
                     "${recent.when_} · ${statusLine(recent.status)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted,
-                    maxLines = 2,
+                    maxLines = if (recent.status is RecentRecording.Status.Refused) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

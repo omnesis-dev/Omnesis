@@ -18,11 +18,16 @@ data class OutboxEntry(
     /** Deliveries that ended in an error. */
     val failures: Int = 0,
     val lastFailureAt: EpochMillis? = null,
+    val heldForPhoneUpdate: Boolean = false,
 ) {
     val ref: String get() = content.ref
 
-    /** A note dictated as text, with no recording. */
-    val isTextNote: Boolean get() = content is TextNote
+    /** A text note or question, with no recording file. */
+    val isTextNote: Boolean get() = content !is RecordingMetadata
+
+    /** Original or unowned data must reach durable recovery custody before removal. */
+    val retainForRecovery: Boolean get() = heldForPhoneUpdate || content is RecordingMetadata ||
+        content is AskRequest || (content is TextNote && content.ownerKey == null)
 
     /** This entry after a delivery failed at [now]. */
     fun failed(now: EpochMillis): OutboxEntry = copy(failures = failures + 1, lastFailureAt = now)
@@ -77,6 +82,7 @@ object OutboxPolicy {
 
     fun transport(entry: OutboxEntry, phoneReachable: Boolean): Transport = when {
         !entry.isTextNote -> Transport.RECORDING_ITEM
+        entry.content is AskRequest -> Transport.QUEUED_ITEM
         phoneReachable -> Transport.LIVE_MESSAGE
         else -> Transport.QUEUED_ITEM
     }
