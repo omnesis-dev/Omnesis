@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 describe("ticket issuance belongs to its original session and configuration", () => {
   it("drops a ticket queued behind a store read when its session changes", async () => {
     vi.resetModules();
-    const { register } = await import("../../../plugins/omnesis-watches/hooks/register.ts");
+    const { register } = await import("../../../plugins/omnesis-claude/hooks/register.ts");
     const handlers = new Map();
     const on = (name, ...args) => {
       handlers.set(name, args.at(-1));
@@ -60,7 +60,7 @@ describe("ticket issuance belongs to its original session and configuration", ()
     );
     await vi.waitFor(() => expect(readStarted).toBe(true));
     id = "session-b";
-    await handlers.get("session.load")(engine, {}, async (e) => e);
+    await handlers.get("session.start")(engine, {}, async (e) => e);
     holdRead = false;
     release(undefined);
     await new Promise(setImmediate);
@@ -69,7 +69,7 @@ describe("ticket issuance belongs to its original session and configuration", ()
   });
   it("does not request an A watch ticket when create_watch settles after session B loads", async () => {
     vi.resetModules();
-    const { register } = await import("../../../plugins/omnesis-watches/hooks/register.ts");
+    const { register } = await import("../../../plugins/omnesis-claude/hooks/register.ts");
     const handlers = new Map();
     const on = (name, ...args) => {
       handlers.set(name, args.at(-1));
@@ -105,7 +105,7 @@ describe("ticket issuance belongs to its original session and configuration", ()
       () => result,
     );
     id = "session-b";
-    await handlers.get("session.load")(engine, {}, async (e) => e);
+    await handlers.get("session.start")(engine, {}, async (e) => e);
     await new Promise(setImmediate);
     complete({ result: { structuredContent: { watchId: "watch-a", status: "active" } } });
     await pending;
@@ -118,7 +118,7 @@ describe("ticket issuance belongs to its original session and configuration", ()
     "drops delayed issuance after a %s change",
     async (change) => {
       vi.resetModules();
-      const { register } = await import("../../../plugins/omnesis-watches/hooks/register.ts");
+      const { register } = await import("../../../plugins/omnesis-claude/hooks/register.ts");
       const handlers = new Map();
       const on = (name, ...args) => {
         handlers.set(name, args.at(-1));
@@ -164,7 +164,7 @@ describe("ticket issuance belongs to its original session and configuration", ()
       await vi.waitFor(() => expect(call).toHaveBeenCalledOnce());
       if (change === "session") {
         id = "session-b";
-        await handlers.get("session.load")(engine, {}, async (e) => e);
+        await handlers.get("session.start")(engine, {}, async (e) => e);
       } else if (change === "resource") {
         register(on, { omnesis_mcp_url: "https://gateway-b.example.org/mcp" });
       }

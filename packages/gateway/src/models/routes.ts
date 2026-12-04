@@ -88,6 +88,7 @@ export const CAPABILITY_TO_CATALOG: Partial<Record<CapabilityRole, ModelRole>> =
   "privacy-reviewer": "agent",
   transcriber: "transcribe",
   "background-agent": "agent",
+  "watch-compiler": "agent",
   "watch-judge": "agent",
   // The entailment verifier takes the same agent-class models as every other
   // chat role (the portal already offers them there) — without a mapping the
@@ -144,6 +145,7 @@ const VERIFIABLE_ROLES = new Set<CapabilityRole>([
   "agent",
   "privacy-reviewer",
   "background-agent",
+  "watch-compiler",
   "watch-judge",
   "entailment-verifier",
   "transcriber",
@@ -153,6 +155,7 @@ const reasoningRoleSchema = z.enum([
   "agent",
   "privacy-reviewer",
   "background-agent",
+  "watch-compiler",
   "watch-judge",
   "entailment-verifier",
 ]);

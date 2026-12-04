@@ -27,6 +27,7 @@ private struct AccessAuthorizationPresentation: Identifiable {
 @available(iOS 17.0, *)
 struct PrivacyApprovalPresentation: Identifiable {
     let id: String
+    var approvalKind: NotificationApprovalKind = .answer
 }
 
 // MARK: - Deferred presentations
@@ -228,11 +229,11 @@ extension HomeView {
     private func routePendingTarget() -> Bool {
         guard let target = router.pendingTarget else { return false }
         menuOpen = false
-        if case .privacyApproval(let approvalId) = target {
+        if case .privacyApproval(let approvalId, let approvalKind) = target {
             _ = router.consume()
             privacyApprovalOffers.offered.insert(approvalId)
             pendingAutomaticApproval = nil
-            privacyApprovalPresentation = PrivacyApprovalPresentation(id: approvalId)
+            privacyApprovalPresentation = PrivacyApprovalPresentation(id: approvalId, approvalKind: approvalKind)
             return true
         } else if target.opensDevices {
             _ = router.consume()
@@ -493,11 +494,11 @@ struct HomeView: View {
             }
         )
         .sheet(item: $privacyApprovalPresentation, onDismiss: sheetDidDismiss) { presentation in
-            PrivacyApprovalSheet(approvalId: presentation.id) {
+            PrivacyApprovalSheet(approvalId: presentation.id, approvalKind: presentation.approvalKind) {
                 privacyApprovalPresentation = nil
                 store.phoneSetup.requestDeferredPresentation(.privacyApproval)
             }
-            .id(presentation.id)
+            .id("\(presentation.approvalKind.rawValue):\(presentation.id)")
             .environment(store)
             .omnesisColorScheme()
             .onAppear {

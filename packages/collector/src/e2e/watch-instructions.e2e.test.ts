@@ -16,7 +16,7 @@
  * Approving swaps in the change, and keeping the current version after a
  * later change leaves the approved one in place.
  *
- * Substituted, at the production seams: the `background-agent` model that
+ * Substituted, at the production seams: the `watch-compiler` model that
  * compiles each condition and the `privacy-reviewer`, by scripted servers
  * that allow everything and record what they were asked. The agent behind
  * Answer is the universe's replay cassettes. Firings reach a loopback signed
@@ -326,7 +326,7 @@ describe("a connection's watch keeps instructions the owner approves", () => {
         },
         assignments: {
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       extraGatewayEnv: {

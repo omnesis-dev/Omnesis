@@ -235,6 +235,7 @@ class FcmPushManager @Inject constructor(
                 is NotificationTarget.PrivacyApproval -> {
                     action = MainActivity.ACTION_PRIVACY_APPROVAL
                     putExtra(MainActivity.EXTRA_APPROVAL_ID, target.approvalId)
+                    putExtra(MainActivity.EXTRA_APPROVAL_KIND, target.approvalKind.wireValue)
                     putExtra(MainActivity.EXTRA_APPROVAL_LAUNCH_STAMP, System.nanoTime())
                 }
                 NotificationTarget.AccessAuthorization -> {

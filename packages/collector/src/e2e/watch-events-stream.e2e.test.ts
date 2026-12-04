@@ -17,7 +17,7 @@
  * the client's cursor and brings it. A stream that stays closed past the
  * gateway's wait leaves the firing to the owner, who is told on the phone.
  *
- * Substituted, at the production inference seam: the `background-agent`
+ * Substituted, at the production inference seam: the `watch-compiler`
  * model that compiles each condition, by a scripted server answering a fixed
  * Watch V2 document, and the `privacy-reviewer`, by a scripted verdict server
  * that allows every watch. Pushes go to a fake APNs server; the owner's
@@ -42,6 +42,7 @@ const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 const CLAUDE_CODE_AGENT = "claude-code/2.1.334 (external, cli)";
 const MODERN_VERSION = "2026-07-28";
 
+const SLOW = "Tell me when a fictional planning memo reaches the slow lifecycle fixture";
 const STREAMED = "Tell me whenever a new email arrives in my Gmail inbox";
 const OTHER = "Tell me whenever a new email from a fictional bookshop arrives";
 const THIRD = "Tell me whenever a new email from a fictional bakery arrives";
@@ -124,7 +125,7 @@ interface ClaimedNotification {
 interface StreamedEvent {
   eventId: string;
   cursor: string;
-  data: { firingId?: string; watchId?: string };
+  data: { firingId?: string; watchId?: string; state?: string; approvalId?: string };
 }
 
 // ── One push stream, read as it arrives ─────────────────────────────────────
@@ -275,6 +276,8 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
   let watchId = "";
   let ticket: DeliveryTicket;
   let cursorBeforeDrop = "";
+  let compileRelease: (() => void) | null = null;
+  let compileGate: Promise<void> | null = null;
 
   function accessToken(): string {
     const token = connection.provider.savedTokens?.access_token;
@@ -400,15 +403,18 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
   beforeAll(async () => {
     compiler = await startOpenAiServer({
       modelId: "scripted-watch-compiler",
-      respond: (messages) => {
+      respond: async (messages) => {
         const prompt = promptTextOf(messages);
-        const name = prompt.includes(STREAMED)
-          ? "new-gmail-email"
-          : prompt.includes(OTHER)
-            ? "bookshop-email"
-            : prompt.includes(THIRD)
-              ? "bakery-email"
-              : null;
+        if (prompt.includes(SLOW) && compileGate) await compileGate;
+        const name = prompt.includes(SLOW)
+          ? "slow-lifecycle-fixture"
+          : prompt.includes(STREAMED)
+            ? "new-gmail-email"
+            : prompt.includes(OTHER)
+              ? "bookshop-email"
+              : prompt.includes(THIRD)
+                ? "bakery-email"
+                : null;
         if (name === null) return { kind: "text", text: "Nothing to do." };
         return {
           kind: "text",
@@ -436,7 +442,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
         },
         assignments: {
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       // The watch also fires on mail the corpus already holds, in one burst.
@@ -444,7 +450,12 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       // spend it before the test's own mail arrives, and that firing is then
       // suppressed rather than delivered.
       extraGatewayConfig: {
-        gateway: { watch: { wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 } } },
+        gateway: {
+          watch: {
+            maxAutoApprovedFiringsPerDay: 1_000_000,
+            wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 },
+          },
+        },
       },
       extraGatewayEnv: {
         OMNESIS_TEST_MCP_EVENTS_STREAM_POLL_MS: "200",
@@ -509,6 +520,89 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       JSON.stringify(refused.reply),
     ).toBeTruthy();
   }, 60_000);
+
+  test("subscribes while compilation is slow, then pushes delayed owner approval on the same log", async () => {
+    const slow = await authorizeMcpClient(
+      {
+        gatewayUrl: harness.gatewayUrl,
+        apiKey: harness.apiKey,
+        gatewayLogPath: harness.getGatewayLogPath(),
+      },
+      {
+        principalName: "Fictional lifecycle assistant",
+        grantName: "Lifecycle watches",
+        credentialLabel: "Fictional session",
+        capabilities: ["answer"],
+        watches: "ask",
+      },
+    );
+    const token = slow.provider.savedTokens?.access_token;
+    if (!token) throw new Error("Expected lifecycle connection credential");
+    compileGate = new Promise((resolve) => {
+      compileRelease = resolve;
+    });
+    let createdId = "";
+    let opened: OpenStream | null = null;
+    try {
+      const created = await callTool(
+        "create_watch",
+        { condition: SLOW, requestId: `fictional-slow-${randomUUID()}` },
+        token,
+      );
+      expect(created.reply.result?.["isError"], JSON.stringify(created.reply)).not.toBe(true);
+      const pending = created.reply.result?.["structuredContent"] as WatchView;
+      expect(pending.status).toBe("compiling");
+      expect(pending.watchId).toEqual(expect.any(String));
+      createdId = pending.watchId;
+      const issued = await callTool("get_watch_ticket", { watchId: createdId }, token);
+      expect(issued.reply.result?.["isError"], JSON.stringify(issued.reply)).not.toBe(true);
+      const receipt = issued.reply.result?.["structuredContent"] as DeliveryTicket;
+      opened = await open(receipt.ticket, {
+        name: EVENT,
+        arguments: { watchId: createdId },
+        cursor: receipt.cursor,
+        includeLifecycle: true,
+        heartbeatMs: 500,
+      });
+      const following = opened;
+      await waitFor(
+        "the compilation receipt on its stream",
+        () => following.events().find((event) => event.data.state === "compiling"),
+        30_000,
+      );
+      compileRelease?.();
+      const waiting = await waitFor(
+        "the approval request on the same stream",
+        () => following.events().find((event) => event.data.state === "awaiting_approval"),
+        120_000,
+      );
+      expect(waiting.data.approvalId).toEqual(expect.any(String));
+      await waitFor(
+        "a heartbeat while the owner has not decided",
+        () =>
+          following.messages.find((message) => message.method === "notifications/events/heartbeat"),
+        10_000,
+      );
+      expect(following.events().some((event) => event.data.state === "approved")).toBe(false);
+      await harness.gatewayJson(
+        `/admin/privacy/subscription-approvals/${encodeURIComponent(waiting.data.approvalId!)}/approve`,
+        { method: "POST", body: "{}" },
+      );
+      await waitFor(
+        "approval delivered without another create or get call",
+        () => following.events().find((event) => event.data.state === "approved"),
+        30_000,
+      );
+      expect(following.events().filter((event) => event.data.state === "approved")).toHaveLength(1);
+    } finally {
+      compileRelease?.();
+      compileGate = null;
+      opened?.drop();
+      if (opened) await opened.ended;
+      if (createdId) await callTool("delete_watch", { watchId: createdId }, token);
+      await Promise.allSettled([slow.client.close(), slow.transport.close()]);
+    }
+  }, 240_000);
 
   test("the claude-code client's new watch gets a ticket from get_watch_ticket, and its route is then the stream", async () => {
     const created = await callTool("create_watch", {
@@ -701,7 +795,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     expect(removed.reply.error, JSON.stringify(removed.reply)).toBeUndefined();
     const revoked = await open(otherTicket.ticket, { name: EVENT, cursor: otherTicket.cursor });
     await revoked.ended;
-    expect(revoked.status).toBe(401);
+    expect(revoked.messages.find((m) => m.id === 1)?.error?.code).toBe(-32023);
     // A watch that is gone issues no new ticket.
     const none = await callTool("get_watch_ticket", { watchId: otherId });
     expect(none.reply.result?.["isError"], JSON.stringify(none.reply)).toBe(true);

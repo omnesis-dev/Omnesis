@@ -17,7 +17,7 @@
  * names only ids, and the allowed connection's question handles the firing.
  * A firing answered 500 is not sent again, and the owner is told.
  *
- * Substituted, at the production seams: the `background-agent` model that
+ * Substituted, at the production seams: the `watch-compiler` model that
  * compiles each condition and the `privacy-reviewer`, by scripted servers;
  * Anthropic's trigger endpoint, by a loopback stand-in the gateway is pointed
  * at with `OMNESIS_TEST_CLAUDE_TASK_TRIGGER_ORIGIN`; the hook's retry and
@@ -404,7 +404,7 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
         },
         assignments: {
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       extraGatewayEnv: {

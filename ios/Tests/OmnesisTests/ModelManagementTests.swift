@@ -38,6 +38,9 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertEqual(ModelManagement.catalogRole(for: "embedder"), "embed")
         XCTAssertEqual(ModelManagement.catalogRole(for: "agent"), "agent")
         XCTAssertEqual(ModelManagement.catalogRole(for: "privacy-reviewer"), "agent")
+        XCTAssertEqual(ModelManagement.catalogRole(for: "watch-compiler"), "agent")
+        XCTAssertEqual(ModelManagement.roleLabel("watch-compiler"), "Watch compiler")
+        XCTAssertTrue(ModelManagement.verifiableRoles.contains("watch-compiler"))
         XCTAssertEqual(ModelManagement.catalogRole(for: "watch-judge"), "agent")
         XCTAssertEqual(ModelManagement.catalogRole(for: "transcriber"), "transcribe")
         // OCR has no catalog role — only backend models / clear apply to it.

@@ -39,9 +39,18 @@ function subscriptionPending(
   approval: SubscriptionApprovalDetail,
   snapshot: SubscriptionApprovalHookSnapshot,
 ): ApprovalHookPending {
-  const { status, resolvedAt: _resolvedAt, ...detail } = approval;
+  const { status, resolvedAt: _resolvedAt, firingEstimate, ...detail } = approval;
   const disclosure = {
     ...detail,
+    ...(firingEstimate
+      ? {
+          firingEstimate: {
+            perDay: firingEstimate.perDay,
+            basis: firingEstimate.basis,
+            requiresOwnerApproval: firingEstimate.requiresOwnerApproval,
+          },
+        }
+      : {}),
     // Include the grant material as well as the explanation displayed by the app.
     snapshot,
     grant: {
@@ -135,7 +144,8 @@ export function createApprovalHookAdapters(deps: {
           const page = subscriptions.listApprovalPage("pending", 200, cursor);
           for (const item of page.approvals) {
             const { approval, snapshot } = subscriptions.getApprovalHookState(item.id);
-            if (approval.status === "pending") result.push(subscriptionPending(approval, snapshot));
+            if (approval.status === "pending" && !approval.firingEstimate?.requiresOwnerApproval)
+              result.push(subscriptionPending(approval, snapshot));
             if (result.length > 0 && result.length % 32 === 0) await yieldToEventLoop();
           }
           cursor = page.nextCursor ?? undefined;
@@ -146,7 +156,9 @@ export function createApprovalHookAdapters(deps: {
         if (deps.isWatchesEnabled?.() === false) return null;
         try {
           const { approval, snapshot } = subscriptions.getApprovalHookState(id);
-          return subscriptionPending(approval, snapshot);
+          return approval.firingEstimate?.requiresOwnerApproval
+            ? null
+            : subscriptionPending(approval, snapshot);
         } catch (error) {
           if (error instanceof Error && "code" in error && error.code === "not_found") return null;
           throw error;

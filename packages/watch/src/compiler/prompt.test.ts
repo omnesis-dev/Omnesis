@@ -84,11 +84,12 @@ describe("the static prefix", () => {
 describe("the world the prefix describes", () => {
   const content = promptPrefix(context())[0]!.content;
 
-  it("keeps propositions portable while allowing hosted disambiguation", () => {
-    expect(content).toContain('{ "docId": "<the document\'s id>", "title"');
-    expect(content).toContain("disambiguating context only");
-    expect(content).toContain("same plan remains valid on every Watch host");
-    expect(content).toContain("Do not infer ownership, authorship, tenancy, or relationships");
+  it("supports body conditions, exact matches, and contradictory direction preflight", () => {
+    expect(content).toContain("full document body and title");
+    expect(content).toContain("recall.lexical.exact: true");
+    expect(content).toContain("mutually contradictory constraints");
+    expect(content).toContain("self-authored");
+    expect(content).toContain("Missing or ambiguous evidence means no");
   });
 
   it("names every source, and says which can be matched semantically", () => {

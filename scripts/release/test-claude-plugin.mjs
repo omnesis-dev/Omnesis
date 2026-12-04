@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-// Runs the omnesis-watches Claude Code plugin's engine tests: `claude plugin test` reads every
+// Runs the Omnesis Claude Code plugin's engine tests: `claude plugin test` reads every
 // *.test.ts under a mod's folder, and test files must not ship inside the
 // plugin, so the plugin and its engine test are put together in a temporary
 // folder for the run.
@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const plugin = join(repoRoot, "plugins", "omnesis-watches");
+const plugin = join(repoRoot, "plugins", "omnesis-claude");
 const engineTest = join(
   repoRoot,
   "scripts",
@@ -27,7 +27,7 @@ const engineTest = join(
 
 const scratch = mkdtempSync(join(tmpdir(), "omnesis-watches-plugin-"));
 try {
-  const mod = join(scratch, "omnesis-watches");
+  const mod = join(scratch, "omnesis");
   cpSync(plugin, mod, { recursive: true });
   cpSync(engineTest, join(mod, "hooks", "register.test.ts"));
   execFileSync("claude", ["plugin", "test", mod], { stdio: "inherit" });

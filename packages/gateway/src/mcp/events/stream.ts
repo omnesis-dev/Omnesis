@@ -137,6 +137,7 @@ const streamParams = z
     cursor: z.string().max(64).nullable().optional(),
     maxAgeMs: z.number().int().nonnegative().optional(),
     heartbeatMs: z.number().int().positive().optional(),
+    includeLifecycle: z.boolean().optional(),
   })
   .passthrough();
 const anyResult = z.object({}).passthrough();
@@ -194,7 +195,10 @@ async function serveEventStream(
   } else if (watchId !== null && !deps.keepsWatch(watchId)) {
     throw new ProtocolError(EVENTS_ERROR.notFound, "No such watch.", { kind: "watch" });
   }
-  const access = deps.access();
+  const access =
+    scope.ticket && input.includeLifecycle !== true && watchId && !deps.keepsWatch(watchId)
+      ? "ended"
+      : deps.access();
   if (access === "ended") {
     await endTicket(deps, now(), log);
     throw new ProtocolError(EVENTS_ERROR.notFound, "This watch has ended.", { kind: "watch" });
@@ -278,6 +282,7 @@ async function serveEventStream(
           watchId,
           after: position,
           limit: BATCH,
+          includeLifecycle: input.includeLifecycle === true,
         });
         const written: string[] = [];
         for (const event of events) {
@@ -292,7 +297,7 @@ async function serveEventStream(
           if (!sent) break;
           position = event.sequence;
           lastSent = now();
-          written.push(event.firingId);
+          if (event.firingId !== null) written.push(event.firingId);
         }
         if (written.length > 0) {
           await deps.writer.recordMcpStreamDeliveries({ firingIds: written, now: now() });
@@ -305,7 +310,10 @@ async function serveEventStream(
       }
       if (now() - lastCheck >= timing.recheckMs) {
         lastCheck = now();
-        const access = deps.access();
+        const access =
+          scope.ticket && input.includeLifecycle !== true && watchId && !deps.keepsWatch(watchId)
+            ? "ended"
+            : deps.access();
         if (access === "ended") {
           ended = "watch ended";
           await endTicket(deps, now(), log);

@@ -26,6 +26,9 @@
 import { isWatchV2Plan } from "../subscriptions/watch-v2-plan.js";
 import { getSubscriptionById } from "../subscriptions/store-queries.js";
 import { ANCHOR_ORDER } from "./anchor-order.js";
+import { privacyExternalAgentIdentities } from "../privacy/presentation.js";
+import { subscriptionOwnerIdForGrant } from "../subscriptions/store-queries.js";
+import type { PrivacyExternalAgentIdentity } from "@omnesis/types/privacy";
 
 import type { Db } from "../data/types.js";
 import type { SubscriptionApprovalSummary } from "@omnesis/types";
@@ -50,6 +53,7 @@ export interface WatchDisclosureSummary {
   readonly status: string;
   /** The integration woken, named as the operator named its device. */
   readonly integrationName: string | null;
+  readonly externalAgent?: PrivacyExternalAgentIdentity;
 }
 
 /** Everything the watch's own page shows about the disclosure it carries. */
@@ -80,6 +84,8 @@ interface DisclosureRow {
   status: string;
   watch_id: string;
   integration_name: string | null;
+  access_grant_id: string | null;
+  integration_device_id: string | null;
   compiled_plan_json: string;
   instruction: string | null;
 }
@@ -103,6 +109,7 @@ const DISCLOSURE_SELECT = `
          -- Whoever the record tells: a paired agent's device, or a connected
          -- app, named as Access names it. Exactly one is set.
          COALESCE(d.name, ap.name, ag.name) AS integration_name,
+         s.access_grant_id, s.integration_device_id,
          r.compiled_plan_json,
          json_extract(r.compiled_plan_json, '$.predicate.watchId') AS watch_id,
          CASE WHEN json_valid(r.reaction_json)
@@ -144,7 +151,16 @@ function planOf(row: DisclosureRow): WatchV2Plan | null {
   return isWatchV2Plan(shaped) ? shaped : null;
 }
 
-function summaryOf(row: DisclosureRow): WatchDisclosureSummary | null {
+function disclosureOwner(row: DisclosureRow): string {
+  return row.access_grant_id
+    ? subscriptionOwnerIdForGrant(row.access_grant_id)
+    : `device:${row.integration_device_id}`;
+}
+
+function summaryOf(
+  row: DisclosureRow,
+  identities: Map<string, PrivacyExternalAgentIdentity>,
+): WatchDisclosureSummary | null {
   const plan = planOf(row);
   if (!plan) return null;
   return {
@@ -155,6 +171,7 @@ function summaryOf(row: DisclosureRow): WatchDisclosureSummary | null {
     subscriptionId: row.subscription_id,
     status: row.status,
     integrationName: row.integration_name,
+    externalAgent: identities.get(disclosureOwner(row)),
   };
 }
 
@@ -162,9 +179,10 @@ function summaryOf(row: DisclosureRow): WatchDisclosureSummary | null {
 export function watchDisclosureSummaries(db: Db): Map<string, WatchDisclosureSummary> {
   const rows = db.prepare<[], DisclosureRow>(`${DISCLOSURE_SELECT}${DISCLOSURE_ORDER}`).all();
   const summaries = new Map<string, WatchDisclosureSummary>();
+  const identities = privacyExternalAgentIdentities(db, rows.map(disclosureOwner));
   for (const row of rows) {
     if (typeof row.watch_id !== "string" || summaries.has(row.watch_id)) continue;
-    const summary = summaryOf(row);
+    const summary = summaryOf(row, identities);
     if (summary) summaries.set(row.watch_id, summary);
   }
   return summaries;
@@ -184,8 +202,9 @@ export function watchDisclosure(db: Db, watchId: string): WatchDisclosure | null
       `${DISCLOSURE_SELECT} AND json_extract(r.compiled_plan_json, '$.predicate.watchId') = ?${DISCLOSURE_ORDER}`,
     )
     .all(watchId);
+  const identities = privacyExternalAgentIdentities(db, rows.map(disclosureOwner));
   for (const row of rows) {
-    const summary = summaryOf(row);
+    const summary = summaryOf(row, identities);
     const plan = planOf(row);
     if (!summary || !plan) continue;
     const record = getSubscriptionById(db, row.subscription_id);

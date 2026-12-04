@@ -145,6 +145,8 @@ export {
   WatchEngine,
   type AnalyticsPort,
   type EngineOptions,
+  type DocumentTextEvidence,
+  type DocumentTextReader,
   type JournalDocument,
   watchWaitsForTheIndex,
 } from "./runtime/engine.js";
@@ -258,3 +260,5 @@ export {
   type RefusalCode,
 } from "./compiler/refusal.js";
 export { formatBacktest, type LoopBacktest } from "./backtest/loop-backtest.js";
+
+export { containsTerm, normalizeForMatch } from "./runtime/lexical.js";

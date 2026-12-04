@@ -109,6 +109,18 @@ export interface JournalDocument {
   readonly seq: number;
 }
 
+/** A bounded excerpt plus exact full-body matches computed by the host reader. */
+export interface DocumentTextEvidence {
+  readonly excerpt: string;
+  readonly truncated?: boolean;
+  readonly matchedTerms: readonly string[];
+}
+
+export type DocumentTextReader = (
+  document: DocEvent,
+  terms: readonly string[],
+) => Promise<string | DocumentTextEvidence | null>;
+
 export interface EngineOptions {
   readonly watch: WatchDefinition;
   /**
@@ -177,6 +189,8 @@ export interface EngineOptions {
    * exactly right for a fixture journal it is handed whole.
    */
   readonly lookupDocument?: (docId: string, atSeq: number) => JournalDocument | null;
+  /** Read exact-revision document text outside any write transaction. */
+  readonly documentText?: DocumentTextReader;
   readonly judge: JudgeProvider;
   readonly recall: RecallScorer;
   readonly store?: WatchStateStore;
@@ -289,7 +303,12 @@ class InstanceFailure extends Error {
 /** An answer only a provider can give, and the identity it is cached under. */
 type OffHostNeed =
   | { readonly kind: "judge"; readonly cacheKey: string; readonly request: JudgeRequest }
-  | { readonly kind: "recall"; readonly cacheKey: string; readonly request: RecallRequest };
+  | { readonly kind: "recall"; readonly cacheKey: string; readonly request: RecallRequest }
+  | {
+      readonly kind: "text";
+      readonly cacheKey: string;
+      readonly request: { nodeId: string; document: DocEvent; terms: readonly string[] };
+    };
 
 const DAY_MS = 86_400_000;
 
@@ -393,7 +412,10 @@ export class WatchEngine {
    * verdict about a document it has since re-read — and so the judge's spend
    * counts every judgement the runtime actually asked for.
    */
-  private readonly offHost = new Map<string, JudgeVerdict | number>();
+  private readonly offHost = new Map<
+    string,
+    JudgeVerdict | number | string | DocumentTextEvidence | null
+  >();
   /**
    * What the pass currently being applied asked for and did not have.
    *
@@ -957,7 +979,9 @@ export class WatchEngine {
       const answer =
         need.kind === "judge"
           ? await this.options.judge.judge(need.request)
-          : await this.options.recall.score(need.request);
+          : need.kind === "recall"
+            ? await this.options.recall.score(need.request)
+            : await this.options.documentText!(need.request.document, need.request.terms);
       this.offHost.set(need.cacheKey, answer);
     } catch (error) {
       // Attributed to the node that asked. A provider outage recorded against
@@ -988,6 +1012,24 @@ export class WatchEngine {
     // the pass would ask again for as many rounds as it is allowed.
     this.needed.set(cacheKey, { kind: "judge", cacheKey, request });
     return SPECULATIVE_VERDICT;
+  }
+
+  /** The host reads text after the speculative transaction has rolled back. */
+  private documentText(
+    node: Extract<WatchNode, { type: "source.document_event" }>,
+    document: DocEvent,
+  ): string | DocumentTextEvidence | null {
+    if (!this.options.documentText) return null;
+    const terms = node.recall?.lexical?.terms ?? [];
+    const cacheKey = `text:${document.docId}:${document.contentHash ?? ""}:${JSON.stringify(terms)}`;
+    if (this.offHost.has(cacheKey))
+      return this.offHost.get(cacheKey) as string | DocumentTextEvidence | null;
+    this.needed.set(cacheKey, {
+      kind: "text",
+      cacheKey,
+      request: { nodeId: node.id, document, terms },
+    });
+    return null;
   }
 
   /** A recall score, if it has already been fetched for this event. */
@@ -1346,6 +1388,8 @@ export class WatchEngine {
     node: Extract<WatchNode, { type: "source.document_event" }>,
     held: JournalDocument,
   ): boolean {
+    if (node.recall?.lexical && this.store.hasMatched(this.watchId, node.id, held.event.docId))
+      return false;
     const last = this.store.lookedOn(this.watchId, node.id, held.event.docId);
     if (last === null) return true;
 
@@ -1547,6 +1591,7 @@ export class WatchEngine {
     const recall = node.recall!;
     const reasons: string[] = [];
     let nominated = false;
+    let literalMatch = false;
 
     // The arms are OR-composed: the first that nominates ends the question,
     // and the reasons collected are only from arms that declined. An embedding
@@ -1563,15 +1608,20 @@ export class WatchEngine {
       else reasons.push(`semantic ${score.toFixed(2)} below ${recall.semantic.threshold}`);
     }
 
-    if (!nominated && recall.lexical) {
-      // The title, which is the text a journal event carries. A live install
-      // would read the body here the way the judge does; this journal has no
-      // bodies, and matching against text the substrate does not have would be
-      // a capability the runtime only appears to offer.
+    if (recall.lexical && (!nominated || recall.lexical.exact)) {
+      const body = this.documentText(node, document);
       const haystack = normalizeForMatch(document.title ?? "");
-      const hit = recall.lexical.terms.find((term) => containsTerm(haystack, term));
-      if (hit !== undefined) nominated = true;
-      else reasons.push(`no lexical term of ${recall.lexical.terms.length} matched`);
+      const bodyHaystack = typeof body === "string" ? normalizeForMatch(body) : "";
+      const hit = recall.lexical.terms.find(
+        (term) =>
+          containsTerm(haystack, term) ||
+          containsTerm(bodyHaystack, term) ||
+          (typeof body === "object" && body !== null && body.matchedTerms.includes(term)),
+      );
+      if (hit !== undefined) {
+        nominated = true;
+        literalMatch = true;
+      } else reasons.push(`no lexical term of ${recall.lexical.terms.length} matched`);
     }
 
     if (!nominated) {
@@ -1586,7 +1636,10 @@ export class WatchEngine {
       return;
     }
 
-    const verdict = this.judgeVerdict(this.judgeRequestFor(node, document));
+    const verdict =
+      recall.lexical?.exact && literalMatch
+        ? { fired: true, output: {} }
+        : this.judgeVerdict(this.judgeRequestFor(node, document));
 
     // The question was not answered — the budget was spent, or the judge could
     // not run. Park it and leave the look unrecorded, because a document no
@@ -1630,6 +1683,13 @@ export class WatchEngine {
     node: Extract<WatchNode, { type: "source.document_event" }>,
     document: DocEvent,
   ): JudgeRequest {
+    const text = this.documentText(node, document);
+    const body = typeof text === "string" ? text : (text?.excerpt ?? null);
+    const term = node.recall?.lexical?.terms.find((term) =>
+      containsTerm(normalizeForMatch(body ?? ""), term),
+    );
+    const position = term ? (body ?? "").toLowerCase().indexOf(term.toLowerCase()) : 0;
+    const start = Math.max(0, position - 2000);
     return {
       watch: this.watchId,
       nodeId: node.id,
@@ -1637,15 +1697,21 @@ export class WatchEngine {
       proposition: node.judge!.proposition,
       documentIds: [document.docId],
       ...(document.contentHash ? { documentRevision: document.contentHash } : {}),
-      // Keep the portable runtime's evidence structural. The hosted judge may
-      // enrich it with a bounded body excerpt from its own document reader,
-      // while off-host and scripted judges still receive enough provenance to
-      // distinguish authorship and document kind without importing gateway
-      // storage into @omnesis/watch.
+      // The reader supplies bounded body context from the exact document
+      // revision. Hosts without body access retain structural evidence.
       evidence: {
         docId: document.docId,
         documentType: document.documentType,
         title: document.title,
+        ...(body === null
+          ? {}
+          : {
+              body: body.slice(start, start + 8000),
+              bodyIsExcerpt:
+                typeof text === "string"
+                  ? start > 0 || start + 8000 < body.length
+                  : text?.truncated === true,
+            }),
         semanticTime: document.semanticTime,
         people: boundedPersonRoles(document.people),
       },
@@ -1665,6 +1731,7 @@ export class WatchEngine {
       this.trace.record(seq, node.id, SINGLETON_KEY, "held", declineDetail(verdict));
       return;
     }
+    if (node.recall?.lexical) this.store.recordMatch(this.watchId, node.id, document.docId);
     await this.fireSource(node, seq, atMs, { event: document, judge: verdict.output });
   }
 
@@ -2966,7 +3033,7 @@ function sourceMatches(named: string, documentSourceId: string): boolean {
  * indexer has made one — so a node carrying one waits for `doc.indexed`, and
  * the semantic clock is the only clock it can run on.
  *
- * A **lexical** arm is a term match against the document's own title. Nothing
+ * A **lexical** arm is a term match against the document's title and body. Nothing
  * about it needs an index, and waiting for one costs more than latency: the
  * order documents finish indexing in is the order embedding work happens to
  * complete, which bears no relation to the order they arrived. A

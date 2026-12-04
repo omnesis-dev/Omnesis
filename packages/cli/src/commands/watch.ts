@@ -983,6 +983,21 @@ const firingsCommand = defineCommand({
   },
 });
 
+export function emptyTraceLines(
+  watch: string,
+  id: string,
+  hasFirings: boolean,
+  judgeExchanges: boolean,
+): string[] {
+  return [
+    `${watch}: no retained trace records.`,
+    ...(hasFirings ? [`It has recorded firings. \`omnesis watch firings ${id}\` shows them.`] : []),
+    ...(judgeExchanges
+      ? [`A judge has evaluated it. \`omnesis watch judge ${id}\` shows those exchanges.`]
+      : []),
+  ];
+}
+
 const traceCommand = defineCommand({
   meta: { name: "trace", description: "Why a watch said what it said — or why it did not" },
   args: {
@@ -996,11 +1011,12 @@ const traceCommand = defineCommand({
       watchRequest(ctx.args.id, (id) => `/admin/watch/watches/${id}/trace${limit}`),
     );
     if (!res.ok) throw gatewayError(res.status, await res.text(), false);
-    const { watch, records, judgeExchanges } = (await res.json()) as {
+    const { watch, records, judgeExchanges, hasFirings } = (await res.json()) as {
       watch: string;
       records: TraceRecord[];
       /** Absent from a gateway that predates the exchanges. */
       judgeExchanges?: boolean;
+      hasFirings?: boolean;
     };
 
     if (isJSON) {
@@ -1008,7 +1024,13 @@ const traceCommand = defineCommand({
       return;
     }
     if (records.length === 0) {
-      console.log(`${watch} has done nothing yet.`);
+      for (const line of emptyTraceLines(
+        watch,
+        ctx.args.id,
+        hasFirings === true,
+        judgeExchanges === true,
+      ))
+        console.log(line);
       return;
     }
     console.log();

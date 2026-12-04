@@ -112,12 +112,12 @@ describe("plugin payloads", () => {
       .split("\n")
       .filter(Boolean);
     expect(shipped.length).toBeGreaterThan(0);
-    // The one plugin with code of its own is the experimental watches plugin:
+    // The Claude Code plugin includes experimental watch delivery:
     // a hooks module and the helper it starts. Tests never ship; they live
     // under scripts/release.
     const read = (path) =>
       /\.(?:md|json|ya?ml|png|svg)$/u.test(path) ||
-      /^plugins\/omnesis-watches\/(?:hooks\/[^/]+\.ts|helper\/[^/]+\.mjs)$/u.test(path);
+      /^plugins\/omnesis-claude\/(?:hooks\/[^/]+\.ts|helper\/[^/]+\.mjs)$/u.test(path);
     expect(shipped.filter((path) => !read(path) || /\.test\./u.test(path))).toEqual([]);
   });
 });

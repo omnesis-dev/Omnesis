@@ -101,6 +101,7 @@ function requestBody(stream) {
     method: "events/stream",
     params: {
       name: EVENT,
+      includeLifecycle: true,
       arguments: { watchId: stream.watchId },
       ...(stream.cursor ? { cursor: stream.cursor } : {}),
       heartbeatMs: REQUESTED_HEARTBEAT_MS,
@@ -207,6 +208,31 @@ function handleMessage({ message, stream, emit, now }) {
       return undefined;
     case "notifications/events/event": {
       const data = params.data ?? {};
+      if (
+        params.name === "omnesis.watch.lifecycle" &&
+        typeof params.cursor === "string" &&
+        typeof data.state === "string" &&
+        typeof params.eventId === "string"
+      ) {
+        stream.cursor = params.cursor;
+        stream.reportedAt = now();
+        emit({
+          type: "lifecycle",
+          watchId: typeof data.watchId === "string" ? data.watchId : stream.watchId,
+          state: data.state,
+          eventId: params.eventId,
+          label: typeof data.label === "string" ? data.label : "",
+          ...(typeof data.reason === "string" ? { reason: data.reason } : {}),
+          ...(typeof data.approvalId === "string" ? { approvalId: data.approvalId } : {}),
+          ...(typeof data.refusalAnswerTaskId === "string"
+            ? { refusalAnswerTaskId: data.refusalAnswerTaskId }
+            : {}),
+          cursor: params.cursor,
+        });
+        return ["refused", "denied", "ended"].includes(data.state)
+          ? { outcome: "stopped", reason: data.state }
+          : undefined;
+      }
       if (typeof params.cursor !== "string" || typeof data.firingId !== "string") return undefined;
       stream.cursor = params.cursor;
       stream.reportedAt = now();

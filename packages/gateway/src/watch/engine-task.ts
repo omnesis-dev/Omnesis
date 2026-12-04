@@ -31,6 +31,7 @@ import {
   sqlTypeHints,
   WatchStateStore,
   type AnalyticsPort,
+  type DocumentTextReader,
   type JudgeRequest,
   type WatchFailure,
   type WatchLiveState,
@@ -62,6 +63,7 @@ import type { WatchLayerHealth } from "./health.js";
 import type { OntologyCoverage } from "./ontology.js";
 import type { PeopleDirectoryReader } from "./people-directory.js";
 import type { JournalHistoryReader } from "./journal-document.js";
+import { readWatchDocumentText } from "./document-text.js";
 import type { AnalyticsDb } from "../analytics-db.js";
 import type { Db } from "../data/types.js";
 import type { WatchJournalStore } from "./store.js";
@@ -136,6 +138,7 @@ export interface WatchV2EngineOptions {
    * thread. Absent, every lookup reads the journal store's connection.
    */
   readonly journalHistories?: JournalHistoryReader;
+  readonly documentText?: DocumentTextReader;
   /** The materializer's lease on this file, so the two writers take turns. */
   readonly writes: WriteLease;
   readonly analyticsDb: AnalyticsDb | null;
@@ -185,6 +188,7 @@ export function createJudgeEvidenceReader(
       WHERE id = ?`,
   );
   return (request) => {
+    if (typeof request.evidence["body"] === "string") return Promise.resolve(request.evidence);
     const documentId = request.documentIds[0];
     // Without a revision fence there is no safe live-body lookup. Portable
     // structural evidence is already complete for the proposition.
@@ -514,6 +518,10 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     writes: options.writes,
     analytics,
     judge,
+    documentText:
+      options.documentText ??
+      ((document, terms) =>
+        Promise.resolve(readWatchDocumentText(options.ontologyDb, document, terms))),
     recall: new LiveRecall({ indexDb: options.indexDb, embedder: options.getEmbedder }),
     ontology: {
       db: options.ontologyDb,

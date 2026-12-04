@@ -13,6 +13,7 @@ import { tryDeviceId, type DeviceId } from "@omnesis/types";
 import { bodyLimit } from "hono/body-limit";
 import { resolveRequestOAuthUrls } from "../oauth-request.js";
 
+import { watchRefusalAnswerProjection } from "../watch-refusal-answer.js";
 import { registerNotesMcpTool, NOTES_MCP_INSTRUCTIONS } from "../../mcp/notes-server.js";
 import { notesRateLimiter } from "../../rate-limit.js";
 import {
@@ -380,7 +381,10 @@ function streamAccess(
   if (!eventTicketUnrevoked(events.db, scope.ticket.id)) return "held";
   const watches = deps.connectionWatches?.();
   if (!watches) return "held";
-  return watches.keepsStandingWatch(scope, scope.ticket.watchId) ? "receive" : "ended";
+  return (watches.keepsLifecycleWatch?.(scope, scope.ticket.watchId) ??
+    watches.keepsStandingWatch(scope, scope.ticket.watchId))
+    ? "receive"
+    : "ended";
 }
 
 /**
@@ -414,7 +418,11 @@ function createTicketStreamHandler(
         writer: events.writer,
         scope,
         access: () => streamAccess(deps, events, scope),
-        keepsWatch: (watchId) => watchId === ticket.watchId,
+        keepsWatch: (watchId) =>
+          deps
+            .connectionWatches?.()
+            ?.keepsStandingWatch({ grantId: ticket.grantId, agent: ticket.agent }, watchId) ??
+          false,
         shutdown,
         ...(events.streamTiming ? { timing: events.streamTiming } : {}),
       });
@@ -925,6 +933,13 @@ function createUnifiedHandler(
               "create_watch",
               () =>
                 watchService.start(connectionCaller, {
+                  ...(answerService && answerAuthorization
+                    ? (watchRefusalAnswerProjection({
+                        service: answerService,
+                        ownerId,
+                        authorization: answerAuthorization,
+                      }) ?? {})
+                    : {}),
                   condition: input.condition,
                   ...(input.label ? { label: input.label } : {}),
                   ...(input.purpose ? { purpose: input.purpose } : {}),
@@ -1513,11 +1528,17 @@ function asWatchToolError(error: unknown): unknown {
   switch (error.code) {
     case "unsupported_condition":
       return new McpWatchToolError(
-        ["That condition could not be turned into a watch.", ...error.reasons].join(" "),
+        [
+          "That condition could not be turned into a watch.",
+          ...error.reasons,
+          ...(error.refusalAnswerTaskId
+            ? [`Read its explanation with get_answer_status taskId=${error.refusalAnswerTaskId}.`]
+            : []),
+        ].join(" "),
       );
     case "no_compiler":
       return new McpWatchToolError(
-        "Omnesis has no model assigned to compile watches. Ask the user to assign a model to the background agent in Omnesis (Settings, Models), then try again. Retrying before that will not help.",
+        "Omnesis has no model assigned to compile watches. Ask the user to assign a model to Watch compiler or the interactive Agent in Omnesis (Settings, Models), then try again. Retrying before that will not help.",
       );
     case "busy":
       return new McpWatchToolError(

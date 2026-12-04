@@ -111,6 +111,8 @@ interface Harness {
   compileCalls: number;
   /** No model is assigned to compile. */
   noCompiler: boolean;
+  compileRefusal?: string;
+  firingEstimate?: NonNullable<import("@omnesis/watch").LoopBacktest["firingEstimate"]> | null;
   /** Watches the owner was told have nowhere to deliver. */
   noRoute: string[];
   /** The route tests sent, by watch. */
@@ -193,7 +195,12 @@ function seedEndpoint(
   );
 }
 
-function setup(options: { noRouteGraceMs?: number } = {}): Harness {
+function setup(
+  options: {
+    noRouteGraceMs?: number;
+    ownerWatchSample?: (seq: number) => { docId: string; title: string } | null;
+  } = {},
+): Harness {
   const db = new SqliteDatabase(":memory:");
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
@@ -209,6 +216,7 @@ function setup(options: { noRouteGraceMs?: number } = {}): Harness {
     compileGate: null,
     compileCalls: 0,
     noCompiler: false,
+    firingEstimate: { perDay: 0, basis: "firings", samples: [] },
     noRoute: [] as string[],
     routeTests: [] as string[],
     reviews: [],
@@ -231,6 +239,7 @@ function setup(options: { noRouteGraceMs?: number } = {}): Harness {
     now: () => harness.now,
     id: () => `fictional-${++sequence}`,
     watchDestinationAwaitsOwner: (watchId) => harness.service.destinationAwaitsOwner(watchId),
+    watchFiringEstimate: (watchId) => harness.service.ownerFiringEstimate(watchId),
     watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, harness.now),
     watchInstructions: (watchId) => harness.service.instructionsForReview(watchId),
     isAskConnection: (grantId) => isAskConnection(db, grantId, harness.now),
@@ -271,11 +280,28 @@ function setup(options: { noRouteGraceMs?: number } = {}): Harness {
       harness.compileCalls += 1;
       if (harness.noCompiler) return { status: "no-model" as const };
       if (harness.compileGate) await harness.compileGate;
+      if (harness.compileRefusal)
+        return {
+          status: "refused" as const,
+          reasons: [harness.compileRefusal],
+          codes: ["unsupported_condition" as const],
+          compileRunId: null,
+        };
       return {
         status: "compiled" as const,
         document: compiledWatch(request, `connection-watch-${++watchSequence}`),
         diagnostics: [],
-        backtest: null,
+        backtest: harness.firingEstimate
+          ? {
+              watch: "planning",
+              events: 100,
+              days: 1,
+              firings: 100,
+              reachByNode: {},
+              totalReaches: 0,
+              firingEstimate: harness.firingEstimate,
+            }
+          : null,
         compileRunId: null,
       };
     },
@@ -294,6 +320,7 @@ function setup(options: { noRouteGraceMs?: number } = {}): Harness {
     now: () => harness.now,
   });
   harness.service = new ConnectionWatchService({
+    ownerWatchSample: options.ownerWatchSample,
     db,
     writeGate: directWriteGate(db),
     subscriptions: () => harness.subscriptions,
@@ -351,7 +378,7 @@ function events(h: Harness, grantId: string) {
       { sequence: number; event_id: string; watch_id: string; firing_id: string; data_json: string }
     >(
       `SELECT sequence, event_id, watch_id, firing_id, data_json FROM mcp_events
-        WHERE access_grant_id = ? ORDER BY sequence`,
+        WHERE access_grant_id = ? AND firing_id IS NOT NULL ORDER BY sequence`,
     )
     .all(grantId);
 }
@@ -511,7 +538,7 @@ describe("a connected app's watches", () => {
     expect(created.status).toBe("active");
     expect(created.route).toEqual({ kind: "none" });
     await h.service.create(maya, { condition: "A readout lands.", idempotencyKey: "k" });
-    expect(h.noRoute).toEqual([created.watchId]);
+    expect(h.noRoute).toEqual([]);
 
     seedEndpoint(h.db, { id: "ep", grantId: "grant-maya", dialect: "mcp" });
     expect(h.service.get(maya, created.watchId).route).toEqual({
@@ -993,9 +1020,9 @@ describe("a connected app's watches", () => {
     const request = { condition: "A fictional invoice arrives.", idempotencyKey: "first" };
 
     const first = await h.service.start(maya, request, 10);
-    expect(first).toEqual({ status: "compiling", requestId: "first" });
+    expect(first).toMatchObject({ status: "compiling", requestId: "first" });
     // The same request, and the same sentence under a new id, join the running compile.
-    expect(await h.service.start(maya, request, 10)).toEqual({
+    expect(await h.service.start(maya, request, 10)).toMatchObject({
       status: "compiling",
       requestId: "first",
     });
@@ -1005,7 +1032,7 @@ describe("a connected app's watches", () => {
         { condition: " a fictional invoice ARRIVES. ", idempotencyKey: "second" },
         10,
       ),
-    ).toEqual({ status: "compiling", requestId: "first" });
+    ).toMatchObject({ status: "compiling", requestId: "first" });
     expect(h.compileCalls).toBe(1);
 
     release();
@@ -1962,8 +1989,8 @@ describe("delivery tickets for a connection's push stream", () => {
     await h.service.sweepRevokedConnections();
     const reasons = Object.fromEntries(tickets().map((t) => [t.watch_id, t.revoked_reason]));
     expect(reasons).toEqual({
-      [expired.watchId]: "watch_ended",
-      [removed.watchId]: "watch_ended",
+      [expired.watchId]: null,
+      [removed.watchId]: null,
       [standing.watchId]: null,
     });
   });
@@ -1973,11 +2000,11 @@ describe("delivery tickets for a connection's push stream", () => {
     const two = await createWithTicket(h, maya, "A parcel ships.", "2");
     await h.service.delete(maya, one.watchId);
     const reasons = () => Object.fromEntries(tickets().map((t) => [t.watch_id, t.revoked_reason]));
-    expect(reasons()).toEqual({ [one.watchId]: "watch_removed", [two.watchId]: null });
+    expect(reasons()).toEqual({ [one.watchId]: null, [two.watchId]: null });
     h.db.prepare("UPDATE access_grants SET revoked_at = ? WHERE id = 'grant-maya'").run(NOW);
     await h.service.sweepRevokedConnections();
     expect(reasons()).toEqual({
-      [one.watchId]: "watch_removed",
+      [one.watchId]: "connection_gone",
       [two.watchId]: "connection_gone",
     });
   });
@@ -2247,5 +2274,266 @@ describe("a watch's instructions", () => {
     h.definitions.watches.delete(other.watchId);
     await h.service.sweepRevokedConnections();
     expect(getWatchInstructions(h.db, other.watchId)).toBeNull();
+  });
+});
+
+describe("push lifecycle while compiling", () => {
+  it("issues a scoped ticket before the model finishes and preserves approval transitions", async () => {
+    const h = setup();
+    try {
+      const maya = seedConnection(h.db, "grant-maya", "Maya's assistant");
+      const other = seedConnection(h.db, "grant-other", "Other assistant");
+      let release!: () => void;
+      h.compileGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      const input = {
+        condition: "A fictional planning memo arrives.",
+        idempotencyKey: "lifecycle-slow",
+      };
+      const start = await h.service.start(maya, input, 5);
+      expect(start.status).toBe("compiling");
+      if (start.status !== "compiling") throw new Error("expected slow compilation");
+      const ticket = await h.service.issueTicket(maya, start.watchId);
+      expect(ticket.watchId).toBe(start.watchId);
+      await expect(h.service.issueTicket(other, start.watchId)).rejects.toMatchObject({
+        code: "not_found",
+      });
+      release();
+      const ready = await h.service.start(maya, input, 1_000);
+      expect(ready).toMatchObject({
+        status: "ready",
+        watch: { watchId: start.watchId, status: "pending_approval", firingCount: 0 },
+      });
+      const states = () =>
+        h.db
+          .prepare<[string], { data_json: string }>(
+            "SELECT data_json FROM mcp_events WHERE watch_id = ? AND event_name = 'omnesis.watch.lifecycle' ORDER BY sequence",
+          )
+          .all(start.watchId)
+          .map((row) => JSON.parse(row.data_json).state);
+      expect(states()).toEqual(["compiling", "compiled", "awaiting_approval"]);
+      const approval = h.subscriptions.listApprovals()[0]!;
+      h.db
+        .prepare(
+          "INSERT INTO devices (id, name, kind, paired_at) VALUES ('device-owner', 'Owner phone', 'ios', 1)",
+        )
+        .run();
+      await h.subscriptions.resolveApproval(
+        { deviceId: "device-owner", tokenId: null },
+        approval.id,
+        "approve",
+      );
+      await h.service.publishLifecycleChanges();
+      expect(states().at(-1)).toBe("approved");
+      await h.service.publishLifecycleChanges();
+      expect(states().filter((state) => state === "approved")).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe("replay rate owner confirmation", () => {
+  for (const estimate of [
+    {
+      perDay: 20,
+      basis: "firings" as const,
+      samples: [{ seq: 12, detail: "fictional corpus sample" }],
+    },
+    { perDay: 1, basis: "nominations" as const, samples: [], unavailableRevisions: 2 },
+  ]) {
+    it(`holds ${estimate.perDay}/day with ${estimate.unavailableRevisions ?? 0} unavailable revisions before policy approval`, async () => {
+      const h = setup();
+      try {
+        const maya = seedConnection(h.db, "grant-maya", "Maya's assistant", { watches: "policy" });
+        h.firingEstimate = estimate;
+        const watch = await h.service.create(maya, {
+          condition: "A planning memo arrives.",
+          idempotencyKey: "rate-confirmation",
+        });
+        expect(watch.status).toBe("pending_approval");
+        const approval = h.subscriptions.getApproval(h.subscriptions.listApprovals()[0]!.id);
+        expect(approval.firingEstimate).toMatchObject({
+          watchId: watch.watchId,
+          perDay: estimate.perDay,
+          requiresOwnerApproval: true,
+        });
+        expect(JSON.stringify(approval.firingEstimate)).not.toContain("fictional corpus sample");
+        expect(watch.firingEstimate).toEqual({ perDay: estimate.perDay, basis: estimate.basis });
+      } finally {
+        h.db.close();
+      }
+    });
+  }
+
+  it("leaves a quiet complete replay eligible for ordinary policy approval", async () => {
+    const h = setup();
+    try {
+      const maya = seedConnection(h.db, "grant-maya", "Maya's assistant", { watches: "policy" });
+      h.firingEstimate = { perDay: 1, basis: "firings", samples: [] };
+      const watch = await h.service.create(maya, {
+        condition: "A planning memo arrives.",
+        idempotencyKey: "quiet-rate",
+      });
+      expect(watch.status).toBe("active");
+    } finally {
+      h.db.close();
+    }
+  });
+
+  it("gives webhook clients time to subscribe before warning that no route exists", async () => {
+    const h = setup({ noRouteGraceMs: 20 });
+    try {
+      const maya = seedConnection(h.db, "grant-maya", "Maya's assistant", { watches: "policy" });
+      const watch = await h.service.create(maya, {
+        condition: "A planning memo arrives.",
+        idempotencyKey: "late-webhook",
+      });
+      expect(watch.status).toBe("active");
+      expect(h.noRoute).toEqual([]);
+      seedEndpoint(h.db, { id: "ep-late", grantId: "grant-maya", dialect: "chatgpt" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(h.noRoute).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+it("hydrates matching sample documents only for owner approval and watch detail", async () => {
+  const sampleTitle = "Fictional depot receipt";
+  const docId = "d1e2f3a4-0000-4000-8000-000000000001";
+  const lookedUp: number[] = [];
+  const h = setup({
+    ownerWatchSample: (seq) => {
+      lookedUp.push(seq);
+      return seq === 7 ? { docId, title: sampleTitle } : null;
+    },
+  });
+  try {
+    const caller = seedConnection(h.db, "grant-example", "Fictional assistant", {
+      watches: "policy",
+    });
+    h.firingEstimate = {
+      perDay: 20,
+      basis: "firings",
+      samples: [{ seq: 7 }, { seq: 7 }, { seq: 8 }],
+    };
+    const watch = await h.service.create(caller, {
+      condition: "A depot receipt arrives.",
+      idempotencyKey: "owner-samples",
+    });
+    const approval = h.subscriptions.getApproval(h.subscriptions.listApprovals()[0]!.id);
+    expect(approval.firingEstimate?.samples).toEqual([
+      { seq: 7, docId, title: sampleTitle },
+      { seq: 8 },
+    ]);
+    expect(h.service.ownerDelivery(watch.watchId)?.firingEstimate?.samples).toEqual(
+      approval.firingEstimate?.samples,
+    );
+    expect(lookedUp).toEqual([7, 8, 7, 8]);
+    expect(JSON.stringify(watch)).not.toContain(sampleTitle);
+    expect(JSON.stringify(h.service.get(caller, watch.watchId))).not.toContain(sampleTitle);
+    const events = h.db
+      .prepare("SELECT data_json FROM mcp_events WHERE watch_id = ?")
+      .all(watch.watchId);
+    expect(JSON.stringify(events)).not.toContain(sampleTitle);
+    expect(JSON.stringify(events)).not.toContain(docId);
+  } finally {
+    h.db.close();
+  }
+});
+
+describe("unknown replay forecast", () => {
+  it("requires owner confirmation when compilation had no usable replay", async () => {
+    const h = setup();
+    try {
+      const maya = seedConnection(h.db, "grant-maya", "Maya's assistant", { watches: "policy" });
+      h.firingEstimate = null;
+      const watch = await h.service.create(maya, {
+        condition: "A planning memo arrives.",
+        idempotencyKey: "unknown-rate",
+      });
+      expect(watch.status).toBe("pending_approval");
+      const approval = h.subscriptions.getApproval(h.subscriptions.listApprovals()[0]!.id);
+      expect(approval.firingEstimate).toMatchObject({ perDay: null, requiresOwnerApproval: true });
+      const hook = h.subscriptions.getApprovalHookState(approval.id);
+      await expect(
+        h.subscriptions.resolveApprovalFromHook(approval.id, "approve", hook.snapshot),
+      ).rejects.toMatchObject({ code: "invalid_update" });
+      expect(h.service.get(maya, watch.watchId).status).toBe("pending_approval");
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe("privacy-safe compiler refusal explanations", () => {
+  it("projects a prepared reason only at the returning tool boundary and keeps raw prose out of events", async () => {
+    const h = setup();
+    try {
+      const maya = seedConnection(h.db, "grant-maya", "Maya's assistant");
+      h.compileRefusal = "A fictional confidential compiler explanation.";
+      const prepareRefusalAnswer = vi.fn().mockResolvedValue("task-refusal-fictional");
+      const readRefusalAnswer = vi
+        .fn()
+        .mockResolvedValue("The source does not publish the requested field.");
+      await expect(
+        h.service.start(maya, {
+          condition: "A planning memo arrives.",
+          idempotencyKey: "reason-explanation",
+          prepareRefusalAnswer,
+          readRefusalAnswer,
+        }),
+      ).rejects.toMatchObject({
+        reasons: ["The source does not publish the requested field."],
+        refusalAnswerTaskId: "task-refusal-fictional",
+      });
+      expect(prepareRefusalAnswer).toHaveBeenCalledWith(
+        expect.objectContaining({ candidate: h.compileRefusal }),
+      );
+      const receipts = JSON.stringify(h.db.prepare("SELECT data_json FROM mcp_events").all());
+      expect(receipts).not.toContain(h.compileRefusal);
+      expect(receipts).not.toContain("The source does not publish the requested field.");
+      expect(receipts).toContain("task-refusal-fictional");
+    } finally {
+      h.db.close();
+    }
+  });
+
+  it("prepares a slow refusal for its pushed task handle without recording a phantom tool egress", async () => {
+    const h = setup();
+    try {
+      const maya = seedConnection(h.db, "grant-maya", "Maya's assistant");
+      h.compileRefusal = "A fictional confidential compiler explanation.";
+      let release!: () => void;
+      h.compileGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      const prepareRefusalAnswer = vi.fn().mockResolvedValue("task-refusal-slow");
+      const readRefusalAnswer = vi.fn().mockResolvedValue("Reviewed explanation");
+      const started = await h.service.start(
+        maya,
+        {
+          condition: "A planning memo arrives.",
+          idempotencyKey: "reason-slow",
+          prepareRefusalAnswer,
+          readRefusalAnswer,
+        },
+        5,
+      );
+      expect(started.status).toBe("compiling");
+      if (started.status !== "compiling") throw new Error("Expected slow compiler");
+      await h.service.issueTicket(maya, started.watchId);
+      release();
+      await vi.waitFor(() =>
+        expect(h.service.ownerLifecycle(started.watchId)?.state).toBe("refused"),
+      );
+      expect(prepareRefusalAnswer).toHaveBeenCalledTimes(1);
+      expect(readRefusalAnswer).not.toHaveBeenCalled();
+    } finally {
+      h.db.close();
+    }
   });
 });

@@ -696,7 +696,9 @@ const modelAssignCommand = defineCommand({
         pickGatewayExitCode(res.status),
       );
     }
-    console.log(`${c.green}✔${c.reset} Assigned ${role} = ${assignment ?? "(disabled)"}`);
+    console.log(
+      `${c.green}✔${c.reset} Assigned ${role} = ${assignment ?? (role === "watch-compiler" ? "(Agent model)" : "(disabled)")}`,
+    );
 
     if (role === "embedder" && assignment !== null && swapMode === "hard") {
       // The config change above already kicked off a graceful swap; the hard

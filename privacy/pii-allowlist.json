@@ -1794,6 +1794,21 @@
       "value": "user@api.anthropic.com",
       "paths": ["packages/gateway/src/mcp/events/watch-hook.test.ts"],
       "reason": "URL userinfo the Claude task address check must refuse; not a mailbox"
+    },
+    {
+      "value": "maya.reeves@example.com.it",
+      "paths": ["packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts"],
+      "reason": "Invented malformed alias testing domain-suffix artifacts; not a contact."
+    },
+    {
+      "value": "jamielopez@gmail.com",
+      "paths": ["packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts"],
+      "reason": "Invented Gmail identity required to test provider-specific email canonicalization."
+    },
+    {
+      "value": "Jamie.Lopez+work@gmail.com",
+      "paths": ["packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts"],
+      "reason": "Invented Gmail identity required to test dot and plus canonicalization."
     }
   ],
   "phones": [
@@ -3109,14 +3124,15 @@
     {
       "value": "Jamie Lopez",
       "paths": [
-        "packages/gateway/src/domain/merge/merge-judge.test.ts",
+        "evals/universes/immich-sync/cast.json",
+        "evals/universes/immich-sync/sources/immich/fake-corpus.json",
         "evals/universes/sacha-bellamy/cast.json",
         "evals/universes/sacha-bellamy/sources/apple-imessage/messages.json",
         "evals/universes/sacha-bellamy/sources/granola-meetings/meetings.json",
         "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json",
+        "packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "packages/providers/discord/src/normalizer.test.ts",
-        "evals/universes/immich-sync/cast.json",
-        "evals/universes/immich-sync/sources/immich/fake-corpus.json",
         "packages/providers/immich/src/document-event-profile.test.ts",
         "packages/providers/immich/src/source.test.ts"
       ],
@@ -3227,12 +3243,13 @@
     {
       "value": "Maya Reeves",
       "paths": [
-        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "evals/universes/immich-sync/cast.json",
         "evals/universes/immich-sync/sources/immich/fake-corpus.json",
         "evals/universes/sacha-bellamy/sources/gmail/messages.json",
         "evals/universes/sacha-bellamy/sources/google-drive/files.json",
         "packages/collector/src/e2e/immich-sync.e2e.test.ts",
+        "packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "packages/providers/discord/src/normalizer.test.ts",
         "packages/providers/discord/src/source.test.ts",
         "packages/providers/granola/src/broker.test.ts",
@@ -6846,7 +6863,9 @@
         "packages/providers/claude-code/src/index.test.ts",
         "scripts/release/install-sh-docker.test.mjs",
         "scripts/release/install-sh-first-run.test.mjs",
-        "scripts/release/install-sh-package.test.mjs"
+        "scripts/release/install-sh-package.test.mjs",
+        "scripts/release/omnesis-watches/host-hook-recording.test.mjs",
+        "scripts/release/omnesis-watches/watch-delivery.test.mjs"
       ],
       "reason": "product name, not a person"
     },
@@ -13277,7 +13296,10 @@
     },
     {
       "value": "Lab Watches",
-      "paths": ["packages/gateway/src/access/store-levels.test.ts"],
+      "paths": [
+        "packages/gateway/src/access/store-levels.test.ts",
+        "packages/gateway/src/server.test.ts"
+      ],
       "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
     },
     {
@@ -13659,6 +13681,16 @@
       "value": "Open Kondo",
       "paths": ["packages/collector/src/e2e/kondo-sync.e2e.test.ts"],
       "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
+    },
+    {
+      "value": "Use Agent",
+      "paths": ["packages/gateway/portal/js/views/models-note-agent.test.ts"],
+      "reason": "Model inheritance action label."
+    },
+    {
+      "value": "The Claude Code",
+      "paths": ["scripts/release/agent-plugin-skills.test.mjs"],
+      "reason": "Public product name in plugin guidance assertion."
     }
   ],
   "secretFixtures": [

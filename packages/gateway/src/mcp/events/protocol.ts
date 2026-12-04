@@ -72,7 +72,7 @@ export function declaredEventsDialect(capabilities: unknown): EventsDialect | nu
  * recognised by their User-Agent. ChatGPT subscribes to events but announces
  * only other extensions, so without this it would be treated as a client that
  * cannot be pushed to. Claude Code declares no Events support of its own; its
- * omnesis-watches plugin asks `get_watch_ticket` for a delivery ticket after each
+ * Omnesis plugin asks `get_watch_ticket` for a delivery ticket after each
  * watch it creates and holds an `events/stream` open with it, so Claude Code
  * is offered that tool.
  */

@@ -89,6 +89,8 @@ public struct PairingCapabilities: Codable, Equatable, Sendable {
     /// one that joined (`tailscale-joined`). Sent by every build; optional so a capability
     /// set from an older app still decodes.
     public var tailscaleJoinNotifications: Bool?
+    /// This app routes watch approvals through the shared private notification claim flow.
+    public var watchApprovalNotifications: Bool?
 
     /// Wire shape of ``tls``: `{"mode": "system" | "pinned-leaf" | "legacy"}`.
     public struct TLS: Codable, Equatable, Sendable {
@@ -127,7 +129,8 @@ public struct PairingCapabilities: Codable, Equatable, Sendable {
             syncLease: contracts.contains { $0.multiDeviceMode == .replicated },
             tls: tlsMode.map { TLS(mode: $0.rawValue) },
             pairingNotifications: true,
-            tailscaleJoinNotifications: true
+            tailscaleJoinNotifications: true,
+            watchApprovalNotifications: true
         )
     }
 
@@ -142,6 +145,7 @@ public struct PairingCapabilities: Codable, Equatable, Sendable {
         ]
         if let pairingNotifications { result["pairingNotifications"] = .bool(pairingNotifications) }
         if let tailscaleJoinNotifications { result["tailscaleJoinNotifications"] = .bool(tailscaleJoinNotifications) }
+        if let watchApprovalNotifications { result["watchApprovalNotifications"] = .bool(watchApprovalNotifications) }
         if let hostname { result["hostname"] = .string(hostname) }
         if let version { result["version"] = .string(version) }
         if let suggestedName { result["suggestedName"] = .string(suggestedName) }

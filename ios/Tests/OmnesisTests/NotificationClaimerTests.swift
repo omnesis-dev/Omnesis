@@ -106,6 +106,7 @@ final class NotificationClaimerTests: XCTestCase {
         let request = try XCTUnwrap(http.requests.first)
         XCTAssertEqual(request.url?.path, "/notifications/claim")
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Omnesis-Pairing-Notifications"), "1")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Omnesis-Watch-Approval-Notifications"), "1")
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer omn_device")
         XCTAssertEqual(String(data: request.httpBody ?? Data(), encoding: .utf8), "{}")
@@ -231,6 +232,12 @@ final class NotificationClaimerTests: XCTestCase {
                 ["kind": "privacy-approval", "targetId": "approval-fictional"]
             ),
             (
+                "privacy-approval",
+                #"{"kind":"privacy-approval","approvalId":"approval-watch","approvalKind":"watch"}"#,
+                .privacyApproval(approvalId: "approval-watch", approvalKind: .watch),
+                ["kind": "privacy-approval", "targetId": "approval-watch", "approvalKind": "watch"]
+            ),
+            (
                 "access-authorization",
                 #"{"kind":"access-authorization"}"#,
                 .accessAuthorization,
@@ -247,6 +254,15 @@ final class NotificationClaimerTests: XCTestCase {
             let claimed = try JSONDecoder().decode(ClaimedNotification.self, from: Data(json.utf8))
             XCTAssertEqual(claimed.route, expectedRoute)
             XCTAssertEqual(claimed.userInfo["omnesis"] as? [String: String], expectedUserInfo)
+        }
+    }
+
+    func testUnknownWatchApprovalKindsCannotFallBackToAnswerReview() {
+        for value in ["\"future\"", "null", "{}", "1"] {
+            let json = """
+            {"kind":"privacy-approval","approvalId":"approval-example","approvalKind":\(value)}
+            """
+            XCTAssertThrowsError(try JSONDecoder().decode(ClaimedNotificationRoute.self, from: Data(json.utf8)))
         }
     }
 

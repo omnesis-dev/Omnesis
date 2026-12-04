@@ -22,6 +22,7 @@ class NotificationsClient(private val http: GatewayHttp) {
         val request = http.newRequest(http.urlFor("notifications/claim"))
             .header("X-Omnesis-Pairing-Notifications", "1")
             .header("X-Omnesis-Tailscale-Join-Notifications", "1")
+            .header("X-Omnesis-Watch-Approval-Notifications", "1")
             .post("{}".toRequestBody(JSON_MEDIA))
             .build()
         val body = http.execute(request)

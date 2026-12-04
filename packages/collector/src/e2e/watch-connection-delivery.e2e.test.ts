@@ -14,7 +14,7 @@
  * as handled when the app asks Omnesis about it, and Audit lists the outcome.
  * A firing with no route is brought to the owner.
  *
- * Substituted, at the production inference seam: the `background-agent`
+ * Substituted, at the production inference seam: the `watch-compiler`
  * model that compiles each condition, by a scripted server answering a fixed
  * Watch V2 document, and the `privacy-reviewer`, by a scripted verdict server
  * that decides each watch by its condition (and allows every Answer). The
@@ -430,7 +430,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
         },
         assignments: {
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       // The watches also fire on mail the corpus already holds, in one burst.

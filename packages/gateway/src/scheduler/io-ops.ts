@@ -18,6 +18,7 @@
  * via `runWithPriority`.
  */
 
+import type { DocumentTextReader } from "@omnesis/watch";
 import type { AbsenceImportPolicy } from "../absence/import-window.js";
 import { STORAGE_INDEX_READS } from "../storage/reads.js";
 import { IO_READS } from "./io-read-ports.js";
@@ -126,6 +127,7 @@ export interface IoGate
     notBefore: string,
     excludedSources?: readonly string[],
   ): Promise<import("../brain/knowledge/discovery-timeline.js").KnowledgeDiscoveryMonth[]>;
+  watchDocumentText: DocumentTextReader;
   watchPeopleDirectory: PeopleDirectoryReader;
   /** Recent revisions of documents in the watch journal, on the worker's journal handle. */
   watchDocumentHistories: JournalHistoryReader;
@@ -567,6 +569,7 @@ const COMPUTE_OP_DEFS: readonly IoOpDef[] = [
   },
   // The Watch ontology reads the whole people table on every evaluation pass.
   { name: "io.watchPeopleDirectory", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
+  { name: "io.watchDocumentText", priority: "background" },
   { name: "io.watchDocumentHistories", priority: "background" },
   // A catalog table's row count and MIN/MAX: one table walk per call.
   { name: "io.sqliteTableStats", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
@@ -731,6 +734,7 @@ export function ioGateFromScheduler(scheduler: Scheduler): IoGate {
     knowledgeArcs: (inputs, bound) => call("io.knowledgeArcs", [[...inputs], bound]),
     knowledgeDiscoveryBacklog: (options) => call("io.knowledgeDiscoveryBacklog", [options]),
     watchPeopleDirectory: (knownHash) => call("io.watchPeopleDirectory", [knownHash]),
+    watchDocumentText: (document, terms) => call("io.watchDocumentText", [document, [...terms]]),
     watchDocumentHistories: (requests) => call("io.watchDocumentHistories", [[...requests]]),
     sqliteTableStats: (tableName) => call("io.sqliteTableStats", [tableName]),
     bootstrapCorpusByMonth: (recencyFloor, todayIso) =>

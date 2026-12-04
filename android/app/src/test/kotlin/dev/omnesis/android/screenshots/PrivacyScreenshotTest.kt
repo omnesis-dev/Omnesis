@@ -26,8 +26,11 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.AnswerCitation
+import dev.omnesis.android.transport.dto.DirectAuditEvent
+import dev.omnesis.android.transport.dto.DirectAuditEventDisplay
+import dev.omnesis.android.transport.dto.DirectAuditSession
+import dev.omnesis.android.transport.dto.PrivacyAnswerAgentTrace
 import dev.omnesis.android.transport.dto.PrivacyAnswerComparisonWire
-import dev.omnesis.android.transport.dto.SerializedDescriptor
 import dev.omnesis.android.transport.dto.PrivacyAnswerDiffLineWire
 import dev.omnesis.android.transport.dto.PrivacyAnswerDiffSpanWire
 import dev.omnesis.android.transport.dto.PrivacyApprovalDetail
@@ -48,51 +51,50 @@ import dev.omnesis.android.transport.dto.PrivacyReviewRecord
 import dev.omnesis.android.transport.dto.PrivacyReviewerHealth
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
-import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.PrivacySubscriptionCondition
 import dev.omnesis.android.transport.dto.PrivacySubscriptionConnectionOwner
 import dev.omnesis.android.transport.dto.PrivacySubscriptionIntegrationDevice
 import dev.omnesis.android.transport.dto.PrivacySubscriptionReaction
+import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.PrivacySubscriptionWorkflow
+import dev.omnesis.android.transport.dto.PrivacyWatchFiringEstimate
+import dev.omnesis.android.transport.dto.PrivacyWatchFiringSample
 import dev.omnesis.android.transport.dto.PrivacyWatchInstructions
 import dev.omnesis.android.transport.dto.PrivacyWatchPrefer
 import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
+import dev.omnesis.android.transport.dto.SerializedDescriptor
 import dev.omnesis.android.ui.common.CursorPagingState
+import dev.omnesis.android.ui.privacy.AuditRawJsonSheet
+import dev.omnesis.android.ui.privacy.AuditTab
+import dev.omnesis.android.ui.privacy.DirectAuditDetailContent
+import dev.omnesis.android.ui.privacy.DirectAuditDetailUiState
+import dev.omnesis.android.ui.privacy.DirectAuditUiState
 import dev.omnesis.android.ui.privacy.PRIVACY_CITATIONS_SHARED_HEADING
+import dev.omnesis.android.ui.privacy.PrivacyAgentTranscripts
 import dev.omnesis.android.ui.privacy.PrivacyAnswerBlock
-import dev.omnesis.android.ui.privacy.PrivacyCitationList
-import dev.omnesis.android.ui.privacy.PrivacyReviewCard
-import dev.omnesis.android.ui.privacy.privacyCitationRows
 import dev.omnesis.android.ui.privacy.PrivacyApprovalContent
 import dev.omnesis.android.ui.privacy.PrivacyApprovalUiState
+import dev.omnesis.android.ui.privacy.PrivacyCitationList
 import dev.omnesis.android.ui.privacy.PrivacyContent
 import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailContent
-import dev.omnesis.android.ui.privacy.PrivacyExchangeSpine
 import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailUiState
+import dev.omnesis.android.ui.privacy.PrivacyExchangeSpine
 import dev.omnesis.android.ui.privacy.PrivacyFeedFilter
 import dev.omnesis.android.ui.privacy.PrivacyPolicyContent
 import dev.omnesis.android.ui.privacy.PrivacyPolicyUiState
 import dev.omnesis.android.ui.privacy.PrivacyQuote
+import dev.omnesis.android.ui.privacy.PrivacyReviewCard
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionApprovalContent
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionApprovalUiState
-import dev.omnesis.android.transport.dto.DirectAuditEvent
-import dev.omnesis.android.transport.dto.DirectAuditEventDisplay
-import dev.omnesis.android.transport.dto.DirectAuditSession
-import dev.omnesis.android.transport.dto.PrivacyAnswerAgentTrace
-import dev.omnesis.android.ui.privacy.AuditRawJsonSheet
-import dev.omnesis.android.ui.privacy.AuditTab
-import dev.omnesis.android.ui.privacy.auditRawJsonText
-import dev.omnesis.android.ui.privacy.DirectAuditDetailContent
-import dev.omnesis.android.ui.privacy.PrivacyAgentTranscripts
-import dev.omnesis.android.ui.privacy.DirectAuditDetailUiState
-import dev.omnesis.android.ui.privacy.DirectAuditUiState
 import dev.omnesis.android.ui.privacy.PrivacyUiState
+import dev.omnesis.android.ui.privacy.auditRawJsonText
+import dev.omnesis.android.ui.privacy.privacyCitationRows
+import dev.omnesis.android.ui.privacy.privacyHeldAnswerTint
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import dev.omnesis.android.ui.privacy.privacyHeldAnswerTint
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -1014,6 +1016,40 @@ class PrivacyScreenshotTest {
         }
 
     /* ── Watches ── */
+
+    @Test
+    fun privacy_subscription_replay_high_light() = replayApproval(false, false)
+
+    @Test
+    fun privacy_subscription_replay_high_dark() = replayApproval(true, false)
+
+    @Test
+    fun privacy_subscription_replay_incomplete_light() = replayApproval(false, true)
+
+    @Test
+    fun privacy_subscription_replay_incomplete_dark() = replayApproval(true, true)
+
+    private fun replayApproval(dark: Boolean, incomplete: Boolean) =
+        capture("privacy_subscription_replay_${if (incomplete) "incomplete" else "high"}_${if (dark) "dark" else "light"}", dark) {
+            subscriptionApprovalContent(
+                PrivacySubscriptionApprovalUiState(
+                    loading = false,
+                    detail = subscriptionApprovalDetail.copy(
+                        firingEstimate = PrivacyWatchFiringEstimate(
+                            watchId = "watch-example",
+                            perDay = if (incomplete) null else 24.0,
+                            basis = "firings",
+                            samples = if (incomplete) emptyList() else listOf(
+                                PrivacyWatchFiringSample(7, "doc-example", "Fictional depot update"),
+                            ),
+                            unavailableRevisions = if (incomplete) 2 else null,
+                            shortWindowDays = if (incomplete) 0.2 else null,
+                            requiresOwnerApproval = true,
+                        ),
+                    ),
+                ),
+            )
+        }
 
     @Test
     fun privacy_subscription_approval_light() = capture("privacy_subscription_approval_light", false) {

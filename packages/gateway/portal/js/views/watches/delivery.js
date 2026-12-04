@@ -13,11 +13,10 @@
 
 import { html } from "htm/preact";
 
-import { navigate } from "../../lib/router.js";
-import { subscriptionFiringHref } from "./vocabulary.js";
 import { formatPrivacyDate } from "../shared/privacy-vocabulary.js";
 import { WatchHookPanel } from "./watch-hook.js";
 import { WatchInstructionsPanel } from "./watch-instructions.js";
+import { WatchFiringEstimate } from "./firing-estimate.js";
 
 /** One sentence naming where a watch's firings go. */
 export function watchRouteText(route) {
@@ -43,6 +42,18 @@ export function watchRouteText(route) {
       : `Firings go to the connection's hook at ${route.host}, set in Settings → Access.`;
   }
   return "Nothing receives this watch's firings. The app has not subscribed to them, so Omnesis tells you each time it fires.";
+}
+
+/** Compact route state for the activity header; configuration stays in Delivery settings. */
+export function watchRouteSummary(route) {
+  if (route?.suspended) return { label: "Delivery suspended", tone: "warning" };
+  if (route?.kind === "stream") return route.open
+    ? { label: "App connected", tone: "success" }
+    : { label: "Waiting for app", tone: "warning" };
+  if (route?.kind === "watch_hook" || route?.kind === "webhook" || route?.kind === "hook") {
+    return { label: route.host ? `Delivers to ${route.host}` : "Delivery configured", tone: "muted" };
+  }
+  return { label: "No delivery route", tone: "warning" };
 }
 
 const FIRING_STATES = {
@@ -110,30 +121,25 @@ export function routeTestSummary(test) {
   };
 }
 
-function openInPlace(event, href) {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-  event.preventDefault();
-  navigate(href);
-}
-
 export function WatchDeliverySection({
   watchId = null,
   delivery,
   onTest = null,
   testing = false,
+  showSettings = true,
   test = null,
   testError = null,
   onHookChanged = () => {},
 }) {
   if (!delivery) return null;
   const summary = routeTestSummary(test);
-  const firings = delivery.firings ?? [];
   // A watch's own hook has its Send test in its panel below, which also tries
   // a suspended hook.
   const canTest = onTest && (delivery.route?.kind === "webhook" || delivery.route?.kind === "hook");
   return html`<section class="privacy-section watch-delivery">
     <header class="privacy-section-head"><h2>Delivery</h2></header>
-    <p class="privacy-subscription-exact">${watchRouteText(delivery.route)}</p>
+    <p class="watch-settings-description">${watchRouteText(delivery.route)}</p>
+    <${WatchFiringEstimate} estimate=${delivery.firingEstimate} watchId=${watchId} />
     ${canTest
       ? html`<div class="watch-delivery-test">
           <button type="button" class="btn-secondary" disabled=${testing} onClick=${onTest}>
@@ -145,23 +151,9 @@ export function WatchDeliverySection({
           ${testError ? html`<span class="privacy-item-status error" role="alert">${testError}</span>` : null}
         </div>`
       : null}
-    ${watchId ? html`<${WatchHookPanel} watchId=${watchId} onChanged=${onHookChanged} />` : null}
-    ${watchId ? html`<${WatchInstructionsPanel} watchId=${watchId} />` : null}
-    ${firings.length > 0
-      ? html`<ul class="watch-delivery-firings">
-          ${firings.map((firing) => {
-            const chip = firingStateChip(firing.state);
-            const href = subscriptionFiringHref(firing.subscriptionId, firing.firingId);
-            return html`<li key=${firing.firingId}>
-              <a class="watch-link" href=${href} onClick=${(event) => openInPlace(event, href)}>
-                ${formatPrivacyDate(firing.firedAt)}
-              </a>
-              <span class=${`privacy-item-status ${chip.tone}`} title=${firingStateDetail(firing)}>
-                ${chip.label}
-              </span>
-            </li>`;
-          })}
-        </ul>`
-      : html`<p class="privacy-empty">No firings yet.</p>`}
+    ${watchId && showSettings ? html`<div class="watch-delivery-settings">
+      <${WatchHookPanel} watchId=${watchId} onChanged=${onHookChanged} />
+      <${WatchInstructionsPanel} watchId=${watchId} />
+    </div>` : null}
   </section>`;
 }

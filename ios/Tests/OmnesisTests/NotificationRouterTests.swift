@@ -319,6 +319,23 @@ final class NotificationRouterTests: XCTestCase {
 @available(iOS 17.0, *)
 @MainActor
 extension NotificationRouterTests {
+    func testWatchApprovalUsesTheSharedPrivateRouteAndRejectsUnknownKinds() {
+        for key in ["targetId", "approvalId"] {
+            XCTAssertEqual(
+                PushTarget.fromUserInfo(["omnesis": ["kind": "privacy-approval", key: "approval-example", "approvalKind": "watch"]]),
+                .privacyApproval(approvalId: "approval-example", approvalKind: .watch)
+            )
+            for kind in ["future", "", "../watch"] {
+                XCTAssertNil(PushTarget.fromUserInfo(["omnesis": [
+                    "kind": "privacy-approval",
+                    key: "approval-example",
+                    "approvalKind": kind,
+                ]]))
+            }
+        }
+        XCTAssertEqual(homeTab(for: .privacyApproval(approvalId: "approval-example", approvalKind: .watch)), .privacy)
+    }
+
     func testFromUserInfoParsesContentFreeAccessAuthorization() {
         XCTAssertEqual(
             PushTarget.fromUserInfo([

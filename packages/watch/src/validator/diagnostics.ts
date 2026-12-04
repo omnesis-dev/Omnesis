@@ -111,6 +111,7 @@ export const WATCH_DIAGNOSTIC_CODES = [
   "LEXICAL_TERM_EMPTY",
   "LEXICAL_TERM_NOT_A_TOKEN",
   "LEXICAL_TERM_FLOOD_PRONE",
+  "EXACT_LEXICAL_WITH_JUDGEMENT",
   "LEXICAL_TERM_COMMON",
 
   // --- Lints (warnings) --------------------------------------------------

@@ -542,6 +542,7 @@ export function createServer(
      * shown-but-needs-a-model. Omitted ⇒ advertised inactive.
      */
     getBriefsStatus?: () => import("./brain/index.js").BriefsFeatureStatus;
+    getWatchCompilerStatus?: () => { modelAssigned: boolean };
     /**
      * Gateway dictation gate — advertised as `dictation` on
      * `GET /status` and enforced by `POST /notes/voice`. Omitted ⇒ the route
@@ -1732,6 +1733,7 @@ export function createServer(
     getModelHealth: opts?.getModelHealth,
     getReleaseCheck: opts?.getReleaseCheck,
     getBriefsStatus: opts?.getBriefsStatus,
+    getWatchCompilerStatus: opts?.getWatchCompilerStatus,
     getDictationStatus: opts?.getDictationStatus,
     getWatchCaptureStatus: () => watchRouting.status(),
     getCaptureStatus: () => captureRouting.status(),
@@ -2290,11 +2292,23 @@ export function createServer(
           reviewWatchExistence: createWatchExistenceReviewer(
             agentDeps.privacyReviewer ?? new PrivacyReviewer({ resolveBackend: () => null }),
           ),
-          onApprovalsChanged: () => portalSignals.publish("watches"),
+          onApprovalsChanged: () => {
+            portalSignals.publish("watches");
+            void opts
+              .connectionWatches?.()
+              ?.publishLifecycleChanges()
+              .catch((error: unknown) => {
+                log.warn(
+                  `Could not publish watch lifecycle: ${error instanceof Error ? error.message : String(error)}`,
+                );
+              });
+          },
           // A destination an agent supplied with the watch is the owner's to
           // confirm, so such a watch is never approved by the policy alone.
           watchDestinationAwaitsOwner: (watchId) =>
             opts.connectionWatches?.()?.destinationAwaitsOwner(watchId) ?? false,
+          watchFiringEstimate: (watchId) =>
+            opts.connectionWatches?.()?.ownerFiringEstimate(watchId) ?? null,
           watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, Date.now()),
           watchInstructions: (watchId) =>
             opts.connectionWatches?.()?.instructionsForReview(watchId) ?? null,
@@ -2365,6 +2379,9 @@ export function createServer(
         deviceId,
         now: Date.now(),
         supportsPairingNotifications: support.pairingNotifications === true,
+        ...(support.watchApprovalNotifications === true
+          ? { supportsWatchApprovalNotifications: true }
+          : {}),
         ...(support.tailscaleJoinNotifications === true
           ? { supportsTailscaleJoinNotifications: true }
           : {}),

@@ -1842,6 +1842,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     if (!watch) throw new NotFoundError("no such watch");
     return c.json({
       watch: watch.name,
+      hasFirings: deps.firings(watch.id, 1).length > 0,
       records: deps.traces.recent(watch.id, readLimit.parse(c.req.query("limit") ?? 200)),
       // Whether there is an exchange to read behind these records. A judge
       // decision leaves no transition of its own — it surfaces as the node

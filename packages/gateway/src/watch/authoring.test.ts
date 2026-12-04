@@ -112,6 +112,23 @@ function deps(overrides: Partial<AuthorWatchDeps> = {}): {
 }
 
 describe("a sentence becomes a running watch", () => {
+  it("reports an unknown firing estimate before storing or arming the watch", async () => {
+    const d = deps();
+    const reported: unknown[] = [];
+    await authorWatch(d.deps, {
+      request: "Tell me when a parcel ships",
+      authoredBy: "integration",
+      watchId: "watch-unknown-replay",
+      onFiringEstimate: async (id, estimate) => {
+        d.order.push("estimate");
+        reported.push({ id, estimate });
+        expect(d.stored).toHaveLength(0);
+      },
+    });
+    expect(reported).toEqual([{ id: "watch-unknown-replay", estimate: null }]);
+    expect(d.order).toEqual(["estimate", "definition", "anchor"]);
+  });
+
   it("installs the definition before it mints the anchor", async () => {
     // The recoverable order. Reversed, a crash between the two stores leaves an
     // approved record naming a watch that does not exist — and nothing sweeps

@@ -175,6 +175,8 @@ const recallSchema = z
          * a diagnostic rather than a silent reinterpretation.
          */
         match: z.enum(["token", "phrase"]),
+        /** The literal term is the whole predicate; fire without a model, once per document. */
+        exact: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -219,10 +221,14 @@ const documentEventSourceSchema = z
     judge: judgeSchema.optional(),
   })
   .strict()
-  .refine((node) => node.recall === undefined || node.judge !== undefined, {
-    message: "a source with a recall block needs a judge: nomination is never firing",
-    path: ["judge"],
-  })
+  .refine(
+    (node) =>
+      node.recall === undefined || node.judge !== undefined || node.recall.lexical?.exact === true,
+    {
+      message: "a source with a recall block needs a judge: nomination is never firing",
+      path: ["judge"],
+    },
+  )
   .refine((node) => node.judge === undefined || node.recall !== undefined, {
     message: "a judge with nothing to judge: add a recall block or drop the judge",
     path: ["recall"],

@@ -43,6 +43,13 @@ describe("an agent's watch request on the Watches page", () => {
       "Open it to see why",
     );
   });
+  test("prefers the compiler's explanation on the admin surface", () => {
+    expect(agentWatchRequestDisplay({ status: "refused", externalAgent: agent,
+      reasons: ["A body condition needs a document source."],
+      refusals: [{ code: "ambiguous_request", sentence: "The request is ambiguous." }],
+    }).detail).toBe("A body condition needs a document source.");
+  });
+
 });
 
 describe("how a compile ended", () => {

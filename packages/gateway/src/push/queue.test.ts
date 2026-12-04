@@ -790,6 +790,7 @@ describe("notification claim query plans", () => {
         deviceId,
         BASE_TIME + 200,
         BASE_TIME + 200,
+        0,
         BASE_TIME + 200,
         BASE_TIME + 200,
       ]),
@@ -797,6 +798,7 @@ describe("notification claim query plans", () => {
         deviceId,
         BASE_TIME + 200,
         BASE_TIME + 200,
+        0,
         BASE_TIME + 200,
         BASE_TIME + 200,
       ]),
@@ -816,6 +818,7 @@ describe("notification claim query plans", () => {
       deviceId,
       BASE_TIME + 200,
       BASE_TIME + 200,
+      0,
       BASE_TIME + 200,
       BASE_TIME + 200,
     ]);

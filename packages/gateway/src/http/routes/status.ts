@@ -83,6 +83,8 @@ export interface StatusRoutesDeps {
    * inactive.
    */
   getBriefsStatus?: () => BriefsFeatureStatus;
+  /** Effective compiler model, including its interactive Agent fallback. */
+  getWatchCompilerStatus?: () => { modelAssigned: boolean };
   /** Decision routing for phone controls and shortcuts, independent of Watch. */
   getCaptureStatus?: () => { supported: boolean; enabled: boolean; active: boolean };
   getWatchCaptureStatus?: () => { supported: boolean; enabled: boolean; active: boolean };
@@ -620,6 +622,9 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       // that asked for the feature. Inactive unless the composition root wires
       // the gate in.
       brain: brainGate,
+      ...(lab.watches
+        ? { watchCompiler: deps.getWatchCompilerStatus?.() ?? { modelAssigned: false } }
+        : {}),
       // Apps that predate the Morning brief open a Briefs screen when this
       // reads enabled or active; that screen's routes are gone, so it always reads off.
       briefs: { ...brainGate, enabled: false, visible: false, active: false },

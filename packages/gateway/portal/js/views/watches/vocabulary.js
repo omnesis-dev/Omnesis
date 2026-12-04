@@ -607,13 +607,10 @@ export function watchDiagnosticsList(diagnostics) {
 /**
  * What the Watches page says when no model can compile a new watch.
  *
- * Compiling a watch's sentence runs the background-agent model; `/status`
- * reports whether it is assigned and runnable under `brain.modelAssigned`,
- * whether or not the Brain itself is switched on. Watches already running
- * keep firing without it, so the notice speaks only about new ones. A missing
- * or unreadable status is unknown, never a missing model.
+ * Compilation uses the effective Watch compiler model, falling back to Agent.
+ * Existing watches keep firing when no compiler is assigned.
  */
 export function watchCompilerNotice(status) {
-  if (status?.brain?.modelAssigned !== false) return null;
-  return "No background-agent model is assigned, so Omnesis can't compile new watches, including ones a connected agent asks for. Watches already running keep firing.";
+  if (status?.watchCompiler?.modelAssigned !== false) return null;
+  return "No Watch compiler or Agent model is available, so Omnesis can't compile new watches. Watches already running keep firing.";
 }

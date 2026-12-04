@@ -27,6 +27,7 @@ export const CAPABILITY_TO_CATALOG = {
   agent: "agent",
   "privacy-reviewer": "agent",
   "entailment-verifier": "agent",
+  "watch-compiler": "agent",
   "watch-judge": "agent",
   // A decision is read from a chat model's next token.
   decision: "agent",

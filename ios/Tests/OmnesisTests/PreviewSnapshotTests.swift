@@ -8063,6 +8063,22 @@ final class PreviewSnapshotTests: XCTestCase {
 
     // MARK: - Answer privacy
 
+    func testPrivacySubscriptionApprovalHighRate() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalHighRateDetail)
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111ts-replay-high-rate", size: CGSize(width: 393, height: 1800))
+    }
+
+    func testPrivacySubscriptionApprovalIncompleteReplay() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalIncompleteReplayDetail)
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111ts-replay-incomplete", size: CGSize(width: 393, height: 1800))
+    }
+
     func testPrivacySubscriptionApprovalPending() {
         let view = NavigationStack {
             PrivacySubscriptionApprovalDetailView(

@@ -365,6 +365,43 @@ describe("Models.dev gateway catalog", () => {
     expect(future.modalities?.input).toEqual(["text"]);
   });
 
+  it("offers separate compiler reasoning controls only for an explicit compiler model", () => {
+    const service = new ModelsDevCatalog({ configDir: dir(), bundled: BUNDLED });
+    const assignments = {
+      ...inference.assignments,
+      "watch-compiler": { ...inference.assignments.agent!, role: "watch-compiler" as const },
+    };
+    for (const compiler of [undefined, null]) {
+      const view = service.overview(
+        { ...inference, assignments },
+        {
+          inference: {
+            assignments: { agent: "google/models/gemini-example", "watch-compiler": compiler },
+          },
+        },
+      );
+      expect(view.modelSettings["watch-compiler"]).toEqual({ assignment: null, values: {} });
+    }
+    const view = service.overview(
+      { ...inference, assignments },
+      {
+        inference: {
+          assignments: { "watch-compiler": "google/models/gemini-example" },
+          modelSettings: {
+            "watch-compiler": {
+              assignment: "google/models/gemini-example",
+              values: { reasoningEnabled: true },
+            },
+          },
+        },
+      },
+    );
+    expect(view.modelSettings["watch-compiler"]).toEqual({
+      assignment: "google/models/gemini-example",
+      values: { reasoningEnabled: true },
+    });
+  });
+
   it("honors an explicitly disabled assignment while inference still reports its previous HTTP model", () => {
     const service = new ModelsDevCatalog({
       configDir: dir(),

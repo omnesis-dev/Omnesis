@@ -7,7 +7,7 @@
 import { describe, expect, test } from "vitest";
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { watchActivityDisplay, watchWebhookDisplay } from "./watches.js";
+import { watchActivityDisplay } from "./watches.js";
 
 const connection = {
   grantId: "grant-1",
@@ -166,29 +166,5 @@ describe("what became of a firing", () => {
       detail: "No agent asked about it within 30 minutes.",
       link: null,
     });
-  });
-});
-
-describe("a registered webhook", () => {
-  test("states whether it is live, and why an ended one ended", () => {
-    expect(
-      watchWebhookDisplay({ connection, state: "active", lastDeliveryAt: null, expiresAt: null }),
-    ).toEqual({ chip: { label: "Active", tone: "released" }, facts: ["Assistant", "Nothing delivered yet"] });
-    expect(watchWebhookDisplay({ connection, state: "ended", endedReason: "unsubscribed" }).facts).toEqual([
-      "Assistant",
-      "Ended: removed by the agent",
-    ]);
-    expect(watchWebhookDisplay({ connection, state: "suspended", lastError: "HTTP 410" }).facts).toContain(
-      "Last error: HTTP 410",
-    );
-  });
-
-  test("tells the owner's hook and an agent's own webhook apart", () => {
-    expect(watchWebhookDisplay({ connection, registeredBy: "owner", state: "active" }).facts).toContain(
-      "The connection's hook, set in Omnesis",
-    );
-    expect(
-      watchWebhookDisplay({ connection, registeredBy: "client", agent: "instance:planner", state: "active" }).facts,
-    ).toContain("Registered by agent instance:planner");
   });
 });

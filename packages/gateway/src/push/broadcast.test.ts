@@ -13,13 +13,8 @@ import { APNS_WAKE_JSON, FCM_WAKE_DATA } from "@omnesis/core/push";
 import { sendAgentAnswerPush } from "../agent/answer-push.js";
 import { ConversationNotifier } from "../agent/conversation-notifier.js";
 import { PrivacyApprovalNotifier } from "../privacy/approval-notifier.js";
-import { createAccessTables } from "../access/store.js";
-import {
-  beginAnswerTask,
-  completeAnswerTask,
-  createAnswerPrivacyTables,
-  digestCandidate,
-} from "../privacy/store.js";
+import { runSchemaSetup } from "../data/schema.js";
+import { beginAnswerTask, completeAnswerTask, digestCandidate } from "../privacy/store.js";
 import { NotifyRunner } from "../watch/notify-runner.js";
 import { PairingNotifier } from "./pairing-notifier.js";
 import { PushBroadcaster } from "./broadcast.js";
@@ -27,7 +22,6 @@ import { NeedsAuthNotifier } from "./producers/needs-auth.js";
 import {
   claimNotification,
   confirmNotification,
-  createNotificationQueueTables,
   enqueueNotification,
   leaseNotificationWakes,
   settleNotificationWake,
@@ -49,12 +43,11 @@ function makeDb(deviceIds: readonly DeviceId[]): Database.Database {
   const db = new Database(":memory:");
   databases.push(db);
   db.pragma("foreign_keys = ON");
-  db.exec("CREATE TABLE devices (id TEXT PRIMARY KEY, capabilities TEXT NOT NULL DEFAULT '{}')");
-  const insert = db.prepare("INSERT INTO devices (id) VALUES (?)");
-  for (const deviceId of deviceIds) insert.run(deviceId);
-  createNotificationQueueTables(db);
-  createAnswerPrivacyTables(db);
-  createAccessTables(db);
+  runSchemaSetup(db);
+  const insert = db.prepare(
+    "INSERT INTO devices (id, name, kind, paired_at) VALUES (?, ?, 'ios', 1)",
+  );
+  for (const deviceId of deviceIds) insert.run(deviceId, `Fictional phone ${deviceId}`);
   return db;
 }
 

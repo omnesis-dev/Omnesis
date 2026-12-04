@@ -195,12 +195,11 @@ export class SourceChecker {
   ): void {
     const recall = node.recall!;
 
-    // Nomination happens on the semantic clock whichever arm speaks, so a
-    // source that is never indexed never nominates — the lexical arm reads
-    // content at that tick and there is no tick.
+    // Only semantic recall requires the indexing clock. Lexical conditions
+    // consume document events directly, including sources with no embeddings.
     for (const sourceId of sourceIds) {
       const source = this.ctx.ontology.source(sourceId);
-      if (!source || source.semanticallyIndexed) continue;
+      if (!recall.semantic || !source || source.semanticallyIndexed) continue;
       this.ctx.diag.error(
         "RECALL_SOURCE_NOT_INDEXED",
         `${path}/recall`,
@@ -228,6 +227,16 @@ export class SourceChecker {
       }
     }
 
+    if (
+      recall.lexical?.exact &&
+      (recall.semantic || Object.keys(node.judge?.output_schema ?? {}).length > 0)
+    ) {
+      this.ctx.diag.error(
+        "EXACT_LEXICAL_WITH_JUDGEMENT",
+        `${path}/recall/lexical/exact`,
+        "An exact lexical condition cannot also require semantic recall or judge output.",
+      );
+    }
     if (recall.lexical) this.checkLexicalArm(recall.lexical, path);
     if (node.judge) this.checkJudge(node.judge, path);
   }
@@ -274,10 +283,10 @@ export class SourceChecker {
       if (!frequency || frequency.corpus === 0) continue;
       const share = frequency.documents / frequency.corpus;
       if (share > FLOOD_PRONE_SHARE) {
-        this.ctx.diag.error(
+        this.ctx.diag.warn(
           "LEXICAL_TERM_FLOOD_PRONE",
           termPath,
-          `'${term}' appears in ${frequency.documents} of ${frequency.corpus} documents (${Math.round(share * 100)}%). A term that common nominates most of the corpus and wakes the judge on all of it; a lexical arm is for terms that are rare enough to be nearly free.`,
+          `'${term}' appears in ${frequency.documents} of ${frequency.corpus} documents (${Math.round(share * 100)}%). This condition may fire frequently; use the replay estimate and require owner confirmation above the configured firing-rate threshold.`,
           { term, documents: frequency.documents, corpus: frequency.corpus },
         );
       } else if (share > NOTABLE_SHARE) {

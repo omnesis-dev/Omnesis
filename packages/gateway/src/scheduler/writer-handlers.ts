@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { markWatchApprovalNotificationReady } from "../push/watch-approval-delivery.js";
 import {
   type SyncIssue,
   type SyncIssueAssessment,
@@ -232,6 +233,7 @@ import {
   requestWatchInstructionsChange,
   saveWatchInstructions,
 } from "../subscriptions/watch-instructions.js";
+import { removeWatchCompileEstimate, recordWatchLifecycle } from "../mcp/events/lifecycle.js";
 import {
   claimWebhookDeliveries,
   pruneMcpEvents,
@@ -2011,6 +2013,14 @@ export const writerHandlers = {
   "mcpEvents.settle": (db: Db, input: Parameters<typeof settleWebhookDelivery>[1]) =>
     settleWebhookDelivery(db, input),
   "mcpEvents.prune": (db: Db, input: { now: number; limit: number }) => pruneMcpEvents(db, input),
+  "subscriptions.markApprovalNotificationReady": (
+    db: Db,
+    input: Parameters<typeof markWatchApprovalNotificationReady>[1],
+  ) => markWatchApprovalNotificationReady(db, input),
+  "mcpEvents.removeCompileEstimate": (db: Db, input: { watchId: string }) =>
+    removeWatchCompileEstimate(db, input),
+  "mcpEvents.watchLifecycle": (db: Db, input: Parameters<typeof recordWatchLifecycle>[1]) =>
+    recordWatchLifecycle(db, input),
   "mcpEvents.issueTicket": (db: Db, input: Parameters<typeof issueEventTicket>[1]) =>
     issueEventTicket(db, input),
   "mcpEvents.revokeTickets": (db: Db, input: Parameters<typeof revokeEventTickets>[1]) =>

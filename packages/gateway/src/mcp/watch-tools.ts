@@ -32,8 +32,8 @@ import type {
 export const WATCHES_MCP_INSTRUCTIONS =
   "Use create_watch when the user wants to be told later about something that has not happened yet in their data, " +
   "such as an email, message or event arriving. Write the condition as one plain sentence about the user's data. " +
-  "The watch may need the user's approval in Omnesis before it starts. " +
-  "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. In Claude Code, the omnesis-watches plugin holds the stream for you and wakes the session with the firingId. To learn what happened, " +
+  "The watch may need the user's approval in Omnesis before it starts. Do not poll tools or ask the user to tell you when they approved it: the plugin follows its lifecycle. A fallback zero-token Monitor may run `omnesis watches wait <id> --until live --timeout 30m`. " +
+  "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. In Claude Code, the Omnesis plugin holds the stream for you and wakes the session with the firingId. To learn what happened, " +
   "call ask_omnesis with that firingId. " +
   "When you create a watch, say in purpose why the user wants it, and in instructions what to do when it fires; the user approves both with the watch. " +
   "Asking about a firing returns the watch's approved instructions and prefer, so a fresh run knows what to do: prefer same_conversation to continue the conversation that made the watch, fresh_run to have each firing start a new run. " +
@@ -158,6 +158,10 @@ const routeSchema = z.discriminatedUnion("kind", [
 ]);
 
 const watchViewSchema = z.object({
+  approvalId: z.string().optional(),
+  firingEstimate: z
+    .object({ perDay: z.number().nullable(), basis: z.enum(["firings", "nominations"]) })
+    .optional(),
   watchId: z.string(),
   condition: z.string(),
   label: z.string().nullable(),
@@ -268,7 +272,7 @@ function describe(view: ConnectionWatchView): string {
   const change = view.instructionsChange
     ? " A change of its instructions waits for the user's approval; firings keep the approved instructions until then."
     : "";
-  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}. ${describeWatchRoute(view.route)}${task}${change}`;
+  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}.${view.firingEstimate ? (view.firingEstimate.perDay === null ? " The firing rate could not be estimated; owner confirmation is required." : ` Replay estimates ${view.firingEstimate.perDay.toFixed(1)} ${view.firingEstimate.basis} per day.`) : ""} ${describeWatchRoute(view.route)}${task}${change}`;
 }
 
 /**
@@ -276,7 +280,7 @@ function describe(view: ConnectionWatchView): string {
  * next: the push stream that ticket opens is its route.
  */
 function describeForPlugin(view: ConnectionWatchView): string {
-  return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${STATUS_TEXT[view.status]}. The omnesis-watches plugin opens its push stream and wakes this session when it fires.`;
+  return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${STATUS_TEXT[view.status]}.${view.firingEstimate ? (view.firingEstimate.perDay === null ? " The firing rate could not be estimated; owner confirmation is required." : ` Replay estimates ${view.firingEstimate.perDay.toFixed(1)} ${view.firingEstimate.basis} per day.`) : ""} The Omnesis plugin opens its push stream and wakes this session when it fires.`;
 }
 
 /** One line per receiver a route test reached, or why it reached none. */
@@ -395,10 +399,14 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
             content: [
               {
                 type: "text" as const,
-                text: "Omnesis is still compiling this watch. Call create_watch again with the same requestId and condition in about a minute to get it.",
+                text: `Watch ${started.watchId} is compiling. The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.`,
               },
             ],
-            structuredContent: { status: "compiling" as const, requestId: started.requestId },
+            structuredContent: {
+              status: "compiling" as const,
+              requestId: started.requestId,
+              watchId: started.watchId,
+            },
           };
         }
         return {

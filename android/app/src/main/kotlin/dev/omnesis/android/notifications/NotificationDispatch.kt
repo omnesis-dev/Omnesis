@@ -8,9 +8,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+enum class NotificationApprovalKind(val wireValue: String) {
+    ANSWER("answer"), WATCH("watch");
+
+    companion object {
+        fun fromWire(value: String?): NotificationApprovalKind? =
+            if (value == null) ANSWER else entries.firstOrNull { it.wireValue == value }
+    }
+}
+
 internal sealed interface NotificationTarget {
     data class AgentConversation(val conversationId: String) : NotificationTarget
-    data class PrivacyApproval(val approvalId: String) : NotificationTarget
+    data class PrivacyApproval(val approvalId: String, val approvalKind: NotificationApprovalKind = NotificationApprovalKind.ANSWER) : NotificationTarget
     data object AccessAuthorization : NotificationTarget
     /** A watch, opened at one firing when [firingKey] names it, else as a whole. */
     data class WatchFiring(val watchId: String, val firingKey: String?) : NotificationTarget
@@ -146,11 +155,15 @@ internal fun notificationAction(
                 },
             )
         }
-        "privacy-approval" ->
+        "privacy-approval" -> {
+            if (notification.route != null && route == null) return null
+            if (route?.containsKey("approvalKind") == true && route.string("approvalKind") == null) return null
+            val approvalKind = NotificationApprovalKind.fromWire(route?.string("approvalKind")) ?: return null
             (route?.string("approvalId") ?: notification.targetId)
                 .takeIf(::validNotificationId)?.let {
-                ClaimedPushAction(notification.kind, NotificationTarget.PrivacyApproval(it))
-            }
+                    ClaimedPushAction(notification.kind, NotificationTarget.PrivacyApproval(it, approvalKind))
+                }
+        }
         "access-authorization" -> if (
             notification.targetId == "access" &&
             (route == null || route.string("kind") == "access-authorization")

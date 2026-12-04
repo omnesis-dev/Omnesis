@@ -95,6 +95,7 @@ final class TailscaleJoinNotificationTests: XCTestCase {
         let capabilities = PairingCapabilities.ios(version: "1.0.0")
         XCTAssertEqual(capabilities.tailscaleJoinNotifications, true)
         XCTAssertEqual(capabilities.pairingNotifications, true)
+        XCTAssertEqual(capabilities.watchApprovalNotifications, true)
         XCTAssertEqual(capabilities.jsonObject["tailscaleJoinNotifications"], .bool(true))
         XCTAssertEqual(capabilities.jsonObject["pairingNotifications"], .bool(true))
 
@@ -102,6 +103,7 @@ final class TailscaleJoinNotificationTests: XCTestCase {
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(capabilities)) as? [String: Any])
         XCTAssertEqual(body["tailscaleJoinNotifications"] as? Bool, true)
         XCTAssertEqual(body["pairingNotifications"] as? Bool, true)
+        XCTAssertEqual(body["watchApprovalNotifications"] as? Bool, true)
 
         // The WebSocket hello.
         let hello = DeviceSocket.helloCommand(id: "hello-1", capabilities: capabilities)
@@ -110,6 +112,7 @@ final class TailscaleJoinNotificationTests: XCTestCase {
         else { return XCTFail("expected hello capabilities") }
         XCTAssertEqual(sent["tailscaleJoinNotifications"], .bool(true))
         XCTAssertEqual(sent["pairingNotifications"], .bool(true))
+        XCTAssertEqual(sent["watchApprovalNotifications"], .bool(true))
     }
 
     func testThePairExchangeAdvertisesBothKindsOfJoin() async throws {
@@ -124,6 +127,7 @@ final class TailscaleJoinNotificationTests: XCTestCase {
         _ = try await service.pairAsync(raw: #"{"v":2,"gatewayUrl":"https://gateway.example.test","pairingCode":"AAAA-BBBB"}"#)
         XCTAssertEqual(exchange.lastCapabilities?.tailscaleJoinNotifications, true)
         XCTAssertEqual(exchange.lastCapabilities?.pairingNotifications, true)
+        XCTAssertEqual(exchange.lastCapabilities?.watchApprovalNotifications, true)
     }
 
     func testCapabilitiesFromAnOlderAppStillDecode() throws {
@@ -131,9 +135,11 @@ final class TailscaleJoinNotificationTests: XCTestCase {
         var older = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         XCTAssertEqual(older.removeValue(forKey: "tailscaleJoinNotifications") as? Bool, true)
         XCTAssertEqual(older.removeValue(forKey: "pairingNotifications") as? Bool, true)
+        XCTAssertEqual(older.removeValue(forKey: "watchApprovalNotifications") as? Bool, true)
         let restored = try JSONDecoder().decode(PairingCapabilities.self, from: JSONSerialization.data(withJSONObject: older))
         XCTAssertNil(restored.tailscaleJoinNotifications)
         XCTAssertNil(restored.pairingNotifications)
+        XCTAssertNil(restored.watchApprovalNotifications)
         XCTAssertNil(restored.jsonObject["tailscaleJoinNotifications"])
         XCTAssertNil(restored.jsonObject["pairingNotifications"])
     }

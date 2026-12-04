@@ -197,7 +197,6 @@ const releaseJsonVersions = new Map([
   ["extension/public/manifest.json", "version"],
   ["extension/release-contract.json", "productVersion"],
   ["plugins/omnesis-claude/.claude-plugin/plugin.json", "version"],
-  ["plugins/omnesis-watches/.claude-plugin/plugin.json", "version"],
   ["plugins/omnesis/plugin.json", "version"],
 ]);
 const releaseYamlVersion = "packages/agent-integration/hermes/plugin.yaml";

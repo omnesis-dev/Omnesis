@@ -13,7 +13,7 @@
  * or ask about A's firing. Denying agent A holds only A's watch; granting it
  * again resumes it.
  *
- * Substituted, at the production inference seam: the `background-agent`
+ * Substituted, at the production inference seam: the `watch-compiler`
  * model that compiles each condition, by a scripted server answering a fixed
  * Watch V2 document, and the `privacy-reviewer`, by a scripted verdict server
  * that allows everything. The agent behind Answer is the universe's replay
@@ -420,7 +420,7 @@ describe("watches kept by the agents of an agent host", () => {
         },
         assignments: {
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       extraGatewayEnv: {

@@ -1,0 +1,63 @@
+{
+  "provenance": {
+    "host": "Claude Code",
+    "version": "2.1.335",
+    "captureMethod": "A disposable plugin registered /fixture and called a local scripted stdio MCP server through $.mcp.connect and $.mcp.call. Its tool.call hook recorded await next(event); the command recorded $.mcp.call returns. No model was called. All server data was invented before capture.",
+    "isolation": "Empty temporary CLAUDE_CONFIG_DIR, explicit strict MCP config, empty settings sources, synthetic API key, inference base URL on closed loopback port, nonessential network traffic disabled."
+  },
+  "hookResults": [
+    {
+      "tool": "mcp__fixture__create_watch",
+      "result": {
+        "ref": 1,
+        "result": "{\"status\":\"compiling\",\"requestId\":\"fictional-request\",\"watchId\":\"fictional-watch\"}",
+        "text": "{\"status\":\"compiling\",\"requestId\":\"fictional-request\",\"watchId\":\"fictional-watch\"}"
+      }
+    },
+    {
+      "tool": "mcp__fixture__create_watch",
+      "result": {
+        "ref": 1,
+        "result": "{\"watchId\":\"fictional-watch\",\"status\":\"pending_approval\",\"condition\":\"A fictional planning memo arrives.\",\"label\":\"Planning memo\"}",
+        "text": "{\"watchId\":\"fictional-watch\",\"status\":\"pending_approval\",\"condition\":\"A fictional planning memo arrives.\",\"label\":\"Planning memo\"}"
+      }
+    },
+    {
+      "tool": "mcp__fixture__get_watch_ticket",
+      "result": {
+        "ref": 1,
+        "result": "{\"event\":\"omnesis.watch.fired\",\"watchId\":\"fictional-watch\",\"ticket\":\"omtk_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"cursor\":\"c1_synthetic\",\"resource\":\"https://gateway.example.com/mcp\"}",
+        "text": "{\"event\":\"omnesis.watch.fired\",\"watchId\":\"fictional-watch\",\"ticket\":\"omtk_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"cursor\":\"c1_synthetic\",\"resource\":\"https://gateway.example.com/mcp\"}"
+      }
+    }
+  ],
+  "mcpCallResults": [
+    {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"status\":\"compiling\",\"requestId\":\"fictional-request\",\"watchId\":\"fictional-watch\"}"
+        }
+      ],
+      "isError": false
+    },
+    {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"watchId\":\"fictional-watch\",\"status\":\"pending_approval\",\"condition\":\"A fictional planning memo arrives.\",\"label\":\"Planning memo\"}"
+        }
+      ],
+      "isError": false
+    },
+    {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"event\":\"omnesis.watch.fired\",\"watchId\":\"fictional-watch\",\"ticket\":\"omtk_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"cursor\":\"c1_synthetic\",\"resource\":\"https://gateway.example.com/mcp\"}"
+        }
+      ],
+      "isError": false
+    }
+  ]
+}

@@ -440,35 +440,38 @@ describe("POST /admin/models/activate", () => {
     });
   });
 
-  test("targets watch-judge without overwriting the background agent assignment", async () => {
-    const seeded = await configStore.patch({
-      inference: { assignments: { "background-agent": "codex/gpt-5.6-luna" } },
-    });
-    if (!seeded.ok) throw new Error("test config should be valid");
+  test.each(["watch-compiler", "watch-judge"])(
+    "targets %s without overwriting the background agent assignment",
+    async (capability) => {
+      const seeded = await configStore.patch({
+        inference: { assignments: { "background-agent": "codex/gpt-5.6-luna" } },
+      });
+      if (!seeded.ok) throw new Error("test config should be valid");
 
-    const res = await app.request("/admin/models/activate", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        id: "anthropic/claude-sonnet-4-6",
+      const res = await app.request("/admin/models/activate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: "anthropic/claude-sonnet-4-6",
+          role: "agent",
+          capability,
+        }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
         role: "agent",
-        capability: "watch-judge",
-      }),
-    });
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      role: "agent",
-      capability: "watch-judge",
-      activeId: "anthropic/claude-sonnet-4-6",
-    });
-    expect(configStore.get().inference?.assignments?.["background-agent"]).toBe(
-      "codex/gpt-5.6-luna",
-    );
-    expect(configStore.get().inference?.assignments?.["watch-judge"]).toBe(
-      "anthropic/claude-sonnet-4-6",
-    );
-  });
+        capability,
+        activeId: "anthropic/claude-sonnet-4-6",
+      });
+      expect(configStore.get().inference?.assignments?.["background-agent"]).toBe(
+        "codex/gpt-5.6-luna",
+      );
+      expect(
+        configStore.get().inference?.assignments?.[capability as "watch-compiler" | "watch-judge"],
+      ).toBe("anthropic/claude-sonnet-4-6");
+    },
+  );
 
   test("keeps the legacy role-only request targeting Agent", async () => {
     const res = await app.request("/admin/models/activate", {

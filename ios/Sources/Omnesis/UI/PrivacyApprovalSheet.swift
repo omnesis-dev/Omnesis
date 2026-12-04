@@ -20,6 +20,7 @@ struct PrivacyApprovalSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let approvalId: String
+    private let approvalKind: NotificationApprovalKind
     private let onResolved: () -> Void
 
     @State private var path: [PrivacyRoute] = []
@@ -28,8 +29,9 @@ struct PrivacyApprovalSheet: View {
     private let preview: PrivacyApprovalRoute?
     #endif
 
-    init(approvalId: String, onResolved: @escaping () -> Void = {}) {
+    init(approvalId: String, approvalKind: NotificationApprovalKind = .answer, onResolved: @escaping () -> Void = {}) {
         self.approvalId = approvalId
+        self.approvalKind = approvalKind
         self.onResolved = onResolved
         #if DEBUG
         self.preview = nil
@@ -43,6 +45,7 @@ struct PrivacyApprovalSheet: View {
         previewLoadError: Error? = nil
     ) {
         self.approvalId = previewDetail?.id ?? "preview-approval"
+        self.approvalKind = .answer
         self.onResolved = {}
         self.preview = PrivacyApprovalRoute(
             previewDetail: previewDetail,
@@ -79,10 +82,17 @@ struct PrivacyApprovalSheet: View {
         #endif
     }
 
+    @ViewBuilder
     private var liveReview: some View {
-        PrivacyApprovalRoute(approvalId: approvalId) { _ in
-            changed()
-            onResolved()
+        switch approvalKind {
+        case .answer:
+            PrivacyApprovalRoute(approvalId: approvalId) { _ in changed()
+                onResolved()
+            }
+        case .watch:
+            PrivacyRouteDestination(route: .subscriptionApproval(approvalId)) { changed()
+                onResolved()
+            }
         }
     }
 

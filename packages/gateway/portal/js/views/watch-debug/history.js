@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { getWatchV2History, getWatchV2JudgeExchanges } from "../../api.js";
 import { navigate } from "../../lib/router.js";
+import { useVisiblePoll } from "../../lib/use-visible-poll.js";
 import {
   WATCH_HISTORY_PAGE,
   findWatchPath,
@@ -48,9 +49,7 @@ import { WatchRawJson } from "./pane.js";
 /**
  * One watch's history, and whichever event the path names.
  *
- * Read once per watch rather than polled. Refresh-on-demand is the whole
- * page's contract — a canvas that re-drew itself under a reader would make the
- * lit path mean a different moment from the one they selected.
+ * Refresh while visible unless a historical event is selected.
  */
 export function useWatchHistoryLens(watchId, selectedSeq) {
   const empty = {
@@ -68,6 +67,8 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
   // reset per watch: it is a way of looking at one watch, not a preference.
   const [untouched, setUntouched] = useState(false);
   const generation = useRef(0);
+  const [refresh, setRefresh] = useState(0);
+  useVisiblePoll(() => setRefresh((count) => count + 1), 5_000, { enabled: selectedSeq === null });
 
   useEffect(() => {
     setUntouched(false);
@@ -75,7 +76,7 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
 
   useEffect(() => {
     const current = ++generation.current;
-    setState(empty);
+    if (refresh === 0) setState(empty);
     getWatchV2History(watchId, {
       limit: WATCH_HISTORY_PAGE,
       ...(untouched ? { untouched: "include" } : {}),
@@ -83,16 +84,16 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
       .then((payload) => {
         if (generation.current !== current) return;
         const { paths, retained, events, lineage, documents } = readWatchHistory(payload);
-        setState({
+        setState((previous) => ({
           paths,
           retained,
           events,
           lineage,
           documents,
-          exchanges: [],
+          exchanges: previous.exchanges,
           loading: false,
           error: null,
-        });
+        }));
       })
       .catch((err) => {
         if (generation.current !== current) return;
@@ -110,7 +111,7 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
     return () => {
       if (generation.current === current) generation.current += 1;
     };
-  }, [watchId, untouched]);
+  }, [watchId, untouched, refresh]);
 
   // Asked for separately, and allowed to fail on its own: a gateway that
   // predates the exchanges 404s here, and losing the history over that would
@@ -127,7 +128,7 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
         if (generation.current !== current) return;
         setState((prev) => ({ ...prev, exchanges: [] }));
       });
-  }, [watchId, untouched]);
+  }, [watchId, untouched, refresh]);
 
   const path = useMemo(
     () => findWatchPath(state.paths, selectedSeq),
@@ -168,10 +169,8 @@ export function WatchHistoryList({ lens, names = null, onSelect = () => {} }) {
       <h4>What it has done</h4>
       <p class="privacy-empty">
         ${folded
-          ? `Nothing took an event up yet. The runtime has looked at this watch, and every event it
-             looked at is held back below.`
-          : `Nothing yet. The runtime has evaluated no event for this watch — or every one it did
-             has aged out of the trace it keeps.`}
+          ? `No matching activity yet. Events evaluated without a match are listed below.`
+          : `No recent activity. This view shows retained evaluation history; older events may have expired.`}
       </p>
       <${Untouched} lens=${lens} />
     </div>`;

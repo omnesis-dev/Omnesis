@@ -4,7 +4,7 @@
 import { canonicalResource } from "../helper/resource-url.mjs";
 
 /**
- * The watch-delivery logic of the omnesis-watches plugin, as pure functions: what a
+ * The watch-delivery logic of the Omnesis plugin, as pure functions: what a
  * session keeps about its watches' push streams, how a watch id is read from
  * a `create_watch` result and a delivery ticket from a `get_watch_ticket`
  * result, how the helper's lines change that record, and the prompt a firing
@@ -70,7 +70,7 @@ export const SESSION_RETENTION_MS = 30 * 24 * 60 * 60_000;
 export interface DeliveryTicket {
   watchId: string;
   ticket: string;
-  /** Where the ticket's first stream starts: the event log's head when it was issued. */
+  /** Where the ticket's first stream starts, including compilation and approval receipts. */
   cursor: string;
   /** The authenticated MCP resource that issued this bearer. */
   resource: string;
@@ -93,10 +93,21 @@ export interface PendingFiring {
   firingId: string;
   watchId: string;
   label: string;
+  refusalAnswerTaskId?: string;
+  state?: "refused" | "denied";
+  reason?: string;
+}
+
+export interface LifecycleStatus {
+  state: string;
+  label: string;
+  reason?: string;
+  approvalId?: string;
 }
 
 export interface SessionDelivery {
   streams: Record<string, WatchStream>;
+  statuses?: Record<string, LifecycleStatus>;
   pending: PendingFiring[];
   /** Firing ids already put to the session, newest last. */
   announced: string[];
@@ -146,7 +157,22 @@ export function parseSessionDelivery(value: unknown, now: number): SessionDelive
         nonEmptyString(raw["firingId"]) &&
         nonEmptyString(raw["watchId"]) &&
         typeof raw["label"] === "string"
-          ? [{ firingId: raw["firingId"], watchId: raw["watchId"], label: raw["label"] }]
+          ? [
+              {
+                firingId: raw["firingId"],
+                watchId: raw["watchId"],
+                label: raw["label"],
+                ...(raw["state"] === "refused" || raw["state"] === "denied"
+                  ? {
+                      state: raw["state"],
+                      ...(typeof raw["reason"] === "string" ? { reason: raw["reason"] } : {}),
+                      ...(typeof raw["refusalAnswerTaskId"] === "string"
+                        ? { refusalAnswerTaskId: raw["refusalAnswerTaskId"] }
+                        : {}),
+                    }
+                  : {}),
+              },
+            ]
           : [],
       )
     : [];
@@ -154,7 +180,34 @@ export function parseSessionDelivery(value: unknown, now: number): SessionDelive
     ? value["announced"].filter(nonEmptyString)
     : [];
   const updatedAt = typeof value["updatedAt"] === "number" ? value["updatedAt"] : now;
-  return { streams, pending, announced, updatedAt };
+  const statuses = isRecord(value["statuses"])
+    ? Object.fromEntries(
+        Object.entries(value["statuses"]).flatMap(([id, status]) =>
+          isRecord(status) && nonEmptyString(status["state"]) && typeof status["label"] === "string"
+            ? [
+                [
+                  id,
+                  {
+                    state: status["state"],
+                    label: status["label"],
+                    ...(typeof status["reason"] === "string" ? { reason: status["reason"] } : {}),
+                    ...(typeof status["approvalId"] === "string"
+                      ? { approvalId: status["approvalId"] }
+                      : {}),
+                  },
+                ],
+              ]
+            : [],
+        ),
+      )
+    : {};
+  return {
+    streams,
+    pending,
+    announced,
+    updatedAt,
+    ...(Object.keys(statuses).length ? { statuses } : {}),
+  };
 }
 
 /** Store keys of session records nobody touched within the retention. */
@@ -198,16 +251,31 @@ function texts(result: unknown): string[] {
  * content.
  */
 export function watchIdFromCreateResult(result: unknown): string | null {
-  if (isRecord(result)) {
-    if (result["isError"] === true) return null;
-    const structured = result["structuredContent"];
-    if (isRecord(structured) && structured["status"] !== "compiling") {
-      if (nonEmptyString(structured["watchId"])) return structured["watchId"];
+  return findWatchId(result, 0);
+}
+
+/** Bounded traversal of the MCP object, content blocks, and JSON text envelopes. */
+function findWatchId(value: unknown, depth: number): string | null {
+  if (depth > 6) return null;
+  if (typeof value === "string") {
+    try {
+      return findWatchId(JSON.parse(value), depth + 1);
+    } catch {
+      return /^Watch (\S{1,128})(?: \(| is compiling)/.exec(value)?.[1] ?? null;
     }
   }
-  for (const text of texts(result)) {
-    const match = /^Watch (\S+) \(/.exec(text);
-    if (match) return match[1]!;
+  if (Array.isArray(value)) {
+    for (const part of value.slice(0, 30)) {
+      const id = findWatchId(part, depth + 1);
+      if (id) return id;
+    }
+    return null;
+  }
+  if (!isRecord(value) || value["isError"] === true) return null;
+  if (nonEmptyString(value["watchId"]) && value["watchId"].length <= 128) return value["watchId"];
+  for (const key of ["structuredContent", "content", "result", "text"]) {
+    const id = findWatchId(value[key], depth + 1);
+    if (id) return id;
   }
   return null;
 }
@@ -278,6 +346,17 @@ export function withTicket(
 /** One line the helper writes on its standard output. */
 export type HelperLine =
   | {
+      type: "lifecycle";
+      watchId: string;
+      state: string;
+      eventId: string;
+      label: string;
+      reason?: string;
+      approvalId?: string;
+      refusalAnswerTaskId?: string;
+      cursor: string;
+    }
+  | {
       type: "event";
       watchId: string;
       firingId: string;
@@ -299,6 +378,25 @@ export function parseHelperLine(line: string): HelperLine | null {
   }
   if (!isRecord(value)) return null;
   switch (value["type"]) {
+    case "lifecycle":
+      return nonEmptyString(value["watchId"]) &&
+        nonEmptyString(value["state"]) &&
+        nonEmptyString(value["eventId"]) &&
+        nonEmptyString(value["cursor"])
+        ? {
+            type: "lifecycle",
+            watchId: value["watchId"],
+            state: value["state"],
+            eventId: value["eventId"],
+            cursor: value["cursor"],
+            label: typeof value["label"] === "string" ? value["label"] : "",
+            ...(typeof value["approvalId"] === "string" ? { approvalId: value["approvalId"] } : {}),
+            ...(typeof value["refusalAnswerTaskId"] === "string"
+              ? { refusalAnswerTaskId: value["refusalAnswerTaskId"] }
+              : {}),
+            ...(typeof value["reason"] === "string" ? { reason: value["reason"] } : {}),
+          }
+        : null;
     case "event":
       return nonEmptyString(value["watchId"]) &&
         nonEmptyString(value["firingId"]) &&
@@ -358,6 +456,43 @@ export function applyHelperLine(
   now: number,
 ): SessionDelivery {
   switch (line.type) {
+    case "lifecycle": {
+      const next = withCursor(state, line.watchId, line.cursor);
+      const statuses = {
+        ...next.statuses,
+        [line.watchId]: {
+          state: line.state,
+          label: line.label,
+          ...(line.approvalId ? { approvalId: line.approvalId } : {}),
+          ...(line.reason ? { reason: line.reason } : {}),
+        },
+      };
+      const wake = line.state === "refused" || line.state === "denied";
+      const known =
+        next.announced.includes(line.eventId) ||
+        next.pending.some((entry) => entry.firingId === line.eventId);
+      return {
+        ...next,
+        statuses,
+        updatedAt: now,
+        pending:
+          wake && !known
+            ? [
+                ...next.pending,
+                {
+                  firingId: line.eventId,
+                  watchId: line.watchId,
+                  label: line.label,
+                  state: line.state as "refused" | "denied",
+                  ...(line.refusalAnswerTaskId
+                    ? { refusalAnswerTaskId: line.refusalAnswerTaskId }
+                    : {}),
+                  ...(line.reason ? { reason: line.reason } : {}),
+                },
+              ].slice(-PENDING_LIMIT)
+            : next.pending,
+      };
+    }
     case "event": {
       let next = withCursor(state, line.watchId, line.cursor);
       const known =
@@ -417,6 +552,8 @@ function labelText(firing: PendingFiring): string {
 }
 
 function firingLine(firing: PendingFiring): string {
+  if (firing.state)
+    return `Watch ${labelText(firing)} was ${firing.state}.${firing.reason ? ` ${firing.reason}` : ""}${firing.refusalAnswerTaskId ? ` Read the explanation with get_answer_status taskId=${firing.refusalAnswerTaskId}.` : ""} Do not retry automatically or ask the user to report approval.`;
   return `Watch ${labelText(firing)} fired (firing ${firing.firingId}); ask Omnesis about it with ask_omnesis firingId=${firing.firingId}`;
 }
 
@@ -424,7 +561,7 @@ function firingLine(firing: PendingFiring): string {
 export function promptFor(pending: readonly PendingFiring[]): string {
   if (pending.length === 1) return firingLine(pending[0]!);
   return [
-    `${pending.length} Omnesis watches fired while this session was not reading them:`,
+    `${pending.length} Omnesis watch updates arrived while this session was not reading them:`,
     ...pending.map((firing) => `- ${firingLine(firing)}`),
   ].join("\n");
 }

@@ -67,7 +67,15 @@ export const notificationMessageSchema = z.discriminatedUnion("kind", [
       })
       .strict(),
   ),
-  message("privacy-approval", z.object({ approvalId: z.string().min(1).max(256) }).strict()),
+  message(
+    "privacy-approval",
+    z
+      .object({
+        approvalId: z.string().min(1).max(256),
+        approvalKind: z.enum(["answer", "watch"]).optional(),
+      })
+      .strict(),
+  ),
   // Deliberately carries no request id, client name, user code, or grant
   // detail. A phone tap may only open the code-entry surface; authenticated
   // short-code lookup is the boundary that reveals the pending request.
@@ -135,7 +143,11 @@ export const notificationRouteSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
   z
-    .object({ kind: z.literal("privacy-approval"), approvalId: z.string().min(1).max(256) })
+    .object({
+      kind: z.literal("privacy-approval"),
+      approvalId: z.string().min(1).max(256),
+      approvalKind: z.enum(["answer", "watch"]).optional(),
+    })
     .strict(),
   z.object({ kind: z.literal("access-authorization") }).strict(),
   z
@@ -269,7 +281,11 @@ export function notificationRoute(message: NotificationMessage): NotificationRou
           : { affectedDeviceName: message.data.affectedDeviceName }),
       };
     case "privacy-approval":
-      return { kind: message.kind, approvalId: message.data.approvalId };
+      return {
+        kind: message.kind,
+        approvalId: message.data.approvalId,
+        ...(message.data.approvalKind ? { approvalKind: message.data.approvalKind } : {}),
+      };
     case "access-authorization":
     case "tailscale-join":
       return { kind: message.kind };
