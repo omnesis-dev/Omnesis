@@ -362,11 +362,14 @@
           collector service: a service can retain a different PATH or absolute Node command after a
           version-manager upgrade. If either selects an unsupported Node, upgrade it, ensure
           <code>node</code> and <code>npm</code> select it on <code>PATH</code>, then rerun
-          <code>omnesis update</code>. Rerunning the installer selects or installs a supported Node
-          before updating an existing installation. Older package-installed CLIs may not check the
-          target requirement before updating; upgrade both runtime selections first. An unsupported
-          runtime is refused at startup before configuration or stores open. Docker images include
-          Node.
+          <code>omnesis update</code>. Rerunning the installer tries to select or install a
+          supported Node before updating an existing installation. If Homebrew cannot provide a
+          compatible Node package on your Mac, install a supported version from
+          <a href="https://nodejs.org">nodejs.org</a>
+          first; this can be necessary on Intel Macs. Update both the terminal and service runtime
+          selections before retrying. Older package-installed CLIs may not check the target
+          requirement before updating; upgrade both runtime selections first. An unsupported runtime
+          is refused at startup before configuration or stores open. Docker images include Node.
         </p>
         <p>
           A source update also refuses, before it changes anything, when <code>npm</code> does not
