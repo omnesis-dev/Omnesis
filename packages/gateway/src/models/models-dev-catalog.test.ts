@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { omnesisConfigSchema } from "@omnesis/config";
 import {
   ModelsDevCatalog,
   normalizeProviderSvg,
@@ -374,17 +375,17 @@ describe("Models.dev gateway catalog", () => {
     for (const compiler of [undefined, null]) {
       const view = service.overview(
         { ...inference, assignments },
-        {
+        omnesisConfigSchema.parse({
           inference: {
             assignments: { agent: "google/models/gemini-example", "watch-compiler": compiler },
           },
-        },
+        }),
       );
       expect(view.modelSettings["watch-compiler"]).toEqual({ assignment: null, values: {} });
     }
     const view = service.overview(
       { ...inference, assignments },
-      {
+      omnesisConfigSchema.parse({
         inference: {
           assignments: { "watch-compiler": "google/models/gemini-example" },
           modelSettings: {
@@ -394,7 +395,7 @@ describe("Models.dev gateway catalog", () => {
             },
           },
         },
-      },
+      }),
     );
     expect(view.modelSettings["watch-compiler"]).toEqual({
       assignment: "google/models/gemini-example",
