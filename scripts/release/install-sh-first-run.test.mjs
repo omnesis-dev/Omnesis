@@ -3601,7 +3601,14 @@ describe("install.sh on macOS without Node on PATH", () => {
    */
   function macWithoutNodeOnPath(
     name,
-    { homebrew = true, nodeKeg = false, brewFails = false, arch = "arm64", oldNode = false } = {},
+    {
+      homebrew = true,
+      nodeKeg = false,
+      brewFails = false,
+      arch = "arm64",
+      oldNode = false,
+      hostPath = process.env.PATH ?? "",
+    } = {},
   ) {
     const prefix = fixturePath(`${name}-homebrew`);
     const keg = join(prefix, "opt", "node@24");
@@ -3639,10 +3646,11 @@ describe("install.sh on macOS without Node on PATH", () => {
         '#!/bin/sh\ncase "$1" in --version) echo v24.19.0 ;; *) exit 1 ;; esac\n',
       );
     }
-    const withoutNodeOrBrew = (process.env.PATH ?? "")
+    const withoutNodeOrBrew = hostPath
       .split(":")
       .filter(
-        (dir) => dir && (oldNode || !["node", "brew"].some((tool) => existsSync(join(dir, tool)))),
+        (dir) =>
+          dir && !existsSync(join(dir, "brew")) && (oldNode || !existsSync(join(dir, "node"))),
       );
     const env = {
       PATH: [tools, fixturePath("fake-bin"), ...withoutNodeOrBrew].join(":"),
@@ -3667,7 +3675,19 @@ describe("install.sh on macOS without Node on PATH", () => {
 
   test("a macOS x86_64 host without a Node bottle names the manual prerequisite before installing Omnesis", () => {
     const name = "mac-intel-no-node-bottle";
-    const mac = macWithoutNodeOnPath(name, { brewFails: true, arch: "x86_64", oldNode: true });
+    const inheritedBin = fixturePath(`${name}-inherited-bin`);
+    const inheritedBrewCalled = fixturePath(`${name}-inherited-brew-called`);
+    mkdirSync(inheritedBin);
+    writeExecutable(
+      join(inheritedBin, "brew"),
+      `#!/bin/sh\nprintf called > '${inheritedBrewCalled}'\nexit 91\n`,
+    );
+    const mac = macWithoutNodeOnPath(name, {
+      brewFails: true,
+      arch: "x86_64",
+      oldNode: true,
+      hostPath: [inheritedBin, process.env.PATH ?? ""].join(":"),
+    });
     expect(mac.gitReachable).toBe(true);
     const run = runInstaller(name, ["--client-only", "--no-keyring"], mac.env);
     expect(run.status, run.output).toBe(1);
@@ -3675,6 +3695,7 @@ describe("install.sh on macOS without Node on PATH", () => {
     expect(run.output).toContain("https://nodejs.org");
     expect(run.output).toContain("24.22.1");
     expect(run.output).toContain("re-run");
+    expect(existsSync(inheritedBrewCalled)).toBe(false);
     expect(mac.calls()).toContain("brew install node@24");
     expect(existsSync(fixturePath(`checkout-${name}`))).toBe(false);
     expect(existsSync(run.wrapper)).toBe(false);
