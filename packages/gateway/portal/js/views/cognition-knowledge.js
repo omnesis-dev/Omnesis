@@ -37,6 +37,7 @@ import {
 
 import { KnowledgeSubjectContext } from "./knowledge-subject-context.js";
 import { ObservationDetail, libraryStatusOptions, libraryStateLabel, RetirementMetadata, RetiredLoopDetail } from "./knowledge-canonical-library.js";
+import { t } from "../lib/i18n.js";
 
 const preview = (text) =>
   String(text ?? "")
@@ -80,7 +81,7 @@ export function PageCard({ node, selectedId, kind, status }) {
     aria-current=${selectedId === node.id ? "page" : undefined}
     ><div class="kn-card-meta">
       <span>${kindLabel(node.kind)}</span>${node.validity === "stale" &&
-      html`<span class="kn-needs-review">Needs review</span>`}
+      html`<span class="kn-needs-review">${t("debug.kn.needsReview")}</span>`}
     </div>
     <h3><${KnowledgeIcon} kind=${node.kind} />${node.title}</h3>
     ${lifecycle.length > 0 && html`<div class="kn-loop-card-meta">${lifecycle.map((label) => html`<span class="kn-badge">${label}</span>`)}</div>`}
@@ -90,11 +91,11 @@ export function PageCard({ node, selectedId, kind, status }) {
 ${node.canonicalFields?.deadline &&
       html`<span>${loopDeadlineLabel(node.canonicalFields.deadline)}</span>`}${typeof node
         .canonicalFields?.importance === "number" &&
-      html`<span>Importance ${Math.round(node.canonicalFields.importance * 100)}%</span>`}
+      html`<span>${t("debug.kn.importancePct", { pct: Math.round(node.canonicalFields.importance * 100) })}</span>`}
     </div>`}
-    <p>${preview(node.plainText).slice(0, 140) || "A page waiting to take shape."}</p>
+    <p>${preview(node.plainText).slice(0, 140) || t("debug.kn.cardPlaceholder")}</p>
     <span class="kn-card-date"
-      >${node.kind === "observation" ? `Created ${dateLabel(node.canonicalFields?.createdAt)}` : `Updated ${dateLabel(node.updatedAt)}`} <span aria-hidden="true">↗</span></span
+      >${node.kind === "observation" ? t("debug.kn.createdAt", { date: dateLabel(node.canonicalFields?.createdAt) }) : t("debug.kn.updatedAt", { date: dateLabel(node.updatedAt) })} <span aria-hidden="true">↗</span></span
     ></a
   >`;
   return annotationNote ? html`<article class=${cardClass}>${card}<${KnowledgeSubjectContext} node=${node} /></article>` : card;
@@ -288,34 +289,34 @@ export function KnowledgeTab({ selectedId, developer = false }) {
   return html`<div class=${`knowledge-library kn-library-page ${selectedId ? "has-selection" : ""}`}>
     <header class="kn-header">
       <div>
-        <p class="kn-eyebrow">BRAIN / KNOWLEDGE</p>
-        <h1>Your knowledge</h1>
-        <p>What matters, what connects, and what is changing.</p>
+        <p class="kn-eyebrow">${t("debug.kn.eyebrow")}</p>
+        <h1>${t("debug.kn.title")}</h1>
+        <p>${t("debug.kn.subtitle")}</p>
       </div>
       <button
         class="kn-button kn-refresh"
-        title="Refresh to include newly added or updated entries"
+        title=${t("debug.kn.refreshTitle")}
         disabled=${loading}
         onClick=${() => setRefresh((value) => value + 1)}
       >
-        ↻ Refresh
+        ${t("debug.kn.refreshBtn")}
       </button>
     </header>
     <div class="kn-workspace" ref=${workspaceRef}>
-      <aside class="kn-library" aria-label="Knowledge library">
+      <aside class="kn-library" aria-label=${t("debug.kn.libraryAria")}>
         <div class="kn-library-tools">
           <label class="kn-search"
             ><span aria-hidden="true">⌕</span
             ><input
               type="search"
-              aria-label="Search loaded knowledge"
-              placeholder="Search loaded pages…"
+              aria-label=${t("debug.kn.searchAria")}
+              placeholder=${t("debug.kn.searchPlaceholder")}
               value=${query}
               onInput=${(event) => setQuery(event.target.value)}
           /></label>
           <div class="kn-filters">
             <select
-              aria-label="Knowledge type"
+              aria-label=${t("debug.kn.typeAria")}
               value=${kind}
               onChange=${(event) => {
                 const next = event.target.value;
@@ -335,16 +336,16 @@ export function KnowledgeTab({ selectedId, developer = false }) {
               )}</select
             >${!["loop", "observation"].includes(kind) &&
             html`<select
-              aria-label="Page status"
+              aria-label=${t("debug.kn.pageStatusAria")}
               value=${validity}
               onChange=${(event) => setValidity(event.target.value)}
             >
-              <option value="">Any status</option>
-              <option value="current">Up to date with linked evidence</option>
-              <option value="stale">Needs review</option>
+              <option value="">${t("debug.kn.anyStatus")}</option>
+              <option value="current">${t("debug.kn.statusCurrent")}</option>
+              <option value="stale">${t("debug.kn.statusStale")}</option>
             </select>`}
             ${["loop", "observation"].includes(kind) && html`<select
-                aria-label=${kind === "observation" ? "Observation status" : "Loop status"}
+                aria-label=${kind === "observation" ? t("debug.kn.obsStatusAria") : t("debug.kn.loopStatusAria")}
                 value=${loopState}
                 onChange=${(event) => {
                   const status = event.target.value; setLoopState(status);
@@ -354,26 +355,26 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                 }}
               >${libraryStatusOptions(kind).map(([value, label]) => html`<option value=${value}>${label}</option>`)}</select>`}
             ${kind === "loop" && html`<select
-                aria-label="Sort loops"
+                aria-label=${t("debug.kn.sortLoopsAria")}
                 value=${loopSort}
                 onChange=${(event) => setLoopSort(event.target.value)}
               >
-                <option value="updated">Recently updated</option>
-                <option value="deadline">Soonest deadline</option>
-                <option value="importance">Highest importance</option>
+                <option value="updated">${t("debug.kn.sortUpdated")}</option>
+                <option value="deadline">${t("debug.kn.sortDeadline")}</option>
+                <option value="importance">${t("debug.kn.sortImportance")}</option>
               </select>`}
           </div>
           <p class="kn-caption">
-            ${`${filtered.length} of ${page.items.length} loaded ${kind === "loop" ? "outcomes · sorting loaded results" : "pages"}${query ? " · searching loaded results" : ""}`}
+            ${t("debug.kn.loadedCount", { filtered: filtered.length, total: page.items.length, noun: t(kind === "loop" ? "debug.kn.nounOutcomesSorting" : "debug.kn.nounPages"), searching: query ? t("debug.kn.searchingLoaded") : "" })}
           </p>
         </div>
         ${error &&
         html`<div class="kn-error" role="alert">
-          <strong>Knowledge could not be loaded</strong>
+          <strong>${t("debug.kn.loadErrorTitle")}</strong>
           <p>${error}</p>
-          <button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>Retry</button>
+          <button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("debug.kn.retry")}</button>
         </div>`}
-        <nav class="kn-card-list" aria-label="Knowledge pages" ref=${listRef}>
+        <nav class="kn-card-list" aria-label=${t("debug.kn.pagesAria")} ref=${listRef}>
           ${filtered.map(
             (node) =>
               html`<${PageCard}
@@ -386,18 +387,18 @@ export function KnowledgeTab({ selectedId, developer = false }) {
           )}${loading &&
           html`<div class="kn-loading" role="status">
             <span></span><span></span>
-            <p>Loading your knowledge…</p>
+            <p>${t("debug.kn.loadingKnowledge")}</p>
           </div>`}${!loading &&
           !error &&
           !filtered.length &&
           html`<div class="kn-empty kn-empty-small">
             <h3>
-              ${query || validity || kind ? "No matching pages" : "Your knowledge starts here"}
+              ${query || validity || kind ? t("debug.kn.noMatchingPages") : t("debug.kn.emptyLibraryTitle")}
             </h3>
             <p>
               ${query || validity || kind
-                ? "Search and evidence filters cover loaded pages. Clear them to browse more knowledge."
-                : "As the Brain learns from your sources, its pages and notes will appear here."}
+                ? t("debug.kn.noMatchingBody")
+                : t("debug.kn.emptyLibraryBody")}
             </p>
             ${(query || validity || kind) &&
             html`<button
@@ -416,7 +417,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                 );
               }}
             >
-              Clear filters
+              ${t("debug.kn.clearFilters")}
             </button>`}
           </div>`}
           <${KnowledgeInfiniteScroll} page=${page} listRef=${listRef} resetKey=${JSON.stringify([kind, loopState, query, validity, refresh])} />
@@ -428,7 +429,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                 class="kn-back"
                 href=${knowledgeSelectionHref(null, kind, loopState)}
                 onClick=${navigateKnowledgeSelection}
-                >← Back to library</a
+                >${t("debug.kn.backToLibrary")}</a
               >${(!detail && detailKind === "loop" && !selectedId.startsWith("retired-loop:")) &&
               html`<${LoopContext}
                 id=${selectedId}
@@ -438,18 +439,17 @@ export function KnowledgeTab({ selectedId, developer = false }) {
               />`}${detailError
                 ? detailKind === "observation" ? html`<${ObservationDetail} id=${selectedId} />` : detailKind === "loop" && detailMissing
                   ? html`<div class="kn-empty">
-                      <h2>No synthesis available</h2>
+                      <h2>${t("debug.kn.noSynthesisTitle")}</h2>
                       <p>
-                        Read the canonical outcome and its activity above. This outcome may not have
-                        a synthesis page.
+                        ${t("debug.kn.noSynthesisBody")}
                       </p>
                     </div>`
                   : html`<div class="kn-empty kn-error" role="alert">
-                      <h2>This page could not be opened</h2>
-                      <p>It may have been removed or access may have changed.</p>
+                      <h2>${t("debug.kn.cannotOpenTitle")}</h2>
+                      <p>${t("debug.kn.cannotOpenBody")}</p>
                       <p class="kn-caption">${detailError}</p>
                       <button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>
-                        Retry
+                        ${t("debug.kn.retry")}
                       </button>
                     </div>`
                 : detail
@@ -475,35 +475,34 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                       />${activeTab === "history" &&
                       detail.historyLoading &&
                       html`<p class="kn-history-status" role="status">
-                        Loading revision history…
+                        ${t("debug.kn.loadingHistory")}
                       </p>`}${activeTab === "history" &&
                       detail.historyError &&
                       html`<p class="kn-history-status" role="alert">
-                        Revision history could not be loaded.
+                        ${t("debug.kn.historyError")}
                         <button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>
-                          Retry
+                          ${t("debug.kn.retry")}
                         </button>
                       </p>`}`
                   : html`<div class="kn-empty" role="status">
                       <span class="kn-orbit" aria-hidden="true">◌</span>
-                      <h2>Opening your page…</h2>
+                      <h2>${t("debug.kn.openingPage")}</h2>
                     </div>`}`
           : html` <section class="kn-home">
               <div class="kn-home-intro">
-                <h2>Your overview</h2>
+                <h2>${t("debug.kn.homeTitle")}</h2>
                 <p>
-                  Read the big picture, explore a project, or follow an idea back to the evidence
-                  that supports it.
+                  ${t("debug.kn.homeBody")}
                 </p>
               </div>
               ${rootState === "loading"
                 ? html`<div class="kn-root-placeholder" role="status">
-                    Loading your life overview…
+                    ${t("debug.kn.loadingRoot")}
                   </div>`
                 : rootState === "error"
                   ? html`<div class="kn-root-placeholder" role="alert">
-                      <h3>Your life overview is unavailable</h3>
-                      <p>Refresh to try again.</p>
+                      <h3>${t("debug.kn.rootUnavailableTitle")}</h3>
+                      <p>${t("debug.kn.rootUnavailableBody")}</p>
                     </div>`
                   : root
                     ? html`<a
@@ -511,28 +510,27 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                         href=${knowledgeSelectionHref(root.id, kind)}
                         onClick=${navigateKnowledgeSelection}
                         ><div class="kn-eyebrow">
-                          YOUR LIFE AT A GLANCE
+                          ${t("debug.kn.rootEyebrow")}
                           <span aria-hidden="true">↗</span>
                         </div>
                         <h3><${KnowledgeIcon} kind="root" />${root.title}</h3>
                         <p>
                           ${preview(root.plainText).slice(0, 380) ||
-                          "Your compact life overview is taking shape."}
+                          t("debug.kn.rootPlaceholder")}
                         </p>
                         <div>
                           <${KnowledgeBadge} value=${root.validity} /><span class="kn-caption"
-                            >Open life overview</span
+                            >${t("debug.kn.openRoot")}</span
                           >
                         </div></a
                       >`
                     : html`<div class="kn-root-placeholder">
-                        <h3>Your life at a glance</h3>
+                        <h3>${t("debug.kn.rootEmptyTitle")}</h3>
                         <p>
-                          A compact overview will appear here once the Brain has enough
-                          context.${" "}
+                          ${t("debug.kn.rootEmptyPrefix")}${" "}
                           ${page.items.length
-                            ? "Explore the pages in your library while it takes shape."
-                            : "Pages will appear as your sources are considered."}
+                            ? t("debug.kn.rootEmptyWithPages")
+                            : t("debug.kn.rootEmptyNoPages")}
                         </p>
                       </div>`}
             </section>`}

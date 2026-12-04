@@ -35,6 +35,7 @@ import {
 import { DocChip } from "../../components/doc-chip.js";
 import { formatPrivacyDate, formatPrivacyRelativeDate } from "../shared/privacy-vocabulary.js";
 import { watchInstant } from "../watches/vocabulary.js";
+import { t, tRich } from "../../lib/i18n.js";
 
 /**
  * What each arm of a join or a sequence actually arrived on.
@@ -94,24 +95,18 @@ export function WatchStateBar({
     <div class="watch-state-asof">
       <span class="watch-state-asof-text"><${AsOf} state=${state} error=${error} /></span>
       <button type="button" class="btn-tiny" onClick=${onRefresh} disabled=${loading === true}>
-        ${loading ? "refreshing…" : "refresh"}
+        ${loading ? t("debug.watchState.refreshing") : t("debug.watchState.refresh")}
       </button>
     </div>
     ${error ? html`<div class="debug-error" role="alert">${error}</div>` : null}
     ${state
       ? html`<div class="watch-state-summary">
           ${state.empty
-            ? html`<span class="watch-pane-dim"
-                >Nothing live: no cell, no armed timer, no parked nomination. Every node below is
-                waiting to be armed.</span
-              >`
+            ? html`<span class="watch-pane-dim">${t("debug.watchState.emptyState")}</span>`
             : html`
-                <span>${total} live ${total === 1 ? "key" : "keys"}</span>
+                <span>${t("debug.watchState.liveKeys", { count: total, noun: t(total === 1 ? "debug.watch.keySingular" : "debug.watch.keyPlural") })}</span>
                 <button type="button" class="watch-state-link" onClick=${onOpenWatch}>
-                  ${`${state.timers.length} armed ${state.timers.length === 1 ? "timer" : "timers"}`}${state
-                    .parked.length > 0
-                    ? ` · ${state.parked.length} parked`
-                    : ""}
+                  ${t("debug.watchState.armedTimers", { count: state.timers.length, noun: t(state.timers.length === 1 ? "debug.watchState.timerSingular" : "debug.watchState.timerPlural") })}${state.parked.length > 0 ? t("debug.watchState.parkedSuffix", { count: state.parked.length }) : ""}
                 </button>
               `}
         </div>`
@@ -137,18 +132,18 @@ export function WatchStateBar({
  * into its own number is the reading this line exists to give.
  */
 function AsOf({ state, error }) {
-  if (error) return "State could not be read";
-  if (!state?.asOf.at) return "Reading the runtime…";
+  if (error) return t("debug.watchState.readError");
+  if (!state?.asOf.at) return t("debug.watchState.reading");
   const behind =
     state.asOf.journalHead === null ? 0 : Math.max(0, state.asOf.journalHead - state.asOf.seq);
   return html`<span
-    >${`state as of ${formatPrivacyDate(watchInstant(state.asOf.at))} · journal seq `}<strong
+    >${t("debug.watchState.asOfPrefix", { date: formatPrivacyDate(watchInstant(state.asOf.at)) })}<strong
       >${state.asOf.seq}</strong
     >${behind > 0
       ? html`<span
           class="watch-state-behind"
-          title="The producer has written further than this watch has read."
-          >${` · ${behind} behind the journal head`}</span
+          title=${t("debug.watchState.behindTitle")}
+          >${t("debug.watchState.behindSuffix", { count: behind })}</span
         >`
       : null}</span
   >`;
@@ -168,21 +163,21 @@ function KeySelector({ groups, selectedKeyHash, query, onQuery, onSelectKey }) {
       <input
         type="search"
         class="watch-key-search"
-        placeholder="Filter keys by name or id…"
+        placeholder=${t("debug.watchState.filterPlaceholder")}
         value=${query ?? ""}
         onInput=${(event) => onQuery(event.currentTarget.value)}
       />
       ${selectedKeyHash
         ? html`<button type="button" class="btn-tiny" onClick=${() => onSelectKey(null)}>
-            clear lens
+            ${t("debug.watchState.clearLens")}
           </button>`
         : null}
     </div>
     ${matching.length === 0
-      ? html`<p class="privacy-empty">No live key matches that.</p>`
+      ? html`<p class="privacy-empty">${t("debug.watchState.noMatchingKey")}</p>`
       : matching.map(
           (group) => html`<div class="watch-key-group" key=${group.shape}>
-            <span class="watch-key-shape" title="The key's component names, in order.">
+            <span class="watch-key-shape" title=${t("debug.watchState.keyShapeTitle")}>
               ${group.shape}
             </span>
             <div class="watch-key-chips">
@@ -213,7 +208,7 @@ function rawKeyTitle(key) {
       ? `${component.name} = ${component.display} (${component.raw})`
       : `${component.name} = ${component.raw}`,
   );
-  lines.push(`held by ${key.nodeIds.join(", ")}`);
+  lines.push(t("debug.watchState.heldBy", { nodes: key.nodeIds.join(", ") }));
   return lines.join("\n");
 }
 
@@ -231,13 +226,13 @@ export function WatchNodeStateSection({ node, state, selectedKeyHash }) {
   if (!state || !held) return null;
   const cells = selectedKeyHash ? cellsForKey(state, node.id, selectedKeyHash) : held.instances;
   return html`<section class="watch-pane-section">
-    <h4>State ${selectedKeyHash ? "· this key" : ""}</h4>
+    <h4>${t("debug.watchState.stateHeading")}${selectedKeyHash ? t("debug.watchState.thisKeySuffix") : ""}</h4>
     <${SpawnCeiling} node=${held} cells=${cells} selectedKeyHash=${selectedKeyHash} />
     ${cells.length === 0
       ? html`<p class="privacy-empty">
           ${selectedKeyHash
-            ? "No cell here for the selected key — this node is not part of that slice."
-            : "This node holds nothing right now."}
+            ? t("debug.watchState.noCellForKey")
+            : t("debug.watchState.holdsNothing")}
         </p>`
       : html`<ul class="watch-cell-list">
           ${cells.map(
@@ -255,7 +250,7 @@ export function WatchNodeStateSection({ node, state, selectedKeyHash }) {
         </ul>`}
     ${held.cancelledBy.length > 0
       ? html`<p class="watch-pane-note">
-          Cancelled by an arrival on ${held.cancelledBy.map((id) => `\`${id}\``).join(" or ")}.
+          ${t("debug.watchState.cancelledBy", { nodes: held.cancelledBy.map((id) => `\`${id}\``).join(t("debug.watchState.orJoiner")) })}
         </p>`
       : null}
   </section>`;
@@ -269,12 +264,14 @@ function SpawnCeiling({ node, cells, selectedKeyHash }) {
   const live = selectedKeyHash ? cells.length : null;
   return html`<p class="watch-pane-note">
     ${node.maxLiveInstances === null
-      ? "Spawns a parallel instance per arm, with no ceiling."
+      ? t("debug.watchState.spawnNoCeiling")
       : live === null
-        ? `Spawns up to ${node.maxLiveInstances} parallel instances per key.`
-        : `${live} of ${node.maxLiveInstances} live instances under this key${
-            live >= node.maxLiveInstances ? " — at the ceiling, so a further arm is dropped." : "."
-          }`}
+        ? t("debug.watchState.spawnCeiling", { max: node.maxLiveInstances })
+        : t("debug.watchState.spawnLiveCount", {
+            live,
+            max: node.maxLiveInstances,
+            ceiling: live >= node.maxLiveInstances ? t("debug.watchState.spawnAtCeiling") : ".",
+          })}
   </p>`;
 }
 
@@ -292,24 +289,22 @@ function CellDetail({ cell, node }) {
       return html`<${Countdown}
         fromIso=${cell.armedAt}
         toIso=${cell.detail.firesAt}
-        fromLabel="armed"
-        toLabel="fires"
+        fromLabel=${t("debug.watchState.armedLabel")}
+        toLabel=${t("debug.watchState.firesLabel")}
       />`;
 
     case "join": {
       const detail = cell.detail;
       return html`
         <p class="watch-cell-line">
-          ${detail.arrived.length} of ${detail.required} arms arrived${detail.of !== detail.required
-            ? ` (of ${detail.of} declared)`
-            : ""}
+          ${t("debug.watchState.armsArrived", { arrived: detail.arrived.length, required: detail.required, declared: detail.of !== detail.required ? t("debug.watchState.ofDeclared", { of: detail.of }) : "" })}
         </p>
         <div class="watch-arm-row">
           ${detail.arrived.map(
             (arm) => html`<span
               key=${arm.from}
               class="watch-arm is-arrived"
-              title=${`arrived at journal event ${arm.seq}`}
+              title=${t("debug.watchState.arrivedAtSeq", { seq: arm.seq })}
             >
               ${arm.from}
             </span>`,
@@ -322,8 +317,8 @@ function CellDetail({ cell, node }) {
         <${Countdown}
           fromIso=${cell.armedAt}
           toIso=${cell.deadlineAt}
-          fromLabel="armed"
-          toLabel="expires"
+          fromLabel=${t("debug.watchState.armedLabel")}
+          toLabel=${t("debug.watchState.expiresLabel")}
         />
       `;
     }
@@ -332,24 +327,22 @@ function CellDetail({ cell, node }) {
       const detail = cell.detail;
       return html`
         <p class="watch-cell-line">
-          step ${detail.step}/${detail.of}${detail.arrived.length > 0
-            ? ` — saw ${detail.arrived.map((arm) => arm.from).join(" → ")}`
-            : ""}${detail.nextExpected
-            ? `, waiting for ${detail.nextExpected}`
-            : ", every step filled"}
+          ${t("debug.watchState.seqStep", {
+            step: detail.step,
+            of: detail.of,
+            saw: detail.arrived.length > 0 ? t("debug.watchState.seqSaw", { arms: detail.arrived.map((arm) => arm.from).join(" → ") }) : "",
+            next: detail.nextExpected ? t("debug.watchState.seqWaitingFor", { next: detail.nextExpected }) : t("debug.watchState.seqEveryFilled"),
+          })}
         </p>
         <${Arrivals} arrived=${detail.arrived} />
         ${detail.nextExpected
-          ? html`<p class="watch-pane-note">
-              Anything but <code>${detail.nextExpected}</code> arriving next is dropped — an
-              ordered gate that stashed an early arrival would be an unordered one.
-            </p>`
+          ? html`<p class="watch-pane-note">${tRich("debug.watchState.seqDropNote", { next: html`<code>${detail.nextExpected}</code>` })}</p>`
           : null}
         <${Countdown}
           fromIso=${cell.armedAt}
           toIso=${cell.deadlineAt}
-          fromLabel="armed"
-          toLabel="expires"
+          fromLabel=${t("debug.watchState.armedLabel")}
+          toLabel=${t("debug.watchState.expiresLabel")}
         />
       `;
     }
@@ -358,29 +351,27 @@ function CellDetail({ cell, node }) {
       return html`
         <p class="watch-cell-line">
           ${cell.detail.suppressingUntil
-            ? `quiet until ${formatPrivacyDate(watchInstant(cell.detail.suppressingUntil))}`
-            : `has not fired yet — the next arm goes straight through`}
+            ? t("debug.watchState.cooldownQuiet", { date: formatPrivacyDate(watchInstant(cell.detail.suppressingUntil)) })
+            : t("debug.watchState.cooldownNotFired")}
         </p>
         <${Countdown}
           fromIso=${cell.lastFiredAt}
           toIso=${cell.detail.suppressingUntil}
-          fromLabel="last fired"
-          toLabel="free again"
+          fromLabel=${t("debug.watchState.lastFiredLabel")}
+          toLabel=${t("debug.watchState.freeAgainLabel")}
         />
-        <p class="watch-pane-note">At most once every ${cell.detail.minInterval}.</p>
+        <p class="watch-pane-note">${t("debug.watchState.cooldownMinInterval", { interval: cell.detail.minInterval })}</p>
       `;
 
     case "persistence":
       return html`
         <p class="watch-cell-line">
-          ${cell.detail.count} of ${cell.detail.required} arms inside ${cell.detail.window}
+          ${t("debug.watchState.persistenceArms", { count: cell.detail.count, required: cell.detail.required, window: cell.detail.window })}
         </p>
         <${Meter} fraction=${cell.detail.required > 0 ? cell.detail.count / cell.detail.required : 0} />
         ${cell.detail.oldestArrivalAt
           ? html`<p class="watch-pane-note">
-              Oldest arm still counting: ${formatPrivacyDate(
-                watchInstant(cell.detail.oldestArrivalAt),
-              )}. It leaves the window before the others.
+              ${t("debug.watchState.oldestArmNote", { date: formatPrivacyDate(watchInstant(cell.detail.oldestArrivalAt)) })}
             </p>`
           : null}
       `;
@@ -388,44 +379,43 @@ function CellDetail({ cell, node }) {
     case "sql":
       return html`
         <p class="watch-cell-line">
-          predicate ${cell.detail.level === null
-            ? "not yet observed"
-            : cell.detail.level
-              ? "holding"
-              : "not holding"}
+          ${t("debug.watchState.sqlPredicate", {
+            state: cell.detail.level === null
+              ? t("debug.watchState.sqlNotObserved")
+              : cell.detail.level
+                ? t("debug.watchState.sqlHolding")
+                : t("debug.watchState.sqlNotHolding"),
+          })}
         </p>
         ${cell.detail.persistence
           ? html`<${Countdown}
               fromIso=${cell.detail.heldSince}
               toIso=${cell.detail.satisfiedAt}
-              fromLabel="holding since"
-              toLabel=${`holds ${cell.detail.persistence}`}
+              fromLabel=${t("debug.watchState.holdingSinceLabel")}
+              toLabel=${t("debug.watchState.holdsForLabel", { duration: cell.detail.persistence })}
             />`
           : null}
         <${Countdown}
           fromIso=${cell.armedAt}
           toIso=${cell.deadlineAt}
-          fromLabel="armed"
-          toLabel="expires"
+          fromLabel=${t("debug.watchState.armedLabel")}
+          toLabel=${t("debug.watchState.expiresLabel")}
         />
       `;
 
     case "llm":
       return html`
-        <p class="watch-cell-line">deliberating (${cell.detail.mode})</p>
+        <p class="watch-cell-line">${t("debug.watchState.llmDeliberating", { mode: cell.detail.mode })}</p>
         <${Countdown}
           fromIso=${cell.armedAt}
           toIso=${cell.deadlineAt}
-          fromLabel="armed"
-          toLabel="expires"
+          fromLabel=${t("debug.watchState.armedLabel")}
+          toLabel=${t("debug.watchState.expiresLabel")}
         />
       `;
 
     default:
-      return html`<p class="watch-pane-note">
-        This build has no reading for a <code>${node.type}</code> cell, so only its own instants are
-        shown above.
-      </p>`;
+      return html`<p class="watch-pane-note">${tRich("debug.watchState.unknownCellNote", { type: html`<code>${node.type}</code>` })}</p>`;
   }
 }
 
@@ -472,11 +462,9 @@ export function WatchWatchStateSection({ state, onSelectKey }) {
   if (!state) return null;
   return html`
     <section class="watch-pane-section">
-      <h4>Upcoming</h4>
+      <h4>${t("debug.watchState.upcomingHeading")}</h4>
       ${state.timers.length === 0
-        ? html`<p class="privacy-empty">
-            Nothing is armed, so this watch will do nothing until something arrives for it.
-          </p>`
+        ? html`<p class="privacy-empty">${t("debug.watchState.nothingArmed")}</p>`
         : html`<ul class="watch-timer-list">
             ${state.timers.map(
               (timer) => html`<li
@@ -503,8 +491,8 @@ export function WatchWatchStateSection({ state, onSelectKey }) {
                 ${timer.overdue
                   ? html`<span
                       class="watch-timer-flag"
-                      title="Due, but timers are only swept by an evaluation pass — it fires on the next tick."
-                      >due, not yet swept</span
+                      title=${t("debug.watch.dueNowTitle")}
+                      >${t("debug.watchState.dueNotSwept")}</span
                     >`
                   : null}
               </li>`,
@@ -512,32 +500,30 @@ export function WatchWatchStateSection({ state, onSelectKey }) {
           </ul>`}
     </section>
     <section class="watch-pane-section">
-      <h4>Judge</h4>
+      <h4>${t("debug.watchState.judgeHeading")}</h4>
       ${state.judge
         ? html`<p class="watch-cell-line">
-            ${state.judge.watchSpentToday ?? 0} of ${state.judge.perWatchDailyCap} calls today for
-            this watch · ${state.judge.spentToday ?? 0} of ${state.judge.dailyCap} across the
-            install
+            ${t("debug.watchState.judgeCalls", {
+              watchSpent: state.judge.watchSpentToday ?? 0,
+              perWatchCap: state.judge.perWatchDailyCap,
+              totalSpent: state.judge.spentToday ?? 0,
+              totalCap: state.judge.dailyCap,
+            })}
           </p>`
         : null}
       ${state.parked.length === 0
-        ? html`<p class="privacy-empty">Nothing is parked: every nomination has been answered.</p>`
+        ? html`<p class="privacy-empty">${t("debug.watchState.nothingParked")}</p>`
         : html`
-            <p class="watch-pane-note">
-              Nominations the judge could not answer. They are not declined — the queue drains in
-              journal order once the budget allows, or once the backend is reachable again.
-            </p>
+            <p class="watch-pane-note">${t("debug.watchState.parkedNote")}</p>
             <ul class="watch-pane-list">
               ${state.parked.map(
                 (nomination) => html`<li key=${`${nomination.nodeId}:${nomination.docId}`}>
                   <code>${nomination.nodeId}</code>
                   <span class=${`watch-parked-class ${nomination.failure ?? "unknown"}`}>
-                    ${nomination.failure ?? "class no longer in the trace"}
+                    ${nomination.failure ?? t("debug.watchState.parkedMissingClass")}
                   </span>
                   <p class="watch-pane-note">
-                    ${`journal event ${nomination.seq} · ${formatPrivacyDate(
-                      watchInstant(nomination.at),
-                    )}`}
+                    ${t("debug.watchState.journalEventDate", { seq: nomination.seq, date: formatPrivacyDate(watchInstant(nomination.at)) })}
                   </p>
                 </li>`,
               )}

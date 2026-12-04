@@ -3,41 +3,42 @@
 
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
+import { t } from "../lib/i18n.js";
 
-const brain = (key, label) => ({ key: `brain/${key}`, label, feature: "brain", experimental: true });
+const brain = (key, labelKey) => ({ key: `brain/${key}`, get label() { return t(labelKey); }, feature: "brain", experimental: true });
 const GROUPS = [
   {
     key: "brain",
-    label: "Brain",
+    get label() { return t("debug.nav.groupBrain"); },
     items: [
-      brain("knowledge", "Library"),
-      { key: "calendar", label: "Timeline" },
-      brain("runs", "Agent runs"),
-      brain("observations", "Observations"),
-      brain("interest", "Interest"),
-      brain("maintenance", "Maintenance"),
-      brain("bootstrap", "Discovery"),
-      brain("calibration", "Confidence & feedback"),
-      brain("notes", "Behavioral notes"),
+      brain("knowledge", "debug.nav.itemKnowledge"),
+      { key: "calendar", get label() { return t("debug.nav.itemCalendar"); } },
+      brain("runs", "debug.nav.itemRuns"),
+      brain("observations", "debug.nav.itemObservations"),
+      brain("interest", "debug.nav.itemInterest"),
+      brain("maintenance", "debug.nav.itemMaintenance"),
+      brain("bootstrap", "debug.nav.itemBootstrap"),
+      brain("calibration", "debug.nav.itemCalibration"),
+      brain("notes", "debug.nav.itemNotes"),
     ],
   },
   {
     key: "system",
-    label: "System",
+    get label() { return t("debug.nav.groupSystem"); },
     items: [
-      { key: "doctor", label: "Health" },
-      { key: "metrics", label: "Metrics" },
-      { key: "background-jobs", label: "Gateway jobs" },
-      { key: "watch", label: "Watch runtime", feature: "watches", experimental: true },
+      { key: "doctor", get label() { return t("debug.nav.itemDoctor"); } },
+      { key: "metrics", get label() { return t("debug.nav.itemMetrics"); } },
+      { key: "background-jobs", get label() { return t("debug.nav.itemJobs"); } },
+      { key: "watch", get label() { return t("debug.nav.itemWatch"); }, feature: "watches", experimental: true },
     ],
   },
   {
     key: "data",
-    label: "Data tools",
+    get label() { return t("debug.nav.groupData"); },
     items: [
-      { key: "data", label: "Tables" },
-      { key: "sql", label: "SQL" },
-      { key: "graph", label: "Document graph" },
+      { key: "data", get label() { return t("debug.nav.itemTables"); } },
+      { key: "sql", get label() { return t("debug.nav.itemSql"); } },
+      { key: "graph", get label() { return t("debug.nav.itemGraph"); } },
     ],
   },
 ];
@@ -45,7 +46,7 @@ const GROUPS = [
 export function debugNavigation(experimental, tab, cognitionTab, lab = { brain: experimental, watches: experimental }) {
   const groups = GROUPS.map((group) => ({
     ...group,
-    label: group.key === "brain" && !(experimental && lab.brain) ? "Timeline" : group.label,
+    label: group.key === "brain" && !(experimental && lab.brain) ? t("debug.nav.itemCalendar") : group.label,
     items: group.items.filter((item) => !item.experimental || (experimental && lab[item.feature] === true)),
   })).filter((group) => group.items.length);
   const requested = cognitionTab === "memory" ? "notes" : cognitionTab === "loops" ? "knowledge" : cognitionTab === "scheduled" ? "runs" : cognitionTab || "runs";
@@ -74,9 +75,9 @@ export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTa
   return html`<header class="debug-navigation">
     <div class="debug-navigation-top">
       <a class="debug-navigation-home" href="/portal/debug" onClick=${(e) => routeLink(e, "data", currentKey)}
-        >Debug</a
+        >${t("debug.nav.home")}</a
       >
-      <nav aria-label="Debug areas" class="debug-area-links">
+      <nav aria-label=${t("debug.nav.areasAria")} class="debug-area-links">
         ${groups.map(
           (group) =>
             html`<a
@@ -90,7 +91,7 @@ export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTa
         )}
       </nav>
     </div>
-    <nav aria-label=${`${active.label} views`} class="debug-section-links">
+    <nav aria-label=${t("debug.nav.viewsAria", { label: active.label })} class="debug-section-links">
       ${active.items.map(
         (item) =>
           html`<a

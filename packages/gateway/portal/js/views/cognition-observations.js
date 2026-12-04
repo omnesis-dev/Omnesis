@@ -39,16 +39,17 @@ import {
   useLoader,
 } from "./cognition.js";
 import { DecisionList } from "../components/decision-card.js";
+import { t, tRich } from "../lib/i18n.js";
 
 // ── Pure helpers (exported for tests) ────────────────────────────────
 
 export const OBSERVATION_STATE_FILTERS = [
-  { value: "open", label: "Open" },
-  { value: "live", label: "Live" },
-  { value: "held", label: "Held" },
-  { value: "shipped", label: "Shipped" },
-  { value: "dropped", label: "Dropped" },
-  { value: "all", label: "All" },
+  { value: "open", get label() { return t("debug.obs.filterOpen"); } },
+  { value: "live", get label() { return t("debug.obs.filterLive"); } },
+  { value: "held", get label() { return t("debug.obs.filterHeld"); } },
+  { value: "shipped", get label() { return t("debug.obs.filterShipped"); } },
+  { value: "dropped", get label() { return t("debug.obs.filterDropped"); } },
+  { value: "all", get label() { return t("debug.obs.filterAll"); } },
 ];
 
 export function observationStateColor(state) {
@@ -62,14 +63,14 @@ export function observationStateColor(state) {
 }
 
 const CLOSE_REASONS = {
-  below_bar: "Below the bar this morning",
-  expired: "Its window ended before it shipped",
-  stale: "Cited evidence changed or disappeared",
-  superseded: "Its loops resolved or a newer observation replaced it",
-  already_known: "The user already knows it",
-  unsupported: "The entailment check rejected its claims",
-  suppressed: "The user asked not to see it",
-  withdrawn: "The noting agent withdrew it",
+  get below_bar() { return t("debug.obs.closeBelowBar"); },
+  get expired() { return t("debug.obs.closeExpired"); },
+  get stale() { return t("debug.obs.closeStale"); },
+  get superseded() { return t("debug.obs.closeSuperseded"); },
+  get already_known() { return t("debug.obs.closeAlreadyKnown"); },
+  get unsupported() { return t("debug.obs.closeUnsupported"); },
+  get suppressed() { return t("debug.obs.closeSuppressed"); },
+  get withdrawn() { return t("debug.obs.closeWithdrawn"); },
 };
 
 /** Why an observation waits or closed, as a sentence; null without a reason. */
@@ -88,11 +89,11 @@ const levelText = (value, max) => (typeof value === "number" ? `${value}/${max}`
  */
 export function observationScoreParts(scores) {
   return [
-    { key: "consequence", label: "Consequence", value: levelText(scores?.consequence, 4) },
-    { key: "timing", label: "Timing", value: levelText(scores?.timing, 3) },
+    { key: "consequence", label: t("debug.obs.scoreConsequence"), value: levelText(scores?.consequence, 4) },
+    { key: "timing", label: t("debug.obs.scoreTiming"), value: levelText(scores?.timing, 3) },
     {
       key: "alreadyKnown",
-      label: "Already known",
+      label: t("debug.obs.scoreAlreadyKnown"),
       value: typeof scores?.alreadyKnown === "number" ? `${Math.round(scores.alreadyKnown * 100)}%` : "—",
     },
   ];
@@ -100,9 +101,9 @@ export function observationScoreParts(scores) {
 
 /** "C 3/4 · T 2/3 · K 20%" — the compact score line a list row shows. */
 export function observationScoreSummary(scores) {
-  if (!scores) return "not scored";
-  const [c, t, k] = observationScoreParts(scores);
-  return `C ${c.value} · T ${t.value} · K ${k.value}`;
+  if (!scores) return t("debug.obs.notScored");
+  const [c, tm, k] = observationScoreParts(scores);
+  return `C ${c.value} · T ${tm.value} · K ${k.value}`;
 }
 
 /** Where the brief message an observation shipped in opens; null when it never shipped. */
@@ -122,9 +123,9 @@ function navigateTo(href) {
 // ── Components ───────────────────────────────────────────────────────
 
 const VIEWS = [
-  { value: "observations", label: "Observations" },
-  { value: "brief", label: "Morning brief" },
-  { value: "would-push", label: "Would have pushed" },
+  { value: "observations", get label() { return t("debug.obs.viewObservations"); } },
+  { value: "brief", get label() { return t("debug.obs.viewBrief"); } },
+  { value: "would-push", get label() { return t("debug.obs.viewWouldPush"); } },
 ];
 
 export function ObservationsTab({ selectedId }) {
@@ -159,7 +160,7 @@ function ObservationList({ selectedId }) {
   const nowMs = Date.now();
   const list = html`<div>
     ${page.loaded && items.length === 0
-      ? html`<div class="debug-empty" style="padding:16px;">No observations in this state.</div>`
+      ? html`<div class="debug-empty" style="padding:16px;">${t("debug.obs.emptyInState")}</div>`
       : items.map((o) => html`
         <${ListRow} key=${o.id} section="observations" id=${o.id} selected=${o.id === selectedId}>
           <div class="cognition-row-top">
@@ -169,7 +170,7 @@ function ObservationList({ selectedId }) {
             </span>
             <span class="cognition-row-time" title=${fmtTs(o.createdAt)}>${fmtRel(o.createdAt, nowMs)}</span>
           </div>
-          <div class="cognition-row-title">${o.summary || "Untitled observation"}</div>
+          <div class="cognition-row-title">${o.summary || t("debug.obs.untitledObs")}</div>
           ${o.closeReason && html`<div class="cognition-row-sub">${closeReasonLabel(o.closeReason)}</div>`}
         </${ListRow}>`)}
     <${LoadMore}
@@ -177,7 +178,7 @@ function ObservationList({ selectedId }) {
       loading=${page.loadingMore}
       error=${page.loadMoreError}
       onLoadMore=${page.loadMore}
-      label="Load more observations"
+      label=${t("debug.obs.loadMore")}
     />
   </div>`;
   return html`
@@ -185,18 +186,18 @@ function ObservationList({ selectedId }) {
       <${Segmented} options=${OBSERVATION_STATE_FILTERS} value=${state} onChange=${setState} />
     </div>
     <${LoadState} loading=${page.loading} error=${page.error} />
-    ${selectedId && html`<a class="debug-operations-back" href=${cognitionPath("observations")} onClick=${navigateTo(cognitionPath("observations"))}>← Back to observations</a>`}
+    ${selectedId && html`<a class="debug-operations-back" href=${cognitionPath("observations")} onClick=${navigateTo(cognitionPath("observations"))}>${t("debug.obs.backToObs")}</a>`}
     <${MasterDetail}
       list=${list}
       detail=${selectedId
         ? html`<${ObservationDetail} id=${selectedId} />`
-        : items.length ? html`<${EmptyDetail} noun="observation" />` : null}
+        : items.length ? html`<${EmptyDetail} noun=${t("debug.obs.emptyDetailNoun")} />` : null}
     />
   `;
 }
 
 function ScoresField({ label, scores }) {
-  if (!scores) return html`<${Field} label=${label}><span class="cognition-id-empty">not scored</span></${Field}>`;
+  if (!scores) return html`<${Field} label=${label}><span class="cognition-id-empty">${t("debug.obs.notScored")}</span></${Field}>`;
   return html`<${Field} label=${label}>
     <span class="cognition-observation-scores">
       ${observationScoreParts(scores).map((part) => html`<span key=${part.key}>${part.label} <strong>${part.value}</strong></span>`)}
@@ -210,7 +211,7 @@ function ClaimList({ claims }) {
   return html`<div>
     ${claims.map((c, i) => html`<div class="meta-annotation" key=${`${c.docId}:${i}`}>
       <div class="meta-annotation-head">
-        <span class="meta-annotation-verify" title="Entailment verdict from the morning recheck">${c.verification}</span>
+        <span class="meta-annotation-verify" title=${t("debug.obs.claimVerdictTitle")}>${c.verification}</span>
       </div>
       <div class="meta-enriched-phrase meta-annotation-quote" title=${c.quote}>“${c.quote}”</div>
       <${EntityId} kind="doc" id=${c.docId} />
@@ -231,46 +232,46 @@ export function ObservationDetail({ id, content = null, embedded = false }) {
   return html`
     <div class="cognition-detail-body">
       <div class="cognition-detail-titlebar">
-        ${!embedded && html`<h2 class="cognition-detail-title">${o.summary || "(untitled)"}</h2>`}
-        ${annotate({ targetType: "route", label: `Observation ${o.id}`, deepLink: cognitionPath("observations", o.id) })}
+        ${!embedded && html`<h2 class="cognition-detail-title">${o.summary || t("debug.obs.untitledParens")}</h2>`}
+        ${annotate({ targetType: "route", label: t("debug.obs.annotateLabel", { id: o.id }), deepLink: cognitionPath("observations", o.id) })}
       </div>
       <div style="margin-bottom:12px;">
         <${Pill} color=${observationStateColor(o.state)}>${o.state}</${Pill}>
         ${o.closeReason && html`<span style="color:var(--text-secondary);">${closeReasonLabel(o.closeReason)}</span>`}
       </div>
-      ${content ?? html`<${Field} label="Why it matters">${o.why || "—"}</${Field}>`}
-      <${ScoresField} label="Latest scores" scores=${o.scores} />
-      <${ScoresField} label="Scores when noted" scores=${o.notedScores} />
-      <${Field} label="Shipped in">
+      ${content ?? html`<${Field} label=${t("debug.obs.fieldWhy")}>${o.why || "—"}</${Field}>`}
+      <${ScoresField} label=${t("debug.obs.fieldLatestScores")} scores=${o.scores} />
+      <${ScoresField} label=${t("debug.obs.fieldNotedScores")} scores=${o.notedScores} />
+      <${Field} label=${t("debug.obs.fieldShippedIn")}>
         ${shippedHref
-          ? html`<a href=${shippedHref} onClick=${navigateTo(shippedHref)}>Morning brief message</a>
+          ? html`<a href=${shippedHref} onClick=${navigateTo(shippedHref)}>${t("debug.obs.morningBriefMessage")}</a>
               <span class="cognition-dim"> · ${fmtTs(o.shippedAt)}${o.shippedMessageId ? html` · <code>${o.shippedMessageId}</code>` : ""}</span>`
-          : html`<span class="cognition-id-empty">not shipped</span>`}
+          : html`<span class="cognition-id-empty">${t("debug.obs.notShipped")}</span>`}
       </${Field}>
-      <${Field} label="Window">
-        ${o.windowStart ? fmtTs(o.windowStart) : "from noting"} → ${o.relevantUntil ? fmtTs(o.relevantUntil) : "no end"}
+      <${Field} label=${t("debug.obs.fieldWindow")}>
+        ${o.windowStart ? fmtTs(o.windowStart) : t("debug.obs.fromNoting")} → ${o.relevantUntil ? fmtTs(o.relevantUntil) : t("debug.obs.noEnd")}
       </${Field}>
-      ${o.wouldPushAt && html`<${Field} label="Would have pushed">${fmtTs(o.wouldPushAt)}</${Field}>`}
-      ${o.userAction && html`<${Field} label="User action">${o.userAction}</${Field}>`}
-      <${Field} label="Citations"><${DocList} docs=${o.citations} /></${Field}>
-      <${Field} label="Claims"><${ClaimList} claims=${o.claims} /></${Field}>
-      <${Field} label="Related loops">
+      ${o.wouldPushAt && html`<${Field} label=${t("debug.obs.fieldWouldPush")}>${fmtTs(o.wouldPushAt)}</${Field}>`}
+      ${o.userAction && html`<${Field} label=${t("debug.obs.fieldUserAction")}>${o.userAction}</${Field}>`}
+      <${Field} label=${t("debug.obs.fieldCitations")}><${DocList} docs=${o.citations} /></${Field}>
+      <${Field} label=${t("debug.obs.fieldClaims")}><${ClaimList} claims=${o.claims} /></${Field}>
+      <${Field} label=${t("debug.obs.fieldRelatedLoops")}>
         ${relatedLoops?.length
           ? html`<span class="cognition-idlist">${relatedLoops.map((loop) => html`<span key=${loop.id}>
               <${EntityId} kind="loop" id=${loop.id} />${loop.title ? ` ${loop.title}` : ""}${loop.state ? html` <span class="cognition-dim">(${loop.state})</span>` : ""}
             </span>`)}</span>`
           : html`<span class="cognition-id-empty">—</span>`}
       </${Field}>
-      <${Field} label="Noted by run"><${EntityId} kind="run" id=${o.createdByRun} /></${Field}>
-      <${Field} label="Why am I seeing this?"><${ArtifactProvenance} provenance=${provenance} /></${Field}>
-      <${Field} label="User's own writing">${o.userAuthored ? "Yes — every citation is the user's" : "No"}</${Field}>
-      <${Field} label="Created">${fmtTs(o.createdAt)}</${Field}>
-      <${Field} label="Updated">${fmtTs(o.updatedAt)}</${Field}>
-      ${o.closedAt && html`<${Field} label="Closed">${fmtTs(o.closedAt)}</${Field}>`}
-      <h3 class="cognition-section">Salience decisions (${decisions?.length ?? 0})</h3>
-      <${DecisionList} decisions=${decisions ?? []} showSubject=${false} emptyText="No salience judgements recorded." />
-      <details class="debug-operations-advanced"><summary>Advanced</summary>
-        <${Field} label="Id"><span class="cognition-mono">${o.id}</span></${Field}>
+      <${Field} label=${t("debug.obs.fieldNotedByRun")}><${EntityId} kind="run" id=${o.createdByRun} /></${Field}>
+      <${Field} label=${t("debug.obs.fieldWhySeeing")}><${ArtifactProvenance} provenance=${provenance} /></${Field}>
+      <${Field} label=${t("debug.obs.fieldUserAuthored")}>${o.userAuthored ? t("debug.obs.userAuthoredYes") : t("debug.obs.userAuthoredNo")}</${Field}>
+      <${Field} label=${t("debug.obs.fieldCreated")}>${fmtTs(o.createdAt)}</${Field}>
+      <${Field} label=${t("debug.obs.fieldUpdated")}>${fmtTs(o.updatedAt)}</${Field}>
+      ${o.closedAt && html`<${Field} label=${t("debug.obs.fieldClosed")}>${fmtTs(o.closedAt)}</${Field}>`}
+      <h3 class="cognition-section">${t("debug.obs.salienceHeading", { count: decisions?.length ?? 0 })}</h3>
+      <${DecisionList} decisions=${decisions ?? []} showSubject=${false} emptyText=${t("debug.obs.salienceEmpty")} />
+      <details class="debug-operations-advanced"><summary>${t("debug.obs.advanced")}</summary>
+        <${Field} label=${t("debug.obs.fieldId")}><span class="cognition-mono">${o.id}</span></${Field}>
       </details>
     </div>
   `;
@@ -288,29 +289,34 @@ function MorningBriefPanel() {
   const items = data?.items ?? [];
   return html`<div class="cognition-morning-brief">
     <div class="cognition-filters">
-      <label class="debug-operations-kind">Day
-        <input class="cognition-date-input" type="date" aria-label="Morning brief day" value=${day} onInput=${(e) => setDay(e.currentTarget.value)} />
+      <label class="debug-operations-kind">${t("debug.obs.briefDayLabel")}
+        <input class="cognition-date-input" type="date" aria-label=${t("debug.obs.briefDayAria")} value=${day} onInput=${(e) => setDay(e.currentTarget.value)} />
       </label>
-      ${day && html`<button type="button" class="btn-tiny" onClick=${() => setDay("")}>Latest</button>`}
+      ${day && html`<button type="button" class="btn-tiny" onClick=${() => setDay("")}>${t("debug.obs.briefLatest")}</button>`}
     </div>
     <${LoadState} loading=${loading} error=${error} />
     ${!loading && !error && html`
       ${sent
         ? html`<p class="debug-sub">
-            Sent ${fmtTs(sent.sentAt)} for ${sent.day} with ${sent.itemCount} ${sent.itemCount === 1 ? "item" : "items"} ·
-            run <${EntityId} kind="run" id=${sent.runId} /> ·
-            <a href=${`/portal/agent/${encodeURIComponent(sent.conversationId)}`} onClick=${navigateTo(`/portal/agent/${encodeURIComponent(sent.conversationId)}`)}>open the conversation</a>
+            ${tRich("debug.obs.briefSentSummary", {
+              sentAt: fmtTs(sent.sentAt),
+              day: sent.day,
+              count: sent.itemCount,
+              itemNoun: t(sent.itemCount === 1 ? "debug.obs.itemSingular" : "debug.obs.itemPlural"),
+              run: html`<${EntityId} kind="run" id=${sent.runId} />`,
+              link: html`<a href=${`/portal/agent/${encodeURIComponent(sent.conversationId)}`} onClick=${navigateTo(`/portal/agent/${encodeURIComponent(sent.conversationId)}`)}>${t("debug.obs.openConversation")}</a>`,
+            })}
           </p>`
-        : html`<p class="debug-sub">${day ? `No morning brief was sent for ${day}.` : "No morning brief has been sent yet."}${items.length ? " The ranked items below are waiting to be sent." : ""}</p>`}
+        : html`<p class="debug-sub">${day ? t("debug.obs.noBriefForDay", { day }) : t("debug.obs.noBriefYet")}${items.length ? t("debug.obs.waitingToBeSent") : ""}</p>`}
       ${items.length === 0
-        ? sent ? html`<div class="debug-empty">No items.</div>` : null
-        : html`<div class="debug-table-scroll" role="region" aria-label="Morning brief items" tabindex="0"><table class="debug-table">
-            <thead><tr><th class="num">Rank</th><th>Observation</th><th>State</th><th>Scores</th></tr></thead>
+        ? sent ? html`<div class="debug-empty">${t("debug.obs.noItems")}</div>` : null
+        : html`<div class="debug-table-scroll" role="region" aria-label=${t("debug.obs.briefTableAria")} tabindex="0"><table class="debug-table">
+            <thead><tr><th class="num">${t("debug.obs.colRank")}</th><th>${t("debug.obs.colObservation")}</th><th>${t("debug.obs.colState")}</th><th>${t("debug.obs.colScores")}</th></tr></thead>
             <tbody>
               ${items.map((item) => html`<tr key=${`${item.rank}:${item.observationId}`}>
                 <td class="num">${item.rank}</td>
                 <td><${ObservationLink} id=${item.observationId}>${item.observation?.summary ?? item.observationId}</${ObservationLink}></td>
-                <td>${item.observation ? html`<${Pill} color=${observationStateColor(item.observation.state)}>${item.observation.state}</${Pill}>` : "pruned"}</td>
+                <td>${item.observation ? html`<${Pill} color=${observationStateColor(item.observation.state)}>${item.observation.state}</${Pill}>` : t("debug.obs.pruned")}</td>
                 <td class="cognition-dim">${observationScoreSummary(item.observation?.scores)}</td>
               </tr>`)}
             </tbody>
@@ -323,15 +329,12 @@ function WouldPushLog() {
   const { data, error, loading } = useLoader(() => getCognitionWouldPush({ limit: 200 }), []);
   const items = data?.items ?? [];
   return html`<div>
-    <p class="debug-sub">
-      Observations noted at the top consequence level with a deadline before the next morning brief.
-      Omnesis sends no same-day push; this log records when one would have fired.
-    </p>
+    <p class="debug-sub">${t("debug.obs.wouldPushIntro")}</p>
     <${LoadState} loading=${loading} error=${error} />
     ${!loading && !error && (items.length === 0
-      ? html`<div class="debug-empty">No observation would have pushed.</div>`
-      : html`<div class="debug-table-scroll" role="region" aria-label="Would have pushed" tabindex="0"><table class="debug-table">
-          <thead><tr><th>Observation</th><th>Would push</th><th>State</th><th>Shipped</th><th>Relevant until</th><th>Scores when noted</th></tr></thead>
+      ? html`<div class="debug-empty">${t("debug.obs.wouldPushEmpty")}</div>`
+      : html`<div class="debug-table-scroll" role="region" aria-label=${t("debug.obs.wouldPushAria")} tabindex="0"><table class="debug-table">
+          <thead><tr><th>${t("debug.obs.colObservation")}</th><th>${t("debug.obs.colWouldPush")}</th><th>${t("debug.obs.colState")}</th><th>${t("debug.obs.colShipped")}</th><th>${t("debug.obs.colRelevantUntil")}</th><th>${t("debug.obs.colNotedScores")}</th></tr></thead>
           <tbody>
             ${items.map((entry) => html`<tr key=${entry.id}>
               <td><${ObservationLink} id=${entry.id}>${entry.summary}</${ObservationLink}></td>

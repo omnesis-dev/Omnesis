@@ -21,6 +21,7 @@ import { TimelineHero } from "./cognition-timeline.js";
 import { KnowledgeHistoryTimeline } from "./knowledge-history-timeline.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { StatCard, fmtRel, fmtTs } from "./cognition.js";
+import { t, tRich } from "../lib/i18n.js";
 
 // ── Pure helpers (exported for tests) ────────────────────────────────
 
@@ -47,16 +48,16 @@ export function stateColor(state) {
 
 /** Sentence-case label for a lane state. */
 export function stateLabel(state) {
-  const names = {
-    off: "Off",
-    unstarted: "Not started",
-    holding: "Holding",
-    waiting: "Waiting",
-    running: "Running",
-    drained: "Drained",
-    parked: "Parked",
+  const keys = {
+    off: "debug.boot.stateOff",
+    unstarted: "debug.boot.stateUnstarted",
+    holding: "debug.boot.stateHolding",
+    waiting: "debug.boot.stateWaiting",
+    running: "debug.boot.stateRunning",
+    drained: "debug.boot.stateDrained",
+    parked: "debug.boot.stateParked",
   };
-  return names[state] ?? state;
+  return keys[state] ? t(keys[state]) : state;
 }
 
 /**
@@ -87,7 +88,7 @@ export function etaDays(status, remaining) {
 /** "19 days" / "1 day" / null. */
 export function formatEta(days) {
   if (days === null) return null;
-  return `${days.toLocaleString()} day${days === 1 ? "" : "s"}`;
+  return t("debug.boot.etaDays", { days: days.toLocaleString(), noun: t(days === 1 ? "debug.boot.daySingular" : "debug.boot.dayPlural") });
 }
 
 /** Thousands-separated, or an em dash while a figure is absent. */
@@ -142,12 +143,10 @@ export function ProviderOutageBanner({ status }) {
   if (!outage) return null;
   return html`
     <div class="cognition-card" style="border-left: 3px solid var(--danger);">
-      <div class="debug-card-label">Model backend</div>
-      <div class="debug-card-value" style="color:var(--danger);">Failing</div>
+      <div class="debug-card-label">${t("debug.boot.outageLabel")}</div>
+      <div class="debug-card-value" style="color:var(--danger);">${t("debug.boot.outageValue")}</div>
       <div class="cognition-card-sub" style="margin-top:6px; line-height:1.5;">
-        The brain has stopped claiming work after ${" "}${outage.consecutiveFailures} consecutive
-        backend failures. It retries ${" "}${fmtRel(outage.openUntil)}. Nothing is lost while this
-        lasts — runs keep their attempts and documents keep their place in the queue.
+        ${t("debug.boot.outageDesc", { count: outage.consecutiveFailures, when: fmtRel(outage.openUntil) })}
       </div>
       ${outage.lastError &&
       html`<div class="cognition-card-sub debug-err" style="margin-top:6px; line-height:1.5;">
@@ -204,33 +203,31 @@ export function StartControl({ status, backlog, busy, onStart, disabled = false 
   const days = etaDays({ ...status, state: "running" }, remaining);
   return html`
     <div class="cognition-card" style="border-left: 3px solid var(--accent);">
-      <div class="debug-card-label">Reviewing your history</div>
+      <div class="debug-card-label">${t("debug.boot.startCardLabel")}</div>
       <div class="cognition-card-sub" style="margin-top:6px; line-height:1.55;">
         ${typeof remaining === "number"
-          ? html`There are <strong>${fmtCount(remaining)}</strong> documents in your past worth
-              reading${days ? html` — about ${formatEta(days)} at the configured pace` : null}.`
-          : html`The Brain has not started reading your history yet.`}
+          ? tRich("debug.boot.startRemaining", {
+              count: html`<strong>${fmtCount(remaining)}</strong>`,
+              eta: days ? t("debug.boot.startEtaSuffix", { eta: formatEta(days) }) : "",
+            })
+          : t("debug.boot.startNotStartedYet")}
       </div>
       <div class="cognition-card-sub" style="margin-top:8px; line-height:1.55;">
-        Adding your main sources first gives better results: a document read before the conversation
-        that already settled it can raise a loop that should never have opened. Sources added later
-        are still picked up.
+        ${t("debug.boot.startAdvice")}
       </div>
       <div style="margin-top:10px;">
         <button
           class="btn-primary"
           disabled=${busy || disabled}
           title=${disabled
-            ? "Assign a background-agent model before starting the backfill."
+            ? t("debug.boot.startDisabledTitle")
             : undefined}
           onClick=${onStart}
         >
-          ${busy ? "Starting…" : "Start reading history"}
+          ${busy ? t("debug.boot.startingBtn") : t("debug.boot.startBtn")}
         </button>
         ${disabled
-          ? html`<div class="cognition-card-sub" style="margin-top:6px;">
-              Starting needs a running Brain — the lane stays as it is until one is assigned.
-            </div>`
+          ? html`<div class="cognition-card-sub" style="margin-top:6px;">${t("debug.boot.startNeedsBrain")}</div>`
           : null}
       </div>
     </div>
@@ -244,15 +241,15 @@ export function PauseControl({ status, busy, error, onToggle }) {
   const off = status.state === "off";
   return html`
     <div class="cognition-card">
-      <div class="debug-card-label">Historical discovery</div>
+      <div class="debug-card-label">${t("debug.boot.pauseCardLabel")}</div>
       <div style="margin-top:8px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
         <button class="btn-secondary" disabled=${busy} onClick=${() => onToggle(off)}>
-          ${busy ? "Saving…" : off ? "Resume backfill" : "Pause backfill"}
+          ${busy ? t("debug.boot.savingBtn") : off ? t("debug.boot.resumeBtn") : t("debug.boot.pauseBtn")}
         </button>
         <span class="debug-sub">
           ${off
-            ? "Historical admission is paused. Existing progress is retained."
-            : "Pause new historical admissions. Already queued work and new evidence can still be processed."}
+            ? t("debug.boot.pausedDesc")
+            : t("debug.boot.runningDesc")}
         </span>
       </div>
       ${error && html`<div class="debug-err" style="margin-top:8px;">${error}</div>`}
@@ -282,33 +279,33 @@ export function BudgetSection({ budget }) {
   return html`
     <section>
       <h3 class="cognition-section">
-        Budget
-        <span class="cognition-section-sub">today · ${budget.day}</span>
+        ${t("debug.boot.budgetHeading")}
+        <span class="cognition-section-sub">${t("debug.boot.budgetTodaySub", { day: budget.day })}</span>
       </h3>
       ${budget.exhausted &&
       html`<div
         class="cognition-card"
         style="border-left: 3px solid var(--warning); margin-bottom:12px;"
       >
-        <div class="debug-card-label">Paused</div>
+        <div class="debug-card-label">${t("debug.boot.budgetPaused")}</div>
         <div class="cognition-card-sub" style="margin-top:6px; line-height:1.5;">
           ${budget.exhausted.reason}
         </div>
       </div>`}
       <div class="cognition-stats">
         <${StatCard}
-          label="Tokens today"
+          label=${t("debug.boot.tokensToday")}
           value=${budget.dailyTokens == null
             ? fmtCount(budget.usedTokens)
             : `${fmtCount(budget.usedTokens)} / ${fmtCount(budget.dailyTokens)}`}
-          sub=${budget.dailyTokens == null ? "no ceiling" : "brain.budget.dailyTokens"}
+          sub=${budget.dailyTokens == null ? t("debug.boot.noCeiling") : "brain.budget.dailyTokens"}
         />
         <${StatCard}
-          label="Runs today"
+          label=${t("debug.boot.runsToday")}
           value=${budget.dailyRuns == null
             ? fmtCount(budget.usedRuns)
             : `${fmtCount(budget.usedRuns)} / ${fmtCount(budget.dailyRuns)}`}
-          sub=${budget.dailyRuns == null ? "no ceiling" : "brain.budget.dailyRuns"}
+          sub=${budget.dailyRuns == null ? t("debug.boot.noCeiling") : "brain.budget.dailyRuns"}
         />
       </div>
       ${budget.breakdown &&
@@ -316,38 +313,34 @@ export function BudgetSection({ budget }) {
       html`<table class="debug-table" style="margin-top:12px;">
           <tbody>
             <tr>
-              <td>Read for the first time</td>
+              <td>${t("debug.boot.readFirstTime")}</td>
               <td class="num">${fmtCount(budget.breakdown.freshInputTokens)}</td>
-              <td style="color:var(--text-secondary);">fresh input — the expensive part</td>
+              <td style="color:var(--text-secondary);">${t("debug.boot.freshInputNote")}</td>
             </tr>
             <tr>
-              <td>Re-read from cache</td>
+              <td>${t("debug.boot.rereadCache")}</td>
               <td class="num">${fmtCount(budget.breakdown.cacheReadTokens)}</td>
               <td style="color:var(--text-secondary);">
-                a prefix the provider already held, billed at a fraction of fresh input
+                ${t("debug.boot.cacheNote")}
                 ${cacheHitPercent(budget.breakdown) !== null &&
-                html` — <strong>${cacheHitPercent(budget.breakdown)}%</strong> of everything read`}
+                tRich("debug.boot.cachePctSuffix", { pct: html`<strong>${cacheHitPercent(budget.breakdown)}%</strong>` })}
               </td>
             </tr>
             <tr>
-              <td>Written</td>
+              <td>${t("debug.boot.written")}</td>
               <td class="num">${fmtCount(budget.breakdown.completionTokens)}</td>
               <td style="color:var(--text-secondary);">
-                output — usually a rounding error on this lane
+                ${t("debug.boot.writtenNote")}
               </td>
             </tr>
           </tbody>
         </table>
         <p class="debug-sub" style="margin: 8px 0 0;">
-          The ceiling above counts every token the same, because a limit has to be predictable.
-          These three do not cost the same, so a day whose cached share drops gets more expensive
-          without the total moving much.
+          ${t("debug.boot.breakdownNote")}
         </p>`}
       ${uncapped &&
       html`<p class="debug-sub" style="margin: 10px 0 0;">
-        No ceiling is set, so background cognition works through history for as long as there is
-        history left. Today's figures are what a day currently costs — set
-        <code>brain.budget.dailyTokens</code> from them to bound it.
+        ${tRich("debug.boot.uncappedNote", { key: html`<code>brain.budget.dailyTokens</code>` })}
       </p>`}
     </section>
   `;
@@ -357,7 +350,7 @@ export function StateBanner({ status }) {
   const color = stateColor(status.state);
   return html`
     <div class="cognition-card" style=${`border-left: 3px solid ${color};`}>
-      <div class="debug-card-label">Lane state</div>
+      <div class="debug-card-label">${t("debug.boot.laneStateLabel")}</div>
       <div class="debug-card-value" style=${`color:${color};`}>${stateLabel(status.state)}</div>
       <div class="cognition-card-sub" style="margin-top:6px; line-height:1.5;">
         ${status.reason}
@@ -373,41 +366,37 @@ export function BacklogSection({ status, backlog, loading, error, onRefresh }) {
   return html`
     <section>
       <h3 class="cognition-section">
-        Backlog
+        ${t("debug.boot.backlogHeading")}
         ${backlog &&
-        html`<span class="cognition-section-sub">taken ${fmtRel(backlog.computedAt)}</span>`}
+        html`<span class="cognition-section-sub">${t("debug.boot.backlogTaken", { when: fmtRel(backlog.computedAt) })}</span>`}
       </h3>
       <p class="debug-sub" style="margin: 0 0 12px;">
-        Counting what the lane still owes is a scan of the corpus, so it is a snapshot rather than a
-        live figure — the gateway holds one briefly and serves it to whoever asks.
+        ${t("debug.boot.backlogDesc")}
       </p>
       ${error && html`<div class="debug-error">⚠️ ${error}</div>`}
-      ${loading && !backlog && html`<div class="debug-loading">Counting…</div>`}
+      ${loading && !backlog && html`<div class="debug-loading">${t("debug.boot.counting")}</div>`}
       ${backlog &&
       html`
         <div class="cognition-cards">
           <${StatCard}
-            label="Still owed"
+            label=${t("debug.boot.stillOwed")}
             value=${fmtCount(backlog.remaining)}
             sub=${eta
-              ? `~${eta} at ${fmtCount(status?.settings?.maxRunsPerDay)}/day`
-              : "documents the lane would still buy"}
+              ? t("debug.boot.etaRate", { eta, rate: fmtCount(status?.settings?.maxRunsPerDay) })
+              : t("debug.boot.docsWouldBuy")}
           />
           <${StatCard}
-            label="Date-scanned"
+            label=${t("debug.boot.dateScanned")}
             value=${fmtCount(backlog.dateScanned)}
             sub=${backlog.dateScanPending > 0
-              ? `${fmtCount(backlog.dateScanPending)} still to scan`
-              : "the scan has caught up"}
+              ? t("debug.boot.stillToScan", { count: fmtCount(backlog.dateScanPending) })
+              : t("debug.boot.scanCaughtUp")}
           />
         </div>
         ${!settled &&
         html`
           <div class="cognition-gate-notice" style="margin-top:14px;">
-            <strong>This backlog is still growing.</strong> ${fmtCount(backlog.dateScanPending)}
-            documents have not been scanned for dates yet. A document with no extracted dates cannot
-            qualify, so it is not counted here — as the scan finishes, more documents enter the
-            backlog. A falling number now is not progress.
+            <strong>${t("debug.boot.backlogGrowingTitle")}</strong> ${t("debug.boot.backlogGrowingBody", { count: fmtCount(backlog.dateScanPending) })}
           </div>
         `}
       `}
@@ -417,15 +406,15 @@ export function BacklogSection({ status, backlog, loading, error, onRefresh }) {
           onClick=${onRefresh}
           disabled=${loading || !recountable}
           title=${recountable
-            ? "Run the count again"
-            : "The gateway is still serving this snapshot"}
+            ? t("debug.boot.recountTitle")
+            : t("debug.boot.recountDisabledTitle")}
         >
-          ${loading ? "Counting…" : "Recount"}
+          ${loading ? t("debug.boot.counting") : t("debug.boot.recountBtn")}
         </button>
         ${!recountable &&
         !loading &&
         html`<span class="cognition-section-sub">
-          recount available ${fmtRel(backlog?.staleAfter)}
+          ${t("debug.boot.recountAvailable", { when: fmtRel(backlog?.staleAfter) })}
         </span>`}
       </div>
     </section>
@@ -458,71 +447,66 @@ export function PaceSection({ status }) {
   const s = status.settings;
   return html`
     <section>
-      <h3 class="cognition-section">Pace</h3>
+      <h3 class="cognition-section">${t("debug.boot.paceHeading")}</h3>
       <table class="debug-table">
         <tbody>
           <tr>
-            <td>Enqueued today</td>
+            <td>${t("debug.boot.enqueuedToday")}</td>
             <td class="num">${fmtCount(status.enqueuedToday)} / ${fmtCount(s.maxRunsPerDay)}</td>
             <td style="color:var(--text-secondary);">
-              <code>brain.bootstrap.maxRunsPerDay</code> — the lane's pace, and its spend ceiling
+              ${tRich("debug.boot.enqueuedTodayNote", { key: html`<code>brain.bootstrap.maxRunsPerDay</code>` })}
             </td>
           </tr>
           ${status.blockedByHigherPriority > 0 &&
           status.runs.pending > 0 &&
           html`<tr>
-            <td>Waiting behind</td>
+            <td>${t("debug.boot.waitingBehind")}</td>
             <td class="num">${fmtCount(status.blockedByHigherPriority)}</td>
             <td style="color:var(--text-secondary);">
-              higher-priority runs due ahead of it — reactions are always claimed first, so the lane
-              receives no capacity until these clear
+              ${t("debug.boot.waitingBehindNote")}
             </td>
           </tr>`}
           <tr>
-            <td>Completed in 24h</td>
+            <td>${t("debug.boot.completed24h")}</td>
             <td class="num">${fmtCount(status.completedLast24h)}</td>
             <td style="color:var(--text-secondary);">
-              what the drainer actually got through
+              ${t("debug.boot.completed24hNote")}
               ${capExceedsThroughput(status) &&
               html`<span class="debug-err">
-                — the cap above is higher than this lane reaches, so raising it further changes
-                nothing
+                ${t("debug.boot.capExceedsNote")}
               </span>`}
             </td>
           </tr>
           <tr>
-            <td>Enqueued ever</td>
+            <td>${t("debug.boot.enqueuedEver")}</td>
             <td class="num">${fmtCount(status.totalEnqueued)} / ${fmtCount(s.maxRuns)}</td>
             <td style="color:var(--text-secondary);">
-              <code>brain.bootstrap.maxRuns</code> — runs ever bought, never reset, including across
-              source removals. A spend backstop rather than a per-corpus one: reaching it parks the
-              lane until the ceiling is raised
+              ${tRich("debug.boot.enqueuedEverNote", { key: html`<code>brain.bootstrap.maxRuns</code>` })}
             </td>
           </tr>
           <tr>
-            <td>Queued now</td>
+            <td>${t("debug.boot.queuedNow")}</td>
             <td class="num">${fmtCount(status.runs.pending)} / ${fmtCount(s.backlogTarget)}</td>
             <td style="color:var(--text-secondary);">
-              <code>brain.bootstrap.backlogTarget</code> — how many runs it keeps queued ahead
+              ${tRich("debug.boot.queuedNowNote", { key: html`<code>brain.bootstrap.backlogTarget</code>` })}
             </td>
           </tr>
           <tr>
-            <td>Runs settled</td>
+            <td>${t("debug.boot.runsSettled")}</td>
             <td class="num">
               ${fmtCount(status.runs.completed)}${status.runs.failed > 0
-                ? html` · <span class="debug-err">${fmtCount(status.runs.failed)} failed</span>`
+                ? html` · <span class="debug-err">${t("debug.boot.failedCount", { count: fmtCount(status.runs.failed) })}</span>`
                 : ""}
             </td>
             <td style="color:var(--text-secondary);">
-              a failed run's document keeps its marker and is never re-selected
+              ${t("debug.boot.runsSettledNote")}
             </td>
           </tr>
           <tr>
-            <td>Walk order</td>
+            <td>${t("debug.boot.walkOrder")}</td>
             <td>${s.direction}</td>
             <td style="color:var(--text-secondary);">
-              <code>brain.bootstrap.direction</code> — recent documents' future dates are likelier
-              to still matter
+              ${tRich("debug.boot.walkOrderNote", { key: html`<code>brain.bootstrap.direction</code>` })}
             </td>
           </tr>
         </tbody>
@@ -534,45 +518,42 @@ export function PaceSection({ status }) {
 export function BoundarySection({ status }) {
   return html`
     <section>
-      <h3 class="cognition-section">Boundary and wake conditions</h3>
+      <h3 class="cognition-section">${t("debug.boot.boundaryHeading")}</h3>
       <table class="debug-table">
         <tbody>
           <tr>
-            <td>Recency floor</td>
+            <td>${t("debug.boot.recencyFloor")}</td>
             <td>${fmtTs(status.recencyFloor)}</td>
             <td style="color:var(--text-secondary);">
-              a datum older than this is the retrospective lane's; anything newer belongs to the
-              live waker, so no document falls between them
+              ${t("debug.boot.recencyFloorNote")}
             </td>
           </tr>
           <tr>
-            <td>Documents marked reviewed</td>
+            <td>${t("debug.boot.docsMarkedReviewed")}</td>
             <td class="num">${fmtCount(status.processedDocs)}</td>
             <td style="color:var(--text-secondary);">
-              set once and never cleared — by selection, by a run opening a document across an arc,
-              by the live lane reasoning over it first, or by the decision model skipping it
+              ${t("debug.boot.docsMarkedReviewedNote")}
             </td>
           </tr>
           ${status.state === "drained" &&
           html`
             <tr>
-              <td>Went quiet on</td>
+              <td>${t("debug.boot.wentQuietOn")}</td>
               <td>${status.drainedDay ?? "—"}</td>
               <td style="color:var(--text-secondary);">
-                a new local day is one of the two things that reopens the lane
+                ${t("debug.boot.wentQuietNote")}
               </td>
             </tr>
             <tr>
-              <td>Source roster then / now</td>
+              <td>${t("debug.boot.sourceRoster")}</td>
               <td>
                 ${status.drainedSourceWatermark === null
-                  ? "not recorded"
+                  ? t("debug.boot.notRecorded")
                   : fmtTs(status.drainedSourceWatermark)}
                 → ${fmtTs(status.sourceWatermark)}
               </td>
               <td style="color:var(--text-secondary);">
-                a source added since is the other; the lane notices by polling this mark, so no code
-                path has to remember to tell it
+                ${t("debug.boot.sourceRosterNote")}
               </td>
             </tr>
           `}
@@ -585,29 +566,27 @@ export function BoundarySection({ status }) {
 /** Knowledge admission and coverage are different units from legacy datum runs. */
 export function KnowledgeInventoryMilestones({ inventory = [] }) {
   return html`<section>
-    <h3 class="cognition-section">Initial import milestones</h3>
+    <h3 class="cognition-section">${t("debug.boot.milestonesHeading")}</h3>
     <p class="debug-sub">
-      Coverage describes observed import revisions only. Import complete means the source finished
-      sending its inventory, not that synthesis is complete. Interpretation and organization have
-      separate outcomes; gated revisions were skipped.
+      ${t("debug.boot.milestonesDesc")}
     </p>
     ${inventory.length
       ? html`<div class="portal-table-wrap" style="overflow-x:auto;">
           <table class="debug-table">
             <thead>
               <tr>
-                <th>Source / import</th>
-                <th>Import state</th>
-                <th>Gateway receipt</th>
-                <th>Window / phase</th>
-                <th>Observed</th>
-                <th>Considered</th>
-                <th>Gated</th>
-                <th>Deferred</th>
-                <th>Failed</th>
-                <th>Unconsidered</th>
-                <th>Pending work</th>
-                <th>Source dates</th>
+                <th>${t("debug.boot.colSourceImport")}</th>
+                <th>${t("debug.boot.colImportState")}</th>
+                <th>${t("debug.boot.colGatewayReceipt")}</th>
+                <th>${t("debug.boot.colWindowPhase")}</th>
+                <th>${t("debug.boot.colObserved")}</th>
+                <th>${t("debug.boot.colConsidered")}</th>
+                <th>${t("debug.boot.colGated")}</th>
+                <th>${t("debug.boot.colDeferred")}</th>
+                <th>${t("debug.boot.colFailed")}</th>
+                <th>${t("debug.boot.colUnconsidered")}</th>
+                <th>${t("debug.boot.colPendingWork")}</th>
+                <th>${t("debug.boot.colSourceDates")}</th>
               </tr>
             </thead>
             <tbody>
@@ -635,7 +614,7 @@ export function KnowledgeInventoryMilestones({ inventory = [] }) {
             </tbody>
           </table>
         </div>`
-      : html`<p>No initial import milestones recorded.</p>`}
+      : html`<p>${t("debug.boot.noMilestones")}</p>`}
   </section>`;
 }
 
@@ -663,15 +642,14 @@ export function KnowledgeBootstrapPanel({
       phase=${timelinePhase} onPhaseChange=${onTimelinePhaseChange} />
     ${blockedGate &&
     html`<div class="cognition-gate-notice">
-      <strong>Omnesis Brain is not running.</strong> These are stored milestones.
+      <strong>${t("debug.boot.brainNotRunning")}</strong> ${t("debug.boot.storedMilestonesNote")}
     </div>`}
     ${error && html`<div class="debug-error" role="alert">${error}</div>`}
     ${pauseError &&
     status.state === "unstarted" &&
     html`<div class="debug-error" role="alert">${pauseError}</div>`}
     <p class="debug-sub">
-      Historical discovery builds context across wikis, loops and annotations. New evidence
-      continues to be discovered when historical backfill is paused.
+      ${t("debug.boot.knowledgeIntro")}
     </p>
     <div class="cognition-cards">
       <${StateBanner} status=${status} />
@@ -685,43 +663,43 @@ export function KnowledgeBootstrapPanel({
       <${PauseControl} status=${status} busy=${pausing} error=${pauseError} onToggle=${onToggle} />
     </div>
     <p>
-      <a href="/portal/debug/brain/maintenance">Inspect queued maintenance</a> ·
-      <a href="/portal/debug/brain/knowledge">Read the knowledge library</a>
+      <a href="/portal/debug/brain/maintenance">${t("debug.boot.linkMaintenance")}</a> ·
+      <a href="/portal/debug/brain/knowledge">${t("debug.boot.linkLibrary")}</a>
     </p>
-    <h3 class="cognition-section">Historical discovery admissions</h3>
+    <h3 class="cognition-section">${t("debug.boot.admissionsHeading")}</h3>
     <p class="debug-sub">
-      These counts are source revisions admitted for historical discovery. Several revisions may
-      share one maintenance run.
+      ${t("debug.boot.admissionsDesc")}
       ${status.horizon &&
-      html`${" History is admitted back to "}<strong
-          >${new Date(status.horizon.notBefore).toLocaleDateString()}</strong
-        >${" ("}<code>brain.bootstrap.horizon</code>${"); older documents are not reviewed proactively."}`}
+      tRich("debug.boot.horizonSuffix", {
+        date: html`<strong>${new Date(status.horizon.notBefore).toLocaleDateString()}</strong>`,
+        key: html`<code>brain.bootstrap.horizon</code>`,
+      })}
       ${status.excludedSources?.length > 0 &&
-      html`${" The Brain never processes "}<strong>${status.excludedSources.join(", ")}</strong
-        >${" ("}<code>brain.excludedSources</code>${")."}`}
+      tRich("debug.boot.excludedSuffix", {
+        sources: html`<strong>${status.excludedSources.join(", ")}</strong>`,
+        key: html`<code>brain.excludedSources</code>`,
+      })}
     </p>
     <div class="cognition-cards">
-      <${StatCard} label="Admitted today" value=${fmtCount(admission.today)} />
-      <${StatCard} label="Admitted overall" value=${fmtCount(admission.total)} />
-      <${StatCard} label="Waiting" value=${fmtCount(admission.pending)} />
-      <${StatCard} label="In maintenance batches" value=${fmtCount(admission.batched)} />
-      <${StatCard} label="Settled work items" value=${fmtCount(admission.completed)} />
+      <${StatCard} label=${t("debug.boot.admittedToday")} value=${fmtCount(admission.today)} />
+      <${StatCard} label=${t("debug.boot.admittedOverall")} value=${fmtCount(admission.total)} />
+      <${StatCard} label=${t("debug.boot.waiting")} value=${fmtCount(admission.pending)} />
+      <${StatCard} label=${t("debug.boot.inBatches")} value=${fmtCount(admission.batched)} />
+      <${StatCard} label=${t("debug.boot.settledItems")} value=${fmtCount(admission.completed)} />
     </div>
     <${KnowledgeInventoryMilestones} inventory=${status.inventory ?? []} />
-    <h3 class="cognition-section">Coverage milestones</h3>
+    <h3 class="cognition-section">${t("debug.boot.coverageHeading")}</h3>
     <p class="debug-sub">
-      Interpretation and organization are tracked separately for each source revision. Gated means
-      deliberately skipped, not synthesized. An empty queue does not establish that the entire
-      corpus has been reviewed.
+      ${t("debug.boot.coverageDesc")}
     </p>
     ${(status.revisionCoverage ?? []).length === 0 &&
-    html`<p>No source revisions have recorded discovery outcomes yet.</p>`}
+    html`<p>${t("debug.boot.noRevisionsYet")}</p>`}
     <table class="debug-table">
       <thead>
         <tr>
-          <th>Phase</th>
-          <th>Outcome</th>
-          <th>Revisions</th>
+          <th>${t("debug.boot.colPhase")}</th>
+          <th>${t("debug.boot.colOutcome")}</th>
+          <th>${t("debug.boot.colRevisions")}</th>
         </tr>
       </thead>
       <tbody>
@@ -736,8 +714,7 @@ export function KnowledgeBootstrapPanel({
       </tbody>
     </table>
     <p class="debug-sub">
-      ${fmtCount(status.conversion?.length ?? 0)} legacy record conversion cursors recorded.
-      Conversion preserves existing records; it does not verify their claims.
+      ${t("debug.boot.conversionNote", { count: fmtCount(status.conversion?.length ?? 0) })}
     </p>
     <${BudgetSection} budget=${budget} />
   </div>`;
@@ -910,15 +887,15 @@ export function BootstrapTab() {
     return html`<div>
       ${blockedGate
         ? html`<div class="cognition-gate-notice">
-            <strong>Omnesis Brain is not running.</strong>
-            ${blockedGate.reason ?? "The retrospective lane's state is unavailable until it is."}
+            <strong>${t("debug.boot.brainNotRunning")}</strong>
+            ${blockedGate.reason ?? t("debug.boot.laneUnavailable")}
           </div>`
         : null}
       ${statusError
         ? html`<div class="debug-error">⚠️ ${statusError}</div>`
         : blockedGate
-          ? html`<p role="status">Discovery status is unavailable while the Brain is inactive.</p>`
-          : html`<div class="debug-loading" role="status">Loading discovery status…</div>`}
+          ? html`<p role="status">${t("debug.boot.discoveryUnavailable")}</p>`
+          : html`<div class="debug-loading" role="status">${t("debug.boot.loadingDiscovery")}</div>`}
     </div>`;
   }
 
@@ -945,15 +922,12 @@ export function BootstrapTab() {
     <div>
       ${blockedGate
         ? html`<div class="cognition-gate-notice">
-            <strong>Omnesis Brain is not running.</strong>
-            ${blockedGate.reason ?? "The retrospective lane's figures below are stored history."}
+            <strong>${t("debug.boot.brainNotRunning")}</strong>
+            ${blockedGate.reason ?? t("debug.boot.storedHistoryNote")}
           </div>`
         : null}
       <p class="debug-sub" style="margin: 0 0 16px;">
-        The retrospective lane reviews past documents that still carry a future-dated meaning — a
-        renewal, a deadline, an expiry — seeding temporal annotations and open loops from history.
-        It claims at the lowest priority, so it only ever uses capacity nothing else wants. This
-        legacy view counts documents and runs. Start and Pause control historical backfill.
+        ${t("debug.boot.legacyIntro")}
       </p>
       ${
         // A transient failure on the poll must not blank a populated panel: the

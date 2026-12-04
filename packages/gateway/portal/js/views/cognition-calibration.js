@@ -15,16 +15,17 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getCognitionCalibration } from "../api.js";
+import { t } from "../lib/i18n.js";
 
 // ── Pure helpers (exported for tests) ────────────────────────────────
 
 /** Human label for a family key; unknown keys render as themselves. */
 export function familyDisplayName(family) {
-  const names = {
-    "doc-annotation": "Document notes",
-    "person-annotation": "People notes",
+  const keys = {
+    "doc-annotation": "debug.calibration.familyDoc",
+    "person-annotation": "debug.calibration.familyPerson",
   };
-  return names[family] ?? family;
+  return keys[family] ? t(keys[family]) : family;
 }
 
 /** "0.6–0.7" for a bin's confidence range. */
@@ -63,25 +64,24 @@ export function FamilyCard({ family }) {
   return html`
     <section>
       <h3 class="cognition-section">
-        ${familyDisplayName(family.family)} · ${family.labeled} labeled of ${family.total} · ECE
-        ${" "}${fmt2(family.ece)}
+        ${t("debug.calibration.familyHeading", { name: familyDisplayName(family.family), labeled: family.labeled, total: family.total, ece: fmt2(family.ece) })}
       </h3>
       ${family.total > 0 &&
       html`<div class="debug-sub" style="margin: 0 0 8px;">
         ${formatClassCounts(family.classCounts)}
       </div>`}
       ${bins.length === 0
-        ? html`<div class="debug-empty">No labeled data yet.</div>`
+        ? html`<div class="debug-empty">${t("debug.calibration.noLabeledData")}</div>`
         : html`
             <div class="portal-table-wrap" style="overflow-x:auto;">
               <table class="debug-table">
                 <thead>
                   <tr>
-                    <th>Confidence</th>
-                    <th class="num">Samples</th>
-                    <th class="num">Mean stated</th>
-                    <th class="num">Observed outcome</th>
-                    <th class="num">Gap</th>
+                    <th>${t("debug.calibration.colConfidence")}</th>
+                    <th class="num">${t("debug.calibration.colSamples")}</th>
+                    <th class="num">${t("debug.calibration.colMeanStated")}</th>
+                    <th class="num">${t("debug.calibration.colObserved")}</th>
+                    <th class="num">${t("debug.calibration.colGap")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -134,34 +134,29 @@ export function CalibrationTab() {
 
   if (error)
     return html`<div class="debug-error" role="alert">
-      Confidence and feedback could not be loaded. ${error}<button
+      ${t("debug.calibration.loadError", { error })}<button
         class="btn-secondary"
         onClick=${() => setRefresh((value) => value + 1)}
       >
-        Retry
+        ${t("debug.calibration.retry")}
       </button>
     </div>`;
-  if (loading) return html`<div class="debug-loading">Loading confidence and feedback…</div>`;
+  if (loading) return html`<div class="debug-loading">${t("debug.calibration.loading")}</div>`;
 
   const families = report?.families ?? [];
   return html`
     <div>
       <p class="debug-sub" style="margin: 0 0 16px;">
-        This read-only report compares how confident the brain was with later verification and
-        feedback on annotations. It does not train the brain or change its decisions.
-        Verification and feedback are signals, not independent proof of correctness; wiki claims
-        are not included.
+        ${t("debug.calibration.intro1")}
       </p>
       <p class="debug-sub">
-        ECE (expected calibration error) measures the average mismatch between confidence and
-        outcomes; lower means closer agreement. Gap is observed outcome minus stated confidence.
-        Small samples provide limited evidence.
+        ${t("debug.calibration.intro2")}
       </p>
       <button class="btn-secondary" onClick=${() => setRefresh((value) => value + 1)}>
-        Refresh measurements
+        ${t("debug.calibration.refresh")}
       </button>
       ${families.length === 0
-        ? html`<div class="debug-empty">No confidence or feedback data yet.</div>`
+        ? html`<div class="debug-empty">${t("debug.calibration.empty")}</div>`
         : families.map((f) => html`<${FamilyCard} key=${f.family} family=${f} />`)}
     </div>
   `;

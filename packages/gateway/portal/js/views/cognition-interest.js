@@ -19,17 +19,18 @@ import { getBrainInterest, probeBrainInterest, undoTask } from "../api.js";
 import { DecisionList } from "../components/decision-card.js";
 import { internalKnowledgeHref } from "./knowledge-claim-markdown.js";
 import { BrainInactiveBanner, LoadState, Pill, cognitionPath, fmtRel, fmtTs, useLoader } from "./cognition.js";
+import { t } from "../lib/i18n.js";
 
 // ── Pure helpers (exported for tests) ────────────────────────────────
 
 const SOURCE_LABELS = {
-  task_accepted: "accepted a suggestion",
-  task_created: "created a task",
-  task_ignored: "ignored a suggestion",
-  task_adopt_undone: "undid an adopted task",
-  brief_thumbs_up: "brief item thumbs up",
-  brief_not_interested: "brief item not interested",
-  statement: "said so in the brief",
+  get task_accepted() { return t("debug.interest.srcAccepted"); },
+  get task_created() { return t("debug.interest.srcCreated"); },
+  get task_ignored() { return t("debug.interest.srcIgnored"); },
+  get task_adopt_undone() { return t("debug.interest.srcUndone"); },
+  get brief_thumbs_up() { return t("debug.interest.srcBriefUp"); },
+  get brief_not_interested() { return t("debug.interest.srcBriefDown"); },
+  get statement() { return t("debug.interest.srcStatement"); },
 };
 
 /** What the owner did, in words; an unknown source renders as itself. */
@@ -40,22 +41,22 @@ export function sourceLabel(source) {
 /** The polarity badge: what it says and the colour it wears. */
 export function polarityBadge(signal) {
   if (signal.kind === "statement")
-    return signal.polarity === 1 ? { label: "more", color: "#86efac" } : { label: "less", color: "#fca5a5" };
-  return signal.polarity === 1 ? { label: "wanted", color: "#86efac" } : { label: "not wanted", color: "#fca5a5" };
+    return signal.polarity === 1 ? { label: t("debug.interest.polMore"), color: "#86efac" } : { label: t("debug.interest.polLess"), color: "#fca5a5" };
+  return signal.polarity === 1 ? { label: t("debug.interest.polWanted"), color: "#86efac" } : { label: t("debug.interest.polNotWanted"), color: "#fca5a5" };
 }
 
 /** Where a signal's subject lives: its task or its observation, when it has one. */
 export function signalHref(signal) {
-  if (signal.loopId) return { label: "Task", href: internalKnowledgeHref(`loop:${signal.loopId}`) };
+  if (signal.loopId) return { label: t("debug.interest.hrefTask"), href: internalKnowledgeHref(`loop:${signal.loopId}`) };
   if (signal.observationId)
-    return { label: "Observation", href: cognitionPath("observations", signal.observationId) };
+    return { label: t("debug.interest.hrefObs"), href: cognitionPath("observations", signal.observationId) };
   return null;
 }
 
 /** "3 signals waiting for a vector", or null when nothing waits. */
 export function backlogLabel(backlog) {
   if (!Number.isInteger(backlog) || backlog <= 0) return null;
-  return `${backlog} ${backlog === 1 ? "signal" : "signals"} waiting for a vector`;
+  return t("debug.interest.backlog", { count: backlog, noun: t(backlog === 1 ? "debug.interest.signalSingular" : "debug.interest.signalPlural") });
 }
 
 /** "12 live · 3 superseded · 8 wanted · 3 not wanted · 1 statement". */
@@ -63,18 +64,18 @@ export function countsLine(counts) {
   const c = counts ?? {};
   const n = (value) => (Number.isInteger(value) ? value : 0);
   return [
-    `${n(c.live)} live`,
-    `${n(c.superseded)} superseded`,
-    `${n(c.positive)} wanted`,
-    `${n(c.negative)} not wanted`,
-    `${n(c.statements)} ${n(c.statements) === 1 ? "statement" : "statements"}`,
+    t("debug.interest.cntLive", { count: n(c.live) }),
+    t("debug.interest.cntSuperseded", { count: n(c.superseded) }),
+    t("debug.interest.cntWanted", { count: n(c.positive) }),
+    t("debug.interest.cntNotWanted", { count: n(c.negative) }),
+    t("debug.interest.cntStatement", { count: n(c.statements), noun: t(n(c.statements) === 1 ? "debug.interest.statementSingular" : "debug.interest.statementPlural") }),
   ].join(" · ");
 }
 
 /** "3d" / "today" from an example's age in days. */
 export function ageDaysLabel(ageDays) {
   if (!Number.isInteger(ageDays) || ageDays < 0) return "—";
-  return ageDays === 0 ? "today" : `${ageDays}d ago`;
+  return ageDays === 0 ? t("debug.interest.today") : t("debug.interest.daysAgo", { days: ageDays });
 }
 
 /** Two-decimal similarity, or an em dash. */
@@ -84,8 +85,8 @@ export function similarityLabel(similarity) {
 
 /** "similarity 0.71 by vector" — how the example was matched, when the gateway says. */
 export function similarityText(example) {
-  const basis = example?.basis === "vector" || example?.basis === "words" ? ` by ${example.basis}` : "";
-  return `similarity ${similarityLabel(example?.similarity)}${basis}`;
+  const basis = example?.basis === "vector" || example?.basis === "words" ? t("debug.interest.simByBasis", { basis: example.basis }) : "";
+  return t("debug.interest.simText", { value: similarityLabel(example?.similarity), basis });
 }
 
 /**
@@ -95,9 +96,9 @@ export function similarityText(example) {
  */
 export function probeSections(result) {
   return [
-    { key: "positive", title: "Wanted things like it", items: result?.positive ?? [] },
-    { key: "negative", title: "Did not want things like it", items: result?.negative ?? [] },
-    { key: "statements", title: "Said about things like it", items: result?.statements ?? [] },
+    { key: "positive", title: t("debug.interest.probeWanted"), items: result?.positive ?? [] },
+    { key: "negative", title: t("debug.interest.probeNegative"), items: result?.negative ?? [] },
+    { key: "statements", title: t("debug.interest.probeStatements"), items: result?.statements ?? [] },
   ];
 }
 
@@ -120,31 +121,31 @@ function LookupProbe() {
     );
   };
   return html`<section class="cognition-interest-probe">
-    <h3 class="cognition-section">Try a lookup</h3>
+    <h3 class="cognition-section">${t("debug.interest.tryLookup")}</h3>
     <p class="debug-sub" style="margin:0 0 8px;">
-      Type something a gate might judge — a suggested task, a brief item — and see which past reactions it would be shown.
+      ${t("debug.interest.lookupDesc")}
     </p>
     <form class="cognition-filters" onSubmit=${run}>
       <input
         class="cognition-interest-probe-input"
         type="text"
-        aria-label="Text to look up"
-        placeholder="e.g. Renew the parking permit before the end of the month"
+        aria-label=${t("debug.interest.lookupAria")}
+        placeholder=${t("debug.interest.lookupPlaceholder")}
         value=${text}
         onInput=${(e) => setText(e.currentTarget.value)}
       />
       <button type="submit" class="btn-secondary" disabled=${!text.trim() || probe?.status === "loading"}>
-        ${probe?.status === "loading" ? "Looking…" : "Look up"}
+        ${probe?.status === "loading" ? t("debug.interest.looking") : t("debug.interest.lookUp")}
       </button>
     </form>
     ${probe?.status === "error" && html`<div class="debug-error">⚠️ ${probe.error}</div>`}
     ${probe?.status === "ok" && html`<div class="cognition-interest-probe-result">
       ${probe.result === null
-        ? html`<div class="debug-empty">Nothing in the ledger resembles “${probe.text}”. A gate would judge it without owner interest.</div>`
+        ? html`<div class="debug-empty">${t("debug.interest.nothingResembles", { text: probe.text })}</div>`
         : probeSections(probe.result).map((section) => html`<div key=${section.key}>
             <h4 class="cognition-interest-probe-title">${section.title} (${section.items.length})</h4>
             ${section.items.length === 0
-              ? html`<p class="cognition-dim">None.</p>`
+              ? html`<p class="cognition-dim">${t("debug.interest.none")}</p>`
               : html`<ul class="cognition-interest-examples">
                   ${section.items.map((example, index) => html`<li key=${index}>
                     <span class="cognition-interest-example-text">${example.text}</span>
@@ -169,10 +170,10 @@ function SignalRow({ signal, nowMs }) {
       ${signal.note && html`<div class="cognition-dim">“${signal.note}”</div>`}
     </td>
     <td title=${fmtTs(signal.createdAt)}>${fmtRel(signal.createdAt, nowMs)}</td>
-    <td class="num" title=${signal.embedded ? "Has its vector" : "No vector yet; matched by words"}>${signal.embedded ? "✓" : "—"}</td>
+    <td class="num" title=${signal.embedded ? t("debug.interest.hasVector") : t("debug.interest.noVector")}>${signal.embedded ? "✓" : "—"}</td>
     <td>
       ${link?.href && html`<a href=${link.href}>${link.label}</a>`}
-      ${signal.supersededAt && html`<div class="cognition-dim" title=${fmtTs(signal.supersededAt)}>superseded ${fmtRel(signal.supersededAt, nowMs)}</div>`}
+      ${signal.supersededAt && html`<div class="cognition-dim" title=${fmtTs(signal.supersededAt)}>${t("debug.interest.supersededAt", { when: fmtRel(signal.supersededAt, nowMs) })}</div>`}
     </td>
   </tr>`;
 }
@@ -200,13 +201,13 @@ function WithheldSection({ withheld, nowMs, onChanged }) {
     );
   };
   return html`<section class="cognition-interest-withheld">
-    <h3 class="cognition-section">Withheld suggestions (${withheld.length})</h3>
+    <h3 class="cognition-section">${t("debug.interest.withheldHeading", { count: withheld.length })}</h3>
     <p class="debug-sub" style="margin:0 0 8px;">
-      Suggestions the gate kept out of Tasks because they resembled things the owner did not want. Offer again puts one in Tasks as a suggestion.
+      ${t("debug.interest.withheldDesc")}
     </p>
     ${error && html`<div class="debug-error">⚠️ ${error}</div>`}
     ${withheld.length === 0
-      ? html`<p class="cognition-dim cognition-interest-withheld-empty">Nothing withheld.</p>`
+      ? html`<p class="cognition-dim cognition-interest-withheld-empty">${t("debug.interest.nothingWithheld")}</p>`
       : html`<ul class="cognition-interest-withheld-list">
           ${withheld.map((entry) => html`<li key=${entry.seq} class="cognition-interest-withheld-row">
             <div class="cognition-interest-withheld-body">
@@ -219,7 +220,7 @@ function WithheldSection({ withheld, nowMs, onChanged }) {
               class="btn-secondary cognition-interest-offer"
               disabled=${busySeq !== null}
               onClick=${() => offer(entry)}
-            >${busySeq === entry.seq ? "Offering…" : "Offer again"}</button>
+            >${busySeq === entry.seq ? t("debug.interest.offering") : t("debug.interest.offerAgain")}</button>
           </li>`)}
         </ul>`}
   </section>`;
@@ -236,28 +237,28 @@ export function InterestTab() {
     <${LoadState} loading=${loading} error=${error} />
     ${data && html`
       <p class="debug-sub cognition-interest-status" style="margin:0 0 12px;">
-        <strong>${data.enabled ? "Interest ledger on" : "Interest ledger off"}</strong>
-        ${!data.enabled && html`<span class="cognition-dim"> — nothing is recorded and gates decide without it (brain.interest.enabled)</span>`}
+        <strong>${data.enabled ? t("debug.interest.ledgerOn") : t("debug.interest.ledgerOff")}</strong>
+        ${!data.enabled && html`<span class="cognition-dim">${t("debug.interest.ledgerOffNote")}</span>`}
         <span class="cognition-dim"> · ${countsLine(data.counts)}</span>
         ${backlog && html`<span class="cognition-interest-backlog"> · ${backlog}</span>`}
-        <button type="button" class="btn-tiny" style="margin-left:8px;" onClick=${reload}>Refresh</button>
+        <button type="button" class="btn-tiny" style="margin-left:8px;" onClick=${reload}>${t("debug.maintenance.refresh")}</button>
       </p>
       <${WithheldSection} withheld=${data.withheld ?? []} nowMs=${nowMs} onChanged=${reload} />
       <${LookupProbe} />
-      <h3 class="cognition-section">Signals (${signals.length}${data.counts && signals.length < data.counts.live + data.counts.superseded ? " newest" : ""})</h3>
+      <h3 class="cognition-section">${t("debug.interest.signalsHeading", { count: signals.length, newest: data.counts && signals.length < data.counts.live + data.counts.superseded ? t("debug.interest.newestSuffix") : "" })}</h3>
       ${signals.length === 0
-        ? html`<div class="debug-empty">${EMPTY_LEDGER_TEXT}</div>`
+        ? html`<div class="debug-empty">${t("debug.interest.emptyLedger")}</div>`
         : html`<div class="portal-table-wrap" style="overflow-x:auto;">
             <table class="debug-table cognition-interest-table">
               <thead>
                 <tr>
-                  <th>Reaction</th>
-                  <th>Kind</th>
-                  <th>How</th>
-                  <th>What it was about</th>
-                  <th>When</th>
-                  <th class="num" title="Has its vector">Vector</th>
-                  <th>Where</th>
+                  <th>${t("debug.interest.colReaction")}</th>
+                  <th>${t("debug.interest.colKind")}</th>
+                  <th>${t("debug.interest.colHow")}</th>
+                  <th>${t("debug.interest.colAbout")}</th>
+                  <th>${t("debug.interest.colWhen")}</th>
+                  <th class="num" title=${t("debug.interest.hasVector")}>${t("debug.interest.colVector")}</th>
+                  <th>${t("debug.interest.colWhere")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -265,14 +266,14 @@ export function InterestTab() {
               </tbody>
             </table>
           </div>`}
-      <h3 class="cognition-section">Suggestion gate decisions (${decisions.length})</h3>
+      <h3 class="cognition-section">${t("debug.interest.gateDecisionsHeading", { count: decisions.length })}</h3>
       <p class="debug-sub" style="margin:0 0 8px;">
-        How the decision model judged each new Brain suggestion against these reactions: withheld, suggested or adopted.
+        ${t("debug.interest.gateDecisionsDesc")}
       </p>
       <${DecisionList}
         decisions=${decisions}
         showSubject=${false}
-        emptyText="No suggestion has been judged yet. The gate asks only when the ledger holds something the suggestion resembles."
+        emptyText=${t("debug.interest.gateDecisionsEmpty")}
       />
     `}
   </div>`;
