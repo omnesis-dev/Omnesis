@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { sourceTypeOf, trySourceId } from "@omnesis/types";
 import { storageRetentionPolicySchema } from "./storage-retention-config.js";
+import { LOCALE_SETTINGS } from "./locale.js";
 
 /**
  * Generation number of the persisted config shape (`omnesis.json`).
@@ -4371,6 +4372,12 @@ export const omnesisConfigSchema = z
       .strict()
       .describe(
         "Privacy-preserving installation census; identifiers rotate every UTC calendar month.",
+      )
+      .optional(),
+    locale: z
+      .enum(LOCALE_SETTINGS)
+      .describe(
+        "Interface language for text the gateway writes itself (system notifications, its own pages) and the default for apps that have no language of their own. Default auto: each app follows its device's language.",
       )
       .optional(),
     releaseCheck: z

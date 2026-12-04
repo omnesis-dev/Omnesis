@@ -31,6 +31,15 @@ import {
 import { clearOmnesisStorage } from "./lib/storage.js";
 import { clearCaptureDraft } from "./lib/capture-draft.js";
 import { getTheme, getThemePreference, applyTheme, observeThemePreference, toggleTheme } from "./lib/theme.js";
+import {
+  LOCALE_CHANGE_EVENT,
+  applyGatewayLocale,
+  getLocale,
+  getLocalePreference,
+  loadLocale,
+  observeLocalePreference,
+  setLocalePreference,
+} from "./lib/i18n.js";
 import { isPlainNavigation, routeLabel, routeDestination } from "./lib/navigation.js";
 import { DevAnnotationButton } from "./components/dev-annotation-button.js";
 import { DevAnnotationComposer } from "./components/dev-annotation-composer.js";
@@ -346,6 +355,22 @@ function App() {
       stop();
     };
   }, []);
+  // The interface language: re-render the whole shell when it changes, so
+  // every `t()` reads the new catalog.
+  const [locale, setLocale] = useState(getLocale());
+  const [localePreference, setLocalePreferenceState] = useState(getLocalePreference());
+  useEffect(() => {
+    const changed = () => {
+      setLocale(getLocale());
+      setLocalePreferenceState(getLocalePreference());
+    };
+    window.addEventListener(LOCALE_CHANGE_EVENT, changed);
+    const stop = observeLocalePreference();
+    return () => {
+      window.removeEventListener(LOCALE_CHANGE_EVENT, changed);
+      stop();
+    };
+  }, []);
   // Whether the gateway runs in experimental mode (OMNESIS_EXPERIMENTAL=1).
   // Gates discovery of the experimental surfaces. Read from /status; stays
   // false until the first successful response, so experimental features never
@@ -422,6 +447,7 @@ function App() {
       const status = await getStatus();
       if (generation !== statusRequestGeneration.current) return;
       setModelHealth(status?.modelHealth ?? { warnings: [] });
+      applyGatewayLocale(status?.locale);
       setStoragePressure(status?.storagePressure ?? null);
       setExperimental(status?.experimental === true);
       setLabAvailable(status?.labAvailable === true);
@@ -626,6 +652,11 @@ function App() {
   const handleThemeChange = (preference) => {
     setThemeState(applyTheme(preference));
     setThemePreference(getThemePreference());
+  };
+  const handleLocaleChange = async (preference) => {
+    await setLocalePreference(preference);
+    setLocale(getLocale());
+    setLocalePreferenceState(getLocalePreference());
   };
   const handleThemeToggle = () => {
     setThemeState(toggleTheme());
@@ -872,6 +903,9 @@ function App() {
               themePreference=${themePreference}
               onThemeChange=${handleThemeChange}
               onThemeToggle=${handleThemeToggle}
+              locale=${locale}
+              localePreference=${localePreference}
+              onLocaleChange=${handleLocaleChange}
               onLogout=${handleLogout}
             />`
           : route.view === "browser-find"
@@ -938,6 +972,7 @@ async function consumeUrlToken() {
 
 // Authenticate before rendering. Source metadata loads after the shell mounts.
 async function init() {
+  await loadLocale();
   await consumeUrlToken();
   let session = await checkSession();
   // A signed-in portal on another address opened this one: sign in with what it handed over.

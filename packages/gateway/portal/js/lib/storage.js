@@ -11,6 +11,7 @@
 // path (and any future cache-flush button) doesn't have to keep
 // learning new prefixes whenever a view adds storage.
 import { THEME_KEY } from "./theme.js";
+import { GATEWAY_LOCALE_KEY, LOCALE_KEY } from "./i18n.js";
 
 export const STORAGE_PREFIXES = ["omnesis_", "omnesis."];
 
@@ -26,9 +27,16 @@ const INSTALL_ID_KEY = "omnesis.install-id";
 // Keys that survive logout: device-level UI preferences and this browser's
 // identity, not per-user data. The light/dark theme is a property of this
 // browser, not the signed-in account, so wiping it on sign-out would be
-// surprising; the device name and install id must persist for the reason
+// surprising, and so is the interface language with the owner's default it
+// last saw; the device name and install id must persist for the reason
 // above.
-const LOGOUT_PRESERVE = new Set([THEME_KEY, DEVICE_NAME_KEY, INSTALL_ID_KEY]);
+const LOGOUT_PRESERVE = new Set([
+  THEME_KEY,
+  LOCALE_KEY,
+  GATEWAY_LOCALE_KEY,
+  DEVICE_NAME_KEY,
+  INSTALL_ID_KEY,
+]);
 
 /**
  * Return this browser's stable portal device name, minting + persisting one on

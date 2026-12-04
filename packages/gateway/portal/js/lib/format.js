@@ -3,23 +3,20 @@
 
 import { html } from "htm/preact";
 import { sourceTypeOf } from "./source-id.js";
+import { formatDate, formatElapsed } from "./locale-format.js";
+
+export { formatDate, formatElapsed, formatNumber, formatTime } from "./locale-format.js";
 
 export function timeAgo(isoString) {
   if (!isoString) return "";
   const date = new Date(isoString);
-  const now = Date.now();
-  const diffMs = now - date.getTime();
-  const diffSec = Math.floor(diffMs / 1000);
-  const diffMin = Math.floor(diffSec / 60);
-  const diffHr = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHr / 24);
-
-  if (diffSec < 60) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffHr < 24) return `${diffHr}h ago`;
-  if (diffDay < 7) return `${diffDay}d ago`;
-
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: date.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
+  const diffMs = Date.now() - date.getTime();
+  if (diffMs < 7 * 86_400_000) return formatElapsed(diffMs);
+  return formatDate(date, {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined,
+  });
 }
 
 /**

@@ -39,6 +39,7 @@ import { APP_STORE_URL, TESTFLIGHT_URL } from "../lib/ios-links.js";
 import { ANDROID_OPT_IN_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
 import { KindIcon, PairKindIcon } from "../lib/device-kind-icon.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
+import { formatDate } from "../lib/locale-format.js";
 import { WaitingDevices } from "../components/waiting-devices.js";
 import {
   deviceJoinedLabel,
@@ -786,9 +787,9 @@ function DeviceAccessSection({ device, overview, onSave }) {
   `;
 }
 
-/** A UTC day, written out: "Dec 10, 2026". */
+/** A UTC day, written out: "Dec 10, 2026" in English. */
 function calendarDate(iso) {
-  return new Date(iso).toLocaleDateString("en-US", {
+  return formatDate(iso, {
     month: "short",
     day: "numeric",
     year: "numeric",

@@ -30,6 +30,7 @@ All paths below are local files. Use `Read` (or `Grep` to find the right page), 
 | Public docs — what users see; update alongside behavior changes (see § Documentation maintenance)                                                      | `website/docs/`                     |
 | Main-thread stalls — the 50 ms rule, the sanctioned fixes, and finding a culprit with the stall log, `/admin/stalls` and flight-recorder profiles      | `docs/stall-investigation.md`       |
 | Search quality — a public multilingual benchmark run through the real engine; measure any change to tokenization, query compilation or ranking with it | `evals/search/README.md`            |
+| Interface language — catalogs, `t()`, plurals, date/number formatting, the hardcoded-text ratchet and the EN→IT glossary                               | `docs/i18n.md`                      |
 | Architecture, per-source detail, HTTP API, config knobs                                                                                                | the code (repo map below)           |
 
 The repo at a glance:
@@ -274,6 +275,7 @@ build cache) so repeat runs are fast:
 - Use `@omnesis/core` for shared types — never import across packages by relative path.
 - Use the structured logger (`createLogger` from `@omnesis/core`). Never `console.log/warn/error` in source code (only the logger itself calls console).
 - Logger components follow a hierarchy: `gateway`, `gateway:http`, `collector:sync`, `provider:google`, `source:gmail`, etc. Create child loggers with `log.child("sub")`.
+- User-visible portal text goes through `t()` and the catalogs in `packages/gateway/portal/js/i18n/` (English plus every other language), and dates and numbers through `js/lib/locale-format.js`; see `docs/i18n.md`. Log lines, API error bodies and `--json` output stay English.
 - Logging style: **concise one-liners using template literals**, not structured-data objects. Good: `log.info(\`Sync complete for ${id}: ${count} docs in ${ms}ms\`)`. Bad: `log.info("Sync complete", { id, count, ms })`.
 
 ## The writer is one thread

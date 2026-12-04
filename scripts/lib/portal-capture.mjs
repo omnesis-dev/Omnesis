@@ -28,10 +28,12 @@ export const PORTAL_READY_SELECTOR = ".app-sidebar";
 //   appearance         "dark" | "light"            (default "dark")
 //   viewport           { width, height }            (default 1440x980)
 //   deviceScaleFactor  device pixel ratio           (default 2 — retina-sharp)
+//   locale             browser language, e.g. "it-IT" (default: Playwright's, en-US)
 export async function launchPortal({
   appearance = "dark",
   viewport = { width: 1440, height: 980 },
   deviceScaleFactor = 2,
+  locale,
 } = {}) {
   const theme = appearance === "light" ? "light" : "dark";
   const browser = await chromium.launch();
@@ -39,6 +41,7 @@ export async function launchPortal({
     ignoreHTTPSErrors: true, // the gateway serves a self-signed cert
     viewport,
     deviceScaleFactor,
+    ...(locale ? { locale } : {}),
   });
 
   // Seed the theme before any page script runs. The portal reads the

@@ -18,6 +18,7 @@ import { WarningTriangle } from "../components/model-health.js";
 import { AttentionIcon } from "../components/attention-icon.js";
 import { settingsTabAttention } from "../lib/attention.js";
 import { TabBar } from "../components/tab-bar.js";
+import { SUPPORTED_LOCALES, localeName, t } from "../lib/i18n.js";
 import {
   settingsTabs,
   settingsTabAvailable,
@@ -68,6 +69,9 @@ export function SettingsView({
   attention = null,
   themePreference = "system",
   onThemeChange,
+  locale = "en",
+  localePreference = "auto",
+  onLocaleChange,
   onLogout,
 } = {}) {
   // The URL is the single source of truth for which tab is open — no mirrored
@@ -112,9 +116,15 @@ export function SettingsView({
           </p>
         </div>
         <div class="settings-actions">
-          <label class="settings-theme-control">Appearance
-            <select value=${themePreference} onChange=${(event) => onThemeChange?.(event.target.value)} aria-label="Appearance">
-              ${["system", "light", "dark"].map((value) => html`<option value=${value} selected=${themePreference === value}>${value[0].toUpperCase() + value.slice(1)}</option>`)}
+          <label class="settings-theme-control">${t("settings.language")}
+            <select value=${localePreference} onChange=${(event) => onLocaleChange?.(event.target.value)} aria-label=${t("settings.language")} data-locale=${locale}>
+              <option value="auto" selected=${localePreference === "auto"}>${t("settings.language.auto")} (${localeName(locale)})</option>
+              ${SUPPORTED_LOCALES.map((value) => html`<option value=${value} selected=${localePreference === value}>${localeName(value)}</option>`)}
+            </select>
+          </label>
+          <label class="settings-theme-control">${t("settings.appearance")}
+            <select value=${themePreference} onChange=${(event) => onThemeChange?.(event.target.value)} aria-label=${t("settings.appearance")}>
+              ${["system", "light", "dark"].map((value) => html`<option value=${value} selected=${themePreference === value}>${t(`settings.appearance.${value}`)}</option>`)}
             </select>
           </label>
           <button type="button" class="btn-secondary settings-logout-btn" onClick=${onLogout}>
