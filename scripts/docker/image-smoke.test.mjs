@@ -6,6 +6,13 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { fileURLToPath } from "node:url";
+import {
+  bashEnvironment,
+  bashExecutable,
+  bashFixturePath,
+  prependPath,
+} from "../lib/test-shell.mjs";
 import { afterEach, expect, test } from "vitest";
 
 const script = new URL("./image-smoke.sh", import.meta.url);
@@ -14,7 +21,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-test.skipIf(process.platform === "win32").each([false, true])(
+test.each([false, true])(
   "failed image smoke captures context/logs before cleanup and preserves exit37 (diagnosticFailure=%s)",
   (diagnosticFailure) => {
     const dir = mkdtempSync(join(tmpdir(), "omnesis-image-smoke-diagnostics-"));
@@ -38,16 +45,23 @@ else if(args[0]==='inspect'){
 `,
     );
     chmodSync(docker, 0o755);
-    const result = spawnSync("bash", [script.pathname, "fixture-image", "gateway"], {
-      encoding: "utf8",
-      timeout: 10_000,
-      env: {
-        ...process.env,
-        PATH: `${dir}:${process.env.PATH}`,
-        SMOKE_TRACE: trace,
-        SMOKE_DIAGNOSTIC_FAILURE: diagnosticFailure ? "1" : "0",
+    const result = spawnSync(
+      bashExecutable(),
+      [bashFixturePath(fileURLToPath(script)), "fixture-image", "gateway"],
+      {
+        encoding: "utf8",
+        timeout: 10_000,
+        env: bashEnvironment(
+          {
+            ...process.env,
+            PATH: prependPath(dir),
+            SMOKE_TRACE: trace,
+            SMOKE_DIAGNOSTIC_FAILURE: diagnosticFailure ? "1" : "0",
+          },
+          { pathKeys: ["SMOKE_TRACE"] },
+        ),
       },
-    });
+    );
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(37);
     expect(result.stderr).toContain("role=gateway phase=encryption-boot-1 exit=37");
