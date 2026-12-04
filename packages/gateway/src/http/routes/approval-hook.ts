@@ -15,6 +15,18 @@ import { validateJson } from "../validate.js";
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv, RouteApp } from "./types.js";
 
+/** Translate before Hono's error handler consumes a rejected service call. */
+async function callHook<T>(operation: () => T | Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof ApprovalHookError) {
+      throw new HttpError(error.status, "APPROVAL_HOOK_ERROR", error.message);
+    }
+    throw error;
+  }
+}
+
 /** Owner settings and a separate decision-only credential boundary. */
 export function mountApprovalHookRoutes(
   app: RouteApp,
@@ -29,23 +41,16 @@ export function mountApprovalHookRoutes(
     if (new URL(c.req.url).protocol !== "https:") {
       throw new HttpError(400, "HTTPS_REQUIRED", "Approval hooks require HTTPS.");
     }
-    try {
-      await deps.ready;
-      await next();
-    } catch (error) {
-      if (error instanceof ApprovalHookError) {
-        throw new HttpError(error.status, "APPROVAL_HOOK_ERROR", error.message);
-      }
-      throw error;
-    }
+    await callHook(() => deps.ready);
+    await next();
   };
   const service = () => {
     if (!deps.service) throw new ServiceUnavailableError("Approval hooks are unavailable.");
     return deps.service;
   };
   const bounded = bodyLimit({ maxSize: 16_384 });
-  app.get("/admin/privacy/approval-hook", scope.admin(), boundary, (c) => {
-    return c.json(service().settings());
+  app.get("/admin/privacy/approval-hook", scope.admin(), boundary, async (c) => {
+    return c.json(await callHook(() => service().settings()));
   });
   app.put(
     "/admin/privacy/approval-hook",
@@ -54,7 +59,7 @@ export function mountApprovalHookRoutes(
     bounded,
     requireStepUp(),
     validateJson(approvalHookConfigureSchema),
-    async (c) => c.json(await service().configure(c.req.valid("json"))),
+    async (c) => c.json(await callHook(() => service().configure(c.req.valid("json")))),
   );
   app.post(
     "/admin/privacy/approval-hook/rotate",
@@ -62,10 +67,10 @@ export function mountApprovalHookRoutes(
     boundary,
     bounded,
     requireStepUp(),
-    async (c) => c.json(await service().rotate()),
+    async (c) => c.json(await callHook(() => service().rotate())),
   );
   app.delete("/admin/privacy/approval-hook", scope.admin(), boundary, async (c) => {
-    await service().revoke();
+    await callHook(() => service().revoke());
     return c.body(null, 204);
   });
   app.post(
@@ -94,15 +99,17 @@ export function mountApprovalHookRoutes(
     validateJson(approvalHookDecisionSchema),
     async (c) => {
       const authorization = c.req.header("Authorization") ?? "";
-      const result = await service().decide(
-        authorization.startsWith("Bearer ") ? authorization.slice(7) : "",
-        c.req.valid("json"),
-        {
-          method: c.req.method,
-          url: c.req.url,
-          body: await c.req.text(),
-          headers: c.req.raw.headers,
-        },
+      const result = await callHook(async () =>
+        service().decide(
+          authorization.startsWith("Bearer ") ? authorization.slice(7) : "",
+          c.req.valid("json"),
+          {
+            method: c.req.method,
+            url: c.req.url,
+            body: await c.req.text(),
+            headers: c.req.raw.headers,
+          },
+        ),
       );
       deps.onDecided?.();
       return c.json(result);

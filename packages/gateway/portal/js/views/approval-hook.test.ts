@@ -24,11 +24,12 @@ function deferred<T>() {
 describe("approval hook settings", () => {
   let host: HTMLElement;
   let clipboard: ReturnType<typeof vi.fn>;
+  let focused: HTMLElement | null;
   let storage: { setItem: ReturnType<typeof vi.fn>; getItem: ReturnType<typeof vi.fn> };
   beforeEach(() => {
     vi.resetAllMocks();
     api.getApprovalHook.mockResolvedValue(OFF);
-    api.configureApprovalHook.mockResolvedValue({ ...ON, bearerToken: CREDENTIAL });
+    api.configureApprovalHook.mockImplementation(async (body: { url: string; publicKey?: string }) => ({ enabled: true, url: body.url, publicKey: body.publicKey ?? null, bearerToken: CREDENTIAL }));
     api.rotateApprovalHook.mockResolvedValue({ ...ON, bearerToken: CREDENTIAL });
     api.revokeApprovalHook.mockResolvedValue(undefined);
     const dom = parseHTML("<html><body><main id='root'></main></body></html>");
@@ -40,9 +41,12 @@ describe("approval hook settings", () => {
     vi.stubGlobal("localStorage", storage);
     vi.stubGlobal("sessionStorage", storage);
     host = dom.document.querySelector("#root") as unknown as HTMLElement;
+    focused = null;
+    vi.spyOn(dom.window.HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) { focused = this; });
   });
   afterEach(async () => {
     await act(() => render(null, host));
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
   async function mount() { await act(async () => { render(h(ApprovalHookView, {}), host); }); }
@@ -121,6 +125,9 @@ describe("approval hook settings", () => {
   test("prefills saved settings without reading back a credential or silently replacing them", async () => {
     api.getApprovalHook.mockResolvedValue({ ...ON, publicKey: KEY + "\n", bearerToken: "must-not-read-back" });
     await mount();
+    expect(host.querySelector("form")).toBeNull();
+    expect(host.querySelector(".approval-hook-summary")?.textContent).toContain(ON.url);
+    await click("Edit configuration");
     expect(host.querySelector<HTMLInputElement>("#hook-url")?.value).toBe(ON.url);
     expect(host.querySelector<HTMLTextAreaElement>("#hook-public-key")?.value).toBe(KEY + "\n");
     expect(host.querySelector("#hook-credential")).toBeNull();
@@ -130,9 +137,44 @@ describe("approval hook settings", () => {
     expect(api.configureApprovalHook).not.toHaveBeenCalled();
   });
 
+  test("editing focuses the URL and Cancel discards all draft authority without calling the API", async () => {
+    api.getApprovalHook.mockResolvedValue(ON);
+    await mount();
+    expect(host.querySelector("form")).toBeNull();
+    await click("Edit configuration");
+    expect(focused?.id).toBe("hook-url");
+    await input("#hook-url", "https://draft.example.org/events");
+    await input("#hook-public-key", "draft-public-key");
+    await mode("bearer"); await trust();
+    await click("Cancel");
+    expect(host.querySelector("form")).toBeNull();
+    expect(host.querySelector(".approval-hook-summary")?.textContent).toContain(ON.url);
+    expect(host.querySelector(".approval-hook-summary")?.textContent).toContain("Bearer + signing key");
+    expect(focused).toBe(button("Edit configuration"));
+    expect(api.configureApprovalHook).not.toHaveBeenCalled();
+    expect(api.rotateApprovalHook).not.toHaveBeenCalled();
+    expect(api.revokeApprovalHook).not.toHaveBeenCalled();
+    await click("Edit configuration");
+    expect(host.querySelector<HTMLInputElement>("#hook-url")?.value).toBe(ON.url);
+    expect(host.querySelector<HTMLTextAreaElement>("#hook-public-key")?.value).toBe(KEY);
+    expect(Boolean(host.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked)).toBe(false);
+  });
+
+  test("the setup warning stays visible and each field exposes its own help text", async () => {
+    await mount();
+    expect(host.querySelector(".approval-hook-warning")?.textContent).toContain("before you approve them");
+    expect(host.querySelector("aside")?.textContent).toContain("all agents and workflows");
+    expect(host.querySelector(".approval-hook-preparation a")?.textContent).toContain("Prepare your service");
+    for (const selector of ["#hook-url", "#hook-auth", "#hook-public-key"]) {
+      const control = host.querySelector(selector)!;
+      const help = host.querySelector(`#${control.getAttribute("aria-describedby")}`);
+      expect(help?.textContent?.length).toBeGreaterThan(20);
+    }
+  });
+
   test("requires confirmation that a replacement revokes the old credential and outstanding receipts", async () => {
     api.getApprovalHook.mockResolvedValue(ON);
-    await mount(); await input("#hook-url", "https://another.example.org/events"); await trust(); await submit();
+    await mount(); await click("Edit configuration"); await input("#hook-url", "https://another.example.org/events"); await trust(); await submit();
     const dialog = host.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("revokes the current credential and outstanding event receipts");
     expect(api.configureApprovalHook).not.toHaveBeenCalled();
@@ -152,8 +194,12 @@ describe("approval hook settings", () => {
     expect(api.rotateApprovalHook).toHaveBeenCalledTimes(1);
     await click("Copy credential");
     expect(clipboard).toHaveBeenCalledWith(CREDENTIAL);
-    expect(host.querySelector("fieldset")?.hasAttribute("disabled")).toBe(true);
-    await click("Done");
+    expect(host.querySelector("form")).toBeNull();
+    expect(host.querySelector("fieldset")).toBeNull();
+    expect(focused?.id).toBe("hook-credential");
+    await click("I’ve saved the credential");
+    expect(host.querySelector(".approval-hook-summary")?.textContent).toContain("Saved configuration");
+    expect(focused).toBe(button("Edit configuration"));
     expect(host.querySelector("#hook-credential")).toBeNull();
     expect(storage.setItem).not.toHaveBeenCalled();
     await act(() => render(null, host)); await mount();
@@ -182,11 +228,14 @@ describe("approval hook settings", () => {
     expect(api.configureApprovalHook).toHaveBeenCalledTimes(1);
     expect(host.querySelector("fieldset")?.hasAttribute("disabled")).toBe(true);
     await act(async () => { saving.resolve({ ...ON, bearerToken: CREDENTIAL }); });
-    await click("Done");
+    await click("I’ve saved the credential");
     api.rotateApprovalHook.mockRejectedValueOnce({ serverMessage: "The service configuration could not be updated." });
     await click("Rotate credential"); await click("Rotate credential", host.querySelector('[role="dialog"]')!);
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("The service configuration could not be updated.");
-    expect(host.querySelector<HTMLInputElement>("#hook-url")?.value).toBe(ON.url);
+    expect(host.querySelector(".approval-hook-summary")?.textContent).toContain(ON.url);
+    expect(host.querySelector(".approval-hook-management #hook-error")?.textContent).toContain("could not be updated");
+    expect(focused?.id).toBe("hook-error");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(button("Rotate credential").disabled).toBe(false);
   });
 
@@ -194,6 +243,9 @@ describe("approval hook settings", () => {
     api.configureApprovalHook.mockRejectedValueOnce({ stepUp: true, message: "Nothing changed." });
     await mount(); await fill(); await trust(); await submit();
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("Nothing changed.");
+    expect(host.querySelector("form #hook-error")?.getAttribute("tabindex")).toBe("-1");
+    expect(host.querySelector("form")?.getAttribute("aria-describedby")).toBe("hook-error");
+    expect(focused?.id).toBe("hook-error");
     expect(host.querySelector<HTMLInputElement>("#hook-url")?.value).toBe("  " + ON.url + "  ");
     expect(host.querySelector("#hook-credential")).toBeNull();
     api.configureApprovalHook.mockRejectedValueOnce(new Error("Fictional internal failure details"));
@@ -246,8 +298,8 @@ describe("approval hook settings", () => {
     api.getApprovalHook.mockResolvedValue({ ...ON, url: `https://example.org/${attack}`, publicKey: attack });
     api.rotateApprovalHook.mockRejectedValueOnce({ serverMessage: attack });
     await mount();
-    expect(host.querySelector<HTMLInputElement>("#hook-url")?.value).toContain(attack);
-    expect(host.querySelector<HTMLTextAreaElement>("#hook-public-key")?.value).toBe(attack);
+    expect(host.querySelector(".approval-hook-summary code")?.textContent).toContain(attack);
+    expect(host.querySelector(".approval-hook-key pre")?.textContent).toBe(attack);
     await click("Rotate credential"); await click("Rotate credential", host.querySelector('[role="dialog"]')!);
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(attack);
     expect(host.querySelector("img,script,svg")).toBeNull();

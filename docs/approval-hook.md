@@ -51,7 +51,11 @@ and verify the deciding person's identity and authority.
 Saving shows a newly generated callback bearer credential **once**. Copy it and
 transfer it securely to the service before leaving the page; reloading settings
 cannot recover it. The same bearer is required in both authentication modes.
-The page shows the saved URL and mode without revealing the saved credential.
+After storing it, choose **I’ve saved the credential** to return to the saved
+configuration summary. That summary shows the URL and mode without revealing
+the credential. Choose **Edit configuration** to change the URL, authentication
+mode or public key; **Cancel** discards the draft. The current configuration
+and credential remain active until a replacement is confirmed and saved.
 
 Use the page to rotate the credential if it was lost or exposed. Rotation shows
 a replacement once and invalidates the old credential and pending event

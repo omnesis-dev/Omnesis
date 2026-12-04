@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCOPE_ADMIN } from "@omnesis/types";
 import {
   ApprovalHookService,
+  ApprovalHookError,
   type ApprovalHookEvent,
   type ApprovalHookPending,
 } from "../../privacy/approval-hook.js";
@@ -32,6 +33,26 @@ describe("approval hook HTTP boundary", () => {
   let decided: ReturnType<typeof vi.fn<() => void>>;
   let signingKey: KeyObject;
   let publicKeyPem: string;
+
+  function createApp(): Hono<AppEnv> {
+    const application = new Hono<AppEnv>();
+    application.onError((error, c) => {
+      if (error instanceof HttpError) return errorResponse(c, error);
+      if (error instanceof HTTPException)
+        return c.json({ error: error.message, code: "BAD_REQUEST" }, error.status);
+      return c.json({ error: "Internal server error", code: "INTERNAL_ERROR" }, 500);
+    });
+    application.use("*", async (c, next) => {
+      c.set("auth", {
+        authMethod: "bearer",
+        deviceId: null,
+        tokenId: null,
+        scopes: c.req.header("Authorization") === "Bearer owner-fixture" ? [SCOPE_ADMIN] : [],
+      });
+      await next();
+    });
+    return application;
+  }
 
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), "omnesis-hook-routes-"));
@@ -83,21 +104,7 @@ describe("approval hook HTTP boundary", () => {
         return new Response(null, { status: 204 });
       },
     });
-    app = new Hono<AppEnv>();
-    app.onError((error, c) => {
-      if (error instanceof HttpError) return errorResponse(c, error);
-      if (error instanceof HTTPException) return error.getResponse();
-      throw error;
-    });
-    app.use("*", async (c, next) => {
-      c.set("auth", {
-        authMethod: "bearer",
-        deviceId: null,
-        tokenId: null,
-        scopes: c.req.header("Authorization") === "Bearer owner-fixture" ? [SCOPE_ADMIN] : [],
-      });
-      await next();
-    });
+    app = createApp();
     decided = vi.fn<() => void>();
     mountApprovalHookRoutes(strictRoute(app), { service, onDecided: decided });
   });
@@ -110,6 +117,93 @@ describe("approval hook HTTP boundary", () => {
   const json = (credential = "owner-fixture") => ({
     "content-type": "application/json",
     authorization: `Bearer ${credential}`,
+  });
+
+  it.each([
+    {
+      body: { url: "http://approvals.example.org/hook" },
+      message: "The hook URL must use HTTPS without credentials or a fragment.",
+    },
+    {
+      body: { url: "https://approvals.example.org/hook", publicKey: "not-a-public-key" },
+      message: "The signing key must be an Ed25519 public key in PEM format.",
+    },
+  ])(
+    "returns actionable400 configuration errors through the production error handler",
+    async ({ body, message }) => {
+      const response = await app.request(ORIGIN + SETTINGS, {
+        method: "PUT",
+        headers: json(),
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ code: "APPROVAL_HOOK_ERROR", error: message });
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(service.settings().enabled).toBe(false);
+    },
+  );
+
+  it("maps unconfigured rotation to409 and service failures to503 before Hono handles them", async () => {
+    const rotate = await app.request(ORIGIN + SETTINGS + "/rotate", {
+      method: "POST",
+      headers: json(),
+    });
+    expect(rotate.status).toBe(409);
+    expect(await rotate.json()).toEqual({
+      code: "APPROVAL_HOOK_ERROR",
+      error: "No approval hook is configured.",
+    });
+    vi.spyOn(service, "settings").mockImplementationOnce(() => {
+      throw new ApprovalHookError(503, "Settings temporarily unavailable.");
+    });
+    const read = await app.request(ORIGIN + SETTINGS, { headers: json() });
+    expect(read.status).toBe(503);
+    expect(await read.json()).toEqual({
+      code: "APPROVAL_HOOK_ERROR",
+      error: "Settings temporarily unavailable.",
+    });
+    vi.spyOn(service, "revoke").mockRejectedValueOnce(
+      new ApprovalHookError(503, "Revocation temporarily unavailable."),
+    );
+    const revoke = await app.request(ORIGIN + SETTINGS, { method: "DELETE", headers: json() });
+    expect(revoke.status).toBe(503);
+    expect(await revoke.json()).toEqual({
+      code: "APPROVAL_HOOK_ERROR",
+      error: "Revocation temporarily unavailable.",
+    });
+  });
+
+  it("returns503 for missing services and readiness failures", async () => {
+    const absent = createApp();
+    mountApprovalHookRoutes(strictRoute(absent), {});
+    const missing = await absent.request(ORIGIN + SETTINGS, { headers: json() });
+    expect(missing.status).toBe(503);
+    expect(await missing.json()).toEqual({
+      code: "SERVICE_UNAVAILABLE",
+      error: "Approval hooks are unavailable.",
+    });
+    const failed = createApp();
+    const ready = Promise.reject(new ApprovalHookError(503, "Hook settings could not be loaded."));
+    void ready.catch(() => undefined);
+    mountApprovalHookRoutes(strictRoute(failed), { service, ready });
+    const response = await failed.request(ORIGIN + SETTINGS, { headers: json() });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      code: "APPROVAL_HOOK_ERROR",
+      error: "Hook settings could not be loaded.",
+    });
+  });
+
+  it("keeps unexpected operational errors sanitized instead of exposing their message", async () => {
+    vi.spyOn(service, "settings").mockImplementationOnce(() => {
+      throw new Error("Fictional internal failure details.");
+    });
+    const response = await app.request(ORIGIN + SETTINGS, { headers: json() });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: "Internal server error",
+      code: "INTERNAL_ERROR",
+    });
   });
 
   it("restricts configuration and never accepts the hook bearer as gateway admin", async () => {

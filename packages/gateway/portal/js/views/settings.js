@@ -124,6 +124,7 @@ export function SettingsView({
         </div>
       </div>
       <${TabBar}
+        revealActive
         label="Settings sections"
         style="margin-bottom:16px;"
         active=${activeTab}
