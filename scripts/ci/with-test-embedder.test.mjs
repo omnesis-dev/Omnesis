@@ -299,6 +299,20 @@ test("abandons a transfer that stops delivering bytes and downloads it again", a
   expect(await readdir(root)).toEqual([model.file]);
 });
 
+test("rejects a malformed response body before allocating an output file", async () => {
+  const root = await scratch();
+  const previousWrites = vi.mocked(createWriteStream).mock.calls.length;
+  await expect(
+    fetchModel(root, {
+      model,
+      attempts: 1,
+      fetchImpl: async () => ({ ok: true, body: {}, headers: new Headers() }),
+    }),
+  ).rejects.toThrow("transfer failed after 0 bytes");
+  expect(createWriteStream).toHaveBeenCalledTimes(previousWrites);
+  expect(await readdir(root)).toEqual([]);
+});
+
 test("joins an aborted file open before removing the partial download", async () => {
   const root = await scratch();
   const actualFs = await vi.importActual("node:fs");

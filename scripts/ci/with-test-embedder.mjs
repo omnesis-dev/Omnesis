@@ -72,31 +72,34 @@ async function downloadOnce(url, destination, { fetchImpl, stallMs }) {
         : new Error(message);
     }
     const expected = Number(response.headers.get("content-length")) || undefined;
-    const output = createWriteStream(destination, { flags: "wx" });
-    // See #1599 — abort can reject pipeline before an in-flight file open completes. Join
-    // close so the caller cannot remove the path before that open creates it.
-    const closed = new Promise((resolve) => output.once("close", resolve));
     try {
-      await pipeline(
-        Readable.fromWeb(response.body),
-        async function* (source) {
-          for await (const chunk of source) {
-            received += chunk.length;
-            watch();
-            yield chunk;
-          }
-        },
-        output,
-        { signal: controller.signal },
-      );
+      const source = Readable.fromWeb(response.body);
+      const output = createWriteStream(destination, { flags: "wx" });
+      // See #1599 — abort can reject pipeline before an in-flight file open completes.
+      // Join close so cleanup cannot remove the path before that open creates it.
+      const closed = new Promise((resolve) => output.once("close", resolve));
+      try {
+        await pipeline(
+          source,
+          async function* (chunks) {
+            for await (const chunk of chunks) {
+              received += chunk.length;
+              watch();
+              yield chunk;
+            }
+          },
+          output,
+          { signal: controller.signal },
+        );
+      } finally {
+        output.destroy();
+        await closed;
+      }
     } catch (error) {
       const progress = `${received}${expected ? ` of ${expected}` : ""} bytes`;
       if (controller.signal.aborted)
         throw new TransientDownloadError(`no data for ${stallMs} ms after ${progress}`);
       throw new TransientDownloadError(`transfer failed after ${progress}: ${error.message}`);
-    } finally {
-      output.destroy();
-      await closed;
     }
     return received;
   } finally {
