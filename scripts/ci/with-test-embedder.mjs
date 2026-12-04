@@ -72,6 +72,10 @@ async function downloadOnce(url, destination, { fetchImpl, stallMs }) {
         : new Error(message);
     }
     const expected = Number(response.headers.get("content-length")) || undefined;
+    const output = createWriteStream(destination, { flags: "wx" });
+    // See #1599 — abort can reject pipeline before an in-flight file open completes. Join
+    // close so the caller cannot remove the path before that open creates it.
+    const closed = new Promise((resolve) => output.once("close", resolve));
     try {
       await pipeline(
         Readable.fromWeb(response.body),
@@ -82,7 +86,7 @@ async function downloadOnce(url, destination, { fetchImpl, stallMs }) {
             yield chunk;
           }
         },
-        createWriteStream(destination, { flags: "wx" }),
+        output,
         { signal: controller.signal },
       );
     } catch (error) {
@@ -90,6 +94,9 @@ async function downloadOnce(url, destination, { fetchImpl, stallMs }) {
       if (controller.signal.aborted)
         throw new TransientDownloadError(`no data for ${stallMs} ms after ${progress}`);
       throw new TransientDownloadError(`transfer failed after ${progress}: ${error.message}`);
+    } finally {
+      output.destroy();
+      await closed;
     }
     return received;
   } finally {
