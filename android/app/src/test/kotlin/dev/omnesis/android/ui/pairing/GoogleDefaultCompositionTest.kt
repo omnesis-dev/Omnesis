@@ -5,6 +5,13 @@ package dev.omnesis.android.ui.pairing
 
 import android.content.Context
 import android.os.Looper
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import dev.omnesis.android.widgets.TaskWidgetUpdates
+import dev.omnesis.android.widgets.TaskWidgetWorker
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.withTimeout
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -21,6 +28,8 @@ import dev.omnesis.android.ui.home.HomeScaffoldHarnessEntryPoint
 import dev.omnesis.android.ui.home.MockGateway
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
+import dev.omnesis.android.ui.home.initializeHiltWorkManager
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -41,6 +50,8 @@ class GoogleDefaultCompositionTest {
     private val gateway = MockGateway()
     private val clientId = "synthetic.apps.googleusercontent.com"
 
+    @Before fun initializeWorkManager() { initializeHiltWorkManager() }
+
     @After fun close() {
         graph.sessionManager().beginRepair()
         gateway.close()
@@ -57,6 +68,20 @@ class GoogleDefaultCompositionTest {
         assertEquals("device-test", paired.deviceId)
         assertEquals(gateway.url.trimEnd('/'), paired.url.trimEnd('/'))
         assertTrue("POST /devices/pair" in gateway.requests)
+    }
+
+    @Test fun `a gateway status disabling Tasks cancels pending widget work through the real scheduler`() = runBlocking {
+        val workManager = WorkManager.getInstance(application)
+        val pending = OneTimeWorkRequestBuilder<TaskWidgetWorker>()
+            .setInitialDelay(1, TimeUnit.HOURS)
+            .addTag(TaskWidgetUpdates.TAG)
+            .build()
+        workManager.enqueue(pending).result.get(5, TimeUnit.SECONDS)
+        val manager = graph.sessionManager()
+        manager.pairFromQr(payload())
+        assertTrue(withTimeout(5_000) { manager.refreshStatus() })
+        val state = workManager.getWorkInfoById(pending.id).get(5, TimeUnit.SECONDS)?.state
+        assertEquals(WorkInfo.State.CANCELLED, state)
     }
 
     @Test fun `the production Google sign-in carries the OAuth nonce and client and preserves provider errors`() = runBlocking {

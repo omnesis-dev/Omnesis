@@ -17,6 +17,8 @@ import dev.omnesis.android.ui.home.HomeScaffoldHarnessEntryPoint
 import dev.omnesis.android.ui.home.MockGateway
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
+import dev.omnesis.android.ui.home.initializeHiltWorkManager
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +35,8 @@ class GoogleDevicesApprovalIntegrationTest {
     @get:Rule(order = 1) val compose = createComposeRule()
     private val graph get() = EntryPoints.get(ApplicationProvider.getApplicationContext<HiltTestApplication>(), HomeScaffoldHarnessEntryPoint::class.java)
     private val gateway = MockGateway()
+
+    @Before fun initializeWorkManager() { initializeHiltWorkManager() }
 
     @After fun close() {
         graph.sessionManager().beginRepair()
