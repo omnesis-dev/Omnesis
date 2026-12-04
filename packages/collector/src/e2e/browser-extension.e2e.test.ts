@@ -327,7 +327,10 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
     async () => {
       const popup = await openPage(popupUrl);
       await popup.locator("#screenshots-wrap").waitFor({ state: "visible", timeout: 20_000 });
-      await popup.locator("#screenshots-toggle").check();
+      // The switch keeps the user's choice while the worker saves it, even
+      // when the popup's opening liveness check repaints in the meantime.
+      const toggle = popup.locator("#screenshots-toggle");
+      await toggle.check();
       await expect
         .poll(
           async () =>
@@ -339,6 +342,11 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
           { timeout: 20_000 },
         )
         .toBe(true);
+      await expect
+        .poll(async () => [await toggle.isChecked(), await toggle.isEnabled()], {
+          timeout: 20_000,
+        })
+        .toEqual([true, true]);
       await popup.close();
 
       const url = `${FIXTURE_ORIGIN}/notes-shot`;

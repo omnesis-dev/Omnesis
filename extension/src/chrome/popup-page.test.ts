@@ -617,6 +617,91 @@ describe("popup — page screenshots", () => {
     );
   });
 
+  /**
+   * Opens a paired popup whose opening liveness check and screenshot write are
+   * both held, flips the switch on, and then lets the liveness check answer
+   * while the write is still in flight. Resolves once that re-render has
+   * painted the whole popup, so the switch is read after it.
+   */
+  async function flipOnWhileTheLivenessRenderLands(write: Promise<{ ok: boolean }>): Promise<{
+    popup: Popup;
+    toggle: HTMLInputElement;
+  }> {
+    let finishCheck!: (ack: { ok: true }) => void;
+    const check = new Promise<{ ok: true }>((resolve) => {
+      finishCheck = resolve;
+    });
+    let currentPageReads = 0;
+    const popup = openPopup(pairedStorage(), (chrome) => {
+      chrome.screenshotPermission = true;
+      chrome.respond = (message) =>
+        message.type === "check-now"
+          ? check
+          : message.type === "set-screenshots"
+            ? write
+            : { ok: true };
+      // The current-page read is the last step of a render, after the switch.
+      const query = chrome.api.tabs.query;
+      chrome.api.tabs.query = () => {
+        currentPageReads += 1;
+        return query();
+      };
+    });
+    await vi.waitFor(() => expect(currentPageReads).toBe(1));
+    const toggle = popup.$("screenshots-toggle") as HTMLInputElement;
+    expect(popup.$("screenshots-wrap").hidden).toBe(false);
+    expect(toggle.checked).toBe(false);
+
+    toggle.checked = true;
+    toggle.dispatchEvent(new popup.window.Event("change"));
+    await vi.waitFor(() =>
+      expect(popup.chrome.sent("set-screenshots")).toEqual([
+        { type: "set-screenshots", enabled: true },
+      ]),
+    );
+    finishCheck({ ok: true });
+    await vi.waitFor(() => expect(currentPageReads).toBe(2));
+    return { popup, toggle };
+  }
+
+  it("keeps the switch where the user put it while the setting is being saved", async () => {
+    let finishWrite!: () => void;
+    const write = new Promise<{ ok: true }>((resolve) => {
+      finishWrite = () => resolve({ ok: true });
+    });
+    const { popup, toggle } = await flipOnWhileTheLivenessRenderLands(write);
+
+    // The liveness re-render read the still-disabled stored policy; the
+    // switch keeps the pending choice and takes no second change meanwhile.
+    expect(toggle.checked).toBe(true);
+    expect(toggle.disabled).toBe(true);
+
+    popup.chrome.storage[CAPTURE_POLICY_KEY] = cachedPolicy(
+      policyBody({ screenshots: { enabled: true } }),
+    );
+    finishWrite();
+    await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+    expect(toggle.checked).toBe(true);
+    expect(popup.chrome.sent("set-screenshots")).toHaveLength(1);
+  });
+
+  it("puts the switch back and says so when the worker refuses the setting", async () => {
+    let refuseWrite!: () => void;
+    const write = new Promise<{ ok: false; reason: string }>((resolve) => {
+      refuseWrite = () => resolve({ ok: false, reason: "gateway refused" });
+    });
+    const { popup, toggle } = await flipOnWhileTheLivenessRenderLands(write);
+    expect(toggle.checked).toBe(true);
+
+    refuseWrite();
+    await waitForState(popup, "control-failed");
+    await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+    expect(toggle.checked).toBe(false);
+    expect(popup.text("warn")).toBe(
+      "The capture control did not reach the extension background worker. Reload the extension and try again.",
+    );
+  });
+
   it("does not turn screenshots on when Chrome refuses this browser the grant", async () => {
     const popup = openPopup(pairedStorage(), (chrome) => {
       chrome.grantScreenshots = false;
