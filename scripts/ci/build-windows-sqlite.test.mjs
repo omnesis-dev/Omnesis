@@ -108,7 +108,7 @@ test.each(["x64", "arm64"])(
     expect(f.calls[1].env.npm_config_nodedir).toBeUndefined();
     expect(f.calls[1].env.npm_package_config_node_gyp_arch).toBe(arch);
     expect(existsSync(f.scratch())).toBe(false);
-    expect(dirname(f.scratch())).toBe(realpathSync.native(tmpdir()));
+    expect(realpathSync.native(dirname(f.scratch()))).toBe(realpathSync.native(tmpdir()));
     expect(f.options.env.NPM_CONFIG_TARGET).toBe("wrong");
   },
 );
