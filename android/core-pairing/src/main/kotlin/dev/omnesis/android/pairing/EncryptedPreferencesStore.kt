@@ -5,6 +5,8 @@ package dev.omnesis.android.pairing
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 
 /**
  * Pairing-secrets store (the iOS Keychain analogue). Holds the complete pairing
@@ -40,27 +42,36 @@ class EncryptedPreferencesStore internal constructor(
     @Volatile
     private var migrationAttempted = false
 
-    override fun get(key: String): String? {
+    override fun get(key: String): String? = synchronized(prefs) {
         ensureMigrated()
-        val sealed = prefs.getString(key, null) ?: return null
-        return try {
+        val sealed = prefs.getString(key, null) ?: return@synchronized null
+        try {
             cipher.open(sealed)
         } catch (_: PrefsCipherException) {
             null
         }
     }
 
-    override fun set(key: String, value: String) {
+    override fun set(key: String, value: String) = synchronized(prefs) {
         ensureMigrated()
-        prefs.edit().putString(key, cipher.seal(value)).apply()
+        val sealed = try {
+            cipher.seal(value)
+        } catch (failure: Exception) {
+            // A failed first use can leave a key but no ciphertext. An update
+            // may repair that stranded key, without invalidating saved credentials.
+            if ((failure is GeneralSecurityException || failure is ProviderException || failure is PrefsCipherException) &&
+                prefs.all.isEmpty() && !legacy.exists() && cipher.discardUnusedKey()
+            ) cipher.seal(value) else throw failure
+        }
+        prefs.edit().putString(key, sealed).apply()
     }
 
-    override fun delete(key: String) {
+    override fun delete(key: String) = synchronized(prefs) {
         ensureMigrated()
         prefs.edit().remove(key).apply()
     }
 
-    override fun deleteAll() {
+    override fun deleteAll() = synchronized(prefs) {
         ensureMigrated()
         prefs.edit().clear().apply()
         // Unpair kills the legacy file too: if a migration attempt failed earlier,
@@ -69,7 +80,7 @@ class EncryptedPreferencesStore internal constructor(
         legacy.delete()
     }
 
-    override fun replaceAll(values: Map<String, String>) {
+    override fun replaceAll(values: Map<String, String>) = synchronized(prefs) {
         ensureMigrated()
         val editor = prefs.edit().clear()
         values.forEach { (key, value) -> editor.putString(key, cipher.seal(value)) }
@@ -84,7 +95,7 @@ class EncryptedPreferencesStore internal constructor(
      */
     private fun ensureMigrated() {
         if (migrationAttempted) return
-        synchronized(this) {
+        synchronized(prefs) {
             if (migrationAttempted) return
             runCatching { migrateLegacy() }
             migrationAttempted = true

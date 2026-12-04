@@ -4,6 +4,17 @@
 package dev.omnesis.android.pairing
 
 import android.content.SharedPreferences
+import java.security.InvalidKeyException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,6 +23,99 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EncryptedPreferencesStoreTest {
+
+    private object UnusableKey : SecretKey {
+        override fun getAlgorithm() = "AES"
+        override fun getFormat(): String? = null
+        override fun getEncoded(): ByteArray? = null
+    }
+
+    private class StrandedKeyBackend : KeystorePrefsCipher.Backend {
+        override val strongBoxAvailable = true
+        var stored: SecretKey? = UnusableKey
+        var discarded = 0
+        val generated = mutableListOf<Boolean>()
+        override fun load() = stored
+        override fun generate(strongBox: Boolean): SecretKey {
+            generated += strongBox
+            return (if (strongBox) UnusableKey else KeyGenerator.getInstance("AES").apply { init(256) }.generateKey())
+                .also { stored = it }
+        }
+        override fun discardNewKey() {
+            discarded++
+            stored = null
+        }
+    }
+
+    @Test fun stranded_first_use_key_is_recovered_and_pairing_reaches_the_gateway_and_persists() = runTest {
+        val backend = StrandedKeyBackend()
+        val prefs = FakeSharedPreferences()
+        val credentials = EncryptedPreferencesStore(prefs, KeystorePrefsCipher(backend), FakeLegacyPrefs())
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            assertEquals("/devices/pair", chain.request().url.encodedPath)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"device":{"id":"synthetic-device","name":"Fictional gateway","kind":"android"},"token":"synthetic-token","scopes":["read"]}""".toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+        val pairing = PairingService(credentials, clientFactory = { client })
+            .pairManually("https://gateway.example.org", "SYNTHETIC")
+        assertEquals(1, requests)
+        assertEquals("synthetic-token", pairing.token)
+        assertEquals(listOf(true, false), backend.generated)
+        // One stranded key and one unusable new StrongBox candidate were discarded.
+        assertEquals(2, backend.discarded)
+        val reloaded = EncryptedPreferencesStore(prefs, KeystorePrefsCipher(backend), FakeLegacyPrefs())
+        assertEquals(pairing, PairingService(reloaded).current())
+        assertFalse(prefs.values.values.any { "synthetic-token" in it })
+    }
+
+    @Test fun a_key_protecting_existing_ciphertext_is_never_reset_on_failure() {
+        val backend = StrandedKeyBackend().apply {
+            stored = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        }
+        val prefs = FakeSharedPreferences()
+        val credentials = EncryptedPreferencesStore(prefs, KeystorePrefsCipher(backend), FakeLegacyPrefs())
+        credentials.set("gateway.credential.v1", "synthetic existing credential")
+        val before = prefs.values.toMap()
+        backend.stored = UnusableKey
+        assertThrows(InvalidKeyException::class.java) { credentials.set("install.id", "synthetic-install") }
+        assertEquals(before, prefs.values)
+        assertEquals(0, backend.discarded)
+        assertTrue(backend.generated.isEmpty())
+    }
+
+    @Test fun pending_legacy_migration_blocks_unused_key_recovery() {
+        val backend = StrandedKeyBackend()
+        val legacy = FakeLegacyPrefs(mapOf("gateway.token" to "synthetic legacy credential"))
+        val prefs = FakeSharedPreferences()
+        val credentials = EncryptedPreferencesStore(prefs, KeystorePrefsCipher(backend), legacy)
+        assertThrows(InvalidKeyException::class.java) { credentials.set("install.id", "synthetic-install") }
+        assertTrue(legacy.exists())
+        assertTrue(prefs.values.isEmpty())
+        assertEquals(0, backend.discarded)
+    }
+
+    @Test fun two_store_instances_recover_once_without_invalidating_each_others_values() {
+        val backend = StrandedKeyBackend()
+        val prefs = FakeSharedPreferences()
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val writes = (1..2).map { index -> executor.submit {
+                EncryptedPreferencesStore(prefs, KeystorePrefsCipher(backend), FakeLegacyPrefs())
+                    .set("synthetic-$index", "value-$index")
+            } }
+            writes.forEach { it.get(5, TimeUnit.SECONDS) }
+            val credentials = EncryptedPreferencesStore(prefs, KeystorePrefsCipher(backend), FakeLegacyPrefs())
+            assertEquals("value-1", credentials.get("synthetic-1"))
+            assertEquals("value-2", credentials.get("synthetic-2"))
+            assertEquals(2, backend.discarded)
+            assertEquals(listOf(true, false), backend.generated)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
 
     // --- Fakes -------------------------------------------------------------------
 

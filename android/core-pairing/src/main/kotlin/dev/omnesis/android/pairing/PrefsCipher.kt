@@ -19,6 +19,13 @@ interface PrefsCipher {
      *   authenticated/decrypted (corrupt data, a rotated or invalidated key).
      */
     fun open(sealed: String): String
+
+    /**
+     * Discards a stranded key, when supported. The caller must hold its storage
+     * mutation lock and prove there are no sealed values or pending legacy migration.
+     * A key protecting any saved value must never be replaced this way.
+     */
+    fun discardUnusedKey(): Boolean = false
 }
 
 /** Thrown by [PrefsCipher.open] when a sealed token cannot be opened. */

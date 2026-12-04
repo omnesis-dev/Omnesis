@@ -26,6 +26,8 @@ import dev.omnesis.android.pairing.DeviceTokenRotator
 import dev.omnesis.android.pairing.KeystoreDeviceKeys
 import dev.omnesis.android.pairing.Pairing
 import dev.omnesis.android.pairing.PairingService
+import dev.omnesis.android.pairing.PairingStage
+import dev.omnesis.android.pairing.pairingOperation
 import dev.omnesis.android.pairing.PairingTlsMode
 import dev.omnesis.android.pairing.PairedGatewayRoutes
 import dev.omnesis.android.pairing.GatewayDirectCandidateDiscovery
@@ -458,14 +460,17 @@ class SessionManager @Inject constructor(
      * if the process dies in between — settles the phone's local state for it.
      */
     private suspend fun pairAndBuild(exchange: suspend () -> Pairing): Pairing {
-        phoneSetupRecord.beginPairing()
+        pairingOperation(PairingStage.PREPARE_DEVICE) { phoneSetupRecord.beginPairing() }
         val pairing = try {
             exchange()
         } catch (error: Throwable) {
-            if (pairingService.current() == null) phoneSetupRecord.clearPairingPending()
+            // Cleanup must never replace the failure (including cancellation) we are reporting.
+            runCatching {
+                if (pairingService.current() == null) phoneSetupRecord.clearPairingPending()
+            }
             throw error
         }
-        rebuild()
+        pairingOperation(PairingStage.ACTIVATE_SESSION) { rebuild() }
         return pairing
     }
 

@@ -4,6 +4,10 @@
 package dev.omnesis.android.ui.pairing
 
 import dev.omnesis.android.pairing.PairingPayloadException
+import dev.omnesis.android.pairing.PairingOperationException
+import dev.omnesis.android.pairing.PairingStage
+import java.security.KeyStoreException
+import java.security.InvalidKeyException
 import dev.omnesis.android.transport.GatewayException
 import java.io.IOException
 import java.net.ConnectException
@@ -61,9 +65,9 @@ class PairingErrorsTest {
     }
 
     @Test
-    fun `any other gateway error carries the gateway's message`() {
+    fun `an unrecognized gateway error carries a safe HTTP reference`() {
         assertEquals(
-            "Pairing didn't finish: the gateway is shutting down.",
+            "The pairing service is temporarily unavailable (HTTP 500). Try again in a few minutes. Reference: PAIR-UNKNOWN-HTTP-500.",
             pairingErrorMessage(GatewayException.ServerError(500, "the gateway is shutting down"), host),
         )
     }
@@ -80,12 +84,10 @@ class PairingErrorsTest {
     fun `an error with nothing readable never shows a raw description`() {
         listOf(
             IllegalStateException("kotlin.IllegalStateException: pairing persisted but could not be read back"),
-            GatewayException.ServerError(502, "<html><body>Bad Gateway</body></html>"),
-            GatewayException.Decoding("failed to decode DevicePairResponse"),
             GatewayException.Network(IOException("unexpected end of stream")),
         ).forEach { error ->
             val message = pairingErrorMessage(error, host)
-            assertEquals(PAIRING_FAILED_MESSAGE, message)
+            assertEquals("$PAIRING_FAILED_MESSAGE Reference: ${pairingDiagnosticReference(error)}.", message)
             assertFalse(message.contains("Exception"))
         }
     }
@@ -128,8 +130,72 @@ class PairingErrorsTest {
         assertEquals(PairingFailure.Message(PAIRING_CODE_USED_MESSAGE), pairingFailure(spent, host, tailnet = true))
         val other = GatewayException.ServerError(500, "the gateway is shutting down")
         assertEquals(
-            PairingFailure.Message("Pairing didn't finish: the gateway is shutting down."),
+            PairingFailure.Message("The pairing service is temporarily unavailable (HTTP 500). Try again in a few minutes. Reference: PAIR-UNKNOWN-HTTP-500."),
             pairingFailure(other, host, tailnet = true),
         )
     }
+    @Test
+    fun `wrapped known errors keep their established messages and Tailscale state`() {
+        val spent = PairingOperationException(PairingStage.EXCHANGE, GatewayException.ServerError(400, "invalid or expired pairing code"))
+        assertEquals(PAIRING_CODE_USED_MESSAGE, pairingErrorMessage(spent, host))
+        val certificate = PairingOperationException(PairingStage.EXCHANGE, SSLPeerUnverifiedException("synthetic mismatch"))
+        assertEquals(PAIRING_CERTIFICATE_MESSAGE, pairingErrorMessage(certificate, host))
+        val offline = PairingOperationException(PairingStage.EXCHANGE, UnknownHostException("synthetic private host"))
+        assertEquals(PairingFailure.TailnetUnreachable, pairingFailure(offline, host, tailnet = true))
+        assertEquals(pairingErrorMessage(offline.cause!!, host), pairingErrorMessage(offline, host))
+    }
+
+    @Test
+    fun `safe references distinguish HTTP storage response and activation failures`() {
+        val failures = listOf(
+            PairingOperationException(PairingStage.PREPARE_DEVICE, KeyStoreException("synthetic secret")) to "PAIR-PREPARE-STORAGE",
+            PairingOperationException(PairingStage.PREPARE_DEVICE, InvalidKeyException("synthetic secret")) to "PAIR-PREPARE-STORAGE",
+            PairingOperationException(PairingStage.EXCHANGE, GatewayException.Unauthorized()) to "PAIR-EXCHANGE-HTTP-401",
+            PairingOperationException(PairingStage.EXCHANGE, GatewayException.Forbidden("synthetic secret")) to "PAIR-EXCHANGE-HTTP-403",
+            PairingOperationException(PairingStage.EXCHANGE, GatewayException.NotFound("synthetic secret")) to "PAIR-EXCHANGE-HTTP-404",
+            PairingOperationException(PairingStage.EXCHANGE, GatewayException.Decoding("synthetic secret")) to "PAIR-EXCHANGE-RESPONSE",
+            PairingOperationException(PairingStage.EXCHANGE, GatewayException.Network(IOException("synthetic secret"))) to "PAIR-EXCHANGE-NETWORK",
+            PairingOperationException(PairingStage.SAVE_CREDENTIALS, IllegalStateException("synthetic secret")) to "PAIR-SAVE-STORAGE",
+            PairingOperationException(PairingStage.ACTIVATE_SESSION, IllegalStateException("synthetic secret")) to "PAIR-ACTIVATE-OTHER",
+        )
+        for ((failure, reference) in failures) {
+            assertEquals(reference, pairingDiagnosticReference(failure))
+            val screen = pairingErrorMessage(failure, host)
+            org.junit.Assert.assertTrue(screen.contains("Reference: $reference."))
+            assertFalse(screen.contains("synthetic secret"))
+            assertFalse(pairingDiagnosticLog(failure).contains("synthetic secret"))
+        }
+    }
+
+    @Test
+    fun `HTTP outages rate limits and other rejections identify the next action`() {
+        val cases = listOf(
+            503 to "The pairing service is temporarily unavailable (HTTP 503). Try again in a few minutes.",
+            502 to "The pairing service is temporarily unavailable (HTTP 502). Try again in a few minutes.",
+            429 to "Too many pairing attempts (HTTP 429). Wait a minute and try again.",
+            400 to "The pairing service rejected the request (HTTP 400). Check the gateway address and pairing code, then try again.",
+            409 to "The pairing service rejected the request (HTTP 409). Check the gateway address and pairing code, then try again.",
+        )
+        for ((status, copy) in cases) {
+            val failure = PairingOperationException(PairingStage.EXCHANGE, GatewayException.ServerError(status, "<html>synthetic proxy response</html>"))
+            assertEquals("$copy Reference: PAIR-EXCHANGE-HTTP-$status.", pairingErrorMessage(failure, host))
+        }
+    }
+
+    @Test
+    fun `remote bodies and exception details never enter fallback copy or log metadata`() {
+        val secret = "https://private.example.org?token=synthetic-secret"
+        val failures = listOf(
+            GatewayException.ServerError(500, secret),
+            GatewayException.ServerError(503, "<html>$secret</html>"),
+            GatewayException.Forbidden(secret),
+            GatewayException.Decoding(secret, IllegalArgumentException(secret)),
+            IllegalStateException(secret),
+        )
+        for (failure in failures) {
+            assertFalse(pairingErrorMessage(failure, host).contains(secret))
+            assertFalse(pairingDiagnosticLog(failure).contains(secret))
+        }
+    }
+
 }

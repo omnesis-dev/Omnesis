@@ -8,6 +8,9 @@ import dev.omnesis.android.transport.DeviceCapabilities
 import dev.omnesis.android.transport.HostedSourceContract
 import dev.omnesis.android.transport.SourceMultiDeviceMode
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CancellationException
+import dev.omnesis.android.transport.GatewayException
+import java.security.KeyStoreException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
@@ -68,6 +71,72 @@ class PairingServiceTest {
     }.build()
 
     private fun baseUrl() = "https://gateway.example.com"
+
+    @Test
+    fun deviceStorageFailureIsReportedBeforeAnyRequest() = runTest {
+        val failure = KeyStoreException("synthetic key failure")
+        val backing = InMemoryStore()
+        val store = object : SecureStore by backing {
+            override fun set(key: String, value: String) { throw failure }
+        }
+        val reported = runCatching { service(store).pairManually(baseUrl(), "SYNTHETIC") }.exceptionOrNull()
+        assertTrue(reported is PairingOperationException)
+        assertEquals(PairingStage.PREPARE_DEVICE, (reported as PairingOperationException).stage)
+        assertTrue(reported.cause === failure)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun rejectedRequestKeepsItsHttpFailureAndExchangeStage() = runTest {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("<html>synthetic refusal</html>"))
+        val reported = runCatching {
+            service(InMemoryStore()).pairManually(baseUrl(), "SYNTHETIC")
+        }.exceptionOrNull() as PairingOperationException
+        assertEquals(PairingStage.EXCHANGE, reported.stage)
+        assertTrue(reported.cause is GatewayException.Forbidden)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun unreadableSuccessResponseIsAnExchangeFailureWithoutASavedCredential() = runTest {
+        server.enqueue(MockResponse().setBody("<html>synthetic challenge</html>"))
+        val store = InMemoryStore()
+        val reported = runCatching { service(store).pairManually(baseUrl(), "SYNTHETIC") }
+            .exceptionOrNull() as PairingOperationException
+        assertEquals(PairingStage.EXCHANGE, reported.stage)
+        assertTrue(reported.cause is GatewayException.Decoding)
+        assertNull(service(store).current())
+    }
+
+    @Test
+    fun savingFailureIsDistinguishedFromASuccessfulExchange() = runTest {
+        server.enqueue(MockResponse().setBody("""{"device":{"id":"synthetic-device"},"token":"synthetic-token"}"""))
+        val backing = InMemoryStore()
+        val failure = KeyStoreException("synthetic storage failure")
+        val store = object : SecureStore by backing {
+            override fun set(key: String, value: String) {
+                if (key == "gateway.credential.v1") throw failure
+                backing.set(key, value)
+            }
+        }
+        val reported = runCatching { service(store).pairManually(baseUrl(), "SYNTHETIC") }
+            .exceptionOrNull() as PairingOperationException
+        assertEquals(PairingStage.SAVE_CREDENTIALS, reported.stage)
+        assertTrue(reported.cause === failure)
+        assertEquals(1, server.requestCount)
+        assertNull(service(store).current())
+    }
+
+    @Test
+    fun cancellingPreparationDoesNotWrapOrSendThePairing() = runTest {
+        val cancelled = CancellationException("synthetic cancellation")
+        val store = object : SecureStore by InMemoryStore() {
+            override fun set(key: String, value: String) { throw cancelled }
+        }
+        val reported = runCatching { service(store).pairManually(baseUrl(), "SYNTHETIC") }.exceptionOrNull()
+        assertTrue(reported === cancelled)
+        assertEquals(0, server.requestCount)
+    }
 
     @Test
     fun stableKeyPinPersistsSeparatelyAndCannotBeReinterpretedAsLeafTrust() = runTest {
