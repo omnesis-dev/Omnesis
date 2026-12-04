@@ -10,6 +10,7 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { undoTask } from "../api.js";
 import { navigate } from "../lib/router.js";
+import { t } from "../lib/i18n.js";
 import { noteAgentDisplay, noteChangeHref, noteUndoErrorMessage } from "../lib/note-agent.js";
 
 const TOAST_MS = 6000;
@@ -32,7 +33,7 @@ export function NoteAgentReceipt({ agent }) {
       const result = await undoTask(seq);
       setUndone((current) => new Set(current).add(seq));
       clearTimeout(timer.current);
-      setToast(result?.receipt?.text || "Undone");
+      setToast(result?.receipt?.text || t("agent.noteReceipt.undone"));
       timer.current = setTimeout(() => setToast(null), TOAST_MS);
     } catch (err) {
       setError(noteUndoErrorMessage(err));
@@ -57,7 +58,7 @@ export function NoteAgentReceipt({ agent }) {
           ${href
             ? html`<a
                 href=${href}
-                title="Open Tasks"
+                title=${t("agent.noteReceipt.openTasks")}
                 onClick=${(e) => {
                   if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                   e.preventDefault();
@@ -66,15 +67,15 @@ export function NoteAgentReceipt({ agent }) {
               >${change.text}</a>`
             : html`<span>${change.text}</span>`}
           ${isUndone
-            ? html`<span class="note-agent-undone">Undone</span>`
+            ? html`<span class="note-agent-undone">${t("agent.noteReceipt.undone")}</span>`
             : change.undoSeq != null &&
               html`<button
                 type="button"
                 class="btn-tiny note-agent-undo"
-                aria-label=${`Undo: ${change.text}`}
+                aria-label=${t("agent.noteReceipt.undoAria", { text: change.text })}
                 disabled=${busySeq !== null}
                 onClick=${() => undo(change.undoSeq)}
-              >${busySeq === change.undoSeq ? "Undoing…" : "Undo"}</button>`}
+              >${busySeq === change.undoSeq ? t("agent.noteReceipt.undoing") : t("agent.noteReceipt.undo")}</button>`}
         </li>`;
       })}
     </ul>`}
@@ -86,7 +87,7 @@ export function NoteAgentReceipt({ agent }) {
         event.preventDefault();
         navigate(display.conversationHref);
       }}
-    >Continue in chat</a>`}
+    >${t("agent.noteReceipt.continueInChat")}</a>`}
     ${error && html`<div class="note-agent-error" role="alert">${error}</div>`}
     ${toast && html`<div class="toast" role="status" aria-live="polite">${toast}</div>`}
   </div>`;

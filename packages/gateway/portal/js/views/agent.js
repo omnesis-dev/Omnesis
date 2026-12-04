@@ -23,6 +23,7 @@
  */
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 
 import { conversationDraftRevision, migrateLandingDraft, migrateClarificationDraft, submissionForRetry, clearPendingSubmission, readPendingSubmission, readConversationDraft, writeConversationDraft, clearConversationDraft } from "../lib/conversation-draft.js";
@@ -78,7 +79,7 @@ export function agentComposerDisabled(sessionId, agentConfig, pending = false) {
 export async function requestAgentCancel(client, sessionId) {
   const result = await client.cancel(sessionId);
   if (result?.ok !== true) {
-    throw new Error("The gateway did not confirm the stop request.");
+    throw new Error(t("agent.view.stopNotConfirmed"));
   }
   return result;
 }
@@ -89,7 +90,7 @@ export async function requestConversationSubmission(client, sessionId, submissio
     return await client.submitMessage(sessionId, submission);
   } catch (error) {
     if (error.status !== 404) throw error;
-    if (busy) throw new Error("This gateway needs an update to accept follow-ups while working.");
+    if (busy) throw new Error(t("agent.view.followUpNeedsUpdate"));
     return client.sendMessage(sessionId, submission.text, { deepResearch: submission.deepResearch === true });
   }
 }
@@ -113,7 +114,7 @@ export function AgentActionError({ message, onDismiss }) {
     <span>${message}</span>
     <button
       type="button"
-      aria-label="Dismiss action error"
+      aria-label=${t("agent.view.dismissActionError")}
       onClick=${onDismiss}
     >×</button>
   </div>`;
@@ -211,10 +212,10 @@ function ContextWindowExceededCard({ onNewConversation }) {
   return html`
     <div class="agent-context-limit" role="status">
       <div>
-        <strong>Context window reached</strong>
+        <strong>${t("agent.view.contextWindowReached")}</strong>
         <p>${CONTEXT_WINDOW_MESSAGE}</p>
       </div>
-      <button type="button" onClick=${onNewConversation}>New conversation</button>
+      <button type="button" onClick=${onNewConversation}>${t("agent.view.newConversation")}</button>
     </div>
   `;
 }
@@ -1070,7 +1071,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
       const result = await requestConversationSubmission(clientRef.current, sessionId, submission, state.busy);
       if (result?.submission?.status === "failed") {
         clearPendingSubmission(sessionId, submission.clientMessageId);
-        throw new Error(result.submission.error || "The message failed. Send again to retry.");
+        throw new Error(result.submission.error || t("agent.view.messageFailed"));
       }
       // An older gateway answered through the legacy send route, whose
       // response carries the stamped id instead of a submission receipt.
@@ -1155,7 +1156,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
   if (state.fatalError) {
     return html`
       <div class="agent-error-page">
-        <h2>Agent unavailable</h2>
+        <h2>${t("agent.view.unavailableTitle")}</h2>
         <p class="agent-error-detail">${state.fatalError}</p>
       </div>
     `;
@@ -1201,7 +1202,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
                         label: `Conversation ${state.sessionId}`,
                       }}
                       developer=${true}
-                      title="Flag this conversation"
+                      title=${t("agent.view.flagConversation")}
                     />`
                   : null}
               </div>
@@ -1210,8 +1211,8 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
           ${state.notFoundConvoId
             ? html`
               <div class="agent-notfound-banner">
-                <span>Conversation not found. It may have been deleted.</span>
-                <button onClick=${newConversation}>+ New</button>
+                <span>${t("agent.view.notFound")}</span>
+                <button onClick=${newConversation}>${t("agent.view.newShort")}</button>
               </div>
             `
             : null}
@@ -1226,7 +1227,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
             ? html`
               <div class="agent-hero">
                 <span class="agent-hero-mark" aria-hidden="true"></span>
-                <h1 class="agent-hero-headline">Ask Omnesis about your corpus</h1>
+                <h1 class="agent-hero-headline">${t("agent.view.heroHeadline")}</h1>
                 <div class="agent-hero-composer">
               <${ConversationControls}
                 controls=${visibleControls?.sessionId === state.sessionId ? visibleControls : null}
@@ -1300,7 +1301,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
 
 
               ${editPrompt ? html`<div class="agent-edit-notice">Editing as a new message. The original exchange stays in this conversation.
-                <button type="button" onClick=${() => { writeConversationDraft(`${composerDraftKey}:edit`, ""); setEditPrompt(null); }}>Cancel edit</button>
+                <button type="button" onClick=${() => { writeConversationDraft(`${composerDraftKey}:edit`, ""); setEditPrompt(null); }}>${t("agent.view.cancelEdit")}</button>
               </div>` : null}
               ${state.terminalFailure
                 ? html`<${ContextWindowExceededCard}
@@ -1321,7 +1322,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
                     onCancel=${cancel}
                     experimental=${experimental}
                     autoFocus=${isTaskThread && state.turns.length === 0}
-                    placeholder=${isBriefThread ? "Reply about today's brief…" : isTaskThread ? "Ask about this task…" : null}
+                    placeholder=${isBriefThread ? t("agent.view.briefPlaceholder") : isTaskThread ? t("agent.view.taskPlaceholder") : null}
                   />`}
             `}
         </section>
@@ -1342,12 +1343,12 @@ function ConversationsRail({ collapsed, onToggle, conversations, activeId, onSel
   return html`
     <aside class=${`agent-rail${collapsed ? " collapsed" : ""}`}>
       <div class="agent-rail-header">
-        <button class="agent-rail-toggle" title=${collapsed ? "Expand" : "Collapse"} onClick=${onToggle}>
+        <button class="agent-rail-toggle" title=${collapsed ? t("agent.view.railExpand") : t("agent.view.railCollapse")} onClick=${onToggle}>
           ${collapsed ? "›" : "‹"}
         </button>
-        ${!collapsed ? html`<span>Conversations</span>` : null}
+        ${!collapsed ? html`<span>${t("agent.view.conversations")}</span>` : null}
         ${!collapsed
-          ? html`<button class="agent-rail-new" onClick=${onNew} title="Start a fresh conversation">+ New</button>`
+          ? html`<button class="agent-rail-new" onClick=${onNew} title=${t("agent.view.startFreshTitle")}>${t("agent.view.newShort")}</button>`
           : null}
       </div>
       ${!collapsed && error
@@ -1357,7 +1358,7 @@ function ConversationsRail({ collapsed, onToggle, conversations, activeId, onSel
         ? html`
           <div class="agent-rail-list">
             ${(conversations?.length ?? 0) === 0
-              ? html`<div class="agent-rail-empty">No prior conversations yet.</div>`
+              ? html`<div class="agent-rail-empty">${t("agent.view.noPriorConversations")}</div>`
               : conversations.map((c) => html`
                 <div
                   key=${c.id}
@@ -1367,7 +1368,7 @@ function ConversationsRail({ collapsed, onToggle, conversations, activeId, onSel
                 >
                   <div class="agent-rail-item-title">
                     ${c.pinned
-                      ? html`<span class="agent-rail-item-pin" aria-label="Pinned" title="Pinned">${RAIL_PIN_ICON}</span>`
+                      ? html`<span class="agent-rail-item-pin" aria-label=${t("agent.view.pinned")} title=${t("agent.view.pinned")}>${RAIL_PIN_ICON}</span>`
                       : null}
                     ${c.title || "(untitled)"}
                   </div>
@@ -1380,8 +1381,8 @@ function ConversationsRail({ collapsed, onToggle, conversations, activeId, onSel
                     ? html`<button
                         class="agent-rail-item-delete"
                         onClick=${(e) => { e.stopPropagation(); if (confirm("Delete this conversation?")) onDelete(c.id); }}
-                        title="Delete"
-                        aria-label="Delete">
+                        title=${t("agent.view.delete")}
+                        aria-label=${t("agent.view.delete")}>
                         ×
                       </button>`
                     : null}
@@ -1429,14 +1430,14 @@ export function WatchFiringContextCard({ snapshot, watchId }) {
         <path d="M8 2a4 4 0 0 0-4 4c0 2.5-1 3.5-1 3.5h10S12 8.5 12 6a4 4 0 0 0-4-4Z" />
         <path d="M6.5 12a1.5 1.5 0 0 0 3 0" />
       </svg>
-      <span>Watch fired</span>
-      ${href ? html`<span class="agent-context-card-open" aria-hidden="true">View watch ›</span>` : null}
+      <span>${t("agent.view.watchFired")}</span>
+      ${href ? html`<span class="agent-context-card-open" aria-hidden="true">${t("agent.view.viewWatch")}</span>` : null}
     </div>
     <div class="agent-context-card-title">${snapshot.name}</div>
     <div class="agent-context-card-description">
       <!-- A heading, not a sentence stem: the condition is quoted verbatim
            in the operator's own words, often first person. -->
-      <strong>Watching for</strong> ${snapshot.condition}
+      <strong>${t("agent.view.watchingFor")}</strong> ${snapshot.condition}
     </div>
     <div class="agent-context-card-description">
       <code>${Number.isNaN(firedAt.getTime()) ? "" : firedAt.toLocaleString()}</code>
@@ -1474,8 +1475,8 @@ export function TaskContextCard({ snapshot, taskId }) {
         <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
         <path d="m5.5 8 1.75 1.75L10.5 6.5" />
       </svg>
-      <span>About this task</span>
-      ${href ? html`<span class="agent-context-card-open" aria-hidden="true">Open task ›</span>` : null}
+      <span>${t("agent.view.aboutThisTask")}</span>
+      ${href ? html`<span class="agent-context-card-open" aria-hidden="true">${t("agent.view.openTask")}</span>` : null}
     </div>
     <div class="agent-context-card-title">${snapshot.title}</div>
     ${facts.length > 0
