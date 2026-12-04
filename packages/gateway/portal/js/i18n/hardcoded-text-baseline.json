@@ -1,5 +1,5 @@
 {
-  "app.js": 32,
+  "app.js": 4,
   "components/agent-promo.js": 4,
   "components/agent/brief-thread.js": 12,
   "components/agent/conversation-controls.js": 9,
@@ -149,7 +149,6 @@
   "views/remote-access/step-frame.js": 2,
   "views/remote-access/summary.js": 20,
   "views/search.js": 71,
-  "views/settings.js": 7,
   "views/source-recent.js": 17,
   "views/sources.js": 55,
   "views/sql.js": 21,

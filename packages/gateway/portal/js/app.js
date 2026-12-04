@@ -39,6 +39,8 @@ import {
   loadLocale,
   observeLocalePreference,
   setLocalePreference,
+  t,
+  tRich,
 } from "./lib/i18n.js";
 import { isPlainNavigation, routeLabel, routeDestination } from "./lib/navigation.js";
 import { DevAnnotationButton } from "./components/dev-annotation-button.js";
@@ -121,9 +123,9 @@ class ErrorBoundary extends Component {
     if (this.state.error) {
       return html`
         <div class="error-card" role="alert">
-          <h2>Something went wrong</h2>
+          <h2>${t("shell.error.title")}</h2>
           <p>${this.state.error.message ?? String(this.state.error)}</p>
-          <button class="sql-run-btn" onClick=${() => location.reload()}>Reload</button>
+          <button class="sql-run-btn" onClick=${() => location.reload()}>${t("shell.error.reload")}</button>
         </div>
       `;
     }
@@ -161,10 +163,10 @@ function LoginView({ reason } = {}) {
       if (result.ok) {
         window.location.reload();
       } else {
-        setError(result.error || "Invalid token");
+        setError(result.error || t("shell.login.invalidToken"));
       }
     } catch {
-      setError("Failed to connect");
+      setError(t("shell.login.failedConnect"));
     }
     setLoading(false);
   };
@@ -172,17 +174,17 @@ function LoginView({ reason } = {}) {
   return html`
     <div class="login-container">
       <div class="login-card">
-        <span class="login-logo omnesis-mark" style="width:72px;height:72px" role="img" aria-label="Omnesis"></span>
+        <span class="login-logo omnesis-mark" style="width:72px;height:72px" role="img" aria-label=${t("shell.login.logoLabel")}></span>
         <h1 class="login-title">Omnesis</h1>
         ${reason
           ? html`<p class="login-subtitle login-reason">${reason}</p>`
-          : !collapsed && html`<p class="login-subtitle">Enter an API token or a pairing code to continue</p>`}
+          : !collapsed && html`<p class="login-subtitle">${t("shell.login.subtitle")}</p>`}
         ${!collapsed && html`<form onSubmit=${handleSubmit}>
           <input
             type="password"
             class="login-input"
-            placeholder="omn_… or pairing code"
-            aria-label="API token or pairing code"
+            placeholder=${t("shell.login.tokenPlaceholder")}
+            aria-label=${t("shell.login.tokenLabel")}
             value=${token}
             onInput=${(e) => setToken(e.target.value)}
             autofocus
@@ -190,17 +192,20 @@ function LoginView({ reason } = {}) {
           />
           ${error && html`<p class="login-error">${error}</p>`}
           <button type="submit" class="login-button" disabled=${loading || !token.trim()}>
-            ${loading ? "Authenticating..." : "Log in"}
+            ${loading ? t("shell.login.authenticating") : t("shell.login.submit")}
           </button>
         </form>`}
         <${CloudPairingLogin} onReady=${() => setAccountSignIn(true)} />
         ${collapsed
           ? html`<button type="button" class="cloud-pairing-quiet" onClick=${() => setShowForm(true)}>
-              Have a pairing code? Enter it
+              ${t("shell.login.hasPairingCode")}
             </button>`
           : html`<p class="login-hint">
-              Your default token is in <code>~/.config/omnesis/token</code>, or run
-              ${" "}<code>omnesis devices pair</code> with <code>kind=portal</code> for a one-shot code.
+              ${tRich("shell.login.hint", {
+                tokenPath: html`<code>~/.config/omnesis/token</code>`,
+                pairCommand: html`<code>omnesis devices pair</code>`,
+                kindFlag: html`<code>kind=portal</code>`,
+              })}
             </p>`}
       </div>
     </div>
@@ -213,17 +218,17 @@ function LoginView({ reason } = {}) {
 // integration can require an operator decision in normal operation. Tasks
 // appear once /status says the gateway serves them (`tasks.available`).
 const NAV_ITEMS = [
-  { view: "agent", href: "/portal/agent", label: "Ask", icon: "agent", isNewConvo: true },
-  { view: "search", href: "/portal/search", label: "Search", icon: "search" },
-  { view: "sources", href: "/portal/sources", label: "Sources", icon: "sources" },
-  { view: "people", href: "/portal/people", label: "People", icon: "people" },
-  { view: "capture", href: "/portal/capture", label: "Tell Omnesis", icon: "capture" },
-  { view: "recordings", href: "/portal/recordings", label: "Recordings", icon: "recordings", lab: "recordings" },
-  { view: "tasks", href: "/portal/tasks", label: "Tasks", icon: "tasks", requiresTasks: true },
-  { view: "watches", href: "/portal/watches", label: "Watches", icon: "watches", lab: "watches" },
-  { view: "privacy", href: "/portal/audit", label: "Audit", icon: "privacy" },
-  { view: "debug", href: "/portal/debug", label: "Debug", icon: "debug" },
-  { view: "settings", href: "/portal/settings", label: "Settings", icon: "settings" },
+  { view: "agent", href: "/portal/agent", labelKey: "shell.nav.agent", icon: "agent", isNewConvo: true },
+  { view: "search", href: "/portal/search", labelKey: "shell.nav.search", icon: "search" },
+  { view: "sources", href: "/portal/sources", labelKey: "shell.nav.sources", icon: "sources" },
+  { view: "people", href: "/portal/people", labelKey: "shell.nav.people", icon: "people" },
+  { view: "capture", href: "/portal/capture", labelKey: "shell.nav.capture", icon: "capture" },
+  { view: "recordings", href: "/portal/recordings", labelKey: "shell.nav.recordings", icon: "recordings", lab: "recordings" },
+  { view: "tasks", href: "/portal/tasks", labelKey: "shell.nav.tasks", icon: "tasks", requiresTasks: true },
+  { view: "watches", href: "/portal/watches", labelKey: "shell.nav.watches", icon: "watches", lab: "watches" },
+  { view: "privacy", href: "/portal/audit", labelKey: "shell.nav.privacy", icon: "privacy" },
+  { view: "debug", href: "/portal/debug", labelKey: "shell.nav.debug", icon: "debug" },
+  { view: "settings", href: "/portal/settings", labelKey: "shell.nav.settings", icon: "settings" },
 ];
 
 // Sidebar nav icons. Each one is decorative — the adjacent
@@ -321,7 +326,7 @@ function App() {
     loadPage: async ({ limit, cursor }) => {
       const path = conversationListPath({ limit, cursor, query: conversationQuery });
       const res = await apiFetch(path, { cache: "no-store" });
-      if (!res.ok) throw new Error("Conversations are unavailable.");
+      if (!res.ok) throw new Error(t("shell.convos.unavailable"));
       const body = await res.json();
       return {
         items: body?.conversations ?? [],
@@ -605,7 +610,7 @@ function App() {
 
   const handleDeleteConvo = async (id) => {
     setMenuOpenId(null);
-    if (!confirm("Delete this conversation? This cannot be undone.")) return;
+    if (!confirm(t("shell.convos.deleteConfirm"))) return;
     const removedIndex = conversationPage.items.findIndex((conversation) => conversation.id === id);
     const removedConversation = conversationPage.items[removedIndex];
     try {
@@ -626,7 +631,7 @@ function App() {
       });
     } catch (err) {
       console.error("[portal] failed to delete conversation", err);
-      alert(`Couldn't delete conversation: ${err.message ?? String(err)}`);
+      alert(t("shell.convos.deleteError", { error: err.message ?? String(err) }));
     }
   };
 
@@ -640,7 +645,7 @@ function App() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch (err) {
       console.error("[portal] failed to update conversation pin", err);
-      alert(`Couldn't ${pinned ? "pin" : "unpin"} conversation: ${err.message ?? String(err)}`);
+      alert(t(pinned ? "shell.convos.pinError" : "shell.convos.unpinError", { error: err.message ?? String(err) }));
       return;
     }
     // Optimistically reflect the new pin state; the broadcast then triggers
@@ -673,7 +678,7 @@ function App() {
   };
 
   if (sessionExpired) {
-    return html`<${LoginView} reason="Your session expired. Log in again to continue." />`;
+    return html`<${LoginView} reason=${t("shell.login.sessionExpired")} />`;
   }
 
   // A client opened this window to ask one question, so it gets one question.
@@ -685,7 +690,7 @@ function App() {
       <div class="consent-layout">
         <div class="consent-brand">
           <span class="omnesis-mark" style="width:28px;height:28px" aria-hidden="true"></span>
-          <span>OMNESIS</span>
+          <span>${t("shell.brand.name")}</span>
         </div>
         <main class="consent-main">
           <${AccessView}
@@ -700,13 +705,13 @@ function App() {
 
   return html`
     <div class="app-layout portal-mobile-shell">
-      <a class="skip-link" href="#portal-main">Skip to main content</a>
+      <a class="skip-link" href="#portal-main">${t("shell.skipToMain")}</a>
       <aside class="app-sidebar">
-        <a class="sidebar-brand" aria-label="Omnesis home" href="/portal/" onClick=${(e) => { if (isPlainNavigation(e)) { e.preventDefault(); navigate("/portal/"); } }}>
+        <a class="sidebar-brand" aria-label=${t("shell.brand.home")} href="/portal/" onClick=${(e) => { if (isPlainNavigation(e)) { e.preventDefault(); navigate("/portal/"); } }}>
           <span class="omnesis-mark" style="width:32px;height:32px" aria-hidden="true"></span>
           <div class="sidebar-brand-text">
-            <span class="sidebar-brand-name">OMNESIS</span>
-            <span class="sidebar-brand-sub">Personal index</span>
+            <span class="sidebar-brand-name">${t("shell.brand.name")}</span>
+            <span class="sidebar-brand-sub">${t("shell.brand.sub")}</span>
           </div>
         </a>
 
@@ -715,17 +720,17 @@ function App() {
           class="debug-mobile-navigation-toggle"
           ref=${mobileNavigationButton}
           type="button"
-          aria-label=${mobileNavigationOpen ? "Close navigation" : "Open navigation"}
+          aria-label=${mobileNavigationOpen ? t("shell.nav.close") : t("shell.nav.open")}
           aria-expanded=${mobileNavigationOpen}
           aria-controls="global-navigation-panel"
           onClick=${() => setMobileNavigationOpen((open) => !open)}
         ><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
           ${mobileNavigationOpen ? html`<path d="M4 4l8 8M12 4l-8 8"/>` : html`<path d="M2 4h12M2 8h12M2 12h12"/>`}
-        </svg> Menu</button>
+        </svg> ${t("shell.nav.menu")}</button>
         <div id="global-navigation-panel" class=${`global-navigation-panel${mobileNavigationOpen ? " is-open" : ""}`}>
         ${demo === false && html`<${TestInstanceCard} instance=${testInstance} />`}
 
-        <nav class="sidebar-nav" aria-label="Main navigation">
+        <nav class="sidebar-nav" aria-label=${t("shell.nav.label")}>
           ${NAV_ITEMS.filter(
             (item) => (!item.lab || lab[item.lab]) && (!item.requiresTasks || tasksAvailable),
           ).map((item) => {
@@ -757,9 +762,9 @@ function App() {
               >
                 <span class="sidebar-icon">${ICONS[item.icon]}</span>
                 <span class="sidebar-label"
-                  >${item.view === "tasks" ? countLabel(item.label, openTasksToday) : item.label}</span
+                  >${item.view === "tasks" ? countLabel(t(item.labelKey), openTasksToday) : t(item.labelKey)}</span
                 >
-                ${storageWarning ? html`<${WarningTriangle} label="Storage needs attention" />` : modelWarning && html`<${WarningTriangle} label="Models need attention" />`}
+                ${storageWarning ? html`<${WarningTriangle} label=${t("shell.attention.storage")} />` : modelWarning && html`<${WarningTriangle} label=${t("shell.attention.models")} />`}
                 ${waiting && html`<${AttentionIcon} label=${waiting.label} />`}
               </a>
             `;
@@ -773,8 +778,8 @@ function App() {
             <span class="sidebar-convos-search-icon">${ICONS.search}</span>
             <input
             type="search"
-            placeholder="Search conversations"
-            aria-label="Search conversations"
+            placeholder=${t("shell.convos.searchPlaceholder")}
+            aria-label=${t("shell.convos.searchLabel")}
             maxlength=${MAX_CONVERSATION_QUERY_LENGTH}
             value=${conversationSearchInput}
             onInput=${(e) => setConversationSearchInput(e.currentTarget.value)}
@@ -790,8 +795,8 @@ function App() {
             ${conversations.length === 0 && !conversationPage.error
               ? html`<div class="sidebar-convos-empty">
                   ${conversationPage.loading
-                    ? conversationQuery ? "Searching…" : "Loading conversations…"
-                    : conversationQuery ? "No conversations match." : "No conversations yet."}
+                    ? conversationQuery ? t("shell.convos.searching") : t("shell.convos.loading")
+                    : conversationQuery ? t("shell.convos.noMatch") : t("shell.convos.empty")}
                 </div>`
               : orderSidebarConversations(conversations, conversationQuery).map((c) => {
                 const isActive = activeConvoId === c.id;
@@ -810,33 +815,33 @@ function App() {
                       href=${`/portal/agent/${encodeURIComponent(c.id)}`}
                       aria-current=${isActive ? "page" : undefined}
                       onClick=${(e) => { if (isPlainNavigation(e)) { e.preventDefault(); navigate(`/portal/agent/${encodeURIComponent(c.id)}`); } }}
-                      title=${c.title || "(untitled)"}
+                      title=${c.title || t("shell.convos.untitled")}
                     >
                       ${isUnread
                         ? html`<span class="sidebar-convo-unread" aria-hidden="true"></span
-                            ><span class="sr-only">Unread. </span>`
+                            ><span class="sr-only">${t("shell.convos.unreadSr")}</span>`
                         : null}
                       ${c.pinned
-                        ? html`<span class="sidebar-convo-pin" aria-label="Pinned" title="Pinned">${PIN_ICON}</span>`
+                        ? html`<span class="sidebar-convo-pin" aria-label=${t("shell.convos.pinned")} title=${t("shell.convos.pinned")}>${PIN_ICON}</span>`
                         : null}
-                      <span class=${`sidebar-convo-title${isUnread ? " unread" : ""}`}>${c.title || "(untitled)"}</span>
+                      <span class=${`sidebar-convo-title${isUnread ? " unread" : ""}`}>${c.title || t("shell.convos.untitled")}</span>
                       ${c.match?.snippet
                         ? html`<span class="sidebar-convo-snippet">${c.match.snippet}</span>`
                         : null}
                     </a>
                     <${RowActionMenu}
-                      label="Conversation options"
+                      label=${t("shell.convos.options")}
                       className="sidebar-convo-menu-wrap"
                       triggerClass="sidebar-convo-actions"
                       popoverClass="sidebar-convo-menu row-action-popover"
                       itemClass="sidebar-convo-menu-item row-action-item"
                       onOpenChange=${(open) => setMenuOpenId((current) => open ? c.id : current === c.id ? null : current)}
                       items=${[
-                        { label: html`${PIN_ICON}<span>${c.pinned ? "Unpin" : "Pin"}</span>`, onSelect: () => handleTogglePin(c.id, !c.pinned) },
+                        { label: html`${PIN_ICON}<span>${c.pinned ? t("shell.convos.unpin") : t("shell.convos.pin")}</span>`, onSelect: () => handleTogglePin(c.id, !c.pinned) },
                         ...(canDeleteConversation(c) ? [{
                           label: html`<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M3 4h10M5 4V2.5h6V4M4.5 4l.5 9.5h6l.5-9.5M6.5 6.5v5M9.5 6.5v5"/>
-                          </svg><span>Delete</span>`,
+                          </svg><span>${t("shell.convos.delete")}</span>`,
                           danger: true,
                           onSelect: () => handleDeleteConvo(c.id),
                         }] : []),
@@ -852,7 +857,7 @@ function App() {
               onLoadMore=${conversationPage.error
                 ? conversationPage.reload
                 : conversationPage.loadMore}
-              label="Load older conversations"
+              label=${t("shell.convos.loadOlder")}
               className="sidebar-convos-pager"
             />
           </div>

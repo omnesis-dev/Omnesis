@@ -1,3 +1,5 @@
+import { shell } from "./it/shell.js";
+
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
@@ -5,6 +7,7 @@
 // the glossary.
 
 export const it = {
+  ...shell,
   "time.justNow": "adesso",
   "time.never": "mai",
 

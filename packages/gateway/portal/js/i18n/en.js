@@ -1,3 +1,5 @@
+import { shell } from "./en/shell.js";
+
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
@@ -7,6 +9,7 @@
 // other catalog under js/i18n/; `i18n.test.ts` names what is missing.
 
 export const en = {
+  ...shell,
   "time.justNow": "just now",
   "time.never": "never",
 
