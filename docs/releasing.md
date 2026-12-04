@@ -298,7 +298,9 @@ its answer; `version` and `tag` are the commands that refuse.
 
 **`plan`** resolves the target version the way changesets will (the strongest
 pending bump, or the version you name) and prints each step as done, to do,
-blocked, or external, with the reason. The tag step names every unmet
+blocked, or external, with the reason. Planning and versioning reject a changeset
+that names a package absent from the repository's workspace manifests, before
+writing release files. The tag step names every unmet
 precondition at once — a dirty tree, pending changesets, a tag that already
 exists on origin — rather than failing on one at a time.
 
