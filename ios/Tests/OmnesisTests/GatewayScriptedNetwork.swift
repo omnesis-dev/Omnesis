@@ -197,6 +197,21 @@ final class ScriptedGatewayClock: @unchecked Sendable {
         lock.withLock { nanoseconds += UInt64(seconds * 1_000_000_000) }
     }
 
+    /// Wait for a newly accepted stream to finish scheduling its timer before moving time.
+    func waitForScheduledDeadline(after previousCount: Int) async throws {
+        let watchdog = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < watchdog {
+            let snapshot = deadlines
+            if snapshot.count > previousCount {
+                let deadline = snapshot[previousCount]
+                // Creation is published before schedule(); joining its queue closes that gap.
+                if deadline.queue.sync(execute: { deadline.deadline != .distantFuture && !deadline.cancelled }) { return }
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        throw URLError(.timedOut)
+    }
+
     /// Fires every deadline that is scheduled, not cancelled and due at the current time.
     func expireDue() {
         let now = self.now
