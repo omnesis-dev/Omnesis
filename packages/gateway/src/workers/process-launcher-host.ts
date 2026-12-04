@@ -38,16 +38,25 @@ export type LauncherRequest =
       id: number;
       command: string;
       args: string[];
-      opts: Omit<RunProcessOptions, "signal">;
+      opts: Omit<RunProcessOptions, "signal" | "onStdout">;
+      streamStdout?: boolean;
     }
-  | { type: "kill"; id: number };
+  | { type: "kill"; id: number }
+  | { type: "stdout-ack"; id: number; sequence: number };
 
 export type LauncherReply =
   | { type: "ready" }
   | { type: "started"; id: number; pid: number }
+  | { type: "stdout"; id: number; sequence: number; bytes: Uint8Array }
   | { type: "result"; id: number; result: ProcessResult };
 
-const running = new Map<number, { abort: AbortController; pid?: number }>();
+interface Running {
+  abort: AbortController;
+  pid?: number;
+  sequence: number;
+  acknowledgement?: { sequence: number; resolve: () => void; reject: (error: Error) => void };
+}
+const running = new Map<number, Running>();
 
 /**
  * A reply can meet a channel the gateway has already closed but whose
@@ -60,16 +69,50 @@ function send(reply: LauncherReply): void {
 }
 
 process.on("message", (message: LauncherRequest) => {
-  if (message.type === "kill") {
-    running.get(message.id)?.abort.abort();
+  if (message.type === "kill" || message.type === "stdout-ack") {
+    const entry = running.get(message.id);
+    if (!entry) return;
+    if (message.type === "kill") entry.abort.abort();
+    else if (entry.acknowledgement?.sequence === message.sequence) {
+      const acknowledgement = entry.acknowledgement;
+      entry.acknowledgement = undefined;
+      acknowledgement.resolve();
+    } else entry.abort.abort(new Error("Invalid process stdout acknowledgement"));
     return;
   }
-  const entry: { abort: AbortController; pid?: number } = { abort: new AbortController() };
+  const entry: Running = { abort: new AbortController(), sequence: 0 };
+  entry.abort.signal.addEventListener(
+    "abort",
+    () => {
+      entry.acknowledgement?.reject(new Error("Process stdout delivery aborted"));
+      entry.acknowledgement = undefined;
+    },
+    { once: true },
+  );
   running.set(message.id, entry);
   void runChild(
     message.command,
     message.args,
-    { ...message.opts, signal: entry.abort.signal },
+    {
+      ...message.opts,
+      signal: entry.abort.signal,
+      ...(message.streamStdout
+        ? {
+            onStdout: (bytes: Uint8Array) =>
+              new Promise<void>((resolve, reject) => {
+                if (entry.abort.signal.aborted) {
+                  reject(new Error("Process stdout delivery aborted"));
+                  return;
+                }
+                const sequence = entry.sequence++;
+                entry.acknowledgement = { sequence, resolve, reject };
+                // Advanced serialization carries a view's backing buffer.
+                // Copy only this bounded piece, never a larger pooled view.
+                send({ type: "stdout", id: message.id, sequence, bytes: Uint8Array.from(bytes) });
+              }),
+          }
+        : {}),
+    },
     (pid) => {
       entry.pid = pid;
       send({ type: "started", id: message.id, pid });

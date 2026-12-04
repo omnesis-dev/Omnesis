@@ -22,7 +22,8 @@
  * decide `invalidatesSourceCursors` explicitly.
  */
 
-import { createReplicaSnapshotObservationsTable } from "./repositories/ReplicaDeletionClaimRepository.js";
+import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
+import { createReplicaSnapshotObservationsTable } from "./migration-replica-snapshot-observations.js";
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
 import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
@@ -202,6 +203,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
           WHERE namespace = NEW.namespace AND source_id = NEW.source_id
             AND external_id = NEW.external_id AND device_id = NEW.device_id; END;`);
     },
+  },
+  {
+    key: "2026-12-03-staged-membership-inventories",
+    description: "stage bounded whole-source membership with replay-safe scope generations",
+    invalidatesSourceCursors: false,
+    up: createMembershipInventoryTables,
   },
 ];
 

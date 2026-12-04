@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { pendingSourcePageIsCommitted } from "../../data/repositories/PendingSourcePageRepository.js";
+import {
+  snapshotParamsMatch,
+  snapshotReceiptMatches,
+  type SnapshotParamsBinding,
+} from "../../absence/snapshot-binding.js";
+import { MembershipInventoryService } from "./MembershipInventoryService.js";
+import type { MembershipInventoryPage, MembershipInventoryContext } from "@omnesis/source-sdk";
 import {
   captureAbsenceImportPolicy,
   type AbsenceImportPolicy,
@@ -183,6 +191,9 @@ export interface DocumentServiceDeps {
 }
 
 interface CursorUpsertRequest {
+  snapshotDeviceId?: string;
+  inventoryDeviceId?: string;
+  inventoryLeaseGeneration?: string;
   assertSourceWireAuthority?: () => void;
   pageWriteAuthority?: () => SourcePageWriteAuthority;
   callerScopes: readonly Scope[];
@@ -206,6 +217,8 @@ interface CursorUpsertRequest {
    */
   replicaClaimDeviceId?: string;
   body: {
+    snapshotParamsFingerprint?: string;
+    inventoryPage?: MembershipInventoryPage;
     initialInventory?: UpsertWithCursorArgs["initialInventory"];
     pendingPageId?: string;
     providerId: string;
@@ -234,6 +247,7 @@ interface CursorUpsertRequest {
 }
 
 interface CursorUpsertResult {
+  membershipInventory?: MembershipInventoryContext;
   ingested: number;
   reconciledDeleted: number;
   indexCleanedRows: number;
@@ -243,8 +257,8 @@ interface CursorUpsertResult {
   rejectedAsRemoved?: boolean;
   /** Set when a newer sync attempt or wipe revoked this page's write authority. */
   rejected?: true;
-  /** A deferred replicated tombstone rejects the page so its cursor can be replayed by a lease holder. */
-  reason?: "lease";
+  /** The page was refused for a lease conflict, invalid inventory, or changed constructor parameters. */
+  reason?: "lease" | "inventory" | "parameters";
   /** Set when the page carried a snapshot its device had no authority to reconcile. */
   reconcileDeferred?: true;
   /** Set when explicit tombstones were withheld because another replica holds deletion authority. */
@@ -269,9 +283,15 @@ interface CursorUpsertResult {
  */
 export class DocumentService {
   private readonly sourceSyncState: SourceSyncStateService;
+  readonly membershipInventories: MembershipInventoryService;
 
   constructor(private readonly deps: DocumentServiceDeps) {
     this.sourceSyncState = new SourceSyncStateService(deps);
+    this.membershipInventories = new MembershipInventoryService(
+      deps,
+      () => this.absencePolicy(),
+      () => this.absenceImportPolicy(),
+    );
   }
 
   /**
@@ -842,6 +862,46 @@ export class DocumentService {
     // place to remember the claim form, and the one that forgot it would
     // silently treat a partial read as a whole-source one.
     let snapshot = normalizeSnapshot(args.body);
+    const snapshotParamsBinding =
+      args.body.snapshotParamsFingerprint === undefined
+        ? undefined
+        : {
+            fingerprint: args.body.snapshotParamsFingerprint,
+            importPolicy: this.absenceImportPolicy(),
+            deviceId:
+              args.snapshotDeviceId ?? args.replicaClaimDeviceId ?? args.cursorDeviceId ?? "",
+          };
+    const snapshotRelabelled =
+      args.body.pendingPageId !== undefined &&
+      !snapshotReceiptMatches(
+        this.deps.db,
+        args.body.sourceId,
+        args.cursorDeviceId ?? "",
+        args.body.pendingPageId,
+        args.body.snapshotParamsFingerprint,
+      );
+    const paramsValid =
+      !snapshotRelabelled &&
+      snapshotParamsMatch(this.deps.db, args.body.sourceId, snapshotParamsBinding);
+    const committed =
+      args.body.pendingPageId !== undefined &&
+      pendingSourcePageIsCommitted(
+        this.deps.db,
+        args.body.sourceId,
+        args.cursorDeviceId ?? "",
+        args.body.pendingPageId,
+      );
+    if ((args.body.deletedExternalIds?.length ?? 0) > 0 && !paramsValid && !committed)
+      return {
+        rejected: true,
+        reason: "parameters",
+        ingested: 0,
+        reconciledDeleted: 0,
+        tombstonedDeleted: 0,
+        indexCleanedRows: 0,
+      };
+    const paramsDeferred = snapshot.presentExternalIds !== undefined && !paramsValid;
+    if (paramsDeferred) snapshot = { presentExternalIds: undefined, claimedPartitions: undefined };
     // A replicated member's snapshot speaks about the items it keeps alive
     // against another member's deletion: naming one is positive evidence, and
     // omitting one counts towards that member's own deletion verdict — the only
@@ -866,13 +926,15 @@ export class DocumentService {
         snapshot.membershipCoverage,
         snapshot.allHistoryPartitions,
         snapshot.claimedPartitions,
+        snapshotParamsBinding,
       );
       if (args.body.observationId !== undefined) {
         restorerSnapshot = { ...restorerSnapshot, observationId: args.body.observationId };
       }
     }
     const reconcileDeferred =
-      args.reconcileAuthority === false && snapshot.presentExternalIds !== undefined;
+      paramsDeferred ||
+      (args.reconcileAuthority === false && snapshot.presentExternalIds !== undefined);
     const deletionDeferred =
       args.deletionAuthority === false && (args.body.deletedExternalIds?.length ?? 0) > 0;
     if (reconcileDeferred) {
@@ -1056,6 +1118,7 @@ export class DocumentService {
             membershipCoverage: snapshot.membershipCoverage,
             allHistoryPartitions: snapshot.allHistoryPartitions,
             importPolicy: this.absenceImportPolicy(),
+            snapshotParamsBinding,
           },
         ),
       );
@@ -1073,6 +1136,18 @@ export class DocumentService {
       {
         providerId: body.providerId,
         sourceId: body.sourceId,
+        snapshotParamsBinding,
+        inventoryPage: body.inventoryPage,
+        inventoryScope: body.inventoryPage
+          ? this.membershipInventories.scope(
+              body.sourceId,
+              args.inventoryDeviceId ?? "",
+              body.wipeEpoch!,
+              body.providerId,
+              args.inventoryLeaseGeneration,
+              body.inventoryPage.paramsFingerprint,
+            )
+          : undefined,
         documents,
         documentTemporalProjections: body.documentTemporalProjections,
         deletedExternalIds: body.deletedExternalIds,
@@ -1098,6 +1173,25 @@ export class DocumentService {
       getUrlCanonicalizerSpecs(),
     );
 
+    if (result.parametersRejected)
+      return {
+        rejected: true,
+        reason: "parameters",
+        ingested: 0,
+        reconciledDeleted: 0,
+        tombstonedDeleted: 0,
+        indexCleanedRows: 0,
+      };
+    if (result.inventoryRejected)
+      return {
+        ingested: 0,
+        reconciledDeleted: 0,
+        tombstonedDeleted: 0,
+        indexCleanedRows: 0,
+        rejected: true,
+        reason: "inventory",
+        membershipInventory: result.membershipInventory,
+      };
     const absence = result.absence;
 
     // Tombstones and the cursor commit share one writer transaction. Clean
@@ -1191,6 +1285,7 @@ export class DocumentService {
     });
 
     return {
+      membershipInventory: result.membershipInventory,
       ingested: acceptedDocuments.length,
       // Older collectors add this field to every page's deletion counter.
       // Omitting it turns the counter into NaN even on pages with no snapshot.
@@ -1198,7 +1293,7 @@ export class DocumentService {
       tombstonedDeleted: cascadeDeletedDocumentIds.length,
       indexCleanedRows,
       ...(absence ? { absence } : {}),
-      ...(reconcileDeferred ? { reconcileDeferred: true as const } : {}),
+      ...(reconcileDeferred || result.snapshotDeferred ? { reconcileDeferred: true as const } : {}),
       ...(disputed.length > 0 ? { deletionDisputed: disputed.length } : {}),
     };
   }
@@ -1213,6 +1308,7 @@ export class DocumentService {
     membershipCoverage?: "all-history",
     allHistoryPartitions?: readonly string[],
     claimedPartitions?: readonly string[],
+    snapshotParamsBinding?: SnapshotParamsBinding,
   ): Promise<RestorerSnapshot> {
     const policy = this.absenceImportPolicy();
     return runWithPriority("background", () =>
@@ -1229,6 +1325,7 @@ export class DocumentService {
             membershipCoverage,
             allHistoryPartitions,
             claimedPartitions,
+            snapshotParamsBinding,
           )
         : Promise.resolve(
             planRestorerSnapshot(
@@ -1244,6 +1341,7 @@ export class DocumentService {
               membershipCoverage,
               allHistoryPartitions,
               claimedPartitions,
+              snapshotParamsBinding,
             ),
           ),
     );
@@ -1359,7 +1457,10 @@ export class DocumentService {
     assertSourceWireAuthority?: () => void,
     membershipCoverage?: "all-history",
     allHistoryPartitions?: readonly string[],
+    snapshotParamsFingerprint?: string,
+    snapshotDeviceId?: string,
   ): Promise<{
+    reconcileDeferred?: true;
     deleted: number;
     deletedIds: string[];
     absence?: SnapshotAbsenceOutcome;
@@ -1376,9 +1477,20 @@ export class DocumentService {
       ) {
         return { deleted: 0, deletedIds: [] };
       }
+      const snapshotParamsBinding =
+        snapshotParamsFingerprint === undefined
+          ? undefined
+          : {
+              fingerprint: snapshotParamsFingerprint,
+              importPolicy: this.absenceImportPolicy(),
+              deviceId: snapshotDeviceId ?? replicaClaimDeviceId ?? cursorRow,
+            };
+      if (!snapshotParamsMatch(this.deps.db, sourceId, snapshotParamsBinding))
+        return { deleted: 0, deletedIds: [], reconcileDeferred: true as const };
       const policy = this.absencePolicy();
       const scope = {
         streamId,
+        snapshotParamsBinding,
         observationId,
         observedBy: replicaClaimDeviceId ?? cursorRow,
         claimedPartitions,
@@ -1428,6 +1540,7 @@ export class DocumentService {
           membershipCoverage,
           allHistoryPartitions,
           claimedPartitions,
+          snapshotParamsBinding,
         );
         if (observationId !== undefined) restorerSnapshot.observationId = observationId;
         const outcome = await runWithPriority("background", () =>
@@ -1459,6 +1572,9 @@ export class DocumentService {
         deleted: deletedIds.length,
         deletedIds,
         absence,
+        ...(!snapshotParamsMatch(this.deps.db, sourceId, snapshotParamsBinding)
+          ? { reconcileDeferred: true as const }
+          : {}),
         ...(deletionDisputed === undefined ? {} : { deletionDisputed }),
       };
     };
@@ -1611,6 +1727,35 @@ export class DocumentService {
     streamId = "",
   ) {
     return checkExistingExternalIds(this.deps.db, providerId, sourceId, externalIds, streamId);
+  }
+
+  async checkExistingDocumentVersions(
+    providerId: string,
+    sourceId: string,
+    externalIds: string[],
+    expected: Array<{ externalId: string; contentHash: string }>,
+    streamId = "",
+  ) {
+    const read = this.deps.ioGate?.documentVersions;
+    if (!read) return undefined;
+    if (externalIds.length > 500 || expected.length > 500)
+      throw new BadRequestError("Document version requests are limited to 500 IDs");
+    const hashes = new Map(expected.map((item) => [item.externalId, item.contentHash]));
+    const result = { existingIds: [] as string[], matchingIds: [] as string[] };
+    const ids = [...new Set(externalIds)];
+    for (let i = 0; i < ids.length; i += 50) {
+      const batch = ids.slice(i, i + 50);
+      const versions = batch
+        .filter((id) => hashes.has(id))
+        .map((externalId) => ({ externalId, contentHash: hashes.get(externalId)! }));
+      const page = await runWithPriority("realtime", () =>
+        read(providerId, sourceId, batch, versions, streamId),
+      );
+      result.existingIds.push(...page.existingIds);
+      result.matchingIds.push(...page.matchingIds);
+      if (i + 50 < ids.length) await yieldToEventLoop();
+    }
+    return result;
   }
 
   /**

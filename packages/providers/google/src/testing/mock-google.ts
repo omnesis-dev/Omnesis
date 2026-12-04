@@ -126,6 +126,10 @@ export function createGmailSource(
     /** Paces the source's requests; unpaced unless a test is about pacing. */
     quota?: QuotaPacer;
     indexDrafts?: boolean;
+    now?: () => number;
+    checkExistingExternalIds?: (ids: readonly string[]) => Promise<readonly string[]>;
+    importPolicy?: import("@omnesis/source-sdk").SourceHost["importPolicy"];
+    checkExistingDocumentVersions?: import("@omnesis/source-sdk").SourceHost["checkExistingDocumentVersions"];
     draftIdentityPath?: string;
     configDir?: string;
   },
@@ -137,6 +141,10 @@ export function createGmailSource(
     extractAttachment: opts?.extractAttachment,
     quota: opts?.quota ?? QuotaPacer.unlimited(),
     indexDrafts: opts?.indexDrafts,
+    now: opts?.now,
+    checkExistingExternalIds: opts?.checkExistingExternalIds,
+    importPolicy: opts?.importPolicy,
+    checkExistingDocumentVersions: opts?.checkExistingDocumentVersions,
     draftIdentityPath: opts?.draftIdentityPath,
     configDir: opts?.configDir,
   });

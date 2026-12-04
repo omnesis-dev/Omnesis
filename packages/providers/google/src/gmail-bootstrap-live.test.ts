@@ -515,7 +515,12 @@ describe("Gmail drafts alongside live bootstrap", () => {
       ),
     ).toBe(true);
     expect(host.state.drafts).toEqual(known);
-    expect(box.gmail.users.drafts.get).not.toHaveBeenCalled();
+    // The legacy bookmark has no expected body hash: repair it once before
+    // using it as version admission evidence.
+    expect(box.gmail.users.drafts.get).toHaveBeenCalledTimes(1);
+    expect(box.gmail.users.drafts.get).toHaveBeenCalledWith(
+      expect.objectContaining({ format: "full" }),
+    );
     box.gmail.users.drafts.list.mockResolvedValue({ data: { drafts: [] } });
     expect((await host.page()).deletedExternalIds).toContain("gmail-draft:draft-1");
     expect(host.state.drafts).toBeUndefined();

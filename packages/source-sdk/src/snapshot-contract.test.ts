@@ -71,6 +71,7 @@ const SNAPSHOT_FIELDS = new Set([
   "presentIds",
   "presentKeys",
   "presentClaims",
+  "inventoryPage",
 ]);
 
 /** Trees that own real sources. Synthetic twins are covered by the E2E sweep. */
@@ -189,6 +190,7 @@ describe("snapshot contract", () => {
     // emitters anchor it: one built through the SDK seam, one that is not.
     expect(emitters).toContain("packages/providers/apple/src/contacts.ts");
     expect(emitters).toContain("packages/providers/things/src/index.ts");
+    expect(emitters).toContain("packages/providers/google/src/gmail-membership-inventory.ts");
     expect(emitters.length).toBeGreaterThan(10);
   });
 

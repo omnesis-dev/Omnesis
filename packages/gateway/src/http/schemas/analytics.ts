@@ -61,6 +61,10 @@ const analyticsTableSchemaBody = z.unknown().transform((value, ctx): AnalyticsTa
 // that names a different one rather than addressing one table two ways.
 const rowKeyValue = z.union([z.string(), z.number().finite(), z.boolean()]);
 export const analyticsIngestBody = z.object({
+  snapshotParamsFingerprint: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   tableName: nonEmptyString,
   records: z.array(z.record(z.string(), z.unknown())),
   schema: analyticsTableSchemaBody.optional(),

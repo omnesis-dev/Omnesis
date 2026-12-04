@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import {
+  membershipInventoryContext,
+  pruneMembershipInventories,
+  type InventoryScope,
+} from "./data/repositories/MembershipInventoryRepository.js";
+import type { MembershipInventoryContext } from "@omnesis/source-sdk";
 import type { AbsenceImportWindow } from "./absence/import-window.js";
 import {
   reconcileStorageRetentionBindings,
@@ -956,6 +962,8 @@ export interface WriteGate extends KnowledgeWriteGate {
    * nothing until the sweep finds its deadline spent. `expectedWipeEpoch`
    * fences the plan against a wipe that landed after the diff was taken.
    */
+  membershipInventoryContext(args: InventoryScope): Promise<MembershipInventoryContext>;
+  pruneMembershipInventories(): Promise<number>;
   applySnapshotAbsencePlan(
     plan: SnapshotAbsencePlan,
     expectedWipeEpoch?: number,
@@ -2821,6 +2829,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("db.deleteDocumentForRetention", [providerId, sourceId, externalId]),
     completeDocumentRetention: (providerId, sourceId, externalId) =>
       call("db.completeDocumentRetention", [providerId, sourceId, externalId]),
+    membershipInventoryContext: (args) => call("db.membershipInventoryContext", [args]),
+    pruneMembershipInventories: () => call("db.pruneMembershipInventories", []),
     applySnapshotAbsencePlan: (plan, expectedWipeEpoch, cursorRow) =>
       call("db.applySnapshotAbsencePlan", [plan, expectedWipeEpoch, cursorRow]),
     applyReplicaOmissions: (args) => call("db.applyReplicaOmissions", [args]),
@@ -3485,6 +3495,9 @@ export function directWriteGate(db: Db): WriteGate {
       deleteDocumentForRetention(db, providerId, sourceId, externalId),
     completeDocumentRetention: async (providerId, sourceId, externalId) =>
       completeDocumentRetention(db, providerId, sourceId, externalId),
+    membershipInventoryContext: async (args) =>
+      db.transaction(() => membershipInventoryContext(db, args))(),
+    pruneMembershipInventories: async () => pruneMembershipInventories(db),
     applySnapshotAbsencePlan: async (plan, expectedWipeEpoch, cursorRow) =>
       applySnapshotAbsencePlan(db, plan, expectedWipeEpoch, cursorRow ?? ""),
     applyReplicaOmissions: async (args) => applyReplicaOmissions(db, args),

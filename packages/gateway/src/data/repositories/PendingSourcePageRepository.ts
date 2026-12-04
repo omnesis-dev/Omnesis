@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import {
+  scheduleMembershipInventoryCleanup,
+  membershipInventoryNeedsReconcile,
+} from "./MembershipInventoryRepository.js";
 import { pendingSourcePageCodec } from "../json-columns.js";
 import { getWipeEpoch } from "./SyncStateRepository.js";
 import type { Db } from "../types.js";
@@ -73,6 +77,14 @@ export function acknowledgePendingSourcePage(
 ): boolean {
   return db.transaction(() => {
     if (getWipeEpoch(db, args.sourceId, args.cursorRow) !== args.writeEpoch) return false;
+    const pending = getPendingSourcePage(db, args.sourceId, args.cursorRow);
+    const inventory = (
+      pending?.payload.result as { inventoryPage?: { id?: string; seal?: true } } | undefined
+    )?.inventoryPage;
+    if (pending?.id === args.id && pending.cursorCommitted && inventory?.seal && inventory.id) {
+      if (membershipInventoryNeedsReconcile(db, args.sourceId, inventory.id)) return false;
+      scheduleMembershipInventoryCleanup(db, args.sourceId, inventory.id);
+    }
     return (
       db
         .prepare(
@@ -121,4 +133,20 @@ export function clearPendingSourcePages(db: Db, sourceId: string, cursorRow?: st
       sourceId,
       cursorRow,
     );
+}
+
+/** Metadata-only replay check: a committed journal is never abandoned for changed parameters. */
+export function pendingSourcePageIsCommitted(
+  db: Db,
+  sourceId: string,
+  cursorRow: string,
+  id: string,
+): boolean {
+  return (
+    db
+      .prepare(
+        "SELECT 1 FROM pending_source_pages WHERE source_id=? AND cursor_row=? AND page_id=? AND cursor_committed=1",
+      )
+      .get(sourceId, cursorRow, id) !== undefined
+  );
 }

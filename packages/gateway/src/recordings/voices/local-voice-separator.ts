@@ -10,9 +10,12 @@
 
 import { spawn } from "node:child_process";
 
-import { createLogger, resolveSubprocessEntry } from "@omnesis/core";
+import { createLogger, resolveSubprocessEntry, MAX_TRANSCRIPTION_MS } from "@omnesis/core";
 
-import { decodeToPcm16kMono, type AudioDecoder } from "../../transcribe/audio-decode.js";
+import { PCM_SAMPLE_RATE, type AudioDecoder } from "../../transcribe/audio-decode.js";
+import { splitPcm } from "../../transcribe/chunks.js";
+import { decodePcmChunks } from "../../transcribe/pcm-stream.js";
+import { hasUnconfirmedProcessCleanup } from "../../process-launcher/index.js";
 import {
   encodeFrame,
   FrameDecoder,
@@ -80,6 +83,7 @@ export const defaultVoiceWorkerSpawner: VoiceWorkerSpawner = (models) => {
 type Result = VoiceWorkerMessage & { type: "result" };
 
 interface Pending {
+  worker: VoiceWorkerProcess;
   resolve: (r: Result) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -100,11 +104,16 @@ export class LocalVoiceSeparator implements VoiceSeparator {
   readonly model: string;
   private readonly models: VoiceModelPaths;
   private readonly spawnWorker: VoiceWorkerSpawner;
-  private readonly decodeAudio: AudioDecoder;
+  private readonly decodeAudio?: AudioDecoder;
   private readonly requestTimeoutMs: number;
   private readonly idleStopMs: number;
   private worker: VoiceWorkerProcess | null = null;
   private starting: Promise<VoiceWorkerProcess> | null = null;
+  private startingWorker: VoiceWorkerProcess | null = null;
+  private readonly shutdown = new AbortController();
+  private readonly active = new Set<Promise<SeparatedVoices>>();
+  private stopping: Promise<void> | null = null;
+  private failedCleanup: unknown;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -113,19 +122,91 @@ export class LocalVoiceSeparator implements VoiceSeparator {
     this.models = opts.models;
     this.model = opts.model;
     this.spawnWorker = opts.spawnWorker ?? defaultVoiceWorkerSpawner;
-    this.decodeAudio = opts.decodeAudio ?? ((bytes) => decodeToPcm16kMono(bytes));
+    this.decodeAudio = opts.decodeAudio;
     this.requestTimeoutMs = opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
     this.idleStopMs = opts.idleStopMs ?? IDLE_STOP_MS;
   }
 
-  async separate(audio: Uint8Array, mimeType: string): Promise<SeparatedVoices> {
-    const pcm = await this.decodeAudio(audio, mimeType);
-    if (pcm.length === 0) return { windows: [], vectors: [] };
-    const result = await this.request({ op: "separate" }, pcm);
-    const windows = result.windows ?? [];
-    const vectors = (result.vectors ?? []).map((v) => Float32Array.from(v));
-    if (vectors.length !== windows.length) throw new Error("voice worker sent mismatched vectors");
-    return { windows, vectors };
+  separate(
+    audio: Uint8Array,
+    mimeType: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<SeparatedVoices> {
+    if (this.failedCleanup !== undefined) return Promise.reject(this.failedCleanup);
+    if (this.shutdown.signal.aborted) return Promise.reject(this.shutdown.signal.reason);
+    const budget = new AbortController();
+    const timer = setTimeout(
+      () => budget.abort(new Error("Voice separation exceeded its six-hour processing budget")),
+      MAX_TRANSCRIPTION_MS,
+    );
+    timer.unref();
+    const signal = AbortSignal.any([
+      this.shutdown.signal,
+      budget.signal,
+      ...(opts?.signal ? [opts.signal] : []),
+    ]);
+    const work = this.separateChunks(audio, mimeType, signal)
+      .catch((error: unknown) => {
+        if (hasUnconfirmedProcessCleanup(error)) this.failedCleanup ??= error;
+        throw error;
+      })
+      .finally(() => clearTimeout(timer));
+    this.active.add(work);
+    void work.then(
+      () => this.active.delete(work),
+      () => this.active.delete(work),
+    );
+    return work;
+  }
+
+  private async separateChunks(
+    audio: Uint8Array,
+    mimeType: string,
+    signal: AbortSignal,
+  ): Promise<SeparatedVoices> {
+    signal.throwIfAborted();
+    const pcm = this.decodeAudio
+      ? await this.decodeAudio(audio, mimeType, { signal })
+      : decodePcmChunks(audio, { signal });
+    const iterator =
+      pcm instanceof Float32Array ? splitPcm(pcm)[Symbol.iterator]() : pcm[Symbol.asyncIterator]();
+    const windows: SeparatedVoices["windows"] = [],
+      vectors: Float32Array[] = [];
+    let samples = 0,
+      complete = false;
+    try {
+      while (true) {
+        signal.throwIfAborted();
+        const next = await iterator.next();
+        if (next.done) {
+          complete = true;
+          break;
+        }
+        const chunk = next.value;
+        if (!chunk.length) continue;
+        const result = await this.request({ op: "separate" }, chunk, signal);
+        signal.throwIfAborted();
+        const localWindows = result.windows ?? [],
+          localVectors = result.vectors ?? [];
+        if (localVectors.length !== localWindows.length)
+          throw new Error("voice worker sent mismatched vectors");
+        const offsetMs = Math.round((samples / PCM_SAMPLE_RATE) * 1000);
+        for (let i = 0; i < localWindows.length; i++) {
+          const window = localWindows[i]!;
+          windows.push({
+            ...window,
+            startMs: window.startMs + offsetMs,
+            endMs: window.endMs + offsetMs,
+          });
+          vectors.push(Float32Array.from(localVectors[i]!));
+        }
+        samples += chunk.length;
+      }
+      return { windows, vectors };
+    } finally {
+      // Explicit close preserves an unconfirmed decoder join over a model error.
+      if (!complete) await iterator.return?.(undefined);
+    }
   }
 
   async group(vectors: readonly Float32Array[], durationsMs: readonly number[]): Promise<number[]> {
@@ -146,64 +227,117 @@ export class LocalVoiceSeparator implements VoiceSeparator {
   }
 
   dispose(): Promise<void> {
+    if (this.stopping) return this.stopping;
     this.clearIdle();
-    for (const p of this.pending.values()) {
-      clearTimeout(p.timer);
-      p.reject(new Error("voice separator disposed"));
-    }
-    this.pending.clear();
+    this.shutdown.abort(new Error("voice separator disposed"));
     this.worker?.kill();
     this.worker = null;
-    return Promise.resolve();
+    this.stopping = Promise.allSettled([...this.active]).then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected" && hasUnconfirmedProcessCleanup(result.reason))
+          throw result.reason;
+      }
+      if (this.failedCleanup !== undefined) throw this.failedCleanup;
+    });
+    return this.stopping;
   }
 
   private async request(
     fields: Pick<VoiceRequestHeader, "op" | "count" | "threshold" | "durationsMs">,
     tail: ArrayBufferView,
+    caller?: AbortSignal,
   ): Promise<Result> {
+    if (this.failedCleanup !== undefined) throw this.failedCleanup;
     this.clearIdle();
-    const worker = await this.ensureWorker();
+    const budget = new AbortController();
+    const timer = setTimeout(
+      () => budget.abort(new Error(`voice ${fields.op} timed out`)),
+      this.requestTimeoutMs,
+    );
+    const signal = AbortSignal.any([
+      this.shutdown.signal,
+      budget.signal,
+      ...(caller ? [caller] : []),
+    ]);
+    let worker: VoiceWorkerProcess | undefined;
+    let startupOwner: VoiceWorkerProcess | undefined;
     const id = this.nextId++;
-    const header: VoiceRequestHeader = {
-      type: "request",
-      id,
-      pcmBytes: tail.byteLength,
-      ...fields,
+    let rejectAborted!: (error: unknown) => void;
+    const aborted = new Promise<never>((_resolve, reject) => {
+      rejectAborted = reject;
+    });
+    const onAbort = (): void => {
+      const target = worker ?? startupOwner;
+      const pending = this.pending.get(id);
+      if (pending) {
+        this.pending.delete(id);
+        pending.reject(signal.reason);
+      }
+      if (target) {
+        if (this.worker === target) this.worker = null;
+        if (this.startingWorker === target) {
+          this.startingWorker = null;
+          this.starting = null;
+        }
+        target.kill();
+      }
+      rejectAborted(signal.reason);
     };
+    signal.addEventListener("abort", onAbort, { once: true });
     try {
-      return await new Promise<Result>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          if (!this.pending.delete(id)) return;
-          // The native call cannot be interrupted: stop the worker instead.
-          log.warn(
-            `Voice request ${id} timed out after ${this.requestTimeoutMs}ms — killing worker`,
-          );
-          worker.kill();
-          reject(new Error(`voice ${fields.op} timed out`));
-        }, this.requestTimeoutMs);
-        this.pending.set(id, { resolve, reject, timer });
-        worker.write(encodeFrame(header, tail));
-      });
+      signal.throwIfAborted();
+      const starting = this.ensureWorker();
+      startupOwner = this.startingWorker ?? this.worker ?? undefined;
+      if (signal.aborted) onAbort();
+      worker = await Promise.race([starting, aborted]);
+      signal.throwIfAborted();
+      const header: VoiceRequestHeader = {
+        type: "request",
+        id,
+        pcmBytes: tail.byteLength,
+        ...fields,
+      };
+      return await Promise.race([
+        new Promise<Result>((resolve, reject) => {
+          this.pending.set(id, { worker: worker!, resolve, reject, timer });
+          try {
+            worker!.write(encodeFrame(header, tail));
+          } catch (error) {
+            if (this.worker === worker) this.worker = null;
+            worker!.kill();
+            reject(error);
+          }
+        }),
+        aborted,
+      ]);
     } finally {
-      if (this.pending.size === 0) this.armIdle();
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      this.pending.delete(id);
+      if (this.pending.size === 0 && !this.shutdown.signal.aborted) this.armIdle();
     }
   }
 
   private async ensureWorker(): Promise<VoiceWorkerProcess> {
+    this.shutdown.signal.throwIfAborted();
     if (this.worker) return this.worker;
     if (this.starting) return this.starting;
-    this.starting = new Promise<VoiceWorkerProcess>((resolve, reject) => {
+    const starting = new Promise<VoiceWorkerProcess>((resolve, reject) => {
       const proc = this.spawnWorker(this.models);
+      this.startingWorker = proc;
       let ready = false;
       proc.onMessage((msg) => {
+        if (this.shutdown.signal.aborted || (this.startingWorker !== proc && this.worker !== proc))
+          return;
         if (msg.type === "ready") {
           ready = true;
           this.worker = proc;
+          this.startingWorker = null;
           resolve(proc);
           return;
         }
         const p = this.pending.get(msg.id);
-        if (!p) return;
+        if (!p || p.worker !== proc) return;
         this.pending.delete(msg.id);
         clearTimeout(p.timer);
         if (msg.type === "result") p.resolve(msg);
@@ -211,20 +345,23 @@ export class LocalVoiceSeparator implements VoiceSeparator {
       });
       proc.onExit((info) => {
         if (this.worker === proc) this.worker = null;
+        if (this.startingWorker === proc) this.startingWorker = null;
         const why =
           info.error?.message ?? (info.signal ? `signal ${info.signal}` : `code ${info.code}`);
-        for (const p of this.pending.values()) {
+        for (const [id, p] of this.pending) {
+          if (p.worker !== proc) continue;
           clearTimeout(p.timer);
+          this.pending.delete(id);
           p.reject(new Error(`voice worker died: ${why}`));
         }
-        this.pending.clear();
         if (!ready) reject(new Error(`voice worker failed to start: ${why}`));
       });
     });
+    this.starting = starting;
     try {
-      return await this.starting;
+      return await starting;
     } finally {
-      this.starting = null;
+      if (this.starting === starting) this.starting = null;
     }
   }
 

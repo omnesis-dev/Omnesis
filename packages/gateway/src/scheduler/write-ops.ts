@@ -125,6 +125,12 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "db.completeDocumentRetention", priority: "background" },
   // The page-embedded marks ride inside `db.upsertWithCursor`; this op serves
   // the standalone reconcile endpoint, which is not on a page's critical path.
+  { name: "db.membershipInventoryContext", priority: "realtime", latencyBudgetMs: HEAVY_BUDGET_MS },
+  {
+    name: "db.pruneMembershipInventories",
+    priority: "background",
+    latencyBudgetMs: HEAVY_BUDGET_MS,
+  },
   { name: "db.applySnapshotAbsencePlan", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   { name: "db.applyReplicaOmissions", priority: "background" },
   // The page-path ledger ops of a replicated analytics page run inside the

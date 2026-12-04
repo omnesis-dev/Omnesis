@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomUUID } from "node:crypto";
 import type { DeviceId } from "@omnesis/types";
 
 export interface SyncLeaseGrant {
@@ -34,6 +35,7 @@ export interface SyncLeaseHolder {
 }
 
 interface Lease {
+  generation: string;
   holder: DeviceId;
   expiresAt: number;
 }
@@ -86,7 +88,7 @@ export class SyncLeaseRegistry {
       };
     }
     const expiresAt = now + ttl;
-    this.leases.set(sourceId, { holder: deviceId, expiresAt });
+    this.leases.set(sourceId, { holder: deviceId, expiresAt, generation: randomUUID() });
     return { granted: true, holder: deviceId, expiresAt };
   }
 
@@ -104,6 +106,11 @@ export class SyncLeaseRegistry {
     if (!lease || lease.holder !== deviceId) return false;
     this.leases.delete(sourceId);
     return true;
+  }
+
+  /** Opaque grant identity, stable across renewals and distinct after handover/release. */
+  generationOf(sourceId: string): string | undefined {
+    return this.leases.get(sourceId)?.generation;
   }
 
   holderOf(sourceId: string): SyncLeaseHolder | null {

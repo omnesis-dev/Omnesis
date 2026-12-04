@@ -30,8 +30,9 @@ import {
   normalizeApiPathPrefix,
   retryRateLimitedRequest,
 } from "@omnesis/core";
-import { PCM_SAMPLE_RATE, decodeToPcm16kMono, type AudioDecoder } from "./audio-decode.js";
-import { chunkSamples, transcribeInChunks, type ChunkTranscript } from "./chunks.js";
+import { type AudioDecoder } from "./audio-decode.js";
+import { transcribeAudio } from "./transcribe-audio.js";
+import { chunkSamples, type ChunkTranscript } from "./chunks.js";
 import { encodeWav, parseTranscriptText } from "./http-transcriber.js";
 import { adaptTranscriptionVocabulary } from "./vocabulary-adapter.js";
 import type {
@@ -124,7 +125,7 @@ export class ChatAudioTranscriber implements TranscribeCapability {
   private readonly allowRemoteInference: boolean;
   private readonly confidential?: ConfidentialInferenceConfig;
   private readonly fetchFn: typeof fetch;
-  private readonly decodeAudio: AudioDecoder;
+  private readonly decodeAudio?: AudioDecoder;
   private readonly maxChunkSamples: number;
 
   constructor(opts: ChatAudioTranscriberOptions) {
@@ -136,9 +137,7 @@ export class ChatAudioTranscriber implements TranscribeCapability {
     this.allowRemoteInference = opts.allowRemoteInference === true;
     this.confidential = opts.confidential;
     this.fetchFn = opts.fetchFn ?? fetchAllowingSlowResponse;
-    this.decodeAudio =
-      opts.decodeAudio ??
-      ((bytes, _mime, options) => decodeToPcm16kMono(bytes, { signal: options?.signal }));
+    this.decodeAudio = opts.decodeAudio;
     this.maxChunkSamples = chunkSamples(opts.maxChunkSeconds ?? DEFAULT_CHAT_AUDIO_CHUNK_SECONDS);
   }
 
@@ -147,25 +146,28 @@ export class ChatAudioTranscriber implements TranscribeCapability {
     mimeType: string,
     opts?: Parameters<TranscribeCapability["transcribe"]>[2],
   ): Promise<TranscriptionResult> {
-    const pcm = await this.decodeAudio(audio, mimeType, { signal: opts?.signal });
-    const durationSec = pcm.length / PCM_SAMPLE_RATE;
-    if (pcm.length === 0) return { text: "", durationSec: 0 };
-
     let instruction = TRANSCRIBE_INSTRUCTION;
     const hints = opts?.vocabulary
       ? await this.vocabularyHints(opts.vocabulary, opts.maxPromptTokens)
       : undefined;
     if (hints) instruction += ` Names and terms that may occur: ${hints}`;
 
-    const { text, language } = await transcribeInChunks(
-      pcm,
-      { maxChunkSamples: this.maxChunkSamples, minTimeoutMs: opts?.minTimeoutMs },
-      (chunk, ms) => {
+    const { text, language, durationSec } = await transcribeAudio(
+      audio,
+      mimeType,
+      {
+        decodeAudio: this.decodeAudio,
+        signal: opts?.signal,
+        maxChunkSamples: this.maxChunkSamples,
+        minTimeoutMs: opts?.minTimeoutMs,
+      },
+      (chunk, ms, caller) => {
         const timeout = AbortSignal.timeout(ms);
-        const signal = opts?.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+        const signal = AbortSignal.any([caller, timeout]);
         return this.transcribeChunk(chunk, instruction, signal);
       },
     );
+    if (durationSec === 0) return { text: "", durationSec: 0 };
     log.debug(
       `Transcribed ${durationSec.toFixed(1)}s of audio via chat ${this.model} → ${text.length} chars`,
     );

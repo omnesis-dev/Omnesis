@@ -28,9 +28,12 @@ export const GMAIL_QUOTA_UNITS = {
   historyList: 2,
   messagesList: 5,
   messagesGetFull: 60,
+  /** Minimal metadata has no message body and uses the lower quota tier. */
+  messagesGetMinimal: 20,
   draftsList: 5,
   // `drafts.get` with `format: "full"` returns a whole message, so it is priced like one.
   draftsGet: 60,
+  draftsGetMetadata: 20,
   attachmentsGet: 20,
 } as const;
 
