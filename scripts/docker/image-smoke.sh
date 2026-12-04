@@ -76,6 +76,8 @@ start() {
   phase "gateway-start-boot-$boot"
   # A collector image contains the complete CLI closure, so use that exact
   # image to host its disposable gateway dependency without another pull.
+  # Empty arrays expand through the +-guards: macOS bash 3.2 treats a bare
+  # "${array[@]}" of an empty array as unbound under set -u.
   local command=()
   if [ "$role" = collector ]; then command=(--entrypoint node); fi
   local arguments=()
@@ -83,7 +85,7 @@ start() {
   docker run -d --name "$name" --cap-drop ALL --security-opt no-new-privileges \
     --network "$network" --network-alias gateway -p 127.0.0.1::7600 \
     --mount "type=volume,source=$volume,target=/var/lib/omnesis" \
-    "${keyring_env[@]}" -e OMNESIS_MDNS_DISABLE=1 -e OMNESIS_RUNTIME_MODE=test -e OMNESIS_TELEMETRY=off "${command[@]}" "$image" "${arguments[@]}" >/dev/null
+    "${keyring_env[@]}" -e OMNESIS_MDNS_DISABLE=1 -e OMNESIS_RUNTIME_MODE=test -e OMNESIS_TELEMETRY=off ${command[@]+"${command[@]}"} "$image" ${arguments[@]+"${arguments[@]}"} >/dev/null
   for attempt in $(seq 1 120); do
     if docker exec "$name" curl -fsSk https://localhost:7600/health >/dev/null 2>&1; then return; fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then break; fi
