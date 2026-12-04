@@ -218,18 +218,22 @@ class PhoneSetupRowsTest {
     }
 
     @Test
-    fun backgroundSyncingNamesTheSettingAsTheRunningAndroidShowsIt() {
+    fun backgroundSyncingGuidesBothAppInfoLabelsBeforeAndAfterSettings() {
         val remove = "In App permissions, turn off Remove permissions if app isn't used."
-        val pause = "Turn off Pause app activity if unused."
         assertEquals("the Play services backport", remove, backgroundSyncingSettingsSteps(sdkInt = 29))
         assertEquals(remove, backgroundSyncingSettingsSteps(sdkInt = 30))
-        assertEquals(pause, backgroundSyncingSettingsSteps(sdkInt = 31))
-        assertEquals(pause, backgroundSyncingSettingsSteps(sdkInt = 34))
 
-        val copy = backgroundSyncingSetupCopy(sdkInt = 34)
-        assertEquals("the fine print before the round trip names it", pause, copy.fine)
-        assertEquals("the still-limited outcome names it", pause, copy.settingsSteps)
-        assertFalse("the off body names no differently worded setting", copy.offBody!!.contains("Pause"))
+        // System and manufacturer updates can change the label independently of SDK level.
+        for (sdkInt in listOf(31, 34, 35, 36)) {
+            val steps = backgroundSyncingSettingsSteps(sdkInt)
+            assertTrue(steps.contains("In App info, scroll down to Unused app settings"))
+            assertTrue(steps.contains("Turn off Manage app if unused"))
+            assertTrue(steps.contains("also called Pause app activity if unused"))
+            assertTrue(steps.contains("return to Omnesis"))
+            val copy = backgroundSyncingSetupCopy(sdkInt)
+            assertEquals("guidance before leaving the app", steps, copy.fine)
+            assertEquals("guidance if the switch is still on after returning", steps, copy.settingsSteps)
+        }
     }
 
     @Test
