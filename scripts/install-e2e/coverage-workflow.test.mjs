@@ -76,6 +76,17 @@ describe("installer coverage CI admission and verdict", () => {
     }
   });
 
+  test("coverage journeys select the supported Node pin before exercising installer behavior", () => {
+    const reusable = workflow("installer-coverage.yml");
+    for (const job of Object.values(reusable.jobs)) {
+      for (const step of job.steps.filter((item) => item.uses?.startsWith("actions/setup-node@"))) {
+        expect(step.with["node-version-file"]).toBe(".nvmrc");
+        expect(step.with["check-latest"]).toBe(true);
+        expect(step.with["node-version"]).toBeUndefined();
+      }
+    }
+  });
+
   test("every hosted Mac journey that boots a gateway turns Spotlight off before checkout", () => {
     const install = workflow("install-e2e.yml");
     const journeys = [

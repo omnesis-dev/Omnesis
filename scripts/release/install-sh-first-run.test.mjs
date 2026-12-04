@@ -3599,7 +3599,10 @@ describe("install.sh on macOS without Node on PATH", () => {
    * HOMEBREW_PREFIX). The fake `brew` records its calls; `install node@24`
    * links this test runner's own Node into the keg.
    */
-  function macWithoutNodeOnPath(name, { homebrew = true, nodeKeg = false } = {}) {
+  function macWithoutNodeOnPath(
+    name,
+    { homebrew = true, nodeKeg = false, brewFails = false, arch = "arm64", oldNode = false } = {},
+  ) {
     const prefix = fixturePath(`${name}-homebrew`);
     const keg = join(prefix, "opt", "node@24");
     const brewCalls = join(prefix, "brew-calls.log");
@@ -3607,7 +3610,7 @@ describe("install.sh on macOS without Node on PATH", () => {
     mkdirSync(tools, { recursive: true });
     writeExecutable(
       join(tools, "uname"),
-      '#!/bin/sh\ncase "$1" in -m) echo arm64 ;; *) echo Darwin ;; esac\n',
+      `#!/bin/sh\ncase "$1" in -m) echo ${arch} ;; *) echo Darwin ;; esac\n`,
     );
     if (homebrew) {
       mkdirSync(join(prefix, "bin"), { recursive: true });
@@ -3618,7 +3621,9 @@ describe("install.sh on macOS without Node on PATH", () => {
           `printf 'brew %s\\n' "$*" >> '${brewCalls}'`,
           'case "$1" in',
           `  --prefix) printf '%s\\n' '${keg}' ;;`,
-          `  install) mkdir -p '${keg}/bin' && ln -sf '${process.execPath}' '${keg}/bin/node' ;;`,
+          brewFails
+            ? '  install) echo "Error: node@24: no bottle available!" >&2; exit 1 ;;'
+            : `  install) mkdir -p '${keg}/bin' && ln -sf '${process.execPath}' '${keg}/bin/node' ;;`,
           "esac",
           "",
         ].join("\n"),
@@ -3628,9 +3633,17 @@ describe("install.sh on macOS without Node on PATH", () => {
       mkdirSync(join(keg, "bin"), { recursive: true });
       symlinkSync(process.execPath, join(keg, "bin", "node"));
     }
+    if (oldNode) {
+      writeExecutable(
+        join(tools, "node"),
+        '#!/bin/sh\ncase "$1" in --version) echo v24.19.0 ;; *) exit 1 ;; esac\n',
+      );
+    }
     const withoutNodeOrBrew = (process.env.PATH ?? "")
       .split(":")
-      .filter((dir) => dir && !["node", "brew"].some((tool) => existsSync(join(dir, tool))));
+      .filter(
+        (dir) => dir && (oldNode || !["node", "brew"].some((tool) => existsSync(join(dir, tool)))),
+      );
     const env = {
       PATH: [tools, fixturePath("fake-bin"), ...withoutNodeOrBrew].join(":"),
       ...(homebrew ? { HOMEBREW_PREFIX: prefix } : {}),
@@ -3650,6 +3663,23 @@ describe("install.sh on macOS without Node on PATH", () => {
     expect(run.output).toMatch(/installing node 24 via homebrew/i);
     expect(mac.calls()).toContain("brew install node@24");
     expect(run.status, run.output).toBe(0);
+  });
+
+  test("a macOS x86_64 host without a Node bottle names the manual prerequisite before installing Omnesis", () => {
+    const name = "mac-intel-no-node-bottle";
+    const mac = macWithoutNodeOnPath(name, { brewFails: true, arch: "x86_64", oldNode: true });
+    expect(mac.gitReachable).toBe(true);
+    const run = runInstaller(name, ["--client-only", "--no-keyring"], mac.env);
+    expect(run.status, run.output).toBe(1);
+    expect(run.output).toContain("Homebrew could not install Node 24");
+    expect(run.output).toContain("https://nodejs.org");
+    expect(run.output).toContain("24.22.1");
+    expect(run.output).toContain("re-run");
+    expect(mac.calls()).toContain("brew install node@24");
+    expect(existsSync(fixturePath(`checkout-${name}`))).toBe(false);
+    expect(existsSync(run.wrapper)).toBe(false);
+    expect(run.calls).toEqual([]);
+    expect(existsSync(join(run.home, "Library", "LaunchAgents"))).toBe(false);
   });
 
   test("an installed keg-only node@24 is used instead of installing it again", (ctx) => {

@@ -64,6 +64,7 @@ function run(
     manager = "apt",
     forceColor,
     nodesourceCleans = false,
+    brewFails = false,
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-source-node-"));
@@ -87,7 +88,7 @@ function run(
   fakeNode(join(prefix, "bin", "node"), kegFile);
   executable(
     join(bin, "brew"),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\ncase "$1" in --prefix) printf '%s\\n' '${prefix}' ;; upgrade|install) printf '%s' '${upgrade}' > '${kegFile}' ;; esac\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\ncase "$1" in --prefix) printf '%s\\n' '${prefix}' ;; upgrade|install) if [ "${brewFails}" = true ]; then echo 'no bottle available' >&2; exit 1; fi; printf '%s' '${upgrade}' > '${kegFile}' ;; esac\n`,
   );
   if (manager === "apt") executable(join(bin, "apt-get"), "#!/bin/sh\nexit 99\n");
   if (nodesourceCleans) {
@@ -206,6 +207,15 @@ describe("installer source Node requirements", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.calls).toContain("--prefix node@24");
     expect(result.calls).not.toMatch(/upgrade|install/);
+  });
+  test("a failed Homebrew upgrade names the supported manual prerequisite", () => {
+    const result = run("24.19.0", { brewFails: true });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Homebrew could not upgrade Node 24");
+    expect(result.stderr).toContain("https://nodejs.org");
+    expect(result.stderr).toContain("24.22.1");
+    expect(result.stderr).toContain("node and npm select it on PATH");
+    expect(result.calls).toContain("upgrade node@24");
   });
   test("refuses to build when a Homebrew upgrade still selects an unsupported Node", () => {
     const result = run("24.15.0", { upgrade: "24.15.0" });
