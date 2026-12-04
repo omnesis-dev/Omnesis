@@ -2,11 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
-  membershipInventoryContext,
-  pruneMembershipInventories,
-  type InventoryScope,
-} from "../data/repositories/MembershipInventoryRepository.js";
-import {
   type SyncIssue,
   type SyncIssueAssessment,
   DeviceId,
@@ -26,6 +21,11 @@ import {
   type MultiDeviceMode,
   type SyncRemediation,
 } from "@omnesis/types";
+import {
+  membershipInventoryContext,
+  pruneMembershipInventories,
+  type InventoryScope,
+} from "../data/repositories/MembershipInventoryRepository.js";
 import {
   reconcileStorageRetentionBindings,
   bindStorageRetentionPolicy,
@@ -1896,7 +1896,8 @@ export const writerHandlers = {
     failure?: AnswerFailureSummary,
   ): boolean => failAnswerTask(db, taskId, ownerId, now, failure),
   "privacy.approvalResolve": (db: Db, input: ResolveApprovalInput) =>
-    resolvePrivacyApproval(db, input),
+    // A decision may wait in the writer queue past the presented deadline.
+    resolvePrivacyApproval(db, { ...input, now: Date.now() }),
   "privacy.approvalsExpire": (db: Db, now: number): number => expirePrivacyApprovals(db, now),
   "privacy.answersRecover": (db: Db, now: number): number => recoverInterruptedAnswerTasks(db, now),
   "privacy.auditAppend": (db: Db, inputs: ReadonlyArray<AppendAnswerAuditEventInput>): void =>
@@ -1933,7 +1934,7 @@ export const writerHandlers = {
   "subscriptions.setStatus": (db: Db, input: SetSubscriptionStatusMutation) =>
     setSubscriptionStatus(db, input),
   "subscriptions.resolveApproval": (db: Db, input: ResolveSubscriptionApprovalMutation) =>
-    resolveSubscriptionApproval(db, input),
+    resolveSubscriptionApproval(db, { ...input, resolvedAt: Date.now() }),
   "subscriptions.privacyReviewRecord": (db: Db, input: RecordSubscriptionPrivacyReviewMutation) =>
     recordSubscriptionPrivacyReview(db, input),
   "subscriptions.revoke": (db: Db, input: RevokeSubscriptionMutation) =>
@@ -2002,7 +2003,7 @@ export const writerHandlers = {
   "watchInstructions.decide": (
     db: Db,
     input: Parameters<typeof decideWatchInstructionsChange>[1],
-  ) => decideWatchInstructionsChange(db, input),
+  ) => decideWatchInstructionsChange(db, { ...input, now: Date.now() }),
   "watchInstructions.remove": (db: Db, input: Parameters<typeof removeWatchInstructions>[1]) =>
     removeWatchInstructions(db, input),
   "mcpEvents.claim": (db: Db, input: { now: number; limit: number }): ClaimedWebhookDelivery[] =>

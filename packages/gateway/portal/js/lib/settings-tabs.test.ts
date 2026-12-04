@@ -17,6 +17,14 @@ test("experimental settings follow experimental mode; Connectivity and Devices a
   }
 });
 
+test("the approval hook belongs inside Access and adds no top-level Settings tab", () => {
+  expect(SETTINGS_TAB_KEYS).not.toContain("approval-hook");
+  for (const experimental of [false, true]) {
+    expect(keys({ experimental })).not.toContain("approval-hook");
+    expect(keys({ experimental })).toContain("access");
+  }
+});
+
 test("Lab availability and Brain opt-in remain independent", () => {
   for (const experimental of [false, true]) {
     for (const labAvailable of [false, true]) {

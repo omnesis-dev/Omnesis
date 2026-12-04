@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { Hono, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { matchedRoutes } from "hono/route";
@@ -26,6 +25,7 @@ import {
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { incompleteRequestBodyResponse, isIncompleteRequestBody } from "./http/incomplete-body.js";
 import { resolveRequestOAuthUrls } from "./http/oauth-request.js";
 import { PairingQrService } from "./http/services/PairingQrService.js";
@@ -200,6 +200,10 @@ import {
 } from "./http/routes/agent.js";
 import { createGatewayDirectMcpService } from "./agent/direct-mcp.js";
 import { mountPrivacyRoutes } from "./http/routes/privacy.js";
+import { mountApprovalHookRoutes } from "./http/routes/approval-hook.js";
+import { ApprovalHookService } from "./privacy/approval-hook.js";
+import { createApprovalHookAdapters } from "./privacy/approval-hook-adapters.js";
+import { createWatchInstructionsApprovalHookAdapter } from "./privacy/approval-hook-instructions.js";
 import { mountInstructionsRoutes } from "./http/routes/instructions.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
 import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
@@ -2301,6 +2305,42 @@ export function createServer(
         })
       : undefined);
   if (subscriptionService) opts?.onSubscriptionService?.(subscriptionService);
+  const approvalHook =
+    opts?.configDir && agentDeps.privacyAdminService
+      ? new ApprovalHookService({
+          configDir: opts.configDir,
+          adapters: [
+            ...createApprovalHookAdapters({
+              privacyAdminService: agentDeps.privacyAdminService,
+              subscriptionService,
+              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+            }),
+            createWatchInstructionsApprovalHookAdapter({
+              db,
+              writeGate: w,
+              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+            }),
+          ],
+        })
+      : undefined;
+  let approvalHookClosed = false;
+  const approvalHookReady = approvalHook
+    ?.load()
+    .catch(() => {
+      // Fail closed without preventing the owner from replacing corrupt settings.
+      log.warn("Approval hook configuration unavailable; app approvals remain available");
+    })
+    .then(() => {
+      if (!approvalHookClosed) approvalHook.start();
+    });
+  mountApprovalHookRoutes(app, {
+    service: approvalHook,
+    ready: approvalHookReady,
+    onDecided: () => {
+      portalSignals.publish("answers");
+      portalSignals.publish("watches");
+    },
+  });
   mountSubscriptionRoutes(app, {
     isEnabled: () => labFeatureEnabled(db, "watches"),
     service: subscriptionService,
@@ -2669,6 +2709,10 @@ export function createServer(
     close: () =>
       (closePromise ??= (async () => {
         const results = await Promise.allSettled([
+          Promise.resolve().then(async () => {
+            approvalHookClosed = true;
+            await approvalHook?.stop();
+          }),
           Promise.resolve().then(() => brainAdmin.close()),
           Promise.resolve().then(() => analyticsRoutes.close()),
           ...(opts?.onDoctorCleanupOwner

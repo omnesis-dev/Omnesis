@@ -582,6 +582,70 @@
           Settings, but do not edit them.
         </p>
 
+        <h2 id="approval-hook">External privacy approval service</h2>
+        <p>
+          The owner can configure one HTTPS hook to receive pending privacy approvals across all
+          agents and workflows. Your service acknowledges receipt, shows the disclosure, verifies
+          who is deciding, and later submits an approval or denial. The app uses the same pending
+          approval: the first valid decision wins, retries cannot change it, and delivery failures
+          leave the app flow available.
+        </p>
+        <p>
+          Your service displays Omnesis's complete plain-text review, offers Approve and Decline,
+          and returns the decision with opaque context. It does not need to interpret individual
+          approval types; future types can use the same integration. This also covers proposed
+          changes to Watch instructions.
+        </p>
+        <p>
+          <strong
+            >The service receives proposed disclosures before you approve their release</strong
+          >
+          and can decide every pending privacy approval. Trust it with that data and authority.
+          Callback authentication identifies the service; the service must show the complete
+          disclosure and authenticate the deciding person. Device enrollment and agent access
+          approvals are separate and are not delegated.
+        </p>
+        <p>
+          Open <strong>Settings → Access</strong> in the portal, then choose
+          <strong>Configure hook</strong> in the page header. The page is
+          <code>/portal/settings/access/approval-hook</code>. Enter your service's HTTPS webhook URL
+          and choose bearer-only authentication or bearer plus a signature. Signed mode takes the
+          service's PEM-encoded Ed25519 public key; its private key stays with the service. With a
+          key, the gateway verifies a fresh signed challenge containing no disclosure data before
+          each delivery, and requires a separate signature plus bearer on each callback. Without a
+          key, HTTPS authenticates the recipient and the bearer authenticates decisions. Incoming
+          approval events carry an HTTP message signature in both modes so your service can
+          authenticate them before showing their contents.
+        </p>
+        <p>
+          Saving shows a generated, decision-only bearer credential once. Copy it and transfer it
+          securely to the service before leaving the page, then choose
+          <strong>I’ve saved the credential</strong>. Settings show a saved configuration summary
+          and never reveal the credential again. Choose <strong>Edit configuration</strong> to
+          change the URL, authentication mode or public key; <strong>Cancel</strong> discards the
+          draft. The current configuration remains active until a replacement is confirmed and
+          saved. Use the same page to rotate a lost or exposed credential or disable the hook.
+          Rotation and replacement generate a new credential and invalidate the old credential and
+          event receipts. Disabling stops delivery and revokes callbacks; app approvals remain
+          available. These actions cannot undo data already sent or decisions already made.
+          Configuration takes effect without a restart.
+        </p>
+        <p>
+          The HTTPS API offers the same settings: configure with
+          <code>PUT /admin/privacy/approval-hook</code>, an owner/admin credential and a JSON
+          <code>url</code>, optionally including <code>publicKey</code>. The response returns
+          <code>bearerToken</code> once. Rotate it with
+          <code>POST /admin/privacy/approval-hook/rotate</code>; disable delivery and revoke it with
+          <code>DELETE /admin/privacy/approval-hook</code>. Your service submits decisions to
+          <code>POST /privacy/approval-hook/decisions</code>. See the
+          <a href="https://github.com/omnesis-dev/Omnesis/blob/main/docs/approval-hook.md"
+            >integration protocol</a
+          >
+          for event fields, recipient challenges, signing examples, retries and both authentication
+          modes. Watch usage remains subject to its
+          <a href="experimental">experimental gate and opt-in</a>.
+        </p>
+
         <h2 id="audit">Audit</h2>
         <p>
           The <strong>Audit</strong> page in the portal shows what external agents asked and what

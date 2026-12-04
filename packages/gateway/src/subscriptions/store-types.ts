@@ -3,6 +3,8 @@
 
 import type {
   SubscriptionApprovalDetail,
+  SubscriptionApprovalInstructions,
+  SubscriptionApprovalDestination,
   SubscriptionApprovalSummary,
   SubscriptionCondition,
   SubscriptionDetail,
@@ -170,7 +172,8 @@ export type SetSubscriptionStatusMutationResult =
  * approved its own request. `operator` is the operator's own conversational
  * request: an operator watch delivers to their own phone and crosses no
  * egress boundary, so asking for it IS approving it — there is no separate
- * device tap to attribute.
+ * device tap to attribute. `hook` is the configured external service; its
+ * authentication identifies that service, never the person deciding in its UI.
  *
  * All consumers of this union are exhaustive, so a new authority is a
  * compile error until it says what the audit trail calls it and which device,
@@ -179,7 +182,22 @@ export type SetSubscriptionStatusMutationResult =
 export type SubscriptionApprovalResolvedBy =
   | { kind: "device"; deviceId: string | null; tokenId: string | null }
   | { kind: "policy" }
-  | { kind: "operator" };
+  | { kind: "operator" }
+  | { kind: "hook" };
+
+/** Exact grant material presented to an external approval service. */
+export interface SubscriptionApprovalHookSnapshot {
+  subscriptionExpiresAt: number | null;
+  grantMaxLifetimeMs: number;
+  watchId: string | null;
+  instructions: SubscriptionApprovalInstructions | null;
+  destination: SubscriptionApprovalDestination | null;
+  revision: number;
+  disclosureCategoriesJson: string;
+  privacyReviewJson: string | null;
+  answerDisclosureRevision: number;
+  existenceDisclosureRevision: number;
+}
 
 export interface ResolveSubscriptionApprovalMutation {
   approvalId: string;
@@ -187,6 +205,7 @@ export interface ResolveSubscriptionApprovalMutation {
   resolvedBy: SubscriptionApprovalResolvedBy;
   policyRevision: string;
   policyGuard?: PrivacyPolicyRevisionGuard;
+  hookSnapshot?: SubscriptionApprovalHookSnapshot;
   expectedAnswerDisclosureRevision?: number;
   expectedExistenceDisclosureRevision?: number;
   grantId: string;

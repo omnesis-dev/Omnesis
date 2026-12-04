@@ -461,7 +461,7 @@ export function projectApprovalSummary(
     resolvedAt: row.resolved_at,
     reviewed: row.reviewed === 1,
     resolvedBy:
-      row.resolved_by === "policy" || row.resolved_by === "operator"
+      row.resolved_by === "policy" || row.resolved_by === "operator" || row.resolved_by === "hook"
         ? row.resolved_by
         : row.resolved_by === "device"
           ? "owner"
@@ -474,7 +474,7 @@ export function projectApprovalSummary(
  * review is stored, and who resolved it.
  */
 function approvalDecisionColumns(alias: string): string {
-  return `${alias}.privacy_review_json IS NOT NULL AS reviewed, ${alias}.resolved_by`;
+  return `${alias}.privacy_review_json IS NOT NULL AS reviewed, CASE WHEN ${alias}.resolved_by_hook = 1 THEN 'hook' ELSE ${alias}.resolved_by END AS resolved_by`;
 }
 
 function projectSubscriptionDetail(

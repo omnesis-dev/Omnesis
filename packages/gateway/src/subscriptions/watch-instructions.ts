@@ -20,6 +20,8 @@
 
 import { randomUUID } from "node:crypto";
 import { appendAudit } from "../access/store-helpers.js";
+import { ANCHOR_ORDER } from "../watch/anchor-order.js";
+import { hostWatchAgentOfColumns, watchKeeperLive } from "./host-watch-agent.js";
 import type { Db } from "../data/types.js";
 
 /** The longest instructions a watch keeps. */
@@ -93,6 +95,102 @@ function readRow(db: Db, watchId: string): InstructionsRow | undefined {
     .get(watchId);
 }
 
+/** The exact instructions, requester and standing record an external decision covers. */
+export interface WatchInstructionsHookSnapshot {
+  watchId: string;
+  requester: {
+    grantId: string;
+    grantName: string;
+    grantRevision: number;
+    grantExpiresAt: number | null;
+    principalId: string;
+    principalName: string;
+  };
+  record: {
+    id: string;
+    revision: number;
+    status: string;
+    expiresAt: number | null;
+    compiledPlanJson: string;
+    conditionJson: string;
+    reactionJson: string;
+    workflowId: string;
+    workflowName: string;
+    workflowPurpose: string;
+    hostIssuer: string | null;
+    hostPerson: string | null;
+    hostAgent: string | null;
+  };
+  current: WatchInstructionsVersion;
+  proposed: WatchInstructionsChange;
+}
+
+/**
+ * Resolve through the connection/status index, considering only standing rows.
+ * Spent history is never scanned by the writer's compare-and-swap check.
+ */
+export function readWatchInstructionsHookSnapshot(
+  db: Db,
+  watchId: string,
+  now: number,
+): WatchInstructionsHookSnapshot | null {
+  const row = readRow(db, watchId);
+  if (!row) return null;
+  const state = stateOf(row);
+  if (!state.change) return null;
+  const requester = db
+    .prepare<
+      [string, number],
+      {
+        grantId: string;
+        grantName: string;
+        grantRevision: number;
+        grantExpiresAt: number | null;
+        principalId: string;
+        principalName: string;
+      }
+    >(
+      `SELECT g.id AS grantId, g.name AS grantName, g.revision AS grantRevision,
+             g.expires_at AS grantExpiresAt, p.id AS principalId, p.name AS principalName
+        FROM access_grants g JOIN access_principals p ON p.id = g.principal_id
+       WHERE g.id = ? AND g.revoked_at IS NULL AND p.revoked_at IS NULL
+         AND (g.expires_at IS NULL OR g.expires_at > ?)`,
+    )
+    .get(row.access_grant_id, now);
+  if (!requester) return null;
+  const record = db
+    .prepare<[string, string], WatchInstructionsHookSnapshot["record"]>(
+      `SELECT s.id, s.current_revision AS revision, s.status, s.expires_at AS expiresAt,
+            r.compiled_plan_json AS compiledPlanJson, r.condition_json AS conditionJson,
+            r.reaction_json AS reactionJson, r.workflow_id AS workflowId,
+            w.name AS workflowName, w.purpose AS workflowPurpose,
+            s.host_issuer AS hostIssuer, s.host_person AS hostPerson, s.host_agent AS hostAgent
+       FROM subscriptions s
+       JOIN subscription_revisions r ON r.subscription_id = s.id AND r.revision = s.current_revision
+       JOIN answer_workflows w ON w.id = r.workflow_id
+      WHERE s.access_grant_id = ? AND s.integration_device_id IS NULL
+        AND s.status IN ('active', 'paused', 'pending_approval')
+        AND json_valid(r.compiled_plan_json)
+        AND json_extract(r.compiled_plan_json, '$.predicate.kind') = 'watch-v2'
+        AND json_extract(r.compiled_plan_json, '$.predicate.watchId') = ?
+      ${ANCHOR_ORDER} LIMIT 1`,
+    )
+    .get(row.access_grant_id, watchId);
+  if (
+    !record ||
+    (record.status !== "active" && record.status !== "paused") ||
+    (record.expiresAt !== null && record.expiresAt <= now)
+  )
+    return null;
+  const agent = hostWatchAgentOfColumns({
+    host_issuer: record.hostIssuer,
+    host_person: record.hostPerson,
+    host_agent: record.hostAgent,
+  });
+  if (!watchKeeperLive(db, requester.grantId, agent, now)) return null;
+  return { watchId, requester, record, current: state.current, proposed: state.change };
+}
+
 /** Whether two versions say the same thing. */
 function sameWatchInstructions(a: WatchInstructionsVersion, b: WatchInstructionsVersion): boolean {
   return a.instructions === b.instructions && a.prefer === b.prefer;
@@ -135,6 +233,7 @@ function audit(
     grantId: string;
     watchId: string;
     actorTokenId?: string | null;
+    authority?: "hook";
     now: number;
   },
 ): void {
@@ -145,7 +244,7 @@ function audit(
     grantId: input.grantId,
     ...(input.actorTokenId === undefined ? {} : { actorTokenId: input.actorTokenId }),
     // The watch only: the instructions are the agent's text, kept on the watch.
-    detail: { watchId: input.watchId },
+    detail: { watchId: input.watchId, ...(input.authority ? { authority: input.authority } : {}) },
     now: input.now,
   });
 }
@@ -297,6 +396,7 @@ export function decideWatchInstructionsChange(
     changeId: string;
     decision: "approve" | "keep";
     actorTokenId: string | null;
+    hookSnapshot?: WatchInstructionsHookSnapshot;
     now: number;
   },
 ): DecideWatchInstructionsChangeResult {
@@ -304,6 +404,12 @@ export function decideWatchInstructionsChange(
     const row = readRow(db, input.watchId);
     if (!row || row.change_id === null || row.change_id !== input.changeId) {
       return { outcome: "none" };
+    }
+    if (input.hookSnapshot) {
+      const current = readWatchInstructionsHookSnapshot(db, input.watchId, input.now);
+      if (!current || JSON.stringify(current) !== JSON.stringify(input.hookSnapshot)) {
+        return { outcome: "none" };
+      }
     }
     if (input.decision === "approve") {
       db.prepare(
@@ -329,6 +435,7 @@ export function decideWatchInstructionsChange(
       grantId: row.access_grant_id,
       watchId: input.watchId,
       actorTokenId: input.actorTokenId,
+      ...(input.hookSnapshot ? { authority: "hook" as const } : {}),
       now: input.now,
     });
     return {

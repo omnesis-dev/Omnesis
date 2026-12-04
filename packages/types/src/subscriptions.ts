@@ -310,10 +310,11 @@ export interface SubscriptionApprovalSummary {
   reviewed: boolean;
   /**
    * Who decided the request: the privacy `policy`, the `owner` from a paired
-   * device or the portal, or `operator` for a watch the owner wrote. Null while
+   * device or the portal, `hook` for the configured approval service, or
+   * `operator` for a watch the owner wrote. Null while
    * it waits, and once it expired undecided.
    */
-  resolvedBy: "policy" | "owner" | "operator" | null;
+  resolvedBy: "policy" | "owner" | "operator" | "hook" | null;
 }
 
 /**

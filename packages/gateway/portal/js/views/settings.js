@@ -34,6 +34,7 @@ const OmnesisMdView = lazy(() => import("./omnesis-md.js").then((m) => m.Omnesis
 const ModelsView = lazy(() => import("./models.js").then((m) => m.ModelsView));
 const AccessView = lazy(() => import("./access.js").then((m) => m.AccessView));
 const PoliciesView = lazy(() => import("./policies.js").then((m) => m.PoliciesView));
+const AccessApprovalHookPage = lazy(() => import("./access/approval-hook-entry.js").then((m) => m.AccessApprovalHookPage));
 const DevicesView = lazy(() => import("./devices.js").then((m) => m.DevicesView));
 const RelayView = lazy(() => import("./relay.js").then((m) => m.RelayView));
 const TailscaleView = lazy(() => import("./tailscale.js").then((m) => m.TailscaleView));
@@ -55,6 +56,7 @@ export function SettingsView({
   accessLevelId,
   accessNewLevel,
   accessConnect,
+  accessApprovalHook,
   pair,
   device,
   deviceAction,
@@ -93,7 +95,8 @@ export function SettingsView({
         || accessLevelId
         || accessNewLevel
         || accessAuthorizationId
-        || accessConnect,
+        || accessConnect
+        || accessApprovalHook,
     );
     if (next === activeTab && !pageOpen) return;
     navigate(`/portal/settings/${next}`);
@@ -123,6 +126,7 @@ export function SettingsView({
         </div>
       </div>
       <${TabBar}
+        revealActive
         label="Settings sections"
         style="margin-bottom:16px;"
         active=${activeTab}
@@ -152,7 +156,8 @@ export function SettingsView({
       ${page === "tailscale" && html`<${TailscaleView} />`}
       ${page === "connectivity" && html`<${RemoteAccessView} tailscaleEmbed=${tailscaleEmbed} />`}
       ${activeTab === "sweeps" && html`<${SweepsView} />`}
-      ${activeTab === "access" && html`<${AccessView}
+      ${activeTab === "access" && accessApprovalHook && html`<${AccessApprovalHookPage} />`}
+      ${activeTab === "access" && !accessApprovalHook && html`<${AccessView}
         authorizationId=${accessAuthorizationId ?? null}
         levelId=${accessLevelId ?? null}
         newLevel=${accessNewLevel ?? false}

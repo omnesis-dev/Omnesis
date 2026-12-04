@@ -197,6 +197,18 @@ export function parseRoute() {
     };
   }
 
+  // Gateway-wide approval delegation is configured from the Access inventory.
+  if (/^\/portal\/settings\/(?:access\/)?approval-hook\/?$/.test(path)) {
+    const canonicalPath = "/portal/settings/access/approval-hook";
+    return {
+      view: "settings",
+      tab: "access",
+      modelsSection: null,
+      accessApprovalHook: true,
+      ...(path.replace(/\/$/, "") === canonicalPath ? {} : { redirectTo: canonicalPath + location.search }),
+    };
+  }
+
   // The connect dialog on the Access tab, addressed so a link can open it.
   if (/^\/portal\/settings\/access\/connect\/?$/.test(path)) {
     return {

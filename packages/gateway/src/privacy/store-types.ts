@@ -157,11 +157,13 @@ export type ResolveApprovalAction = "approve" | "deny";
 
 export interface ApprovalResolutionRequestContext {
   requestId: string;
+  authority?: "hook";
   tokenId: string | null;
   deviceId: string | null;
 }
 
 export interface ResolveApprovalInput {
+  expectedCandidateDigest?: string;
   approvalId: string;
   action: ResolveApprovalAction;
   requestContext: ApprovalResolutionRequestContext;
