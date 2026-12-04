@@ -51,7 +51,10 @@ export function createMcpEventDeliveriesTask(
         opts.onError?.(error);
         return {
           kind: "done",
-          value: { idle: false, delivery: { claimed: 0, delivered: 0, failed: 0, retired: 0 } },
+          value: {
+            idle: false,
+            delivery: { claimed: 0, delivered: 0, failed: 0, retired: 0, held: 0 },
+          },
         };
       }
     },

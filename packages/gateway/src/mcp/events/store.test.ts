@@ -42,6 +42,11 @@ function grant(id: string, revoked = false): void {
   db.prepare(
     "INSERT INTO access_grants (id, principal_id, name, created_at, updated_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(id, `principal-${id}`, "Northstar", NOW, NOW, revoked ? NOW : null);
+  db.prepare(
+    `INSERT INTO access_grant_capabilities
+    (grant_id, capability, source_mode, source_ids, release_mode, watches)
+    VALUES (?, 'answer', 'all', '[]', 'unreviewed', 'policy')`,
+  ).run(id);
 }
 
 let firingCounter = 0;
@@ -52,6 +57,19 @@ function logEvent(
   blocked = false,
   subscriptionId = "sub-anchor",
 ): number {
+  db.prepare(
+    `INSERT OR IGNORE INTO subscriptions
+    (id, access_grant_id, owner_id, workflow_id, client_request_id, request_fingerprint, status, created_at, updated_at)
+    VALUES (?, ?, ?, 'workflow-1', ?, ?, 'active', ?, ?)`,
+  ).run(
+    subscriptionId,
+    grantId,
+    `access-grant:${grantId}`,
+    subscriptionId,
+    subscriptionId,
+    NOW,
+    NOW,
+  );
   firingCounter += 1;
   const firingId = `firing-${firingCounter}`;
   db.prepare(

@@ -3321,6 +3321,16 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           agent-wake daily limits.
         </p>
         <p>
+          Approving a connected app's watch requires the portal or an updated mobile app. Older
+          mobile apps can still show device-owned watches, but cannot open the approval details for
+          a connected app's watch.
+        </p>
+        <p>
+          Turning off a connection's Watches access, or holding its agent's access, holds queued
+          webhook firings as well as streams. Delivery checks authority again after resolving the
+          destination, before starting the request. A request already started may still arrive.
+        </p>
+        <p>
           With <code>create_watch</code>, an agent can also save <code>instructions</code>, at most
           2,000 characters saying what it will do when the watch fires, and <code>prefer</code>:
           <code>same_conversation</code> to continue the conversation that made the watch, or

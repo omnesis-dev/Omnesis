@@ -109,6 +109,8 @@ export type WebhookPostResult =
 export interface WebhookAddressOptions {
   /** The owner typed this address, as a connection's hook, rather than a client naming it. */
   ownerEntered?: boolean;
+  /** Fresh authority check after DNS, immediately before creating a request. */
+  authorizeSend?: () => boolean;
 }
 
 export interface WebhookTransport {
@@ -191,6 +193,9 @@ export function createWebhookTransport(options: WebhookTransportOptions = {}): W
       }
       const address = addresses[0];
       if (!address) return { ok: false, failure: "connection_refused", requestSent: false };
+      if (options?.authorizeSend && !options.authorizeSend()) {
+        return { ok: false, failure: "connection_refused", requestSent: false };
+      }
       return send(url, address, headers, body, timeoutMs);
     },
   };
