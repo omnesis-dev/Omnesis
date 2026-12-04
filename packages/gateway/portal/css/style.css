@@ -9348,7 +9348,9 @@ a.ext-promo-open { text-decoration: none; }
 }
 @container (min-width: 1280px) {
   .sources-promo-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
 }
 
