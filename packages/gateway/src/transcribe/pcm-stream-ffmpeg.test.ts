@@ -57,6 +57,55 @@ afterAll(async () => {
 });
 
 test.for(["direct", "hosted"])(
+  "%s short WAV completes below the chunk limit and across small chunks",
+  { timeout: 20_000 },
+  async (kind, context) => {
+    if (!ffmpeg) return context.skip();
+    const generated = spawnSync(
+      ffmpeg,
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=16000:cl=mono",
+        "-t",
+        "2",
+        "-f",
+        "wav",
+        "pipe:1",
+      ],
+      { timeout: 5_000 },
+    );
+    expect(generated.status, generated.stderr?.toString()).toBe(0);
+    const previous = processLauncher();
+    const hosted = kind === "hosted" ? new HostedProcessLauncher() : undefined;
+    setProcessLauncher(hosted ?? directProcessLauncher);
+    try {
+      if (hosted) expect(await hosted.start()).toBe(true);
+      for (const maxChunkSamples of [undefined, 512]) {
+        let samples = 0;
+        for await (const chunk of decodePcmChunks(generated.stdout, {
+          ffmpegPath: ffmpeg,
+          maxChunkSamples,
+          signal: AbortSignal.timeout(5_000),
+        })) {
+          expect(chunk.length).toBeLessThanOrEqual(maxChunkSamples ?? MAX_CHUNK_SAMPLES);
+          samples += chunk.length;
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+        expect(samples).toBe(2 * PCM_SAMPLE_RATE);
+      }
+    } finally {
+      setProcessLauncher(previous);
+      hosted?.dispose();
+    }
+  },
+);
+
+test.for(["direct", "hosted"])(
   "%s real decode preserves two hours within chunk-sized buffers",
   { timeout: 30_000 },
   async (kind, context) => {
@@ -65,6 +114,7 @@ test.for(["direct", "hosted"])(
       hosted = kind === "hosted" ? new HostedProcessLauncher() : undefined;
     setProcessLauncher(hosted ?? directProcessLauncher);
     try {
+      if (hosted) expect(await hosted.start()).toBe(true);
       expect(recording.byteLength).toBeLessThan(MAX_TRANSCRIBE_AUDIO_BYTES);
       let samples = 0,
         chunks = 0;

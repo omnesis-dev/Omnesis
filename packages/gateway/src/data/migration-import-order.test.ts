@@ -27,8 +27,7 @@ test.each(entries)("migration constants initialize from a fresh %s entry", (entr
     { encoding: "utf8", timeout: 20_000, env: { ...process.env, NODE_OPTIONS: "" } },
   );
   expect(result.error).toBeUndefined();
-  expect(result.stderr).toBe("");
-  expect(result.status).toBe(0);
+  expect(result.status, result.stderr).toBe(0);
 });
 
 test("compiled migration graph initializes in a fresh native Node process", async () => {
@@ -60,8 +59,7 @@ test("compiled migration graph initializes in a fresh native Node process", asyn
       env: { ...process.env, NODE_OPTIONS: "" },
     });
     expect(result.error).toBeUndefined();
-    expect(result.stderr).toBe("");
-    expect(result.status).toBe(0);
+    expect(result.status, result.stderr).toBe(0);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

@@ -26,6 +26,7 @@ export class ProcessOutput {
   private readonly opts: ProcessOutputOptions;
   private readonly captured: Buffer[] = [];
   private delivery: Promise<void> = Promise.resolve();
+  private stream: Readable | undefined;
   private timer: NodeJS.Timeout | undefined;
   private remainingMs: number;
   private startedAt = 0;
@@ -42,26 +43,28 @@ export class ProcessOutput {
   }
 
   attach(stream: Readable | null | undefined): void {
-    stream?.on("data", (chunk: Buffer) => {
+    if (!stream) return;
+    this.stream = stream;
+    this.delivery = this.drain(stream).catch((error: unknown) => {
       if (this.stopped) return;
+      this.stop();
+      this.opts.consumerFailed(error);
+    });
+  }
+
+  private async drain(stream: Readable): Promise<void> {
+    // ChildProcess resumes its stdio when it exits. Readable-mode iteration
+    // keeps that flush from starting a second consumer before the first ACK.
+    for await (const chunk of stream as AsyncIterable<Buffer>) {
+      if (this.stopped) break;
       if (!this.opts.consume) {
         this.captured.push(chunk);
-        return;
+        continue;
       }
-      stream.pause();
       this.pauseBudget();
-      this.delivery = this.deliver(chunk).then(
-        () => {
-          if (this.stopped) return;
-          this.resumeBudget();
-          stream.resume();
-        },
-        (error: unknown) => {
-          this.stop();
-          this.opts.consumerFailed(error);
-        },
-      );
-    });
+      await this.deliver(chunk);
+      this.resumeBudget();
+    }
   }
 
   private async deliver(chunk: Buffer): Promise<void> {
@@ -79,6 +82,7 @@ export class ProcessOutput {
     this.stopped = true;
     this.pauseBudget();
     this.resolveStopped();
+    this.stream?.destroy();
   }
 
   /** A successful exit cannot outrun delivery of the final output bytes. */
