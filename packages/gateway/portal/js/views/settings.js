@@ -110,12 +110,9 @@ export function SettingsView({
     <div class="settings-view">
       <div class="settings-header">
         <div>
-          <h1 class="settings-title">Settings</h1>
+          <h1 class="settings-title">${t("settings.title")}</h1>
           <p class="settings-sub">
-            Set up this gateway: its configuration file, the standing
-            instructions its agent runs under, the models behind each
-            capability, delegated agent access, the policies that review it, and
-            the devices that operate it.
+            ${t("settings.subtitle")}
           </p>
         </div>
         <div class="settings-actions">
@@ -131,22 +128,22 @@ export function SettingsView({
             </select>
           </label>
           <button type="button" class="btn-secondary settings-logout-btn" onClick=${onLogout}>
-            Logout
+            ${t("settings.logout")}
           </button>
         </div>
       </div>
       <${TabBar}
         revealActive
-        label="Settings sections"
+        label=${t("settings.sectionsLabel")}
         style="margin-bottom:16px;"
         active=${activeTab}
         onSelect=${switchTab}
         tabs=${settingsTabs({ experimental, brain: lab.brain, labAvailable, tailscaleEmbed }).map((item) => {
           if (item.key === "models" && modelHealth?.warnings?.length) {
-            return { ...item, href: `/portal/settings/${item.key}`, label: html`${item.label} <${WarningTriangle} label="Models need attention" />` };
+            return { ...item, href: `/portal/settings/${item.key}`, label: html`${item.label} <${WarningTriangle} label=${t("shell.attention.models")} />` };
           }
           if (item.key === "storage" && storagePressure && storagePressure.state !== "normal") {
-            return { ...item, href: `/portal/settings/${item.key}`, label: html`${item.label} <${WarningTriangle} label="Storage needs attention" />` };
+            return { ...item, href: `/portal/settings/${item.key}`, label: html`${item.label} <${WarningTriangle} label=${t("shell.attention.storage")} />` };
           }
           const waiting = settingsTabAttention(item.key, attention);
           return waiting ? { ...item, href: `/portal/settings/${item.key}`, label: html`${item.label} <${AttentionIcon} label=${waiting} />` } : { ...item, href: `/portal/settings/${item.key}` };
@@ -157,7 +154,7 @@ export function SettingsView({
       ${activeTab === "storage" && html`<${StorageView} onChange=${onStorageRefresh} />`}
       ${activeTab === "omnesis-md" && html`<${OmnesisMdView} />`}
       ${activeTab === "models" && html`<${ModelsView} section=${modelsSection ?? null} onModelsRefresh=${onModelsRefresh} />`}
-      ${parent && html`<button type="button" class="doc-back access-page-back remote-access-back" onClick=${() => switchTab(parent)}>← Connectivity</button>`}
+      ${parent && html`<button type="button" class="doc-back access-page-back remote-access-back" onClick=${() => switchTab(parent)}>${t("settings.backConnectivity")}</button>`}
       ${page === "account" && html`<${RelayView} part="account" />`}
       ${page === "relay" && html`<${RelayView} part="relay" />`}
       ${page === "host-tailscale" && html`<${HostTailscaleView} />`}

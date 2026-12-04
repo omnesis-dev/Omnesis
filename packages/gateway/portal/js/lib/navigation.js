@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { t } from "./i18n.js";
+
 /** Only intercept an ordinary activation; browser shortcuts keep their meaning. */
 export function isPlainNavigation(event) {
   const target = event.currentTarget?.getAttribute?.("target") ?? event.currentTarget?.target;
@@ -11,28 +13,31 @@ export function isPlainNavigation(event) {
     && !event.currentTarget?.hasAttribute?.("download");
 }
 
-const LABELS = {
-  agent: "Ask", search: "Search", document: "Document", people: "People",
-  sources: "Sources", "source-recent": "Recent source activity", capture: "Tell Omnesis",
-  tasks: "Tasks", watches: "Watches", recordings: "Recordings", privacy: "Audit", debug: "Debug", settings: "Settings",
-  "browser-find": "Authorize browser search", "browser-notes": "Authorize browser notes",
+const LABEL_KEYS = {
+  agent: "nav.label.agent", search: "nav.label.search", document: "nav.label.document", people: "nav.label.people",
+  sources: "nav.label.sources", "source-recent": "nav.label.sourceRecent", capture: "nav.label.capture",
+  tasks: "nav.label.tasks", watches: "nav.label.watches", recordings: "nav.label.recordings", privacy: "nav.label.privacy", debug: "nav.label.debug", settings: "nav.label.settings",
+  "browser-find": "nav.label.browserFind", "browser-notes": "nav.label.browserNotes",
 };
-const SECTIONS = {
-  sql: "SQL", "omnesis-md": "OMNESIS.md", "background-jobs": "Background jobs",
-  config: "Config", "host-tailscale": "Tailscale on this computer", mcp: "MCP server",
-  "own-address": "Your own domain", lab: "Omnesis Lab", overview: "Overview",
+const SECTION_KEYS = {
+  sql: "nav.section.sql", "omnesis-md": "nav.section.omnesisMd", "background-jobs": "nav.section.backgroundJobs",
+  config: "nav.section.config", "host-tailscale": "nav.section.hostTailscale", mcp: "nav.section.mcp",
+  "own-address": "nav.section.ownAddress", lab: "nav.section.lab", overview: "nav.section.overview",
 };
-const sectionLabel = (value) => SECTIONS[value] ?? value?.replaceAll("-", " ").replace(/^./, (s) => s.toUpperCase());
+const sectionLabel = (value) => {
+  if (SECTION_KEYS[value]) return t(SECTION_KEYS[value]);
+  return value?.replaceAll("-", " ").replace(/^./, (s) => s.toUpperCase());
+};
 
 /** A destination's name does not depend on transient query/filter state. */
 export function routeLabel(route, conversationTitle) {
-  const page = LABELS[route.view] ?? "Search";
-  if (route.view === "agent" && route.convoId) return conversationTitle || "Conversation";
-  if (route.view === "people" && route.personId) return "Person · People";
-  if (route.view === "sources" && route.addSource) return "Add source · Sources";
-  if (route.view === "recordings" && route.recordingId) return "Recording · Recordings";
-  if (route.view === "privacy" && route.directTab) return "Direct · Audit";
-  if (route.view === "privacy" && (route.approvalId || route.conversationId)) return "Review · Audit";
+  const page = t(LABEL_KEYS[route.view] ?? "nav.label.search");
+  if (route.view === "agent" && route.convoId) return conversationTitle || t("nav.route.conversation");
+  if (route.view === "people" && route.personId) return t("nav.route.person");
+  if (route.view === "sources" && route.addSource) return t("nav.route.addSource");
+  if (route.view === "recordings" && route.recordingId) return t("nav.route.recording");
+  if (route.view === "privacy" && route.directTab) return t("nav.route.directAudit");
+  if (route.view === "privacy" && (route.approvalId || route.conversationId)) return t("nav.route.reviewAudit");
   if (route.view === "settings" || route.view === "debug") {
     const section = sectionLabel(route.tab);
     const detail = route.view === "settings" && route.accessApprovalHook
@@ -42,7 +47,7 @@ export function routeLabel(route, conversationTitle) {
       : sectionLabel(route.modelsSection);
     return [detail, section, page].filter(Boolean).join(" · ");
   }
-  if (route.view === "tasks" && route.taskView) return `${sectionLabel(route.taskView)} · Tasks`;
+  if (route.view === "tasks" && route.taskView) return t("nav.route.tasksSection", { section: sectionLabel(route.taskView) });
   return page;
 }
 

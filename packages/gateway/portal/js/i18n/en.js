@@ -1,3 +1,5 @@
+import { shell } from "./en/shell.js";
+
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
@@ -19,6 +21,7 @@ export const en = {
   "watches.requests.dismiss": "Dismiss request",
   "watches.history": "Watch history",
 
+  ...shell,
   "time.justNow": "just now",
   "time.never": "never",
 
