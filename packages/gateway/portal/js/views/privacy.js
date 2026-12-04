@@ -22,6 +22,7 @@ import { getPrivacyReviewerHealth } from "../api.js";
 import { AttentionIcon } from "../components/attention-icon.js";
 import { TabBar } from "../components/tab-bar.js";
 import { attentionText } from "../lib/attention.js";
+import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { PrivacyActivityPane, PrivacyApprovalRoute } from "./audit/activity.js";
 import { DirectAuditPane, DirectSessionDetailRoute } from "./audit/direct.js";
@@ -60,9 +61,9 @@ function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswer
   return html`
     <div class="privacy-view">
       <header class="privacy-page-header">
-        <div><h1>Audit</h1></div>
+        <div><h1>${t("access.audit.title")}</h1></div>
         <p class="privacy-page-lede">
-          What agents asked of Omnesis, and what left this machine.
+          ${t("access.audit.lede")}
         </p>
       </header>
       <${PrivacyHealthBanner} health=${reviewerHealth} />
@@ -72,11 +73,11 @@ function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswer
             key: "answer",
             href: "/portal/audit",
             label: waitingAnswers > 0
-              ? html`Answer <${AttentionIcon} label=${attentionText("answers", waitingAnswers)} />`
-              : "Answer",
+              ? html`${t("access.audit.tabAnswer")} <${AttentionIcon} label=${attentionText("answers", waitingAnswers)} />`
+              : t("access.audit.tabAnswer"),
           },
-          { key: "direct", label: "Direct", href: "/portal/audit/direct" },
-          ...(watchesAvailable ? [{ key: "watches", label: "Watches", href: "/portal/audit/watches" }] : []),
+          { key: "direct", label: t("access.audit.tabDirect"), href: "/portal/audit/direct" },
+          ...(watchesAvailable ? [{ key: "watches", label: t("access.audit.tabWatches"), href: "/portal/audit/watches" }] : []),
         ]}
         active=${tab}
         onSelect=${switchTab}

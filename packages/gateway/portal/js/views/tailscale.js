@@ -29,6 +29,7 @@ import {
 } from "../lib/tailscale-api.js";
 import { useTailscaleAdmin } from "../lib/use-tailscale-admin.js";
 import { MCP_PAGE, PageLink } from "./remote-access/manage.js";
+import { t, tRich } from "../lib/i18n.js";
 
 /** The one state the device is in, from the gateway's report. */
 export function tailscalePhase(state) {
@@ -48,14 +49,14 @@ export function tailscalePhase(state) {
 }
 
 const PILLS = {
-  off: { label: "Off", tone: "muted" },
-  starting: { label: "Starting", tone: "progress" },
-  "needs-sign-in": { label: "Sign in needed", tone: "warning" },
-  "needs-approval": { label: "Waiting for approval", tone: "warning" },
-  connected: { label: "Connected", tone: "ok" },
-  unavailable: { label: "Problem", tone: "danger" },
-  restarting: { label: "Problem", tone: "danger" },
-  stopped: { label: "Problem", tone: "danger" },
+  off: { get label() { return t("access.tailscale.pill.off"); }, tone: "muted" },
+  starting: { get label() { return t("access.tailscale.pill.starting"); }, tone: "progress" },
+  "needs-sign-in": { get label() { return t("access.tailscale.pill.needsSignIn"); }, tone: "warning" },
+  "needs-approval": { get label() { return t("access.tailscale.pill.needsApproval"); }, tone: "warning" },
+  connected: { get label() { return t("access.tailscale.pill.connected"); }, tone: "ok" },
+  unavailable: { get label() { return t("access.tailscale.pill.problem"); }, tone: "danger" },
+  restarting: { get label() { return t("access.tailscale.pill.problem"); }, tone: "danger" },
+  stopped: { get label() { return t("access.tailscale.pill.problem"); }, tone: "danger" },
 };
 
 function StatusPill({ phase }) {
@@ -107,11 +108,11 @@ function CopyField({ id, value, label }) {
         onFocus=${(event) => event.currentTarget.select()}
       />
       <button type="button" class="btn-secondary tailscale-copy-button" onClick=${copy}>
-        ${copied === "yes" ? "Copied" : "Copy"}
+        ${copied === "yes" ? t("access.tailscale.copied") : t("access.tailscale.copy")}
       </button>
     </div>
     ${copied === "manual" &&
-    html`<p class="tailscale-hint" role="status">Selected. Press Ctrl+C (⌘C on a Mac) to copy.</p>`}`;
+    html`<p class="tailscale-hint" role="status">${t("access.tailscale.copyManual")}</p>`}`;
 }
 
 function Row({ label, children }) {
@@ -121,7 +122,7 @@ function Row({ label, children }) {
   </div>`;
 }
 
-function Details({ summary = "Details", text }) {
+function Details({ summary = t("access.tailscale.details"), text }) {
   if (!text) return null;
   return html`<details class="tailscale-details">
     <summary>${summary}</summary>
@@ -129,10 +130,8 @@ function Details({ summary = "Details", text }) {
   </details>`;
 }
 
-const CERTIFICATE_HTTPS_OFF =
-  "HTTPS certificates are turned off in your Tailscale network, so the gateway uses its own certificate for now. Browsers and apps warn about it until you turn them on.";
-const CERTIFICATE_NAMES_OFF =
-  "Device names (MagicDNS) are turned off in your Tailscale network, so it can't give the gateway a trusted certificate. The gateway uses its own certificate for now. Turn on MagicDNS and HTTPS certificates.";
+const CERTIFICATE_HTTPS_OFF = () => t("access.tailscale.certHttpsOff");
+const CERTIFICATE_NAMES_OFF = () => t("access.tailscale.certNamesOff");
 
 /** Something the gateway is waiting on outside this page, with a spinner so it reads as moving. */
 function Waiting({ hint = false, children }) {
@@ -145,25 +144,24 @@ function Certificate({ certificate }) {
   if (!certificate) return null;
   if (certificate.source === "tailscale")
     return html`<p class="tailscale-value">
-      Trusted certificate — browsers and apps connect without warnings.
+      ${t("access.tailscale.certTrusted")}
     </p>`;
   switch (certificate.reason) {
     case "pending":
-      return html`<${Waiting}>Getting a trusted certificate…<//>`;
+      return html`<${Waiting}>${t("access.tailscale.certPending")}<//>`;
     case "https-disabled":
     case "magicdns-disabled":
       return html`<p class="tailscale-value">
-          ${certificate.reason === "https-disabled" ? CERTIFICATE_HTTPS_OFF : CERTIFICATE_NAMES_OFF}
+          ${certificate.reason === "https-disabled" ? CERTIFICATE_HTTPS_OFF() : CERTIFICATE_NAMES_OFF()}
         </p>
         <p class="tailscale-row-action">
           <a href=${TAILSCALE_ADMIN.dns} target="_blank" rel="noopener noreferrer"
-            >Turn on HTTPS certificates</a
+            >${t("access.tailscale.turnOnHttps")}</a
           >
         </p>`;
     default:
       return html`<p class="tailscale-value">
-          Couldn't get a trusted certificate from Tailscale. The gateway uses its own certificate
-          for now and tries again by itself.
+          ${t("access.tailscale.certError")}
         </p>
         <${Details} text=${certificate.error} />`;
   }
@@ -173,27 +171,26 @@ function Connected({ state }) {
   const owner = state.owner;
   return html`<div class="tailscale-rows">
     ${state.url &&
-    html`<${Row} label="Address">
-      <${CopyField} id="tailscale-address" value=${state.url} label="Gateway address on Tailscale" />
-      <p class="tailscale-hint">Open it on any device signed in to your Tailscale network.</p>
+    html`<${Row} label=${t("access.tailscale.rowAddress")}>
+      <${CopyField} id="tailscale-address" value=${state.url} label=${t("access.tailscale.gatewayAddressLabel")} />
+      <p class="tailscale-hint">${t("access.tailscale.addressHint")}</p>
       <p class="tailscale-row-action">
         <a href=${`${state.url.replace(/\/+$/u, "")}/portal/`} target="_blank" rel="noopener noreferrer"
-          >Open the portal at this address</a
+          >${t("access.tailscale.openPortalAtAddress")}</a
         >
       </p>
       <p class="tailscale-hint">
-        You sign in there as you do here: being on your Tailscale network lets a device reach the
-        gateway, not use it.
+        ${t("access.tailscale.addressSignInHint")}
       </p>
     <//>`}
     ${owner &&
-    html`<${Row} label="Tailscale account">
+    html`<${Row} label=${t("access.tailscale.rowAccount")}>
       <p class="tailscale-value">
         ${owner.displayName ?? owner.login}
         ${owner.displayName && html` <span class="tailscale-muted">${owner.login}</span>`}
       </p>
     <//>`}
-    <${Row} label="Certificate"><${Certificate} certificate=${state.certificate} /><//>
+    <${Row} label=${t("access.tailscale.rowCertificate")}><${Certificate} certificate=${state.certificate} /><//>
   </div>`;
 }
 
@@ -206,26 +203,26 @@ function SignIn({ state, busy, run }) {
     disabled=${disabled}
     onClick=${() => run("sign-in", tailscaleSignIn)}
   >
-    ${busy === "sign-in" ? "Getting a new link…" : "Get a new link"}
+    ${busy === "sign-in" ? t("access.tailscale.gettingNewLink") : t("access.tailscale.getNewLink")}
   </button>`;
-  return html`<p class="tailscale-lede">Sign in to Tailscale to add this gateway to your network.</p>
+  return html`<p class="tailscale-lede">${t("access.tailscale.signInLede")}</p>
     ${url
       ? html`<div class="tailscale-sign-in">
           <div class="tailscale-sign-in-main">
             <div class="tailscale-actions">
-              <${OutLink} href=${url} primary>Open sign-in page<//>
+              <${OutLink} href=${url} primary>${t("access.tailscale.openSignInPage")}<//>
               ${newLink}
             </div>
             <p class="tailscale-hint">
-              This page updates by itself once you're signed in.
+              ${t("access.tailscale.signInUpdates")}
             </p>
           </div>
           <figure class="tailscale-qr">
             <${QrCanvas} payload=${url} width=${148} class="tailscale-qr-canvas" />
-            <figcaption>Or scan with your phone</figcaption>
+            <figcaption>${t("access.tailscale.scanWithPhone")}</figcaption>
           </figure>
         </div>`
-      : html`<${Waiting} hint>Getting a sign-in link…<//>
+      : html`<${Waiting} hint>${t("access.tailscale.gettingSignInLink")}<//>
           <div class="tailscale-actions">${newLink}</div>`}`;
 }
 
@@ -235,9 +232,7 @@ export function StatusPanel({ state, phase, busy, run }) {
   switch (phase) {
     case "off":
       return html`<p class="tailscale-lede">
-          Turn it on to give this gateway its own place in your Tailscale network. You sign in to
-          Tailscale once; after that, your phone and laptop reach the gateway wherever they are,
-          as long as Tailscale runs on them.
+          ${t("access.tailscale.offLede")}
         </p>
         <div class="tailscale-actions">
           <button
@@ -246,37 +241,35 @@ export function StatusPanel({ state, phase, busy, run }) {
             disabled=${disabled}
             onClick=${() => run("enable", (signal) => setTailscaleEnabled(true, signal))}
           >
-            ${busy === "enable" ? "Turning on…" : "Turn on"}
+            ${busy === "enable" ? t("access.tailscale.turningOn") : t("access.tailscale.turnOn")}
           </button>
         </div>`;
     case "unavailable":
       return html`<p class="tailscale-notice" role="status">
-        ${state.helper.reason ?? "Tailscale can't start on this gateway."}
+        ${state.helper.reason ?? t("access.tailscale.cantStart")}
       </p>`;
     case "restarting":
       return html`<p class="tailscale-lede">
-          Tailscale stopped unexpectedly on this gateway. It's starting again by itself.
+          ${t("access.tailscale.restartingLede")}
         </p>
         <${Details} text=${state.helper.reason} />`;
     case "starting":
       return html`<p class="tailscale-lede">
-        Connecting this gateway to Tailscale. This usually takes a few seconds.
+        ${t("access.tailscale.startingLede")}
       </p>`;
     case "needs-sign-in":
       return html`<${SignIn} state=${state} busy=${busy} run=${run} />`;
     case "needs-approval":
       return html`<p class="tailscale-lede">
-          Your Tailscale network requires an administrator to approve new devices. Approve
-          "${state.deviceName}" in the Tailscale admin console.
+          ${t("access.tailscale.needsApprovalLede", { deviceName: state.deviceName })}
         </p>
         <div class="tailscale-actions">
-          <${OutLink} href=${TAILSCALE_ADMIN.machines}>Open the admin console<//>
+          <${OutLink} href=${TAILSCALE_ADMIN.machines}>${t("access.tailscale.openAdminConsole")}<//>
         </div>
-        <p class="tailscale-hint">This page updates by itself once it's approved.</p>`;
+        <p class="tailscale-hint">${t("access.tailscale.approvalUpdates")}</p>`;
     case "stopped":
       return html`<p class="tailscale-lede">
-          This gateway is no longer connected to your Tailscale network. Sign in again to
-          reconnect it.
+          ${t("access.tailscale.stoppedLede")}
         </p>
         <div class="tailscale-actions">
           <button
@@ -285,7 +278,7 @@ export function StatusPanel({ state, phase, busy, run }) {
             disabled=${disabled}
             onClick=${() => run("sign-in", tailscaleSignIn)}
           >
-            ${busy === "sign-in" ? "Signing in…" : "Sign in again"}
+            ${busy === "sign-in" ? t("access.tailscale.signingIn") : t("access.tailscale.signInAgain")}
           </button>
         </div>`;
     case "connected":
@@ -295,8 +288,7 @@ export function StatusPanel({ state, phase, busy, run }) {
   }
 }
 
-const HTTPS_FOR_PUBLIC =
-  "The public address needs HTTPS certificates, which are turned off in your Tailscale network.";
+const HTTPS_FOR_PUBLIC = () => t("access.tailscale.httpsForPublic");
 
 function PublicState({ state }) {
   const pub = state.public;
@@ -307,37 +299,36 @@ function PublicState({ state }) {
       if (!base) return null;
       const mcp = `${base.replace(/\/+$/u, "")}/mcp`;
       return html`<div class="tailscale-field">
-        <label class="tailscale-field-label" for="tailscale-public-mcp">Address for ChatGPT and Claude</label>
-        <${CopyField} id="tailscale-public-mcp" value=${mcp} label="Address for ChatGPT and Claude" />
+        <label class="tailscale-field-label" for="tailscale-public-mcp">${t("access.tailscale.publicMcpLabel")}</label>
+        <${CopyField} id="tailscale-public-mcp" value=${mcp} label=${t("access.tailscale.publicMcpLabel")} />
         <p class="tailscale-hint">
-          To add it, create a custom connector in ChatGPT or Claude and paste this address. You sign
-          in to Omnesis the first time it connects.
+          ${t("access.tailscale.publicMcpHint")}
         </p>
       </div>`;
     }
     case "needs-enable": {
       const enable = tailscaleHttpsUrl(pub.enableUrl);
-      return html`<p class="tailscale-value">Allow public access for this gateway in Tailscale first.</p>
+      return html`<p class="tailscale-value">${t("access.tailscale.allowPublicFirst")}</p>
         <div class="tailscale-actions">
-          ${enable && html`<${OutLink} href=${enable}>Allow in Tailscale<//>`}
+          ${enable && html`<${OutLink} href=${enable}>${t("access.tailscale.allowInTailscale")}<//>`}
         </div>
-        <p class="tailscale-hint">This page updates by itself once it's allowed.</p>`;
+        <p class="tailscale-hint">${t("access.tailscale.publicUpdates")}</p>`;
     }
     case "unavailable":
       if (pub.reason === "https-disabled")
-        return html`<p class="tailscale-value">${HTTPS_FOR_PUBLIC}</p>
+        return html`<p class="tailscale-value">${HTTPS_FOR_PUBLIC()}</p>
           <p class="tailscale-row-action">
             <a href=${TAILSCALE_ADMIN.dns} target="_blank" rel="noopener noreferrer"
-              >Turn on HTTPS certificates</a
+              >${t("access.tailscale.turnOnHttps")}</a
             >
           </p>`;
-      if (pub.reason === "not-signed-in") return html`<p class="tailscale-value">Sign in first.</p>`;
+      if (pub.reason === "not-signed-in") return html`<p class="tailscale-value">${t("access.tailscale.signInFirst")}</p>`;
       return html`<p class="tailscale-value">
-          Tailscale can't open a public address for this gateway right now.
+          ${t("access.tailscale.cantOpenPublic")}
         </p>
         <${Details} text=${pub.reason} />`;
     default:
-      return html`<${Waiting} hint>Opening…<//>`;
+      return html`<${Waiting} hint>${t("access.tailscale.opening")}<//>`;
   }
 }
 
@@ -351,14 +342,13 @@ function PublicSection({ state }) {
     <div class="tailscale-section-head">
       <div>
         <h3 class="tailscale-section-title" id="tailscale-public-title">
-          Public address for cloud agents
+          ${t("access.tailscale.publicTitle")}
         </h3>
         <p class="tailscale-section-text">
-          ${state.public.wanted
-            ? "On: ChatGPT and Claude's cloud connectors can reach your MCP server from the Internet. Only what they need to connect and sign in is public; everything else stays on your Tailscale network."
-            : "Off: this device answers on your Tailscale network only. ChatGPT and Claude's cloud connectors call your gateway from the Internet, so they need it on."}
-          ${" "}Choose where your MCP server answers on the${" "}
-          <${PageLink} href=${MCP_PAGE}>MCP server page<//>.
+          ${tRich("access.tailscale.chooseWhereMcp", {
+            status: state.public.wanted ? t("access.tailscale.publicOnDesc") : t("access.tailscale.publicOffDesc"),
+            link: html`<${PageLink} href=${MCP_PAGE}>${t("access.tailscale.mcpServerPage")}<//>`,
+          })}
         </p>
       </div>
     </div>
@@ -368,8 +358,8 @@ function PublicSection({ state }) {
 
 /** Client-side checks that only save a round trip; the gateway's rule is the authority. */
 function nameProblem(name) {
-  if (!name) return "Enter a name.";
-  if (name.length > 63) return "Use 63 characters or fewer.";
+  if (!name) return t("access.tailscale.nameEmpty");
+  if (name.length > 63) return t("access.tailscale.nameTooLong");
   return "";
 }
 
@@ -380,15 +370,14 @@ export function viewedThroughDevice(state, location = globalThis.location) {
 }
 
 /** Said before a change that removes the address this page is open at. */
-const LEAVES_THIS_PAGE =
-  " You are using this page at that address, so it stops loading once you confirm: to keep using the portal, open it at another of this gateway's addresses, such as its address on your home network.";
+const LEAVES_THIS_PAGE = () => t("access.tailscale.leavesThisPage");
 
 /** Turning the device off is confirmed first, in these words, wherever it is offered. */
 export function turnOffConfirm(state) {
   return {
-    title: "Turn off Tailscale?",
-    body: `Devices that use this gateway's Tailscale address lose access, and its public address for your MCP server closes. Your settings are kept, so you can turn it back on later.${viewedThroughDevice(state) ? LEAVES_THIS_PAGE : ""}`,
-    confirmLabel: "Turn off",
+    title: t("access.tailscale.turnOffTitle"),
+    body: t("access.tailscale.turnOffBody", { extra: viewedThroughDevice(state) ? LEAVES_THIS_PAGE() : "" }),
+    confirmLabel: t("access.tailscale.turnOffConfirm"),
   };
 }
 
@@ -403,7 +392,7 @@ function shownDeviceName(state, phase) {
 
 function AdminConsoleLink() {
   return html`<a href=${TAILSCALE_ADMIN.machines} target="_blank" rel="noopener noreferrer"
-    >Tailscale admin console</a
+    >${t("access.tailscale.adminConsoleLink")}</a
   >`;
 }
 
@@ -414,17 +403,19 @@ function NameNote({ state }) {
   switch (state.node?.naming) {
     case "taken":
       return html`<p class="tailscale-name-note" role="status">
-        Tailscale named it <strong>${name}</strong> because <strong>${chosen}</strong> is already
-        used on your Tailscale network. Remove the other machine named ${chosen} in the
-        ${" "}<${AdminConsoleLink} />, then rename this one to ${chosen} here.
+        ${tRich("access.tailscale.nameTaken", {
+          name: html`<strong>${name}</strong>`,
+          chosen: html`<strong>${chosen}</strong>`,
+          chosenText: chosen,
+          adminLink: html`<${AdminConsoleLink} />`,
+        })}
       </p>`;
     case "renamed":
       return html`<p class="tailscale-name-note" role="status">
-        It was renamed in the <${AdminConsoleLink} />, and Tailscale keeps that name whatever is set here.
-        Rename it there.
+        ${tRich("access.tailscale.nameRenamed", { adminLink: html`<${AdminConsoleLink} />` })}
       </p>`;
     case "pending":
-      return html`<${Waiting} hint>Renaming to <strong>${chosen}</strong>…<//>`;
+      return html`<${Waiting} hint>${tRich("access.tailscale.namePending", { chosen: html`<strong>${chosen}</strong>` })}<//>`;
     default:
       return null;
   }
@@ -467,14 +458,14 @@ function DeviceSettings({ state, phase, busy, run }) {
   return html`<div class="tailscale-device">
     ${renamedInTailscale
       ? html`<div class="tailscale-row tailscale-device-name">
-          <div class="tailscale-row-label">Device name</div>
+          <div class="tailscale-row-label">${t("access.tailscale.deviceNameLabel")}</div>
           <div class="tailscale-row-body">
             <p class="tailscale-value">${current}</p>
             <${NameNote} state=${state} />
           </div>
         </div>`
       : html`<form class="tailscale-row tailscale-device-name" onSubmit=${save}>
-      <label class="tailscale-row-label" for="tailscale-device-name">Device name</label>
+      <label class="tailscale-row-label" for="tailscale-device-name">${t("access.tailscale.deviceNameLabel")}</label>
       <div class="tailscale-row-body">
       <div class="tailscale-name-row">
         <input
@@ -497,14 +488,13 @@ function DeviceSettings({ state, phase, busy, run }) {
           class="btn-secondary"
           disabled=${disabled || trimmed === current}
         >
-          ${busy === "device-name" ? "Saving…" : "Save"}
+          ${busy === "device-name" ? t("access.tailscale.saving") : t("access.tailscale.save")}
         </button>
       </div>
       ${nameError && html`<p class="tailscale-field-error" role="alert">${nameError}</p>`}
       ${phase === "connected" && html`<${NameNote} state=${state} />`}
       <p class="tailscale-hint" id="tailscale-device-name-hint">
-        Your devices see the gateway under this name on Tailscale, and it is part of its address.
-        Changing it changes the address.
+        ${t("access.tailscale.deviceNameHint")}
       </p>
       </div>
     </form>`}
@@ -517,7 +507,7 @@ function DeviceSettings({ state, phase, busy, run }) {
         disabled=${disabled}
         onClick=${() => setConfirming("sign-out")}
       >
-        ${busy === "sign-out" ? "Signing out…" : "Sign out of Tailscale"}
+        ${busy === "sign-out" ? t("access.tailscale.signingOut") : t("access.tailscale.signOut")}
       </button>`}
       ${state.enabled &&
       html`<button
@@ -526,14 +516,14 @@ function DeviceSettings({ state, phase, busy, run }) {
         disabled=${disabled}
         onClick=${() => setConfirming("disable")}
       >
-        ${busy === "disable" ? "Turning off…" : "Turn off"}
+        ${busy === "disable" ? t("access.tailscale.turningOff") : t("access.tailscale.turnOffConfirm")}
       </button>`}
     </div>`}
     <${ConfirmModal}
       open=${confirming === "sign-out"}
-      title="Sign out of Tailscale?"
-      body=${`This gateway leaves your Tailscale network until you sign in again. Devices that reach it at its Tailscale address lose access meanwhile, and its public address closes.${viewedThroughDevice(state) ? LEAVES_THIS_PAGE : ""}`}
-      confirmLabel="Sign out"
+      title=${t("access.tailscale.signOutTitle")}
+      body=${t("access.tailscale.signOutBody", { extra: viewedThroughDevice(state) ? LEAVES_THIS_PAGE() : "" })}
+      confirmLabel=${t("access.tailscale.signOutConfirm")}
       destructive
       onConfirm=${confirm}
       onCancel=${() => setConfirming("")}
@@ -552,7 +542,7 @@ function ErrorLine({ error }) {
   if (!error) return null;
   return html`<div class="tailscale-error" role="alert">
     <span>${error.message}</span>
-    <button type="button" class="btn-secondary" onClick=${() => error.retry()}>Try again</button>
+    <button type="button" class="btn-secondary" onClick=${() => error.retry()}>${t("access.tailscale.tryAgain")}</button>
   </div>`;
 }
 
@@ -564,16 +554,15 @@ export function TailscaleView() {
   return html`<section class="tailscale-view" aria-labelledby="tailscale-heading">
     <header class="tailscale-header">
       <div class="tailscale-title-row">
-        <h2 id="tailscale-heading">Tailscale</h2>
+        <h2 id="tailscale-heading">${t("access.tailscale.heading")}</h2>
         <${StatusPill} phase=${phase} />
       </div>
       <p>
-        Reach this gateway from your own devices anywhere, through your Tailscale network. Omnesis
-        joins as its own device; nothing is installed on this computer.
+        ${t("access.tailscale.headerDesc")}
       </p>
     </header>
     <${ErrorLine} error=${error} />
-    ${!state && !error && html`<${Waiting} hint>Loading…<//>`}
+    ${!state && !error && html`<${Waiting} hint>${t("access.tailscale.loading")}<//>`}
     ${state &&
     html`<div class="tailscale-panel">
         <div aria-live="polite">

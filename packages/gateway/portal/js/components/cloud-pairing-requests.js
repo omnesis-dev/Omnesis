@@ -11,6 +11,7 @@ import {
 } from "../lib/cloud-pairing-api.js";
 import { waitingCloudPairingRequests } from "../lib/cloud-pairing-waiting.js";
 import { usePortalSignal, useSignalFallback } from "../lib/portal-signals.js";
+import { t } from "../lib/i18n.js";
 import { earliestExpiry, useRefreshAt } from "../lib/use-refresh-at.js";
 import {
   approveWithPasskey,
@@ -20,13 +21,16 @@ import {
 
 // What each kind of device is called on the card.
 const KIND_LABELS = {
-  ios: "iOS app",
-  android: "Android app",
-  collector: "Collector",
-  cli: "CLI",
-  portal: "Browser",
+  get ios() { return t("access.pairingReq.kind.ios"); },
+  get android() { return t("access.pairingReq.kind.android"); },
+  get collector() { return t("access.pairingReq.kind.collector"); },
+  get cli() { return t("access.pairingReq.kind.cli"); },
+  get portal() { return t("access.pairingReq.kind.portal"); },
 };
-const SIGN_IN_LABELS = { google: "signed in with Google", passkey: "signed in with a passkey" };
+const SIGN_IN_LABELS = {
+  get google() { return t("access.pairingReq.signIn.google"); },
+  get passkey() { return t("access.pairingReq.signIn.passkey"); },
+};
 
 /** "22:41": when the device asked, in this browser's own clock format. */
 function askedAt(createdAt) {
@@ -140,9 +144,9 @@ export function CloudPairingRequest({
     class=${`cloud-pairing-request${focused ? " cloud-pairing-focused" : ""}`}
     id=${`cloud-pairing-request-${request.requestId}`}
     ref=${card}
-    aria-label=${`${request.name} wants to connect`}
+    aria-label=${t("access.pairingReq.wantsToConnect", { name: request.name })}
   >
-    <h3>${request.name} wants to connect</h3>
+    <h3>${t("access.pairingReq.wantsToConnect", { name: request.name })}</h3>
     <p class="devices-muted">${meta.join(" · ")}</p>
     ${
       waiting &&
@@ -150,15 +154,15 @@ export function CloudPairingRequest({
         ${
           request.revokedDevice &&
           html`<p class="cloud-pairing-revoked">
-            You removed this device before. Approve only if it's back in your hands.
+            ${t("access.pairingReq.revokedBefore")}
           </p>`
         }
-        <p class="cloud-pairing-question">Does ${request.name} show this code?</p>
+        <p class="cloud-pairing-question">${t("access.pairingReq.showCodeQuestion", { name: request.name })}</p>
         <${Code} code=${request.verificationCode} />
         ${
           otherAccount &&
           html`<p class="cloud-pairing-revoked cloud-pairing-other-account">
-            This isn't the Google account you connected with.
+            ${t("access.pairingReq.otherGoogleAccount")}
           </p>`
         }
         ${
@@ -171,13 +175,13 @@ export function CloudPairingRequest({
               onChange=${(event) => setChoice(event.target.checked)}
             />
             <span
-              >${google ? "Remember this Google account" : "Remember this passkey"}
+              >${google ? t("access.pairingReq.rememberGoogle") : t("access.pairingReq.rememberPasskey")}
               ${email && html`<strong class="cloud-pairing-email">${email}</strong>`}
               <small
                 >${
                   google
-                    ? "Next time you sign in with it in the Omnesis app, your device connects without asking."
-                    : "Next time you add a device with this passkey, it connects without asking."
+                    ? t("access.pairingReq.rememberGoogleHint")
+                    : t("access.pairingReq.rememberPasskeyHint")
                 }</small
               >
             </span>
@@ -185,18 +189,18 @@ export function CloudPairingRequest({
         }
         <div class="cloud-pairing-actions">
           <button class="btn-primary" disabled=${locked} onClick=${() => decide(true)}>
-            ${locked ? "Updating…" : stepUpRequired ? "Yes, approve with passkey" : "Yes, approve"}
+            ${locked ? t("access.pairingReq.updating") : stepUpRequired ? t("access.pairingReq.approveWithPasskeyYes") : t("access.pairingReq.approveYes")}
           </button>
           ${
             passkey &&
             !stepUpRequired &&
             request.kind !== "portal" &&
             html`<button class="btn-secondary" disabled=${locked} onClick=${() => decide(true, true)}>
-              Approve with passkey
+              ${t("access.pairingReq.approveWithPasskey")}
             </button>`
           }
           <button class="btn-secondary" disabled=${locked} onClick=${() => decide(false)}>
-            No, deny
+            ${t("access.pairingReq.denyNo")}
           </button>
         </div>
       `
@@ -225,21 +229,21 @@ export function CloudPairingDenied({ denied, onClose, ask = askBeforeEveryNewDev
   };
   return html`<div class="cloud-pairing-denied" role="status">
     <p>
-      <strong>Denied.</strong>
+      <strong>${t("access.pairingReq.deniedBold")}</strong>
       ${
         denied.signIn === "google"
-          ? " If you didn't try to connect a device, someone may know your Google password."
-          : " If you didn't try to connect a device, someone may be signed in to your Omnesis account."
+          ? t("access.pairingReq.deniedGoogle")
+          : t("access.pairingReq.deniedAccount")
       }
     </p>
     ${
       state === "done"
-        ? html`<p>New devices will now always wait for your OK.</p>`
+        ? html`<p>${t("access.pairingReq.alwaysAskDone")}</p>`
         : html`<div class="cloud-pairing-actions">
             <button class="btn-secondary" disabled=${state === "busy"} onClick=${run}>
-              Make new devices always ask me
+              ${t("access.pairingReq.alwaysAskBtn")}
             </button>
-            <button class="btn-secondary" onClick=${onClose}>Done</button>
+            <button class="btn-secondary" onClick=${onClose}>${t("access.pairingReq.done")}</button>
           </div>`
     }
     ${error && html`<p class="devices-banner error" role="alert">${error}</p>`}

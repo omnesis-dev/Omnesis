@@ -26,6 +26,7 @@ import { LoadMore } from "../../components/load-more.js";
 import { Loading } from "../../components/loading.js";
 import { Segmented } from "../../components/segmented.js";
 import { usePortalSignal } from "../../lib/portal-signals.js";
+import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
 import { useCursorPage } from "../../lib/use-cursor-page.js";
 import {
@@ -92,7 +93,7 @@ export function PrivacyReviewCard({
       <header class="privacy-review-card-head">
         <${PrivacyActor}
           kind="external"
-          label=${`${agentName} asked`}
+          label=${t("access.audit.activity.agentAsked", { agent: agentName })}
           caller=${approval}
         />
         <time datetime=${privacyDateTimeAttribute(approval.createdAt)}>
@@ -103,22 +104,22 @@ export function PrivacyReviewCard({
       <p class="privacy-review-question">${approval.question}</p>
 
       <div class="privacy-review-answer">
-        <span class="privacy-review-answer-label">Answer held inside Omnesis</span>
+        <span class="privacy-review-answer-label">${t("access.audit.activity.answerHeld")}</span>
         ${candidateAvailable
           ? html`<${PrivacyAnswerContent}
               answer=${approval.candidateAnswer}
               className="privacy-held-answer"
             />`
           : html`<div class="privacy-answer-unavailable" role="status">
-              <strong>The exact answer is unavailable.</strong>
-              <p>It cannot be shared from here. You can still choose not to share it.</p>
+              <strong>${t("access.audit.activity.answerUnavailableTitle")}</strong>
+              <p>${t("access.audit.activity.answerUnavailableBody")}</p>
             </div>`}
         ${candidateAvailable
           ? html`<${PrivacyCitationList}
               citations=${approval.candidateCitations}
               baseline=${approval.candidateCitationBaseline ?? null}
-              heading="Citations that would be shared"
-              note="Share once releases these documents and every link printed here."
+              heading=${t("access.audit.activity.citationsToShareHeading")}
+              note=${t("access.audit.activity.citationsToShareNote")}
             />`
           : null}
       </div>
@@ -132,21 +133,21 @@ export function PrivacyReviewCard({
 
       ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
 
-      <div class="privacy-approval-actions" role="group" aria-label="Approval actions">
+      <div class="privacy-approval-actions" role="group" aria-label=${t("access.audit.activity.approvalActionsAria")}>
         <button
           type="button"
           class="btn-primary privacy-share-button"
           disabled=${Boolean(busy) || !candidateAvailable}
           onClick=${onApprove}
         >
-          ${busy === "approve" ? "Approving…" : "Share once"}
+          ${busy === "approve" ? t("access.audit.activity.approving") : t("access.audit.activity.shareOnce")}
         </button>
         <button
           type="button"
           class="privacy-deny-button"
           disabled=${Boolean(busy)}
           onClick=${onDeny}
-        >${busy === "deny" ? "Not sharing…" : "Don’t share"}</button>
+        >${busy === "deny" ? t("access.audit.activity.notSharing") : t("access.audit.activity.dontShare")}</button>
       </div>
     </article>
   `;
@@ -187,7 +188,7 @@ export function PrivacyFeedRow({ exchange }) {
   >
     <span class="privacy-feed-main">
       <span class="privacy-feed-question">
-        <strong class="privacy-feed-asker"><${CallerMark} caller=${exchange} size=${14} class="privacy-feed-device" />${agentName} asked</strong> <span class="privacy-feed-quote">“${exchange.question}”</span>
+        <strong class="privacy-feed-asker"><${CallerMark} caller=${exchange} size=${14} class="privacy-feed-device" />${t("access.audit.activity.agentAsked", { agent: agentName })}</strong> <span class="privacy-feed-quote">“${exchange.question}”</span>
       </span>
       <span class="privacy-feed-meta">
         <${PrivacyFeedOutcome} exchange=${exchange} />
@@ -243,10 +244,10 @@ export function PrivacyExchangeFeed({ exchanges, filter = "all" }) {
   if (exchanges.length === 0) {
     return html`<div class="privacy-empty-state">
       ${filter === "all"
-        ? html`<strong>Nothing has left this machine</strong>
-            <span>Every question an external agent asks Omnesis appears here, with what was shared.</span>`
-        : html`<strong>No matching activity</strong>
-            <span>Nothing in the activity loaded so far has this status. Load older activity to look further back.</span>`}
+        ? html`<strong>${t("access.audit.activity.nothingLeftTitle")}</strong>
+            <span>${t("access.audit.activity.nothingLeftBody")}</span>`
+        : html`<strong>${t("access.audit.activity.noMatchTitle")}</strong>
+            <span>${t("access.audit.activity.noMatchBody")}</span>`}
     </div>`;
   }
   return html`<div class="privacy-feed">
@@ -310,9 +311,9 @@ function PrivacyPendingReviews({ exchanges, onResolved }) {
 
   if (exchanges.length === 0) return null;
 
-  return html`<section class="privacy-pending" aria-label="Waiting for your decision">
+  return html`<section class="privacy-pending" aria-label=${t("access.audit.activity.pendingAria")}>
     <header class="privacy-section-head">
-      <h2>${exchanges.length === 1 ? "One answer is waiting for you" : `${exchanges.length} answers are waiting for you`}</h2>
+      <h2>${exchanges.length === 1 ? t("access.audit.activity.pendingOne") : t("access.audit.activity.pendingMany", { count: exchanges.length })}</h2>
     </header>
     ${exchanges.map((exchange) => {
       const approvalId = exchange.approval.id;
@@ -358,7 +359,7 @@ export function PrivacyActivityPane() {
     loadPage: async ({ limit, cursor }) => {
       const payload = await listPrivacyExchangeFeed({ limit, cursor });
       const items = privacyCollection(payload, "exchanges");
-      if (!items) throw new Error("Activity feed response was incomplete.");
+      if (!items) throw new Error(t("access.audit.activity.feedIncomplete"));
       return { items, nextCursor: payload.nextCursor ?? null };
     },
     itemKey: (item) => item.taskId,
@@ -390,7 +391,7 @@ export function PrivacyActivityPane() {
       ${page.error
         ? html`<${PrivacyActivityLoadFailure} error=${page.error} onRetry=${page.reload} />`
         : null}
-      ${page.loading && !page.error ? html`<${Loading} label="Loading activity…" />` : null}
+      ${page.loading && !page.error ? html`<${Loading} label=${t("access.audit.activity.loadingActivity")} />` : null}
 
       ${page.loaded && !page.error
         ? html`
@@ -412,7 +413,7 @@ export function PrivacyActivityPane() {
                 loading=${page.loadingMore}
                 error=${page.loadMoreError}
                 onLoadMore=${page.loadMore}
-                label="Load older activity"
+                label=${t("access.audit.activity.loadOlderActivity")}
               />
             </section>
           `
@@ -446,7 +447,7 @@ export function PrivacyApprovalRoute({ approvalId }) {
       .then((payload) => {
         if (generation.current !== current) return;
         const detail = privacyApprovalDocument(payload);
-        if (!detail) throw new Error("Approval response was incomplete.");
+        if (!detail) throw new Error(t("access.audit.activity.approvalIncomplete"));
         setApproval(detail);
       })
       .catch((err) => {
@@ -485,15 +486,15 @@ export function PrivacyApprovalRoute({ approvalId }) {
         class="doc-back"
         href="/portal/audit"
         onClick=${(event) => { event.preventDefault(); navigate("/portal/audit"); }}
-      >← Activity</a>
+      >${t("access.audit.activity.backToActivity")}</a>
 
-      ${loading ? html`<${Loading} label="Loading review…" />` : null}
+      ${loading ? html`<${Loading} label=${t("access.audit.activity.loadingReview")} />` : null}
       ${!loading && resolution
         ? html`<div class="privacy-resolution" role="status">
             <h1>${resolution.title}</h1>
             <p>${resolution.message}</p>
             <button type="button" class="btn-secondary" onClick=${() => navigate("/portal/audit")}>
-              Back to activity
+              ${t("access.audit.activity.backToActivityBtn")}
             </button>
           </div>`
         : null}
@@ -508,18 +509,18 @@ export function PrivacyApprovalRoute({ approvalId }) {
         : null}
       ${!loading && !resolution && approval && approval.status !== "pending"
         ? html`<div class="privacy-banner" role="status">
-            This review is already decided.
+            ${t("access.audit.activity.alreadyDecided")}
             <a
               href=${exchangeDetailPath(approval.conversationId, approval.taskId)}
               onClick=${(event) => {
                 event.preventDefault();
                 navigate(exchangeDetailPath(approval.conversationId, approval.taskId));
               }}
-            >See what happened</a>
+            >${t("access.audit.activity.seeWhatHappened")}</a>
           </div>`
         : null}
       ${!loading && !resolution && !approval && error
-        ? html`<div class="privacy-banner error" role="alert">Failed to load review: ${error}</div>`
+        ? html`<div class="privacy-banner error" role="alert">${t("access.audit.activity.loadReviewFailed", { error })}</div>`
         : null}
     </div>
   `;

@@ -18,6 +18,7 @@
 // may not, the command to run is shown with a check under it.
 
 import { html } from "htm/preact";
+import { t, tRich } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
 import { CopyBlock } from "../../components/copy-button.js";
 import { getRemoteAccess, updateRemoteAccess } from "../../lib/remote-access-api.js";
@@ -27,25 +28,25 @@ import { BackButton, StepFrame, nextLabel } from "./step-frame.js";
 
 /** How each address is named, in the setup's words. */
 export const MCP_ADDRESS_LABELS = {
-  home: "Your home network",
-  relay: "Omnesis relay",
-  tailnet: "This gateway's own Tailscale device",
-  host: "Tailscale on this computer",
-  domain: "Your own domain or reverse proxy",
+  get home() { return t("access.remote.mcp.addr.home"); },
+  get relay() { return t("access.remote.mcp.addr.relay"); },
+  get tailnet() { return t("access.remote.mcp.addr.tailnet"); },
+  get host() { return t("access.remote.mcp.addr.host"); },
+  get domain() { return t("access.remote.mcp.addr.domain"); },
 };
 
 /** How each choice is named. */
 const REACH_LABELS = {
-  off: "Off",
-  private: "Your Tailscale network",
-  public: "Your Tailscale network and the Internet",
-  on: "On",
+  get off() { return t("access.remote.mcp.reach.off"); },
+  get private() { return t("access.remote.mcp.reach.private"); },
+  get public() { return t("access.remote.mcp.reach.public"); },
+  get on() { return t("access.remote.mcp.reach.on"); },
 };
 
 /** How far MCP answers on an address, as the summary says it. */
 export const REACH_DETAILS = {
-  private: "your Tailscale network only",
-  public: "also on the Internet",
+  get private() { return t("access.remote.mcp.detail.private"); },
+  get public() { return t("access.remote.mcp.detail.public"); },
 };
 
 /** What the MCP server's page and the setup's step say under their heading. */
@@ -66,7 +67,7 @@ export function homeRow(remote) {
 function ThisComputer({ localMcp }) {
   const line = localMcpLine(localMcp);
   return html`<div class=${`remote-access-mcp-row${line.mark === "on" ? " is-on" : ""}`}>
-    <span class="remote-access-option-text"><strong>This computer</strong></span>
+    <span class="remote-access-option-text"><strong>${t("access.remote.mcp.thisComputer")}</strong></span>
     <small class=${line.mark === "warn" ? "remote-access-problem" : ""} role=${line.mark === "warn" ? "alert" : null}>
       <${Parts} parts=${line.detail} />
     </small>
@@ -78,7 +79,7 @@ function HomeNetwork({ row, reach, disabled, onChoose }) {
   if (!row)
     return html`<div class="remote-access-mcp-row">
       <span class="remote-access-option-text"><strong>${MCP_ADDRESS_LABELS.home}</strong></span>
-      <small>This gateway listens on this computer only, so other computers can't reach it.</small>
+      <small>${t("access.remote.mcp.localhostOnly")}</small>
     </div>`;
   const addresses = row.urls ?? (row.url ? [row.url] : []);
   return html`<fieldset class=${`remote-access-mcp-row${reach === "off" ? "" : " is-on"}`}>
@@ -86,7 +87,7 @@ function HomeNetwork({ row, reach, disabled, onChoose }) {
       <strong>${MCP_ADDRESS_LABELS.home}</strong>
       ${reach === "on" && addresses.length > 0
         ? addresses.map((url) => html`<small key=${url}><code>${endpoint(url)}</code></small>`)
-        : html`<small>Your devices pair here whatever you choose. This is whether agents on it may sign in.</small>`}
+        : html`<small>${t("access.remote.mcp.homePairNote")}</small>`}
     </legend>
     <div class="remote-access-choices is-compact">
       ${row.choices.map(
@@ -99,24 +100,24 @@ function HomeNetwork({ row, reach, disabled, onChoose }) {
             disabled=${disabled || (choice === "on" && !row.available)}
             onChange=${() => onChoose(choice)}
           />
-          <span class="remote-access-option-text"><strong>${choice === "on" ? "Agents may sign in" : "Off"}</strong></span>
+          <span class="remote-access-option-text"><strong>${choice === "on" ? t("access.remote.mcp.agentsMaySignIn") : t("access.remote.mcp.reach.off")}</strong></span>
         </label>`,
       )}
     </div>
     ${!row.available &&
-    html`<small>This gateway found no address of its own on your home network. Check that this computer is connected to it.</small>`}
+    html`<small>${t("access.remote.mcp.noHomeAddress")}</small>`}
     ${reach === "off" &&
     row.available &&
-    html`<small>Before you allow it:</small>
+    html`<small>${t("access.remote.mcp.beforeAllow")}</small>
       <ul class="remote-access-warnings">
         ${HOME_NETWORK_WARNINGS.map((warning) => html`<li key=${warning}>${warning}</li>`)}
       </ul>
-      <small><a href=${HOME_NETWORK_DOCS} target="_blank" rel="noopener noreferrer">Home network in the docs</a></small>`}
+      <small><a href=${HOME_NETWORK_DOCS} target="_blank" rel="noopener noreferrer">${t("access.remote.mcp.homeDocs")}</a></small>`}
   </fieldset>`;
 }
 
 /** The choice's name: the relay is reachable from the Internet anyway, so it is simply on. */
-const choiceLabel = (row, reach) => (row.id === "relay" && reach === "public" ? "On" : REACH_LABELS[reach]);
+const choiceLabel = (row, reach) => (row.id === "relay" && reach === "public" ? t("access.remote.mcp.reach.on") : REACH_LABELS[reach]);
 
 /** The MCP endpoint at an address's origin. */
 const endpoint = (url) => (url ? `${url.replace(/\/$/u, "")}/mcp` : null);
@@ -132,22 +133,19 @@ const hasPort = (url) => {
 
 /** Said wherever an address on a port other than 443 offers MCP. */
 export function PortCaveat({ url }) {
-  return html`Some agents, such as ChatGPT, connect only on port 443, so <code>${endpoint(url)}</code> may not
-    work with them.`;
+  return tRich("access.remote.mcp.portCaveat", { url: html`<code>${endpoint(url)}</code>` });
 }
 
 /** What a choice means beyond its name, where that is not obvious. */
 function ChoiceNote({ row, reach }) {
   if (reach === "public" && row.id === "host")
     return html`<small>
-      This puts the MCP server on the Internet through Tailscale Funnel. The portal and your devices' connections have
-      their own choice, on the page for Tailscale on this computer.
+      ${t("access.remote.mcp.hostPublicNote")}
     </small>`;
   if (reach === "public" && row.id === "tailnet")
     return html`<small>
-      Only the MCP server goes on the Internet, through Tailscale Funnel.${row.opening
-        ? html`${" "}Tailscale hasn't opened it yet: see what it needs on the page for${" "}
-            <${PageLink} href=${TAILSCALE_PAGE}>this gateway's own Tailscale device<//>.`
+      ${t("access.remote.mcp.tailnetPublicNote")}${row.opening
+        ? html`${" "}${tRich("access.remote.mcp.tailnetOpening", { link: html`<${PageLink} href=${TAILSCALE_PAGE}>${t("access.remote.mcp.tailnetDeviceLink")}<//>` })}`
         : null}
     </small>`;
   return null;
@@ -171,7 +169,7 @@ export function McpChoice({ remote, setRemote }) {
       setRemote(state);
       if (mcpRefusal) setRefused({ ...mcpRefusal, id, reach });
     } catch (cause) {
-      setError((cause?.stepUp === true && cause.message) || cause?.serverMessage || "Couldn't change that. Try again.");
+      setError((cause?.stepUp === true && cause.message) || cause?.serverMessage || t("access.remote.devices.saveError"));
     } finally {
       setSaving(null);
     }
@@ -184,16 +182,16 @@ export function McpChoice({ remote, setRemote }) {
       setRemote(state);
       const row = state.mcpAddresses?.find((entry) => entry.id === refused.id);
       if (row?.reach === refused.reach) setRefused(null);
-      else setError("Tailscale on this computer hasn't changed yet. Run the command above, then check again.");
+      else setError(t("access.remote.mcp.checkStillSame"));
     } catch (cause) {
-      setError(cause?.serverMessage || "Couldn't check. Try again.");
+      setError(cause?.serverMessage || t("access.remote.mcp.checkError"));
     } finally {
       setChecking(false);
     }
   };
   const home = homeRow(remote);
   return html`<div class="remote-access-mcp">
-    <h4 class="remote-access-mcp-group">At home</h4>
+    <h4 class="remote-access-mcp-group">${t("access.remote.mcp.atHome")}</h4>
     <${ThisComputer} localMcp=${remote?.localMcp} />
     <${HomeNetwork}
       row=${home}
@@ -201,8 +199,8 @@ export function McpChoice({ remote, setRemote }) {
       disabled=${Boolean(saving) || checking}
       onChoose=${(reach) => choose("home", reach)}
     />
-    <h4 class="remote-access-mcp-group">Away from home</h4>
-    ${rows.length === 0 && html`<p class="remote-access-muted">No address away from home is set up yet.</p>`}
+    <h4 class="remote-access-mcp-group">${t("access.remote.mcp.awayFromHome")}</h4>
+    ${rows.length === 0 && html`<p class="remote-access-muted">${t("access.remote.mcp.noAwayAddress")}</p>`}
     ${rows.map((row) => {
       const reach = saving?.id === row.id ? saving.reach : row.reach;
       return html`<fieldset key=${row.id} class=${`remote-access-mcp-row${reach === "off" ? "" : " is-on"}`}>
@@ -228,15 +226,15 @@ export function McpChoice({ remote, setRemote }) {
         <${ChoiceNote} row=${row} reach=${reach} />
         ${reach !== "off" &&
         hasPort(row.url) &&
-        html`<small>Some agents, such as ChatGPT, connect only on port 443 and may not reach it.</small>`}
+        html`<small>${t("access.remote.mcp.port443Short")}</small>`}
         ${refused?.id === row.id &&
         html`<div class="remote-access-command">
           <p class="remote-access-problem" role="alert">${refused.reason}</p>
           ${refused.command &&
-          html`<${CopyBlock} text=${refused.command} title="Copy command" />
+          html`<${CopyBlock} text=${refused.command} title=${t("access.devices.pair.copyCommand")} />
             <div class="remote-access-buttons">
               <button type="button" class="btn-secondary" disabled=${checking} onClick=${check}>
-                ${checking ? "Checking…" : "I've run it, check it"}
+                ${checking ? t("access.remote.mcp.checking") : t("access.remote.mcp.iveRunIt")}
               </button>
             </div>`}
         </div>`}
@@ -251,15 +249,15 @@ export function McpStep({ flow, steps, headingRef, error, onStep, onNext, onCanc
   return html`<${StepFrame}
     flow=${flow}
     steps=${steps}
-    heading="Where may agents reach your MCP server?"
-    blurb=${MCP_BLURB}
+    heading=${t("access.remote.mcp.stepHeading")}
+    blurb=${t("access.remote.mcp.blurb")}
     headingRef=${headingRef}
     error=${error}
     onStep=${onStep}
     onCancel=${onCancel}
     actions=${html`<${BackButton} onBack=${onBack} disabled=${finishing} />
       <button type="button" class="btn-primary" disabled=${finishing} onClick=${onNext}>
-        ${finishing ? "Finishing…" : nextLabel(last)}
+        ${finishing ? t("access.remote.devices.finishing") : nextLabel(last)}
       </button>`}
   >
     <${McpChoice} remote=${remote} setRemote=${setRemote} />

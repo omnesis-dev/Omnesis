@@ -11,6 +11,7 @@
 // wait are still decided on Settings → Devices.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
 import { updateNewDevices } from "../../lib/remote-access-api.js";
 import { relayAccountSetup, relayPhase } from "../relay.js";
@@ -64,20 +65,20 @@ export function DevicesChoice({ relay, tailscale, disabled: held = false, name =
       if (answer.relay) relay?.adopt(answer.relay);
       if (answer.tailscale) tailscale?.adopt(answer.tailscale);
     } catch (cause) {
-      setError((cause?.stepUp === true && cause.message) || cause?.serverMessage || "Couldn't change that. Try again.");
+      setError((cause?.stepUp === true && cause.message) || cause?.serverMessage || t("access.remote.devices.saveError"));
     } finally {
       setSaving("");
     }
   };
-  if (policies.loading) return html`<p class="remote-access-muted" role="status">Loading…</p>`;
+  if (policies.loading) return html`<p class="remote-access-muted" role="status">${t("access.remote.loading")}</p>`;
   const value = saving || policies.value;
   const disabled = Boolean(saving) || held || policies.held;
   const choices = [...policyChoices(policies), ...(value === "split" ? ["split"] : [])];
   const detail = value === "split" ? policyDifference(policies) : POLICY_CHOICES[value]?.text;
-  return html`<fieldset class="remote-access-choices is-compact" aria-label="When a new device asks to join">
+  return html`<fieldset class="remote-access-choices is-compact" aria-label=${t("access.remote.devices.legendAria")}>
     ${policies.held &&
     html`<p class="remote-access-problem">
-      Every new device waits for your approval until the certificate problem on the Omnesis account page is dealt with.
+      ${t("access.remote.devices.incidentHeld")}
     </p>`}
     ${choices.map(
       (choice) => html`<label
@@ -94,11 +95,11 @@ export function DevicesChoice({ relay, tailscale, disabled: held = false, name =
           onChange=${() => choose(choice)}
         />
         <span class="remote-access-option-text">
-          <strong>${choice === "split" ? "Different for each way" : POLICY_CHOICES[choice].short}</strong>
+          <strong>${choice === "split" ? t("access.remote.devices.split") : POLICY_CHOICES[choice].short}</strong>
           ${choice === "automatic" &&
           policies.stepUpRequired &&
           value !== "automatic" &&
-          html`<small class="remote-access-step-up">Turns on with your passkey.</small>`}
+          html`<small class="remote-access-step-up">${t("access.remote.devices.stepUpNote")}</small>`}
         </span>
       </label>`,
     )}
@@ -116,7 +117,7 @@ export function DevicesStep({ flow, steps, headingRef, error, onStep, onNext,
   return html`<${StepFrame}
     flow=${flow}
     steps=${steps}
-    heading="When a new device asks to join, what should happen?"
+    heading=${t("access.remote.devices.heading")}
     blurb=${joinWays({ relayLinked: policies.relayLinked, tailscaleOn: policies.tailscaleOn })}
     headingRef=${headingRef}
     error=${error}
@@ -124,7 +125,7 @@ export function DevicesStep({ flow, steps, headingRef, error, onStep, onNext,
     onCancel=${onCancel}
     actions=${html`<${BackButton} onBack=${onBack} disabled=${finishing} />
       <button type="button" class="btn-primary" disabled=${finishing || saving} onClick=${onNext}>
-        ${finishing ? "Finishing…" : nextLabel(last)}
+        ${finishing ? t("access.remote.devices.finishing") : nextLabel(last)}
       </button>`}
   >
     ${applies && html`<${DevicesChoice} relay=${relay} tailscale=${tailscale} disabled=${finishing} onSaving=${setSaving} />`}

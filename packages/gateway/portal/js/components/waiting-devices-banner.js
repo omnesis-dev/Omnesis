@@ -9,6 +9,7 @@ import { html } from "htm/preact";
 import { attentionText, waitingDevicesHref } from "../lib/attention.js";
 import { navigate } from "../lib/router.js";
 import { WaitingStrip } from "./waiting-strip.js";
+import { t } from "../lib/i18n.js";
 
 /**
  * One strip for every waiting request of either kind, with a count when there are several.
@@ -21,12 +22,12 @@ export function WaitingDevicesBanner({ devices, paused = false }) {
   if (paused || devices.count === 0) return null;
   return html`<${WaitingStrip}
     className="cloud-pairing-notice"
-    label="Devices waiting for approval"
+    label=${t("access.waitingBanner.label")}
     items=${[
       {
         key: "waiting-devices",
         text: attentionText("devices", devices.count),
-        actionLabel: "Review",
+        actionLabel: t("access.waitingBanner.review"),
         onAction: () => navigate(waitingDevicesHref(devices)),
       },
     ]}

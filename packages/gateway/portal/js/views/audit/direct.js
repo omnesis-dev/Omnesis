@@ -23,6 +23,7 @@ import {
 import { renderPart } from "../../components/agent/parts.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { Loading } from "../../components/loading.js";
+import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
 import { PrivacyDetailOverflow } from "./exchange-detail.js";
 import { CallerMark } from "./shared.js";
@@ -43,15 +44,14 @@ function sessionLabel(session) {
     if (separator > 0) {
       const kind = key.slice(0, separator);
       const id = key.slice(separator + 1);
-      if (kind === "workflow" || kind === "conversation") {
-        return `${kind === "workflow" ? "Workflow" : "Conversation"} ${id}`;
-      }
+      if (kind === "workflow") return t("access.audit.direct.workflowLabel", { id });
+      if (kind === "conversation") return t("access.audit.direct.conversationLabel", { id });
     }
     // A key from a newer gateway than this client: show it verbatim rather
     // than guessing a friendlier label.
     return key;
   }
-  return "Grouped by activity";
+  return t("access.audit.direct.groupedByActivity");
 }
 
 function DirectSessionRow({ session, onOpen }) {
@@ -59,7 +59,7 @@ function DirectSessionRow({ session, onOpen }) {
   const agentName =
     typeof session.principalName === "string" && session.principalName.trim()
       ? session.principalName.trim()
-      : "External agent";
+      : t("access.audit.direct.externalAgent");
   return html`<button
     type="button"
     class="privacy-feed-row privacy-direct-row"
@@ -69,9 +69,9 @@ function DirectSessionRow({ session, onOpen }) {
       <span class="privacy-feed-question"><span class="privacy-feed-asker"><${CallerMark} caller=${session} size=${14} class="privacy-feed-device" />${agentName}</span></span>
       <span class="privacy-feed-meta">
         <span>${sessionLabel(session)}</span>
-        <span>${session.eventCount} ${session.eventCount === 1 ? "call" : "calls"}</span>
+        <span>${session.eventCount === 1 ? t("access.audit.direct.callOne", { count: session.eventCount }) : t("access.audit.direct.callMany", { count: session.eventCount })}</span>
         ${!session.explicitKey
-          ? html`<span title="No caller grouping key was sent; calls grouped while idle gaps stay under an hour.">heuristic</span>`
+          ? html`<span title=${t("access.audit.direct.heuristicTitle")}>${t("access.audit.direct.heuristicPill")}</span>`
           : null}
       </span>
     </span>
@@ -166,11 +166,11 @@ function DirectCallItem({ event }) {
     return html`<div ref=${anchor} class="privacy-banner error" role="alert">${error}</div>`;
   }
   if (!loaded) {
-    return html`<div ref=${anchor}><${Loading} label="Loading call…" /></div>`;
+    return html`<div ref=${anchor}><${Loading} label=${t("access.audit.direct.loadingCall")} /></div>`;
   }
   const part = toTranscriptPart(event, payload);
   if (!part || part.result == null) {
-    return html`<div ref=${anchor}><p class="privacy-feed-meta">No result recorded.</p></div>`;
+    return html`<div ref=${anchor}><p class="privacy-feed-meta">${t("access.audit.direct.noResult")}</p></div>`;
   }
   return html`<div ref=${anchor}>${renderPart(part, `${event.id}-card`, null, null, null, false, false)}</div>`;
 }
@@ -215,41 +215,41 @@ function DirectSessionDetail({ session, onBack, onDeleted }) {
       : "External agent";
   const callCount =
     typeof session?.eventCount === "number"
-      ? ` · ${session.eventCount} ${session.eventCount === 1 ? "call" : "calls"}`
+      ? ` · ${session.eventCount === 1 ? t("access.audit.direct.callOne", { count: session.eventCount }) : t("access.audit.direct.callMany", { count: session.eventCount })}`
       : "";
   return html`<div class="privacy-direct-detail">
     <a
       class="doc-back"
       href="/portal/audit/direct"
       onClick=${(event) => { event.preventDefault(); onBack(); }}
-    >← Sessions</a>
+    >${t("access.audit.direct.backToSessions")}</a>
     <header class="privacy-detail-header">
       <div>
         <h1>${sessionLabel(session ?? {})}</h1>
         <p class="privacy-direct-caller">${session ? html`<${CallerMark} caller=${session} size=${14} />` : null}${agentName}${callCount}</p>
       </div>
       <${PrivacyDetailOverflow}
-        itemLabel="Delete transcript"
+        itemLabel=${t("access.audit.direct.deleteTranscript")}
         onDelete=${() => setConfirmDelete(true)}
       />
     </header>
     ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
     ${events === null
-      ? (error ? null : html`<${Loading} label="Loading transcript…" />`)
+      ? (error ? null : html`<${Loading} label=${t("access.audit.direct.loadingTranscript")} />`)
       : html`<ol class="privacy-direct-events">
           ${events.map((event) => html`<li key=${event.id}><${DirectCallItem} event=${event} /></li>`)}
         </ol>`}
     ${events && events.length === 0
-      ? html`<div class="privacy-empty-state"><strong>No calls in this session</strong></div>`
+      ? html`<div class="privacy-empty-state"><strong>${t("access.audit.direct.noCallsInSession")}</strong></div>`
       : null}
     ${events && events.length >= DIRECT_EVENT_LIMIT
-      ? html`<p class="privacy-feed-foot">Showing the ${DIRECT_EVENT_LIMIT} most recent calls.</p>`
+      ? html`<p class="privacy-feed-foot">${t("access.audit.direct.showingRecentCalls", { limit: DIRECT_EVENT_LIMIT })}</p>`
       : null}
     <${ConfirmModal}
       open=${confirmDelete}
-      title="Delete transcript"
-      body="This removes the transcript of every tool call in this session. This cannot be undone."
-      confirmLabel=${deleting ? "Deleting…" : "Delete"}
+      title=${t("access.audit.direct.deleteTranscript")}
+      body=${t("access.audit.direct.deleteBody")}
+      confirmLabel=${deleting ? t("access.audit.direct.deleting") : t("access.audit.direct.deleteBtn")}
       destructive=${true}
       onConfirm=${remove}
       onCancel=${() => { if (!deleting) setConfirmDelete(false); }}
@@ -305,14 +305,14 @@ export function DirectSessionDetailRoute({ sessionId }) {
       ? (error ? null : html`<${Loading} label="Loading transcript…" />`)
       : !resolved
         ? html`<div class="privacy-empty-state">
-            <strong>Session not found</strong>
-            <span>This transcript may have been deleted.</span>
+            <strong>${t("access.audit.direct.sessionNotFound")}</strong>
+            <span>${t("access.audit.direct.sessionDeletedHint")}</span>
           </div>
           <a
             class="doc-back"
             href="/portal/audit/direct"
             onClick=${(event) => { event.preventDefault(); navigate("/portal/audit/direct"); }}
-          >← Sessions</a>`
+          >${t("access.audit.direct.backToSessions")}</a>`
         : html`<${DirectSessionDetail}
             session=${resolved}
             onBack=${() => navigate("/portal/audit/direct")}
@@ -342,11 +342,11 @@ export function DirectAuditPane() {
   return html`<div class="privacy-direct-pane">
     ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
     ${sessions === null
-      ? (error ? null : html`<${Loading} label="Loading Direct sessions…" />`)
+      ? (error ? null : html`<${Loading} label=${t("access.audit.direct.loadingSessions")} />`)
       : sessions.length === 0
         ? html`<div class="privacy-empty-state">
-            <strong>No Direct reads recorded</strong>
-            <span>Every Direct tool call an external agent makes appears here, grouped into sessions.</span>
+            <strong>${t("access.audit.direct.noReadsTitle")}</strong>
+            <span>${t("access.audit.direct.noReadsBody")}</span>
           </div>`
         : html`<div class="privacy-feed">
             ${sessions.map((session) => html`<${DirectSessionRow}
@@ -359,7 +359,7 @@ export function DirectAuditPane() {
           </div>`}
     ${sessions && sessions.length >= DIRECT_SESSION_LIMIT
       ? html`<p class="privacy-feed-foot">
-          Showing the ${DIRECT_SESSION_LIMIT} most recent sessions.
+          ${t("access.audit.direct.showingRecentSessions", { limit: DIRECT_SESSION_LIMIT })}
         </p>`
       : null}
   </div>`;
