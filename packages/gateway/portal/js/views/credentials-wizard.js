@@ -12,6 +12,7 @@ import {
 } from "@omnesis/core/credentials-tokens";
 import { dialogControls, useDialogFocus } from "../components/dialog-focus.js";
 import { SetupMarkdown } from "../components/setup-markdown.js";
+import { t, tRich } from "../lib/i18n.js";
 
 /**
  * Modal wizard for configuring a provider's credentials. Spec-driven
@@ -133,7 +134,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
     for (const f of expandedSpec.fields) {
       const v = (fields[f.name] ?? "").trim();
       if (!v) {
-        next[f.name] = `${f.label} is required`;
+        next[f.name] = t("sources.creds.required", { label: f.label });
         ok = false;
         continue;
       }
@@ -141,7 +142,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
         try {
           const re = new RegExp(f.pattern);
           if (!re.test(v)) {
-            next[f.name] = f.patternHint ?? `${f.label} has invalid format`;
+            next[f.name] = f.patternHint ?? t("sources.creds.invalidFormat", { label: f.label });
             ok = false;
           }
         } catch {
@@ -183,19 +184,19 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
         <strong>Why?</strong>
         <${SetupMarkdown} text=${expandedSpec.wizard.why} />
       </div>
-      <p class="creds-wizard-est">Estimated time: ~${expandedSpec.wizard.estMinutes} minute${expandedSpec.wizard.estMinutes === 1 ? "" : "s"}.</p>
+      <p class="creds-wizard-est">${t("sources.creds.estMinutes", { count: expandedSpec.wizard.estMinutes })}</p>
     </div>
   `;
 
   const renderStep = (step, idx) => html`
     <div class="creds-wizard-section">
-      <div class="creds-wizard-step-num">Step ${idx + 1} of ${totalSteps}</div>
+      <div class="creds-wizard-step-num">${t("sources.creds.stepOf", { step: idx + 1, total: totalSteps })}</div>
       <h3 class="creds-wizard-step-title">${step.title}</h3>
       <${SetupMarkdown} className="creds-wizard-step-body" text=${step.body} />
       ${step.kind === "open-url" && step.url
         ? html`
           <a class="creds-wizard-link" href=${step.url} target="_blank" rel="noopener noreferrer">
-            Open ${step.url} ↗
+            ${t("sources.creds.openUrl", { url: step.url })}
           </a>
         `
         : null
@@ -209,11 +210,14 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
   const renderForm = () => html`
     <form class="creds-wizard-form" onSubmit=${handleSubmit}>
       <div class="creds-wizard-section">
-        <h3 class="creds-wizard-step-title">Paste the credentials</h3>
+        <h3 class="creds-wizard-step-title">${t("sources.creds.pasteTitle")}</h3>
         <p class="creds-wizard-step-body">
           ${collectOnly
-            ? html`Stored under the account they turn out to belong to, once verified — nothing is written until then.`
-            : html`Saved as <code>~/.config/omnesis/${entry.fileKey}-credentials.json</code> on the ${saveCredentials ? "gateway" : "collector"} host with mode 0600.`}
+            ? t("sources.creds.collectOnlyBody")
+            : tRich("sources.creds.saveBody", {
+                path: html`<code>~/.config/omnesis/${entry.fileKey}-credentials.json</code>`,
+                host: t(saveCredentials ? "sources.creds.hostGateway" : "sources.creds.hostCollector"),
+              })}
         </p>
       </div>
       ${expandedSpec.fields.map((field) => html`
@@ -252,7 +256,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
         : renderForm();
 
   const isFinalPhase = phase === totalSteps;
-  const primaryLabel = phase === -1 ? "Start" : phase < totalSteps - 1 ? "Continue" : phase === totalSteps - 1 ? "I have my credentials" : submitting ? "Saving..." : "Save credentials";
+  const primaryLabel = phase === -1 ? t("sources.creds.start") : phase < totalSteps - 1 ? t("sources.creds.continue") : phase === totalSteps - 1 ? t("sources.creds.haveCreds") : submitting ? t("sources.creds.saving") : t("sources.creds.save");
 
   return html`
     <div class="creds-wizard-overlay" onClick=${(e) => {
@@ -262,8 +266,8 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
     }}>
       <div ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} class="creds-wizard-modal" onClick=${(e) => e.stopPropagation()}>
         <header class="creds-wizard-header">
-          <h2 id=${titleId} class="creds-wizard-title">${providerName} credentials</h2>
-          <button class="creds-wizard-close" onClick=${() => onClose(false)} disabled=${submitting} aria-label="Close">×</button>
+          <h2 id=${titleId} class="creds-wizard-title">${t("sources.creds.title", { providerName })}</h2>
+          <button class="creds-wizard-close" onClick=${() => onClose(false)} disabled=${submitting} aria-label=${t("sources.creds.close")}>×</button>
         </header>
 
         <div class="creds-wizard-body">
@@ -272,7 +276,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
 
         <footer class="creds-wizard-footer">
           ${phase > -1
-            ? html`<button class="creds-wizard-btn-secondary" onClick=${back} disabled=${submitting}>Back</button>`
+            ? html`<button class="creds-wizard-btn-secondary" onClick=${back} disabled=${submitting}>${t("sources.creds.back")}</button>`
             : html`<span></span>`}
           ${isFinalPhase
             ? html`
@@ -281,7 +285,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
                 class="creds-wizard-btn-primary"
                 onClick=${handleSubmit}
                 disabled=${submitting}
-              >${submitting ? "Saving..." : "Save credentials"}</button>
+              >${submitting ? t("sources.creds.saving") : t("sources.creds.save")}</button>
             `
             : html`
               <button
