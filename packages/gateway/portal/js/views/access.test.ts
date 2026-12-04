@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   deleteAccessLevel: vi.fn(),
   getAccessAuthorization: vi.fn(),
   getAccessOverview: vi.fn(),
+  getApprovalHook: vi.fn(),
   getHostIdentity: vi.fn(),
   bindHostIdentity: vi.fn(),
   unbindHostIdentity: vi.fn(),
@@ -326,6 +327,7 @@ describe("AccessView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.getAccessOverview.mockResolvedValue(EMPTY_OVERVIEW);
+    api.getApprovalHook.mockResolvedValue({ enabled: false, url: null, publicKey: null });
     api.getAccessAuthorization.mockResolvedValue({ request: null });
     api.listDevices.mockResolvedValue({ items: [] });
     originalDocument = globalThis.document;
@@ -368,6 +370,21 @@ describe("AccessView", () => {
     return [...host.querySelectorAll<HTMLButtonElement>(".access-actions button")]
       .find((button) => button.textContent?.trim() === "Connect an agent");
   }
+
+  test("the approval hook is one gateway-wide inventory entry before agent access, not a per-agent setting", async () => {
+    await mount();
+    const entry = host.querySelector(".access-approval-hook")!;
+    const empty = host.querySelector(".access-empty")!;
+    expect(host.querySelectorAll(".access-approval-hook")).toHaveLength(1);
+    expect(entry.textContent).toContain("all agents and workflows");
+    const children = [...host.querySelector(".access-view")!.children];
+    expect(children.indexOf(entry)).toBeLessThan(children.indexOf(empty));
+    expect(api.getApprovalHook).toHaveBeenCalledTimes(1);
+    api.getApprovalHook.mockClear();
+    await remount({ levelId: "missing-level" });
+    expect(host.querySelector(".access-approval-hook")).toBeNull();
+    expect(api.getApprovalHook).not.toHaveBeenCalled();
+  });
 
   const OAUTH = { resource: "https://gateway.example.org/mcp" };
 

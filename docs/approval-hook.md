@@ -37,11 +37,12 @@ approval or removes it from the app.
 
 ## Owner configuration
 
-In the portal, open **Settings → Approval hook**
-(`/portal/settings/approval-hook`). Enter the service's HTTPS webhook URL, then
-choose bearer-only authentication or bearer plus a signature. For signed mode,
-paste the service's PEM-encoded Ed25519 public key. Its private key stays with
-the service.
+In the portal, open **Settings → Access**, then choose **Configure hook**
+(or **Manage hook** when enabled). The configuration page is
+`/portal/settings/access/approval-hook`. Enter the service's HTTPS webhook URL,
+then choose bearer-only authentication or bearer plus a signature. For signed
+mode, paste the service's PEM-encoded Ed25519 public key. Its private key stays
+with the service.
 
 Read the trust notice before saving: the service receives proposed disclosures
 before the user decides and can decide every pending privacy approval. Its

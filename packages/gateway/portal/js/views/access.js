@@ -58,6 +58,7 @@ import { usePortalSignal } from "../lib/portal-signals.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { AccessList, accessListIsEmpty, levelEditorPath } from "./access/access-list.js";
+import { ApprovalHookEntry } from "./access/approval-hook-entry.js";
 import {
   RequestReview,
   authorizationErrorMessage,
@@ -713,6 +714,8 @@ export function AccessView({
 
       ${notice && html`<p class="access-notice" role="status">${notice}</p>`}
       ${error && html`<p class="access-error" role="alert">${error}</p>`}
+
+      <${ApprovalHookEntry} />
 
       ${loading
         ? html`<div class="loading"><div class="spinner"></div><span>Loading agent access…</span></div>`

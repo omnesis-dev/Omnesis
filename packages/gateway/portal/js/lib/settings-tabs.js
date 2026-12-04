@@ -42,7 +42,6 @@ const TABS = [
   { key: "sweeps", label: "Sweeps", experimental: true },
   { key: "access", label: "Access" },
   { key: "policies", label: "Policies" },
-  { key: "approval-hook", label: "Approval hook" },
   { key: "devices", label: "Devices" },
   { key: "connectivity", label: "Connectivity" },
   { key: "account", label: "Omnesis account", parent: "connectivity" },

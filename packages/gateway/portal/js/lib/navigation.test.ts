@@ -37,3 +37,11 @@ test("titles name destinations without including filters or identifiers", () => 
   expect(routeDestination({ view: "sources" })).not.toBe(routeDestination({ view: "sources", addSource: true }));
   expect(routeDestination({ view: "recordings" })).not.toBe(routeDestination({ view: "recordings", recordingId: "fictional-recording" }));
 });
+
+test("the approval hook detail has its own Access destination identity and accessible title", () => {
+  const inventory = { view: "settings", tab: "access" };
+  const detail = { ...inventory, accessApprovalHook: true };
+  expect(routeDestination(inventory)).not.toBe(routeDestination(detail));
+  expect(routeDestination(detail)).toBe(routeDestination({ ...detail, redirectTo: "/portal/settings/access/approval-hook", query: "ignored" }));
+  expect(routeLabel(detail)).toBe("Approval hook · Access · Settings");
+});

@@ -39,14 +39,14 @@ describe("Settings header actions", () => {
     else globalThis.window = originalWindow;
   });
 
-  test("the stable Approval hook tab supports direct links and normal guarded navigation", async () => {
-    await act(async () => { render(h(SettingsView, { tab: "approval-hook", experimental: false }), host); });
-    expect(host.querySelector(".config-tab.active")?.textContent).toBe("Approval hook");
+  test("the approval hook detail selects Access, and its tab returns to the access inventory", async () => {
+    await act(async () => { render(h(SettingsView, { tab: "access", accessApprovalHook: true, experimental: false }), host); });
+    expect(host.querySelector(".config-tab.active")?.textContent).toBe("Access");
+    expect([...host.querySelectorAll(".config-tab")].map((entry) => entry.textContent?.trim())).not.toContain("Approval hook");
     expect(host.querySelectorAll(".stub-settings-tab")).toHaveLength(1);
-    await act(async () => { render(h(SettingsView, { tab: "config", experimental: false }), host); });
-    const tab = [...host.querySelectorAll<HTMLButtonElement>(".config-tab")].find((entry) => entry.textContent?.trim() === "Approval hook")!;
+    const tab = [...host.querySelectorAll<HTMLAnchorElement>(".config-tab")].find((entry) => entry.textContent?.trim() === "Access")!;
     await act(() => tab.click());
-    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/approval-hook");
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/access");
   });
 
   const attention = (devices: number, access: number) => ({
@@ -233,8 +233,7 @@ describe("Settings header actions", () => {
     const access = labels.indexOf("Access");
     expect(access).toBeGreaterThan(-1);
     expect(labels[access + 1]).toBe("Policies");
-    expect(labels[access + 2]).toBe("Approval hook");
-    expect(labels[access + 3]).toBe("Devices");
+    expect(labels[access + 2]).toBe("Devices");
 
     // This tab labels both the list and one policy's editor, so
     // clicking it from the editor walks back to the list.
