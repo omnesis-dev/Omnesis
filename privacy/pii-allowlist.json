@@ -5772,7 +5772,6 @@
         "extension/src/store-release.test.ts",
         "packages/gateway/portal/js/components/extension-promo.js",
         "packages/gateway/portal/js/components/extension-promo.test.ts",
-        "packages/gateway/portal/js/views/devices.js",
         "packages/gateway/portal/js/views/devices.test.ts"
       ],
       "reason": "reviewed public product name"
@@ -12134,7 +12133,6 @@
       "value": "App Store",
       "paths": [
         "scripts/ios-identity.test.mjs",
-        "packages/gateway/portal/js/components/ios-promo.js",
         "packages/gateway/portal/js/components/ios-promo.test.ts",
         "packages/gateway/portal/js/views/devices.test.ts"
       ],
