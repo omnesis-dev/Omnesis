@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import {
-  captureAbsenceImportPolicy,
-  type AbsenceImportPolicy,
-} from "../../absence/import-window.js";
-import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
-import type { RestorerSnapshot } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -16,6 +10,11 @@ import {
   validateDocumentTemporalProjectionContracts,
 } from "@omnesis/core";
 import { SourceId, sourceTypeOf, type DocumentInput, type Scope } from "@omnesis/types";
+import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
+import {
+  captureAbsenceImportPolicy,
+  type AbsenceImportPolicy,
+} from "../../absence/import-window.js";
 import { readBoundStorageRetentionPolicies } from "../../storage/retention-bindings.js";
 import { readActiveStorageTrimCutoff } from "../../storage/trim-job-authority.js";
 import { isBeforeRetentionCutoff, retentionCutoff } from "../../storage/retention-policy.js";
@@ -81,6 +80,7 @@ import { matchDocumentIdPrefix } from "../../data/like-prefix-seek.js";
 import { settleIndexCleanup, type IndexWriteGate } from "../../indexer/index-write-gate.js";
 import { partitionCapturableDocuments, redactWebDocuments } from "../../sources/web/ingest.js";
 import { SourceSyncStateService } from "./SourceSyncStateService.js";
+import type { RestorerSnapshot } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
 import type { WebCapturePolicy } from "@omnesis/provider-web/capture-policy";
 import type { SourceDataRemovalService } from "./SourceDataRemovalService.js";
 import type { SourcePageWriteAuthority } from "../../sync-lease.js";

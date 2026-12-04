@@ -46,10 +46,12 @@ const rawArgs = process.argv.slice(2).filter((a) => a !== "--");
 // Daemon subcommands host long-lived processes that register their own
 // SIGINT/SIGTERM graceful-shutdown handlers — runCli's default
 // exit(130)-on-SIGINT would preempt them, so it's disabled for these.
-const isDaemonGroup = rawArgs[0] === "gateway" || rawArgs[0] === "collector";
+// The desktop group runs the app's managed lifecycle, which owns its processes and its trust.
+const isDaemonGroup = ["gateway", "collector", "desktop"].includes(rawArgs[0] ?? "");
 const isDaemonInvocation =
   (rawArgs[0] === "gateway" && rawArgs[1] === "serve") ||
-  (rawArgs[0] === "collector" && rawArgs[1] === "run");
+  (rawArgs[0] === "collector" && rawArgs[1] === "run") ||
+  rawArgs[0] === "desktop";
 const isUpdateInvocation = rawArgs[0] === "update";
 
 // Commands that never call the default gateway (or do so only best-effort)

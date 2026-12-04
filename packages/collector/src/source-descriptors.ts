@@ -40,6 +40,8 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
   return {
     id: SourceType(def.id),
     name: def.name,
+    permissionRequirements: def.permissionRequirements,
+    probePermissionAccess: def.probePermissionAccess,
     description: def.description,
     provider: { id: ProviderType(providerInfo.id), name: providerInfo.name },
     authType: def.authType,
@@ -54,6 +56,7 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
     primaryCount: def.primaryCount,
     gatewayHosted: def.gatewayHosted,
     setupGuide: def.setupGuide,
+    setupGuideContent: def.setupGuideContent,
     urlHub: def.urlHub,
     urlTargetRole: def.urlTargetRole,
     icon: def.icon,
@@ -128,6 +131,8 @@ function providerSourceToDescriptor(
   return {
     id: SourceType(sourceDef.id),
     name: sourceDef.name,
+    permissionRequirements: sourceDef.permissionRequirements ?? providerDef.permissionRequirements,
+    probePermissionAccess: sourceDef.probePermissionAccess ?? providerDef.probePermissionAccess,
     description: sourceDef.description,
     provider: {
       id: ProviderType(providerDef.provider.id),
@@ -147,6 +152,7 @@ function providerSourceToDescriptor(
     primaryCount: sourceDef.primaryCount,
     gatewayHosted: sourceDef.gatewayHosted,
     setupGuide: sourceDef.setupGuide,
+    setupGuideContent: sourceDef.setupGuideContent,
     urlHub: sourceDef.urlHub,
     urlTargetRole: sourceDef.urlTargetRole,
     icon: sourceDef.icon,

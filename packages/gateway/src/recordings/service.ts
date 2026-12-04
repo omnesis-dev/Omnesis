@@ -216,12 +216,16 @@ export interface RecordingServiceDeps {
   ) => DocumentInput | null;
   /** The voice separator, or null while speakers are not told apart. */
   voices?: () => VoiceSeparator | null;
+  voicesReady?: () => Promise<import("./voices/loader.js").VoiceSeparatorReadiness>;
+  voicesRevision?: () => number;
   /**
    * Days a chunk's audio is kept once it is settled; 0 (the default) drops
    * it at once. Read on every pass, so a changed setting applies without a
    * restart, and lowering it drops what is now past it.
    */
   keepAudioDays?: () => number;
+  /** Installed restore gate: unreadable/indeterminate state refuses background work. */
+  reviewRequired?: () => boolean;
   /**
    * Whether the owner's enrolled voice is recognised among a session's
    * speakers; `off` (the default) also deletes it. Read on every pass.
@@ -337,6 +341,7 @@ export interface RecordingSummary {
   title: string;
   startedAt: string;
   state: RecordingState;
+  reviewRequired?: true;
   /** The chunk count the device declared; null while it records. */
   chunkCount: number | null;
   chunks: RecordingStatus["chunks"];
@@ -421,6 +426,7 @@ export interface RecordingStatus {
   id: string;
   title: string | null;
   state: RecordingState;
+  reviewRequired?: true;
   chunkCount: number | null;
   chunks: {
     received: number;
@@ -461,6 +467,7 @@ export class RecordingTranscriptionService {
       readDb: deps.readDb,
       voices: () => deps.voices?.() ?? null,
       setting: () => deps.knownVoices?.() ?? "off",
+      writable: () => !this.disposed && !this.reviewRequired(),
       now: this.now,
     });
   }
@@ -544,6 +551,7 @@ export class RecordingTranscriptionService {
       id,
       title: session.title,
       state,
+      ...(this.reviewRequired() ? { reviewRequired: true as const } : {}),
       chunkCount: session.chunkCount,
       chunks: { received, ...counts },
       projected,
@@ -577,6 +585,7 @@ export class RecordingTranscriptionService {
           : recordingTitle(session),
       startedAt: session.startedAt,
       state: status?.state ?? "recording",
+      ...(this.reviewRequired() ? { reviewRequired: true as const } : {}),
       chunkCount: session.chunkCount,
       chunks: status?.chunks ?? { received: 0, pending: 0, transcribed: 0, failed: 0, silent: 0 },
       durationMs: sumRecordingChunkDurations(this.deps.readDb, session.id),
@@ -718,8 +727,12 @@ export class RecordingTranscriptionService {
     deviceId: string | null,
   ): Promise<EnrollSelfVoiceOutcome> {
     if (this.selfVoiceSetting() !== "match") return { kind: "off" };
+    if (this.disposed || this.reviewRequired()) return { kind: "unavailable" };
+    const revision = this.deps.voicesRevision?.();
     const separator = this.deps.voices?.() ?? null;
-    if (!separator) return { kind: "unavailable" };
+    const current = () =>
+      !this.disposed && !this.reviewRequired() && this.deps.voicesRevision?.() === revision;
+    if (!separator || !current()) return { kind: "unavailable" };
     // Reading the clip takes a while; what happens meanwhile decides whether
     // its voice may still be stored (see storeSelfVoice).
     const admitted = {
@@ -727,8 +740,10 @@ export class RecordingTranscriptionService {
       revocations: this.selfVoiceRevocations,
       deviceRevocations: this.deviceVoiceRevocations.get(voiceKey(deviceId)) ?? 0,
       enrolment: ++this.selfVoiceEnrolments,
+      revision,
     };
-    const clip = await readEnrolmentClip(separator, audio, mimeType);
+    const clip = await readEnrolmentClip(separator, audio, mimeType, current);
+    if (!current()) return { kind: "unavailable" };
     if (clip.kind !== "voice") return clip;
     return this.storeSelfVoice(admitted, {
       deviceId,
@@ -751,12 +766,19 @@ export class RecordingTranscriptionService {
       revocations: number;
       deviceRevocations: number;
       enrolment: number;
+      revision: number | undefined;
     },
     voice: Omit<RecordingVoiceProfile, "enrolledAt">,
   ): Promise<EnrollSelfVoiceOutcome> {
     return this.inSelfVoiceQueue(async (): Promise<EnrollSelfVoiceOutcome> => {
       if (this.selfVoiceSetting() !== "match") return { kind: "off" };
       const key = voiceKey(admitted.deviceId);
+      if (
+        this.disposed ||
+        this.reviewRequired() ||
+        this.deps.voicesRevision?.() !== admitted.revision
+      )
+        return { kind: "unavailable" };
       if (
         this.selfVoiceRevocations !== admitted.revocations ||
         (this.deviceVoiceRevocations.get(key) ?? 0) !== admitted.deviceRevocations ||
@@ -799,6 +821,16 @@ export class RecordingTranscriptionService {
         );
       }
       return deleted;
+    });
+  }
+
+  /** An automatic off-choice sweep cannot cross a pending restore review. */
+  private deleteDisabledSelfVoice(): Promise<void> {
+    return this.inSelfVoiceQueue(async () => {
+      if (this.reviewRequired() || this.selfVoiceSetting() !== "off") return;
+      this.selfVoiceRevocations++;
+      const deleted = await this.deps.writeGate.deleteRecordingVoiceProfile("all");
+      if (deleted) log.info("Deleted the owner's enrolled voices");
     });
   }
 
@@ -1068,15 +1100,28 @@ export class RecordingTranscriptionService {
     this.timer = null;
   }
 
-  private async pass(): Promise<void> {
-    if (this.selfVoiceSetting() === "off" && listRecordingVoiceProfiles(this.deps.readDb).length) {
-      await this.deleteSelfVoice();
+  private reviewRequired(): boolean {
+    if (!this.deps.reviewRequired) return false;
+    try {
+      return this.deps.reviewRequired() !== false;
+    } catch {
+      return true;
     }
+  }
+
+  private async pass(): Promise<void> {
+    if (this.reviewRequired()) return;
+    if (this.selfVoiceSetting() === "off" && listRecordingVoiceProfiles(this.deps.readDb).length) {
+      await this.deleteDisabledSelfVoice();
+    }
+    if (this.reviewRequired()) return;
     await this.knownVoices.sweep();
+    if (this.reviewRequired()) return;
     await this.finishAbandoned();
+    if (this.reviewRequired()) return;
     await this.purgeExpiredAudio();
     for (;;) {
-      if (this.disposed) return;
+      if (this.disposed || this.reviewRequired()) return;
       const [next] = listDueRecordingChunks(this.deps.readDb, this.now().toISOString(), 1);
       if (!next) break;
       try {
@@ -1087,7 +1132,7 @@ export class RecordingTranscriptionService {
         log.warn(
           `Recording ${next.sessionId} chunk ${next.seq} failed: ${err instanceof Error ? err.message : String(err)}`,
         );
-        await this.retryLater(next);
+        if (!this.reviewRequired()) await this.retryLater(next);
       }
       // Write a session out as soon as its last chunk settles, not after the
       // whole backlog of every other session.
@@ -1109,6 +1154,7 @@ export class RecordingTranscriptionService {
   }
 
   private async purgeExpiredAudio(): Promise<void> {
+    if (this.reviewRequired()) return;
     const purged = await this.deps.writeGate.purgeRecordingAudio(
       this.later(-this.keepAudioDays() * DAY_MS),
     );
@@ -1122,6 +1168,7 @@ export class RecordingTranscriptionService {
       idleBefore,
       SWEEP_BATCH,
     )) {
+      if (this.reviewRequired()) return;
       const finished = await this.deps.writeGate.abandonRecordingSession(
         session.id,
         this.now().toISOString(),
@@ -1135,13 +1182,15 @@ export class RecordingTranscriptionService {
   }
 
   private async projectReady(): Promise<void> {
+    if (this.disposed || this.reviewRequired()) return;
     await this.closeOpenConversations();
+    if (this.disposed || this.reviewRequired()) return;
     const missingCutoff = this.later(-MISSING_GRACE_MS);
     // Each session at most once per call: one changed again meanwhile comes
     // round on the next pass rather than holding this one.
     const done = new Set<string>();
     for (;;) {
-      if (this.disposed) return;
+      if (this.disposed || this.reviewRequired()) return;
       const ready = [
         ...listUnprojectedRecordingSessions(this.deps.readDb, missingCutoff, SWEEP_BATCH),
         ...listUnprojectedOpenRecordingSessions(this.deps.readDb, SWEEP_BATCH),
@@ -1173,10 +1222,11 @@ export class RecordingTranscriptionService {
    * silence has ended, so they are written while the session goes on.
    */
   private async closeOpenConversations(): Promise<void> {
+    if (this.disposed || this.reviewRequired()) return;
     const gapMs = this.conversationGapMs();
     if (gapMs === 0) return;
     for (const session of listOpenAmbientRecordingSessions(this.deps.readDb, SWEEP_BATCH)) {
-      if (this.disposed) return;
+      if (this.disposed || this.reviewRequired()) return;
       const closed = listRecordingConversations(this.deps.readDb, session.id);
       const from = (closed.at(-1)?.lastSeq ?? -1) + 1;
       const spans = closeConversations(
@@ -1190,6 +1240,7 @@ export class RecordingTranscriptionService {
         spans,
         this.now().toISOString(),
       );
+      if (this.disposed || this.reviewRequired()) return;
       for (const span of spans) {
         log.info(
           `Recording ${session.id}: conversation ${span.n} closed (chunks ${span.firstSeq}-${span.lastSeq})`,
@@ -1204,6 +1255,7 @@ export class RecordingTranscriptionService {
    * one document as it always was.
    */
   private async closeFinalConversations(session: RecordingSession): Promise<void> {
+    if (this.disposed || this.reviewRequired()) return;
     const gapMs = this.conversationGapMs();
     if (gapMs === 0 || session.origin !== "ambient" || session.finishedAt === null) return;
     const closed = listRecordingConversations(this.deps.readDb, session.id);
@@ -1221,9 +1273,13 @@ export class RecordingTranscriptionService {
   }
 
   private async project(sessionId: string): Promise<void> {
+    if (this.disposed || this.reviewRequired()) return;
+    const voiceRevision = this.deps.voicesRevision?.();
     const before = getRecordingSession(this.deps.readDb, sessionId);
     if (!before) return;
     await this.closeFinalConversations(before);
+    if (this.disposed || this.reviewRequired() || this.deps.voicesRevision?.() !== voiceRevision)
+      return;
     // The revision is read with the session, before the chunks: a change
     // landing after this read bumps it past the one recorded below, and the
     // session comes round again.
@@ -1234,7 +1290,9 @@ export class RecordingTranscriptionService {
       await this.projectConversations(session, conversations);
       return;
     }
-    await this.groupVoices(sessionId);
+    if (!(await this.groupVoices(sessionId))) return;
+    if (this.disposed || this.reviewRequired() || this.deps.voicesRevision?.() !== voiceRevision)
+      return;
     const chunks = listRecordingChunks(this.deps.readDb, sessionId);
     const marks = listRecordingMarks(this.deps.readDb, sessionId);
     const doc = this.deps.buildDocument(
@@ -1252,6 +1310,8 @@ export class RecordingTranscriptionService {
       await this.deps.deleteDocument(sessionId);
       return;
     }
+    if (this.disposed || this.reviewRequired() || this.deps.voicesRevision?.() !== voiceRevision)
+      return;
     await this.deps.writeGate.markRecordingSessionProjected(sessionId, session.revision);
     log.info(
       doc
@@ -1270,9 +1330,13 @@ export class RecordingTranscriptionService {
     session: RecordingSession,
     conversations: readonly RecordingConversation[],
   ): Promise<void> {
+    if (this.disposed || this.reviewRequired()) return;
+    const voiceRevision = this.deps.voicesRevision?.();
+    const changed = () => this.deps.voicesRevision?.() !== voiceRevision;
     const sessionId = session.id;
     for (const c of conversations) {
-      await this.groupVoices(sessionId, { fromSeq: c.firstSeq, toSeq: c.lastSeq });
+      if (!(await this.groupVoices(sessionId, { fromSeq: c.firstSeq, toSeq: c.lastSeq }))) return;
+      if (this.disposed || this.reviewRequired() || changed()) return;
     }
     const chunks = listRecordingChunks(this.deps.readDb, sessionId);
     const speakers = this.speakerIdentities(sessionId);
@@ -1286,6 +1350,7 @@ export class RecordingTranscriptionService {
     const lastN = session.finishedAt !== null ? conversations.at(-1)?.n : undefined;
     let written = 0;
     for (const c of conversations) {
+      if (this.disposed || this.reviewRequired() || changed()) return;
       const doc = this.deps.buildDocument(
         session,
         chunks,
@@ -1305,13 +1370,21 @@ export class RecordingTranscriptionService {
       if (hash === c.contentHash) continue;
       if (doc) await this.deps.ingest([doc]);
       else await this.deps.deleteDocument(conversationExternalId(sessionId, c.n));
+      // Honor owner deletion even when review/policy changed during this admitted ingest.
+      if (!getRecordingSession(this.deps.readDb, sessionId)) {
+        await this.deleteDocuments(sessionId, conversations);
+        return;
+      }
+      if (this.disposed || this.reviewRequired() || changed()) return;
       await this.deps.writeGate.markRecordingConversationProjected(sessionId, c.n, hash);
+      if (this.disposed || this.reviewRequired() || changed()) return;
       written += 1;
     }
     if (!getRecordingSession(this.deps.readDb, sessionId)) {
       await this.deleteDocuments(sessionId, conversations);
       return;
     }
+    if (this.disposed || this.reviewRequired() || changed()) return;
     await this.deps.writeGate.markRecordingSessionProjected(sessionId, session.revision);
     if (written > 0) {
       log.info(`Wrote recording ${sessionId}: ${written} of ${conversations.length} conversations`);
@@ -1335,14 +1408,25 @@ export class RecordingTranscriptionService {
    * earlier grouping are numbered after the existing ones: their vectors
    * cannot be compared with deleted ones. Without a separator, or when
    * grouping fails, the vectors are deleted all the same and those windows
-   * stay without a speaker — vectors never wait for a later attempt.
+   * stay without a speaker. A selected local separator still preparing or unavailable
+   * leaves restored vectors pending instead; explicit off remains an owner choice.
    */
   private async groupVoices(
     sessionId: string,
     range?: { fromSeq: number; toSeq: number },
-  ): Promise<void> {
+  ): Promise<boolean> {
+    if (this.reviewRequired()) return false;
     const ungrouped = listUngroupedRecordingVoices(this.deps.readDb, sessionId, range);
-    if (ungrouped.length === 0) return;
+    if (ungrouped.length === 0) return true;
+    const revision = this.deps.voicesRevision?.();
+    const readiness = await this.deps.voicesReady?.();
+    if (
+      this.reviewRequired() ||
+      this.deps.voicesRevision?.() !== revision ||
+      readiness === "superseded" ||
+      readiness === "unavailable"
+    )
+      return false;
     const separator = this.deps.voices?.() ?? null;
     let labels: number[] | null = null;
     const vectors = ungrouped.flatMap((c) => c.vectors);
@@ -1372,6 +1456,7 @@ export class RecordingTranscriptionService {
           : { ...w, speaker: base + label + 1 };
       }),
     }));
+    if (this.reviewRequired() || this.deps.voicesRevision?.() !== revision) return false;
     const matches =
       labels && separator ? this.recogniseVoices(sessionId, separator, vectors, labels) : [];
     await this.deps.writeGate.assignRecordingVoices(
@@ -1379,6 +1464,8 @@ export class RecordingTranscriptionService {
       chunks,
       matches.map((m) => ({ ...m, speaker: base + m.speaker + 1 })),
     );
+    // The admitted assignment may complete; changed policy stops later automatic work.
+    return !this.reviewRequired() && this.deps.voicesRevision?.() === revision;
   }
 
   /**
@@ -1461,6 +1548,7 @@ export class RecordingTranscriptionService {
     chunk: RecordingChunk,
     audio: Uint8Array,
   ): Promise<SeparatedVoices | null> {
+    if (this.reviewRequired()) return null;
     const separator = this.deps.voices?.() ?? null;
     if (!separator) return null;
     try {
@@ -1474,8 +1562,14 @@ export class RecordingTranscriptionService {
   }
 
   private async process(chunk: RecordingChunk): Promise<void> {
+    const revision = this.deps.voicesRevision?.();
+    const changed = () => this.deps.voicesRevision?.() !== revision;
+    if ((await this.deps.voicesReady?.()) === "superseded" || this.reviewRequired() || changed())
+      return;
     const age = this.now().getTime() - Date.parse(chunk.receivedAt);
+    if (this.reviewRequired()) return;
     const readiness = await this.deps.readiness();
+    if (this.reviewRequired() || changed()) return;
     if (!readiness.runnable) {
       if (age >= MAX_AGE_MS) return this.giveUp(chunk, "no transcriber could run");
       return this.deps.writeGate.rescheduleRecordingChunk(
@@ -1490,6 +1584,7 @@ export class RecordingTranscriptionService {
     const session = getRecordingSession(this.deps.readDb, chunk.sessionId);
     if (!audio || !session) return this.giveUp(chunk, "its audio is gone");
     const voices = await this.separateVoices(chunk, audio);
+    if (this.reviewRequired() || changed()) return;
     const outcome = await this.deps.transcribe(
       audio,
       chunk.mimeType ?? "application/octet-stream",
@@ -1506,6 +1601,7 @@ export class RecordingTranscriptionService {
         },
       },
     );
+    if (this.reviewRequired() || changed()) return;
     // The session may have been deleted while this chunk was transcribed.
     if (!getRecordingChunk(this.deps.readDb, chunk.sessionId, chunk.seq)) return;
 
@@ -1545,6 +1641,7 @@ export class RecordingTranscriptionService {
 
   /** Count a failed attempt: back off, or give up once out of attempts or time. */
   private async retryLater(chunk: RecordingChunk): Promise<void> {
+    if (this.reviewRequired()) return;
     const attempts = chunk.attempts + 1;
     const age = this.now().getTime() - Date.parse(chunk.receivedAt);
     if (attempts >= MAX_ATTEMPTS || age >= MAX_AGE_MS) {
@@ -1560,6 +1657,7 @@ export class RecordingTranscriptionService {
   }
 
   private async giveUp(chunk: RecordingChunk, why: string): Promise<void> {
+    if (this.reviewRequired()) return;
     await this.deps.writeGate.settleRecordingChunk(
       chunk.sessionId,
       chunk.seq,

@@ -90,6 +90,7 @@ const gmailSettings = config.object({
 
 export default defineProvider<GoogleContext>({
   provider: { id: "google", name: "Google" },
+  permissionRequirements: [],
   authType: "oauth",
   credentials: googleCredentialsSpec,
   broker: googleBrokerSpec,

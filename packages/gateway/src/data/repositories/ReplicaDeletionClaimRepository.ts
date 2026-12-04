@@ -48,8 +48,8 @@
  * member — detach, wipe, reset, the status counts — covers both at once.
  */
 
-import { pendingPageOmissionsCodec } from "../json-columns.js";
 import { randomUUID } from "node:crypto";
+import { pendingPageOmissionsCodec } from "../json-columns.js";
 import { importWindowIsCurrent, type AbsenceImportWindow } from "../../absence/import-window.js";
 import type { Db } from "../types.js";
 

@@ -27,13 +27,13 @@ import {
   unpairBrowser,
   withBestEffortRefresh,
 } from "./options-actions.js";
+import { installScreenshotSettings } from "./screenshot-settings.js";
 import type {
   CapturePolicySnapshot,
   ExclusionAck,
   OptionsToSwMessage,
   PauseAck,
 } from "./messages.js";
-import { installScreenshotSettings } from "./screenshot-settings.js";
 
 /**
  * Options / pairing page controller.

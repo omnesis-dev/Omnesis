@@ -75,6 +75,7 @@ export class GatewayWsClient {
   private pending = new Map<WsCorrelationId, PendingOutbound>();
   private heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly onAuthenticated: ((identity: WsResponsePayload<"hello">) => void) | undefined;
   private readonly onSocketError: ((error: unknown) => void) | undefined;
   private readonly onHelloRejected: ((code: string, message: string) => void) | undefined;
 
@@ -91,6 +92,8 @@ export class GatewayWsClient {
        * the gateway's certificate when a handshake stops verifying.
        */
       onSocketError?: (error: unknown) => void;
+      /** Called only after a validated authenticated hello, including reconnects. */
+      onAuthenticated?: (identity: WsResponsePayload<"hello">) => void;
       /**
        * Told when the gateway answers `hello` with an error (an invalid or
        * revoked token, a protocol mismatch, a device it no longer knows). The
@@ -104,6 +107,7 @@ export class GatewayWsClient {
     this.wsUrl = gatewayUrl.replace(/^http/, "ws") + "/device/ws";
     this.apiKey = apiKey;
     this.onSocketError = opts?.onSocketError;
+    this.onAuthenticated = opts?.onAuthenticated;
     this.onHelloRejected = opts?.onHelloRejected;
     this.capabilities = opts?.capabilities ?? {};
     this.initialReconnectDelay = opts?.reconnectDelay ?? 1000;
@@ -301,6 +305,7 @@ export class GatewayWsClient {
         }
         this.identity = parsed.value;
         this.authenticated = true;
+        this.onAuthenticated?.(parsed.value);
         log.info("WebSocket authenticated with gateway");
       },
       reject: (err) => {

@@ -27,6 +27,7 @@ import { dirname, join } from "node:path";
 import { once } from "node:events";
 import { parentPort, workerData } from "node:worker_threads";
 import Database from "better-sqlite3";
+import { ENCRYPTED_ARTIFACT_SUFFIX, produceEncryptedArtifact } from "@omnesis/core";
 type Db = Database.Database;
 
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
@@ -149,11 +150,10 @@ async function run(input: ExportWorkerInput): Promise<void> {
     `FROM documents ${where} ORDER BY id ASC LIMIT ?`;
   const stmt = db.prepare<(string | number)[], DocRow>(sql);
 
-  const stream = createWriteStream(input.destPath, { encoding: "utf8" });
   const perSource: Record<string, number> = {};
   let total = 0;
 
-  try {
+  const produce = async (stream: NodeJS.WritableStream) => {
     if (input.format === "csv") {
       await write(stream, CSV_COLUMNS.join(",") + "\n");
     }
@@ -179,15 +179,31 @@ async function run(input: ExportWorkerInput): Promise<void> {
 
       if (rows.length < input.batchSize) break;
     }
-
-    await new Promise<void>((resolve, reject) => {
-      stream.end((err?: Error | null) => (err ? reject(err) : resolve()));
-    });
+  };
+  try {
+    if (input.artifactEncryption) {
+      await produceEncryptedArtifact(input.destPath, input.artifactEncryption, produce);
+    } else {
+      const stream = createWriteStream(input.destPath, {
+        encoding: "utf8",
+        flags: "wx",
+        mode: 0o600,
+      });
+      try {
+        await produce(stream);
+        await new Promise<void>((resolve, reject) => {
+          stream.once("error", reject);
+          stream.end(() => resolve());
+        });
+      } finally {
+        stream.destroy();
+      }
+    }
   } finally {
     db.close();
   }
 
-  const previewFiles = input.previewDbPath ? exportPreviews(input) : [];
+  const previewFiles = input.previewDbPath ? await exportPreviews(input) : [];
 
   const { statSync } = await import("node:fs");
   post({
@@ -219,7 +235,7 @@ const PREVIEWS_DIR = "previews";
  * per file saying which document it belongs to and what it is. A preview
  * whose document is gone is left out.
  */
-function exportPreviews(input: ExportWorkerInput): string[] {
+async function exportPreviews(input: ExportWorkerInput): Promise<string[]> {
   const path = input.previewDbPath!;
   if (!existsSync(path)) return [];
   const previews: Db = input.previewDbKeyHex
@@ -262,8 +278,7 @@ function exportPreviews(input: ExportWorkerInput): string[] {
         const extension = row.content_type === "image/jpeg" ? "jpg" : "webp";
         const file = `${PREVIEWS_DIR}/${row.document_id}.${extension}`;
         mkdirSync(join(exportDir, PREVIEWS_DIR), { recursive: true });
-        writeFileSync(join(exportDir, file), row.image);
-        files.push(file);
+        files.push(await writePreviewFile(input, exportDir, file, row.image));
         index.push(
           JSON.stringify({
             documentId: row.document_id,
@@ -284,8 +299,39 @@ function exportPreviews(input: ExportWorkerInput): string[] {
     documents.close();
   }
   if (files.length === 0) return [];
-  writeFileSync(join(exportDir, PREVIEWS_INDEX), `${index.join("\n")}\n`);
-  return [PREVIEWS_INDEX, ...files];
+  const indexFile = await writePreviewFile(
+    input,
+    exportDir,
+    PREVIEWS_INDEX,
+    Buffer.from(`${index.join("\n")}\n`, "utf8"),
+  );
+  return [indexFile, ...files];
+}
+
+/**
+ * Write one preview file, encrypted when the export is, and return the name
+ * it was written under.
+ */
+async function writePreviewFile(
+  input: ExportWorkerInput,
+  exportDir: string,
+  file: string,
+  bytes: Buffer,
+): Promise<string> {
+  const encryption = input.previewEncryption;
+  if (!encryption) {
+    writeFileSync(join(exportDir, file), bytes, { mode: 0o600 });
+    return file;
+  }
+  const name = `${file}${ENCRYPTED_ARTIFACT_SUFFIX}`;
+  await produceEncryptedArtifact(
+    join(exportDir, name),
+    { rootKey: encryption.rootKey, scope: `${encryption.scopePrefix}:${file}` },
+    async (body) => {
+      if (!body.write(bytes)) await once(body, "drain");
+    },
+  );
+  return name;
 }
 
 run(workerData as ExportWorkerInput).catch((err) => {

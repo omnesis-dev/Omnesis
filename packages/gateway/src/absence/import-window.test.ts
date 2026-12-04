@@ -4,9 +4,24 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { planRestorerSnapshot } from "./restorer-snapshot.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createDatabase, upsertDocuments, deleteDocumentsByIds } from "../db.js";
+import { SourceType, AccountId, type DocumentInput } from "@omnesis/types";
+import { getSyncState } from "../data/repositories/SyncStateRepository.js";
+import {
+  preparePendingSourcePage,
+  getPendingSourcePage,
+} from "../data/repositories/PendingSourcePageRepository.js";
+import {
+  applyReplicaOmissions,
+  upsertWithCursor,
+} from "../data/repositories/DocumentRepository.js";
+import {
+  recordDeletionClaims,
+  recordPresenceClaims,
+  recordRestorerOmissions,
+} from "../data/repositories/ReplicaDeletionClaimRepository.js";
+import { createDevice } from "../data/repositories/DeviceRepository.js";
+import { createSource } from "../data/repositories/SourceRepository.js";
 import {
   computeSnapshotAbsencePlan,
   applySnapshotAbsencePlan,
@@ -14,23 +29,8 @@ import {
   sweepDueAbsences,
   countPendingAbsences,
 } from "../data/repositories/AbsenceRepository.js";
-import { createSource } from "../data/repositories/SourceRepository.js";
-import { createDevice } from "../data/repositories/DeviceRepository.js";
-import {
-  recordDeletionClaims,
-  recordPresenceClaims,
-  recordRestorerOmissions,
-} from "../data/repositories/ReplicaDeletionClaimRepository.js";
-import {
-  applyReplicaOmissions,
-  upsertWithCursor,
-} from "../data/repositories/DocumentRepository.js";
-import {
-  preparePendingSourcePage,
-  getPendingSourcePage,
-} from "../data/repositories/PendingSourcePageRepository.js";
-import { getSyncState } from "../data/repositories/SyncStateRepository.js";
-import { SourceType, AccountId, type DocumentInput } from "@omnesis/types";
+import { createDatabase, upsertDocuments, deleteDocumentsByIds } from "../db.js";
+import { planRestorerSnapshot } from "./restorer-snapshot.js";
 import {
   IMPORT_PROTECTED_IDS_SQL,
   resolveAbsenceImportWindow,

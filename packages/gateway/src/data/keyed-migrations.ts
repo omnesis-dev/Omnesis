@@ -22,9 +22,9 @@
  * decide `invalidatesSourceCursors` explicitly.
  */
 
-import { createReplicaSnapshotObservationsTable } from "./repositories/ReplicaDeletionClaimRepository.js";
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
+import { createReplicaSnapshotObservationsTable } from "./repositories/ReplicaDeletionClaimRepository.js";
 import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
 import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js";
 import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";

@@ -54,7 +54,6 @@ import {
 import { sourceIcon, sourceLabel, refreshSourceMeta, sourceIconResolves } from "../lib/format.js";
 import { navigate } from "../lib/router.js";
 import { ADD_SOURCE_PATH } from "./add-source.js";
-import { ExtensionPromoCard, shouldShowExtensionPromo } from "../components/extension-promo.js";
 import { IosPromoCard } from "../components/ios-promo.js";
 import { SourceSettingsModal, sourceSettingsSections } from "../components/source-settings.js";
 import { AndroidPromoCard } from "../components/android-promo.js";
@@ -1139,13 +1138,12 @@ export function SourcesView({ demo = false } = {}) {
           `}
 
       ${!loading && demo === false
-        && (shouldShowExtensionPromo({ sources }) || shouldShowMobilePromos({ sources }) || agentPromoVisible)
+        && (shouldShowMobilePromos({ sources }) || agentPromoVisible)
         && html`<section class="sources-collection-options" aria-label="More ways to collect">
           ${collectionOptionsHidden
             ? html`<button class="btn-secondary" onClick=${() => hideCollectionOptions(false)}>More ways to collect</button>`
             : html`<div class="sources-collection-options-head"><div><h2>More ways to collect</h2><p>Add another way to bring your data together.</p></div><button class="btn-tiny" onClick=${() => hideCollectionOptions(true)}>Hide suggestions</button></div>
               <div class="sources-promo-row">
-                ${shouldShowExtensionPromo({ sources }) && html`<${ExtensionPromoCard} />`}
                 ${shouldShowMobilePromos({ sources }) && html`<${IosPromoCard} /><${AndroidPromoCard} />`}
                 ${agentPromoVisible && html`<${AgentPromoCard} />`}
               </div>`}

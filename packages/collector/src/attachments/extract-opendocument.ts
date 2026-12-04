@@ -4,8 +4,8 @@
 import JSZip from "jszip";
 import { DOMParser } from "linkedom";
 import { createLogger } from "@omnesis/core";
-import type { ExtractionResult } from "./types.js";
 import { normalizeExtractedText as normalizeText } from "./normalize-extracted-text.js";
+import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:opendocument");
 
