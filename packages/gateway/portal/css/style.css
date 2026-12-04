@@ -21113,18 +21113,9 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   .approval-hook-section-heading { flex-wrap: wrap; }
 }
 
-/* Gateway-wide approval delegation in the Access inventory. */
-.access-approval-hook { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-5) 0; margin-bottom: var(--space-5); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.access-approval-hook-copy { min-width: 0; }
-.access-approval-hook-heading { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
-.access-approval-hook-heading h3 { margin: 0; font-size: var(--text-lg); }
-.access-approval-hook-copy p { margin: 0; max-width: 75ch; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; }
-.access-approval-hook-copy .access-approval-hook-saved { margin-top: var(--space-2); overflow-wrap: anywhere; }
-.access-approval-hook-saved code { font-family: var(--font-mono); font-size: var(--text-xs); }
-.access-approval-hook-copy .access-error { margin-top: var(--space-2); color: var(--text-danger); }
-.access-approval-hook-link { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; text-decoration: none; }
-.access-approval-hook-link:hover { text-decoration: none; }
-@media (max-width: 700px) {
-  .access-approval-hook { flex-direction: column; align-items: flex-start; gap: var(--space-4); }
-  .access-approval-hook :is(button, .access-approval-hook-link) { min-height: 44px; }
+/* Hook configuration shares the Access header's ordinary action controls. */
+.access-actions .access-approval-hook-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.access-actions .access-approval-hook-link:hover { text-decoration: none; }
+@media (max-width: 700px), (pointer: coarse) {
+  .access-header .access-actions :is(button, .access-approval-hook-link) { min-height: 44px; }
 }

@@ -37,8 +37,8 @@ approval or removes it from the app.
 
 ## Owner configuration
 
-In the portal, open **Settings → Access**, then choose **Configure hook**
-(or **Manage hook** when enabled). The configuration page is
+In the portal, open **Settings → Access**, then choose **Configure hook** in
+the page header. The configuration page is
 `/portal/settings/access/approval-hook`. Enter the service's HTTPS webhook URL,
 then choose bearer-only authentication or bearer plus a signature. For signed
 mode, paste the service's PEM-encoded Ed25519 public key. Its private key stays

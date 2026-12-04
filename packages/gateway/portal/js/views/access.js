@@ -668,14 +668,13 @@ export function AccessView({
             ${" "}${activeConnectionCount} active connection${activeConnectionCount === 1 ? "" : "s"}.
           </p>
         </div>
-        ${overviewReady
-          ? html`<div class="access-actions">
-              <button type="button" class="btn-secondary" onClick=${() => navigate(NEW_LEVEL_ROUTE)}>New access level</button>
-              ${overview.oauth && !accessListIsEmpty(entries, levels)
-                ? html`<button type="button" class="btn-primary" onClick=${openConnect}>Connect an agent</button>`
-                : null}
-            </div>`
-          : null}
+        <div class="access-actions">
+          ${overviewReady && html`<button type="button" class="btn-secondary" onClick=${() => navigate(NEW_LEVEL_ROUTE)}>New access level</button>`}
+          ${overviewReady && overview.oauth && !accessListIsEmpty(entries, levels)
+            ? html`<button type="button" class="btn-primary" onClick=${openConnect}>Connect an agent</button>`
+            : null}
+          <${ApprovalHookEntry} />
+        </div>
       </header>
 
       ${overviewReady && leadsWithLocalAddress(overview.oauth)
@@ -714,8 +713,6 @@ export function AccessView({
 
       ${notice && html`<p class="access-notice" role="status">${notice}</p>`}
       ${error && html`<p class="access-error" role="alert">${error}</p>`}
-
-      <${ApprovalHookEntry} />
 
       ${loading
         ? html`<div class="loading"><div class="spinner"></div><span>Loading agent access…</span></div>`
