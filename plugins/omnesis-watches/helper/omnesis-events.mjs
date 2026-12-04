@@ -28,7 +28,7 @@
  */
 
 import { pathToFileURL } from "node:url";
-import { canonicalResource } from "../resource-url.mjs";
+import { canonicalResource } from "./resource-url.mjs";
 
 export const EVENT = "omnesis.watch.fired";
 export const PROTOCOL_VERSION = "2026-07-28";

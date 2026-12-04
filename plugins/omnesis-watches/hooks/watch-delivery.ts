@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { canonicalResource } from "../resource-url.mjs";
+import { canonicalResource } from "../helper/resource-url.mjs";
 
 /**
  * The watch-delivery logic of the omnesis-watches plugin, as pure functions: what a
