@@ -12,13 +12,14 @@
 
 import { html } from "htm/preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { t } from "../lib/i18n.js";
 
 const SEVERITIES = ["error", "warning", "info"];
 
-const LABELS = {
-  error: ["problem", "problems"],
-  warning: ["warning", "warnings"],
-  info: ["note", "notes"],
+const LABEL_KEYS = {
+  error: "sources.notices.problem",
+  warning: "sources.notices.warning",
+  info: "sources.notices.note",
 };
 
 /** Room kept between the popover and the viewport edge, in px. */
@@ -73,13 +74,10 @@ function severityOf(notice) {
 
 /** What the icons say to a screen reader: every group, counted, and whose. */
 export function noticesLabel(notices, deviceName) {
-  const parts = noticeGroups(notices).map(({ severity, count }) => {
-    const [one, many] = LABELS[severity];
-    return `${count} ${count === 1 ? one : many}`;
-  });
+  const parts = noticeGroups(notices).map(({ severity, count }) => t(LABEL_KEYS[severity], { count }));
   const list =
-    parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-  return `${list}${deviceName ? ` for ${deviceName}` : ""}`;
+    parts.length <= 1 ? (parts[0] ?? "") : t("sources.notices.listTwo", { a: parts.slice(0, -1).join(", "), b: parts.at(-1) });
+  return deviceName ? t("sources.notices.forDevice", { list, deviceName }) : list;
 }
 
 /**
@@ -272,7 +270,7 @@ export function SourceNoticeIcons({ notices, deviceName }) {
                 html`<ol class="source-notice-entry-steps">
                   ${n.steps.map((step) => html`<li>${step}</li>`)}
                 </ol>`}
-                ${since && html`<div class="source-notice-entry-since">Since ${since}</div>`}
+                ${since && html`<div class="source-notice-entry-since">${t("sources.notices.since", { since })}</div>`}
               </div>
             `;
           })}
