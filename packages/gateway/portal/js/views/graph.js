@@ -22,6 +22,7 @@ import { collapseDuplicateClusters } from "../lib/graph-collapse-duplicates.js";
 import { isPlainNavigation } from "../lib/navigation.js";
 import { vertexHref, vertexLabel, vertexDescription } from "../lib/graph-navigation.js";
 import { sourceLabel } from "../lib/format.js";
+import { t, tRich } from "../lib/i18n.js";
 
 const DEFAULT_ROUTE_PATH = "/portal/debug/graph";
 const DEFAULT_DEPTH = 10;
@@ -201,7 +202,7 @@ export function GraphView({
   async function run(rawInput, d, fan) {
     const { ids: literalIds, urls } = parseSeedTokens(rawInput);
     if (literalIds.length === 0 && urls.length === 0) {
-      setError("Enter one or more document IDs or URLs (comma- or whitespace-separated)");
+      setError(t("content.graph.errEnterIdsOrUrls"));
       setRawGraph(null);
       setUnresolvedUrls([]);
       return;
@@ -246,7 +247,7 @@ export function GraphView({
         // Everything the user provided failed to resolve. The banner
         // already names every URL; the inline error explains why no
         // walk ran.
-        setError("No documents matched any of the URLs you provided.");
+        setError(t("content.graph.errNoUrlsMatched"));
         return;
       }
       const result = await getDocumentGraph(seedIds, d, fan);
@@ -305,20 +306,17 @@ export function GraphView({
   return html`
     <div class="graph-debug-view">
       <header class="graph-debug-header">
-        <h1>Document graph</h1>
-        <p class="graph-debug-subtitle">
-          Explore connections between documents and people. Open a vertex to inspect it,
-          or read the graph as a list.
-        </p>
+        <h1>${t("content.graph.title")}</h1>
+        <p class="graph-debug-subtitle">${t("content.graph.subtitle")}</p>
       </header>
 
       <form class="graph-debug-controls" onSubmit=${onSubmit}>
         <label class="graph-debug-field graph-debug-field-id">
-          <span class="graph-debug-field-label">Document IDs or URLs</span>
+          <span class="graph-debug-field-label">${t("content.graph.inputLabel")}</span>
           <input
             type="text"
             class="graph-debug-input"
-            placeholder="paste doc ids or source URLs — comma- or space-separated; URLs canonicalise to doc ids"
+            placeholder=${t("content.graph.inputPlaceholder")}
             value=${docId}
             onInput=${(e) => setDocId(e.target.value)}
             spellcheck="false"
@@ -327,7 +325,7 @@ export function GraphView({
           />
         </label>
         <label class="graph-debug-field graph-debug-field-depth">
-          <span class="graph-debug-field-label">Depth (1–15)</span>
+          <span class="graph-debug-field-label">${t("content.graph.depthLabel")}</span>
           <input
             type="number"
             class="graph-debug-input graph-debug-input-depth"
@@ -338,7 +336,7 @@ export function GraphView({
           />
         </label>
         <label class="graph-debug-field graph-debug-field-depth">
-          <span class="graph-debug-field-label">Fanout (1–500)</span>
+          <span class="graph-debug-field-label">${t("content.graph.fanoutLabel")}</span>
           <input
             type="number"
             class="graph-debug-input graph-debug-input-depth"
@@ -349,47 +347,41 @@ export function GraphView({
           />
         </label>
         <button type="submit" class="graph-debug-run" disabled=${loading}>
-          ${loading ? "Walking…" : "Walk graph"}
+          ${loading ? t("content.graph.walking") : t("content.graph.walkGraph")}
         </button>
       </form>
 
       <div class="graph-debug-toggles">
         <${ToggleRow}
-          name="Collapse dupes"
+          name=${t("content.graph.toggleCollapseName")}
           checked=${collapse}
           onChange=${setCollapse}
-          desc="Merge duplicate-content and near-duplicate documents into a single node, so a file that arrived on several sources (or was forwarded around) shows up once instead of many times."
+          desc=${t("content.graph.toggleCollapseDesc")}
         />
         <${ToggleRow}
-          name="Show mentions"
+          name=${t("content.graph.toggleMentionsName")}
           checked=${showMentions}
           onChange=${setShowMentions}
-          desc="Include people merely mentioned in the document body. Turn this off to keep only structural roles — senders, recipients, owners, authors, attendees, and participants."
+          desc=${t("content.graph.toggleMentionsDesc")}
         />
         <${ToggleRow}
-          name="Hide att. people"
+          name=${t("content.graph.toggleHideAttName")}
           checked=${hideAttachmentPeople}
           onChange=${setHideAttachmentPeople}
-          desc="Hide person edges on attachment documents. An attachment inherits its people from the parent email or message, so these edges duplicate signal already shown on the parent."
+          desc=${t("content.graph.toggleHideAttDesc")}
         />
       </div>
 
       ${unresolvedUrls.length > 0
         ? html`
             <div class="graph-debug-warn" role="status">
-              <strong>${
-                `Couldn't resolve ${unresolvedUrls.length} URL${
-                  unresolvedUrls.length === 1 ? "" : "s"
-                } to any document in the index:`
-              }</strong>
+              <strong>${t("content.graph.unresolvedUrlsHeader", { count: unresolvedUrls.length, noun: t(unresolvedUrls.length === 1 ? "content.graph.urlSingular" : "content.graph.urlPlural") })}</strong>
               <ul class="graph-debug-warn-list">
                 ${unresolvedUrls.map(
                   (u) => html`<li><code>${u}</code></li>`,
                 )}
               </ul>
-              <span class="graph-debug-warn-hint">
-                The URL may belong to an unindexed source, may have a canonicalizer mismatch, or may not actually live in your corpus yet.
-              </span>
+              <span class="graph-debug-warn-hint">${t("content.graph.unresolvedUrlsHint")}</span>
             </div>
           `
         : null}
@@ -399,17 +391,17 @@ export function GraphView({
       ${visibleGraph
         ? html`
             <div class="graph-debug-stats">
-              <span><strong>${visibleGraph.vertices.length}</strong> vertices</span>
-              <span><strong>${visibleGraph.edges.length}</strong> edges</span>
-              <span>max depth <strong>${visibleGraph.stats.maxDepthReached}</strong></span>
-              <span>${visibleGraph.stats.elapsedMs}ms</span>
+              <span><strong>${visibleGraph.vertices.length}</strong> ${t("content.graph.statVertices")}</span>
+              <span><strong>${visibleGraph.edges.length}</strong> ${t("content.graph.statEdges")}</span>
+              <span>${t("content.graph.statMaxDepth")} <strong>${visibleGraph.stats.maxDepthReached}</strong></span>
+              <span>${t("content.graph.statElapsed", { ms: visibleGraph.stats.elapsedMs })}</span>
               ${collapse && rawGraph && rawGraph.vertices.length !== visibleGraph.vertices.length
                 ? html`<span class="graph-debug-stat-collapsed">
-                    collapsed ${rawGraph.vertices.length - visibleGraph.vertices.length} duplicate vertices
+                    ${t("content.graph.statCollapsed", { count: rawGraph.vertices.length - visibleGraph.vertices.length })}
                   </span>`
                 : null}
               ${visibleGraph.truncated
-                ? html`<span class="graph-debug-stat-warn">truncated — fanout cap hit</span>`
+                ? html`<span class="graph-debug-stat-warn">${t("content.graph.statTruncated")}</span>`
                 : null}
             </div>
           `
@@ -421,11 +413,11 @@ export function GraphView({
             ref=${svgRef}
             class="graph-debug-canvas"
             role="group"
-            aria-label="Document graph. Use Tab to visit documents and people, or read the graph as a list below."
+            aria-label=${t("content.graph.canvasAria")}
             xmlns="http://www.w3.org/2000/svg"
           ></svg>
           ${!visibleGraph && !loading && !error
-            ? html`<div class="graph-debug-empty"><span>Enter a document ID above and choose Walk graph.</span></div>`
+            ? html`<div class="graph-debug-empty"><span>${t("content.graph.emptyCanvas")}</span></div>`
             : null}
           ${popover
             ? html`<${MergedPopover}
@@ -450,17 +442,17 @@ function GraphTextResults({ graph }) {
   };
   return html`
     <details class="graph-debug-node-list">
-      <summary>Read graph as a list (${graph.vertices.length} vertices, ${graph.edges.length} ${graph.edges.length === 1 ? "connection" : "connections"})</summary>
+      <summary>${t("content.graph.readAsListSummary", { vertices: graph.vertices.length, edges: graph.edges.length, edgeNoun: t(graph.edges.length === 1 ? "content.graph.connectionSingular" : "content.graph.connectionPlural") })}</summary>
       <ul>
         ${graph.vertices.map((vertex) => {
           const href = vertexHref(vertex);
           return html`<li key=${vertex.id}>
             ${href ? html`<a href=${href} onClick=${(event) => openLink(event, href)}>${vertexLabel(vertex)}</a>` : html`<span>${vertexLabel(vertex)}</span>`}
             <span class="muted"> · ${vertexDescription(vertex)}</span>
-            ${vertex.mergedDocuments?.length > 1 && html`<ul aria-label="Duplicate documents">
+            ${vertex.mergedDocuments?.length > 1 && html`<ul aria-label=${t("content.graph.duplicateDocumentsAria")}>
               ${vertex.mergedDocuments.map((member) => {
                 const href = `/portal/doc/${encodeURIComponent(member.documentId)}`;
-                return html`<li key=${member.documentId}><a href=${href} onClick=${(event) => openLink(event, href)}>${member.title || "Untitled document"}</a>
+                return html`<li key=${member.documentId}><a href=${href} onClick=${(event) => openLink(event, href)}>${member.title || t("content.graph.untitledDocument")}</a>
                   <span class="muted"> · ${sourceLabel(member.sourceId)}</span></li>`;
               })}
             </ul>`}
@@ -468,11 +460,11 @@ function GraphTextResults({ graph }) {
         })}
       </ul>
       ${graph.edges.length > 0 && html`<details>
-        <summary>Connections</summary>
+        <summary>${t("content.graph.connectionsSummary")}</summary>
         <ul>${graph.edges.map((edge, index) => html`<li key=${index}>
-          ${vertices.has(edge.from) ? vertexLabel(vertices.get(edge.from)) : "Unknown vertex"}
+          ${vertices.has(edge.from) ? vertexLabel(vertices.get(edge.from)) : t("content.graph.unknownVertex")}
           ${edge.directed ? "→" : "↔"} ${edge.type.replaceAll("-", " ")} ${edge.directed ? "→" : "↔"}
-          ${vertices.has(edge.to) ? vertexLabel(vertices.get(edge.to)) : "Unknown vertex"}
+          ${vertices.has(edge.to) ? vertexLabel(vertices.get(edge.to)) : t("content.graph.unknownVertex")}
         </li>`)}</ul>
       </details>`}
     </details>
@@ -506,7 +498,7 @@ function MergedPopover({ popover, onEnter, onLeave }) {
       class="graph-debug-popover"
       style=${`left:${x}px;top:${y}px;`}
       role="region"
-      aria-label="Duplicate documents"
+      aria-label=${t("content.graph.duplicateDocumentsAria")}
       onFocusIn=${onEnter}
       onFocusOut=${(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) onLeave();
@@ -515,7 +507,7 @@ function MergedPopover({ popover, onEnter, onLeave }) {
       onMouseLeave=${onLeave}
     >
       <div class="graph-debug-popover-head">
-        Merged from ${merged.length} duplicate ${merged.length === 1 ? "document" : "documents"}
+        ${t("content.graph.mergedFromHead", { count: merged.length, noun: t(merged.length === 1 ? "content.graph.documentSingular" : "content.graph.documentPlural") })}
       </div>
       <ul class="graph-debug-popover-list">
         ${merged.map(

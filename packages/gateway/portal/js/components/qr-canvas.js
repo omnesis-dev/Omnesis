@@ -13,6 +13,7 @@
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import QRCode from "qrcode";
+import { t } from "../lib/i18n.js";
 
 /**
  * @param {object} props
@@ -46,7 +47,7 @@ export function QrCanvas({ payload, width = 200, class: className = "" }) {
   }, [payload, width]);
 
   if (error) {
-    return html`<p class=${`qr-canvas-error ${className}`.trim()} role="status">Could not render QR: ${error}</p>`;
+    return html`<p class=${`qr-canvas-error ${className}`.trim()} role="status">${t("content.qrCanvas.error", { error })}</p>`;
   }
   return html`<canvas ref=${canvasRef} class=${className} width=${width} height=${width}></canvas>`;
 }
