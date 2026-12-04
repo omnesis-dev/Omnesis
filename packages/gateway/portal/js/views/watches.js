@@ -125,8 +125,8 @@ export function DriftedWatchesBanner({
           <div class="watch-drift-banner-body">
             <p class="watch-drift-banner-text">
               ${driftedCount === 1
-                ? "1 watch is paused because the ontology it reads changed."
-                : `${driftedCount} watches are paused because the ontology they read changed.`}
+                ? t("content.watches.driftPausedOne")
+                : t("content.watches.driftPausedMany", { count: driftedCount })}
             </p>
           </div>
           ${onRestampAll
@@ -137,7 +137,7 @@ export function DriftedWatchesBanner({
                   disabled=${busy}
                   onClick=${onRestampAll}
                 >
-                  ${busy ? "Re-stamping…" : "Re-stamp all"}
+                  ${busy ? t("content.watches.restamping") : t("content.watches.restampAll")}
                 </button>
               </div>`
             : null}
@@ -146,24 +146,24 @@ export function DriftedWatchesBanner({
     ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
     ${hasOutcome && refused.length === 0
       ? html`<div class="privacy-banner success" role="status">
-          Re-stamped ${restamped.length} watch${restamped.length === 1 ? "" : "es"}${resumed > 0
-            ? ` (${resumed} resumed)`
-            : ""}.
+          ${restamped.length === 1
+            ? t("content.watches.restampedOne", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "" })
+            : t("content.watches.restampedMany", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "" })}
         </div>`
       : null}
     ${hasOutcome && refused.length > 0
       ? html`<div class="privacy-banner warning watch-drift-banner" role="alert">
           <div class="watch-drift-banner-body">
             <p class="watch-drift-banner-text">
-              Re-stamped ${restamped.length} watch${restamped.length === 1 ? "" : "es"}${resumed > 0
-                ? ` (${resumed} resumed)`
-                : ""}; ${refused.length} refused and left paused.
+              ${restamped.length === 1
+                ? t("content.watches.restampedRefusedOne", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "", refused: refused.length })
+                : t("content.watches.restampedRefusedMany", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "", refused: refused.length })}
             </p>
             <ul class="watch-drift-diagnostics">
               ${refused.map((entry, index) => {
                 const first = watchDiagnosticsList(entry?.diagnostics)[0];
                 return html`<li key=${`${entry?.id ?? entry?.name ?? index}`}>
-                  <strong>${entry?.name ?? "Watch"}</strong>${first
+                  <strong>${entry?.name ?? t("content.watches.watchFallback")}</strong>${first
                     ? html`: ${first.code ? html`<code>${first.code}</code>${" "}` : null}${first.message}`
                     : ""}
                 </li>`;
@@ -249,8 +249,8 @@ export function WatchesDashboard() {
     <div class="privacy-view">
       <header class="privacy-page-header">
         <div>
-          <h1>Watches</h1>
-          <span class="experimental-tag">Experimental</span>
+          <h1>${t("content.watches.title")}</h1>
+          <span class="experimental-tag">${t("content.watches.experimentalTag")}</span>
         </div>
       </header>
       ${compilerNotice
@@ -259,17 +259,17 @@ export function WatchesDashboard() {
             ${" "}<a href="/portal/settings/models" onClick=${(event) => {
               event.preventDefault();
               navigate("/portal/settings/models");
-            }}>Assign one in Models</a>.
+            }}>${t("content.watches.assignInModels")}</a>.
           </div>`
         : null}
       ${approvalPage.error
-        ? html`<div class="privacy-banner error" role="alert">Failed to load watch requests: ${errorMessage(approvalPage.error)}</div>`
+        ? html`<div class="privacy-banner error" role="alert">${t("content.watches.loadRequestsFailed", { error: errorMessage(approvalPage.error) })}</div>`
         : null}
       ${installed.error
-        ? html`<div class="privacy-banner error" role="alert">Failed to load watches: ${installed.error}</div>`
+        ? html`<div class="privacy-banner error" role="alert">${t("content.watches.loadWatchesFailed", { error: installed.error })}</div>`
         : null}
       ${approvalPage.loading || installed.loading
-        ? html`<${Loading} label="Loading watches…" />`
+        ? html`<${Loading} label=${t("content.watches.loadingWatches")} />`
         : html`<div class="watch-list">
             ${installed.error
               ? null
@@ -287,7 +287,7 @@ export function WatchesDashboard() {
               loading=${approvalPage.loadingMore}
               error=${approvalPage.loadMoreError}
               onLoadMore=${approvalPage.loadMore}
-              label="Load more watch requests"
+              label=${t("content.watches.loadMoreRequests")}
             />
             ${endedWatches.length + failedRequests.length > 0 ? html`<${TabBar}
               tabs=${[{key:"current",label:`Current (${currentWatches.length})`},
@@ -359,8 +359,8 @@ function WatchDetailRoute({ watchId }) {
       <a class="doc-back" href="/portal/watches" onClick=${(event) => {
         event.preventDefault();
         navigate("/portal/watches");
-      }}>← Watches</a>
-      <${Loading} label="Loading watch…" />
+      }}>${t("content.watches.backLink")}</a>
+      <${Loading} label=${t("content.watches.loadingWatch")} />
     </div>`;
   }
   if (resolved.kind === "installed") {
@@ -373,10 +373,10 @@ function WatchDetailRoute({ watchId }) {
     <a class="doc-back" href="/portal/watches" onClick=${(event) => {
       event.preventDefault();
       navigate("/portal/watches");
-    }}>← Watches</a>
+    }}>${t("content.watches.backLink")}</a>
     <div class="privacy-empty-state">
-      <strong>No watch here</strong>
-      <span>Nothing on this install answers to that id.</span>
+      <strong>${t("content.watches.noWatchTitle")}</strong>
+      <span>${t("content.watches.noWatchBody")}</span>
     </div>
   </div>`;
 }
@@ -392,7 +392,7 @@ function WatchRedirect({ watchId }) {
   useEffect(() => {
     replaceRoute(`/portal/watches/${encodeURIComponent(watchId)}`);
   }, [watchId]);
-  return html`<div class="privacy-view"><${Loading} label="Opening the watch…" /></div>`;
+  return html`<div class="privacy-view"><${Loading} label=${t("content.watches.openingWatch")} /></div>`;
 }
 
 export function WatchesView({

@@ -22,6 +22,7 @@ import { FacetPanel } from "../components/facets.js";
 import { PipelineDebug } from "../components/pipeline-debug.js";
 import { IndexerWarmingCard } from "../components/indexer-warming-card.js";
 import { STORAGE_PREFIXES } from "../lib/storage.js";
+import { t, tRich } from "../lib/i18n.js";
 import { replaceUrl } from "../lib/router.js";
 import { SearchProvenance } from "../components/search-provenance.js";
 import { provenanceForResults, provenancePanels, provenanceDocumentIds, graphContextNotice } from "../lib/search-provenance.js";
@@ -347,8 +348,8 @@ export function SearchView({ initialQuery = "" } = {}) {
             ref=${inputRef}
             class="search-input"
             type="text"
-            placeholder="Search your digital life..."
-            aria-label="Search query"
+            placeholder=${t("content.search.placeholder")}
+            aria-label=${t("content.search.queryAria")}
             value=${query}
             onInput=${(e) => setQuery(e.target.value)}
           />
@@ -356,39 +357,39 @@ export function SearchView({ initialQuery = "" } = {}) {
             type="submit"
             class="search-submit"
             disabled=${loading || !query.trim()}
-            title="Search (Enter)"
+            title=${t("content.search.submitTitle")}
           >
-            ${loading ? html`<span class="spinner"></span>` : "Search"}
+            ${loading ? html`<span class="spinner"></span>` : t("content.search.submitBtn")}
           </button>
         </div>
         <${SourceChips} chips=${sourceChips} query=${query} onToggle=${handleSourceChip} />
         <div class="search-controls">
           <label class="toggle-label">
             <input type="checkbox" checked=${verbose} onChange=${(e) => setVerbose(e.target.checked)} />
-            Show search diagnostics
+            ${t("content.search.showDiagnostics")}
           </label>
         </div>
       </form>
 
-      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${loading ? "Searching…" : !error && hasSearched ? `${results?.length ?? 0} results found.` : ""}</div>
+      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${loading ? t("content.search.searchingStatus") : !error && hasSearched ? t("content.search.resultsFoundSr", { count: results?.length ?? 0 }) : ""}</div>
       <${IndexerWarmingCard} readiness=${readiness} />
 
       ${!loading && error && html`
         <div class="search-error" role="alert">
-          <div class="search-error-title">Search failed</div>
+          <div class="search-error-title">${t("content.search.failedTitle")}</div>
           <div class="search-error-message">${error}</div>
           <button class="search-error-retry" onClick=${() => doSearch(query, verbose)}>
-            Retry
+            ${t("content.search.retry")}
           </button>
         </div>
       `}
 
-      ${loading && html`<${Loading} label="Searching…" />`}
+      ${loading && html`<${Loading} label=${t("content.search.searchingStatus")} />`}
 
       ${!loading && !error && hasSearched && results.length === 0 && html`
         <div class="empty-state">
-          <h2>No results found</h2>
-          <p>Try different keywords or adjust your search.</p>
+          <h2>${t("content.search.noResultsTitle")}</h2>
+          <p>${t("content.search.noResultsBody")}</p>
         </div>
       `}
 
@@ -400,7 +401,7 @@ export function SearchView({ initialQuery = "" } = {}) {
         <div>
           ${verbose && response && html`<${PipelineDebug} response=${response} />`}
           ${contextNotice && html`<p class="search-context-notice" role="status">${contextNotice}</p>`}
-          <div class="results-count">${results.length} result${results.length !== 1 ? "s" : ""}</div>
+          <div class="results-count">${results.length === 1 ? t("content.search.resultOne", { count: results.length }) : t("content.search.resultMany", { count: results.length })}</div>
           <div class="results-layout">
             <div class="result-list">
               ${results.map((r) => html`
@@ -431,7 +432,7 @@ export function SearchView({ initialQuery = "" } = {}) {
 function SourceChips({ chips, query, onToggle }) {
   if (!chips.length) return null;
   return html`
-    <div class="search-source-chips" role="group" aria-label="Filter by source">
+    <div class="search-source-chips" role="group" aria-label=${t("content.search.filterBySourceAria")}>
       ${chips.map((chip) => {
         const selected = hasSourceFilter(query, chip.type);
         return html`
@@ -440,7 +441,7 @@ function SourceChips({ chips, query, onToggle }) {
             type="button"
             class=${`search-source-chip${selected ? " selected" : ""}`}
             aria-pressed=${selected ? "true" : "false"}
-            title=${selected ? `Remove source:${chip.type}` : `Add source:${chip.type}`}
+            title=${selected ? t("content.search.removeSourceFilter", { type: chip.type }) : t("content.search.addSourceFilter", { type: chip.type })}
             onClick=${() => onToggle(chip.type)}
           >
             ${sourceIconResolves(chip.type) && sourceIcon(chip.type, { size: 14 })}
@@ -492,45 +493,44 @@ function SearchHelp({ anchors, onSearch }) {
 
   return html`
     <div class="search-start">
-      <h2>Find something in your data</h2>
-      <p>Start with a few words, a person or a date. Use filters when you want to narrow it down.</p>
+      <h2>${t("content.search.helpTitle")}</h2>
+      <p>${t("content.search.helpSubtitle")}</p>
       <div class="search-examples">
         ${[
-          { text: 'after:"last week"', label: "From last week" },
-          { text: `from:${firstName}`, label: `From ${firstName}` },
-          { text: "type:note", label: "Your notes" },
+          { text: 'after:"last week"', label: t("content.search.exLastWeek") },
+          { text: `from:${firstName}`, label: t("content.search.exFromPerson", { name: firstName }) },
+          { text: "type:note", label: t("content.search.exYourNotes") },
         ].map((example) => html`<button type="button" class="search-example" onClick=${() => onSearch(example.text)}>${example.label}</button>`)}
       </div>
-      <details><summary>Search filters and syntax</summary>
+      <details><summary>${t("content.search.syntaxSummary")}</summary>
       <dl class="syntax-help">
         <dt>from:${firstName}</dt>
-        <dd>By sender — name fragment (case-insensitive substring match against the people graph)</dd>
+        <dd>${t("content.search.syntaxFromName")}</dd>
         <dt>from:${email}</dt>
-        <dd>By sender — exact email; phones (<code>+15551234567</code>) and the literal <code>me</code> also resolve</dd>
+        <dd>${tRich("content.search.syntaxFromEmail", { phone: html`<code>+15551234567</code>`, me: html`<code>me</code>` })}</dd>
         <dt>to:me</dt>
-        <dd>Where you were a recipient or an invited attendee (resolves to the gateway-detected self-person)</dd>
+        <dd>${t("content.search.syntaxToMe")}</dd>
         <dt>with:"${fullName}"</dt>
-        <dd>Any role — sender, recipient, attendee, participant, mention. Quote names with spaces.</dd>
+        <dd>${t("content.search.syntaxWith")}</dd>
         <dt>from:alice to:bob</dt>
-        <dd>AND across intents — Alice sent AND Bob received (not "either one")</dd>
+        <dd>${t("content.search.syntaxAnd")}</dd>
         <dt>type:email</dt>
-        <dd>By document type — <code>email</code>, <code>event</code>, <code>note</code>, <code>conversation</code>, <code>file</code>, <code>attachment</code>, <code>task</code>, <code>contact</code>, <code>bookmark</code>, <code>webpage</code>, <code>browsing-history</code>, <code>activity</code>, <code>document</code>, <code>reminder</code>, <code>project</code></dd>
+        <dd>${t("content.search.syntaxTypePrefix")}<code>email</code>, <code>event</code>, <code>note</code>, <code>conversation</code>, <code>file</code>, <code>attachment</code>, <code>task</code>, <code>contact</code>, <code>bookmark</code>, <code>webpage</code>, <code>browsing-history</code>, <code>activity</code>, <code>document</code>, <code>reminder</code>, <code>project</code></dd>
         <dt>source:${fullSource}</dt>
-        <dd>Full source ID — exact match</dd>
+        <dd>${t("content.search.syntaxSourceFull")}</dd>
         <dt>source:${bareType}</dt>
-        <dd>Bare source type — every configured ${bareType} account</dd>
+        <dd>${t("content.search.syntaxSourceBare", { type: bareType })}</dd>
         <dt>source:google</dt>
-        <dd>Provider type — every source under that provider (gmail + calendar + drive + contacts)</dd>
+        <dd>${t("content.search.syntaxProvider")}</dd>
         <dt>after:"last week"</dt>
-        <dd>Relative date — also <code>today</code>, <code>yesterday</code>, <code>"last month"</code>, <code>"last year"</code></dd>
+        <dd>${t("content.search.syntaxAfterPrefix")}<code>today</code>, <code>yesterday</code>, <code>"last month"</code>, <code>"last year"</code></dd>
         <dt>before:2024-01-01</dt>
-        <dd>Upper bound (ISO <code>YYYY-MM-DD</code> only — no time/timezone)</dd>
+        <dd>${t("content.search.syntaxBeforePrefix")}<code>YYYY-MM-DD</code>${t("content.search.syntaxBeforeSuffix")}</dd>
         <dt>#INBOX</dt>
-        <dd>Tag — case-insensitive; <code>tag:work</code> is the equivalent explicit form</dd>
+        <dd>${t("content.search.syntaxTagPrefix")}<code>tag:work</code>${t("content.search.syntaxTagSuffix")}</dd>
       </dl>
       <p class="syntax-help-hint">
-        Filters of the same intent OR (<code>from:alice from:bob</code> → either). Different filters AND.
-        Boolean operators (<code>AND</code>/<code>OR</code>/<code>NOT</code>) aren't supported — quote a phrase to match it literally.
+        ${t("content.search.syntaxHint1")}<code>from:alice from:bob</code>${t("content.search.syntaxHint2")}<code>AND</code>/<code>OR</code>/<code>NOT</code>${t("content.search.syntaxHint3")}
       </p>
       </details>
     </div>

@@ -26,6 +26,7 @@ import {
   listDevices,
 } from "../api.js";
 import { sourceLabel } from "../lib/format.js";
+import { t, tRich } from "../lib/i18n.js";
 import { AuthStep, useAuthFlow } from "../components/auth-flow.js";
 import { dialogControls, useDialogFocus } from "../components/dialog-focus.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
@@ -116,7 +117,7 @@ export function ReauthBanner({ sources, onReauthed }) {
   const deviceNameOf = (g) =>
     g.deviceName ??
     devices?.find((d) => d.id === g.deviceId)?.name ??
-    (typeof g.deviceId === "string" ? g.deviceId.slice(0, 8) : "this device");
+    (typeof g.deviceId === "string" ? g.deviceId.slice(0, 8) : t("content.reauth.thisDevice"));
 
   // See #102 — the account-id line below is opaque for a provider whose
   // account id is a platform handle rather than something the user recognises.
@@ -125,13 +126,13 @@ export function ReauthBanner({ sources, onReauthed }) {
       ${groups.map((g) => html`
         <div class="sources-banner-v2 needs-auth" key=${`${g.providerType}:${g.accountId}:${g.deviceId ?? ""}`}>
           <div class="reauth-banner-text">
-            <strong>${providerNameOf(g.providerType)} needs to be re-authenticated</strong>
+            <strong>${t("content.reauth.needsReauth", { provider: providerNameOf(g.providerType) })}</strong>
             <span class="reauth-banner-account">${g.accountId}</span>
             ${g.memberScoped && html`
-              <span class="reauth-banner-account">Sign in again on ${deviceNameOf(g)}</span>
+              <span class="reauth-banner-account">${t("content.reauth.signInAgainOn", { device: deviceNameOf(g) })}</span>
             `}
             <div class="reauth-banner-sources">
-              ${g.affectedSourceIds.length} source${g.affectedSourceIds.length === 1 ? "" : "s"} affected:${" "}
+              ${t("content.reauth.sourcesAffected", { count: g.affectedSourceIds.length, noun: t(g.affectedSourceIds.length === 1 ? "content.reauth.sourceSingular" : "content.reauth.sourcePlural") })}${" "}
               ${g.affectedSourceIds.map((id, i) => html`
                 <span class="reauth-banner-src" key=${id}>
                   ${i > 0 ? ", " : ""}${sourceLabel(id)}
@@ -140,7 +141,7 @@ export function ReauthBanner({ sources, onReauthed }) {
             </div>
           </div>
           <button class="btn-primary reauth-banner-btn" onClick=${() => setActive(g)}>
-            Reauthenticate
+            ${t("content.reauth.reauthenticate")}
           </button>
         </div>
       `)}
@@ -205,15 +206,15 @@ export function ExpiringBanner({ sources, onReauthed }) {
           <div class="sources-banner-v2 auth-expiring" key=${`${g.providerType}:${g.accountId}:${g.deviceId ?? ""}`}>
             <div class="reauth-banner-text">
               <strong>
-                ${providerNameOf(g.providerType)} ${days != null
-                  ? `expires in ${days} day${days === 1 ? "" : "s"} — reconnect to keep syncing`
-                  : "connection expires soon — reconnect to keep syncing"}
+                ${days != null
+                  ? t("content.reauth.expiresInDays", { provider: providerNameOf(g.providerType), days, dayNoun: t(days === 1 ? "content.reauth.daySingular" : "content.reauth.dayPlural") })
+                  : t("content.reauth.expiresSoon", { provider: providerNameOf(g.providerType) })}
               </strong>
               <span class="reauth-banner-account">${g.accountId}</span>
-              ${when && html`<span class="reauth-banner-expiry">Expires on ${when}</span>`}
+              ${when && html`<span class="reauth-banner-expiry">${t("content.reauth.expiresOn", { date: when })}</span>`}
             </div>
             <button class="btn-primary reauth-banner-btn" onClick=${() => setActive(g)}>
-              Reauthenticate
+              ${t("content.reauth.reauthenticate")}
             </button>
           </div>
         `;
@@ -347,10 +348,10 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
       <div ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} class="reauth-modal" onClick=${(e) => e.stopPropagation()}>
         <div class="reauth-header">
           <div>
-            <h3 id=${titleId}>Re-authenticate ${providerName}</h3>
+            <h3 id=${titleId}>${t("content.reauth.modalTitle", { provider: providerName })}</h3>
             <div class="reauth-breadcrumb">${group.accountId}</div>
           </div>
-          <button class="btn-tiny" onClick=${handleClose}>close</button>
+          <button class="btn-tiny" onClick=${handleClose}>${t("content.reauth.closeLower")}</button>
         </div>
 
         <div class="reauth-body">
@@ -358,23 +359,23 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
             ? html`<div class="sources-banner-v2 error">${descLoadError}</div>`
             : descriptors && !descriptor
               ? html`<div class="sources-banner-v2 error">
-                  The collector hosting this source is offline, so it cannot be re-authenticated right now.
+                  ${t("content.reauth.collectorOffline")}
                 </div>`
               : !descriptor
-                ? html`<div class="add-source-loading">Loading…</div>`
+                ? html`<div class="add-source-loading">${t("content.reauth.loading")}</div>`
               : phase === "auth"
                 ? html`<${AuthStep} descriptor=${descriptor} state=${authState} onCancel=${handleClose} />`
                 : phase === "finalizing"
-                  ? html`<div class="add-source-loading">Refreshing sources…</div>`
+                  ? html`<div class="add-source-loading">${t("content.reauth.refreshingSources")}</div>`
                   : phase === "done"
                     ? html`
                       <div class="add-source-form">
                         <div class="sources-banner-v2 info">
-                          <strong>${providerName} re-authenticated.</strong>${" "}
-                          ${group.affectedSourceIds.length} source${group.affectedSourceIds.length === 1 ? "" : "s"} will resume on the next sync.
+                          <strong>${t("content.reauth.doneTitle", { provider: providerName })}</strong>${" "}
+                          ${t("content.reauth.doneBody", { count: group.affectedSourceIds.length, noun: t(group.affectedSourceIds.length === 1 ? "content.reauth.sourceSingular" : "content.reauth.sourcePlural") })}
                         </div>
                         <div class="add-source-actions">
-                          <button class="btn-primary" onClick=${onDone}>Done</button>
+                          <button class="btn-primary" onClick=${onDone}>${t("content.reauth.doneBtn")}</button>
                         </div>
                       </div>
                     `
@@ -382,22 +383,22 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
                       ? html`
                         <div class="add-source-form">
                           <div class="sources-banner-v2 error">
-                            <strong>Wrong account.</strong>
-                            You signed in as <code>${resolvedAccountId}</code> but this banner is for <code>${group.accountId}</code>. Fresh tokens were written for the new account; the original still needs re-auth.
+                            <strong>${t("content.reauth.wrongAccountTitle")}</strong>
+                            ${tRich("content.reauth.wrongAccountBody", { resolved: html`<code>${resolvedAccountId}</code>`, expected: html`<code>${group.accountId}</code>` })}
                           </div>
                           <div class="add-source-actions">
-                            <button class="btn-tiny" onClick=${() => retry()}>Try again</button>
-                            <button class="btn-tiny" onClick=${handleClose}>Close</button>
+                            <button class="btn-tiny" onClick=${() => retry()}>${t("content.reauth.tryAgain")}</button>
+                            <button class="btn-tiny" onClick=${handleClose}>${t("content.reauth.closeBtn")}</button>
                           </div>
                         </div>
                       `
                       : phase === "error"
                         ? html`
                           <div class="add-source-form">
-                            <div class="sources-banner-v2 error">${errorMessage || "Something went wrong."}</div>
+                            <div class="sources-banner-v2 error">${errorMessage || t("content.reauth.genericError")}</div>
                             <div class="add-source-actions">
-                              <button class="btn-tiny" onClick=${() => retry()}>Try again</button>
-                              <button class="btn-tiny" onClick=${handleClose}>Close</button>
+                              <button class="btn-tiny" onClick=${() => retry()}>${t("content.reauth.tryAgain")}</button>
+                              <button class="btn-tiny" onClick=${handleClose}>${t("content.reauth.closeBtn")}</button>
                             </div>
                           </div>
                         `

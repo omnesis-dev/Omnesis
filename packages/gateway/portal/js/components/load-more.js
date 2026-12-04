@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { useEffect, useRef } from "preact/hooks";
+import { t } from "../lib/i18n.js";
 
 function message(error) {
   return error instanceof Error ? error.message : String(error);
@@ -41,8 +42,8 @@ export function LoadMore({
   loading = false,
   error = null,
   onLoadMore,
-  label = "Load more",
-  loadingLabel = "Loading…",
+  label = t("content.loadMore.defaultLabel"),
+  loadingLabel = t("content.loadMore.loadingLabel"),
   className = "",
 }) {
   if (!hasMore && !error) return null;
@@ -56,9 +57,9 @@ export function LoadMore({
               <button
                 type="button"
                 class="btn-secondary cursor-page-button"
-                aria-label=${`Retry ${label.toLowerCase()}`}
+                aria-label=${t("content.loadMore.retryAria", { label: label.toLowerCase() })}
                 onClick=${onLoadMore}
-              >Retry</button>
+              >${t("content.loadMore.retry")}</button>
             `
           : null}
       </div>
@@ -81,7 +82,7 @@ export function LoadMore({
           class="btn-secondary cursor-page-button"
           aria-label=${label}
           onClick=${onLoadMore}
-        >Show more</button>
+        >${t("content.loadMore.showMore")}</button>
       </div>
     `;
   }
