@@ -15,6 +15,7 @@
     "@omnesis/gateway-client": "*",
     "@omnesis/provider-antigravity": "*",
     "@omnesis/provider-apple": "*",
+    "@omnesis/provider-beeper": "*",
     "@omnesis/provider-browser-history": "*",
     "@omnesis/provider-chrome": "*",
     "@omnesis/provider-claude-code": "*",

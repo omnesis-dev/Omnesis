@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 John Randall
+
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { resolveSourceState } from "@omnesis/source-sdk";
+import { fakeProviderHost } from "@omnesis/source-sdk/testing";
+import { ProviderId, SourceId } from "@omnesis/types";
+import { BeeperClient } from "./client.js";
+import { MemoryTokens } from "./credentials.js";
+import { BeeperSource } from "./source.js";
+import { beeperStateSpec } from "./state.js";
+import { FakeBeeper, JAMIE, LINKEDIN_ACCOUNT, MAYA, msg } from "./testing/fake-beeper.js";
+import provider, { beeperDocumentProfile } from "./index.js";
+import type { DocumentInput } from "@omnesis/types";
+
+function get(doc: DocumentInput, path: string): unknown {
+  return path.split(".").reduce<unknown>((value, key) => {
+    return value && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined;
+  }, doc.metadata);
+}
+
+describe("Beeper descriptor contract", () => {
+  const entry = provider.sources[0];
+
+  test("one experimental OAuth source with a complete icon and no URL pattern", () => {
+    expect(provider.provider).toEqual({ id: "beeper", name: "Beeper" });
+    expect(provider.authType).toBe("oauth");
+    expect(provider.experimental).toBe(true);
+    expect(provider.sources.map((s) => s.id)).toEqual(["beeper"]);
+    expect(entry.unitName).toBe("conversations");
+    expect(entry.defaultSyncInterval).toBe("15m");
+    expect(entry.multiDevice).toEqual({ mode: "exclusive" });
+    expect(entry.icon).toMatchObject({
+      sfSymbol: expect.any(String),
+      color: expect.stringMatching(/^#/),
+      bgColor: expect.stringMatching(/^#/),
+      imageDataUri: expect.stringContaining("data:image/svg+xml;base64,"),
+    });
+    expect(Buffer.from(entry.icon!.imageDataUri!.split(",")[1], "base64").toString()).toContain(
+      "<svg",
+    );
+    expect(entry.urlPatterns).toBeUndefined();
+    expect(entry.selfIdentity).toBeUndefined();
+    expect(entry.contract).toMatchObject({ apiVersion: 2, outputRevision: 1 });
+  });
+
+  test("declares exactly the types, roles and fields the real sync path emits", async () => {
+    const fake = new FakeBeeper();
+    fake.addChat({
+      id: "!li-group:beeper.example",
+      accountID: LINKEDIN_ACCOUNT.accountID,
+      title: "Hiring loop",
+      type: "group",
+      participants: [LINKEDIN_ACCOUNT.user, MAYA, JAMIE],
+      labels: ["Recruiters"],
+      messages: [
+        msg(MAYA, "2026-03-08T09:00:00.000Z", "Kickoff"),
+        msg("self", "2026-03-08T09:05:00.000Z", "Thanks both"),
+      ],
+    });
+    const source = new BeeperSource({
+      client: new BeeperClient(new MemoryTokens({ accessToken: fake.issueToken() }), {
+        fetchImpl: fake.fetch,
+      }),
+      providerId: ProviderId("beeper:nova-beeper.example"),
+      sourceId: SourceId("beeper:nova-beeper.example"),
+      now: () => Date.parse("2026-03-10T00:00:00.000Z"),
+    });
+    const docs: DocumentInput[] = [];
+    let cursor = null;
+    for (let i = 0; i < 20; i++) {
+      const page = await source.sync(cursor);
+      docs.push(...page.documents);
+      cursor = page.cursor;
+      if (!page.hasMore) break;
+    }
+    expect(docs).toHaveLength(1);
+    const [doc] = docs;
+    expect(entry.documentEventProfile).toBe(beeperDocumentProfile);
+    expect(beeperDocumentProfile.documentTypes).toEqual([doc.metadata.documentType]);
+    expect(beeperDocumentProfile.personRoles).toEqual([
+      ...new Set(doc.metadata.people!.map((p) => p.role)),
+    ]);
+    for (const field of beeperDocumentProfile.metadataFields ?? []) {
+      expect(get(doc, field.path), field.path).toBeDefined();
+    }
+    // Nothing is emitted that the profile leaves out, bar the two it says it does.
+    const declared = new Set(
+      (beeperDocumentProfile.metadataFields ?? [])
+        .map((f) => f.path)
+        .filter((p) => p.startsWith("extra."))
+        .map((p) => p.slice("extra.".length)),
+    );
+    const undeclared = Object.keys(doc.metadata.extra ?? {}).filter((key) => !declared.has(key));
+    expect(undeclared.sort()).toEqual(["conversationId", "date"]);
+    expect(get(doc, "extra.isGroup")).toBe(true);
+    expect(get(doc, "extra.messageCount")).toBe(2);
+    expect(doc.metadata.people?.[0]).toMatchObject({ isSelf: true });
+  });
+
+  test("decodes settled and in-progress state and refuses a newer envelope", () => {
+    const settled = { v: 1, watermark: 1000, recent: { "!c:beeper.example": 990 } };
+    const pending = {
+      v: 1,
+      watermark: 1000,
+      pass: {
+        floor: 900,
+        target: 2000,
+        listing: true,
+        listCursor: "opaque",
+        pending: [{ chatId: "!c:beeper.example", activityAt: 1200 }],
+        seen: { "merged:!m:beeper.example": 1500 },
+        skipped: 1,
+        truncated: 0,
+      },
+    };
+    expect(beeperStateSpec.decode(settled)).toEqual(settled);
+    expect(beeperStateSpec.decode(pending)).toEqual(pending);
+    expect(beeperStateSpec.decode({ v: 2 })).toBeNull();
+    expect(resolveSourceState(beeperStateSpec, { e: 1, v: 1, state: pending })).toMatchObject({
+      kind: "resume",
+      state: pending,
+    });
+    expect(resolveSourceState(beeperStateSpec, { e: 1, v: 2, state: settled })).toMatchObject({
+      kind: "refused",
+    });
+    expect(beeperStateSpec.onUnreadable).toBe("rebootstrap");
+  });
+
+  test("two accounts get separate contexts that read separate grants", async () => {
+    const host = fakeProviderHost({ configDir: join(tmpdir(), `omnesis-beeper-${randomUUID()}`) });
+    const a = await provider.createContext!({
+      accountId: "nova-beeper.example",
+      providerId: ProviderId("beeper:nova-beeper.example"),
+      host,
+    });
+    const b = await provider.createContext!({
+      accountId: "juno-beeper.example",
+      providerId: ProviderId("beeper:juno-beeper.example"),
+      host,
+    });
+    expect(a.accountId).toBe("nova-beeper.example");
+    expect(b.accountId).toBe("juno-beeper.example");
+    expect(await provider.credentialState!(a)).toEqual({ status: "never-connected" });
+  });
+
+  test("the history setting defaults to a year and is the only setting", () => {
+    const fields = entry.config!.fields as Record<string, unknown>;
+    expect(Object.keys(fields)).toEqual(["historyDays"]);
+    expect(fields.historyDays).toMatchObject({ default: 365, min: 1 });
+  });
+});

@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 John Randall
+
+/**
+ * A thin, read-only client for the Beeper Client API: the local HTTP API that
+ * Beeper Desktop and Beeper Server serve, by default on port 23373 of the
+ * machine they run on.
+ *
+ * The API can also send, edit and delete messages, react, archive chats and
+ * log bridges in and out. This client cannot: {@link BeeperClient.get} is its
+ * only way to the network, it issues `GET` and nothing else, and it refuses a
+ * path outside {@link READ_PATHS} whatever the caller asks. The token it is
+ * given is asked for with the `read` scope alone, so Beeper refuses a write
+ * as well; the list here is the guarantee that does not depend on that.
+ */
+
+import { SyncError } from "@omnesis/types";
+import {
+  accountSchema,
+  DEFAULT_TUNING,
+  listEnvelopeSchema,
+  parseChat,
+  parseMessage,
+  serverInfoSchema,
+} from "./types.js";
+import type { SyncRemediation } from "@omnesis/types";
+import type {
+  BeeperAccount,
+  BeeperChat,
+  BeeperMessage,
+  BeeperServerInfo,
+  ListPage,
+} from "./types.js";
+
+/** Where Beeper Desktop serves the API unless the user changed the port. */
+export const DEFAULT_BASE_URL = "http://localhost:23373";
+
+/**
+ * The only paths the client will request, each with `GET`. Anything else,
+ * including other read-only endpoints, is refused, so a new use of Beeper is
+ * a deliberate change to this list.
+ */
+export const READ_PATHS: readonly RegExp[] = [
+  /^\/v1\/info$/,
+  /^\/v1\/accounts$/,
+  /^\/v1\/chats$/,
+  /^\/v1\/chats\/[^/]+$/,
+  /^\/v1\/chats\/[^/]+\/messages$/,
+];
+
+/** Where the bearer token comes from: a stored grant, or one held in memory during sign-in. */
+export interface TokenSource {
+  accessToken(): Promise<string>;
+  /**
+   * Called when Beeper answered 401 to this token. Beeper issues no refresh
+   * token, so there is nothing to renew: the source records the refusal so the
+   * account reads as needing a new sign-in without another request.
+   */
+  rejected(token: string): Promise<void>;
+}
+
+export interface BeeperClientOptions {
+  baseUrl?: string;
+  fetchImpl?: typeof fetch;
+  requestTimeoutMs?: number;
+}
+
+export const OPEN_BEEPER_REMEDIATION: SyncRemediation = {
+  summary: "Open Beeper Desktop",
+  steps: [
+    "Beeper answers only while Beeper Desktop (or Beeper Server) is running on the collector's machine. Open it and leave it running.",
+    "In Beeper Desktop, check that the API is on under Settings, Integrations.",
+    "The next sync continues where this one stopped.",
+  ],
+  restartRequired: false,
+};
+
+export const REAUTH_REMEDIATION: SyncRemediation = {
+  summary: "Approve Omnesis in Beeper again",
+  steps: [
+    "Run `omnesis sources reauth beeper:<account>` on the collector, or choose Reconnect on the Sources page, and approve the request in Beeper Desktop.",
+  ],
+  restartRequired: false,
+};
+
+/** The failure every caller sees when nothing answers at Beeper's address. */
+export function beeperNotRunningError(baseUrl: string, cause?: unknown): SyncError {
+  return new SyncError(
+    "transient",
+    `Beeper is not answering at ${baseUrl}. Open Beeper Desktop on this machine.`,
+    { remediation: OPEN_BEEPER_REMEDIATION, cause },
+  );
+}
+
+export class BeeperClient {
+  readonly baseUrl: string;
+  private readonly tokens: TokenSource | undefined;
+  private readonly fetchImpl: typeof fetch;
+  private readonly requestTimeoutMs: number;
+
+  /** `tokens` may be omitted for a client that only reads `/v1/info`. */
+  constructor(tokens: TokenSource | undefined, opts: BeeperClientOptions = {}) {
+    this.tokens = tokens;
+    this.baseUrl = (opts.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.requestTimeoutMs = opts.requestTimeoutMs ?? DEFAULT_TUNING.requestTimeoutMs;
+  }
+
+  /** Server metadata. Needs no token, so it also answers "is Beeper running". */
+  async readInfo(signal?: AbortSignal): Promise<BeeperServerInfo> {
+    const parsed = serverInfoSchema.safeParse(
+      await this.get("/v1/info", {}, signal, { anonymous: true }),
+    );
+    if (!parsed.success) {
+      throw new SyncError("transient", "Beeper sent server info this build cannot read.");
+    }
+    return parsed.data;
+  }
+
+  /** Every chat account connected in Beeper, with its network and connection state. */
+  async listAccounts(
+    signal?: AbortSignal,
+  ): Promise<{ accounts: BeeperAccount[]; skipped: number }> {
+    const body = await this.get("/v1/accounts", {}, signal);
+    if (!Array.isArray(body)) {
+      throw new SyncError("transient", "Beeper sent an account list this build cannot read.");
+    }
+    const accounts: BeeperAccount[] = [];
+    let skipped = 0;
+    for (const row of body) {
+      const parsed = accountSchema.safeParse(row);
+      if (parsed.success) accounts.push(parsed.data);
+      else skipped++;
+    }
+    return { accounts, skipped };
+  }
+
+  /** One page of every account's chats, newest activity first. */
+  async listChats(
+    params: { limit: number; cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<ListPage<BeeperChat>> {
+    const query: Record<string, string> = { limit: String(params.limit) };
+    if (params.cursor) {
+      query.cursor = params.cursor;
+      query.direction = "before";
+    }
+    return this.page(await this.get("/v1/chats", query, signal), parseChat, "chat list");
+  }
+
+  /**
+   * One chat with as many participants as `maxParticipants` allows; `null`
+   * when Beeper no longer has the chat or sent one this build cannot read.
+   */
+  async getChat(
+    chatId: string,
+    maxParticipants: number,
+    signal?: AbortSignal,
+  ): Promise<BeeperChat | null> {
+    const body = await this.get(
+      `/v1/chats/${encodeURIComponent(chatId)}`,
+      { maxParticipantCount: String(maxParticipants) },
+      signal,
+      { missingIsUndefined: true },
+    );
+    return body === undefined ? null : parseChat(body);
+  }
+
+  /** One page of a chat's messages: the newest, or the page older than `cursor`. */
+  async listMessages(
+    chatId: string,
+    params: { cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<ListPage<BeeperMessage>> {
+    const query: Record<string, string> = {};
+    if (params.cursor) {
+      query.cursor = params.cursor;
+      query.direction = "before";
+    }
+    const body = await this.get(`/v1/chats/${encodeURIComponent(chatId)}/messages`, query, signal, {
+      missingIsUndefined: true,
+    });
+    if (body === undefined) return { items: [], skipped: 0, hasMore: false };
+    return this.page(body, parseMessage, "message list");
+  }
+
+  private page<T>(body: unknown, parse: (row: unknown) => T | null, what: string): ListPage<T> {
+    const envelope = listEnvelopeSchema.safeParse(body);
+    if (!envelope.success) {
+      throw new SyncError("transient", `Beeper sent a ${what} this build cannot read.`);
+    }
+    const items: T[] = [];
+    let skipped = 0;
+    for (const row of envelope.data.items) {
+      const parsed = parse(row);
+      if (parsed) items.push(parsed);
+      else skipped++;
+    }
+    return {
+      items,
+      skipped,
+      hasMore: envelope.data.hasMore === true,
+      oldestCursor: envelope.data.oldestCursor ?? undefined,
+    };
+  }
+
+  /** The one request the client can make: a `GET` of an allowed path. */
+  private async get(
+    path: string,
+    query: Record<string, string>,
+    signal: AbortSignal | undefined,
+    opts: { anonymous?: boolean; missingIsUndefined?: boolean } = {},
+  ): Promise<unknown> {
+    if (!READ_PATHS.some((allowed) => allowed.test(path))) {
+      throw new Error(`Refusing to request ${path} from Beeper: only read endpoints are allowed`);
+    }
+    const url = new URL(this.baseUrl + path);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+
+    const headers: Record<string, string> = { Accept: "application/json" };
+    let token: string | undefined;
+    if (!opts.anonymous) {
+      if (!this.tokens) throw new Error("This Beeper client holds no token");
+      token = await this.tokens.accessToken();
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const timeout = AbortSignal.timeout(this.requestTimeoutMs);
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(url.toString(), { method: "GET", headers, signal: combined });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw beeperNotRunningError(this.baseUrl, err);
+    }
+
+    if (res.status === 404 && opts.missingIsUndefined) {
+      // A chat removed between being listed and being read is not a failure.
+      await res.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    if (!res.ok) {
+      if (res.status === 401 && token !== undefined) {
+        await this.tokens?.rejected(token).catch(() => undefined);
+      }
+      throw await httpFailure(res);
+    }
+    try {
+      return (await res.json()) as unknown;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw new SyncError("transient", `Beeper sent an unreadable answer: ${describe(err)}`, {
+        cause: err,
+      });
+    }
+  }
+}
+
+async function httpFailure(res: Response): Promise<SyncError> {
+  const detail = errorDetail(await res.text().catch(() => ""));
+  if (res.status === 401) {
+    return new SyncError("auth", `Beeper refused Omnesis's token (HTTP 401)${detail}`, {
+      scope: "connection",
+      remediation: REAUTH_REMEDIATION,
+    });
+  }
+  if (res.status === 403) {
+    return new SyncError("permission", `Beeper refused the request (HTTP 403)${detail}`, {
+      remediation: REAUTH_REMEDIATION,
+    });
+  }
+  if (res.status === 429) {
+    return new SyncError("rate-limit", "Beeper is rate limiting requests (HTTP 429).", {
+      retryAfterMs: parseRetryAfterMs(res.headers.get("retry-after")) ?? 60_000,
+      quota: { kind: "account" },
+    });
+  }
+  if (res.status >= 500) {
+    return new SyncError("transient", `Beeper server error (HTTP ${res.status})${detail}`);
+  }
+  return new SyncError("unknown", `Beeper request failed (HTTP ${res.status})${detail}`);
+}
+
+/**
+ * Only the machine-readable `code` of an error body. Its `message` and
+ * `details` can echo request values, and a chat id names a person.
+ */
+function errorDetail(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { code?: unknown };
+    if (typeof parsed.code === "string" && /^[\w.-]{1,60}$/.test(parsed.code)) {
+      return `: ${parsed.code}`;
+    }
+  } catch {
+    // not JSON
+  }
+  return ".";
+}
+
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
+}
+
+function describe(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
