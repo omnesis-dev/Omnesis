@@ -153,6 +153,8 @@ export class FakeBeeper {
     string,
     { clientId: string; challenge: string; scope: string; redirectUri: string }
   >();
+  /** The scope a new token is granted, whatever was asked for; undefined grants what was asked. */
+  grantScope: string | undefined;
   /** Seconds a new token is valid for; undefined leaves `expires_in` off, as Beeper may. */
   expiresIn: number | undefined;
 
@@ -277,7 +279,7 @@ export class FakeBeeper {
       return json(200, {
         access_token: this.issueToken(),
         token_type: "Bearer",
-        scope: grant.scope,
+        scope: this.grantScope ?? grant.scope,
         ...(this.expiresIn !== undefined ? { expires_in: this.expiresIn } : {}),
       });
     }

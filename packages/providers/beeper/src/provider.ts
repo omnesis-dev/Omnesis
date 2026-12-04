@@ -32,6 +32,7 @@ import { SyncError } from "@omnesis/types";
 import { BeeperClient } from "./client.js";
 import { BEEPER_FILE_KEY, grantFromTokens, MemoryTokens, writeGrant } from "./credentials.js";
 import {
+  BEEPER_SCOPE,
   buildAuthorizeUrl,
   createPkce,
   exchangeCode,
@@ -169,7 +170,27 @@ export async function authenticateWith(
   }
   const networks = accounts.map((a) => a.network?.trim() || a.accountID).join(", ");
   log.info(`Connected Beeper inbox ${accountId} (${accounts.length} accounts: ${networks})`);
-  return { accounts: [{ accountId, state: { status: "connected" } }] };
+  const granted = (tokens.scope ?? "").split(/\s+/).filter(Boolean);
+  const beyondRead = granted.filter((scope) => scope !== BEEPER_SCOPE);
+  if (beyondRead.length > 0) {
+    log.warn(`Beeper granted more than was asked for (${granted.join(" ")}); Omnesis only reads`);
+  }
+  return {
+    accounts: [{ accountId, state: { status: "connected" } }],
+    ...(beyondRead.length > 0
+      ? {
+          notices: [
+            {
+              title: "Beeper granted Omnesis more than read access.",
+              detail:
+                `Omnesis asked to read only, and Beeper's approval covers "${granted.join(" ")}". ` +
+                "Omnesis never sends or changes anything in Beeper: its client can only issue read requests. " +
+                "Nothing needs doing; the wider grant ends when you remove Omnesis from Beeper's approved connections.",
+            },
+          ],
+        }
+      : {}),
+  };
 }
 
 /**

@@ -9,9 +9,10 @@
  * The API can also send, edit and delete messages, react, archive chats and
  * log bridges in and out. This client cannot: {@link BeeperClient.get} is its
  * only way to the network, it issues `GET` and nothing else, and it refuses a
- * path outside {@link READ_PATHS} whatever the caller asks. The token it is
- * given is asked for with the `read` scope alone, so Beeper refuses a write
- * as well; the list here is the guarantee that does not depend on that.
+ * path outside {@link READ_PATHS} whatever the caller asks. That is the whole
+ * guarantee. Sign-in asks Beeper for the `read` scope alone, but Beeper has
+ * been seen to grant `read write` to such a request, so nothing here relies
+ * on the token being unable to write.
  */
 
 import { SyncError } from "@omnesis/types";

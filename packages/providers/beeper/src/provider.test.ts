@@ -110,6 +110,8 @@ describe("Beeper sign-in", () => {
     const result = await authenticateWith(session, { fetchImpl: fake.fetch });
 
     expect(result.accounts).toEqual([{ accountId: ACCOUNT, state: { status: "connected" } }]);
+    // Beeper granted exactly what was asked for, so there is nothing to tell the operator.
+    expect(result.notices).toBeUndefined();
     const challenge = asked[0];
     if (challenge.kind !== "redirect") throw new Error("expected a redirect");
     expect(challenge.via).toBe("loopback");
@@ -146,6 +148,23 @@ describe("Beeper sign-in", () => {
     expect(url.searchParams.get("redirect_uri")).toBe("https://gateway.example/oauth/callback");
     expect(url.searchParams.get("state")).toBe("flow-1");
     expect((await readGrant(ACCOUNT, dir))?.expires_at).toMatch(/^20\d\d-/);
+  });
+
+  test("a wider grant than was asked for is told to the operator, and nothing else changes", async () => {
+    const dir = await configDir();
+    const fake = new FakeBeeper();
+    fake.grantScope = "read write";
+    const { session } = scriptedSession({
+      configDir: dir,
+      answer: viaHost(fake),
+      publicBaseUrl: "https://gateway.example",
+    });
+    const result = await authenticateWith(session, { fetchImpl: fake.fetch });
+    expect(result.accounts).toEqual([{ accountId: ACCOUNT, state: { status: "connected" } }]);
+    expect(result.notices).toHaveLength(1);
+    expect(result.notices![0].title).toMatch(/more than read access/);
+    expect(result.notices![0].detail).toContain('"read write"');
+    expect((await readGrant(ACCOUNT, dir))?.scope).toBe("read write");
   });
 
   test("two sign-ins at once use different loopback ports", async () => {
