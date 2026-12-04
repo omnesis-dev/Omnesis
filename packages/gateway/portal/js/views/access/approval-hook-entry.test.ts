@@ -92,7 +92,7 @@ describe("gateway-wide approval hook entry under Access", () => {
     await mount();
     const event = new window.Event("click", { bubbles: true, cancelable: true });
     Object.defineProperty(event, modifier === "middle" ? "button" : modifier, { value: modifier === "middle" ? 1 : true });
-    await act(() => link().dispatchEvent(event));
+      await act(() => { link().dispatchEvent(event); });
     expect(event.defaultPrevented).toBe(false);
     expect(router.navigate).not.toHaveBeenCalled();
   });
