@@ -25,6 +25,7 @@
 
 import { html } from "htm/preact";
 
+import { t } from "../../lib/i18n.js";
 import { sourceLabel } from "../../lib/format.js";
 import { formatPrivacyDay } from "../shared/privacy-vocabulary.js";
 
@@ -103,7 +104,7 @@ export function privacyCitationRows(citations, baseline = null) {
 }
 
 function WithheldTag() {
-  return html`<span class="privacy-citation-withheld-tag">withheld</span>`;
+  return html`<span class="privacy-citation-withheld-tag">${t("access.audit.cite.withheldTag")}</span>`;
 }
 
 function CitationUrl({ url, withheld }) {
@@ -138,11 +139,11 @@ function CitationRow({ row }) {
   return html`<li class=${`privacy-citation${removed ? " privacy-citation--withheld" : ""}`}>
     <div class="privacy-citation-head">
       ${removed
-        ? html`<span class="privacy-chip privacy-chip--kept">Withheld</span>`
+        ? html`<span class="privacy-chip privacy-chip--kept">${t("access.audit.cite.withheldChip")}</span>`
         : null}
       ${titleWithheld
         ? html`<del class="privacy-citation-title">${title}</del> <${WithheldTag} />`
-        : html`<span class="privacy-citation-title">${present(title) ? title : "Untitled"}</span>`}
+        : html`<span class="privacy-citation-title">${present(title) ? title : t("access.audit.cite.untitled")}</span>`}
       <span class="privacy-citation-meta">
         ${sourceLabel(citation.sourceType)}
         ${date
@@ -151,8 +152,8 @@ function CitationRow({ row }) {
       </span>
     </div>
     <dl class="privacy-citation-links">
-      <${CitationLink} label="Link" field="sourceUrl" row=${row} />
-      <${CitationLink} label="App link" field="appUrl" row=${row} />
+      <${CitationLink} label=${t("access.audit.cite.linkLabel")} field="sourceUrl" row=${row} />
+      <${CitationLink} label=${t("access.audit.cite.appLinkLabel")} field="appUrl" row=${row} />
     </dl>
   </li>`;
 }
@@ -172,7 +173,7 @@ export function PrivacyCitationList({ citations, baseline = null, heading, note 
     ${note ? html`<p class="privacy-card-note">${note}</p>` : null}
     ${withheld
       ? html`<p class="privacy-card-note">
-          Marked withheld: in the draft, removed by the privacy check. It did not leave this machine.
+          ${t("access.audit.cite.withheldNote")}
         </p>`
       : null}
     <ul class="privacy-citation-list">

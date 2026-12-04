@@ -5,6 +5,7 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getDeviceForgetImpact, forgetDevice } from "../api.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
+import { t } from "../lib/i18n.js";
 import { sourceIcon, sourceLabel } from "../lib/format.js";
 import { errorMessage } from "./access/shared.js";
 
@@ -25,7 +26,7 @@ export function DeviceForgetDialog({ device, onClose, onForgotten }) {
     setConfirmDelete(false);
     getDeviceForgetImpact(device.id).then(
       (result) => { if (active) setImpact(result); },
-      (err) => { if (active) setError(errorMessage(err, "The device's sources could not be checked.")); },
+      (err) => { if (active) setError(errorMessage(err, t("access.forget.checkError"))); },
     );
     return () => { active = false; };
   }, [device.id, revision]);
@@ -51,7 +52,7 @@ export function DeviceForgetDialog({ device, onClose, onForgotten }) {
       await onForgotten();
     } catch (err) {
       const changed = err?.code === "DEVICE_FORGET_IMPACT_CHANGED" || err?.code === "DEVICE_STILL_HOSTS_SOURCES";
-      setError(changed ? "This device’s sources changed. Review them again before forgetting it." : errorMessage(err, "The device could not be forgotten."));
+      setError(changed ? t("access.forget.sourcesChanged") : errorMessage(err, t("access.forget.failed")));
       if (err?.code === "DEVICE_FORGET_IMPACT_CHANGED" || err?.code === "DEVICE_STILL_HOSTS_SOURCES") {
         setRevision((value) => value + 1);
       }
@@ -63,36 +64,36 @@ export function DeviceForgetDialog({ device, onClose, onForgotten }) {
 
   return html`<${ConfirmModal}
     open=${true}
-    title=${confirmDelete ? `Delete data from "${device.name}"?` : `Forget device "${device.name}"?`}
+    title=${confirmDelete ? t("access.forget.titleDelete", { name: device.name }) : t("access.forget.titleForget", { name: device.name })}
     body=${html`
-      <p>This device will lose access permanently. Its pairing and sync warnings will stop.</p>
-      ${!impact && !error && html`<p>Checking this device's sources…</p>`}
-      ${impact && sources.length === 0 && html`<p>This device hosts no sources.</p>`}
+      <p>${t("access.forget.intro")}</p>
+      ${!impact && !error && html`<p>${t("access.forget.checking")}</p>`}
+      ${impact && sources.length === 0 && html`<p>${t("access.forget.noSources")}</p>`}
       ${sources.length > 0 && html`
-        <p>${sources.length} source${sources.length === 1 ? "" : "s"} affected:</p>
+        <p>${t(sources.length === 1 ? "access.forget.sourcesAffectedOne" : "access.forget.sourcesAffectedMany", { count: sources.length })}</p>
         <ul class="device-forget-sources" role="list">
           ${sources.map((source) => html`<li key=${source.id}>
             <span class="source-icon-wrap" aria-hidden="true">${sourceIcon(source.id)}</span>
             <span class="device-forget-source-name">${sourceLabel(source.id)}
-              ${source.deleteScope === "none" && html`<span class="text-muted"> — shared or previously kept history stays</span>`}
+              ${source.deleteScope === "none" && html`<span class="text-muted">${t("access.forget.sharedHistoryStays")}</span>`}
             </span>
           </li>`)}
         </ul>
         ${confirmDelete ? html`
-          <p>Data held only by this device will be permanently deleted from Omnesis. Other devices' data, shared data still in use and history kept from earlier forgotten devices will stay. This cannot be undone.</p>
+          <p>${t("access.forget.confirmDeleteBody")}</p>
         ` : html`
           <fieldset class="device-forget-options" disabled=${pending}>
-            <legend>What should happen to its data?</legend>
-            <label><input type="radio" name="forget-device-data" value="keep" checked=${data === "keep"} onChange=${() => setData("keep")} /> Keep historical data</label>
-            <p>Keep its indexed history searchable, without expecting this device to sync again.</p>
-            <label><input type="radio" name="forget-device-data" value="delete" checked=${data === "delete"} onChange=${() => setData("delete")} /> Remove this device's data</label>
-            <p>Delete data held only by this device. You will confirm this separately.</p>
+            <legend>${t("access.forget.dataLegend")}</legend>
+            <label><input type="radio" name="forget-device-data" value="keep" checked=${data === "keep"} onChange=${() => setData("keep")} /> ${t("access.forget.keepLabel")}</label>
+            <p>${t("access.forget.keepDesc")}</p>
+            <label><input type="radio" name="forget-device-data" value="delete" checked=${data === "delete"} onChange=${() => setData("delete")} /> ${t("access.forget.deleteLabel")}</label>
+            <p>${t("access.forget.deleteDesc")}</p>
           </fieldset>
         `}
       `}
       ${error && html`<div class="devices-banner error" role="alert">${error}</div>`}
     `}
-    confirmLabel=${pending ? "Working…" : !impact ? "Retry" : confirmDelete ? "Forget and delete data" : deleting ? "Continue" : "Forget device"}
+    confirmLabel=${pending ? t("access.forget.working") : !impact ? t("access.forget.retry") : confirmDelete ? t("access.forget.forgetAndDelete") : deleting ? t("access.forget.continue") : t("access.forget.forgetDevice")}
     confirmDisabled=${pending || (!impact && !error)}
     cancelDisabled=${pending}
     destructive=${confirmDelete}

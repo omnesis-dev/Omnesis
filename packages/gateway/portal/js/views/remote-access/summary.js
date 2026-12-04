@@ -10,6 +10,7 @@
 // the guided setup can be walked from here at will.
 
 import { html } from "htm/preact";
+import { t, tRich } from "../../lib/i18n.js";
 import { relayInviteOnly } from "../../lib/cloud-relay-api.js";
 import { relayPhase, relayEstablished } from "../relay.js";
 import { tailscalePhase } from "../tailscale.js";
@@ -23,24 +24,27 @@ import { accountState, listSentence } from "./model.js";
 import { unfinishedReason } from "./account-step.js";
 
 /** The account line: `[mark, title, detail]` by what step 1 shows. */
-const ACCOUNT_ITEMS = {
-  loading: ["off", "Your Omnesis account", "Loading…"],
-  unavailable: ["off", "Omnesis accounts", "Not available on this installation."],
-  none: ["off", "No Omnesis account", "Devices pair with a code from Settings, Devices."],
-  waiting: ["warn", "Waiting for you to sign in", "Continue in the sign-in tab."],
-  registering: ["warn", "Registering this gateway…", "This usually takes less than a minute."],
-  linking: ["warn", "Connecting to your Omnesis account…", "Almost done."],
-  failed: ["warn", "Couldn't connect to your Omnesis account", "Nothing on this gateway changed."],
-  unfinished: ["warn", "Connecting didn't finish", "Try again, or start over."],
-  linked: ["on", "Linked to your Omnesis account", "Your apps find this gateway by signing in."],
-  enrolled: ["warn", "Registered with the Omnesis relay, linked to no account", "Link it to find this gateway when you sign in."],
-};
+function accountItem(state) {
+  const map = {
+    loading: ["off", t("access.remote.account.loadingHeading"), t("access.remote.loading")],
+    unavailable: ["off", t("access.remote.summary.account.unavailableTitle"), t("access.remote.summary.account.unavailableDetail")],
+    none: ["off", t("access.remote.summary.account.noneTitle"), t("access.remote.summary.account.noneDetail")],
+    waiting: ["warn", t("access.remote.summary.account.waitingTitle"), t("access.remote.summary.account.waitingDetail")],
+    registering: ["warn", t("access.remote.account.registeringHeading"), t("access.remote.summary.account.registeringDetail")],
+    linking: ["warn", t("access.remote.account.linkingHeading"), t("access.remote.account.linkingBlurb")],
+    failed: ["warn", t("access.remote.summary.account.failedTitle"), t("access.remote.summary.account.failedDetail")],
+    unfinished: ["warn", t("access.remote.account.unfinishedHeading"), t("access.remote.summary.account.unfinishedDetail")],
+    linked: ["on", t("access.remote.summary.account.linkedTitle"), t("access.remote.summary.account.linkedDetail")],
+    enrolled: ["warn", t("access.remote.summary.account.enrolledTitle"), t("access.remote.summary.account.enrolledDetail")],
+  };
+  return map[state];
+}
 
 /** The Tailscale device's line while it is on but not connected. */
 const TAILSCALE_PENDING = {
-  "needs-sign-in": "Waiting for you to sign in to Tailscale.",
-  "needs-approval": "Waiting for approval in your Tailscale admin console.",
-  starting: "Starting…",
+  get "needs-sign-in"() { return t("access.remote.summary.tsNeedsSignIn"); },
+  get "needs-approval"() { return t("access.remote.summary.tsNeedsApproval"); },
+  get starting() { return t("access.remote.summary.tsStarting"); },
 };
 
 const MARKS = { on: "✓", off: "–", warn: "!" };
@@ -63,7 +67,7 @@ function Item({ mark, title, detail = null, action = null }) {
 /** The quiet link on one line that opens that thing's own page: "Manage" when it is on, "Set up" when not. */
 function ItemManage({ href, label, on = true, onManage }) {
   return html`<button type="button" class="remote-access-item-action" aria-label=${label} onClick=${() => onManage(href)}>
-    ${on ? "Manage" : "Set up"}
+    ${on ? t("access.remote.summary.manage") : t("access.remote.summary.setUp")}
   </button>`;
 }
 
@@ -98,11 +102,11 @@ export function Summary({ remote, setRemote, relay, tailscale, headingRef, onSta
   // which Settings, Devices explains, so the section is left out.
   const applies = policies.relayLinked || policies.tailscaleOn;
   const accountNow = accountState(relayStatus);
-  const [accountMark, accountTitle, plainDetail] = ACCOUNT_ITEMS[accountNow];
+  const [accountMark, accountTitle, plainDetail] = accountItem(accountNow);
   // Before any account, the line says up front that creating one needs an invite.
   const accountDetail =
     accountNow === "none" && relayInviteOnly(relayStatus)
-      ? `Private, invite only: creating an account needs an invite link. ${plainDetail}`
+      ? t("access.remote.summary.invitePrefix", { detail: plainDetail })
       : accountNow === "unfinished"
         ? `${unfinishedReason(relayStatus)} ${plainDetail}`
         : plainDetail;
@@ -115,98 +119,98 @@ export function Summary({ remote, setRemote, relay, tailscale, headingRef, onSta
   const anything = accountOn || tailscaleOn || relayOn || hostServes || Boolean(ownAddress);
   const thisComputer = localMcpLine(remote.localMcp);
   const homeNetwork = homeNetworkLine(homeRow(remote));
-  const joinWays = [policies.relayLinked && "devices signing in with your account", policies.tailscaleOn && "devices on your Tailscale network"].filter(Boolean);
+  const joinWays = [policies.relayLinked && t("access.remote.summary.joinDevicesAccount"), policies.tailscaleOn && t("access.remote.summary.joinDevicesTailscale")].filter(Boolean);
 
   return html`<div class="remote-access-summary">
     <div class="access-wizard-copy">
-      <h3 ref=${headingRef} tabIndex="-1">Connectivity</h3>
-      <p>What is on, and how your devices and agents reach this gateway, at home and when you are away.</p>
+      <h3 ref=${headingRef} tabIndex="-1">${t("access.remote.summary.heading")}</h3>
+      <p>${t("access.remote.summary.subtitle")}</p>
     </div>
     ${relay &&
-    html`<${Row} title="Omnesis account">
+    html`<${Row} title=${t("access.remote.summary.rowAccount")}>
       <ul class="remote-access-items">
         <${Item}
           mark=${accountMark}
-          title=${accountMark === "on" && google ? "Linked with Google" : accountTitle}
+          title=${accountMark === "on" && google ? t("access.remote.summary.linkedWithGoogle") : accountTitle}
           detail=${accountDetail}
           action=${accountState(relayStatus) !== "unavailable" &&
-          html`<${ItemManage} href=${ACCOUNT_PAGE} label="Omnesis account" on=${accountOn} onManage=${onManage} />`}
+          html`<${ItemManage} href=${ACCOUNT_PAGE} label=${t("access.remote.summary.rowAccount")} on=${accountOn} onManage=${onManage} />`}
         />
       </ul>
     <//>`}
-    <${Row} title="Remote connectivity">
+    <${Row} title=${t("access.remote.summary.rowRemote")}>
       <ul class="remote-access-items">
         ${tailscale &&
         html`<${Item}
           mark=${!tailscaleOn ? "off" : tailscaleNow === "connected" ? "on" : "warn"}
-          title="This gateway's own Tailscale device"
+          title=${t("access.remote.mcp.addr.tailnet")}
           detail=${!tailscaleOn
-            ? "Off."
+            ? t("access.remote.summary.off")
             : tailscaleNow === "connected"
               ? html`${tailscaleState.node?.dnsName
-                  ? html`<${AddressLink} url=${`https://${tailscaleState.node.dnsName}`} />${tailscaleState.certificate?.source === "tailscale" ? ", with a trusted certificate" : ""}`
+                  ? html`<${AddressLink} url=${`https://${tailscaleState.node.dnsName}`} />${tailscaleState.certificate?.source === "tailscale" ? t("access.remote.summary.trustedCertSuffix") : ""}`
                   : tailscaleState.deviceName}${tailscalePublic
-                  ? ", on your Tailscale network. Only its MCP server is public on the Internet."
-                  : ", on your Tailscale network only. Not public on the Internet."}`
-              : (TAILSCALE_PENDING[tailscaleNow] ?? "Needs attention on its page.")}
-          action=${html`<${ItemManage} href=${TAILSCALE_PAGE} label="This gateway's own Tailscale device" on=${tailscaleOn} onManage=${onManage} />`}
+                  ? t("access.remote.summary.tsPublic")
+                  : t("access.remote.summary.tsPrivate")}`
+              : (TAILSCALE_PENDING[tailscaleNow] ?? t("access.remote.summary.tsNeedsAttention"))}
+          action=${html`<${ItemManage} href=${TAILSCALE_PAGE} label=${t("access.remote.mcp.addr.tailnet")} on=${tailscaleOn} onManage=${onManage} />`}
         />`}
         ${relay &&
         html`<${Item}
           mark=${!relayOn ? "off" : relayPhaseNow === "connected" ? "on" : "warn"}
-          title="Omnesis relay"
+          title=${t("access.remote.mcp.addr.relay")}
           detail=${!relayReady
-            ? "Needs an Omnesis account."
+            ? t("access.remote.summary.relayNeedsAccount")
             : !relayOn
-              ? "Off."
+              ? t("access.remote.summary.off")
               : relayPhaseNow === "connected"
                 ? relayStatus.hostname
-                  ? html`<${AddressLink} url=${`https://${relayStatus.hostname}`} />. Works from any network, nothing to install.`
-                  : "Connected. Works from any network, nothing to install."
-                : "Reconnecting…"}
-          action=${html`<${ItemManage} href=${RELAY_PAGE} label="Omnesis relay" on=${relayOn} onManage=${onManage} />`}
+                  ? tRich("access.remote.summary.relayConnectedUrl", { link: html`<${AddressLink} url=${`https://${relayStatus.hostname}`} />` })
+                  : t("access.remote.summary.relayConnectedPlain")
+                : t("access.remote.summary.reconnecting")}
+          action=${html`<${ItemManage} href=${RELAY_PAGE} label=${t("access.remote.mcp.addr.relay")} on=${relayOn} onManage=${onManage} />`}
         />`}
         ${host?.state !== "unsupported" &&
         html`<${Item}
           mark=${hostServes ? "on" : "off"}
-          title="Tailscale on this computer"
+          title=${t("access.remote.mcp.addr.host")}
           detail=${hostServes
             ? html`<${AddressLink} url=${host.url} />${host.publicGateway
-                ? ", public on the Internet."
+                ? t("access.remote.summary.hostPublic")
                 : host.publicMcp
-                  ? ", on your Tailscale network. Only its MCP server is public on the Internet."
-                  : ", on your Tailscale network only. Not public on the Internet."}`
+                  ? t("access.remote.summary.tsPublic")
+                  : t("access.remote.summary.tsPrivate")}`
             : !host
-              ? "Checking…"
+              ? t("access.remote.summary.checking")
               : host.state === "available"
-                ? "Not serving this gateway."
+                ? t("access.remote.summary.hostAvailable")
                 : host.state === "missing"
-                  ? "Not installed on this computer."
+                  ? t("access.remote.summary.hostMissing")
                   : host.state === "stopped"
-                    ? "Installed, but not running or not signed in."
-                    : "Couldn't check."}
-          action=${html`<${ItemManage} href=${HOST_TAILSCALE_PAGE} label="Tailscale on this computer" on=${hostServes} onManage=${onManage} />`}
+                    ? t("access.remote.summary.hostStopped")
+                    : t("access.remote.summary.hostError")}
+          action=${html`<${ItemManage} href=${HOST_TAILSCALE_PAGE} label=${t("access.remote.mcp.addr.host")} on=${hostServes} onManage=${onManage} />`}
         />`}
         <${Item}
           mark=${ownAddress ? "on" : "off"}
-          title="Your own domain or reverse proxy"
-          detail=${ownAddress ? html`<${AddressLink} url=${ownAddress} />.` : "None."}
-          action=${html`<${ItemManage} href=${OWN_ADDRESS_PAGE} label="Your own domain" on=${Boolean(ownAddress)} onManage=${onManage} />`}
+          title=${t("access.remote.mcp.addr.domain")}
+          detail=${ownAddress ? html`<${AddressLink} url=${ownAddress} />.` : t("access.remote.summary.none")}
+          action=${html`<${ItemManage} href=${OWN_ADDRESS_PAGE} label=${t("access.remote.summary.ownDomainLabel")} on=${Boolean(ownAddress)} onManage=${onManage} />`}
         />
       </ul>
       ${tailscaleOn && relayOn && html`<${FirstChoice} remote=${remote} setRemote=${setRemote} />`}
     <//>
     <${Row}
-      title="MCP"
+      title=${t("access.remote.summary.rowMcp")}
       action=${html`<${ItemManage}
         href=${MCP_PAGE}
-        label="MCP server"
+        label=${t("access.remote.ownPages.mcpTitle")}
         on=${thisComputer.mark !== "off" || homeNetwork.mark === "on" || mcpOn.length > 0}
         onManage=${onManage}
       />`}
     >
       <ul class="remote-access-items">
-        <${Item} mark=${thisComputer.mark} title="This computer" detail=${html`<${Parts} parts=${thisComputer.detail} />`} />
+        <${Item} mark=${thisComputer.mark} title=${t("access.remote.mcp.thisComputer")} detail=${html`<${Parts} parts=${thisComputer.detail} />`} />
         <${Item}
           mark=${homeNetwork.mark}
           title=${MCP_ADDRESS_LABELS.home}
@@ -214,30 +218,32 @@ export function Summary({ remote, setRemote, relay, tailscale, headingRef, onSta
         />
         <${Item}
           mark=${mcpOn.length > 0 ? "on" : "off"}
-          title="Away from home"
+          title=${t("access.remote.mcp.awayFromHome")}
           detail=${mcp.length === 0
-            ? "No address away from home yet."
+            ? t("access.remote.summary.noAwayAddressYet")
             : mcpOn.length > 0
-              ? `On ${listSentence(
-                  mcpOn.map((row) => {
-                    const label = MCP_ADDRESS_LABELS[row.id] ?? row.id;
-                    return REACH_DETAILS[row.reach] && row.id !== "relay" ? `${label} (${REACH_DETAILS[row.reach]})` : label;
-                  }),
-                )}.`
-              : "Off on every address away from home."}
+              ? t("access.remote.summary.mcpOn", {
+                  list: listSentence(
+                    mcpOn.map((row) => {
+                      const label = MCP_ADDRESS_LABELS[row.id] ?? row.id;
+                      return REACH_DETAILS[row.reach] && row.id !== "relay" ? `${label} (${REACH_DETAILS[row.reach]})` : label;
+                    }),
+                  ),
+                })
+              : t("access.remote.summary.mcpAllOff")}
         />
       </ul>
     <//>
     ${applies &&
-    html`<${Row} title="New devices">
+    html`<${Row} title=${t("access.remote.summary.rowNewDevices")}>
       <p class="remote-access-row-hint">
-        One answer for ${joinWays.join(" and ")}. A pairing code from Settings, Devices always works too.
+        ${t("access.remote.summary.newDevicesHint", { ways: joinWays.join(t("access.remote.summary.andJoiner")) })}
       </p>
       <${DevicesChoice} relay=${relay} tailscale=${tailscale} name="remote-access-summary-policy" />
     <//>`}
     <div class="remote-access-buttons">
       <button type="button" class="btn-secondary" onClick=${() => onStart(anything ? "review" : "setup")}>
-        ${anything ? "Run the setup again" : "Set up step by step"}
+        ${anything ? t("access.remote.summary.runAgain") : t("access.remote.summary.setUpStepByStep")}
       </button>
     </div>
   </div>`;

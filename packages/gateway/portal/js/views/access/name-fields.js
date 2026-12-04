@@ -7,6 +7,7 @@
 // gateway's limits, so they share these fields.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 // The longest name the gateway takes for a connection or an access level, so
@@ -95,16 +96,16 @@ export function NewLevelChoice({
   return html`<div class="access-choice-option has-field">
     <label class="access-choice-main">
       <input type="radio" name=${radioName} checked=${checked} disabled=${disabled} onChange=${onSelect} />
-      <span class="access-choice-text"><strong>New access level</strong></span>
+      <span class="access-choice-text"><strong>${t("access.nameFields.newLevelTitle")}</strong></span>
     </label>
     ${checked
       ? html`<${NameField}
           id=${fieldId}
-          label="Access level name"
+          label=${t("access.nameFields.levelNameLabel")}
           value=${levelName}
           onInput=${onLevelName}
-          emptyMessage="Enter a name for this access level."
-          conflictMessage=${levelNameTaken(levelName, levels) ? LEVEL_NAME_TAKEN_MESSAGE : ""}
+          emptyMessage=${t("access.nameFields.levelNameEmpty")}
+          conflictMessage=${levelNameTaken(levelName, levels) ? t("access.nameFields.levelTaken") : ""}
           disabled=${disabled}
           inline
         />`
@@ -141,7 +142,7 @@ export function RenameField({ id, name, onSave, onCancel, validate = () => "" })
       onCancel();
       return;
     }
-    const refusal = next ? validate(next) : "Enter a name.";
+    const refusal = next ? validate(next) : t("access.nameFields.enterName");
     if (refusal) {
       setMessage(refusal);
       inputRef.current?.focus();
@@ -162,7 +163,7 @@ export function RenameField({ id, name, onSave, onCancel, validate = () => "" })
       ref=${inputRef}
       type="text"
       class="access-rename-input"
-      aria-label=${`New name for ${name}`}
+      aria-label=${t("access.nameFields.renameAria", { name })}
       aria-invalid=${message ? "true" : undefined}
       aria-describedby=${message ? messageId : undefined}
       maxlength=${ACCESS_NAME_MAX}
@@ -178,8 +179,8 @@ export function RenameField({ id, name, onSave, onCancel, validate = () => "" })
         onCancel();
       }}
     />
-    <button type="submit" class="btn-tiny" disabled=${saving}>${saving ? "Saving…" : "Save"}</button>
-    <button type="button" class="btn-tiny" disabled=${saving} onClick=${onCancel}>Cancel</button>
+    <button type="submit" class="btn-tiny" disabled=${saving}>${saving ? t("access.nameFields.saving") : t("access.nameFields.save")}</button>
+    <button type="button" class="btn-tiny" disabled=${saving} onClick=${onCancel}>${t("access.nameFields.cancel")}</button>
     ${message ? html`<span id=${messageId} class="access-rename-message" role="alert">${message}</span>` : null}
   </form>`;
 }

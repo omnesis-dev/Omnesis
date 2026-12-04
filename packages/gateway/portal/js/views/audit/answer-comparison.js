@@ -30,32 +30,22 @@
 
 import { html } from "htm/preact";
 
+import { t } from "../../lib/i18n.js";
 import { PRIVACY_QUOTE_CLASS } from "./shared.js";
 
 const LINE_MARKERS = { removed: "−", added: "+" };
 
-/** What a line's marker means, for a reader who hears the record rather than sees it. */
-const LINE_ANNOUNCEMENTS = {
-  removed: "In the draft, not released: ",
-  added: "In the released answer: ",
-};
+function lineAnnouncement(op) {
+  if (op === "removed") return t("access.audit.cmp.removedAria");
+  if (op === "added") return t("access.audit.cmp.addedAria");
+  return undefined;
+}
 
-const NO_DIFF_REASONS = {
-  dissimilar:
-    " Omnesis draws one only when the two texts are close enough for the lines to"
-    + " describe an edit, and this pair was not.",
-  too_large: " The pair is longer than Omnesis will compare.",
-};
-
-const IDENTICAL_NOTE =
-  "The released answer is the drafted answer, byte for byte, so it is not printed again here.";
-
-const NO_DIFF_NOTE =
-  "No line-by-line comparison is drawn for this release."
-  + " The released answer is printed in this step; the draft it came from is the candidate step above.";
-
-const DIFF_LEGEND =
-  "− was in the draft and did not leave this machine. + is in the released answer.";
+function noDiffReason(reason) {
+  if (reason === "dissimilar") return t("access.audit.cmp.dissimilar");
+  if (reason === "too_large") return t("access.audit.cmp.tooLarge");
+  return "";
+}
 
 /**
  * The lines a comparison can actually draw, or null when it draws none. A
@@ -100,7 +90,7 @@ function DiffLineContent({ line }) {
 
 function DiffLine({ line }) {
   const op = LINE_MARKERS[line.op] ? line.op : "equal";
-  const announcement = LINE_ANNOUNCEMENTS[op];
+  const announcement = lineAnnouncement(op);
   return html`<li class=${`privacy-diff-line privacy-diff-line--${op}`}>
     <span class="privacy-diff-marker" aria-hidden="true">${LINE_MARKERS[op] ?? ""}</span>
     <span class="privacy-diff-text">
@@ -117,11 +107,11 @@ function DiffLine({ line }) {
  */
 export function PrivacyAnswerComparison({ comparison }) {
   if (comparison?.kind === "identical") {
-    return html`<p class="privacy-diff-note">${IDENTICAL_NOTE}</p>`;
+    return html`<p class="privacy-diff-note">${t("access.audit.cmp.identicalNote")}</p>`;
   }
   if (comparison?.kind === "no_diff") {
     return html`<p class="privacy-diff-note">
-      ${NO_DIFF_NOTE}${NO_DIFF_REASONS[comparison.reason] ?? ""}
+      ${t("access.audit.cmp.noDiffNote")}${noDiffReason(comparison.reason)}
     </p>`;
   }
   const lines = answerDiffLines(comparison);
@@ -130,14 +120,14 @@ export function PrivacyAnswerComparison({ comparison }) {
   // a box that ends mid-comparison must still be able to see that it does.
   return html`<div class="privacy-diff">
     <p class="privacy-diff-caption">
-      <strong>Compared with the draft</strong>
-      <span>${DIFF_LEGEND}</span>
-      <span class="privacy-diff-count">${lines.length} line${lines.length === 1 ? "" : "s"}</span>
+      <strong>${t("access.audit.cmp.heading")}</strong>
+      <span>${t("access.audit.cmp.legend")}</span>
+      <span class="privacy-diff-count">${lines.length === 1 ? t("access.audit.cmp.lineOne", { count: lines.length }) : t("access.audit.cmp.lineMany", { count: lines.length })}</span>
     </p>
     <ol
       class=${`privacy-diff-lines ${PRIVACY_QUOTE_CLASS}`}
       tabindex="0"
-      aria-label="The drafted answer compared with the released answer"
+      aria-label=${t("access.audit.cmp.linesAria")}
     >
       ${lines.map((line, index) => html`<${DiffLine} key=${index} line=${line} />`)}
     </ol>

@@ -8,6 +8,7 @@
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { relayError, relayDate } from "../lib/cloud-relay-api.js";
+import { t, tRich } from "../lib/i18n.js";
 
 /** Every error code the gateway reports, with where it came from. */
 function reported(status) {
@@ -43,19 +44,19 @@ export function relayProblems(status, phase) {
   const certificate = status.certificate?.state;
   if (status.enabled && certificate === "expired")
     messages.push(
-      "The certificate for this gateway's address has expired, so devices away from home cannot connect. The gateway keeps trying to renew it.",
+      t("access.relayProblems.certExpired"),
     );
   if (status.enabled && certificate === "expiring")
     messages.push(
-      `The certificate for this gateway's address expires on ${relayDate(status.certificate.expiresAt) || "a date soon"}. The gateway renews it by itself. If this message stays for more than a day, ask for help.`,
+      t("access.relayProblems.certExpiring", { date: relayDate(status.certificate.expiresAt) || t("access.relayProblems.aDateSoon") }),
     );
   if (status.incidentHold)
     messages.push(
-      "A certificate for this gateway's address was issued with a key this gateway does not hold, so someone else may be able to pose as this gateway. Until you deal with it, every new device waits for your approval, whatever you chose for new devices. Don't sign in or approve anything from a link you didn't expect. Copy the details and ask for help. Once it is resolved, run omnesis cloud incidents ack on the gateway host.",
+      t("access.relayProblems.incidentHold"),
     );
   else if (status.certificateMonitor?.incidents?.length > 0)
     messages.push(
-      "A certificate for this gateway's address was issued with a key this gateway does not hold. Someone else may be able to pose as this gateway. Copy the details and ask for help before you add new devices.",
+      t("access.relayProblems.incidentMonitor"),
     );
   return [...new Set(messages)];
 }
@@ -149,20 +150,18 @@ export function RelayProblems({ messages, details }) {
   };
   return html`<section class="relay-problems" aria-labelledby="relay-problems-title">
     <h3 class="relay-problems-title" id="relay-problems-title">
-      ${messages.length > 1 ? "Some things need your attention" : "Something needs your attention"}
+      ${messages.length > 1 ? t("access.relayProblems.titleMany") : t("access.relayProblems.titleOne")}
     </h3>
     ${messages.map((message) => html`<p role="alert" class="relay-problem">${message}</p>`)}
     <p class="relay-hint">
-      Need help? Copy the details and paste them to an assistant or a help forum. They contain no
-      passwords or keys. Running <code class="relay-mono">omnesis cloud status</code> on this
-      gateway prints the same details.
+      ${tRich("access.relayProblems.hint", { cmd: html`<code class="relay-mono">omnesis cloud status</code>` })}
     </p>
     <div class="relay-actions relay-problems-actions">
       <button type="button" class="btn-secondary" onClick=${copy}>
-        ${state === "copied" ? "Copied" : "Copy details"}
+        ${state === "copied" ? t("access.relayProblems.copied") : t("access.relayProblems.copyDetails")}
       </button>
       <span class="relay-hint" role="status">
-        ${state === "failed" ? "Couldn't copy. Select the text below and copy it." : ""}
+        ${state === "failed" ? t("access.relayProblems.copyFailed") : ""}
       </span>
     </div>
     ${
@@ -172,7 +171,7 @@ export function RelayProblems({ messages, details }) {
         class="relay-problems-text relay-mono"
         readonly
         rows="8"
-        aria-label="Details to copy"
+        aria-label=${t("access.relayProblems.detailsAria")}
         value=${details}
       ></textarea>`
     }

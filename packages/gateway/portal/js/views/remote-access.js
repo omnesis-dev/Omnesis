@@ -21,6 +21,7 @@
 // one click away from the summary and from each step.
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useStepFocus } from "../components/step-nav.js";
 import { navigate } from "../lib/router.js";
@@ -91,7 +92,7 @@ function Flow({ remote, setRemote, relay, tailscale, tailscaleEmbed }) {
       setRemote(await updateRemoteAccess({ setupCompleted: true }));
       setFlow({ mode: "summary" });
     } catch (cause) {
-      setError(cause?.serverMessage || "Couldn't save that setup is finished. Try again.");
+      setError(cause?.serverMessage || t("access.remote.finishError"));
     } finally {
       setFinishing(false);
     }
@@ -167,7 +168,7 @@ export function useRemoteAccess() {
       if (active.current === controller && !controller.signal.aborted) setRemote(next);
     } catch (cause) {
       if (active.current === controller)
-        setError(cause?.serverMessage || "Couldn't load the remote access settings. Check the connection and try again.");
+        setError(cause?.serverMessage || t("access.remote.loadError"));
     } finally {
       clearTimeout(timeout);
       if (active.current === controller) active.current = null;
@@ -186,19 +187,19 @@ export function useRemoteAccess() {
 
 export function RemoteAccessView({ tailscaleEmbed = false }) {
   const { remote, setRemote, error, load } = useRemoteAccess();
-  return html`<section class="remote-access-view" aria-label="Connectivity">
+  return html`<section class="remote-access-view" aria-label=${t("access.remote.ariaLabel")}>
     ${error &&
     html`<div class="remote-access-load-error" role="alert">
       <span>${error}</span>
-      <button type="button" class="btn-secondary" onClick=${load}>Try again</button>
+      <button type="button" class="btn-secondary" onClick=${load}>${t("access.remote.tryAgain")}</button>
     </div>`}
-    ${!remote && !error && html`<p class="remote-access-loading" role="status">Loading…</p>`}
+    ${!remote && !error && html`<p class="remote-access-loading" role="status">${t("access.remote.loading")}</p>`}
     ${remote &&
     html`<${Feeds} tailscaleEmbed=${tailscaleEmbed}>
       ${(relay, tailscale) =>
         // Where the page opens depends on what is already on, so it waits for each feature's first answer.
         (relay && !relay.status && !relay.error) || (tailscale && !tailscale.state && !tailscale.error)
-          ? html`<p class="remote-access-loading" role="status">Loading…</p>`
+          ? html`<p class="remote-access-loading" role="status">${t("access.remote.loading")}</p>`
           : html`<${Flow}
               remote=${remote}
               setRemote=${setRemote}

@@ -18,6 +18,7 @@
 // the lead step straight to the review.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 
 import { StepNav, useStepFocus } from "../../components/step-nav.js";
 import { CapabilityPicker, GrantDataPrivacy } from "../../components/grant-builder.js";
@@ -131,13 +132,13 @@ export function GrantWizard({
     <div class="access-request-actions">
       ${leadAction}
       <span class="access-wizard-nav">
-        ${position > 0 && html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${() => onStep(previous)}>Back</button>`}
+        ${position > 0 && html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${() => onStep(previous)}>${t("access.wizard.back")}</button>`}
         ${step < 3 && html`<button type="button" class="btn-primary"
           disabled=${disabled
             || (step === 0 && !leadStep?.canContinue)
             || (step === 1 && !hasCapability(rules) && !requiresAnswer)
             || (step === 2 && Boolean(ruleError))}
-          onClick=${() => onStep(next)}>Continue</button>`}
+          onClick=${() => onStep(next)}>${t("access.wizard.continue")}</button>`}
         ${step === 3 ? finalAction : null}
       </span>
     </div>

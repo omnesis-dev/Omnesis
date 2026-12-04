@@ -8,6 +8,7 @@
 // account page behind Settings → Connectivity for everything else about it.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useEffect, useState } from "preact/hooks";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { FinishSetup, openOnGateway } from "../../components/gateway-passkey-confirm.js";
@@ -32,35 +33,33 @@ import { accountState } from "./model.js";
 import { BackButton, StepFrame, nextLabel } from "./step-frame.js";
 
 const COPY = {
-  loading: { heading: "Your Omnesis account", blurb: "Loading…" },
+  loading: { get heading() { return t("access.remote.account.loadingHeading"); }, get blurb() { return t("access.remote.loading"); } },
   unavailable: {
-    heading: "Omnesis accounts aren't available here",
-    blurb: "This installation is not set up for Omnesis accounts. Direct connections and QR pairing keep working.",
+    get heading() { return t("access.remote.account.unavailableHeading"); },
+    get blurb() { return t("access.remote.account.unavailableBlurb"); },
   },
   none: {
-    heading: "Do you want an Omnesis account?",
-    blurb:
-      "It helps your devices find this gateway: your phone signs in instead of scanning a QR code, and a new device can ask to join from anywhere. None of your data goes to Omnesis: your documents, searches and answers stay on this gateway, and the account knows only your sign-in and which gateways are yours.",
+    get heading() { return t("access.remote.account.noneHeading"); },
+    get blurb() { return t("access.remote.account.noneBlurb"); },
   },
   waiting: {
-    heading: "Sign in to your Omnesis account",
-    blurb: "Continue in the sign-in tab to finish connecting. This page updates by itself.",
+    get heading() { return t("access.remote.account.waitingHeading"); },
+    get blurb() { return t("access.remote.account.waitingBlurb"); },
   },
   registering: {
-    heading: "Registering this gateway…",
-    blurb: "Getting its address and certificate. This usually takes less than a minute.",
+    get heading() { return t("access.remote.account.registeringHeading"); },
+    get blurb() { return t("access.remote.account.registeringBlurb"); },
   },
-  linking: { heading: "Connecting to your Omnesis account…", blurb: "Almost done." },
-  failed: { heading: "Couldn't connect", blurb: "The connection could not be set up. Nothing on this gateway changed." },
-  unfinished: { heading: "Connecting didn't finish", blurb: "" },
+  linking: { get heading() { return t("access.remote.account.linkingHeading"); }, get blurb() { return t("access.remote.account.linkingBlurb"); } },
+  failed: { get heading() { return t("access.remote.account.failedHeading"); }, get blurb() { return t("access.remote.account.failedBlurb"); } },
+  unfinished: { get heading() { return t("access.remote.account.unfinishedHeading"); }, blurb: "" },
   linked: {
-    heading: "This gateway is linked to your Omnesis account",
-    blurb: "Your apps find this gateway by signing in, and new devices can ask to join from anywhere.",
+    get heading() { return t("access.remote.account.linkedHeading"); },
+    get blurb() { return t("access.remote.account.linkedBlurb"); },
   },
   enrolled: {
-    heading: "Link this gateway to your Omnesis account",
-    blurb:
-      "This gateway is registered with the Omnesis relay but linked to no account. Link it to find this gateway when you sign in on a new device.",
+    get heading() { return t("access.remote.account.enrolledHeading"); },
+    get blurb() { return t("access.remote.account.enrolledBlurb"); },
   },
 };
 
@@ -85,12 +84,12 @@ export function unfinishedReason(status) {
   const error = status?.unfinished?.error;
   return error
     ? relayError(error)
-    : "It stopped before the sign-in or the security check was completed.";
+    : t("access.remote.account.unfinishedDefault");
 }
 
 /** Why connecting didn't finish, and what each way on does. */
 function unfinishedBlurb(status) {
-  return `${unfinishedReason(status)} This gateway has reserved an address but can't be reached at it yet. Try again to continue with that address, or start over to discard it and begin from scratch.`;
+  return t("access.remote.account.unfinishedBlurb", { reason: unfinishedReason(status) });
 }
 
 /** What connecting agrees to, said once beside the buttons that connect. */
@@ -98,8 +97,8 @@ function TermsLine({ status }) {
   const url = relayHttpsUrl(status?.config?.acmeTermsUrl);
   if (!url) return null;
   return html`<p class="relay-hint relay-terms">
-    By connecting, you agree to${" "}
-    <a href=${url} target="_blank" rel="noopener noreferrer">Let's Encrypt's Subscriber Agreement</a>.
+    ${t("access.remote.account.termsPrefix")}${" "}
+    <a href=${url} target="_blank" rel="noopener noreferrer">${t("access.remote.account.termsLink")}</a>.
   </p>`;
 }
 
@@ -138,7 +137,7 @@ export function ExistingAccountNotice({ status, acknowledge = acknowledgeExistin
   }, [said]);
   if (!said && !(shown && done)) return null;
   return html`<p role="status" class="relay-notice">
-    You already had an Omnesis account, so this gateway is now linked to it. Your invite wasn't used.
+    ${t("access.remote.account.existingNotice")}
   </p>`;
 }
 
@@ -148,15 +147,15 @@ export function ExistingAccountNotice({ status, acknowledge = acknowledgeExistin
  */
 function InviteField({ value, onInput, disabled, refusal = "" }) {
   const incomplete = value.trim() !== "" && !relayInvite(value);
-  const problem = refusal || (incomplete ? "That isn't a whole invite link. Copy all of it, including the part after #." : "");
+  const problem = refusal || (incomplete ? t("access.remote.account.inviteIncomplete") : "");
   return html`<div class="relay-invite-field">
-    <label for="relay-invite-input">Invite link</label>
+    <label for="relay-invite-input">${t("access.remote.account.inviteLabel")}</label>
     <input
       id="relay-invite-input"
       type="text"
       autocomplete="off"
       spellcheck="false"
-      placeholder="Paste the invite link you were sent"
+      placeholder=${t("access.remote.account.invitePlaceholder")}
       value=${value}
       disabled=${disabled}
       aria-invalid=${problem ? "true" : "false"}
@@ -222,11 +221,11 @@ export function accountConnect(
   const fieldShown = choosing && inviteOnly;
   const underField = inviteRefused && fieldShown;
   const copy = underField ? COPY.none : state === "waiting" && status.connect?.verification ? {
-    heading: "Verify this gateway's setup",
-    blurb: "Open the security check to get this gateway's public address. Cloudflare usually checks automatically; it may ask you to confirm you're human. No approval from Omnesis is needed.",
+    heading: t("access.remote.account.verifyHeading"),
+    blurb: t("access.remote.account.verifyBlurb"),
   } : state === "waiting" && status.connect?.intent === "create" ? {
-    heading: "Create your Omnesis account",
-    blurb: "Continue in the new tab to create your account and finish connecting. This page updates by itself.",
+    heading: t("access.remote.account.createHeading"),
+    blurb: t("access.remote.account.createBlurb"),
   } : COPY[state];
   const blurb =
     state === "unavailable" && status.serviceError
@@ -241,29 +240,29 @@ export function accountConnect(
   const fullBlurb =
     state === "none" || underField
       ? html`${blurb}${inviteOnly &&
-          " Omnesis accounts are private and invite-only for now: creating one needs an invite link. "}
-        It's optional: skip it and set it up any time from Settings, Connectivity.`
+          t("access.remote.account.inviteOnlyNote")}
+        ${t("access.remote.account.optionalNote")}`
       : blurb;
   const choice = html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${() => connect("existing")}>
-      I already have one
+      ${t("access.remote.account.alreadyHaveOne")}
     </button>
     <button
       type="button"
       class="btn-primary"
       disabled=${disabled || (inviteOnly && !token)}
-      title=${inviteOnly && !token ? "Paste your invite link first" : undefined}
+      title=${inviteOnly && !token ? t("access.remote.account.pasteInviteTitle") : undefined}
       onClick=${() => connect("create")}
     >
-      ${busy === "connect" ? "Connecting…" : "Create an account"}
+      ${busy === "connect" ? t("access.remote.account.connecting") : t("access.remote.account.createBtn")}
     </button>`;
   const startOver = html`<button
     type="button"
     class="btn-secondary"
     disabled=${disabled || !status?.can?.startOver}
-    title="Discard the address this gateway reserved and connect from the beginning"
+    title=${t("access.remote.account.startOverTitle")}
     onClick=${() => run("start-over", {})}
   >
-    ${busy === "start-over" ? "Starting over…" : "Start over"}
+    ${busy === "start-over" ? t("access.remote.account.startingOver") : t("access.remote.account.startOver")}
   </button>`;
   const buttons = {
     none: choice,
@@ -271,23 +270,23 @@ export function accountConnect(
       ? choice
       : html`${startOver}
           <button type="button" class="btn-primary" disabled=${disabled} onClick=${() => setRetrying(true)}>
-            Try again
+            ${t("access.remote.tryAgain")}
           </button>`,
     failed: inviteRefused
       ? choice
       : html`<button type="button" class="btn-primary" disabled=${disabled} onClick=${() => connect()}>
-          ${busy === "connect" ? "Connecting…" : "Try again"}
+          ${busy === "connect" ? t("access.remote.account.connecting") : t("access.remote.tryAgain")}
         </button>`,
     enrolled:
       status?.account?.canLink &&
       html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${() => run("account/link")}>
-        Connect to your Omnesis account
+        ${t("access.remote.account.connectAccount")}
       </button>`,
   }[state] ?? null;
   const body = html`${relay.error && !(refusedNow && fieldShown) && html`<p role="alert" class="relay-notice">${relay.error}</p>`}
-    ${state === "loading" && !busy && html`<button type="button" class="btn-secondary" onClick=${() => run()}>Try again</button>`}
+    ${state === "loading" && !busy && html`<button type="button" class="btn-secondary" onClick=${() => run()}>${t("access.remote.tryAgain")}</button>`}
     ${fieldShown &&
-    html`<p class="relay-private-badge">Private · invite only</p>
+    html`<p class="relay-private-badge">${t("access.remote.account.inviteOnlyBadge")}</p>
       <${InviteField} value=${invite} onInput=${editInvite} disabled=${disabled} refusal=${refusal} />`}
     ${(choosing || state === "failed") && html`<${TermsLine} status=${status} />`}
     ${state === "waiting" && html`<${Waiting} connect=${status.connect} busy=${busy} run=${run} />`}`;
@@ -341,10 +340,10 @@ export function AccountStep({
   const unlink =
     canUnlink &&
     html`<button type="button" class="btn-secondary relay-danger" disabled=${disabled} onClick=${() => setUnlinking(true)}>
-      ${busy === unlinkOperation ? "Unlinking…" : "Unlink this gateway"}
+      ${busy === unlinkOperation ? t("access.remote.account.unlinking") : t("access.remote.account.unlinkGateway")}
     </button>`;
-  const manage = html`<${ManageButton} href=${ACCOUNT_PAGE} label="Manage account" disabled=${disabled} />`;
-  const skip = html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${onNext}>Skip for now</button>`;
+  const manage = html`<${ManageButton} href=${ACCOUNT_PAGE} label=${t("access.remote.account.manageAccount")} disabled=${disabled} />`;
+  const skip = html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${onNext}>${t("access.remote.account.skipForNow")}</button>`;
   const actions = {
     none: html`${skip} ${buttons}`,
     failed: html`${skip} ${buttons}`,
@@ -356,7 +355,7 @@ export function AccountStep({
   return html`<${StepFrame}
     flow=${flow}
     steps=${steps}
-    heading=${state === "linked" && google ? "This gateway is linked with Google" : heading}
+    heading=${state === "linked" && google ? t("access.remote.account.googleLinkedHeading") : heading}
     blurb=${blurb}
     headingRef=${headingRef}
     error=${error}
@@ -382,7 +381,7 @@ export function AccountStep({
     <${ConfirmModal}
       open=${unlinking}
       ...${UNLINK_CONFIRM}
-      confirmLabel="Unlink"
+      confirmLabel=${t("access.remote.account.unlinkConfirmLabel")}
       destructive
       onConfirm=${() => {
         setUnlinking(false);

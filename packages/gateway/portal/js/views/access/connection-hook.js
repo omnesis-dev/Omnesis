@@ -18,6 +18,7 @@
 // answers 404 and the section renders nothing.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import {
@@ -35,19 +36,19 @@ import { errorMessage, timestamp } from "./shared.js";
 export function connectionHookFacts(hook) {
   if (!hook) return [];
   const facts = [];
-  if (hook.suspended) facts.push("Suspended after a day of failed deliveries. Save it again to resume.");
-  facts.push(hook.lastDeliveryAt ? `Last delivery ${timestamp(hook.lastDeliveryAt)}` : "Nothing delivered yet");
-  if (hook.lastError) facts.push(`Last error: ${hook.lastError}`);
-  if (hook.previousSecretSigning) facts.push("The previous secret also signs until a day after it was replaced.");
+  if (hook.suspended) facts.push(t("access.hook.suspendedFact"));
+  facts.push(hook.lastDeliveryAt ? t("access.hook.lastDelivery", { time: timestamp(hook.lastDeliveryAt) }) : t("access.hook.nothingDelivered"));
+  if (hook.lastError) facts.push(t("access.hook.lastError", { error: hook.lastError }));
+  if (hook.previousSecretSigning) facts.push(t("access.hook.previousSecretFact"));
   return facts;
 }
 
 /** What one test firing's result says. */
 export function connectionHookTestMessage(result) {
   if (!result) return "";
-  if (result.delivered) return `${result.host} accepted the test firing.`;
-  const why = result.status ? `it answered HTTP ${result.status}` : (result.failure ?? "it could not be reached").replaceAll("_", " ");
-  return `${result.host} did not accept the test firing: ${why}.`;
+  if (result.delivered) return t("access.hook.testAccepted", { host: result.host });
+  const why = result.status ? t("access.hook.testStatusWhy", { status: result.status }) : (result.failure ?? t("access.hook.testUnreachableWhy")).replaceAll("_", " ");
+  return t("access.hook.testRejected", { host: result.host, why });
 }
 
 /** The connection's watch hook, under its agent host binding. */
@@ -68,7 +69,7 @@ export function ConnectionHook({ connectionId, offered = false, disabled = false
       setState({ loaded: true, available: true, hook: payload?.hook ?? null });
     } catch (thrown) {
       setState({ loaded: true, available: thrown?.status !== 404, hook: null });
-      if (thrown?.status !== 404) setError(errorMessage(thrown, "The watch hook could not be loaded."));
+      if (thrown?.status !== 404) setError(errorMessage(thrown, t("access.hook.loadError")));
     }
   }
 
@@ -101,28 +102,28 @@ export function ConnectionHook({ connectionId, offered = false, disabled = false
       setEditing(false);
       if (saved?.secret) {
         setSecret(saved.secret);
-        return `Firings now go to ${saved.hook.host}.`;
+        return t("access.hook.savedSecretNotice", { host: saved.hook.host });
       }
-      return `The hook now sends to ${saved?.hook?.host ?? "the new address"}.`;
-    }, "The hook could not be saved.");
+      return t("access.hook.savedNotice", { host: saved?.hook?.host ?? t("access.hook.newAddressFallback") });
+    }, t("access.hook.saveError"));
 
   const rotate = () =>
     run(async () => {
       const rotated = await rotateConnectionHookSecret(connectionId);
       setSecret(rotated?.secret ?? "");
-      return "The hook has a new signing secret. The previous one keeps signing for a day.";
-    }, "The secret could not be replaced.");
+      return t("access.hook.rotatedNotice");
+    }, t("access.hook.rotateError"));
 
   const sendTest = () =>
-    run(async () => connectionHookTestMessage((await testConnectionHook(connectionId))?.result), "The test firing could not be sent.");
+    run(async () => connectionHookTestMessage((await testConnectionHook(connectionId))?.result), t("access.hook.testError"));
 
   const remove = () =>
     run(async () => {
       setConfirmRemove(false);
       setSecret("");
       await removeConnectionHook(connectionId);
-      return "The hook is removed. Firings no agent webhook takes now reach you instead.";
-    }, "The hook could not be removed.");
+      return t("access.hook.removedNotice");
+    }, t("access.hook.removeError"));
 
   if (!state.loaded || !state.available) return null;
   const { hook } = state;
@@ -142,35 +143,35 @@ export function ConnectionHook({ connectionId, offered = false, disabled = false
       inputmode="url"
       autocomplete="off"
       spellcheck=${false}
-      aria-label="Hook address"
+      aria-label=${t("access.hook.addressAria")}
       placeholder="https://agents.example.com/omnesis"
       value=${url}
       disabled=${locked}
       onInput=${(event) => setUrl(event.currentTarget.value)}
     />
-    <button type="submit" class="btn-secondary" disabled=${locked || !url.trim()}>${hook ? "Save" : "Set hook"}</button>
+    <button type="submit" class="btn-secondary" disabled=${locked || !url.trim()}>${hook ? t("access.hook.save") : t("access.hook.setHook")}</button>
     ${hook
-      ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setEditing(false)}>Cancel</button>`
+      ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setEditing(false)}>${t("access.hook.cancel")}</button>`
       : null}
   </form>`;
 
-  return html`<div class="access-hook" aria-label="Watch hook">
+  return html`<div class="access-hook" aria-label=${t("access.hook.title")}>
     <div class="access-hook-head">
-      <span class="access-host-new-label">Watch hook</span>
+      <span class="access-host-new-label">${t("access.hook.title")}</span>
       ${hook
         ? html`<code class="access-hook-url">${hook.url}</code>
-            ${hook.suspended ? html`<span class="access-revoked">Suspended</span>` : null}`
-        : html`<span class="access-hook-note">Where the host receives the watch firings of agents that registered no webhook of their own. Without a hook, those firings come to you.</span>`}
+            ${hook.suspended ? html`<span class="access-revoked">${t("access.hook.suspended")}</span>` : null}`
+        : html`<span class="access-hook-note">${t("access.hook.emptyNote")}</span>`}
     </div>
     ${hook && !offered
-      ? html`<p class="access-hook-facts">Watches is off in Omnesis Lab, so nothing is sent to this hook.</p>
+      ? html`<p class="access-hook-facts">${t("access.hook.labOffNote")}</p>
           <div class="access-hook-actions">
-            <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmRemove(true)}>Remove</button>
+            <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmRemove(true)}>${t("access.hook.remove")}</button>
           </div>`
       : hook && !editing
       ? html`<p class="access-hook-facts">${connectionHookFacts(hook).join(" · ")}</p>
           <div class="access-hook-actions">
-            <button type="button" class="btn-secondary" disabled=${locked} onClick=${sendTest}>Send test</button>
+            <button type="button" class="btn-secondary" disabled=${locked} onClick=${sendTest}>${t("access.hook.sendTest")}</button>
             <button
               type="button"
               class="btn-secondary"
@@ -180,26 +181,26 @@ export function ConnectionHook({ connectionId, offered = false, disabled = false
                 setEditing(true);
               }}
             >
-              ${hook.suspended ? "Resume or change…" : "Change address…"}
+              ${hook.suspended ? t("access.hook.resumeOrChange") : t("access.hook.changeAddress")}
             </button>
-            <button type="button" class="btn-secondary" disabled=${locked} onClick=${rotate}>New secret</button>
-            <button type="button" class="btn-secondary" disabled=${locked} onClick=${() => setConfirmRemove(true)}>Remove</button>
+            <button type="button" class="btn-secondary" disabled=${locked} onClick=${rotate}>${t("access.hook.newSecret")}</button>
+            <button type="button" class="btn-secondary" disabled=${locked} onClick=${() => setConfirmRemove(true)}>${t("access.hook.remove")}</button>
           </div>`
       : form}
     ${secret
       ? html`<div class="access-hook-secret" role="status">
-          <p><strong>Signing secret.</strong> Give it to the host now: it is not shown again. The host checks each firing’s Standard Webhooks signature with it.</p>
-          <${CopyBlock} text=${secret} title="Copy the signing secret" />
-          <button type="button" class="btn-secondary" onClick=${() => setSecret("")}>Done</button>
+          <p><strong>${t("access.hook.secretBold")}</strong>${t("access.hook.secretBody")}</p>
+          <${CopyBlock} text=${secret} title=${t("access.hook.copySecretTitle")} />
+          <button type="button" class="btn-secondary" onClick=${() => setSecret("")}>${t("access.hook.done")}</button>
         </div>`
       : null}
     ${notice && html`<p class="access-notice" role="status">${notice}</p>`}
     ${error && html`<p class="access-error" role="alert">${error}</p>`}
     <${ConfirmModal}
       open=${confirmRemove}
-      title="Remove the watch hook?"
-      body=${html`<p>Firings that no agent's own webhook takes will come to you instead, and the host's signing secret stops working.</p>`}
-      confirmLabel="Remove hook"
+      title=${t("access.hook.removeTitle")}
+      body=${html`<p>${t("access.hook.removeBody")}</p>`}
+      confirmLabel=${t("access.hook.removeConfirm")}
       destructive
       onConfirm=${remove}
       onCancel=${() => setConfirmRemove(false)}
