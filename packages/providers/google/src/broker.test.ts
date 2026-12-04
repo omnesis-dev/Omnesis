@@ -10,6 +10,7 @@ import {
   BrokeredCredentials,
   brokerBindingPath,
   createLogger,
+  ensurePrivateDirs,
   writeBrokerBinding,
   writeCredentialBrokerConfig,
   type BrokerBinding,
@@ -166,17 +167,21 @@ function sourceEntry(id: string) {
   return entry.create;
 }
 
-function createSource(
+async function createSource(
   id: string,
   configDir: string,
   context: Awaited<ReturnType<typeof brokeredContext>>,
 ) {
+  // Source writes need private, fixture-owned state, not the fake host's shared placeholder.
+  const stateRoot = join(configDir, "source-state");
+  const stateDir = join(stateRoot, id);
+  await ensurePrivateDirs([stateRoot, stateDir]);
   return sourceEntry(id)(
     {
       accountId: ACCOUNT,
       sourceId: SourceId(`${id}:${ACCOUNT}`),
       providerId: ProviderId(`google:${ACCOUNT}`),
-      host: fakeSourceHost({ configDir }),
+      host: fakeSourceHost({ configDir, stateDir }),
     },
     context,
   );
@@ -218,6 +223,9 @@ describe("Google with brokered grants", () => {
     const contacts = await createSource("google-contacts", configDir, context);
     await gmail.sync(null);
     await contacts.sync(null);
+    expect(
+      existsSync(join(configDir, "source-state", "gmail", "gmail-draft-identities.json")),
+    ).toBe(true);
 
     const mail = net.google("gmail.googleapis.com");
     const people = net.google("people.googleapis.com");

@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { runUpgrade, verifyCheckout } from "../upgrade-compat/run.mjs";
 
@@ -63,7 +63,8 @@ test("requires both distinct probes and writes the pinned result", async () => {
       passingProbe(...args);
     },
   });
-  expect(calls.map((path) => path.split("/").at(-1))).toEqual(["state-probe.mjs", "wire-run.mjs"]);
+  // Probe entrypoints use the host's native path separators.
+  expect(calls.map((path) => basename(path))).toEqual(["state-probe.mjs", "wire-run.mjs"]);
   expect(summary.status).toBe("passed");
   expect(summary.baseline.sha).toBe(options.baselineSha);
   expect(summary.candidate.sha).toBe(options.candidateSha);

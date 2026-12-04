@@ -116,8 +116,14 @@ test("owned actors are terminated and their exit is observed", async () => {
       timeout: 10_000,
     });
     await actor.stop();
-    expect(await actor.closed).toMatchObject({ code: 0 });
-    expect(await readFile(stopped, "utf8")).toBe("stopped");
+    if (process.platform === "win32") {
+      // Windows terminates directly rather than dispatching the POSIX signal handler.
+      expect(await actor.closed).toEqual({ code: null, signal: "SIGTERM" });
+      await expect(readFile(stopped, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    } else {
+      expect(await actor.closed).toEqual({ code: 0, signal: null });
+      expect(await readFile(stopped, "utf8")).toBe("stopped");
+    }
     await actor.stop();
   } finally {
     await actor?.stop();

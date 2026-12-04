@@ -35,6 +35,7 @@ export const INSTALLER_TEST_EXCLUSIONS = [
 // and service decision matrices run in the complete daily/manual unit lane.
 export const FOCUSED_UNIT_FILES = [
   "scripts/release/stage-runtime.test.mjs",
+  "packages/gateway/src/data/migration-import-order.test.ts",
   "packages/providers/whatsapp/src/credential-state.test.ts",
   // OS temporary paths, shell interpreters, file URLs and native private-file assertions.
   "packages/gateway/src/http/routes/admin/sync-now.test.ts",
@@ -43,6 +44,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/gateway/src/storage/retention.test.ts",
   "packages/gateway/src/http/routes/document-previews.test.ts",
   "packages/gateway/src/http/routes/web-capture-policy.test.ts",
+  "packages/gateway/src/http/services/AnalyticsService.snapshot-binding.test.ts",
   "packages/gateway/src/http/routes/browser-extension-contract.test.ts",
   "packages/core/src/gateway-access.test.ts",
   "packages/providers/apple/src/imessage-preview-ledger.test.ts",
@@ -142,6 +144,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/platform/src/windows-private-traversal.windows.test.ts",
   "packages/agent/src/codex-runtime-pool.test.ts",
   "packages/gateway/src/models/codex-generation-supervisor.test.ts",
+  "packages/gateway/src/models/claude-code-service.test.ts",
   "packages/gateway/src/models/codex-runtime-updater.test.ts",
   "packages/gateway/src/agent/conversation-store.test.ts",
   "packages/gateway/src/storage/history-cleanup.test.ts",
