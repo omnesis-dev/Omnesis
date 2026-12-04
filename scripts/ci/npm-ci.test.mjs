@@ -106,7 +106,9 @@ const runtimes = [
         scratch(),
         installs.map((kind) => ({ dropped: "drop", uncompiled: "whisper" })[kind] ?? kind),
       );
-      const outcome = await f.start(args, env).result;
+      const running = f.start(args, env);
+      // Output completion can precede physical process/IPC closure on Windows.
+      const [outcome] = await Promise.all([running.result, once(running.child, "close")]);
       const calls = readFileSync(f.events, "utf8")
         .trim()
         .split("\n")
