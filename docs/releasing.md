@@ -66,7 +66,7 @@ Publishing flips both at **stage time**, never in the repo:
   rewrites `main`/`types`/`exports`/`bin` from `src/*.ts` to `dist/*.js`
   (+ `types` conditions), pins each `"*"` workspace dependency to the lockstep
   version, strips `devDependencies`/`scripts`, and adds the publish-only fields
-  `repository`, `engines` (`node >=24.0.0`), and `publishConfig` (npm
+  `repository`, `engines` (`node >=24.22.1 <25 || >=26.12.1`), and `publishConfig` (npm
   `access`).
 - `scripts/release/stage-packages.mjs` — copies each publishable package to
   `release/staging/<name>/` with the transformed manifest, the built `dist/`
@@ -238,6 +238,13 @@ checks the portal and health endpoint, requires graceful shutdown, verifies that
 each instance mints a distinct bootstrap credential, and confirms the immutable
 seed was not modified.
 
+The compiled-image CI and release probe, `scripts/docker/image-smoke.sh`, reports
+its role, boot and phase. On failure it captures container state and the last
+200 log lines before removing its disposable containers, preserving the original
+exit status even if diagnostics or cleanup fail. Fixture API errors name the
+mode, method, path and request budget without credentials, query strings or
+request/response bodies. These diagnostics do not extend request deadlines.
+
 ### Seeded-state artifacts
 
 `npm run seeded-state -- create <spec.json> <output-dir>` creates a content-
@@ -291,7 +298,9 @@ its answer; `version` and `tag` are the commands that refuse.
 
 **`plan`** resolves the target version the way changesets will (the strongest
 pending bump, or the version you name) and prints each step as done, to do,
-blocked, or external, with the reason. The tag step names every unmet
+blocked, or external, with the reason. Planning and versioning reject a changeset
+that names a package absent from the repository's workspace manifests, before
+writing release files. The tag step names every unmet
 precondition at once — a dirty tree, pending changesets, a tag that already
 exists on origin — rather than failing on one at a time.
 

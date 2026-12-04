@@ -14,6 +14,12 @@
 // roots before anything it imports can open a socket.
 import "./tls-distrust.js";
 export {
+  ProcessOutput,
+  PROCESS_OUTPUT_CHUNK_BYTES,
+  type ProcessOutputConsumer,
+} from "@omnesis/platform";
+
+export {
   DISTRUSTED_ROOT_SHA256,
   distrustingNodeOptions,
   isDistrustedRoot,
@@ -1525,3 +1531,5 @@ export {
   type TailscaleJoinPolicy,
   type TailscaleJoinRequest,
 } from "./tailscale-embed-wire.js";
+
+export { sourceParamsFingerprint } from "./source-params-fingerprint.js";

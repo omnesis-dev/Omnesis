@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { GmailMembershipCursor } from "./gmail-membership-inventory.js";
 import type { HistoryCoverage, SyncCursor } from "@omnesis/source-sdk";
 
 export interface GmailPageCursor extends SyncCursor {
@@ -76,8 +77,23 @@ export interface GmailBootstrapLiveState {
 }
 
 export interface GmailSyncCursor extends GmailPageCursor {
+  /** Bounded metadata-only enumeration, independent of content backfill. */
+  membership?: GmailMembershipCursor;
+  membershipCheckedAt?: string;
+  /** Retained sealed gateway summary; a changed scope forces an immediate fresh inventory. */
+  membershipCompletedId?: string;
+  membershipRetryAt?: number;
+  membershipRetrySetAt?: number;
+  membershipFailures?: number;
   /** Draft id to current message id, capped by GMAIL_MAX_DRAFTS; carried globally on every page. */
   drafts?: Record<string, string>;
+  /** Admission dates and expected stable-anchor hashes for current draft versions; never bodies. */
+  draftDates?: Record<
+    string,
+    { messageId: string; sourceCreatedAt?: string; contentHash?: string }
+  >;
+  /** Distinct raw revisions already retired after their stable-anchor body was confirmed. */
+  draftsRetired?: Record<string, string>;
   /** Stable document identities; unlike message revisions, these survive draft edits/resync. */
   draftExternalIds?: Record<string, string>;
   /** Optional on installed cursors; initialized from the walk's pinned history. */

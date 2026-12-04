@@ -493,11 +493,16 @@ describe("hardened-gateway.sh helpers", () => {
     const versions = [
       "24.15.9",
       "24.16.0",
+      "24.22.0",
       "24.22.1",
+      "24.23.0",
       "25.0.0",
       "25.9.0",
       "26.0.0",
       "26.1.0",
+      "26.12.0",
+      "26.12.1",
+      "26.13.0",
       "27.0.0",
       "24.16.0-rc.1",
       "26.1.0-rc.1",
@@ -511,7 +516,7 @@ describe("hardened-gateway.sh helpers", () => {
       done
     `);
     const range = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).engines.node;
-    expect(range).toBe(">=24.16.0 <25 || >=26.1.0");
+    expect(range).toBe(">=24.22.1 <25 || >=26.12.1");
     expect(res.stdout.trim().split("\n")).toEqual(
       versions.map((v) =>
         /^\d+\.\d+\.\d+$/.test(v) && satisfiesSourceRange(v) ? `ok:${v}` : `no:${v}`,

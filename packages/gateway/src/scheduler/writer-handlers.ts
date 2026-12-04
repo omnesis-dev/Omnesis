@@ -22,6 +22,11 @@ import {
   type SyncRemediation,
 } from "@omnesis/types";
 import {
+  membershipInventoryContext,
+  pruneMembershipInventories,
+  type InventoryScope,
+} from "../data/repositories/MembershipInventoryRepository.js";
+import {
   reconcileStorageRetentionBindings,
   bindStorageRetentionPolicy,
   type ReconcileStorageRetentionBindingsInput,
@@ -933,6 +938,9 @@ export const writerHandlers = {
     sourceId: string,
     externalId: string,
   ) => completeDocumentRetention(db, providerId, sourceId, externalId),
+  "db.membershipInventoryContext": (db: Db, args: InventoryScope) =>
+    db.transaction(() => membershipInventoryContext(db, args))(),
+  "db.pruneMembershipInventories": (db: Db) => pruneMembershipInventories(db),
   "db.applySnapshotAbsencePlan": (
     db: Db,
     plan: SnapshotAbsencePlan,

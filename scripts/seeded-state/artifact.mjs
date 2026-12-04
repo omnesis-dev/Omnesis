@@ -357,6 +357,10 @@ const SAFE_TABLES = new Set([
   "removed_source_hosts",
   "replica_deletion_claims",
   "replica_snapshot_observations",
+  "membership_inventory_scopes",
+  "membership_inventory_stages",
+  "membership_inventory_items",
+  "membership_inventory_pages",
   "retired_loops",
   "schema_migrations",
   "source_document_profiles",
@@ -445,6 +449,10 @@ const SAFE_ROW_FILTERS = new Map([
   // about items; a clone starts with no dispute to inherit.
   ["replica_deletion_claims", "0"],
   ["replica_snapshot_observations", "0"],
+  ["membership_inventory_scopes", "0"],
+  ["membership_inventory_stages", "0"],
+  ["membership_inventory_items", "0"],
+  ["membership_inventory_pages", "0"],
   // A cleanup journal carries live destructive work for one installation.
   // Keep its schema in a seed, never its pending or completed jobs.
   ["source_stream_cleanups", "0"],

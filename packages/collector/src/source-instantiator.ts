@@ -3,8 +3,10 @@
 
 import {
   createLogger,
+  sourceParamsFingerprint,
   DEFAULT_CONFIG_DIR,
   getSourceCutoffDate,
+  resolveSourceMaxAge,
   hasBrokerBinding,
   parseSourceKey,
   toErrorMessage,
@@ -602,6 +604,7 @@ async function setupSourceDefinition(
       if (!isSourceEnabled(sourceId, enabledSources)) continue;
 
       const sourceConfig = resolveSourceConfig(ctx, sourceId);
+      const factoryMaxAge = resolveSourceMaxAge(ctx.config ?? {}, String(sourceId));
       // Per-source cutoff: the most specific `sources.*` key that addresses
       // the source, then sources.default.maxAge, then dataRetention.maxAge.
       // Source instances cache this at construction time; gateway ingest
@@ -635,6 +638,7 @@ async function setupSourceDefinition(
         isTranscriptionVocabularyEnabled: ctx.isTranscriptionVocabularyEnabled,
         sourceId: String(sourceId),
         sourceType: def.id,
+        importPolicy: { maxAge: factoryMaxAge ?? null },
         gateway: ctx.gateway,
         declaresAnalytics: Array.isArray(def.analyticsSchemas),
         providerId: String(providerId),
@@ -667,6 +671,7 @@ async function setupSourceDefinition(
       if (!isDrivenByHost(def)) continue;
       const create = def.create;
       if (!create) continue;
+      const factoryParamsFingerprint = sourceParamsFingerprint(sourceConfig?.params, factoryMaxAge);
       const instance = applyStateContract(
         // Same erasure as `config` above: the factory's parameter is typed by
         // the schema this definition declares, which the collector cannot name.
@@ -716,6 +721,7 @@ async function setupSourceDefinition(
             selfIdentity: def.selfIdentity,
             unitName: def.unitName,
             instance,
+            factoryParamsFingerprint,
             pushBased: def.pushBased,
             contentRetention: def.contentRetention,
             documentTemporalProjections: def.documentTemporalProjections,
@@ -913,6 +919,7 @@ async function setupProviderDefinition(
           continue;
         }
 
+        const factoryMaxAge = resolveSourceMaxAge(ctx.config ?? {}, String(sourceId));
         const sourceDataCutoff = ctx.config
           ? (getSourceCutoffDate(ctx.config, sourceId) ?? undefined)
           : undefined;
@@ -947,6 +954,10 @@ async function setupProviderDefinition(
         // and a failure to build one says nothing about its siblings. Letting
         // it escape would drop every source under the provider, including ones
         // the operator never configured.
+        const factoryParamsFingerprint = sourceParamsFingerprint(
+          sourceConfig?.params,
+          factoryMaxAge,
+        );
         let instance: SourceInstance;
         try {
           instance = applyStateContract(
@@ -970,6 +981,7 @@ async function setupProviderDefinition(
                   isTranscriptionVocabularyEnabled: ctx.isTranscriptionVocabularyEnabled,
                   sourceId: String(sourceId),
                   sourceType: sourceDef.id,
+                  importPolicy: { maxAge: factoryMaxAge ?? null },
                   gateway: ctx.gateway,
                   declaresAnalytics: Array.isArray(sourceDef.analyticsSchemas),
                   providerId: String(providerId),
@@ -1016,6 +1028,7 @@ async function setupProviderDefinition(
           selfIdentity: sourceDef.selfIdentity,
           unitName: sourceDef.unitName,
           instance,
+          factoryParamsFingerprint,
           pushBased: sourceDef.pushBased,
           contentRetention: sourceDef.contentRetention,
           documentTemporalProjections: sourceDef.documentTemporalProjections,

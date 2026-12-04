@@ -36,14 +36,15 @@
 
 import { createRequire } from "node:module";
 import { createLogger, ownedProcessCleanupReceipt } from "@omnesis/core";
-import { PCM_SAMPLE_RATE, decodeToPcm16kMono, type AudioDecoder } from "./audio-decode.js";
+import { type AudioDecoder } from "./audio-decode.js";
+import { transcribeAudio } from "./transcribe-audio.js";
 import {
   encodeFrame,
   type WhisperRequestHeader,
   type WhisperWorkerMessage,
 } from "./whisper-worker-protocol.js";
 import { adaptTranscriptionVocabulary } from "./vocabulary-adapter.js";
-import { transcribeInChunks, type ChunkTranscript } from "./chunks.js";
+import { type ChunkTranscript } from "./chunks.js";
 import type { TranscribeCapability, TranscriptionResult } from "@omnesis/core";
 
 const log = createLogger("gateway:transcribe:whisper");
@@ -136,7 +137,7 @@ export class WhisperTranscriber implements TranscribeCapability {
   private readonly offloadSeconds: number;
   private readonly requestTimeoutMs: number | undefined;
   private readonly spawnWorker: WhisperWorkerSpawner;
-  private readonly decodeAudio: AudioDecoder;
+  private readonly decodeAudio?: AudioDecoder;
   private worker: WhisperWorkerProcess | null = null;
   private startingWorker: WhisperWorkerProcess | null = null;
   private starting: Promise<WhisperWorkerProcess> | null = null;
@@ -163,9 +164,7 @@ export class WhisperTranscriber implements TranscribeCapability {
     this.offloadSeconds = opts.offloadSeconds ?? DEFAULT_OFFLOAD_SECONDS;
     this.requestTimeoutMs = opts.requestTimeoutMs;
     this.spawnWorker = opts.spawnWorker ?? defaultWhisperSpawner;
-    this.decodeAudio =
-      opts.decodeAudio ??
-      ((bytes, _mime, options) => decodeToPcm16kMono(bytes, { signal: options?.signal }));
+    this.decodeAudio = opts.decodeAudio;
   }
 
   cleanupFailure(): unknown {
@@ -341,7 +340,6 @@ export class WhisperTranscriber implements TranscribeCapability {
     signal: AbortSignal,
   ): Promise<TranscriptionResult> {
     signal.throwIfAborted();
-    const pcm = await this.decodeAudio(audio, mimeType, { signal });
     this.assertOpen();
     signal.throwIfAborted();
     const vocabularyHint = opts?.vocabulary
@@ -350,22 +348,23 @@ export class WhisperTranscriber implements TranscribeCapability {
           maxPromptTokens: opts.maxPromptTokens,
         })
       : undefined;
-    const { text, language, segments } = await transcribeInChunks(
-      pcm,
-      { minTimeoutMs: opts?.minTimeoutMs },
-      (chunk, ms) =>
+    const { text, language, segments, durationSec } = await transcribeAudio(
+      audio,
+      mimeType,
+      { decodeAudio: this.decodeAudio, signal, minTimeoutMs: opts?.minTimeoutMs },
+      (chunk, ms, chunkSignal) =>
         this.request(
           chunk,
           opts?.language ?? "auto",
           vocabularyHint,
           this.requestTimeoutMs ?? ms,
-          signal,
+          chunkSignal,
         ),
     );
     return {
       text,
       language,
-      durationSec: pcm.length / PCM_SAMPLE_RATE,
+      durationSec,
       ...(segments ? { segments } : {}),
     };
   }

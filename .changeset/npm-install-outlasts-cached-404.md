@@ -2,4 +2,4 @@
 "omnesis": patch
 ---
 
-The installer and `omnesis update` now keep trying a global install for about five and a half minutes when npm lists a just-published version but cannot download it yet, instead of giving up after a minute and a half. npm's download servers remember such a 404 for up to five minutes, so every attempt in that window failed even after the version became available. The install now waits 30 seconds, 60 seconds, then 2 minutes twice between its five attempts. Any other npm failure is still reported at once.
+The installer and `omnesis update` allow five global-install attempts for publication-lag failures, waiting 30, 60, 120 and 120 seconds between them. These pauses total five and a half minutes, in addition to the time npm itself takes, so a download-server 404 cached for up to five minutes can expire before the final attempt. Unrelated npm failures are still reported immediately.

@@ -13,7 +13,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
-import { safePathSegment } from "@omnesis/types";
+import { safePathSegment, ProviderId, SourceId } from "@omnesis/types";
 import type { DocumentIngestionContext } from "@omnesis/types";
 import type { AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
 import type {
@@ -98,6 +98,7 @@ export function buildSourceHost(
   input: HostInputs & {
     sourceId: string;
     sourceType: string;
+    importPolicy?: SourceHost["importPolicy"];
     isTranscriptionVocabularyEnabled?: () => boolean;
     /**
      * Audio routing, decided per source by whether it is conversational. Not
@@ -131,9 +132,50 @@ export function buildSourceHost(
   return {
     ...base,
     log: createLogger(`source:${input.sourceType}`),
+    importPolicy:
+      input.importPolicy === undefined
+        ? undefined
+        : Object.freeze({ maxAge: input.importPolicy.maxAge }),
     isTranscriptionVocabularyEnabled: input.isTranscriptionVocabularyEnabled,
     transcribeAudio: input.transcribeAudio,
     includeAudioTypes: input.includeAudioTypes ?? false,
+    checkExistingExternalIds:
+      input.gateway && typeof input.gateway.checkExistingExternalIds === "function"
+        ? async (externalIds) => {
+            if (externalIds.length > 500)
+              throw new RangeError("Known-ID checks accept at most 500 identifiers");
+            if (externalIds.length === 0) return [];
+            const requested = new Set(externalIds);
+            const existing = await input.gateway!.checkExistingExternalIds(
+              ProviderId(input.providerId ?? `${input.providerBaseId}:${input.accountId}`),
+              SourceId(input.sourceId),
+              [...requested],
+            );
+            return [...new Set(existing.filter((id) => requested.has(id)))];
+          }
+        : undefined,
+    checkExistingDocumentVersions:
+      input.gateway && typeof input.gateway.checkExistingDocumentVersions === "function"
+        ? async (expectedContentHashes) => {
+            if (expectedContentHashes.length > 500)
+              throw new RangeError("Version checks accept at most 500 identifiers");
+            if (expectedContentHashes.length === 0) return [];
+            const requested = new Map<string, string>();
+            for (const { externalId, contentHash } of expectedContentHashes) {
+              if (requested.has(externalId) && requested.get(externalId) !== contentHash)
+                throw new TypeError("Conflicting expected document versions");
+              requested.set(externalId, contentHash);
+            }
+            const matching = await input.gateway!.checkExistingDocumentVersions!(
+              ProviderId(input.providerId ?? `${input.providerBaseId}:${input.accountId}`),
+              SourceId(input.sourceId),
+              [...requested].map(([externalId, contentHash]) => ({ externalId, contentHash })),
+            );
+            return matching === undefined
+              ? undefined
+              : [...new Set(matching.filter((id) => requested.has(id)))];
+          }
+        : undefined,
     analytics:
       input.declaresAnalytics && input.gateway
         ? scopedAnalytics(input.gateway, input.sourceId)

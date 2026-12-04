@@ -16,6 +16,7 @@ import { normalizeSnapshot } from "../../absence/snapshot-claims.js";
 import { enforceBroadWriteScope, enforceWriteScopeForSource, scope } from "../scope.js";
 import { DOCUMENTS_BODY_LIMIT_BYTES, ingestBodyLimit } from "../body-limits.js";
 import { validateJson } from "../validate.js";
+import { reconcileMembershipInventoryBody } from "../schemas/membership-inventory.js";
 import {
   prepareStructuredPageBody,
   acknowledgeStructuredPageBody,
@@ -429,6 +430,8 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
         sourceService.sourceWireAuthority([sourceId], auth),
         snapshot.membershipCoverage,
         snapshot.allHistoryPartitions,
+        claimed.snapshotParamsFingerprint,
+        auth.deviceId ?? "",
       );
       return c.json(result);
     },
@@ -500,6 +503,11 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
           ? sourceService.sourceAccountAuthority(body.sourceId, auth)
           : sourceService.sourceWireAuthority([body.sourceId], auth),
         callerScopes: auth.scopes,
+        inventoryDeviceId: auth.deviceId ?? "",
+        snapshotDeviceId: auth.deviceId ?? "",
+        inventoryLeaseGeneration: body.inventoryPage
+          ? sourceService.membershipInventoryLeaseGeneration(body.sourceId)
+          : undefined,
         cursorDeviceId,
         reconcileAuthority: gate.reconcile,
         deletionAuthority: gate.reconcile,
@@ -702,12 +710,23 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
   });
 
   app.post("/documents/exists", scope.read(), validateJson(documentsExistsBody), async (c) => {
-    const { providerId, sourceId, externalIds } = c.req.valid("json");
+    const { providerId, sourceId, externalIds, expectedContentHashes } = c.req.valid("json");
+    const streamId = sourceService.streamFor(sourceId, c.get("auth"));
+    if (expectedContentHashes !== undefined) {
+      const versions = await documentService.checkExistingDocumentVersions(
+        providerId,
+        sourceId,
+        externalIds,
+        expectedContentHashes,
+        streamId,
+      );
+      if (versions) return c.json(versions);
+    }
     const existingIds = documentService.checkExistingExternalIds(
       providerId,
       sourceId,
       externalIds,
-      sourceService.streamFor(sourceId, c.get("auth")),
+      streamId,
     );
     return c.json({ existingIds });
   });
@@ -1203,6 +1222,62 @@ export function mountSyncStateRoutes(
   deps: { documentService: DocumentService; sourceService: SourceService },
 ): void {
   const { documentService, sourceService } = deps;
+
+  app.get("/sync-state/:sourceId/membership-inventory", scope.writeAny(), async (c) => {
+    const sourceId = requireSourceId(c.req.param("sourceId"));
+    const auth = c.get("auth");
+    enforceWriteScopeForSource(auth.scopes, sourceId);
+    sourceService.cursorRowFor(sourceId, auth);
+    sourceService.sourceAccountAuthority(sourceId, auth)();
+    const gate = await sourceService.pageLeaseGate(sourceId, auth);
+    if (gate.rejected)
+      throw new BadRequestError("The source sync lease is held by another collector");
+    sourceService.pageWriteAuthority(sourceId, auth)();
+    const epoch = Number(c.req.query("writeEpoch"));
+    if (!Number.isSafeInteger(epoch) || epoch < 0)
+      throw new BadRequestError("A current writeEpoch is required");
+    const paramsFingerprint = c.req.query("paramsFingerprint");
+    if (!paramsFingerprint || !/^[a-f0-9]{64}$/.test(paramsFingerprint))
+      throw new BadRequestError("A captured paramsFingerprint is required");
+    return c.json(
+      await documentService.membershipInventories.context(
+        sourceId,
+        auth.deviceId ?? "",
+        epoch,
+        sourceService.membershipInventoryLeaseGeneration(sourceId),
+        () => {
+          sourceService.sourceAccountAuthority(sourceId, auth)();
+          sourceService.pageWriteAuthority(sourceId, auth)();
+        },
+        paramsFingerprint,
+      ),
+    );
+  });
+  app.post(
+    "/sync-state/:sourceId/membership-inventory/reconcile",
+    scope.writeAny(),
+    validateJson(reconcileMembershipInventoryBody),
+    async (c) => {
+      const sourceId = requireSourceId(c.req.param("sourceId"));
+      const auth = c.get("auth");
+      enforceWriteScopeForSource(auth.scopes, sourceId);
+      sourceService.cursorRowFor(sourceId, auth);
+      const assertAuthority = () => {
+        sourceService.sourceAccountAuthority(sourceId, auth)();
+        sourceService.pageWriteAuthority(sourceId, auth)();
+      };
+      assertAuthority();
+      return c.json(
+        await documentService.membershipInventories.reconcile(
+          sourceId,
+          auth.deviceId ?? "",
+          c.req.valid("json"),
+          assertAuthority,
+          sourceService.membershipInventoryLeaseGeneration(sourceId),
+        ),
+      );
+    },
+  );
 
   app.post("/sync-state/:sourceId/begin", scope.writeAny(), async (c) => {
     const sourceId = requireSourceId(c.req.param("sourceId"));

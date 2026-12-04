@@ -37,6 +37,19 @@ function assertContext(source, stage) {
     execFileSync(process.execPath, ["--check", resolve(hook)], { stdio: "pipe" });
   }
 }
+test.each(["base", "runtime-base"])(
+  "%s checks the actual Node before installing or serving",
+  (stage) => {
+    const body = dockerfile
+      .split(new RegExp(`^FROM .+ AS ${stage}$`, "mu"))[1]
+      ?.split(/^FROM /mu)[0];
+    expect(body).toBeTypeOf("string");
+    expect(body).toMatch(
+      /RUN --mount=type=bind,source=scripts\/native-runtime-preflight\.mjs,target=([^\s]+) \\\n\s+node \1/u,
+    );
+  },
+);
+
 test("selective Docker install contexts contain every standalone root lifecycle hook", () => {
   expect(hooks.length).toBeGreaterThanOrEqual(2);
   assertContext(dockerfile, "workspace-install");

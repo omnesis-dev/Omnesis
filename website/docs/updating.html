@@ -356,10 +356,17 @@
 
         <h2 id="updating">Updating</h2>
         <p>
-          Source updates check the target checkout's Node requirement before changing the checkout
-          or stopping services. If the installed Node version is unsupported, upgrade Node, ensure
+          Source and package updates check the exact target's Node requirement before changing the
+          checkout or stopping services. Omnesis requires Node 24.22.1 or newer within Node 24, or
+          Node 26.12.1 or newer. Check the runtime selected by your terminal and by each gateway or
+          collector service: a service can retain a different PATH or absolute Node command after a
+          version-manager upgrade. If either selects an unsupported Node, upgrade it, ensure
           <code>node</code> and <code>npm</code> select it on <code>PATH</code>, then rerun
-          <code>omnesis update</code>. Package installations need only Node 24 or newer.
+          <code>omnesis update</code>. Rerunning the installer selects or installs a supported Node
+          before updating an existing installation. Older package-installed CLIs may not check the
+          target requirement before updating; upgrade both runtime selections first. An unsupported
+          runtime is refused at startup before configuration or stores open. Docker images include
+          Node.
         </p>
         <p>
           A source update also refuses, before it changes anything, when <code>npm</code> does not

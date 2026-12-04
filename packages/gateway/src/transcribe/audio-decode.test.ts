@@ -207,6 +207,13 @@ describe("decodeToPcm16kMono", () => {
     ).rejects.toMatchObject({ unreadable: true });
   });
 
+  test("an incomplete final PCM sample is rejected instead of silently truncated", async () => {
+    const ffmpeg = makeStub("incomplete-pcm-ffmpeg", "process.stdout.write(Buffer.alloc(7));");
+    await expect(
+      decodeToPcm16kMono(new Uint8Array([1]), { ffmpegPath: ffmpeg }),
+    ).rejects.toMatchObject({ unreadable: true, runtimeFailure: false });
+  });
+
   test("any other non-zero exit is the decoder's failure, not the audio's", async () => {
     const ffmpeg = makeStub(
       "fail-ffmpeg",

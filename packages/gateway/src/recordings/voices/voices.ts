@@ -45,7 +45,11 @@ export interface VoiceSeparator {
    */
   readonly model: string;
   /** The chunk's voice windows and their vectors; empty when nobody spoke. */
-  separate(audio: Uint8Array, mimeType: string): Promise<SeparatedVoices>;
+  separate(
+    audio: Uint8Array,
+    mimeType: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<SeparatedVoices>;
   /**
    * Speaker index (0-based, numbered by first appearance) for each vector;
    * `durationsMs` is how long each vector's window lasts.

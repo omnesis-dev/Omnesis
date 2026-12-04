@@ -25,6 +25,7 @@ import {
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { incompleteRequestBodyResponse, isIncompleteRequestBody } from "./http/incomplete-body.js";
 import { resolveRequestOAuthUrls } from "./http/oauth-request.js";
 import { PairingQrService } from "./http/services/PairingQrService.js";
@@ -1148,6 +1149,12 @@ export function createServer(
               minFreeBytes: (opts?.minFreeDiskMb ?? 0) * 1024 * 1024,
               assertStorageCanGrow: opts?.assertStorageCanGrow,
             },
+        db,
+        () =>
+          captureAbsenceImportPolicy(
+            opts?.configStore?.get() ?? opts?.config ?? {},
+            opts?.configStore?.captureRevisionFence(),
+          ),
       )
     : null;
   const statusCache = new StatusCache(db, opts?.analyticsDb, opts?.readPorts);

@@ -38,11 +38,14 @@ import { quotaBucketOf, syncRemediationOf } from "@omnesis/types";
 import {
   analyticsSchemaUsesDynamicColumns,
   isAnalyticsLeaseRejection,
+  isMembershipInventoryContext,
+  type MembershipInventoryContext,
   tableWriteRowCount,
   tableWrites,
   type AnalyticsTableSchema,
   type GatewayClient,
   type SnapshotAbsenceOutcome,
+  type StructuredSyncResult,
   type SyncAbortReason,
   type SyncReason,
   type SyncRun,
@@ -647,9 +650,64 @@ export class SourceSyncRunner {
       // only travels once per sync cycle. What the fields mean, and why the
       // family is carried beside the source's own, is in `sourceDisplayMeta`.
       const metaForGateway = sourceDisplayMeta(source);
-      let pendingStructuredPage = isStructuredSource
-        ? await this.gateway.getPendingStructuredPage?.(source.id)
-        : undefined;
+      let membershipInventory: MembershipInventoryContext | undefined;
+      if (
+        source.instance.supportsMembershipInventory &&
+        source.factoryParamsFingerprint !== undefined &&
+        (mode === undefined || mode === "exclusive" || mode === "handoff") &&
+        wipeEpoch !== undefined &&
+        this.gateway.getMembershipInventory &&
+        this.gateway.reconcileMembershipInventory &&
+        this.gateway.getPendingStructuredPage &&
+        this.gateway.prepareStructuredPage &&
+        this.gateway.abandonStructuredPage &&
+        this.gateway.acknowledgeStructuredPage
+      ) {
+        try {
+          membershipInventory = await this.gateway.getMembershipInventory(
+            source.id,
+            wipeEpoch,
+            source.factoryParamsFingerprint,
+          );
+        } catch {
+          log.warn(`Membership inventory unavailable for ${source.id}; continuing ordinary sync`);
+        }
+      }
+      // Capability failure cannot bypass work already prepared under a prior
+      // successful negotiation. Fetching a newer page first would reorder its
+      // cursor and mutations ahead of the immutable journal.
+      const inventoryJournal =
+        source.instance.supportsMembershipInventory &&
+        this.gateway.getPendingStructuredPage &&
+        this.gateway.prepareStructuredPage &&
+        this.gateway.abandonStructuredPage &&
+        this.gateway.acknowledgeStructuredPage;
+      let pendingStructuredPage =
+        isStructuredSource || inventoryJournal
+          ? await this.gateway.getPendingStructuredPage?.(source.id)
+          : undefined;
+      if (!isStructuredSource && pendingStructuredPage && membershipInventory === undefined)
+        throw new Error(
+          "Membership inventory unavailable; its durable page remains pending for retry.",
+        );
+      const usesDurablePages = isStructuredSource || membershipInventory !== undefined;
+      const rejectChangedParameters = async (): Promise<never> => {
+        if (pendingStructuredPage && !pendingStructuredPage.cursorCommitted) {
+          if (wipeEpoch === undefined || !this.gateway.abandonStructuredPage)
+            throw new Error(
+              "Source parameters changed; the uncommitted page could not be discarded",
+            );
+          const discarded = await this.gateway.abandonStructuredPage(source.id, {
+            id: pendingStructuredPage.id,
+            writeEpoch: wipeEpoch,
+          });
+          if (!discarded.abandoned)
+            throw new Error(
+              "Source parameters changed; the uncommitted page could not be discarded",
+            );
+        }
+        throw new Error("Source parameters changed; reload the source before retrying deletions.");
+      };
       // The stored page is replayed byte for byte, so a page the gateway
       // refuses as invalid is refused on every retry and the source never
       // moves again. While its cursor is uncommitted, dropping it is the same
@@ -704,6 +762,8 @@ export class SourceSyncRunner {
             await discardRefusedPage(err, schema.tableName);
             throw err;
           }
+          if (response.rejected === true && response.reason === "parameters")
+            await rejectChangedParameters();
           if (isAnalyticsLeaseRejection(response)) {
             stopLeaseLost(response.holder);
             return;
@@ -733,10 +793,14 @@ export class SourceSyncRunner {
         }
 
         // Route to structured or unstructured sync
-        if (isStructuredSource) {
-          const syncStructured = () =>
-            source.instance.syncStructured!(cursor, { signal, run: runOf() });
-          let result =
+        if (usesDurablePages) {
+          const syncStructured = async (): Promise<StructuredSyncResult> => {
+            const options = { signal, run: runOf(), membershipInventory };
+            return isStructuredSource
+              ? source.instance.syncStructured!(cursor, options)
+              : source.instance.sync(cursor, options);
+          };
+          let result: StructuredSyncResult =
             pendingStructuredPage?.result ??
             (wipeEpoch !== undefined && this.gateway.runWithSourceWriteEpoch
               ? await this.gateway.runWithSourceWriteEpoch(source.id, wipeEpoch, syncStructured)
@@ -753,6 +817,30 @@ export class SourceSyncRunner {
           }
           pageCount++;
 
+          if (
+            !pendingStructuredPage &&
+            (result.presentExternalIds !== undefined ||
+              result.presentClaims !== undefined ||
+              (result.deletedExternalIds?.length ?? 0) > 0 ||
+              tableWrites(result.analytics).some(
+                (write) =>
+                  write.presentKeys !== undefined ||
+                  write.presentIds !== undefined ||
+                  (write.deletedKeys?.length ?? 0) > 0 ||
+                  (write.deletedIds?.length ?? 0) > 0,
+              ))
+          ) {
+            result = { ...result, snapshotParamsFingerprint: source.factoryParamsFingerprint };
+          }
+          if (result.inventoryPage && !pendingStructuredPage) {
+            result = {
+              ...result,
+              inventoryPage: {
+                ...result.inventoryPage,
+                paramsFingerprint: source.factoryParamsFingerprint,
+              },
+            };
+          }
           if (!pendingStructuredPage && this.gateway.prepareStructuredPage) {
             if (wipeEpoch === undefined)
               throw new Error("A durable structured page requires a write epoch");
@@ -834,6 +922,7 @@ export class SourceSyncRunner {
                 records: write.records ?? [],
                 schema,
                 sourceId: source.id,
+                snapshotParamsFingerprint: result.snapshotParamsFingerprint,
                 deletedKeys: write.deletedKeys,
                 deletedIds: write.deletedIds,
                 deleteKeyColumn: write.deleteKeyColumn,
@@ -851,6 +940,8 @@ export class SourceSyncRunner {
               throw err;
             }
             {
+              if (analyticsResult.rejected === true && analyticsResult.reason === "parameters")
+                await rejectChangedParameters();
               if (isAnalyticsLeaseRejection(analyticsResult)) {
                 stopLeaseLost(analyticsResult.holder);
                 return;
@@ -870,7 +961,13 @@ export class SourceSyncRunner {
 
           // What this page may assert about what still exists. See
           // `pageSnapshot` for why the guard lives in one place.
-          const snapshot = pageSnapshot(source.id, result, log, reportSnapshotAssessment);
+          const snapshot = pageSnapshot(
+            source.id,
+            result,
+            log,
+            reportSnapshotAssessment,
+            membershipInventory !== undefined,
+          );
 
           // Atomic SQLite write — documents + (no tombstones in the
           // structured branch) + snapshot reconcile + cursor in one
@@ -878,7 +975,8 @@ export class SourceSyncRunner {
           // its prior value and the next cycle replays the stored page.
           // The journal remains after the cursor commit until every snapshot
           // is acknowledged, so losing a response cannot lose that work.
-          const writeResult: UpsertWithCursorResponse = pendingStructuredPage?.cursorCommitted
+          const alreadyCommitted = pendingStructuredPage?.cursorCommitted;
+          const writeResult: UpsertWithCursorResponse = alreadyCommitted
             ? { ingested: 0, reconciledDeleted: 0, indexCleanedRows: 0 }
             : await this.gateway.upsertWithCursor({
                 pendingPageId: pendingStructuredPage?.id,
@@ -904,8 +1002,11 @@ export class SourceSyncRunner {
                     ? result.deletedExternalIds
                     : undefined,
                 ...snapshot,
+                snapshotParamsFingerprint: result.snapshotParamsFingerprint,
                 observationId: assertsPresence(snapshot)
-                  ? (pendingStructuredPage?.id ?? `${wipeEpoch ?? "legacy"}:${attemptToken}`)
+                  ? (snapshot.inventoryPage?.id ??
+                    pendingStructuredPage?.id ??
+                    `${wipeEpoch ?? "legacy"}:${attemptToken}`)
                   : undefined,
                 edges: result.edges,
                 hasMore: result.hasMore,
@@ -932,6 +1033,19 @@ export class SourceSyncRunner {
             return;
           }
           if (writeResult.rejected) {
+            if (writeResult.reason === "parameters") await rejectChangedParameters();
+            if (writeResult.reason === "inventory") {
+              if (!pendingStructuredPage || alreadyCommitted || wipeEpoch === undefined) {
+                throw new Error("Gateway rejected inventory after the durable cursor commit");
+              }
+              const discarded = await this.gateway.abandonStructuredPage!(source.id, {
+                id: pendingStructuredPage.id,
+                writeEpoch: wipeEpoch,
+              });
+              if (!discarded.abandoned)
+                throw new Error("Gateway could not discard a stale inventory page");
+              throw new Error("Deletion inventory scope changed; this sync will retry.");
+            }
             if (writeResult.reason === "lease") {
               if (mode === "replicated" && writeResult.deletionDeferred) {
                 stopDeletionDeferred(writeResult.holder);
@@ -944,6 +1058,14 @@ export class SourceSyncRunner {
             stopSuperseded();
             return;
           }
+          if (result.inventoryPage && !alreadyCommitted) {
+            membershipInventory = isMembershipInventoryContext(writeResult.membershipInventory)
+              ? writeResult.membershipInventory
+              : undefined;
+          }
+          // Preserve the durable phase locally too: a postcommit refusal must
+          // never abandon this journal or fetch the provider's page again.
+          if (pendingStructuredPage) pendingStructuredPage.cursorCommitted = true;
           // The page's documents are committed: their previews may follow.
           this.previews?.release(source.id);
           for (const [snapshotIndex, write] of snapshotWrites.entries()) {
@@ -963,9 +1085,12 @@ export class SourceSyncRunner {
               deleteKeyColumn: write.deleteKeyColumn,
               writeEpoch: wipeEpoch,
               observationId,
+              snapshotParamsFingerprint: result.snapshotParamsFingerprint,
               pendingPageId: pendingStructuredPage?.id,
               writeOrdinal: pendingStructuredPage ? writes.length + snapshotIndex : undefined,
             });
+            if (analyticsResult.rejected === true && analyticsResult.reason === "parameters")
+              await rejectChangedParameters();
             if (isAnalyticsLeaseRejection(analyticsResult)) {
               // Keep the cursor-committed journal: a later authorized run
               // finishes this observation before fetching new upstream data.
@@ -973,6 +1098,24 @@ export class SourceSyncRunner {
               return;
             }
             reportSnapshotAbsence(source.id, analyticsResult.absence);
+          }
+          if (snapshot.inventoryPage?.seal) {
+            if (!pendingStructuredPage || wipeEpoch === undefined) {
+              throw new Error("A sealed membership inventory requires a durable source page");
+            }
+            const reconciled = await this.gateway.reconcileMembershipInventory!(source.id, {
+              id: snapshot.inventoryPage.id,
+              pendingPageId: pendingStructuredPage.id,
+              writeEpoch: wipeEpoch,
+            });
+            if (
+              !reconciled.completed ||
+              !isMembershipInventoryContext(reconciled.membershipInventory)
+            ) {
+              throw new Error("Gateway did not complete the sealed membership inventory");
+            }
+            membershipInventory = reconciled.membershipInventory;
+            reportSnapshotAbsence(source.id, reconciled.absence);
           }
           if (pendingStructuredPage) {
             const acknowledged = await this.gateway.acknowledgeStructuredPage!(source.id, {
@@ -1016,7 +1159,7 @@ export class SourceSyncRunner {
           hasMore = result.hasMore;
         } else {
           const sync = () => source.instance.sync(cursor, { signal, run: runOf() });
-          const result =
+          let result =
             wipeEpoch !== undefined && this.gateway.runWithSourceWriteEpoch
               ? await this.gateway.runWithSourceWriteEpoch(source.id, wipeEpoch, sync)
               : await sync();
@@ -1028,6 +1171,14 @@ export class SourceSyncRunner {
             return;
           }
           pageCount++;
+
+          if (
+            result.presentExternalIds !== undefined ||
+            result.presentClaims !== undefined ||
+            result.deletedExternalIds.length > 0
+          ) {
+            result = { ...result, snapshotParamsFingerprint: source.factoryParamsFingerprint };
+          }
 
           // What this page may assert about what still exists. See
           // `pageSnapshot` for why the guard lives in one place.
@@ -1046,6 +1197,7 @@ export class SourceSyncRunner {
             deletedExternalIds:
               result.deletedExternalIds.length > 0 ? result.deletedExternalIds : undefined,
             ...snapshot,
+            snapshotParamsFingerprint: result.snapshotParamsFingerprint,
             observationId: assertsPresence(snapshot)
               ? `${wipeEpoch ?? "legacy"}:${attemptToken}`
               : undefined,
@@ -1068,6 +1220,7 @@ export class SourceSyncRunner {
             return;
           }
           if (writeResult.rejected) {
+            if (writeResult.reason === "parameters") await rejectChangedParameters();
             if (writeResult.reason === "lease") {
               if (mode === "replicated" && writeResult.deletionDeferred) {
                 stopDeletionDeferred(writeResult.holder);

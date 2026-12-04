@@ -3,6 +3,7 @@
 
 import type { DocumentInput, SyncIssue } from "@omnesis/types";
 import type { SnapshotClaim } from "./snapshot.js";
+import type { MembershipInventoryPage } from "./membership-inventory.js";
 import type { EdgeDeclaration } from "@omnesis/core";
 
 /**
@@ -129,6 +130,11 @@ export interface SyncProgress {
 export interface SyncResult<TCursor extends SyncCursor = SyncCursor> {
   /** Documents to upsert */
   documents: DocumentInput[];
+
+  /** Bounded page of a negotiated, staged whole-source membership inventory. */
+  inventoryPage?: MembershipInventoryPage;
+  /** Immutable factory parameter binding stamped by the collector for snapshots and explicit deletions. */
+  snapshotParamsFingerprint?: string;
 
   /** External IDs of documents that were deleted in the source */
   deletedExternalIds: string[];
@@ -384,6 +390,7 @@ export function syncPage<TCursor extends SyncCursor>(
   cursor: TCursor,
   opts?: {
     hasMore?: boolean;
+    inventoryPage?: MembershipInventoryPage;
     deletedExternalIds?: string[];
     presentExternalIds?: string[];
     /** Complete membership inventory, including items outside the content import window. */
@@ -403,6 +410,7 @@ export function syncPage<TCursor extends SyncCursor>(
     documents,
     cursor,
     deletedExternalIds: opts?.deletedExternalIds ?? [],
+    inventoryPage: opts?.inventoryPage,
     presentExternalIds: opts?.presentExternalIds,
     membershipCoverage: opts?.membershipCoverage,
     presentClaims: opts?.presentClaims,

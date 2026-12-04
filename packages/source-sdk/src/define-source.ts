@@ -41,6 +41,7 @@ import { validateContractDeclaration, type SourceContractDeclaration } from "./s
 import { isDerivedFromSchema, toSourceParams } from "./config-schema.js";
 import { nodePathProbe } from "./path-probe-node.js";
 import { executionModeOf, type ExecutionMode } from "./execution-mode.js";
+import type { MembershipInventoryContext } from "./membership-inventory.js";
 import type { ConnectionState } from "./connection-state.js";
 import type { AccountDescriptor } from "./account-descriptor.js";
 import type { AuthResult, AuthSession } from "./auth-session.js";
@@ -174,6 +175,8 @@ export interface SyncRun {
 }
 
 export interface SyncOptions {
+  /** Negotiated staged inventory checkpoint; absent on older gateways. */
+  membershipInventory?: MembershipInventoryContext;
   /**
    * Aborts when the source stops mid-sync or its wall-clock timeout expires.
    *
@@ -233,6 +236,8 @@ export interface LocalStoreProbeResult {
 export type Unsubscribe = () => void;
 
 export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
+  /** Opt in to bounded, whole-source membership pages after gateway negotiation. */
+  supportsMembershipInventory?: true;
   /** Offline credential assessment for a standalone source with its own connection. */
   credentialState?(): Promise<ConnectionState>;
   /**

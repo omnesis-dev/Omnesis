@@ -1842,7 +1842,7 @@ struct AgentComposer: View {
             }
         }
         .onAppear {
-            speech.requestPermissionsIfNeeded()
+            speech.refreshPermissions()
         }
     }
 

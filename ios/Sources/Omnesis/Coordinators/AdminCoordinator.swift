@@ -1267,6 +1267,11 @@ extension AdminCoordinator {
         self.sourceAccentColorByType = sourceAccentColorByType
     }
 
+    @MainActor
+    func installPrivacyPreviewClient(_ client: PrivacyClient) {
+        privacyClient = client
+    }
+
     /// Stamp in a sources-fetch error for previews + snapshot tests
     /// that need to exercise the `GatewayErrorView` branches of
     /// `SourcesView` (first-load failure, inline refresh banner).

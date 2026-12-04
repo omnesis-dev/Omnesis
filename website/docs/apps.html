@@ -1255,9 +1255,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
         <p>
           The Audit screen lists what external agents asked and what left the gateway, and lets the
           phone approve or deny each pending answer. While a decision is waiting, the Audit entry in
-          the menu carries a count, and opening the app presents the pending answer without waiting
-          for a notification tap — once per app session, and again on the next launch if it is still
-          waiting.
+          the menu carries a count. Opening or returning to the app presents a pending review, and a
+          new request can open while the app is already in front. Tapping a privacy-review
+          notification opens the review it names. Each review opens at its approval controls; scroll
+          up to inspect the answer and the reviewer's explanation before deciding. On iOS, speech
+          and microphone permissions are requested when you choose dictation or recording; opening a
+          review does not request them.
         </p>
         <p>
           When an AI agent asks to connect, the phone gets a notification with no details in it. Tap

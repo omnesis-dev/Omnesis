@@ -231,10 +231,17 @@ export default defineProvider<GoogleContext>({
           extractAttachment: host?.extractAttachment,
           isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
           indexDrafts: settings?.indexDrafts !== false,
+          checkExistingExternalIds: host?.checkExistingExternalIds,
+          importPolicy: host?.importPolicy,
+          checkExistingDocumentVersions: host?.checkExistingDocumentVersions,
+          now: host ? () => host.now().getTime() : undefined,
           draftIdentityPath: host ? join(host.stateDir, "gmail-draft-identities.json") : undefined,
           configDir: host?.configDir,
         });
-        return { sync: (cursor, opts) => source.sync(cursor, opts) };
+        return {
+          supportsMembershipInventory: true,
+          sync: (cursor, opts) => source.sync(cursor, opts),
+        };
       },
     },
     {
@@ -337,8 +344,12 @@ export default defineProvider<GoogleContext>({
         const source = new GoogleDriveSource(authFor(ctx, "drive"), accountId, dataCutoff, {
           attachmentConfig,
           extractAttachment: host?.extractAttachment,
+          now: host ? () => host.now().getTime() : undefined,
         });
-        return { sync: (cursor) => source.sync(cursor) };
+        return {
+          supportsMembershipInventory: true,
+          sync: (cursor, opts) => source.sync(cursor, opts),
+        };
       },
     },
     {

@@ -267,7 +267,7 @@ jobs:
       # (and with the default task list in scripts/android-render.sh).
       - name: lane [android-render]
         run: |
-          ./gradlew \
+          $GITHUB_WORKSPACE/scripts/ci/gradlew.sh \
             :app:verifyRoborazziPlayDebug \
             :feature-health:verifyRoborazziDebug \
             :feature-call-log:verifyRoborazziDebug \
@@ -342,11 +342,12 @@ jobs:
           java-version: "17"
 
       # The Gradle cache build-and-test saves for these build files. It runs
-      # before this job, so the exact entry exists by now. Restored, never
-      # saved: this job resolves only the transport and pairing modules' test
-      # dependencies, and a saved entry is never replaced, so one it saved
+      # before this job, so on main the exact entry exists by now. Restored,
+      # never saved: this job resolves only the transport and pairing modules'
+      # test dependencies, and a saved entry is never replaced, so one it saved
       # would serve every later run without the rest.
       - name: Restore Gradle caches
+        id: gradle-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -354,6 +355,14 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties', '.github/workflows/android.yml') }}
           restore-keys: gradle-${{ runner.os }}-${{ runner.arch }}-
+
+      # The exact entry holds every module's unit-test dependencies, these
+      # included, so the E2E resolves offline from it as build-and-test does.
+      # Online, an entry saved days ago makes Gradle check its cached results
+      # with the repositories again before the first task.
+      - name: Resolve offline from an exact Gradle cache entry
+        if: steps.gradle-cache.outputs.cache-hit == 'true'
+        run: echo "OMNESIS_GRADLE_OFFLINE=true" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

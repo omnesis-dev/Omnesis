@@ -156,6 +156,13 @@ fun HomeScaffold(
     val setupPresenting by vm.setupPresenting.collectAsStateWithLifecycle()
     val backStackEntry = nav.currentBackStackEntryAsState().value
     val currentRoute = backStackEntry?.destination?.route
+    // Reading the policy named by a review is part of deciding that review.
+    val approvalContextEntry = when {
+        currentRoute == "privacy/approvals/{approvalId}" -> backStackEntry
+        currentRoute == POLICY_ROUTE_PATTERN &&
+            nav.previousBackStackEntry?.destination?.route == "privacy/approvals/{approvalId}" -> nav.previousBackStackEntry
+        else -> null
+    }
     LaunchedEffect(currentRoute, tasksAvailable, lab.watches) {
         if ((currentRoute == "tasks" && !tasksAvailable) ||
             (currentRoute?.startsWith("watches") == true && !lab.watches)) {
@@ -308,6 +315,11 @@ fun HomeScaffold(
             }
         }
     }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.observePrivacyApprovals()
+        }
+    }
     val latestHasExplicitLaunch by rememberUpdatedState(
         captureRequest != null || searchRequest != null || taskWidgetRequest != null || privacyApprovalRequest != null ||
             accessAuthorizationRequest != null ||
@@ -316,6 +328,7 @@ fun HomeScaffold(
             pairingRequestsRequest != null || tailscaleJoinRequest != null,
     )
     val latestAgentRouteActive by rememberUpdatedState(currentRoute == "agent")
+    val latestApprovalRouteActive by rememberUpdatedState(approvalContextEntry != null)
     val latestRestoreForeground by rememberUpdatedState(
         newValue = {
             val destination = vm.foregroundDestination()
@@ -343,12 +356,15 @@ fun HomeScaffold(
                     // surface is still restored underneath and the approval, when there is
                     // one, is navigated to on top of it.
                     vm.onForegroundStarted(explicitLaunchPending = latestHasExplicitLaunch)
-                    if (!latestHasExplicitLaunch) {
+                    if (!latestHasExplicitLaunch && !latestApprovalRouteActive) {
                         if (vm.setupPresenting.value) foregroundRestoreDeferred = true else latestRestoreForeground()
                     }
                     vm.onForeground()
                 }
-                Lifecycle.Event.ON_STOP -> vm.recordAppBackgrounded(latestAgentRouteActive)
+                Lifecycle.Event.ON_STOP -> {
+                    vm.onForegroundStopped()
+                    vm.recordAppBackgrounded(latestAgentRouteActive)
+                }
                 else -> Unit
             }
         }
@@ -394,6 +410,10 @@ fun HomeScaffold(
         }
     }
 
+    LaunchedEffect(approvalContextEntry) {
+        vm.setReviewingApproval(approvalContextEntry?.arguments?.getString("approvalId"))
+    }
+
     // A tapped privacy notification always lands on the decision it names. Not gated on
     // experimental mode: an Answer integration can require an operator decision in normal
     // operation, and a banner the user can tap must always land somewhere.
@@ -410,10 +430,12 @@ fun HomeScaffold(
     }
 
     // The queue read on becoming active, once it has an answer. An explicit launch names its
-    // own destination and wins — whether it is still on its bus or was handled earlier in
-    // this foreground — so the offer is dropped rather than stacked on top of it.
-    LaunchedEffect(pendingApprovalToPresent, setupPresenting) {
-        if (vm.setupPresenting.value || pendingApprovalToPresent == null) return@LaunchedEffect
+    // own destination and fences reads started before it. Capture keeps its microphone and
+    // unsaved draft; the waiting offer is handled as soon as the capture screen closes.
+    LaunchedEffect(pendingApprovalToPresent, setupPresenting, currentRoute) {
+        if (vm.setupPresenting.value || pendingApprovalToPresent == null ||
+            currentRoute?.startsWith("capture") == true
+        ) return@LaunchedEffect
         val approvalId = vm.takePendingApprovalToPresent(
             explicitLaunchPending = latestHasExplicitLaunch,
         ) ?: return@LaunchedEffect

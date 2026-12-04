@@ -8,6 +8,7 @@ import {
   type ChildProcessWithoutNullStreams,
 } from "node:child_process";
 import { PassThrough, type Readable, type Writable } from "node:stream";
+import { ProcessOutput, type ProcessOutputConsumer } from "./process-output.js";
 import type { WindowsJobControl } from "./windows-job-control.js";
 
 export interface WindowsJobOptions {
@@ -23,6 +24,8 @@ export interface WindowsJobOptions {
   captureStdout?: boolean;
   stdout?: "capture" | "inherit" | "ignore";
   onStderr?: (bytes: Uint8Array) => void;
+  /** Bounded acknowledged stdout instead of whole-output capture. */
+  onStdout?: ProcessOutputConsumer;
 }
 
 export interface WindowsJobResult {
@@ -30,7 +33,7 @@ export interface WindowsJobResult {
   signal: string | null;
   stdout: Uint8Array;
   stderr: string;
-  failure?: "spawn" | "timeout" | "aborted";
+  failure?: "spawn" | "timeout" | "aborted" | "output";
   failureMessage?: string;
   /** Present when owned-process join failed; a rejected promise may carry an undefined reason. */
   cleanupFailure?: unknown;
@@ -232,7 +235,6 @@ export function runWindowsOwnedProcess(
   control?: WindowsJobControl,
 ): Promise<WindowsJobResult> {
   return new Promise((resolve, reject) => {
-    const stdout: Buffer[] = [];
     let stderr = "";
     let ready = false;
     let failure: WindowsJobResult["failure"];
@@ -243,17 +245,16 @@ export function runWindowsOwnedProcess(
     let publicationError: unknown;
     let publicationFailed = false;
     let proc: JobProcess | undefined;
-    let timer: NodeJS.Timeout | undefined;
     let inputStopTimer: NodeJS.Timeout | undefined;
     const finish = (code: number | null, signal: string | null): void => {
       if (finished) return;
       finished = true;
-      clearTimeout(timer);
       clearTimeout(inputStopTimer);
       opts.inputStream?.removeListener("error", onInputError);
-      opts.signal?.removeEventListener("abort", onAbort);
       if (proc?.stdin && opts.inputStream) opts.inputStream.unpipe(proc.stdin);
       if (publicationFailed) {
+        output.stop();
+        opts.signal?.removeEventListener("abort", onAbort);
         reject(
           !cleanupFailed
             ? publicationError
@@ -268,19 +269,23 @@ export function runWindowsOwnedProcess(
         failure = "spawn";
         failureMessage = stderr || "Windows process helper exited before starting the program";
       }
-      resolve({
-        exitCode: failure ? null : code,
-        signal,
-        stdout: Buffer.concat(stdout),
-        stderr,
-        ...(failure ? { failure } : {}),
-        ...(failureMessage ? { failureMessage } : {}),
-        ...(cleanupFailed ? { cleanupFailure } : {}),
+      void output.finish(failure !== undefined).then((stdout) => {
+        opts.signal?.removeEventListener("abort", onAbort);
+        resolve({
+          exitCode: failure ? null : code,
+          signal,
+          stdout,
+          stderr,
+          ...(failure ? { failure } : {}),
+          ...(failureMessage ? { failureMessage } : {}),
+          ...(cleanupFailed ? { cleanupFailure } : {}),
+        });
       });
     };
-    const stop = (reason: "timeout" | "aborted"): void => {
+    const stop = (reason: "timeout" | "aborted" | "output"): void => {
       failure ??= reason;
-      proc?.kill("SIGKILL");
+      output.stop();
+      if (!finished) proc?.kill("SIGKILL");
     };
     const onAbort = (): void => stop("aborted");
     const onInputError = (): void => {
@@ -303,7 +308,15 @@ export function runWindowsOwnedProcess(
         },
       );
     };
-    if (opts.timeoutMs !== undefined) timer = setTimeout(() => stop("timeout"), opts.timeoutMs);
+    const output = new ProcessOutput({
+      timeoutMs: opts.timeoutMs,
+      consume: opts.onStdout,
+      timeout: () => stop("timeout"),
+      consumerFailed: (error) => {
+        failureMessage = error instanceof Error ? error.message : String(error);
+        stop("output");
+      },
+    });
     if (opts.signal?.aborted) {
       failure = "aborted";
       finishWithoutChild();
@@ -350,9 +363,10 @@ export function runWindowsOwnedProcess(
         failureMessage = error instanceof Error ? error.message : String(error);
       },
     );
-    proc.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
+    output.attach(proc.stdout);
     proc.stderr?.on("data", (bytes: Buffer) => {
-      stderr += bytes.toString("utf8").slice(0, STDERR_LIMIT - stderr.length);
+      if (opts.onStdout) stderr = (stderr + bytes.toString("utf8")).slice(-STDERR_LIMIT);
+      else stderr += bytes.toString("utf8").slice(0, STDERR_LIMIT - stderr.length);
       opts.onStderr?.(bytes);
     });
     proc.on("error", (error) => {

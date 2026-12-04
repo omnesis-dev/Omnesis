@@ -102,6 +102,8 @@ function brokeredReauthHint(sourceId: string, providerId?: string): string {
 
 /** A registered source combining definition metadata with a live instance. */
 export interface RegisteredSource {
+  /** Immutable raw parameter and effective import-policy binding captured before construction. */
+  readonly factoryParamsFingerprint?: string;
   id: SourceId;
   account?: AccountDescriptor;
   name: string;

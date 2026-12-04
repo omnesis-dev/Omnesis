@@ -726,6 +726,68 @@ describe("seeded-state artifacts", () => {
     },
   );
 
+  it.each(["default policy", "explicit allowlist"])(
+    "retains staged membership schema without cloning inventory authority with %s",
+    (policy) => {
+      const root = mkdtempSync(join(tmpdir(), "omnesis-seeded-inventories-"));
+      temporaryDirectories.push(root);
+      const sourcePath = join(root, "source.db");
+      const seedPath = join(root, "seed.json");
+      const artifact = join(root, "artifact");
+      writeFileSync(seedPath, '{"universe":"fictional-inventory"}\n');
+      const source = createDatabase(sourcePath);
+      source.exec(`INSERT INTO membership_inventory_scopes VALUES('fictional:source','generation','fingerprint','device','stage');
+        INSERT INTO membership_inventory_stages(id,source_id,provider_id,device_id,generation,sealed,reconciled,updated_at) VALUES('stage','fictional:source','fictional','device','generation',1,1,1);
+        INSERT INTO membership_inventory_items VALUES('stage','private-membership-id');
+        INSERT INTO membership_inventory_pages(stage_id,sequence,digest) VALUES('stage',0,'receipt-digest');`);
+      const names = [
+        "applied_migrations",
+        "membership_inventory_scopes",
+        "membership_inventory_stages",
+        "membership_inventory_items",
+        "membership_inventory_pages",
+      ];
+      const schema = source
+        .prepare(
+          "SELECT type,name,sql FROM sqlite_schema WHERE tbl_name LIKE 'membership_inventory_%' AND type IN ('table','index') ORDER BY type,name",
+        )
+        .all();
+      source.close();
+      const tables =
+        policy === "default policy" ? names.map((name) => seededStateTableSpec(name, [])) : names;
+      const manifest = createSeededStateArtifact(
+        {
+          formatVersion: 1,
+          productVersion: "0.8.1",
+          schemaVersion: LATEST_SCHEMA_VERSION,
+          seed: { name: "fictional-inventory", inputs: [{ name: "seed.json", path: seedPath }] },
+          databases: [{ source: sourcePath, target: "omnesis.db", tables }],
+        },
+        artifact,
+      );
+      const output = openFixtureDatabase(join(artifact, "omnesis.db"), { readonly: true });
+      expect(
+        output
+          .prepare(
+            "SELECT type,name,sql FROM sqlite_schema WHERE tbl_name LIKE 'membership_inventory_%' AND type IN ('table','index') ORDER BY type,name",
+          )
+          .all(),
+      ).toEqual(schema);
+      expect(schema.some((entry) => entry.type === "index" && entry.sql !== null)).toBe(true);
+      for (const name of names.slice(1)) {
+        expect(output.prepare(`SELECT count(*) FROM ${name}`).pluck().get()).toBe(0);
+        expect(manifest.databases[0].rowCounts[name]).toBe(0);
+      }
+      expect(
+        output
+          .prepare("SELECT key FROM applied_migrations WHERE key=?")
+          .pluck()
+          .get("2026-12-03-staged-membership-inventories"),
+      ).toBe("2026-12-03-staged-membership-inventories");
+      output.close();
+    },
+  );
+
   it("retains operational schemas but resets reconciliation and cleanup work", () => {
     const root = mkdtempSync(join(tmpdir(), "omnesis-seeded-absence-"));
     temporaryDirectories.push(root);

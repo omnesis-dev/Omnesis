@@ -146,28 +146,46 @@ describe("portable Node CI bootstrap", () => {
     60_000,
   );
 
-  test("platform source loads without workspace aliases and removes the sibling resolver afterward", async () => {
-    const f = fixture(["ok"], { clean: true });
-    const root = join(f.checkout, "packages/platform/src");
-    writeFileSync(join(root, "after-bootstrap.ts"), "export default 1");
-    const script = `import {bootstrapWindowsPlatform} from ${JSON.stringify(pathToFileURL(join(f.checkout, "scripts/lib/bootstrap-platform.mjs")).href)};
-      const mod=await bootstrapWindowsPlatform();if(typeof mod.runWindowsJob!=='function')process.exit(2);
+  test.each([
+    ["windows-job.ts", "runWindowsJob"],
+    ["windows-process.ts", "snapshotWindowsProcesses"],
+    ["windows-private-file.ts", "readWindowsPrivateFile"],
+  ])(
+    "platform %s loads with native strip-only Node without workspace aliases",
+    async (entry, exported) => {
+      const f = fixture(["ok"], { clean: true });
+      const root = join(f.checkout, "packages/platform/src");
+      writeFileSync(join(root, "after-bootstrap.ts"), "export default 1");
+      const script = `import {bootstrapWindowsPlatform} from ${JSON.stringify(pathToFileURL(join(f.checkout, "scripts/lib/bootstrap-platform.mjs")).href)};
+      const mod=await bootstrapWindowsPlatform(${JSON.stringify(entry)});if(typeof mod[${JSON.stringify(exported)}]!=='function')process.exit(2);
       try{await import(${JSON.stringify(pathToFileURL(join(root, "after-bootstrap.js")).href)});process.exit(3)}catch(e){if(e.code!=='ERR_MODULE_NOT_FOUND')throw e}`;
-    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
-      cwd: f.root,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stderr = "";
-    child.stderr.on("data", (bytes) => {
-      stderr += bytes;
-    });
-    const code = await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("close", resolve);
-    });
-    expect(code, stderr).toBe(0);
-    expect(existsSync(join(f.checkout, "node_modules"))).toBe(false);
-  });
+      const child = spawn(
+        process.execPath,
+        [
+          "--no-experimental-transform-types",
+          "--experimental-strip-types",
+          "--input-type=module",
+          "-e",
+          script,
+        ],
+        {
+          cwd: f.root,
+          env: { ...process.env, NODE_OPTIONS: "" },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      let stderr = "";
+      child.stderr.on("data", (bytes) => {
+        stderr += bytes;
+      });
+      const code = await new Promise((resolve, reject) => {
+        child.once("error", reject);
+        child.once("close", resolve);
+      });
+      expect(code, stderr).toBe(0);
+      expect(existsSync(join(f.checkout, "node_modules"))).toBe(false);
+    },
+  );
 
   test.each(["shutdown", "disconnect"])(
     "%s joins descendants before deleting isolated headers",

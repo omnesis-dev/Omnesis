@@ -687,6 +687,13 @@
           <code>verbose_json</code>).
         </p>
         <p>
+          Voice separation and enrolment decode compressed audio in bounded parts. Long clips keep
+          their original timeline, and voices are grouped across all parts together. The decoder’s
+          active-work budget pauses while a part is processed; the whole separation has a six-hour
+          processing budget, and starting or running one voice-model request has a five-minute
+          limit.
+        </p>
+        <p>
           To have your own voice recognised, also set <code>inference.recordings.selfVoice</code> to
           <code>"match"</code>. The portal's <strong>Recordings</strong> page then shows
           <strong>Your voice</strong>: read the passage it shows aloud for at least 20 seconds, with

@@ -40,6 +40,22 @@ export function captureAbsenceImportPolicy(
   };
 }
 
+/** Resolve factory import settings with the same source/member precedence as ingestion. */
+export function effectiveAbsenceImportConfig(
+  config: AbsenceImportPolicy["config"],
+  sourceId: string,
+  row: Record<string, unknown>,
+  member: Record<string, unknown>,
+): AbsenceImportPolicy["config"] {
+  const maxAge = typeof member.maxAge === "string" ? member.maxAge : row.maxAge;
+  return typeof maxAge === "string"
+    ? {
+        ...config,
+        sources: { ...config.sources, [sourceId]: { ...config.sources?.[sourceId], maxAge } },
+      }
+    : config;
+}
+
 export function resolveAbsenceImportWindow(
   db: Db,
   sourceId: string,
@@ -65,17 +81,7 @@ export function resolveAbsenceImportWindow(
     sourceConfig === null
       ? {}
       : sourcesConfigCodec.parseWithFallback(sourceConfig, { rowId: sourceId });
-  const maxAge = typeof member.maxAge === "string" ? member.maxAge : row.maxAge;
-  const config =
-    typeof maxAge === "string"
-      ? {
-          ...policy.config,
-          sources: {
-            ...policy.config.sources,
-            [sourceId]: { ...policy.config.sources?.[sourceId], maxAge },
-          },
-        }
-      : policy.config;
+  const config = effectiveAbsenceImportConfig(policy.config, sourceId, row, member);
   return {
     sourceId,
     cutoff: getSourceCutoffDate(config, sourceId),

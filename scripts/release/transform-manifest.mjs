@@ -129,7 +129,7 @@ export function transformManifest(pkg, version, opts = {}) {
   // LICENSE (AGPL-3.0-or-later), which every dev package.json also declares.
   out.license = "AGPL-3.0-or-later";
   out.repository = { type: "git", url: "git+https://github.com/omnesis-dev/Omnesis.git" };
-  out.engines = { node: ">=24.0.0" };
+  out.engines = { node: ">=24.22.1 <25 || >=26.12.1" };
   out.publishConfig = { access: opts.access ?? "restricted" };
 
   return out;

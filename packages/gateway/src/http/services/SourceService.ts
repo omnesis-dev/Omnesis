@@ -1375,6 +1375,11 @@ export class SourceService {
     return effective;
   }
 
+  /** Staged metadata is portable across attempts, never across lease grants. */
+  membershipInventoryLeaseGeneration(sourceId: string): string | undefined {
+    return this.deps.syncLease?.generationOf(sourceId);
+  }
+
   /**
    * The `sync_state` row a caller's cursor traffic is scoped to.
    *

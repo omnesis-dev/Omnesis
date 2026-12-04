@@ -6,7 +6,7 @@ Giscus comments and reactions. There is no RSS feed.
 
 ## Write and publish
 
-Use Node 24 or newer. From the repository root:
+Use the Node version in the repository’s `.nvmrc`, or another supported version from the root `package.json`. From the repository root:
 
 ```sh
 npm ci --prefix scripts/blog --ignore-scripts --no-audit --no-fund

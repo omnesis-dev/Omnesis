@@ -3,9 +3,6 @@
 
 package dev.omnesis.android.ui.home
 
-import dev.omnesis.android.transport.dto.PrivacyApprovalSummary
-import dev.omnesis.android.transport.dto.PrivacyApprovalsPage
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,7 +27,6 @@ class PrivacyLaunchPolicyTest {
         presentation.beginForeground()
 
         assertFalse(presentation.present(null, explicitLaunchPending = false))
-        assertTrue(presentation.canOffer)
     }
 
     /** A launch still waiting on its bus names its own destination; the offer is dropped. */
@@ -51,83 +47,69 @@ class PrivacyLaunchPolicyTest {
     fun anExplicitLaunchHandledBeforeTheReplyArrivesStillWins() {
         val presentation = PendingApprovalPresentation()
         presentation.beginForeground()
-        assertTrue(presentation.canOffer)
+        val readRevision = presentation.revision
         presentation.recordExplicitLaunch()
 
-        assertFalse(presentation.present("approval-other", explicitLaunchPending = false))
-        // The session's single presentation was not spent by the dropped offer.
-        assertTrue(presentation.canOffer)
+        assertFalse(presentation.present("approval-other", explicitLaunchPending = false, readRevision = readRevision))
+        // Only reads begun before the explicit destination are fenced.
     }
 
     @Test
     fun aDroppedOfferKeepsThePresentationForTheNextForeground() {
         val presentation = PendingApprovalPresentation()
         presentation.beginForeground()
+        val readRevision = presentation.revision
         presentation.recordExplicitLaunch()
-        assertFalse(presentation.present("approval-example", explicitLaunchPending = false))
+        assertFalse(presentation.present("approval-example", explicitLaunchPending = false, readRevision = readRevision))
 
         presentation.beginForeground()
         assertTrue(presentation.present("approval-example", explicitLaunchPending = false))
     }
 
     @Test
-    fun onePresentationPerSessionSurvivesANewForeground() {
+    fun aPendingAnswerIsPresentedAgainOnTheNextForeground() {
         val presentation = PendingApprovalPresentation()
         presentation.beginForeground()
         assertTrue(presentation.present("approval-example", explicitLaunchPending = false))
-
-        presentation.beginForeground()
-        assertFalse(presentation.canOffer)
         assertFalse(presentation.present("approval-example", explicitLaunchPending = false))
+        presentation.beginForeground()
+        assertTrue(presentation.present("approval-example", explicitLaunchPending = false))
     }
 
     @Test
-    fun theOldestHeldAnswerIsTheOneRowWhenOnlyOneIsWaiting() = runTest {
-        val fetched = mutableListOf<String?>()
-        val oldest = oldestPendingApprovalId(
-            first = page(listOf("approval-only"), totalCount = 1),
-        ) { cursor -> fetched += cursor; page(emptyList(), totalCount = 1) }
-
-        assertEquals("approval-only", oldest)
-        assertEquals(emptyList<String?>(), fetched)
-    }
-
-    /** The gateway lists newest first, so the tail of the queue is the decision about to expire. */
-    @Test
-    fun theOldestHeldAnswerIsTheTailOfANewestFirstQueue() = runTest {
-        val fetched = mutableListOf<String?>()
-        val oldest = oldestPendingApprovalId(
-            first = page(listOf("approval-newest"), totalCount = 3),
-        ) { cursor ->
-            fetched += cursor
-            page(listOf("approval-newest", "approval-middle", "approval-oldest"), totalCount = 3)
-        }
-
-        assertEquals("approval-oldest", oldest)
-        assertEquals(listOf<String?>(null), fetched)
+    fun aDifferentAnswerCanArriveWhileTheAppStaysOpen() {
+        val presentation = PendingApprovalPresentation()
+        presentation.beginForeground()
+        assertTrue(presentation.present("approval-first", explicitLaunchPending = false))
+        assertTrue(presentation.present("approval-next", explicitLaunchPending = false))
     }
 
     @Test
-    fun aQueueLongerThanOnePageIsWalkedToItsTail() = runTest {
-        val oldest = oldestPendingApprovalId(
-            first = page(listOf("approval-1"), totalCount = 4),
-        ) { cursor ->
-            when (cursor) {
-                null -> page(listOf("approval-1", "approval-2"), totalCount = 4, nextCursor = "after-2")
-                "after-2" -> page(listOf("approval-3", "approval-4"), totalCount = 4)
-                else -> error("unexpected cursor $cursor")
-            }
-        }
-
-        assertEquals("approval-4", oldest)
+    fun anExplicitLaunchDoesNotSuppressLaterNewRequests() {
+        val presentation = PendingApprovalPresentation()
+        presentation.beginForeground()
+        presentation.recordExplicitLaunch()
+        assertTrue(presentation.present("approval-next", explicitLaunchPending = false))
     }
 
-    private fun page(ids: List<String>, totalCount: Int, nextCursor: String? = null) =
-        PrivacyApprovalsPage(
-            approvals = ids.map { PrivacyApprovalSummary(id = it, status = "pending") },
-            nextCursor = nextCursor,
-            totalCount = totalCount,
-        )
+    @Test
+    fun alternatingQueueRowsDoNotReopenAnAlreadyPresentedRequest() {
+        val presentation = PendingApprovalPresentation()
+        presentation.beginForeground()
+        assertTrue(presentation.present("approval-a", false))
+        assertTrue(presentation.present("approval-b", false))
+        assertFalse(presentation.present("approval-a", false))
+    }
+
+    @Test
+    fun theNextUnseenRequestRemainsReachableWithoutWalkingAnotherPage() {
+        val presentation = PendingApprovalPresentation()
+        presentation.beginForeground()
+        presentation.markPresented("approval-new")
+        assertEquals("approval-older", presentation.nextUnpresented(listOf("approval-new", "approval-older")))
+        presentation.markPresented("approval-older")
+        assertEquals(null, presentation.nextUnpresented(listOf("approval-new", "approval-older")))
+    }
 
     @Test
     fun theBadgeCountsHeldAnswersOnAStockGateway() {

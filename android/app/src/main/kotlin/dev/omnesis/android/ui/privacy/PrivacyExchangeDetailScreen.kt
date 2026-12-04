@@ -4,6 +4,8 @@
 package dev.omnesis.android.ui.privacy
 
 import android.content.Intent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -366,10 +368,7 @@ private fun PrivacyExchangeDetailBody(
 
 /* ── One approval, opened by id ───────────────────────────────────────────── */
 
-/**
- * Kept so a link minted before the review card moved onto the landing feed — a
- * push notification, a bookmark — still lands on the decision it names.
- */
+/** A notification or automatic foreground presentation opens the exact held answer. */
 @Composable
 fun PrivacyApprovalScreen(
     onBack: () -> Unit,
@@ -379,6 +378,15 @@ fun PrivacyApprovalScreen(
     vm: PrivacyApprovalViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(vm, lifecycleOwner) {
+        var firstStart = true
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (!firstStart) vm.refreshOnResume()
+            firstStart = false
+            kotlinx.coroutines.awaitCancellation()
+        }
+    }
     PrivacyApprovalContent(
         state = state,
         onBack = onBack,
@@ -407,6 +415,14 @@ fun PrivacyApprovalContent(
 ) {
     val c = OmTheme.colors
     val detail = state.detail
+    val scroll = rememberScrollState()
+    var focusedApproval by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(detail?.id, scroll.maxValue) {
+        if (detail?.status == "pending" && focusedApproval != detail.id && scroll.maxValue > 0) {
+            scroll.scrollTo(scroll.maxValue)
+            focusedApproval = detail.id
+        }
+    }
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -445,22 +461,19 @@ fun PrivacyApprovalContent(
                     onRetry = onRetry,
                     onOpenSettings = onOpenSettings,
                 )
-                detail != null && detail.status == "pending" -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(OmSpacing.lg),
+                detail != null && detail.status == "pending" -> Column(
+                    Modifier.fillMaxSize().verticalScroll(scroll).padding(OmSpacing.lg),
                     verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
                 ) {
-                    item("card") {
-                        PrivacyReviewCard(
-                            exchange = approvalAsExchange(detail),
-                            busy = state.resolving?.substringAfterLast(':'),
-                            error = state.actionError,
-                            onApprove = onApprove,
-                            onDeny = onDeny,
-                            onOpenPolicy = onOpenPolicy,
-                            catalog = catalog,
-                        )
-                    }
+                    PrivacyReviewCard(
+                        exchange = approvalAsExchange(detail),
+                        busy = state.resolving?.substringAfterLast(':'),
+                        error = state.actionError,
+                        onApprove = onApprove,
+                        onDeny = onDeny,
+                        onOpenPolicy = onOpenPolicy,
+                        catalog = catalog,
+                    )
                 }
                 detail != null -> Column(
                     Modifier.fillMaxSize().padding(OmSpacing.lg),

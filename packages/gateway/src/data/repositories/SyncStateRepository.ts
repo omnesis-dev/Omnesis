@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { invalidateMembershipInventory } from "./MembershipInventoryRepository.js";
 import { clearRestoredClaims } from "./ReplicaDeletionClaimRepository.js";
 import { clearPendingSourcePages } from "./PendingSourcePageRepository.js";
 import { setSourceAccount } from "./SourceAccountRepository.js";
@@ -61,6 +62,7 @@ export function getWipeEpoch(db: Db, sourceId: string, deviceId = ""): number {
  */
 export function bumpWipeEpoch(db: Db, sourceId: string, deviceId?: string): void {
   clearPendingSourcePages(db, sourceId, deviceId);
+  invalidateMembershipInventory(db, sourceId, deviceId === "" ? undefined : deviceId);
   if (deviceId === undefined) {
     db.prepare(
       "INSERT OR IGNORE INTO source_wipe_epoch (source_id, device_id, epoch) VALUES (?, '', 0)",
@@ -243,13 +245,14 @@ export function revokeSyncAttempt(
   expectedEpoch: number,
   deviceId = "",
 ): boolean {
-  return (
+  const revoked =
     db
       .prepare(
         "UPDATE source_wipe_epoch SET epoch = epoch + 1 WHERE source_id = ? AND device_id = ? AND epoch = ?",
       )
-      .run(sourceId, deviceId, expectedEpoch).changes > 0
-  );
+      .run(sourceId, deviceId, expectedEpoch).changes > 0;
+  if (revoked) invalidateMembershipInventory(db, sourceId, deviceId === "" ? undefined : deviceId);
+  return revoked;
 }
 
 export function setSyncState(

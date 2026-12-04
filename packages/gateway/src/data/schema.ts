@@ -61,6 +61,7 @@ import {
   createSourceModeTransitionTable,
 } from "./repositories/SourceModeTransitionRepository.js";
 import { createSourceMemberConfigContractTable } from "./repositories/SourceMemberConfigContractRepository.js";
+import { createMembershipInventoryTables } from "./repositories/MembershipInventoryRepository.js";
 import { createReplicaDeletionClaimsTable } from "./repositories/ReplicaDeletionClaimRepository.js";
 import { createDeviceDoctorRunsTable } from "./repositories/DeviceDoctorRunRepository.js";
 import { createAppliedMigrationsTable } from "./keyed-migrations.js";
@@ -593,6 +594,7 @@ function runSchemaSetupInTxn(db: Db): void {
   createSourceModeTransitionTable(db);
   createSourceModeTransitionPublicationTable(db);
   createReplicaDeletionClaimsTable(db);
+  createMembershipInventoryTables(db);
 
   // Durable removal tombstones for push sources (browser, Apple Health,
   // Health Connect). A push source is operated by the device, not the

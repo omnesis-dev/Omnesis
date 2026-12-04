@@ -2,16 +2,18 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
-  protectedByImportWindow,
-  resolveAbsenceImportWindow,
-  type AbsenceImportPolicy,
-} from "./import-window.js";
-import {
   listRestorerMembershipEvidence,
   readRestorerSnapshotScope,
   type RestorerSnapshot,
 } from "../data/repositories/ReplicaDeletionClaimRepository.js";
+import {
+  protectedByImportWindow,
+  resolveAbsenceImportWindow,
+  type AbsenceImportPolicy,
+} from "./import-window.js";
+import { snapshotParamsMatch, type SnapshotParamsBinding } from "./snapshot-binding.js";
 import type { Db } from "../data/types.js";
+
 
 const METADATA_READ_CHUNK = 500;
 
@@ -29,8 +31,11 @@ export function planRestorerSnapshot(
   membershipCoverage?: "all-history",
   allHistoryPartitions?: readonly string[],
   claimedPartitions?: readonly string[],
+  snapshotParamsBinding?: SnapshotParamsBinding,
 ): RestorerSnapshot {
   return db.transaction(() => {
+    if (!snapshotParamsMatch(db, sourceId, snapshotParamsBinding))
+      return { named: [], omitted: [], snapshotParamsBinding };
     const scope = readRestorerSnapshotScope(db, providerId, sourceId, streamId);
     const importWindow = resolveAbsenceImportWindow(db, sourceId, policy, deviceId);
     const evidence = listRestorerMembershipEvidence(db, providerId, sourceId, deviceId);
@@ -77,6 +82,7 @@ export function planRestorerSnapshot(
       }
     }
     return {
+      snapshotParamsBinding,
       scope,
       importWindow,
       importProtected: [...protectedIds],

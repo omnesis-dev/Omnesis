@@ -587,6 +587,32 @@ extension NotificationRouterTests {
         XCTAssertEqual(recorder.targets.count, 1)
     }
 
+    func testForegroundApprovalInvalidatesWithoutReplacingTheCurrentReview() {
+        let delegate = OmnesisAppDelegate()
+        let router = NotificationRouter()
+        let recorder = TargetRecorder()
+        delegate.onDidReceiveTarget = { recorder.record($0) }
+        let invalidated = expectation(description: "approval discovery invalidated")
+        delegate.onDidReceiveForegroundApproval = { invalidated.fulfill() }
+        router.pendingTarget = .privacyApproval(approvalId: "approval-current")
+        delegate.handleForegroundNotification(userInfo: [
+            "omnesis": ["kind": "privacy-approval", "approvalId": "approval-next"],
+        ])
+        XCTAssertTrue(recorder.targets.isEmpty)
+        XCTAssertEqual(router.pendingTarget, .privacyApproval(approvalId: "approval-current"))
+        wait(for: [invalidated], timeout: 0.1)
+    }
+
+    func testPrivacyTapBeforeBindingDrainsImmediatelyWithoutStatusOrBadge() {
+        let delegate = OmnesisAppDelegate()
+        let recorder = TargetRecorder()
+        delegate.handleNotificationTap(userInfo: [
+            "omnesis": ["kind": "privacy-approval", "approvalId": "approval-example"],
+        ])
+        delegate.onDidReceiveTarget = { recorder.record($0) }
+        XCTAssertEqual(recorder.targets, [.privacyApproval(approvalId: "approval-example")])
+    }
+
     func testHandleNotificationTapIgnoresUnrecognisedPayloads() {
         let delegate = OmnesisAppDelegate()
         let recorder = TargetRecorder()
