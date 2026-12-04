@@ -70,11 +70,13 @@ interface SearchResult {
   title: string;
   score: number;
   sourceId?: string;
+  scoreBreakdown?: { vectorRank?: number; bm25Rank?: number };
 }
 interface VectorStageReport {
   status?: "ran" | "skipped";
   candidates?: number;
   reason?: string;
+  engine?: string;
 }
 interface Bm25StageReport {
   status?: "ran" | "skipped";
@@ -599,12 +601,16 @@ describe("Semantic search quality on the real POST /search pipeline (C12)", () =
     // vector stage actually returns candidates — so quality is never measured
     // on a cold index.
     await waitForVectorReady(harness);
+    process.stdout.write(
+      `\nsearch-quality ready index: ${JSON.stringify(await harness.gatewayJson("/index/stats"))}\n`,
+    );
   }, 300_000);
 
   afterAll(async () => {
     await harness?.destroy();
   }, 30_000);
 
+  // See #1572 — diagnose readiness and Windows semantic ranking drift.
   async function waitForVectorReady(h: SyntheticE2EHarness, timeoutMs = 150_000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -719,7 +725,7 @@ describe("Semantic search quality on the real POST /search pipeline (C12)", () =
       if (goldRank > 0 && goldRank <= K) recallAtK++;
       rows.push(
         `  ${pair.gold.title.padEnd(26)} gold#${String(goldRank || "-").padEnd(3)} ` +
-          `decoy#${decoyRank || "-"}   "${pair.query}"`,
+          `decoy#${decoyRank || "-"} vector#${res.results?.find((r) => r.title === pair.gold.title)?.scoreBreakdown?.vectorRank ?? "-"} engine=${res.stages?.vector?.engine ?? "unknown"}   "${pair.query}"`,
       );
     }
 
