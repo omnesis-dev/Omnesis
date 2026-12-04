@@ -16,30 +16,31 @@ import {
 import { KnowledgeConnections } from "./knowledge-connections.js";
 import { KnowledgeStaleNotice } from "./knowledge-stale-notice.js";
 import { knowledgeHistoryComparisons, KnowledgeHistoryRevision } from "./knowledge-history.js";
+import { t } from "../lib/i18n.js";
 
 export const knowledgePath = (id) => `/portal/debug/brain/knowledge/${encodeURIComponent(id)}`;
 export const knowledgeKinds = [
-  ["", "All knowledge"],
-  ["root", "Life overview"],
-  ["wiki", "Wiki pages"],
-  ["loop", "Loops"],
-  ["doc_annotation", "Document notes"],
-  ["person_annotation", "People notes"],
-  ["observation", "Observations"],
+  ["", { toString() { return t("content.knowledge.kindAll"); } }],
+  ["root", { toString() { return t("content.knowledge.kindRoot"); } }],
+  ["wiki", { toString() { return t("content.knowledge.kindWikiPlural"); } }],
+  ["loop", { toString() { return t("content.knowledge.kindLoopPlural"); } }],
+  ["doc_annotation", { toString() { return t("content.knowledge.kindDocNotePlural"); } }],
+  ["person_annotation", { toString() { return t("content.knowledge.kindPersonNotePlural"); } }],
+  ["observation", { toString() { return t("content.knowledge.kindObsPlural"); } }],
 ];
 export const kindLabel = (kind) =>
   ({
-    root: "Life overview",
-    wiki: "Wiki page",
-    loop: "Loop",
-    doc_annotation: "Document note",
-    person_annotation: "Person note",
-    observation: "Observation",
-  })[kind] ?? "Page";
+    root: t("content.knowledge.kindRoot"),
+    wiki: t("content.knowledge.kindWiki"),
+    loop: t("content.knowledge.kindLoop"),
+    doc_annotation: t("content.knowledge.kindDocNote"),
+    person_annotation: t("content.knowledge.kindPersonNote"),
+    observation: t("content.knowledge.kindObs"),
+  })[kind] ?? t("content.knowledge.kindPage");
 export const readable = (value) => String(value ?? "").replaceAll("_", " ");
 export const dateLabel = (value) =>
   value == null
-    ? "Date unavailable"
+    ? t("content.knowledge.dateUnavailable")
     : new Date(value).toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
@@ -49,13 +50,13 @@ export const knowledgeReferenceHref = internalKnowledgeHref;
 export function KnowledgeBadge({ value }) {
   const label =
     {
-      current: "Up to date with linked evidence",
-      stale: "Needs review",
-      verified: "Verified",
-      unverified: "Not verified",
-      rejected: "Not supported",
-      disputed: "Disputed",
-      unsupported: "Unsupported",
+      current: t("content.knowledge.badgeCurrent"),
+      stale: t("content.knowledge.badgeStale"),
+      verified: t("content.knowledge.badgeVerified"),
+      unverified: t("content.knowledge.badgeUnverified"),
+      rejected: t("content.knowledge.badgeRejected"),
+      disputed: t("content.knowledge.badgeDisputed"),
+      unsupported: t("content.knowledge.badgeUnsupported"),
     }[value] ?? readable(value);
   return html`<span
     class=${`kn-badge kn-badge--${["verified"].includes(value) ? "good" : ["stale", "rejected", "disputed"].includes(value) ? "review" : "neutral"}`}
@@ -72,16 +73,16 @@ export function KnowledgeProse({ text, references = {} }) {
 export function KnowledgeContent({ node, references, onClaim, selectedClaim }) {
   const [mode, setMode] = useState("markdown");
   const claims = node.claims ?? [];
-  return html`<div class="kn-content-mode" role="group" aria-label="Content display">
+  return html`<div class="kn-content-mode" role="group" aria-label=${t("content.knowledge.contentDisplayAria")}>
       <${Segmented}
-        options=${[{ value: "markdown", label: "Markdown" }, { value: "raw", label: "Raw" }]}
+        options=${[{ value: "markdown", label: t("content.knowledge.modeMarkdown") }, { value: "raw", label: t("content.knowledge.modeRaw") }]}
         value=${mode}
         onChange=${setMode}
       />
     </div>
-    ${selectedClaim && !claims.some((claim) => claim.id === selectedClaim) && html`<p class="kn-claim-missing" role="status">The referenced claim is not present in this version of the page.</p>`}
+    ${selectedClaim && !claims.some((claim) => claim.id === selectedClaim) && html`<p class="kn-claim-missing" role="status">${t("content.knowledge.claimMissing")}</p>`}
     ${mode === "raw"
-      ? html`<pre class="kn-code kn-raw-content" aria-label="Raw Markdown"><code>${node.markdown ?? ""}</code></pre>`
+      ? html`<pre class="kn-code kn-raw-content" aria-label=${t("content.knowledge.rawMarkdownAria")}><code>${node.markdown ?? ""}</code></pre>`
       : node.plainText
         ? claimMarkupRanges(node.markdown ?? "", claims).length
           ? html`<${KnowledgeClaimReader}
@@ -92,8 +93,8 @@ export function KnowledgeContent({ node, references, onClaim, selectedClaim }) {
             />`
           : html`<${KnowledgeProse} text=${node.plainText} references=${references} />`
         : html`<div class="kn-empty">
-            <h3>This page is taking shape</h3>
-            <p>Its first synthesis has not been written yet.</p>
+            <h3>${t("content.knowledge.emptySynthesisTitle")}</h3>
+            <p>${t("content.knowledge.emptySynthesisBody")}</p>
           </div>`}`;
 }
 export function KnowledgeDetail({
@@ -117,10 +118,10 @@ export function KnowledgeDetail({
   const selectedField =
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("field");
   const tabs = [
-    ["overview", "Overview"],
-    ["connections", "Connections"],
-    ["history", "History"],
-    ["advanced", "Advanced"],
+    ["overview", t("content.knowledge.tabOverview")],
+    ["connections", t("content.knowledge.tabConnections")],
+    ["history", t("content.knowledge.tabHistory")],
+    ["advanced", t("content.knowledge.tabAdvanced")],
   ];
   return html`<article class="kn-reader">
     <header class="kn-reader-header">
@@ -130,14 +131,14 @@ export function KnowledgeDetail({
       ${!hideTitle && html`<h2>${node.title}</h2>`}
       <${KnowledgeSubjectContext} node=${node} />
       ${headerContent}
-      ${["wiki", "root", "loop"].includes(node.kind) && html`<div class="kn-review-context"><span>${node.metadata?.nextReviewAt == null ? "Review timing: Automatic" : `Next review: ${new Date(node.metadata.nextReviewAt).toLocaleString()}`}</span><${NodeReviewDetails} node=${node} /></div>`}
+      ${["wiki", "root", "loop"].includes(node.kind) && html`<div class="kn-review-context"><span>${node.metadata?.nextReviewAt == null ? t("content.knowledge.reviewTimingAuto") : t("content.knowledge.nextReviewAt", { date: new Date(node.metadata.nextReviewAt).toLocaleString() })}</span><${NodeReviewDetails} node=${node} /></div>`}
       <p class="kn-caption">
-        ${`Updated ${dateLabel(node.updatedAt)}`}${claims.length && !lifecycle.length
-          ? ` · ${verified} of ${claims.length} claims verified`
+        ${t("content.knowledge.updatedAt", { date: dateLabel(node.updatedAt) })}${claims.length && !lifecycle.length
+          ? t("content.knowledge.claimsVerifiedCount", { verified, total: claims.length })
           : ""}
       </p>
     </header>
-    <div class="kn-tabs" aria-label="Page sections">
+    <div class="kn-tabs" aria-label=${t("content.knowledge.pageSectionsAria")}>
       ${tabs.map(
         ([value, label]) =>
           html`<button
@@ -156,8 +157,7 @@ export function KnowledgeDetail({
       html`${node.validity === "stale" &&
       html`<${KnowledgeStaleNotice} causes=${node.staleCauses} />`}${node.kind === "root" &&
       html`<p class="kn-root-note">
-        The compact overview your agents use to stay oriented. Details live in the pages it connects
-        to.
+        ${t("content.knowledge.rootNote")}
       </p>`}${overviewRenderer ? overviewRenderer(html`<${KnowledgeContent}
         key=${node.id} node=${node} references=${references} onClaim=${onClaim} selectedClaim=${selectedClaim}
       />`) : html`<${KnowledgeContent}
@@ -170,18 +170,17 @@ export function KnowledgeDetail({
       />`}
       ${activeTab === "history" &&
       html`<div class="kn-section-intro">
-          <h3>How this page evolved</h3>
+          <h3>${t("content.knowledge.historyHeading")}</h3>
           <p>
-            Previous versions preserve context about earlier understanding. Showing changes for the latest 30
-            saved versions; expand a version to compare it with its predecessor.
+            ${t("content.knowledge.historyIntro")}
           </p>
         </div>
         ${!history.length &&
         !historyLoading &&
         !historyError &&
         html`<div class="kn-empty">
-          <h3>No previous versions</h3>
-          <p>Saved revisions will appear here as this page develops.</p>
+          <h3>${t("content.knowledge.noHistoryTitle")}</h3>
+          <p>${t("content.knowledge.noHistoryBody")}</p>
         </div>`}
         <div class="kn-timeline">
           ${knowledgeHistoryComparisons(history).map(
@@ -194,41 +193,41 @@ export function KnowledgeDetail({
         </div>`}
       ${activeTab === "advanced" &&
       html`<div class="kn-section-intro">
-          <h3>Under the hood</h3>
-          <p>Exact identifiers and metadata for inspecting the maintenance model.</p>
+          <h3>${t("content.knowledge.advancedHeading")}</h3>
+          <p>${t("content.knowledge.advancedIntro")}</p>
         </div>
         ${selectedField &&
-        html`<section class="kn-field-target" aria-label="Referenced field">
-          <h4>Referenced field: ${selectedField}</h4>
+        html`<section class="kn-field-target" aria-label=${t("content.knowledge.referencedFieldAria")}>
+          <h4>${t("content.knowledge.referencedFieldTitle", { field: selectedField })}</h4>
           <pre class="kn-code">
 ${JSON.stringify(
               node.canonicalFields?.[selectedField] ??
-                "This field is not available on the current record.",
+                t("content.knowledge.fieldUnavailable"),
               null,
               2,
             )}</pre
           >
         </section>`}
         <dl class="kn-facts">
-          <dt>Identity</dt>
+          <dt>${t("content.knowledge.factIdentity")}</dt>
           <dd>${node.id}</dd>
-          <dt>Revision</dt>
-          <dd>Edit ${node.revision} · meaning ${node.meaningRevision}</dd>
-          ${!["wiki", "root", "loop"].includes(node.kind) && html`<dt>Next review</dt>
+          <dt>${t("content.knowledge.factRevision")}</dt>
+          <dd>${t("content.knowledge.revisionValue", { revision: node.revision, meaning: node.meaningRevision })}</dd>
+          ${!["wiki", "root", "loop"].includes(node.kind) && html`<dt>${t("content.knowledge.factNextReview")}</dt>
           <dd>
             ${node.metadata?.nextReviewAt == null
-              ? "No explicit review date"
+              ? t("content.knowledge.noExplicitReviewDate")
               : new Date(node.metadata.nextReviewAt).toLocaleString()}
           </dd>`}
         </dl>
         <section>
-          <h4>Canonical fields and review metadata</h4>
+          <h4>${t("content.knowledge.canonicalFieldsHeading")}</h4>
           <pre class="kn-code">
 ${JSON.stringify({ fields: node.canonicalFields, review: node.metadata }, null, 2)}</pre
           >
         </section>
         <section>
-          <h4>Exact claim dependencies</h4>
+          <h4>${t("content.knowledge.exactDependenciesHeading")}</h4>
           <pre class="kn-code">
 ${JSON.stringify({ claims, dependencies: node.dependencies ?? [] }, null, 2)}</pre
           >

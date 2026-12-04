@@ -3,6 +3,7 @@ import { sources } from "./it/sources.js";
 import { settings } from "./it/settings.js";
 import { agent } from "./it/agent.js";
 import { access } from "./it/access.js";
+import { content } from "./it/content.js";
 
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
@@ -16,6 +17,7 @@ export const it = {
   ...settings,
   ...agent,
   ...access,
+  ...content,
   "time.justNow": "adesso",
   "time.never": "mai",
 

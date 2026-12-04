@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { useState, useEffect } from "preact/hooks";
+import { t } from "./i18n.js";
 
 /**
  * Lazy view loader. Returns a component that renders a placeholder until its
@@ -43,13 +44,13 @@ export function lazy(loader) {
     }, []);
     if (failure) {
       return html`<div class="error-card" role="alert">
-        <h2>Couldn't load this page</h2>
-        <p>Check your connection and reload the page to try again.</p>
-        <button type="button" class="btn-secondary" onClick=${() => location.reload()}>Reload</button>
+        <h2>${t("content.lazy.errorTitle")}</h2>
+        <p>${t("content.lazy.errorBody")}</p>
+        <button type="button" class="btn-secondary" onClick=${() => location.reload()}>${t("content.lazy.reload")}</button>
       </div>`;
     }
     if (!Comp) {
-      return html`<div class="lazy-view-loading">Loading…</div>`;
+      return html`<div class="lazy-view-loading">${t("content.lazy.loading")}</div>`;
     }
     return html`<${Comp} ...${props} />`;
   };
