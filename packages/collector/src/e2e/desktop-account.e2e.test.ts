@@ -24,7 +24,7 @@ import {
 } from "./account-enrollment-harness.js";
 import { closeEnrollmentFixture } from "./enrollment-fixture-cleanup.js";
 import { readDesktopStartupObservations } from "./desktop-node-adapter.js";
-import { DesktopRuntimeFixture } from "./desktop-runtime-fixture.js";
+import { DesktopRuntimeFixture, followAccountPages } from "./desktop-runtime-fixture.js";
 import {
   installDesktopAccountBridge,
   readDesktopPrepareProgress,
@@ -147,12 +147,18 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
 
   test("a fresh app discovers no home, claims its own encrypted library and links the real account", async () => {
     expect(
-      await home.interactiveCommand("connect", undefined, async (interaction) => {
-        expect(interaction.kind).toBe("openBrowser");
-        expect(new URL(String(interaction.url)).origin).toBe(world.relayOrigin);
-        await signInOnThisMachine(owner, String(interaction.url));
-        return "continue";
-      }),
+      await home.interactiveCommand(
+        "connect",
+        undefined,
+        async (interaction) => {
+          throw new Error(`A fresh app unexpectedly asked ${interaction.kind}`);
+        },
+        followAccountPages(async (url, interaction) => {
+          expect(interaction).toMatchObject({ stage: "signIn", intent: "find" });
+          expect(new URL(url).origin).toBe(world.relayOrigin);
+          await signInOnThisMachine(owner, url);
+        }),
+      ),
     ).toMatchObject({ phase: "chooseHome" });
     expect(
       await home.command("prepare", { mode: "home" }).catch(async (error: unknown) => {
@@ -174,26 +180,34 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       mode: "home",
       encrypted: true,
     });
+    const stages: unknown[] = [];
+    const openPage = followAccountPages(async (destination, interaction) => {
+      expect(interaction).toMatchObject({ stage: "signIn", intent: "existing" });
+      const pending = (await home.request("/admin/cloud-relay")) as { gatewayId: string };
+      gatewayHostname = hostedGatewayHostname(pending.gatewayId, RELAY_HOST);
+      // Desktop opens the real direct authorize URL, not the printed-code entry page.
+      expect(new URL(destination).origin).toBe(world.relayOrigin);
+      try {
+        await owner.page.goto(destination);
+      } catch {
+        throw new Error("The owned account browser destination could not be opened");
+      }
+      await clickFirst(owner.page, ["Sign in with Passkey", "Verify with Passkey"]);
+      await connectThisGateway(owner.page);
+    });
     const linked = await home.interactiveCommand(
       "connect",
       { intent: "existing", termsAccepted: true },
       async (interaction) => {
-        expect(interaction.kind).toBe("openBrowser");
-        const pending = (await home.request("/admin/cloud-relay")) as { gatewayId: string };
-        gatewayHostname = hostedGatewayHostname(pending.gatewayId, RELAY_HOST);
-        // Desktop opens the real direct authorize URL, not the printed-code entry page.
-        const destination = String(interaction.url);
-        expect(new URL(destination).origin).toBe(world.relayOrigin);
-        try {
-          await owner.page.goto(destination);
-        } catch {
-          throw new Error("The owned account browser destination could not be opened");
-        }
-        await clickFirst(owner.page, ["Sign in with Passkey", "Verify with Passkey"]);
-        await connectThisGateway(owner.page);
-        return "continue";
+        throw new Error(`Connecting an account unexpectedly asked ${interaction.kind}`);
+      },
+      async (interaction) => {
+        if (interaction.kind === "accountConnect") stages.push(interaction.stage);
+        await openPage(interaction);
       },
     );
+    // The app is told the account connected before the command returns.
+    expect(stages.at(-1)).toBe("done");
     if (linked.phase !== "ready") {
       let progress: unknown = "unavailable";
       try {
@@ -350,37 +364,41 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     await installDesktopAccountBridge(joined, {});
     const gateway = sourceGateway;
     let comparisons = 0;
-    const state = await joined.interactiveCommand("connect", undefined, async (interaction) => {
-      if (interaction.kind === "openBrowser") {
-        expect(new URL(String(interaction.url)).origin).toBe(world.relayOrigin);
-        await signInOnThisMachine(owner, String(interaction.url));
-        return "continue";
-      }
-      if (interaction.kind === "chooseGateway") {
-        expect(interaction.choices).toEqual(
-          expect.arrayContaining([expect.objectContaining({ id: gateway.gatewayId })]),
-        );
-        return gateway.gatewayId;
-      }
-      if (interaction.kind === "compareCode") {
-        let requestId: string | undefined;
-        await waitForCondition(
-          async () => {
-            requestId = (await gateway.pendingRequests()).find(
-              (request) =>
-                request.status === "pending" && request.verificationCode === interaction.code,
-            )?.requestId;
-            return requestId !== undefined;
-          },
-          20_000,
-          "the exact joined role's code comparison",
-        );
-        await gateway.decide(requestId!, true);
-        comparisons++;
-        return "approve";
-      }
-      throw new Error("Unexpected mixed-install enrollment interaction");
+    const signIn = followAccountPages(async (url) => {
+      expect(new URL(url).origin).toBe(world.relayOrigin);
+      await signInOnThisMachine(owner, url);
     });
+    const state = await joined.interactiveCommand(
+      "connect",
+      undefined,
+      async (interaction) => {
+        if (interaction.kind === "chooseGateway") {
+          expect(interaction.choices).toEqual(
+            expect.arrayContaining([expect.objectContaining({ id: gateway.gatewayId })]),
+          );
+          return gateway.gatewayId;
+        }
+        if (interaction.kind === "compareCode") {
+          let requestId: string | undefined;
+          await waitForCondition(
+            async () => {
+              requestId = (await gateway.pendingRequests()).find(
+                (request) =>
+                  request.status === "pending" && request.verificationCode === interaction.code,
+              )?.requestId;
+              return requestId !== undefined;
+            },
+            20_000,
+            "the exact joined role's code comparison",
+          );
+          await gateway.decide(requestId!, true);
+          comparisons++;
+          return "approve";
+        }
+        throw new Error("Unexpected mixed-install enrollment interaction");
+      },
+      signIn,
+    );
     expect({ phase: state.phase, mode: state.mode, encrypted: state.encrypted }).toEqual({
       phase: "ready",
       mode: "joined",
@@ -513,9 +531,15 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     await assertHomeRosterUnchanged(source, sourceBefore);
     await connectExactAccountHome(fixture, owner, world.relayOrigin, [managed, source], source);
     await assertHomeRosterUnchanged(managed, managedBefore);
-    const resumed = await existingJoined.interactiveCommand("connect", undefined, async () => {
+    const enrollmentRequested = async () => {
       throw new Error("An approved same-home session unexpectedly requested another enrollment");
-    });
+    };
+    const resumed = await existingJoined.interactiveCommand(
+      "connect",
+      undefined,
+      enrollmentRequested,
+      followAccountPages(enrollmentRequested),
+    );
     expect({ phase: resumed.phase, mode: resumed.mode }).toEqual({
       phase: "ready",
       mode: "joined",

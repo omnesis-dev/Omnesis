@@ -5,7 +5,7 @@ import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { hostedGatewayHostname } from "@omnesis/cloud-relay";
-import { DesktopRuntimeFixture } from "./desktop-runtime-fixture.js";
+import { DesktopRuntimeFixture, followAccountPages } from "./desktop-runtime-fixture.js";
 import { installDesktopAccountBridge } from "./desktop-account-bridge.js";
 import { joinedRequest } from "./desktop-account-mixed-fixture.js";
 import {
@@ -145,49 +145,53 @@ export async function connectExactAccountHome(
 ) {
   let choices = 0,
     comparisons = 0;
-  const state = await fixture.interactiveCommand("connect", undefined, async (interaction) => {
-    if (interaction.kind === "openBrowser") {
-      expect(new URL(String(interaction.url)).origin).toBe(relayOrigin);
-      await signInOnThisMachine(owner, String(interaction.url));
-      return "continue";
-    }
-    if (interaction.kind === "chooseGateway") {
-      choices++;
-      expect(choices).toBe(1);
-      const offered = interaction.choices as { id: string }[];
-      expect(offered.map((choice) => choice.id).sort()).toEqual(
-        homes.map((home) => home.id).sort(),
-      );
-      expect(new Set(offered.map((choice) => choice.id)).size).toBe(2);
-      return selected.id;
-    }
-    if (interaction.kind === "compareCode") {
-      expect(offline).toBe(false);
-      let requestId: string | undefined;
-      await waitForCondition(
-        async () => {
-          const pending = (await selected.request("/admin/cloud-pairing/requests")) as {
-            items: Comparison[];
-          };
-          const matches = pending.items.filter(
-            (item) => item.status === "pending" && item.verificationCode === interaction.code,
-          );
-          expect(matches.length).toBeLessThanOrEqual(1);
-          requestId = matches[0]?.requestId;
-          return requestId !== undefined;
-        },
-        20_000,
-        "the selected home's exact role comparison",
-      );
-      await selected.request("/admin/cloud-pairing/decision", {
-        method: "POST",
-        body: { requestId, approve: true },
-      });
-      comparisons++;
-      return "approve";
-    }
-    throw new Error("Unexpected multiple-home enrollment interaction");
+  const signIn = followAccountPages(async (url) => {
+    expect(new URL(url).origin).toBe(relayOrigin);
+    await signInOnThisMachine(owner, url);
   });
+  const state = await fixture.interactiveCommand(
+    "connect",
+    undefined,
+    async (interaction) => {
+      if (interaction.kind === "chooseGateway") {
+        choices++;
+        expect(choices).toBe(1);
+        const offered = interaction.choices as { id: string }[];
+        expect(offered.map((choice) => choice.id).sort()).toEqual(
+          homes.map((home) => home.id).sort(),
+        );
+        expect(new Set(offered.map((choice) => choice.id)).size).toBe(2);
+        return selected.id;
+      }
+      if (interaction.kind === "compareCode") {
+        expect(offline).toBe(false);
+        let requestId: string | undefined;
+        await waitForCondition(
+          async () => {
+            const pending = (await selected.request("/admin/cloud-pairing/requests")) as {
+              items: Comparison[];
+            };
+            const matches = pending.items.filter(
+              (item) => item.status === "pending" && item.verificationCode === interaction.code,
+            );
+            expect(matches.length).toBeLessThanOrEqual(1);
+            requestId = matches[0]?.requestId;
+            return requestId !== undefined;
+          },
+          20_000,
+          "the selected home's exact role comparison",
+        );
+        await selected.request("/admin/cloud-pairing/decision", {
+          method: "POST",
+          body: { requestId, approve: true },
+        });
+        comparisons++;
+        return "approve";
+      }
+      throw new Error("Unexpected multiple-home enrollment interaction");
+    },
+    signIn,
+  );
   expect(choices).toBe(1);
   if (offline) {
     expect({ phase: state.phase, connection: state.connection === undefined }).toEqual({

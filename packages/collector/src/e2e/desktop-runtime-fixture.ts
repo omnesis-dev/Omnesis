@@ -141,6 +141,27 @@ export function desktopFixtureRetirementFailure(result: {
 }
 
 /** Linux source harness: fixed fake OS credentials, real desktop/core/daemons; native macOS proof is separate. */
+/** A bridge interaction as the native app receives it. */
+export type FixtureInteraction = { id: string; kind: string; [key: string]: unknown };
+/** Kinds the app displays and never answers, matching the native store. */
+const DISPLAYED_INTERACTION_KINDS = new Set(["accountConnect", "ended"]);
+
+/**
+ * Follows the browser steps of account progress the way the app does, opening each page once:
+ * `open` runs for the first display of every distinct sign-in or check page.
+ */
+export function followAccountPages(
+  open: (url: string, interaction: FixtureInteraction) => Promise<void>,
+): (interaction: FixtureInteraction) => Promise<void> {
+  const opened = new Set<string>();
+  return async (interaction) => {
+    if (interaction.kind !== "accountConnect" || typeof interaction.url !== "string") return;
+    if (opened.has(interaction.url)) return;
+    opened.add(interaction.url);
+    await open(interaction.url, interaction);
+  };
+}
+
 export class DesktopRuntimeFixture {
   private constructor(
     readonly root: string,
@@ -403,15 +424,16 @@ export class DesktopRuntimeFixture {
       );
     });
   }
-  /** Real private bridge interactions, without replacing discovery, pairing or account policy. */
+  /**
+   * Real private bridge interactions, without replacing discovery, pairing or account policy.
+   * `interact` answers what the bridge asks; `shown` sees what it only displays (account
+   * progress and the `ended` notice that takes it down), which the app never answers.
+   */
   async interactiveCommand(
     command: string,
     params: unknown,
-    interact: (interaction: {
-      id: string;
-      kind: string;
-      [key: string]: unknown;
-    }) => Promise<unknown>,
+    interact: (interaction: FixtureInteraction) => Promise<unknown>,
+    shown: (interaction: FixtureInteraction) => Promise<void> = async () => {},
   ): Promise<Record<string, unknown>> {
     const child = spawn(this.nodeExecutable, this.bridgeArguments(), {
       cwd: resolve("."),
@@ -458,6 +480,8 @@ export class DesktopRuntimeFixture {
                   typeof interaction.kind !== "string"
                 )
                   throw new Error("Invalid fixture interaction");
+                if (DISPLAYED_INTERACTION_KINDS.has(interaction.kind))
+                  return await shown(interaction);
                 const value = await interact(interaction);
                 child.stdin.write(
                   JSON.stringify({
