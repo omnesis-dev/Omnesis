@@ -26,6 +26,10 @@ export function migrateWatchLifecycle(db: Db): void {
       .map((name) => (subscriptionColumns.some((row) => row.name === name) ? `s.${name}` : "NULL"))
       .join(", ");
     db.transaction(() => {
+      const priorSequence =
+        db
+          .prepare<[], { seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'mcp_events'")
+          .get()?.seq ?? 0;
       db.exec(`
         CREATE TABLE mcp_events_lifecycle (
           sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,6 +55,14 @@ export function migrateWatchLifecycle(db: Db): void {
         CREATE INDEX idx_mcp_events_created ON mcp_events(created_at);
         CREATE INDEX idx_mcp_events_grant_watch ON mcp_events(access_grant_id, watch_id, occurred_at);
       `);
+      // Retention can remove the highest row, or every row. Reusing an issued
+      // sequence would put new events behind a client's persisted cursor.
+      db.prepare(
+        "INSERT INTO sqlite_sequence (name, seq) SELECT 'mcp_events', ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'mcp_events')",
+      ).run(priorSequence);
+      db.prepare(
+        "UPDATE sqlite_sequence SET seq = MAX(COALESCE(seq, 0), ?) WHERE name = 'mcp_events'",
+      ).run(priorSequence);
       const violations = db.prepare("PRAGMA foreign_key_check(mcp_events)").all();
       if (violations.length > 0)
         throw new Error("Watch lifecycle migration failed its foreign key check");
