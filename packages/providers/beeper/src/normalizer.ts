@@ -182,10 +182,13 @@ function describeAttachment(a: BeeperAttachment): string {
   return spoken ? `[${label}] ${spoken}` : `[${label}]`;
 }
 
-/** Beeper returns rich text; markup is converted, plain text passes through. */
+/** A tag, or a character entity: what marks a message body as HTML rather than plain text. */
+const MARKUP = /<\/?[a-z][^>]*>|&(?:[a-z]{2,8}|#\d{1,6}|#x[0-9a-f]{1,5});/i;
+
+/** Beeper returns rich text; markup and entities are converted, plain text passes through. */
 function messageText(message: BeeperMessage): string {
   const raw = (message.text ?? "").trim();
-  const text = /<\/?[a-z][^>]*>/i.test(raw) ? htmlToMarkdown(raw).trim() : raw;
+  const text = MARKUP.test(raw) ? htmlToMarkdown(raw).trim() : raw;
   const title = message.fullTitle?.trim();
   const body = title && !text.includes(title) ? [title, text].filter(Boolean).join("\n") : text;
   return body.length > MAX_MESSAGE_CHARS ? `${body.slice(0, MAX_MESSAGE_CHARS)}…` : body;

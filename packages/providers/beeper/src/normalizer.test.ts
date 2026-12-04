@@ -254,9 +254,11 @@ describe("normalizeChat", () => {
           text: "See <strong>this</strong><br>and reply",
         }),
         message({ timestamp: "2026-03-08T08:01:00.000Z", text: "2 < 3 and 5 > 4" }),
+        message({ timestamp: "2026-03-08T08:02:00.000Z", text: "She said &quot;fine&quot;" }),
       ],
       ctx,
     );
+    expect(doc.content).toContain('She said "fine"');
     expect(doc.content).toContain("**this**");
     expect(doc.content).not.toContain("<strong>");
     expect(doc.content).toContain("2 < 3 and 5 > 4");
