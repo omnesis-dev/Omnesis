@@ -12,6 +12,7 @@ import { isOpenableExternalUrl } from "../lib/format.js";
 import { FileTypeIcon } from "../lib/file-type-icons.js";
 import { navigate } from "../lib/router.js";
 import { PreviewThumbnail } from "./document-preview.js";
+import { t } from "../lib/i18n.js";
 
 /** The in-portal page of one document. */
 export function documentPageHref(id) {
@@ -34,7 +35,7 @@ export function attachmentTileTarget(child) {
 }
 
 function attachmentName(child) {
-  return child.title || "Untitled attachment";
+  return child.title || t("content.attachments.untitled");
 }
 
 function OpenPageIcon() {
@@ -57,7 +58,7 @@ function AttachmentTile({ child }) {
   const name = attachmentName(child);
   const target = attachmentTileTarget(child);
   const pageHref = documentPageHref(child.id);
-  const openLabel = target.original ? `Open the original of ${name}` : `Open ${name}`;
+  const openLabel = target.original ? t("content.attachments.openOriginal", { name }) : t("content.attachments.open", { name });
   const placeholder = html`<span class="att-tile-placeholder">
     <${FileTypeIcon} mimeType=${child.mimeType} filename=${name} size=${28} />
   </span>`;
@@ -85,8 +86,8 @@ function AttachmentTile({ child }) {
       ${target.original && html`<a
         class="att-tile-page"
         href=${pageHref}
-        title="Open this attachment's document page"
-        aria-label=${`Document page for ${name}`}
+        title=${t("content.attachments.openDocPageTitle")}
+        aria-label=${t("content.attachments.openDocPageAria", { name })}
         onClick=${inPortal(pageHref)}
       ><${OpenPageIcon} /></a>`}
     </li>

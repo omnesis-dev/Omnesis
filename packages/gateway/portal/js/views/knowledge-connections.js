@@ -4,6 +4,7 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getKnowledgeConnections, getDocumentSummariesBulk } from "../api.js";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
+import { t } from "../lib/i18n.js";
 
 export function connectionHref(node) {
   return node.id.startsWith("source:")
@@ -43,7 +44,7 @@ export function ConnectionReference({ edge, references = {} }) {
   return html`<li class="kn-connection-reference">
     <a href=${connectionHref(edge.node)}
       ><${KnowledgeIcon} ...${references[edge.node.id] ?? {}} ...${edge.node} />${edge.node.title ||
-      "Untitled record"}</a
+      t("content.knowledge.untitledRecord")}</a
     >
   </li>`;
 }
@@ -88,24 +89,24 @@ export function KnowledgeConnections({ node, references = {} }) {
   const outgoing = visible.filter((edge) => edge.direction === "outgoing");
   return html`<section class="kn-connections">
     <div class="kn-section-intro">
-      <h3>Connections</h3>
+      <h3>${t("content.knowledge.connectionsHeading")}</h3>
     </div>
     ${state.error &&
     html`<p role="alert">
-      Connections could not be loaded. ${state.error}
+      ${t("content.knowledge.connectionsError", { error: state.error })}
       <button
         class="kn-button"
         onClick=${() =>
           state.items.length && state.nextCursor ? loadMore() : setRefresh((value) => value + 1)}
       >
-        Retry
+        ${t("content.knowledge.retry")}
       </button>
     </p>`}
     ${visible.length > 0 &&
     html`<div class="kn-connection-columns">
       ${[
-        ["References from this page", outgoing],
-        ["References to this page", incoming],
+        [t("content.knowledge.refsFromThisPage"), outgoing],
+        [t("content.knowledge.refsToThisPage"), incoming],
       ].map(
         ([title, edges]) =>
           html`<section>
@@ -121,28 +122,28 @@ export function KnowledgeConnections({ node, references = {} }) {
               )}
             </ul>
             ${!edges.length &&
-            html`<p class="kn-caption">No connections in the loaded results.</p>`}
+            html`<p class="kn-caption">${t("content.knowledge.noConnectionsLoaded")}</p>`}
           </section>`,
       )}
     </div>`}
-    ${state.loading && html`<p role="status">Loading connections…</p>`}
+    ${state.loading && html`<p role="status">${t("content.knowledge.loadingConnections")}</p>`}
     ${!state.loading &&
     !state.error &&
     !visible.length &&
     !state.nextCursor &&
     html`<div class="kn-empty">
-      <h4>No connections recorded</h4>
-      <p>This page has no visible references yet.</p>
+      <h4>${t("content.knowledge.noConnectionsTitle")}</h4>
+      <p>${t("content.knowledge.noConnectionsBody")}</p>
     </div>`}
     ${!state.loading &&
     !visible.length &&
     state.nextCursor &&
     html`<p class="kn-caption">
-      No references in the loaded results. Load more connections to continue.
+      ${t("content.knowledge.loadMoreConnectionsHint")}
     </p>`}
     ${state.nextCursor &&
     html`<button class="kn-button" disabled=${state.loading} onClick=${loadMore}>
-      Load more connections
+      ${t("content.knowledge.loadMoreConnections")}
     </button>`}
   </section>`;
 }

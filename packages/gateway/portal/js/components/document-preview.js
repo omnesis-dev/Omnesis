@@ -8,6 +8,7 @@
 
 import { html } from "htm/preact";
 import { useState } from "preact/hooks";
+import { t } from "../lib/i18n.js";
 import { timeAgo } from "../lib/format.js";
 
 /**
@@ -34,12 +35,12 @@ export function DocumentPreview({ preview, title }) {
         src=${src}
         width=${width}
         height=${height}
-        alt=${`Preview of ${title || "this document"}`}
+        alt=${t("content.docPreview.alt", { title: title || t("content.docPreview.thisDocument") })}
         loading="lazy"
         decoding="async"
       />
       ${preview.capturedAt &&
-      html`<figcaption class="doc-preview-caption">Preview captured ${timeAgo(preview.capturedAt)}</figcaption>`}
+      html`<figcaption class="doc-preview-caption">${t("content.docPreview.captured", { ago: timeAgo(preview.capturedAt) })}</figcaption>`}
     </figure>
   `;
 }

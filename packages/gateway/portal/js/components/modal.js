@@ -25,6 +25,7 @@
 import { html } from "htm/preact";
 import { useId, useRef } from "preact/hooks";
 import { dialogControls, useDialogFocus } from "./dialog-focus.js";
+import { t } from "../lib/i18n.js";
 
 /**
  * @param {object} props
@@ -52,7 +53,7 @@ export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", 
         class="modal-panel modal-panel--${size}"
         role="dialog"
         aria-modal="true"
-        aria-label=${ariaLabel ?? title ?? "Dialog"}
+        aria-label=${ariaLabel ?? title ?? t("content.modal.defaultAria")}
         aria-labelledby=${title && !ariaLabel ? titleId : undefined}
         aria-describedby=${subtitle ? subtitleId : undefined}
         tabindex="-1"
@@ -65,7 +66,7 @@ export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", 
                 <div id=${titleId} class="modal-title">${title}</div>
                 ${subtitle ? html`<div id=${subtitleId} class="modal-subtitle">${subtitle}</div>` : null}
               </div>
-              <button type="button" class="modal-close" aria-label="Close" onClick=${onClose}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+              <button type="button" class="modal-close" aria-label=${t("content.modal.closeAria")} onClick=${onClose}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
             </div>`
           : null}
         <div class="modal-body" ref=${bodyRef}>${children}</div>

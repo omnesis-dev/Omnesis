@@ -7,6 +7,7 @@ import { timeAgo } from "../lib/format.js";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
 import { getAnnotationDependents } from "../api.js";
 import { LoadMore } from "./load-more.js";
+import { t } from "../lib/i18n.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 
 // Small accent-tinted sparkle marking an Omnesis-derived (agent) section,
@@ -33,7 +34,7 @@ export function dependentHref(dependent) {
 function DependentsDisclosure({ label, dependents, children }) {
   return html`
     <details class="meta-annotation-dependents">
-      <summary title="Observations/loops the agent built while this prior was in front of it — if this prior dies, they are re-examined">
+      <summary title=${t("content.annotations.dependentsTitle")}>
         ${label}
       </summary>
       ${dependents.map((d) => html`
@@ -52,7 +53,7 @@ function DependentsDisclosure({ label, dependents, children }) {
 }
 
 function EmbeddedAnnotationDependents({ dependents }) {
-  const label = `${dependents.length} dependent ${dependents.length === 1 ? "output" : "outputs"}`;
+  const label = t("content.annotations.dependentOutputs", { count: dependents.length, noun: t(dependents.length === 1 ? "content.annotations.outputSingular" : "content.annotations.outputPlural") });
   return html`<${DependentsDisclosure} label=${label} dependents=${dependents} />`;
 }
 
@@ -69,19 +70,19 @@ function AnnotationDependents({ annotation, store }) {
   });
   const dependents = page.items;
   const count = annotation.dependentCount;
-  const label = `${count} dependent ${count === 1 ? "output" : "outputs"}`;
+  const label = t("content.annotations.dependentOutputs", { count, noun: t(count === 1 ? "content.annotations.outputSingular" : "content.annotations.outputPlural") });
   return html`
     <details
       class="meta-annotation-dependents"
       onToggle=${(event) => setOpen(event.currentTarget.open)}
     >
-      <summary title="Observations/loops the agent built while this prior was in front of it — if this prior dies, they are re-examined">
+      <summary title=${t("content.annotations.dependentsTitle")}>
         ${label}
       </summary>
-      ${page.loading && html`<div class="debug-loading">Loading…</div>`}
+      ${page.loading && html`<div class="debug-loading">${t("content.annotations.loading")}</div>`}
       ${page.error && html`<div class="debug-error">${page.error.message}</div>`}
       ${open && !page.loading && dependents.length === 0 &&
-      html`<div class="debug-empty">No dependent outputs.</div>`}
+      html`<div class="debug-empty">${t("content.annotations.noDependentOutputs")}</div>`}
       ${dependents.map((d) => html`
         <a
           key=${`${d.kind}:${d.id}`}
@@ -97,7 +98,7 @@ function AnnotationDependents({ annotation, store }) {
         loading=${page.loadingMore}
         error=${page.loadMoreError}
         onLoadMore=${page.loadMore}
-        label="Load more outputs"
+        label=${t("content.annotations.loadMoreOutputs")}
       />
     </details>
   `;
@@ -121,20 +122,20 @@ export function AnnotationList({ annotations = [], store }) {
       <div class="meta-annotation-head">
         <span class="meta-enriched-value">${a.claimType}</span>
         ${a.claimBasis && html`
-          <span class="meta-annotation-basis" title="Claim basis — quoted: the evidence states it; inferred: one deduction from the source; synthesized: assembled across sources">${a.claimBasis}</span>
+          <span class="meta-annotation-basis" title=${t("content.annotations.claimBasisTitle")}>${a.claimBasis}</span>
         `}
         ${a.notRechecked === "source_excluded"
           ? html`
-          <span class="meta-annotation-verify" title=${`Not re-checked: it rests on a source excluded from the Brain, so the background re-check skips it. Stored state: ${a.verificationState ?? "none"}${a.lastVerifiedAt ? `, ${timeAgo(a.lastVerifiedAt)}` : ""}.`}>
-            not re-checked · source excluded
+          <span class="meta-annotation-verify" title=${t("content.annotations.notRecheckedTitle", { state: a.verificationState ?? t("content.annotations.noneState"), ago: a.lastVerifiedAt ? `, ${timeAgo(a.lastVerifiedAt)}` : "" })}>
+            ${t("content.annotations.notRecheckedBadge")}
           </span>
         `
           : a.verificationState && html`
-          <span class="meta-annotation-verify" title="Entailment check — whether the evidence quote was last judged to establish the claim">
+          <span class="meta-annotation-verify" title=${t("content.annotations.entailmentTitle")}>
             ${a.verificationState}${a.lastVerifiedAt ? ` · ${timeAgo(a.lastVerifiedAt)}` : ""}
           </span>
         `}
-        <span class="meta-annotation-confidence" title="Agent confidence — a derived observation, not a hard fact">
+        <span class="meta-annotation-confidence" title=${t("content.annotations.confidenceTitle")}>
           ${Math.round(a.confidence * 100)}%
         </span>
       </div>
