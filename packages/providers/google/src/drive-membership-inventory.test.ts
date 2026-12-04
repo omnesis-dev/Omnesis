@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test, vi } from "vitest";
-import { appendDriveMembership, type DriveMembershipApi } from "./drive-membership-inventory.js";
 import type { MembershipInventoryContext, SyncResult } from "@omnesis/source-sdk";
+import { appendDriveMembership, type DriveMembershipApi } from "./drive-membership-inventory.js";
 import type { DriveSyncCursor } from "./drive.js";
 
 const NOW = Date.UTC(2026, 5, 10);

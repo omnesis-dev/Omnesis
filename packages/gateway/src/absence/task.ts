@@ -19,6 +19,7 @@
  * behind should turn into a catch-up burst.
  */
 
+import type { AbsenceImportPolicy } from "./import-window.js";
 import { type Logger } from "@omnesis/core";
 import { ScanTracker } from "../background-jobs/trackers.js";
 import { periodicJob } from "../background-jobs/scheduler-job.js";
@@ -27,7 +28,6 @@ import { yieldToEventLoop } from "../async-yield.js";
 import { DELETE_IN_LIST_CHUNK } from "../db.js";
 import { analyticsSweepCandidateKey } from "../data/repositories/AnalyticsReplicaClaimRepository.js";
 import { finishDocumentCascade } from "./document-cascade.js";
-import type { AbsenceImportPolicy } from "./import-window.js";
 import type { BackgroundJob } from "../background-jobs/types.js";
 import type { AbsenceCascade, DueAbsence } from "../data/repositories/AbsenceRepository.js";
 import type { DueAnalyticsAbsence } from "../analytics/absence-store.js";

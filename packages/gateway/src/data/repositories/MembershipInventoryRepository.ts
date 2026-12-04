@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash, randomUUID } from "node:crypto";
-import { snapshotParamsMatch } from "../../absence/snapshot-binding.js";
 import type { MembershipInventoryContext, MembershipInventoryPage } from "@omnesis/source-sdk";
 import type { AbsenceImportPolicy } from "../../absence/import-window.js";
 import type { Db } from "../types.js";
+import { snapshotParamsMatch } from "../../absence/snapshot-binding.js";
 
 /** One bounded writer unit; large retired inventories drain through maintenance. */
 export const INVENTORY_BATCH = 500;

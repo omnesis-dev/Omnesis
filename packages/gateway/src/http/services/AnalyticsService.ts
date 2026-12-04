@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { snapshotParamsMatch, snapshotReceiptMatches } from "../../absence/snapshot-binding.js";
+import type { AbsenceImportPolicy } from "../../absence/import-window.js";
+import type { Db } from "../../data/types.js";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { createLogger } from "@omnesis/core";
 import { RowKeyError } from "@omnesis/source-sdk";
 import { sourceTypeOf } from "@omnesis/types";
-import { snapshotParamsMatch, snapshotReceiptMatches } from "../../absence/snapshot-binding.js";
 import { AnalyticsPageReceiptConflict } from "../../analytics/page-receipt-store.js";
 import { catalogOwnerIds } from "../../analytics/catalog-store.js";
 import { AnalyticsTableNotShareableError } from "../../analytics/table-manager.js";
 import { BadRequestError, ConflictError, HttpError, InsufficientStorageError } from "../errors.js";
 import { hasFreeDiskSpace, type DiskSpaceCheck } from "../../disk-guard.js";
 import { epochScope, type SourceWriteEpochFence } from "../../source-write-epoch-fence.js";
-import type { Db } from "../../data/types.js";
-import type { AbsenceImportPolicy } from "../../absence/import-window.js";
 import type { EventBus } from "../../events.js";
 import type { SourcePageWriteAuthority } from "../../sync-lease.js";
 import type { AnalyticsTableSchema, RowKey } from "@omnesis/source-sdk";

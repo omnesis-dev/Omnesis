@@ -2,18 +2,18 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
-  listRestorerMembershipEvidence,
-  readRestorerSnapshotScope,
-  type RestorerSnapshot,
-} from "../data/repositories/ReplicaDeletionClaimRepository.js";
-import {
   protectedByImportWindow,
   resolveAbsenceImportWindow,
   type AbsenceImportPolicy,
 } from "./import-window.js";
-import { snapshotParamsMatch, type SnapshotParamsBinding } from "./snapshot-binding.js";
+import {
+  listRestorerMembershipEvidence,
+  readRestorerSnapshotScope,
+  type RestorerSnapshot,
+} from "../data/repositories/ReplicaDeletionClaimRepository.js";
 import type { Db } from "../data/types.js";
 
+import { snapshotParamsMatch, type SnapshotParamsBinding } from "./snapshot-binding.js";
 
 const METADATA_READ_CHUNK = 500;
 

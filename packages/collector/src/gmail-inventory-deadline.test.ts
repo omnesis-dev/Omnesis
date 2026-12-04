@@ -15,16 +15,16 @@ import {
   membershipInventoryContext,
 } from "@omnesis/gateway/src/data/repositories/MembershipInventoryRepository.js";
 import { revokeSyncAttempt } from "@omnesis/gateway/src/data/repositories/SyncStateRepository.js";
-import { SourceSyncRunner } from "./source-sync-runner.js";
-import { SourceRegistry } from "./source-registry.js";
-import { SyncScheduler } from "./sync-scheduler.js";
-import { FileWatcherManager } from "./file-watcher-manager.js";
 import type {
   GatewayClient,
   PendingStructuredPage,
   PrepareStructuredPage,
   SyncCursor,
 } from "@omnesis/source-sdk";
+import { SourceSyncRunner } from "./source-sync-runner.js";
+import { SourceRegistry } from "./source-registry.js";
+import { SyncScheduler } from "./sync-scheduler.js";
+import { FileWatcherManager } from "./file-watcher-manager.js";
 import type { RegisteredSource } from "./sync-engine-types.js";
 
 const SOURCE = SourceId("gmail:deadline@example.com");

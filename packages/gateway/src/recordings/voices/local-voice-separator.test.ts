@@ -9,8 +9,8 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { MAX_TRANSCRIPTION_MS } from "@omnesis/core";
 import { resolveFfmpegPath, PCM_SAMPLE_RATE } from "../../transcribe/audio-decode.js";
 import { MAX_CHUNK_SAMPLES } from "../../transcribe/chunks.js";
-import { readEnrolmentClip } from "../enrolment.js";
 import { LocalVoiceSeparator, type VoiceWorkerProcess } from "./local-voice-separator.js";
+import { readEnrolmentClip } from "../enrolment.js";
 import type { VoiceRequestHeader, VoiceWorkerMessage } from "./voice-worker-protocol.js";
 
 class VoiceFixture implements VoiceWorkerProcess {

@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildServiceSpec, generateLaunchdPlist, generateSystemdUnit } from "../service/units.js";
-import { updateNpmGlobal, type CommandRunner, type UpdateFlowDeps } from "../commands/update.js";
 import { serviceNodeSelection } from "./service-definitions.js";
 import { assertManagedServiceNodes, managedServiceNodeCheck } from "./service-node.js";
 import { assertPublishedTargetNode } from "./package-node.js";
+import { updateNpmGlobal, type CommandRunner, type UpdateFlowDeps } from "../commands/update.js";
 import type { Supervisor } from "../service/supervisor.js";
 import type { HostRoles } from "./detect.js";
 

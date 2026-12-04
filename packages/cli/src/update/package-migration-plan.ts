@@ -12,9 +12,9 @@ import {
   serviceGatewayBind,
   serviceGatewayPort,
 } from "../service/rebind.js";
-import { CliError, EXIT_FAILURE, EXIT_USER_ERROR } from "../utils.js";
 import { assertManagedServiceNodes } from "./service-node.js";
 import { assertPublishedTargetNode } from "./package-node.js";
+import { CliError, EXIT_FAILURE, EXIT_USER_ERROR } from "../utils.js";
 import {
   CLI_PACKAGE,
   detectInstallMethod,

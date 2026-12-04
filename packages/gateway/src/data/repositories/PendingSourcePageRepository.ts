@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { pendingSourcePageCodec } from "../json-columns.js";
 import {
   scheduleMembershipInventoryCleanup,
   membershipInventoryNeedsReconcile,
 } from "./MembershipInventoryRepository.js";
+import { pendingSourcePageCodec } from "../json-columns.js";
 import { getWipeEpoch } from "./SyncStateRepository.js";
 import type { Db } from "../types.js";
 

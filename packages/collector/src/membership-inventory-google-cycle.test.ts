@@ -19,6 +19,7 @@ import {
   sweepDueAbsences,
 } from "@omnesis/gateway/src/data/repositories/AbsenceRepository.js";
 import { beginSyncAttempt } from "@omnesis/gateway/src/data/repositories/SyncStateRepository.js";
+import type { SyncCursor } from "@omnesis/source-sdk";
 import {
   createGmailSource,
   createMockGmail,
@@ -32,7 +33,6 @@ import {
   membershipInventoryContext,
   type InventoryScope,
 } from "@omnesis/gateway/src/data/repositories/MembershipInventoryRepository.js";
-import type { SyncCursor } from "@omnesis/source-sdk";
 
 test.each([false, true])(
   "real Drive pagination detects a 17-token loop without capping a legitimate walk (loop=$0)",

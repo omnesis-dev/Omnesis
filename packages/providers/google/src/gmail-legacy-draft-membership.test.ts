@@ -4,9 +4,9 @@
 import Database from "better-sqlite3";
 import { computeContentHash } from "@omnesis/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createGmailSource, createMockGmail, makeGmailMessage } from "./testing/mock-google.js";
 import type { MembershipInventoryContext, SyncResult } from "@omnesis/source-sdk";
 import type { GmailSyncCursor } from "./gmail.js";
+import { createGmailSource, createMockGmail, makeGmailMessage } from "./testing/mock-google.js";
 
 const NOW = Date.UTC(2026, 5, 10);
 const DAY = 86_400_000;
