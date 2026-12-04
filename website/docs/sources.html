@@ -784,10 +784,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           machine it runs on, and Omnesis reads your chats from it, including networks that have no
           source of their own. It only reads: the source can issue nothing but read requests, so it
           never sends, edits, reacts, archives or changes a connection. It asks Beeper for the
-          <code>read</code> permission alone; choose read access on Beeper's approval page. If you
-          grant full access instead, adding the source tells you so. Run the collector on the
-          machine where Beeper Desktop runs; Beeper is a third-party app, and the source works only
-          while it offers this API.
+          <code>read</code> permission alone. Beeper's approval page has an option to allow
+          sensitive actions; leave it off, and the approval covers reading only. If you turn it on,
+          the approval also covers sending and editing, which Omnesis never uses, and adding the
+          source tells you so. Run the collector on the machine where Beeper Desktop runs; Beeper is
+          a third-party app, and the source works only while it offers this API.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>

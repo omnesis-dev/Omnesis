@@ -11,7 +11,8 @@
  * only way to the network, it issues `GET` and nothing else, and it refuses a
  * path outside {@link READ_PATHS} whatever the caller asks. That is the whole
  * guarantee. Sign-in asks Beeper for the `read` scope alone, but Beeper's
- * approval page lets the user grant full access instead, so nothing here
+ * approval page lets the user allow sensitive actions as well (which grants
+ * `read write`), so nothing here
  * relies on the token being unable to write.
  */
 
