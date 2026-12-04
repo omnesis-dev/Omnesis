@@ -43,11 +43,13 @@ const THREAD_DUMP = `Full thread dump:
 
 /**
  * Runs the script in a directory whose `gradlew` prints its arguments, then
- * waits for `waitFor` to exist (when given) before printing a task line and
- * exiting with `status`. A fake JDK's `jcmd` lists a Gradle daemon and a Kotlin
- * daemon, records each call and creates `dumped` when asked for a thread dump.
+ * (when `quiet`) waits until the script has dumped a thread, before printing a
+ * task line and exiting with `status`. With `hang` it prints nothing more and
+ * never exits on its own. A fake JDK's `jcmd` lists a Gradle daemon and a
+ * Kotlin daemon, records each call and creates `dumped` when asked for a
+ * thread dump; the Gradle daemon has a log under GRADLE_USER_HOME.
  */
-function run({ status = 0, quiet = false, env = {} } = {}) {
+function run({ status = 0, quiet = false, hang = false, env = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-ci-gradlew-"));
   dirs.push(dir);
   const calls = join(dir, "jcmd-calls");
@@ -72,16 +74,27 @@ fi`,
   const wait = quiet
     ? `i=0; while [ ! -e "${dumped}" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done`
     : "";
+  // A hung build: bounded only so that a broken script cannot hang the test.
+  const hung = hang ? "i=0; while [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done" : "";
+  const gradlePid = join(dir, "gradle-pid");
   executable(
     join(dir, "gradlew"),
-    `echo "gradlew $*"\n${wait}\necho "> Task :app:test"\nexit ${status}`,
+    `echo $$ > "${gradlePid}"\necho "gradlew $*"\n${wait}${hung}\necho "> Task :app:test"\nexit ${status}`,
   );
+  const gradleHome = join(dir, "gradle-home");
+  mkdirSync(join(gradleHome, "daemon", "8.11.1"), { recursive: true });
+  writeFileSync(
+    join(gradleHome, "daemon", "8.11.1", "daemon-4242.out.log"),
+    "INFO Resolving the build script classpath of settings 'OmnesisAndroid'\n",
+  );
+  const started = Date.now();
   const result = spawnSync("bash", [SCRIPT, ":app:test", "--no-daemon"], {
     cwd: dir,
     encoding: "utf8",
     env: {
       PATH: process.env.PATH,
       JAVA_HOME: join(dir, "jdk"),
+      GRADLE_USER_HOME: gradleHome,
       ...env,
     },
   });
@@ -91,7 +104,17 @@ fi`,
   } catch {
     // jcmd was never called.
   }
-  return { ...result, jcmd };
+  const pid = Number(readFileSync(gradlePid, "utf8").trim());
+  return { ...result, jcmd, pid, seconds: (Date.now() - started) / 1000 };
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 describe("scripts/ci/gradlew.sh", () => {
@@ -132,5 +155,47 @@ describe("scripts/ci/gradlew.sh", () => {
       result.jcmd.filter((call) => call !== "-l").map(() => "4242 Thread.print"),
     );
     expect(result.jcmd).toContain("4242 Thread.print");
+  });
+
+  test("stops a build that stays quiet past the stall limit and says what it was doing", () => {
+    const result = run({
+      hang: true,
+      env: { OMNESIS_GRADLE_QUIET_SECONDS: "1", OMNESIS_GRADLE_STALL_SECONDS: "3" },
+    });
+    expect(result.status).toBe(124);
+    // Stopped soon after the limit, not when the fake build gives up at 60 s.
+    expect(result.seconds).toBeLessThan(20);
+    expect(alive(result.pid)).toBe(false);
+    const out = result.stdout;
+    expect(out).not.toContain("> Task :app:test");
+    // Quiet-period warnings come first, then the stall report.
+    const stall = out.indexOf("::error::Gradle has printed nothing for");
+    expect(out.indexOf("::warning::Gradle has printed nothing for")).toBeGreaterThan(-1);
+    expect(out.indexOf("::warning::Gradle has printed nothing for")).toBeLessThan(stall);
+    expect(out).toContain("past the 3 s limit");
+    // Every thread, not only the ones on the network: a stall on a cache lock
+    // shows only there.
+    const report = out.slice(stall);
+    expect(report).toContain("--- GradleDaemon (pid 4242): every thread ---");
+    expect(report).toContain("HttpClientHelper.performRequest");
+    expect(report).toContain("File lock request listener");
+    expect(report).toContain("Common-Cleaner");
+    expect(report).toContain("--- GradleDaemon (pid 4242): open TCP connections ---");
+    expect(report).toContain("daemon-4242.out.log");
+    expect(report).toContain("Resolving the build script classpath");
+    expect(report).not.toContain("KotlinCompileDaemon");
+    expect(out.trimEnd().split("\n").at(-1)).toBe(
+      "::error::Gradle stopped after printing nothing for 3 s. The thread dumps above show what it was waiting on.",
+    );
+  });
+
+  test("a build that keeps printing is never stopped", () => {
+    const result = run({
+      quiet: true,
+      env: { OMNESIS_GRADLE_QUIET_SECONDS: "1", OMNESIS_GRADLE_STALL_SECONDS: "60" },
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain("::error::");
+    expect(result.stdout).toContain("> Task :app:test");
   });
 });
