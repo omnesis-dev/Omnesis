@@ -7,6 +7,7 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import dev.omnesis.android.BuildConfig
 import dev.omnesis.android.feature.recording.OutboxChunk
 import dev.omnesis.android.feature.recording.OutboxSession
 import dev.omnesis.android.feature.recording.RecordingSessionProvider
@@ -107,6 +108,7 @@ object RecordingSessionModule {
     @Provides
     fun provideRecordingSessionProvider(sessionManager: SessionManager): RecordingSessionProvider =
         RecordingSessionProvider {
+            if (!BuildConfig.CONVERSATION_RECORDING_ENABLED) return@RecordingSessionProvider null
             sessionManager.session?.let { session ->
                 ClientRecordingsGateway(session.recordings, session.gateway, session.search, session.pairing.deviceId,
                     recordingOwnerKey(session.pairing.url, session.pairing.deviceId),

@@ -5,6 +5,7 @@ package dev.omnesis.android.ui.home
 
 import dev.omnesis.android.notifications.NotificationApprovalKind
 import android.net.Uri
+import dev.omnesis.android.BuildConfig
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -822,13 +823,23 @@ fun HomeScaffold(
                     experimental = lab.brain,
                 )
             }
+            // Keep old destinations resolvable when restoring a back stack after an edition update.
             composable("recordings") {
-                RecordingScreen(
-                    onOpenMenu = { openDrawer() },
-                    onOpenSpeakers = { id, title ->
-                        nav.navigate("recordings/${Uri.encode(id)}/speakers?title=${Uri.encode(title)}")
-                    },
-                )
+                if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
+                    RecordingScreen(
+                        onOpenMenu = { openDrawer() },
+                        onOpenSpeakers = { id, title ->
+                            nav.navigate("recordings/${Uri.encode(id)}/speakers?title=${Uri.encode(title)}")
+                        },
+                    )
+                } else {
+                    LaunchedEffect(Unit) {
+                        nav.navigate("agent") {
+                            popUpTo(nav.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                }
             }
             composable(
                 route = "recordings/{${RecordingSpeakersViewModel.ARG_RECORDING_ID}}/speakers" +
@@ -842,7 +853,16 @@ fun HomeScaffold(
                     },
                 ),
             ) {
-                RecordingSpeakersScreen(onBack = { nav.popBackStack() })
+                if (BuildConfig.CONVERSATION_RECORDING_ENABLED) {
+                    RecordingSpeakersScreen(onBack = { nav.popBackStack() })
+                } else {
+                    LaunchedEffect(Unit) {
+                        nav.navigate("agent") {
+                            popUpTo(nav.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                }
             }
             composable("watches") {
                 WatchesScreen(

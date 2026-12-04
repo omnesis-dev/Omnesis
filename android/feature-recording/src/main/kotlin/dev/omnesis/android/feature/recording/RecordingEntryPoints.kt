@@ -51,6 +51,11 @@ class RecordingEntryPoints @Inject constructor(
         }
     }
 
+    /** Remove dynamic and disable pinned copies when the installed edition has no recording entry points. */
+    fun removeShortcuts() {
+        setShortcut(enabled = false)
+    }
+
     /** What should exist for this availability and recording state. */
     internal data class Wanted(val tile: Boolean, val shortcut: Boolean)
 
