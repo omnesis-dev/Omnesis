@@ -1276,10 +1276,11 @@ omnesis.example.com {
           <code>&lt;password&gt;</code> element or <code>define('DB_PASSWORD', …)</code>. A name
           that only contains one (<code>token_endpoint</code>, <code>secret_name</code>), and a
           type, a reference, a path or a placeholder after a name, is left as it is. When a page
-          arrives, the gateway redacts it again, its address and metadata included, and turns away a
-          page whose address or capture policy refuses it, or that has no web address. These checks
-          also apply to older browsers. Sensitive-form checks require an updated extension because
-          only the browser can inspect the page DOM, including accessible open shadow roots.
+          arrives, the gateway redacts it again, its address and metadata included, and rejects it
+          if its web address is missing or excluded by the capture policy. These URL restrictions
+          and content redactions also apply to older extensions. Sensitive-form checks require an
+          updated extension because only the browser can inspect the page DOM, including accessible
+          open shadow roots.
         </p>
         <p>
           The capture token can add pages but cannot search or read. The extension loads no remote
