@@ -601,9 +601,6 @@ describe("Semantic search quality on the real POST /search pipeline (C12)", () =
     // vector stage actually returns candidates — so quality is never measured
     // on a cold index.
     await waitForVectorReady(harness);
-    process.stdout.write(
-      `\nsearch-quality ready index: ${JSON.stringify(await harness.gatewayJson("/index/stats"))}\n`,
-    );
   }, 300_000);
 
   afterAll(async () => {
@@ -725,7 +722,7 @@ describe("Semantic search quality on the real POST /search pipeline (C12)", () =
       if (goldRank > 0 && goldRank <= K) recallAtK++;
       rows.push(
         `  ${pair.gold.title.padEnd(26)} gold#${String(goldRank || "-").padEnd(3)} ` +
-          `decoy#${decoyRank || "-"} vector#${res.results?.find((r) => r.title === pair.gold.title)?.scoreBreakdown?.vectorRank ?? "-"} engine=${res.stages?.vector?.engine ?? "unknown"}   "${pair.query}"`,
+          `decoy#${decoyRank || "-"} vector#${res.results?.find((r) => r.title === pair.gold.title)?.scoreBreakdown?.vectorRank ?? "-"} engine=${res.stages?.vector?.engine ?? "unknown"} candidates=${res.stages?.vector?.candidates ?? "-"}   "${pair.query}"`,
       );
     }
 
