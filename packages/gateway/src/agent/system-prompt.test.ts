@@ -743,3 +743,18 @@ test("gates the Brain, Tasks guidance, and Watches independently", () => {
   expect(tasks).toContain("also returns `tasks`");
   expect(tasks).not.toContain("# Watches");
 });
+
+test("buildSystemPrompt includes a # Language section only for non-English locales", () => {
+  const now = new Date("2026-01-01T10:00:00Z");
+  const base = buildSystemPrompt({ now });
+  expect(buildSystemPrompt({ now, locale: "en" })).toBe(base);
+  expect(base).not.toContain("# Language");
+
+  const itPrompt = buildSystemPrompt({ now, locale: "it" });
+  expect(itPrompt).toContain("# Language");
+  expect(itPrompt).toContain("Italian (`it`)");
+
+  const subPrompt = buildSystemPrompt({ now, audience: "subagent", locale: "it" });
+  expect(subPrompt).toContain("# Language");
+  expect(subPrompt).toContain("Italian (`it`)");
+});
