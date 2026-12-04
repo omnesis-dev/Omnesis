@@ -3613,6 +3613,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       getDecision: () => decisionService.get(),
       interest: interestEngine,
       getOperatorInstructions: () => operatorInstructions.promptText(),
+      getLocale: gatewayLocale,
       transcriptsDir: cognitionTranscriptsDir(configDir),
       // Collaborators the Brain's toolset + prompts are assembled from
       // (lazy-loaded inside bootBriefs; nothing here is touched when inert).
