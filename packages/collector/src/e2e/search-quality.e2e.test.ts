@@ -70,7 +70,7 @@ interface SearchResult {
   title: string;
   score: number;
   sourceId?: string;
-  scoreBreakdown?: { vectorRank?: number; bm25Rank?: number };
+  scoreBreakdown?: { vectorRank?: number };
 }
 interface VectorStageReport {
   status?: "ran" | "skipped";
@@ -593,13 +593,20 @@ describe("Semantic search quality on the real POST /search pipeline (C12)", () =
     }
 
     await harness.start();
+    // Skipping boot-time sync still leaves source file watchers active. Stop
+    // every collector and drain its writes before seeding the judged corpus.
+    const drainedSync = await harness.stopSyncLoopsAndDrain();
+    expect(
+      drainedSync.timedOut,
+      `collector did not drain (started with ${drainedSync.inflight} syncs in flight)`,
+    ).toBe(false);
     await harness.pushDocuments(
       CORPUS.map((d) => ({ externalId: d.externalId, title: d.title, content: d.content })),
     );
     // Embedding runs async in the indexer worker after the docs land. Poll a
     // sentinel query (refreshing the search snapshot each round) until the
-    // vector stage actually returns candidates — so quality is never measured
-    // on a cold index.
+    // vector stage covers every fixture — so quality is never measured on a
+    // partially indexed corpus. Each fixture fits in one chunk.
     await waitForVectorReady(harness);
   }, 300_000);
 
@@ -607,21 +614,26 @@ describe("Semantic search quality on the real POST /search pipeline (C12)", () =
     await harness?.destroy();
   }, 30_000);
 
-  // See #1572 — diagnose readiness and Windows semantic ranking drift.
   async function waitForVectorReady(h: SyntheticE2EHarness, timeoutMs = 150_000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
+    let lastVector: VectorStageReport | undefined;
     while (Date.now() < deadline) {
       await h.refreshSearchSnapshot();
       const res = await search(h, "feeding a house cat");
       const vec = res.stages?.vector;
-      if (vec?.status === "ran" && (vec.candidates ?? 0) > 0 && (res.results?.length ?? 0) > 0) {
+      lastVector = vec;
+      if (
+        vec?.status === "ran" &&
+        (vec.candidates ?? 0) >= CORPUS.length &&
+        (res.results?.length ?? 0) > 0
+      ) {
         return;
       }
       await sleep(2000);
     }
     throw new Error(
-      "search-quality.e2e: vector stage never produced candidates within timeout — the real " +
-        "embedder index did not come up (fail-loud rather than measure on a cold index).",
+      `search-quality.e2e: vector stage did not cover all ${CORPUS.length} fixtures within timeout ` +
+        `(last: ${JSON.stringify(lastVector)}) — the real embedder index is incomplete.`,
     );
   }
 
@@ -771,4 +783,24 @@ describe("Semantic search quality on the real POST /search pipeline (C12)", () =
         `fusion, MMR, dedup or the boost passes is shuffling a correct result off the top spot`,
     ).toBeGreaterThanOrEqual(FLOOR_DIRECT_HIT_AT_1);
   }, 180_000);
+
+  test("the judged corpus remains unchanged during measurement", async () => {
+    if (!reachable) {
+      process.stdout.write("\nsearch-quality.e2e: :8001 unreachable — skipping (local dev box).\n");
+      return;
+    }
+    const stats = await harness!.gatewayJson<{
+      totalGatewayDocs?: number;
+      totalIndexed?: number;
+      totalChunks?: number;
+    }>("/index/stats");
+    expect(
+      stats,
+      "only the judged documents and their single chunks may enter the benchmark",
+    ).toMatchObject({
+      totalGatewayDocs: CORPUS.length,
+      totalIndexed: CORPUS.length,
+      totalChunks: CORPUS.length,
+    });
+  });
 });
