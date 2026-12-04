@@ -339,7 +339,9 @@ jobs:
         # Built before the emulator boots so the two do not compete for the
         # runner; the connected run then finds both APKs up to date.
         working-directory: android
-        run: ./gradlew :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest --no-daemon --max-workers=2
+        # Through the CI wrapper, which stops a build that prints nothing for
+        # too long and prints what every Gradle thread was doing.
+        run: $GITHUB_WORKSPACE/scripts/ci/gradlew.sh :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest --no-daemon --max-workers=2
 
       - name: lane [android-journeys]
         env:

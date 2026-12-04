@@ -34,6 +34,7 @@ test("reads the bump and summary out of a changeset", () => {
   const parsed = parseChangeset(
     '---\n"omnesis": minor\n"@omnesis/gateway": patch\n---\n\nA one-line summary.\n',
   );
+  expect(parsed.packages).toEqual(["omnesis", "@omnesis/gateway"]);
   expect(parsed.bumps).toEqual(["minor", "patch"]);
   expect(parsed.summary).toBe("A one-line summary.");
 });
@@ -50,6 +51,20 @@ test("a `none` bump is declared but moves no version", () => {
   expect(maxBump(["none"])).toBeNull();
   expect(maxBump(["none", "patch"])).toBe("patch");
 });
+
+test.each(["\n", "\r\n"])(
+  "reads scoped and unscoped keys with comments and %j line endings",
+  (newline) => {
+    const parsed = parseChangeset(
+      "---\n# \"unused-package\": major\nomnesis: 'patch' # CLI\n'@omnesis/core': none\n---\n\nSummary.\n".replaceAll(
+        "\n",
+        newline,
+      ),
+    );
+    expect(parsed.packages).toEqual(["omnesis", "@omnesis/core"]);
+    expect(parsed.bumps).toEqual(["patch", "none"]);
+  },
+);
 
 test("a version that is not strict SemVer cannot be bumped", () => {
   expect(() => nextVersion("0.4", "patch")).toThrow(/strict SemVer/u);

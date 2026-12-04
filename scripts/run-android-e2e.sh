@@ -25,6 +25,10 @@ URL="https://localhost:${OMNESIS_GATEWAY_PORT}"
 # no relay at all and nothing leaves the machine.
 unset OMNESIS_CLOUD_RELAY_URL
 CONFIG_FILE="/tmp/omnesis-android-e2e-config.json"
+# Gradle runs through the CI wrapper, which resolves offline when the workflow
+# restored the exact Gradle cache entry (OMNESIS_GRADLE_OFFLINE), and stops a
+# build that prints nothing for too long with every Gradle thread's stack.
+GRADLEW="$ROOT/scripts/ci/gradlew.sh"
 
 # Compile the test classes before the gateway boots, so the build does not
 # compete with the gateway's first indexing pass for a small machine's CPU.
@@ -32,7 +36,7 @@ CONFIG_FILE="/tmp/omnesis-android-e2e-config.json"
   cd "$ROOT/android"
   # shellcheck disable=SC1091
   source scripts/android-env.sh
-  ./gradlew :core-transport:compileDebugUnitTestKotlin :core-pairing:compileDebugUnitTestKotlin -PomnesisE2e
+  "$GRADLEW" :core-transport:compileDebugUnitTestKotlin :core-pairing:compileDebugUnitTestKotlin -PomnesisE2e
 )
 
 # Wipe previous state so each run is deterministic.
@@ -114,7 +118,7 @@ run_suite() {
   local result_xml="${module#:}/build/test-results/testDebugUnitTest/TEST-$test_class.xml"
   rm -f "$result_xml"
   # `--rerun` re-executes only the test task; the compiled classes stay.
-  ./gradlew -PomnesisE2e "$module:testDebugUnitTest" --rerun --tests "$test_class"
+  "$GRADLEW" -PomnesisE2e "$module:testDebugUnitTest" --rerun --tests "$test_class"
   python3 - "$result_xml" "$test_source" "$test_class" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 result_xml, source, name = sys.argv[1:4]

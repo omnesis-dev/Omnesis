@@ -129,6 +129,49 @@ describe("build-and-test resolves offline from an exact Gradle cache entry", () 
   });
 });
 
+// The live-gateway E2E restores the same entry after build-and-test has run,
+// and resolves only dependencies that build-and-test resolved, so an exact hit
+// takes it offline too. Online it was the one Android lane still checking an
+// entry saved days earlier with the repositories, and twice sat silent until
+// its job limit (#1562).
+describe("the live-gateway E2E resolves offline from an exact Gradle cache entry", () => {
+  const job = gradleJobs.find(({ id }) => id === "android.yml live-gateway-e2e");
+
+  test("an exact hit, and only an exact hit, switches it offline before the lane", () => {
+    const cache = job.steps.find(isGradleCache);
+    const offline = job.steps.find((step) => /OMNESIS_GRADLE_OFFLINE=true/u.test(step.run ?? ""));
+    expect(offline?.if).toBe(`steps.${cache.id}.outputs.cache-hit == 'true'`);
+    const lane = job.steps.find((step) => /scripts\/run-android-e2e\.sh/u.test(step.run ?? ""));
+    expect(job.steps.indexOf(offline)).toBeGreaterThan(job.steps.indexOf(cache));
+    expect(job.steps.indexOf(lane)).toBeGreaterThan(job.steps.indexOf(offline));
+  });
+
+  test("the E2E script runs every Gradle build through scripts/ci/gradlew.sh", () => {
+    const script = readFileSync(join(root, "scripts", "run-android-e2e.sh"), "utf8");
+    expect(script).toContain('GRADLEW="$ROOT/scripts/ci/gradlew.sh"');
+    const builds = script
+      .split("\n")
+      .filter((line) => /^\s*("\$GRADLEW"|\.\/gradlew)\s/u.test(line));
+    expect(builds.length).toBeGreaterThan(1);
+    for (const line of builds) expect(line.trim()).toMatch(/^"\$GRADLEW" /u);
+  });
+});
+
+// scripts/ci/gradlew.sh stops a build that prints nothing for too long and
+// prints every Gradle thread's stack, so a hung build names what it waited on
+// and fails inside its job's time limit (#1562).
+describe("every workflow step that runs Gradle runs it through scripts/ci/gradlew.sh", () => {
+  for (const { id, steps } of gradleJobs) {
+    for (const step of steps.filter(runsGradle)) {
+      test(`${id}: ${step.name}`, () => {
+        for (const line of step.run.split("\n").filter((l) => /\bgradlew\b/u.test(l))) {
+          expect(line.trim()).toMatch(/^\$GITHUB_WORKSPACE\/scripts\/ci\/gradlew\.sh /u);
+        }
+      });
+    }
+  }
+});
+
 // The repository's Actions caches share a 10 GB limit, and the least recently
 // used entry is evicted first. Gradle entries are among the largest, so one a
 // pull request saved could push out main's, and the next run would find none
