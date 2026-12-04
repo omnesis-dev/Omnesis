@@ -10,15 +10,15 @@ import {
   upsertDocuments,
   deleteDocumentsByIds,
   tombstoneDocuments,
-} from "../../db.js";
-import { DOCUMENT_VERSION_READS } from "../document-version-reads.js";
+} from "@omnesis/gateway/src/db.js";
+import { DOCUMENT_VERSION_READS } from "@omnesis/gateway/src/data/document-version-reads.js";
 import {
   computeSnapshotAbsencePlan,
   applySnapshotAbsencePlan,
   listDueAbsences,
   sweepDueAbsences,
-} from "./AbsenceRepository.js";
-import { beginSyncAttempt } from "./SyncStateRepository.js";
+} from "@omnesis/gateway/src/data/repositories/AbsenceRepository.js";
+import { beginSyncAttempt } from "@omnesis/gateway/src/data/repositories/SyncStateRepository.js";
 import type { SyncCursor } from "@omnesis/source-sdk";
 import {
   createGmailSource,
@@ -32,7 +32,7 @@ import {
   createMembershipInventoryTables,
   membershipInventoryContext,
   type InventoryScope,
-} from "./MembershipInventoryRepository.js";
+} from "@omnesis/gateway/src/data/repositories/MembershipInventoryRepository.js";
 
 test.each([false, true])(
   "real Drive pagination detects a 17-token loop without capping a legitimate walk (loop=$0)",
