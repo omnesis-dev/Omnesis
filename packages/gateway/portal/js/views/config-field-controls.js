@@ -13,6 +13,7 @@
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isDirtyPath } from "./config-draft.js";
+import { t } from "../lib/i18n.js";
 
 // Capitalised forms for tokens that shouldn't be title-cased generically.
 const ACRONYMS = {
@@ -73,13 +74,13 @@ export function errorsForPath(errors, keys) {
 function constraintText(node) {
   if (node.kind !== "number" || !node.constraints) return null;
   const parts = [];
-  if (node.constraints.int) parts.push("whole number");
-  if (node.constraints.min !== undefined) parts.push(`minimum ${node.constraints.min}`);
+  if (node.constraints.int) parts.push(t("settings.config.wholeNumber"));
+  if (node.constraints.min !== undefined) parts.push(t("settings.config.min", { n: node.constraints.min }));
   if (node.constraints.exclusiveMin !== undefined) {
-    parts.push(`greater than ${node.constraints.exclusiveMin}`);
+    parts.push(t("settings.config.gt", { n: node.constraints.exclusiveMin }));
   }
-  if (node.constraints.max !== undefined) parts.push(`maximum ${node.constraints.max}`);
-  return parts.length > 0 ? `Allowed: ${parts.join(", ")}.` : null;
+  if (node.constraints.max !== undefined) parts.push(t("settings.config.max", { n: node.constraints.max }));
+  return parts.length > 0 ? t("settings.config.allowed", { parts: parts.join(", ") }) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -182,7 +183,7 @@ function DefaultableInput({ node, value, onChange, disabled, id, describedBy, la
       inputmode=${isNum ? "decimal" : undefined}
       class="config-input"
       value=${text}
-      placeholder=${def !== undefined ? `Default: ${defStr}` : node.kind === "duration" ? "Unset (e.g. 5m)" : "Unset"}
+      placeholder=${def !== undefined ? t("settings.config.defaultPlaceholder", { def: defStr }) : node.kind === "duration" ? t("settings.config.unsetDuration") : t("settings.config.unset")}
       aria-labelledby=${labelledBy || undefined}
       aria-describedby=${describedBy || undefined}
       aria-invalid=${invalid ? "true" : undefined}
@@ -200,8 +201,8 @@ function DefaultableInput({ node, value, onChange, disabled, id, describedBy, la
 // Render a default value for display ("on"/"off" for booleans, else as text).
 function formatDefault(kind, def) {
   if (def === undefined) return null;
-  if (kind === "boolean") return def ? "on" : "off";
-  if (Array.isArray(def)) return def.length === 0 ? "empty list" : `${def.length} values`;
+  if (kind === "boolean") return t(def ? "settings.config.boolOn" : "settings.config.boolOff");
+  if (Array.isArray(def)) return def.length === 0 ? t("settings.config.emptyList") : t("settings.config.valuesCount", { count: def.length });
   return String(def);
 }
 
@@ -209,26 +210,26 @@ export function ValueState({ node, value, onReset, disabled, id }) {
   const explicit = value !== undefined;
   const defLabel = formatDefault(node.kind, node.default);
   const hasDefault = node.default !== undefined;
-  const resetLabel = hasDefault ? `Reset to default${defLabel ? ` (${defLabel})` : ""}` : "Clear setting";
+  const resetLabel = hasDefault ? (defLabel ? t("settings.config.resetDefaultVal", { def: defLabel }) : t("settings.config.resetDefault")) : t("settings.config.clearSetting");
 
   return html`
     <div class="config-value-state" id=${id}>
       <span class=${`config-state-badge ${explicit ? "explicit" : "inherited"}`}>
-        ${explicit ? "Set in config" : hasDefault ? "Using default" : "Unset"}
+        ${explicit ? t("settings.config.setInConfig") : hasDefault ? t("settings.config.usingDefault") : t("settings.config.unset")}
       </span>
       ${!explicit && hasDefault ? html`<span class="config-state-detail">${defLabel}</span>` : null}
       ${!explicit && !hasDefault && node.unsetDescription
         ? html`<span class="config-state-detail">${node.unsetDescription}</span>`
         : null}
       ${explicit && Array.isArray(value)
-        ? html`<span class="config-state-detail">${value.length === 0 ? "empty list" : `${value.length} values`}</span>`
+        ? html`<span class="config-state-detail">${value.length === 0 ? t("settings.config.emptyList") : t("settings.config.valuesCount", { count: value.length })}</span>`
         : null}
       ${explicit
         ? html`<button type="button" class="config-reset-btn" onClick=${onReset} disabled=${disabled}>${resetLabel}</button>`
         : null}
       ${!explicit && Array.isArray(node.default) && node.default.length > 0
         ? html`<details class="config-default-details">
-            <summary>View default values</summary>
+            <summary>${t("settings.config.viewDefaults")}</summary>
             <code>${node.default.join(", ")}</code>
           </details>`
         : null}
@@ -262,9 +263,9 @@ function TriToggle({ value, default: def, onChange, disabled, id, describedBy, l
       aria-describedby=${describedBy || undefined}
       aria-invalid=${invalid ? "true" : undefined}
     >
-      ${seg("on", "On", true)}
-      ${seg("off", "Off", false)}
-      ${seg("unset", defLabel ? html`Unset<span class="config-tristate-def"> · default ${defLabel}</span>` : "Unset", undefined)}
+      ${seg("on", t("settings.config.triOn"), true)}
+      ${seg("off", t("settings.config.triOff"), false)}
+      ${seg("unset", defLabel ? html`${t("settings.config.unset")}<span class="config-tristate-def">${t("settings.config.triDefault", { def: defLabel })}</span>` : t("settings.config.unset"), undefined)}
     </div>
   `;
 }
@@ -310,7 +311,7 @@ function StringListInput({ value, onChange, placeholder, disabled, id, described
         id=${id}
         class="config-textarea config-textarea-short"
         value=${text}
-        placeholder=${placeholder ?? "one per line"}
+        placeholder=${placeholder ?? t("settings.config.onePerLine")}
         aria-labelledby=${labelledBy || undefined}
         aria-describedby=${describedBy || undefined}
         aria-invalid=${invalid ? "true" : undefined}
@@ -328,7 +329,7 @@ function StringListInput({ value, onChange, placeholder, disabled, id, described
             class="config-reset-btn"
             onClick=${() => onChange([])}
             disabled=${disabled}
-          >Set an explicit empty list</button>`
+          >${t("settings.config.setEmptyList")}</button>`
         : null}
     </div>
   `;

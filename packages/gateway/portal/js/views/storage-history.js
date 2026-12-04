@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { useId, useRef, useState } from "preact/hooks";
+import { t, getLocale } from "../lib/i18n.js";
 
 const MAX_BUCKETS = 120;
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -20,11 +21,11 @@ function bytes(value) {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   let amount = value, unit = 0;
   while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit++; }
-  return `${amount.toLocaleString(undefined, { maximumFractionDigits: unit ? 1 : 0 })} ${units[unit]}`;
+  return `${amount.toLocaleString(getLocale(), { maximumFractionDigits: unit ? 1 : 0 })} ${units[unit]}`;
 }
 
 function monthLabel(value) {
-  return new Date(`${monthOf(value)}-01T00:00:00.000Z`).toLocaleDateString(undefined, {
+  return new Date(`${monthOf(value)}-01T00:00:00.000Z`).toLocaleDateString(getLocale(), {
     month: "short", year: "numeric", timeZone: "UTC",
   });
 }
@@ -104,7 +105,7 @@ export function storageHistoryArea(data, cutoff) {
  * Shared by source details and retention dialogs; selection only updates the cutoff.
  * SVG handlers use native lowercase event names across browser and DOM adapters.
  */
-export function StorageHistory({ months = [], selectedCutoff = null, cutoffInstant = null, onSelectCutoff, scheduledCutoff = null, now = new Date(), label = "Storage by source date" } = {}) {
+export function StorageHistory({ months = [], selectedCutoff = null, cutoffInstant = null, onSelectCutoff, scheduledCutoff = null, now = new Date(), label = t("settings.storage.history.defaultLabel") } = {}) {
   const plot = useRef(null);
   const tooltipId = useId();
   const [hovered, setHovered] = useState(null);
@@ -132,7 +133,7 @@ export function StorageHistory({ months = [], selectedCutoff = null, cutoffInsta
   const tabPoint = chosen < 0 ? points.length - 1 : chosen;
   const active = hovered ?? focused;
   const activePoint = active ? points[active.index] : null;
-  const description = (point) => `${point.label}: ${bytes(point.bytes)} in this period, ${bytes(point.cumulativeBytes)} cumulative.${onSelectCutoff ? ` Select cutoff ${point.cutoff}.` : ""}`;
+  const description = (point) => t("settings.storage.history.pointDesc", { label: point.label, period: bytes(point.bytes), cumulative: bytes(point.cumulativeBytes) }) + (onSelectCutoff ? t("settings.storage.history.selectCutoff", { cutoff: point.cutoff }) : "");
 
   function show(event, index, setter) {
     const bounds = plot.current?.getBoundingClientRect();
@@ -166,7 +167,7 @@ export function StorageHistory({ months = [], selectedCutoff = null, cutoffInsta
   }
 
   return html`<figure class="storage-history" aria-label=${label}>
-    <div class="storage-history-legend"><span class="storage-history-line-key">Cumulative storage</span><span class="storage-history-bar-key">${data.coarsened ? "Storage per period" : "Monthly storage"}</span>${area && html`<span class=${scheduled ? "storage-history-scheduled-key" : "storage-history-trim-key"}>${scheduled ? "Scheduled for trimming" : "Selected history"}</span>`}</div>
+    <div class="storage-history-legend"><span class="storage-history-line-key">${t("settings.storage.history.cumulative")}</span><span class="storage-history-bar-key">${data.coarsened ? t("settings.storage.history.perPeriod") : t("settings.storage.history.monthly")}</span>${area && html`<span class=${scheduled ? "storage-history-scheduled-key" : "storage-history-trim-key"}>${scheduled ? t("settings.storage.history.scheduledTrim") : t("settings.storage.history.selectedHistory")}</span>`}</div>
     ${data.totalBytes > 0 ? html`<div class="storage-history-plot" ref=${plot} onpointerleave=${() => setHovered(null)}>
       <div class="storage-history-canvas" style="overflow-x:auto;max-width:100%" onscroll=${() => { setHovered(null); setFocused(null); }}>
       <svg class="storage-history-svg" viewBox="0 0 760 232" width="100%" height="232" style="display:block;min-width:560px" aria-label=${label} role="group">
@@ -179,15 +180,15 @@ export function StorageHistory({ months = [], selectedCutoff = null, cutoffInsta
           <circle cx=${point.x} cy=${point.y} r=${Math.min(11, (right - left) / points.length / 2)} fill="transparent" />
           <circle class="storage-history-point-dot" cx=${point.x} cy=${point.y} r=${selected(point) ? "5" : "3"} fill=${selected(point) ? "var(--text-primary)" : "var(--accent)"} stroke="var(--bg-primary)" stroke-width="1.5" />
         </g>`)}</g>
-        <text x=${left} y="212" fill="var(--text-secondary)" font-size="11">${monthLabel(data.buckets[0].startOrdinal)}</text><text x=${right} y="212" text-anchor="end" fill="var(--text-secondary)" font-size="11">Now</text>
+        <text x=${left} y="212" fill="var(--text-secondary)" font-size="11">${monthLabel(data.buckets[0].startOrdinal)}</text><text x=${right} y="212" text-anchor="end" fill="var(--text-secondary)" font-size="11">${t("settings.storage.history.now")}</text>
       </svg>
       </div>
       ${activePoint && html`<div class="storage-history-hover" id=${tooltipId} role="tooltip" style=${`left:${active.left}px;top:${active.top}px`}>
-        <span class="storage-history-hover-period">${activePoint.label}</span><strong>${bytes(activePoint.cumulativeBytes)}</strong><span>Cumulative storage</span><small>${bytes(activePoint.bytes)} in this period</small>
+        <span class="storage-history-hover-period">${activePoint.label}</span><strong>${bytes(activePoint.cumulativeBytes)}</strong><span>${t("settings.storage.history.cumulative")}</span><small>${t("settings.storage.history.inPeriod", { bytes: bytes(activePoint.bytes) })}</small>
       </div>`}
-    </div>` : html`<p class="storage-history-empty">No dated storage to plot.</p>`}
-    <figcaption class="storage-history-caption">${onSelectCutoff ? "Choose a point, or focus the graph and use arrow keys, then Enter, to set a cutoff. " : ""}${data.coarsened ? "Long histories are grouped into periods. " : ""}Current storage grouped by source date. Protected documents are kept. Amounts estimate the selected history; database file sizes can remain unchanged.${selectedCutoff && html`<span class="storage-history-selection"> Cutoff: ${selectedCutoff}.</span>`}</figcaption>
-    ${data.undatedBytes > 0 && html`<p class="storage-history-unplaced">${bytes(data.undatedBytes)} has no usable month and is outside this timeline.</p>`}
-    ${data.futureBytes > 0 && html`<p class="storage-history-unplaced">${bytes(data.futureBytes)} is dated after the current month and is outside this timeline.</p>`}
+    </div>` : html`<p class="storage-history-empty">${t("settings.storage.history.noDated")}</p>`}
+    <figcaption class="storage-history-caption">${onSelectCutoff ? t("settings.storage.history.chooseHint") : ""}${data.coarsened ? t("settings.storage.history.coarsenedHint") : ""}${t("settings.storage.history.caption")}${selectedCutoff && html`<span class="storage-history-selection">${t("settings.storage.history.cutoff", { cutoff: selectedCutoff })}</span>`}</figcaption>
+    ${data.undatedBytes > 0 && html`<p class="storage-history-unplaced">${t("settings.storage.history.undated", { bytes: bytes(data.undatedBytes) })}</p>`}
+    ${data.futureBytes > 0 && html`<p class="storage-history-unplaced">${t("settings.storage.history.future", { bytes: bytes(data.futureBytes) })}</p>`}
   </figure>`;
 }

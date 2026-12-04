@@ -8,22 +8,21 @@
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
 import { PromoCard } from "./promo-card.js";
+import { t } from "../lib/i18n.js";
 import { APP_STORE_URL, TESTFLIGHT_URL, IOS_PAIR_PATH, APPLE_LOGO_URL } from "../lib/ios-links.js";
 
 export function IosPromoCard() {
   return html`
     <${PromoCard}
       className="ios-promo"
-      label="Install the iOS app"
+      label=${t("settings.promo.ios.label")}
       logoUrl=${APPLE_LOGO_URL}
       logoClass="ext-promo-logo-apple"
-      title="Get the iPhone app"
-      tagline="Syncs Apple Health, location visits, and more."
+      title=${t("settings.promo.ios.title")}
+      tagline=${t("settings.promo.ios.tagline")}
     >
       <p>
-        The Omnesis iOS app syncs Apple Health, location visits, and more.
-        Choose the stable app from the App Store or the beta through
-        TestFlight (limited to 10,000 testers).
+        ${t("settings.promo.ios.body")}
       </p>
       <div class="promo-modal-actions">
         <a
@@ -31,13 +30,13 @@ export function IosPromoCard() {
           href=${APP_STORE_URL}
           target="_blank"
           rel="noreferrer noopener"
-        >App Store (stable)</a>
+        >${t("settings.promo.ios.appStore")}</a>
         <a
           class="ios-promo-beta"
           href=${TESTFLIGHT_URL}
           target="_blank"
           rel="noreferrer noopener"
-        >TestFlight (beta)</a>
+        >${t("settings.promo.ios.testflight")}</a>
         <a
           class="ext-promo-pair ios-promo-pair"
           href=${IOS_PAIR_PATH}
@@ -45,7 +44,7 @@ export function IosPromoCard() {
             e.preventDefault();
             navigate(IOS_PAIR_PATH);
           }}
-        >Already have it? Pair it</a>
+        >${t("settings.promo.ios.pair")}</a>
       </div>
     </${PromoCard}>
   `;

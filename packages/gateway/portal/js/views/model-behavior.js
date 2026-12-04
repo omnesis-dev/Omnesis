@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../lib/i18n.js";
 
 const CONTROL_KEYS = ["reasoningEnabled", "reasoningEffort", "reasoningBudgetTokens"];
 
@@ -29,17 +30,17 @@ function staleValues(values, controls) {
 export function modelBehaviorSummary(settings, model) {
   if (!settings?.assignment || !model) return null;
   if (model.source === "unknown") return Object.keys(definedValues(settings.values)).length
-    ? "Saved behavior: controls unavailable" : null;
+    ? t("settings.modelBehavior.unavailable") : null;
   if (!model.controls?.length) {
-    if (Object.keys(definedValues(settings.values)).length) return "Saved behavior: controls unavailable";
+    if (Object.keys(definedValues(settings.values)).length) return t("settings.modelBehavior.unavailable");
     return null;
   }
   const values = definedValues(settings.values);
   const parts = [];
-  if (values.reasoningEnabled !== undefined) parts.push(`Reasoning ${values.reasoningEnabled ? "on" : "off"}`);
-  if (values.reasoningEffort !== undefined) parts.push(`Effort ${values.reasoningEffort}`);
+  if (values.reasoningEnabled !== undefined) parts.push(t(values.reasoningEnabled ? "settings.modelBehavior.reasoningOn" : "settings.modelBehavior.reasoningOff"));
+  if (values.reasoningEffort !== undefined) parts.push(t("settings.modelBehavior.effort", { effort: values.reasoningEffort }));
   if (values.reasoningBudgetTokens !== undefined) parts.push(values.reasoningBudgetTokens === -1
-    ? "No reasoning budget enforcement" : `Budget ${values.reasoningBudgetTokens} tokens`);
+    ? t("settings.modelBehavior.noBudget") : t("settings.modelBehavior.budgetTokens", { tokens: values.reasoningBudgetTokens }));
   return parts.length ? parts.join(" · ") : null;
 }
 
@@ -61,13 +62,13 @@ function BehaviorControl({ control, values, onChange, disabled }) {
   const value = controlValue(values, control.key);
   if (control.type === "boolean") {
     return html`<${ChoiceButtons} control=${control} value=${value} onChange=${onChange} disabled=${disabled} options=${[
-      { value: "", label: "Model default", setting: undefined },
-      { value: "true", label: "On", setting: true },
-      { value: "false", label: "Off", setting: false },
+      { value: "", label: t("settings.modelBehavior.modelDefault"), setting: undefined },
+      { value: "true", label: t("settings.modelBehavior.on"), setting: true },
+      { value: "false", label: t("settings.modelBehavior.off"), setting: false },
     ]} />`;
   }
   if (control.type === "enum") {
-    const options = [{ value: "", label: "Model default", setting: undefined },
+    const options = [{ value: "", label: t("settings.modelBehavior.modelDefault"), setting: undefined },
       ...(control.values ?? []).map((option) => ({ value: option, label: option, setting: option }))];
     if (options.length <= 4) {
       return html`<${ChoiceButtons} control=${control} options=${options} value=${value} onChange=${onChange} disabled=${disabled} />`;
@@ -75,7 +76,7 @@ function BehaviorControl({ control, values, onChange, disabled }) {
     return html`<label class="model-behavior-control model-behavior-menu-control">
       <span>${control.label}</span>
       <select aria-label=${control.label} value=${value} disabled=${disabled} onChange=${(event) => onChange(control.key, event.currentTarget.value || undefined)}>
-        <option value="">Model default</option>
+        <option value="">${t("settings.modelBehavior.modelDefault")}</option>
         ${(control.values ?? []).map((option) => html`<option key=${option} value=${option}>${option}</option>`)}
       </select>
     </label>`;
@@ -91,8 +92,8 @@ function BehaviorControl({ control, values, onChange, disabled }) {
           const raw = event.currentTarget.value;
           onChange(control.key, raw === "" ? undefined : Number(raw));
         }} />
-        <label><input type="checkbox" checked=${automatic} disabled=${disabled} onChange=${(event) => onChange(control.key, event.currentTarget.checked ? undefined : numericMin)} /> Model default</label>
-        ${control.min === -1 ? html`<label><input type="checkbox" checked=${noEnforcement} disabled=${disabled} onChange=${(event) => onChange(control.key, event.currentTarget.checked ? -1 : numericMin)} /> No reasoning budget enforcement</label>` : null}
+        <label><input type="checkbox" checked=${automatic} disabled=${disabled} onChange=${(event) => onChange(control.key, event.currentTarget.checked ? undefined : numericMin)} /> ${t("settings.modelBehavior.modelDefault")}</label>
+        ${control.min === -1 ? html`<label><input type="checkbox" checked=${noEnforcement} disabled=${disabled} onChange=${(event) => onChange(control.key, event.currentTarget.checked ? -1 : numericMin)} /> ${t("settings.modelBehavior.noBudget")}</label>` : null}
       </div>
     </div>`;
   }
@@ -167,18 +168,18 @@ export function ModelBehaviorEditor({ settings, model, onSave }) {
   };
   const reset = () => submit({});
 
-  return html`<section class="model-behavior" aria-label="Model behavior">
+  return html`<section class="model-behavior" aria-label=${t("settings.modelBehavior.regionLabel")}>
     ${controls.length ? html`<div class="model-behavior-fields">
           ${controls.map((control) => html`<${BehaviorControl} key=${control.key} control=${control} values=${draft} onChange=${update}
             disabled=${busy || hasRemovedSaved || (draft.reasoningEnabled === false && control.key !== "reasoningEnabled")} />`)}
         </div>` : null}
-    ${hasRemovedSaved ? html`<p>Some saved controls are no longer offered for this model. Reset to model default to clear them.</p>`
-      : hasStaleSaved ? html`<p>A saved choice is no longer offered for this model. Choose Model default or another available value.</p>` : null}
-    ${hasStaleDraft && !hasStaleSaved ? html`<p>Choose a value within this model's available range.</p>` : null}
+    ${hasRemovedSaved ? html`<p>${t("settings.modelBehavior.removedSaved")}</p>`
+      : hasStaleSaved ? html`<p>${t("settings.modelBehavior.staleSaved")}</p>` : null}
+    ${hasStaleDraft && !hasStaleSaved ? html`<p>${t("settings.modelBehavior.staleDraft")}</p>` : null}
     ${error ? html`<p class="model-behavior-error" role="alert">${error}</p>` : null}
-    ${busy ? html`<span class="model-behavior-saving" role="status">Saving…</span>` : null}
+    ${busy ? html`<span class="model-behavior-saving" role="status">${t("settings.modelBehavior.saving")}</span>` : null}
     ${hasRemovedSaved ? html`<div class="model-behavior-actions">
-      <button class="btn-secondary" disabled=${busy} onClick=${reset}>Reset to model default</button>
+      <button class="btn-secondary" disabled=${busy} onClick=${reset}>${t("settings.modelBehavior.reset")}</button>
     </div>` : null}
   </section>`;
 }
