@@ -75,7 +75,10 @@ final class PrivacyWatchDecisionTests: XCTestCase {
     func testIncompleteReplayDoesNotReadAsZeroFirings() throws {
         let detail = try decode(
             status: "pending",
-            extra: #","firingEstimate":{"watchId":"watch-example","perDay":null,"basis":"nominations","samples":[],"unavailableRevisions":2,"shortWindowDays":0.2,"requiresOwnerApproval":true}"#
+            extra: #"""
+            ,"firingEstimate":{"watchId":"watch-example","perDay":null,"basis":"nominations","samples":[],
+            "unavailableRevisions":2,"shortWindowDays":0.2,"requiresOwnerApproval":true}
+            """#
         )
         let estimate = try XCTUnwrap(detail.firingEstimate)
         XCTAssertNil(estimate.perDay)
