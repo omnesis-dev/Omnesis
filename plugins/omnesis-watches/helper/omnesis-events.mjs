@@ -28,6 +28,7 @@
  */
 
 import { pathToFileURL } from "node:url";
+import { canonicalResource } from "./resource-url.mjs";
 
 export const EVENT = "omnesis.watch.fired";
 export const PROTOCOL_VERSION = "2026-07-28";
@@ -138,6 +139,7 @@ export async function readStreamOnce({ url, stream, emit, fetchImpl, signal, now
   let connected = false;
   try {
     const response = await fetchImpl(url, {
+      redirect: "error",
       method: "POST",
       headers: requestHeaders(stream),
       body: requestBody(stream),
@@ -300,9 +302,22 @@ export async function main({ input = process.stdin, output = process.stdout } = 
     emit({ type: "log", message: "no configuration" });
     return;
   }
+  const resource = canonicalResource(config.url);
+  if (!resource) {
+    emit({ type: "log", message: "watch delivery held: invalid MCP resource" });
+    return;
+  }
   await Promise.all(
     config.streams
-      .filter((stream) => typeof stream?.watchId === "string" && typeof stream?.ticket === "string")
+      .filter((stream) => {
+        if (typeof stream?.watchId !== "string" || typeof stream?.ticket !== "string") return false;
+        if (canonicalResource(stream.resource) === resource) return true;
+        emit({
+          type: "log",
+          message: "watch delivery held: ticket resource is missing or changed",
+        });
+        return false;
+      })
       .map((stream) => holdStream({ url: config.url, stream, emit })),
   );
 }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createServer, type Server } from "node:http";
+import { isIP } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   createWebhookTransport,
@@ -91,6 +92,91 @@ describe("the webhook transport", () => {
     expect(result.ok && result.body.toString()).toBe('{"challenge":"abc"}');
     expect(received[0]?.headers["webhook-id"]).toBe("msg_1");
     expect(received[0]?.headers["content-type"]).toBe("application/json");
+  });
+
+  it.each([
+    "8.8.8.8",
+    "0.0.0.0",
+    "192.0.2.1",
+    "224.0.0.1",
+    "::ffff:8.8.8.8",
+    "::ffff:808:808",
+    "64:ff9b::808:808",
+    "2002:0808:0808::1",
+    "2001:db8::1",
+    "ff02::1",
+    "::",
+  ])("refuses owner HTTP when any DNS answer is non-private: %s", async (address) => {
+    // The first answer is our receiver: a faulty check sends locally, never
+    // to the second address. Every answer must pass before any POST is sent.
+    const transport = createWebhookTransport({
+      resolve: async () => [
+        { address: "127.0.0.1", family: 4 },
+        { address, family: isIP(address) as 4 | 6 },
+      ],
+    });
+    expect(await transport.post(`${origin}/hook`, {}, "{}", { ownerEntered: true })).toEqual({
+      ok: false,
+      failure: "connection_refused",
+      requestSent: false,
+    });
+    expect(received).toHaveLength(0);
+  });
+
+  it.each([
+    "10.2.3.4",
+    "100.64.0.1",
+    "127.0.0.2",
+    "169.254.1.2",
+    "172.16.0.1",
+    "192.168.0.1",
+    "::1",
+    "fd7a:115c:a1e0::1",
+    "fe80::1",
+    "::ffff:10.2.3.4",
+  ])("allows owner HTTP with only local-network answers: %s", async (address) => {
+    const transport = createWebhookTransport({
+      resolve: async () => [
+        { address: "127.0.0.1", family: 4 },
+        { address, family: isIP(address) as 4 | 6 },
+      ],
+    });
+    expect(await transport.post(`${origin}/hook`, {}, "{}", { ownerEntered: true })).toMatchObject({
+      ok: true,
+      status: 200,
+    });
+    expect(received).toHaveLength(1);
+  });
+
+  it("keeps owner HTTPS available even when another answer is public", async () => {
+    let connected = false;
+    server.once("connection", () => {
+      connected = true;
+    });
+    const transport = createWebhookTransport({
+      resolve: async () => [
+        { address: "127.0.0.1", family: 4 },
+        { address: "::ffff:8.8.8.8", family: 6 },
+      ],
+    });
+    // This HTTP receiver cannot finish TLS. Reaching it proves the address
+    // policy allowed HTTPS without weakening certificate verification.
+    expect(
+      await transport.post(origin.replace("http:", "https:"), {}, "{}", { ownerEntered: true }),
+    ).toMatchObject({ ok: false, failure: "connection_refused" });
+    expect(connected).toBe(true);
+    expect(received).toHaveLength(0);
+  });
+
+  it("keeps private mapped IPv4 reachable over owner HTTP", async () => {
+    const transport = createWebhookTransport({
+      resolve: async () => [{ address: "::ffff:127.0.0.1", family: 6 }],
+    });
+    expect(await transport.post(`${origin}/hook`, {}, "{}", { ownerEntered: true })).toMatchObject({
+      ok: true,
+      status: 200,
+    });
+    expect(received).toHaveLength(1);
   });
 
   it("treats a redirect and errors as failures, by category", async () => {

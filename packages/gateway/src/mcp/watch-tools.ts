@@ -238,7 +238,7 @@ export interface McpWatchClient {
    * a client whose plugin opens a watch's push stream with one; the
    * `get_watch_ticket` tool exists only then.
    */
-  issueTicket?(watchId: string): Promise<DeliveryTicket>;
+  issueTicket?(watchId: string): Promise<DeliveryTicket & { resource: string }>;
 }
 
 /** A refusal the agent can act on, phrased from fixed sentences only. */
@@ -321,6 +321,7 @@ const deliveryTicketSchema = z.object({
   ticket: z.string(),
   cursor: z.string(),
   event: z.literal(WATCH_FIRED_EVENT),
+  resource: z.string().url(),
 });
 
 const routeTestOutputSchema = z.object({
@@ -440,6 +441,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
             ticket: issued.ticket,
             cursor: issued.cursor,
             event: WATCH_FIRED_EVENT,
+            resource: issued.resource,
           };
           return {
             content: [{ type: "text" as const, text: JSON.stringify(ticket) }],

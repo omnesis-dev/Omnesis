@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Load $OMNESIS_CONFIG_DIR/.env into process.env before any env reads.
-import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { X509Certificate } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -35,6 +34,7 @@ import {
 import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
 import { setActivityMarker } from "@omnesis/agent";
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { DocumentPreviewStore } from "./previews/store.js";
 import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
 import { scheduleOrphanPreviewSweep } from "./previews/orphan-sweep.js";
@@ -285,7 +285,11 @@ import {
   notifyWatchWithoutRoute,
   notifyWatchInstructionsChange,
 } from "./subscriptions/firing-follow-up.js";
-import { webhookDeliveryTimingFromEnv, webhookTestTargets } from "./mcp/events/store.js";
+import {
+  webhookDeliveryTimingFromEnv,
+  webhookTestTargets,
+  webhookDeliveryMaySend,
+} from "./mcp/events/store.js";
 import {
   createWebhookTransport,
   trustedCallbackOriginsFromEnv,
@@ -4237,6 +4241,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     writer: writeGate,
     transport: mcpEventsTransport,
     isEnabled: () => storageCanGrow() && labFeatureEnabled(db, "watches"),
+    maySend: (delivery) => webhookDeliveryMaySend(db, delivery, Date.now()),
     sweepRevokedConnections: () =>
       connectionWatches?.sweepRevokedConnections() ?? Promise.resolve(0),
     sweepIntervalMs: optionalEnvInt("OMNESIS_MCP_EVENTS_SWEEP_INTERVAL_MS"),
