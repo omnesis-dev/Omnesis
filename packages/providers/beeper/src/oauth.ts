@@ -11,9 +11,10 @@
  * document. Only the `authorization_code` grant exists: Beeper issues no
  * refresh token, so a token that lapses or is removed from Beeper's approved
  * connections is replaced by signing in again. And the only scope asked for is
- * `read`; `write` (send, edit, react, archive) is never requested. Beeper may
- * grant it all the same: the token response names the scope actually granted,
- * and sign-in tells the operator when that is more than was asked for.
+ * `read`; `write` (send, edit, react, archive) is never requested. The user
+ * can grant it all the same on Beeper's approval page: the token response
+ * names the scope actually granted, and sign-in tells the operator when that
+ * is more than was asked for.
  *
  * Every endpoint is read from `GET /v1/info` at sign-in, so a moved endpoint
  * costs a sign-in rather than a release.

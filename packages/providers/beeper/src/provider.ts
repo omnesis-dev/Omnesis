@@ -59,8 +59,8 @@ export interface AuthenticateDeps {
 
 const TITLE = "Approve Omnesis in Beeper";
 const INSTRUCTIONS =
-  "Beeper Desktop must be running on this machine. Approve the request it shows; " +
-  "Omnesis asks to read chats and messages only, and never to send.";
+  "Beeper Desktop must be running on this machine. Approve the request it shows, " +
+  "choosing read access: Omnesis asks to read chats and messages only, and never to send.";
 
 export function authenticate(session: AuthSession): Promise<AuthResult> {
   return authenticateWith(session, {});
@@ -185,7 +185,7 @@ export async function authenticateWith(
               detail:
                 `Omnesis asked to read only, and Beeper's approval covers "${granted.join(" ")}". ` +
                 "Omnesis never sends or changes anything in Beeper: its client can only issue read requests. " +
-                "Nothing needs doing; the wider grant ends when you remove Omnesis from Beeper's approved connections.",
+                "To narrow it, remove Omnesis from Beeper's approved connections and connect again, choosing read access on Beeper's approval page.",
             },
           ],
         }

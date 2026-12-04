@@ -10,9 +10,9 @@
  * log bridges in and out. This client cannot: {@link BeeperClient.get} is its
  * only way to the network, it issues `GET` and nothing else, and it refuses a
  * path outside {@link READ_PATHS} whatever the caller asks. That is the whole
- * guarantee. Sign-in asks Beeper for the `read` scope alone, but Beeper has
- * been seen to grant `read write` to such a request, so nothing here relies
- * on the token being unable to write.
+ * guarantee. Sign-in asks Beeper for the `read` scope alone, but Beeper's
+ * approval page lets the user grant full access instead, so nothing here
+ * relies on the token being unable to write.
  */
 
 import { SyncError } from "@omnesis/types";
