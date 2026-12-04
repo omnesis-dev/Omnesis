@@ -606,20 +606,33 @@
           approvals are separate and are not delegated.
         </p>
         <p>
-          Configure it through <code>PUT /admin/privacy/approval-hook</code> with an owner/admin
-          credential and a JSON <code>url</code>. The response returns a generated, decision-only
-          <code>bearerToken</code> once. Optionally add an Ed25519 PEM <code>publicKey</code>: with
-          a key, the gateway verifies a fresh signed challenge containing no disclosure data before
+          Open <strong>Settings → Approval hook</strong> in the portal
+          (<code>/portal/settings/approval-hook</code>). Enter your service's HTTPS webhook URL and
+          choose bearer-only authentication or bearer plus a signature. Signed mode takes the
+          service's PEM-encoded Ed25519 public key; its private key stays with the service. With a
+          key, the gateway verifies a fresh signed challenge containing no disclosure data before
           each delivery, and requires a separate signature plus bearer on each callback. Without a
           key, HTTPS authenticates the recipient and the bearer authenticates decisions. Incoming
           approval events carry an HTTP message signature in both modes so your service can
           authenticate them before showing their contents.
         </p>
         <p>
-          Submit decisions to <code>POST /privacy/approval-hook/decisions</code>. Rotate the
-          credential with <code>POST /admin/privacy/approval-hook/rotate</code>; disable delivery
-          and revoke it with <code>DELETE /admin/privacy/approval-hook</code>. Configuration takes
-          effect without a restart. See the
+          Saving shows a generated, decision-only bearer credential once. Copy it and transfer it
+          securely to the service before leaving the page. Settings never reveal it again. Use the
+          same page to rotate a lost or exposed credential, replace the URL or key, or disable the
+          hook. Rotation and replacement generate a new credential and invalidate the old credential
+          and event receipts. Disabling stops delivery and revokes callbacks; app approvals remain
+          available. These actions cannot undo data already sent or decisions already made.
+          Configuration takes effect without a restart.
+        </p>
+        <p>
+          The HTTPS API offers the same settings: configure with
+          <code>PUT /admin/privacy/approval-hook</code>, an owner/admin credential and a JSON
+          <code>url</code>, optionally including <code>publicKey</code>. The response returns
+          <code>bearerToken</code> once. Rotate it with
+          <code>POST /admin/privacy/approval-hook/rotate</code>; disable delivery and revoke it with
+          <code>DELETE /admin/privacy/approval-hook</code>. Your service submits decisions to
+          <code>POST /privacy/approval-hook/decisions</code>. See the
           <a href="https://github.com/omnesis-dev/Omnesis/blob/main/docs/approval-hook.md"
             >integration protocol</a
           >

@@ -34,6 +34,7 @@ const OmnesisMdView = lazy(() => import("./omnesis-md.js").then((m) => m.Omnesis
 const ModelsView = lazy(() => import("./models.js").then((m) => m.ModelsView));
 const AccessView = lazy(() => import("./access.js").then((m) => m.AccessView));
 const PoliciesView = lazy(() => import("./policies.js").then((m) => m.PoliciesView));
+const ApprovalHookView = lazy(() => import("./approval-hook.js").then((m) => m.ApprovalHookView));
 const DevicesView = lazy(() => import("./devices.js").then((m) => m.DevicesView));
 const RelayView = lazy(() => import("./relay.js").then((m) => m.RelayView));
 const TailscaleView = lazy(() => import("./tailscale.js").then((m) => m.TailscaleView));
@@ -162,6 +163,7 @@ export function SettingsView({
         offerWatches=${lab.watches === true}
       />`}
       ${activeTab === "policies" && html`<${PoliciesView} policyId=${policyId ?? null} />`}
+      ${activeTab === "approval-hook" && html`<${ApprovalHookView} />`}
       ${activeTab === "devices" && html`<${DevicesView} pairKindRequest=${pair ?? null} focusDeviceId=${device ?? null} deviceActionRequest=${deviceAction ?? null} tailscaleEmbed=${tailscaleEmbed} />`}
     </div>
   `;

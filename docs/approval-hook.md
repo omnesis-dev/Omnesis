@@ -37,10 +37,35 @@ approval or removes it from the app.
 
 ## Owner configuration
 
-Use the gateway's HTTPS API with an owner/admin credential. Portal sessions
-also require their normal CSRF header. The existing passkey step-up rules apply
-to configuration and credential rotation. Use the gateway's trusted CA where
-needed; do not disable TLS verification.
+In the portal, open **Settings → Approval hook**
+(`/portal/settings/approval-hook`). Enter the service's HTTPS webhook URL, then
+choose bearer-only authentication or bearer plus a signature. For signed mode,
+paste the service's PEM-encoded Ed25519 public key. Its private key stays with
+the service.
+
+Read the trust notice before saving: the service receives proposed disclosures
+before the user decides and can decide every pending privacy approval. Its
+callback credential identifies the service, which must present the exact review
+and verify the deciding person's identity and authority.
+
+Saving shows a newly generated callback bearer credential **once**. Copy it and
+transfer it securely to the service before leaving the page; reloading settings
+cannot recover it. The same bearer is required in both authentication modes.
+The page shows the saved URL and mode without revealing the saved credential.
+
+Use the page to rotate the credential if it was lost or exposed. Rotation shows
+a replacement once and invalidates the old credential and pending event
+receipts; your service must use the replacement and the redelivered context.
+Saving replacement URL or key settings also generates a new credential. Disable
+the hook to stop deliveries and revoke callback authority. The app's approvals
+remain available. Neither disabling nor rotation undoes disclosures already
+sent or decisions already made. Changes take effect without a gateway restart.
+
+The same settings are available through the gateway's HTTPS API with an
+owner/admin credential. Portal sessions also require their normal CSRF header.
+The existing passkey step-up rules apply to configuration and credential
+rotation, including changes made from the settings page. Use the gateway's
+trusted CA where needed; do not disable TLS verification.
 
 ```http
 PUT /admin/privacy/approval-hook
