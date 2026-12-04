@@ -116,7 +116,13 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
    */
   async function sendControl(msg: PopupToSwMessage, settled = (): void => {}): Promise<boolean> {
     try {
-      const ack = await chrome.runtime.sendMessage<PauseAck>(msg).finally(settled);
+      let ack: PauseAck | undefined;
+      try {
+        ack = await chrome.runtime.sendMessage<PauseAck>(msg);
+      } finally {
+        // Also when sendMessage throws before returning a promise.
+        settled();
+      }
       if (!ack?.ok) throw new Error(ack?.reason ?? "background worker unavailable");
       await render();
       return true;

@@ -702,6 +702,31 @@ describe("popup — page screenshots", () => {
     );
   });
 
+  it("releases the switch when the worker message throws before it is sent", async () => {
+    const popup = openPopup(pairedStorage(), (chrome) => {
+      chrome.screenshotPermission = true;
+      const send = chrome.api.runtime.sendMessage;
+      chrome.api.runtime.sendMessage = (<T>(message: unknown): Promise<T> => {
+        if ((message as { type: string }).type === "set-screenshots") {
+          throw new Error("Extension context invalidated.");
+        }
+        return send<T>(message);
+      }) as typeof send;
+    });
+    await waitForState(popup, "ready");
+    await vi.waitFor(() => expect(popup.$("screenshots-wrap").hidden).toBe(false));
+    const toggle = popup.$("screenshots-toggle") as HTMLInputElement;
+
+    toggle.checked = true;
+    toggle.dispatchEvent(new popup.window.Event("change"));
+    await waitForState(popup, "control-failed");
+    await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+    expect(toggle.checked).toBe(false);
+    expect(popup.text("warn")).toBe(
+      "The capture control did not reach the extension background worker. Reload the extension and try again.",
+    );
+  });
+
   it("does not turn screenshots on when Chrome refuses this browser the grant", async () => {
     const popup = openPopup(pairedStorage(), (chrome) => {
       chrome.grantScreenshots = false;
