@@ -95,6 +95,30 @@ The phone app's unit tests include loopback tests (`app/src/test/.../wear/loopba
 that run the watch's real logic against this relay over an in-memory Data Layer,
 so the two sides are tested against each other and not only against the contract.
 
+## Pairing diagnostics
+
+When direct pairing cannot finish, the screen distinguishes an expired code,
+certificate verification, and an unreachable gateway. Other failures show a
+`PAIR-<stage>-<category>` reference, including the HTTP status when available.
+Server outages ask the user to retry later; rate limits ask them to wait before
+retrying, and other rejections direct them to check the address or access.
+`PREPARE` identifies phone setup before sending the request, `EXCHANGE` the
+request or response, `SAVE` encrypted credential persistence, and `ACTIVATE` the
+local session after pairing was saved. A saved pairing that cannot activate
+asks the user to close and reopen the app.
+
+Include the reference from the screen when reporting a failure. The
+`Omnesis:Pairing` log tag records the same reference, exception type names,
+Android SDK and app version; it excludes credentials, gateway addresses,
+response bodies, exception messages and stack traces. Cancellation is not
+reported as a pairing failure.
+
+Credential encryption checks new StrongBox keys before using them and falls back
+to the ordinary Android Keystore if a new key cannot encrypt and decrypt. A failed
+first use that left a key but no encrypted preferences can recover on retry,
+including after an app update. A key protecting saved values or pending legacy
+migration is preserved.
+
 ## Signing in with an Omnesis account
 
 QR and manual pairing need no account. Every build also offers **Sign in with cloud

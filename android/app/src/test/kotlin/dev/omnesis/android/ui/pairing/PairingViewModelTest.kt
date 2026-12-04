@@ -4,6 +4,11 @@
 package dev.omnesis.android.ui.pairing
 
 import android.content.Context
+import dev.omnesis.android.pairing.PairingOperationException
+import dev.omnesis.android.pairing.PairingStage
+import dev.omnesis.android.transport.GatewayException
+import org.robolectric.shadows.ShadowLog
+import kotlinx.coroutines.CancellationException
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.*
@@ -125,4 +130,41 @@ class PairingViewModelTest {
             vm.cancelPending()
         }
     }
+    @Test fun `a failed confirmed pairing shows a safe reference and logs no credentials`() = runTest(dispatcher) {
+        val secret = "https://private.example.org?token=synthetic-secret"
+        val failure = PairingOperationException(PairingStage.EXCHANGE, GatewayException.Forbidden(secret))
+        val vm = PairingViewModel(
+            session = { throw failure }, accountPorts = ports, googleAvailable = false, passkeyAvailable = false,
+        )
+        vm.onUrlChange("https://gateway.example.org")
+        vm.onCodeChange("SYNTHETIC-CODE")
+        vm.pair()
+        vm.confirmPending()
+        assertTrue(vm.state.value.isPairing)
+        runCurrent()
+        assertFalse(vm.state.value.isPairing)
+        assertNull(vm.state.value.pending)
+        assertTrue(vm.state.value.error!!.contains("PAIR-EXCHANGE-HTTP-403"))
+        assertFalse(vm.state.value.error!!.contains(secret))
+        val logs = ShadowLog.getLogsForTag("Omnesis:Pairing")
+        assertTrue(logs.any { it.msg.contains("PAIR-EXCHANGE-HTTP-403") })
+        assertTrue(logs.all { !it.msg.contains(secret) && !it.msg.contains("SYNTHETIC-CODE") && it.throwable == null })
+    }
+
+    @Test fun `a cancelled confirmed pairing stops loading without becoming an error`() = runTest(dispatcher) {
+        val vm = PairingViewModel(
+            session = { throw CancellationException("synthetic cancellation") },
+            accountPorts = ports, googleAvailable = false, passkeyAvailable = false,
+        )
+        vm.onUrlChange("https://gateway.example.org")
+        vm.onCodeChange("SYNTHETIC-CODE")
+        vm.pair()
+        vm.confirmPending()
+        runCurrent()
+        assertFalse(vm.state.value.isPairing)
+        assertNull(vm.state.value.error)
+        assertNotNull(vm.state.value.pending)
+        assertTrue(ShadowLog.getLogsForTag("Omnesis:Pairing").isEmpty())
+    }
+
 }

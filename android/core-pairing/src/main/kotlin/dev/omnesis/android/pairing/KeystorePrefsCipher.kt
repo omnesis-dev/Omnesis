@@ -21,7 +21,15 @@ import javax.crypto.spec.GCMParameterSpec
  * seal. The key does not require user authentication: the pairing secrets must be
  * readable by background sync while the device is unlocked but unattended.
  */
-class KeystorePrefsCipher : PrefsCipher {
+class KeystorePrefsCipher internal constructor(private val backend: Backend) : PrefsCipher {
+    constructor() : this(AndroidKeystoreBackend)
+
+    internal interface Backend {
+        val strongBoxAvailable: Boolean
+        fun load(): SecretKey?
+        fun generate(strongBox: Boolean): SecretKey
+        fun discardNewKey()
+    }
 
     override fun seal(plaintext: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -52,41 +60,79 @@ class KeystorePrefsCipher : PrefsCipher {
         }
     }
 
-    /** Returns the sealing key, generating it inside the Android Keystore on first use. */
-    @Synchronized
-    private fun key(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                return generateKey(strongBox = true)
-            } catch (_: Exception) {
-                // No StrongBox on this device (StrongBoxUnavailableException, or a
-                // ProviderException on some OEMs) — fall back to the default
-                // TEE-backed Keystore below.
-            }
-        }
-        return generateKey(strongBox = false)
+    override fun discardUnusedKey(): Boolean = synchronized(backend) {
+        backend.discardNewKey()
+        true
     }
 
-    private fun generateKey(strongBox: Boolean): SecretKey {
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .setUserAuthenticationRequired(false)
-            .apply {
-                if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    setIsStrongBoxBacked(true)
-                }
+    /** Returns the sealing key, generating it inside the Android Keystore on first use. */
+    private fun key(): SecretKey = synchronized(backend) {
+        backend.load()?.let { return@synchronized it }
+        if (backend.strongBoxAvailable) {
+            try {
+                return@synchronized verified(backend.generate(strongBox = true))
+            } catch (_: Exception) {
+                // Some providers create a StrongBox key but cannot use it. Only a
+                // new, unused key may be discarded: replacing an existing key would
+                // make every credential already encrypted with it unreadable.
+                backend.discardNewKey()
             }
-            .build()
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-            .apply { init(spec) }
-            .generateKey()
+        }
+        try {
+            verified(backend.generate(strongBox = false))
+        } catch (failure: Exception) {
+            // Leave first use retryable if the provider could not create a usable key.
+            try {
+                backend.discardNewKey()
+            } catch (cleanup: Exception) {
+                failure.addSuppressed(cleanup)
+            }
+            throw failure
+        }
+    }
+
+    /** Prove both operations work before any credential is encrypted with a new key. */
+    private fun verified(key: SecretKey): SecretKey {
+        val encrypt = Cipher.getInstance(TRANSFORMATION)
+        encrypt.init(Cipher.ENCRYPT_MODE, key)
+        val ciphertext = encrypt.doFinal(byteArrayOf(0))
+        val decrypt = Cipher.getInstance(TRANSFORMATION)
+        decrypt.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, encrypt.iv))
+        check(decrypt.doFinal(ciphertext).contentEquals(byteArrayOf(0))) { "Keystore key verification failed" }
+        return key
+    }
+
+    private object AndroidKeystoreBackend : Backend {
+        override val strongBoxAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+
+        override fun load(): SecretKey? {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        }
+
+        override fun discardNewKey() {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+        }
+
+        override fun generate(strongBox: Boolean): SecretKey {
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(false)
+                .apply {
+                    if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        setIsStrongBoxBacked(true)
+                    }
+                }
+                .build()
+            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                .apply { init(spec) }
+                .generateKey()
+        }
     }
 
     private companion object {
