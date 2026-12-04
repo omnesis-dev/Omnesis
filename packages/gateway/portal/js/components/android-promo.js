@@ -8,6 +8,7 @@
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
 import { PromoCard } from "./promo-card.js";
+import { t, tRich } from "../lib/i18n.js";
 import {
   ANDROID_TESTER_GROUP_URL,
   ANDROID_OPT_IN_URL,
@@ -19,14 +20,13 @@ export function AndroidPromoCard() {
   return html`
     <${PromoCard}
       className="android-promo"
-      label="Install the Android app"
+      label=${t("settings.promo.android.label")}
       logoUrl=${ANDROID_LOGO_URL}
-      title="Get the Android app"
-      tagline="Syncs Health Connect, photos, app usage, and more."
+      title=${t("settings.promo.android.title")}
+      tagline=${t("settings.promo.android.tagline")}
     >
       <p>
-        The Omnesis Android app syncs Health Connect, photos, app usage, and
-        more. It is currently in closed testing on Google Play. To install it:
+        ${t("settings.promo.android.body")}
       </p>
       <ol class="promo-modal-steps">
         <li>
@@ -35,18 +35,19 @@ export function AndroidPromoCard() {
             href=${ANDROID_TESTER_GROUP_URL}
             target="_blank"
             rel="noreferrer noopener"
-          >Join the tester group</a>.
+          >${t("settings.promo.android.step1Link")}</a>.
         </li>
         <li>
-          <a
-            class="android-promo-opt-in"
-            href=${ANDROID_OPT_IN_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-          >Opt in on Google Play</a>${" "}
-          with the same Google account.
+          ${tRich("settings.promo.android.step2", {
+            optInLink: html`<a
+              class="android-promo-opt-in"
+              href=${ANDROID_OPT_IN_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+            >${t("settings.promo.android.optInLink")}</a>`,
+          })}
         </li>
-        <li>Install Omnesis from Google Play, then pair it with this gateway.</li>
+        <li>${t("settings.promo.android.step3")}</li>
       </ol>
       <div class="promo-modal-actions">
         <a
@@ -56,7 +57,7 @@ export function AndroidPromoCard() {
             e.preventDefault();
             navigate(ANDROID_PAIR_PATH);
           }}
-        >Already have it? Pair it</a>
+        >${t("settings.promo.android.pair")}</a>
       </div>
     </${PromoCard}>
   `;

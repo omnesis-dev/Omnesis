@@ -4,6 +4,8 @@
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
 import { ConfidentialShield } from "./confidential-shield.js";
+import { t, tRich } from "../lib/i18n.js";
+import { formatDate, formatTime } from "../lib/locale-format.js";
 
 /** Shared navigation marker; diagnostic details belong on Models. */
 export function WarningTriangle({ label }) {
@@ -21,22 +23,23 @@ export function ModelHealthWarnings({ overview, role = null }) {
       && capabilities.some((capability) => capability.role === warning.role));
   if (!warnings.length) return null;
 
-  return html`<section class="model-health-warnings" aria-label="Model problems">
+  return html`<section class="model-health-warnings" aria-label=${t("settings.modelHealth.regionLabel")}>
     ${warnings.map((warning) => {
       const capability = capabilities.find((cap) => cap.role === warning.role);
       const display = overview.assignmentDisplays?.[warning.role];
       return html`<article key=${warning.role} class="model-health-warning" role="status">
-        <${WarningTriangle} label="Repeated model failures" />
+        <${WarningTriangle} label=${t("settings.modelHealth.triangleLabel")} />
         <div class="model-health-warning-content">
-          <h3>${capability.title}: repeated model failures</h3>
+          <h3>${t("settings.modelHealth.heading", { title: capability.title })}</h3>
           <p>${display?.modelName ? [display.providerLabel, display.modelName].filter(Boolean).join(" · ") : warning.assignment}${display?.confidential ? html` <${ConfidentialShield} focusable />` : null}</p>
           <p>${warning.message}</p>
-          <p class="model-health-warning-meta">At least ${warning.consecutiveFailures} consecutive failed requests.
-            Last failure: <time datetime=${new Date(warning.lastFailedAt).toISOString()}>${new Date(warning.lastFailedAt).toLocaleString()}</time>.
-            This warning clears after a successful request.</p>
+          <p class="model-health-warning-meta">${tRich("settings.modelHealth.meta", {
+            count: warning.consecutiveFailures,
+            time: html`<time datetime=${new Date(warning.lastFailedAt).toISOString()}>${formatDate(warning.lastFailedAt)} ${formatTime(warning.lastFailedAt)}</time>`,
+          })}</p>
           ${!role && html`<a href=${`/portal/settings/models/${warning.role}`}
             onClick=${(event) => { event.preventDefault(); navigate(`/portal/settings/models/${warning.role}`); }}
-          >Review ${capability.title} settings →</a>`}
+          >${t("settings.modelHealth.reviewLink", { title: capability.title })}</a>`}
         </div>
       </article>`;
     })}
