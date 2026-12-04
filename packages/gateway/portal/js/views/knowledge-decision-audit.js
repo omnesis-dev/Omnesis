@@ -6,8 +6,10 @@ import { useCursorPage } from "../lib/use-cursor-page.js";
 import { LoadMore } from "../components/load-more.js";
 import { DecisionCard, DECISION_PURPOSES } from "../components/decision-card.js";
 import { getKnowledgeDecisionAudit } from "../api.js";
+import { t } from "../lib/i18n.js";
 
 export const decisionAuditPurposes = [["", "All judgements"], ...DECISION_PURPOSES];
+function decisionAuditPurposesTranslated() { return [["", t("agent.decisionAudit.allJudgements")], ...DECISION_PURPOSES]; }
 export function decisionAuditQuery(purpose, { limit, cursor }) {
   return { ...(purpose ? { purpose } : {}), limit, ...(cursor ? { cursor } : {}) };
 }
@@ -17,21 +19,21 @@ function DecisionAuditContents() {
     resetKey: purpose, pageSize: 20, itemKey: (item) => `${item.kind}:${item.id}`,
     loadPage: (paging) => getKnowledgeDecisionAudit(decisionAuditQuery(purpose, paging)),
   });
-  return html`<label class="debug-operations-kind">Judgement type
-    <select aria-label="Judgement type" value=${purpose} onChange=${(event) => setPurpose(event.target.value)}>
-      ${decisionAuditPurposes.map(([value, label]) => html`<option value=${value}>${label}</option>`)}
+  return html`<label class="debug-operations-kind">${t("agent.decisionAudit.judgementType")}
+    <select aria-label=${t("agent.decisionAudit.judgementType")} value=${purpose} onChange=${(event) => setPurpose(event.target.value)}>
+      ${decisionAuditPurposesTranslated().map(([value, label]) => html`<option value=${value}>${label}</option>`)}
     </select></label>
-    ${page.loading && html`<p role="status">Loading decision audit…</p>`}
-    ${page.error && html`<p role="alert">Decision audit could not be loaded.</p><button class="kn-button" onClick=${page.reload}>Retry audit</button>`}
-    ${!page.loading && !page.error && !page.items.length && html`<p class="cognition-dim">No recorded judgements match this filter. This does not establish that a gate was bypassed.</p>`}
+    ${page.loading && html`<p role="status">${t("agent.decisionAudit.loading")}</p>`}
+    ${page.error && html`<p role="alert">${t("agent.decisionAudit.error")}</p><button class="kn-button" onClick=${page.reload}>${t("agent.decisionAudit.retry")}</button>`}
+    ${!page.loading && !page.error && !page.items.length && html`<p class="cognition-dim">${t("agent.decisionAudit.empty")}</p>`}
     <div class="km-audit-rows">${page.items.map((decision) => html`<${DecisionCard} key=${`${decision.kind}:${decision.id}`} decision=${decision} layout="compact" />`)}</div>
-    <${LoadMore} hasMore=${page.hasMore} loading=${page.loadingMore} error=${page.loadMoreError} onLoadMore=${page.loadMore} label="Load more judgements" />`;
+    <${LoadMore} hasMore=${page.hasMore} loading=${page.loadingMore} error=${page.loadMoreError} onLoadMore=${page.loadMore} label=${t("agent.decisionAudit.loadMore")} />`;
 }
 /** Keeping the contents unmounted avoids fetching an audit the operator has not requested. */
 export function KnowledgeDecisionAudit() {
   const [open, setOpen] = useState(false);
   return html`<details class="km-decision-audit" onToggle=${(event) => setOpen(event.currentTarget.open)}>
-    <summary>Retained decision history</summary>
+    <summary>${t("agent.decisionAudit.summary")}</summary>
     ${open && html`<${DecisionAuditContents} />`}
   </details>`;
 }

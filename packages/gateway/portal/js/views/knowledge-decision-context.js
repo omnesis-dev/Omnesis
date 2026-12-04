@@ -4,6 +4,7 @@ import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getKnowledgeNodeDecisions } from "../api.js";
 import { DecisionCard } from "../components/decision-card.js";
+import { t } from "../lib/i18n.js";
 
 
 /** Metadata is loaded only while this native contextual disclosure is open. */
@@ -19,12 +20,12 @@ export function DecisionContextDetails({ contextKey, decisions = [], audit, load
   }, [open, contextKey]);
   const data = load ? state.data : { items: decisions, ...audit };
   return html`<details class="cognition-decision-details km-input-decisions" onToggle=${(event) => setOpen(event.currentTarget.open)}>
-    <summary>Decision details</summary>
-    ${open && (load && state.loading ? html`<p role="status">Loading checks…</p>`
-      : load && state.error ? html`<p role="alert">Checks could not be loaded. Close and reopen to retry.</p>`
-        : html`${note && html`<p class="cognition-dim">${note}</p>`}${!(data?.items?.length) && html`<p class="cognition-dim">No recorded judgement for this context.</p>`}${(data?.items ?? []).map((decision) => html`<${DecisionCard} key=${decision.id} decision=${decision} layout="compact" showSubject=${false} />`)}${data?.truncated && html`<p class="cognition-dim">Additional recorded checks are not shown.</p>`}`)}
+    <summary>${t("agent.decisionContext.summary")}</summary>
+    ${open && (load && state.loading ? html`<p role="status">${t("agent.decisionContext.loading")}</p>`
+      : load && state.error ? html`<p role="alert">${t("agent.decisionContext.error")}</p>`
+        : html`${note && html`<p class="cognition-dim">${note}</p>`}${!(data?.items?.length) && html`<p class="cognition-dim">${t("agent.decisionContext.empty")}</p>`}${(data?.items ?? []).map((decision) => html`<${DecisionCard} key=${decision.id} decision=${decision} layout="compact" showSubject=${false} />`)}${data?.truncated && html`<p class="cognition-dim">${t("agent.decisionContext.truncated")}</p>`}`)}
   </details>`;
 }
 export function NodeReviewDetails({ node }) {
-  return html`<${DecisionContextDetails} key=${`${node.id}:${node.revision}:${node.metadata?.nextReviewAt}`} contextKey=${`${node.id}:${node.revision}:${node.metadata?.nextReviewAt}`} note="These are historical judgements for this page. Later scheduling changes may determine its current next review date." load=${() => getKnowledgeNodeDecisions(node.id)} />`;
+  return html`<${DecisionContextDetails} key=${`${node.id}:${node.revision}:${node.metadata?.nextReviewAt}`} contextKey=${`${node.id}:${node.revision}:${node.metadata?.nextReviewAt}`} note=${t("agent.decisionContext.nodeReviewNote")} load=${() => getKnowledgeNodeDecisions(node.id)} />`;
 }
