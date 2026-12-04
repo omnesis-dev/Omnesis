@@ -129,6 +129,8 @@ describe("Beeper sign-in", () => {
     expect(await grantState(ACCOUNT, dir)).toEqual({ status: "connected" });
     expect(discoverAccounts(dir)).toEqual([ACCOUNT]);
     expect(fake.writes()).toEqual([]);
+    // The sign-in's own requests refuse redirects too, so a code is never resent elsewhere.
+    expect(new Set(fake.requests.map((r) => r.redirect))).toEqual(new Set(["error"]));
   });
 
   test("gateway: the redirect goes to the public origin with the flow id as state", async () => {

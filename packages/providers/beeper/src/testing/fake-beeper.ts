@@ -135,6 +135,8 @@ export interface RecordedRequest {
   method: string;
   path: string;
   query: Record<string, string>;
+  /** The fetch redirect mode the caller asked for. */
+  redirect: string;
 }
 
 export class FakeBeeper {
@@ -143,6 +145,11 @@ export class FakeBeeper {
   readonly requests: RecordedRequest[] = [];
   /** Messages returned per page; the real API fixes this and documents no number. */
   messagePageSize = 20;
+  /**
+   * Order of the messages inside one page. The spec says only "sorted by
+   * timestamp"; a real Beeper Desktop was seen to send newest first.
+   */
+  messageOrder: "ascending" | "descending" = "descending";
   /** When set, every request fails the way a closed Beeper does. */
   down = false;
   /** Statuses to answer the next API requests with, in order, before answering normally. */
@@ -162,7 +169,12 @@ export class FakeBeeper {
     const request = new Request(input as RequestInfo, init);
     const url = new URL(request.url);
     const query = Object.fromEntries(url.searchParams);
-    this.requests.push({ method: request.method, path: url.pathname, query });
+    this.requests.push({
+      method: request.method,
+      path: url.pathname,
+      query,
+      redirect: request.redirect,
+    });
     if (this.down) {
       throw new TypeError("fetch failed", {
         cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
@@ -394,8 +406,11 @@ export class FakeBeeper {
           ...message,
           ...raw,
         }))
-        // Oldest first within a page, as the real list is "sorted by timestamp".
-        .reverse(),
+        .sort((a, b) =>
+          this.messageOrder === "ascending"
+            ? Date.parse(a.timestamp) - Date.parse(b.timestamp)
+            : Date.parse(b.timestamp) - Date.parse(a.timestamp),
+        ),
       hasMore: end < ordered.length,
       oldestCursor: slice.length > 0 ? `messages:${end}` : null,
       newestCursor: slice.length > 0 ? `messages:${offset}` : null,

@@ -202,6 +202,91 @@ describe("Beeper sync: first cycle", () => {
   });
 });
 
+describe("Beeper sync: shapes a real Beeper sends", () => {
+  test("the order of messages inside a page does not matter", async () => {
+    const render = async (order: "ascending" | "descending") => {
+      const fake = populated();
+      fake.messagePageSize = 2;
+      fake.messageOrder = order;
+      const { src } = source(fake);
+      return (await cycle(src, null)).docs.map((d) => `${d.externalId} ${d.contentHash}`).sort();
+    };
+    expect(await render("descending")).toEqual(await render("ascending"));
+  });
+
+  test("a message with no type is an ordinary message", async () => {
+    const fake = new FakeBeeper();
+    fake.addChat({
+      id: "!li-maya:beeper.example",
+      accountID: LINKEDIN_ACCOUNT.accountID,
+      participants: [LINKEDIN_ACCOUNT.user, MAYA],
+      messages: [
+        msg(MAYA, "2026-03-08T08:00:00.000Z", "No type on the wire.", { type: undefined }),
+        msg(MAYA, "2026-03-08T08:01:00.000Z", "", {
+          type: undefined,
+          attachments: [{ type: "img", fileName: "ridge.jpg" }],
+        }),
+      ],
+    });
+    const { src } = source(fake);
+    const result = await cycle(src, null);
+    expect(result.docs).toHaveLength(1);
+    expect(result.docs[0].metadata.extra).toMatchObject({ messageCount: 2, attachmentCount: 1 });
+    expect(result.docs[0].content).toContain("[image: ridge.jpg]");
+    expect(result.issues).toEqual([]);
+  });
+
+  test("a chat id with no sigil and reserved characters is requested encoded and kept whole", async () => {
+    const fake = new FakeBeeper();
+    const id = "imsg##thread:0a1b2c3d4e5f/group?x=1";
+    fake.addChat({
+      id,
+      accountID: INSTAGRAM_ACCOUNT.accountID,
+      participants: [INSTAGRAM_ACCOUNT.user, JAMIE],
+      messages: [msg(JAMIE, "2026-03-09T18:00:00.000Z", "Hello from an odd id.")],
+    });
+    const { src } = source(fake);
+    const result = await cycle(src, null);
+    expect(result.docs.map((d) => d.externalId)).toEqual([`${id}:2026-03-09`]);
+    expect(result.docs[0].metadata.extra?.chatId).toBe(id);
+    const reads = fake.requests.filter((r) => r.path.startsWith("/v1/chats/"));
+    expect(reads.map((r) => decodeURIComponent(r.path))).toEqual([
+      `/v1/chats/${id}`,
+      `/v1/chats/${id}/messages`,
+    ]);
+    // Encoded as one path segment: no slash, question mark or hash of the id reaches the path.
+    expect(reads.every((r) => r.path.split("/").length <= 5)).toBe(true);
+    expect(reads.every((r) => !("x" in r.query))).toBe(true);
+  });
+
+  test("a chat that holds no message yields nothing and is not read again", async () => {
+    const fake = populated();
+    fake.addChat({
+      id: "!li-empty:beeper.example",
+      accountID: LINKEDIN_ACCOUNT.accountID,
+      participants: [LINKEDIN_ACCOUNT.user, DAVID],
+      messages: [],
+      lastActivity: "2026-03-09T17:00:00.000Z",
+    });
+    const { src } = source(fake);
+    const first = await cycle(src, null);
+    expect(first.docs).toHaveLength(3);
+    expect(first.issues).toEqual([]);
+    const before = fake.requests.length;
+    const second = await cycle(src, first.cursor);
+    expect(second.docs).toEqual([]);
+    expect(fake.requests.slice(before).map((r) => r.path)).toEqual(["/v1/accounts", "/v1/chats"]);
+  });
+
+  test("every request refuses redirects", async () => {
+    const fake = populated();
+    const { src } = source(fake);
+    await cycle(src, null);
+    expect(fake.requests.length).toBeGreaterThan(4);
+    expect(new Set(fake.requests.map((r) => r.redirect))).toEqual(new Set(["error"]));
+  });
+});
+
 describe("Beeper sync: incremental", () => {
   test("a second cycle over an unchanged inbox emits nothing", async () => {
     const fake = populated();
