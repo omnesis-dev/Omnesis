@@ -108,6 +108,7 @@ test.each(["x64", "arm64"])(
     expect(f.calls[1].env.npm_config_nodedir).toBeUndefined();
     expect(f.calls[1].env.npm_package_config_node_gyp_arch).toBe(arch);
     expect(existsSync(f.scratch())).toBe(false);
+    expect(dirname(f.scratch())).toBe(realpathSync.native(tmpdir()));
     expect(f.options.env.NPM_CONFIG_TARGET).toBe("wrong");
   },
 );
@@ -252,3 +253,28 @@ test("bounds a persistent sharing failure and retains recovery inputs", async ()
     vi.mocked(rename).mockImplementation(actualRename.rename);
   }
 });
+
+test("places the native proof and its recovery inputs on configured SQLite scratch storage", async () => {
+  const f = fixture();
+  const storage = join(f.options.cwd, "sqlite-scratch");
+  mkdirSync(storage);
+  f.options.env.OMNESIS_TEST_SQLITE_TMP = storage;
+  await buildWindowsSqlite(f.options);
+  expect(dirname(f.scratch())).toBe(storage);
+  expect(f.calls.at(-1).args).toContain(f.scratch());
+  expect(existsSync(f.scratch())).toBe(false);
+});
+
+test.each(["relative", "missing", "file"])(
+  "rejects %s SQLite proof storage before starting a compiler",
+  async (kind) => {
+    const f = fixture();
+    const storage =
+      kind === "relative" ? "relative-scratch" : join(f.options.cwd, "invalid-scratch");
+    if (kind === "file") writeFileSync(storage, "invented non-directory");
+    f.options.env.OMNESIS_TEST_SQLITE_TMP = storage;
+    await expect(buildWindowsSqlite(f.options)).rejects.toThrow("existing absolute directory");
+    expect(f.calls).toHaveLength(0);
+    expect(f.binaries()).toEqual(["old-0", "old-1"]);
+  },
+);

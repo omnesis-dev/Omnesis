@@ -3,7 +3,7 @@
 
 // Explicit source/CI preparation, outside the installer lifecycle. Retain the
 // locked dependency sources and encryption format for Windows recovery.
-import { copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { createRequire } from "node:module";
@@ -77,7 +77,22 @@ export async function buildWindowsSqlite({
   if (platform !== "win32") throw new Error("Windows SQLite preparation requires Windows");
   if (!["x64", "arm64"].includes(arch)) throw new Error("Unsupported Windows SQLite architecture");
   const packages = await locate(cwd);
-  const scratch = await mkdtemp(join(tmpdir(), "omnesis-windows-sqlite-"));
+  // Keep the native proof on the same explicit SQLite scratch storage as CI's
+  // latency fixtures; profile temporary storage can serialize checkpoint writes.
+  const scratchRoot = env.OMNESIS_TEST_SQLITE_TMP || tmpdir();
+  if (env.OMNESIS_TEST_SQLITE_TMP) {
+    let storage;
+    try {
+      storage = isAbsolute(scratchRoot) && (await stat(scratchRoot));
+    } catch (error) {
+      throw new Error("SQLite proof storage must be an existing absolute directory", {
+        cause: error,
+      });
+    }
+    if (!storage || !storage.isDirectory())
+      throw new Error("SQLite proof storage must be an existing absolute directory");
+  }
+  const scratch = await mkdtemp(join(scratchRoot, "omnesis-windows-sqlite-"));
   const publications = [];
   let retained = false;
   try {
