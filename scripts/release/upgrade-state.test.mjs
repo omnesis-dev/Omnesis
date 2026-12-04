@@ -150,9 +150,9 @@ test("state subprocesses cannot inherit live Omnesis locations or endpoints", ()
   expect(env.OMNESIS_KEYRING_PASSWORD).toBeUndefined();
   expect(env.OMNESIS_CLOUD_RELAY_URL).toBeUndefined();
   expect(env.OMNESIS_INFERENCE_URL).toBeUndefined();
-  expect(env.OMNESIS_CONFIG_DIR).toBe("/tmp/fictional-upgrade-runtime/config");
+  expect(env.OMNESIS_CONFIG_DIR).toBe(join("/tmp/fictional-upgrade-runtime", "config"));
   expect(env.HOME).toBe("/tmp/fictional-upgrade-runtime");
-  expect(env.XDG_STATE_HOME).toBe("/tmp/fictional-upgrade-runtime/xdg-state");
+  expect(env.XDG_STATE_HOME).toBe(join("/tmp/fictional-upgrade-runtime", "xdg-state"));
   expect(env.OMNESIS_RUNTIME_MODE).toBe("test");
   expect(env.OMNESIS_TELEMETRY).toBe("off");
   expect(env.OMNESIS_E2E_DISABLE_DEFAULT_RELAY).toBe("1");

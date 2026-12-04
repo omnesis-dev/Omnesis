@@ -1,5 +1,28 @@
 # @omnesis/gateway
 
+## 0.9.0
+
+### Patch Changes
+
+- f407e83: Require Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, matching mandatory confidential-inference dependencies. Installation preflight also refuses an unsupported Node when npm engine checks are disabled. The installer selects a supported Node before updating; source and package update preflights refuse unsupported targets before changing packages, the checkout, or services. Managed service runtimes are checked alongside the interactive runtime where their selection can be read. Application startup refuses unsupported Node before loading configuration, so older package updaters cannot silently restart an unqualified target. Upgrade Node in both your terminal and service runtime selections before using an older updater.
+- 8e32141: The iPhone and iPad app contains a Safari extension that saves the pages you read in Safari to the Web Pages source, under the same capture settings as the desktop browser extension. It uses the phone's own gateway connection, so it needs no pairing of its own. A resync of Web Pages is now refused whichever device first captured into it, since no device holds a copy of the pages to send again.
+- e65685d: Require every resolved address of an owner-entered plain HTTP watch hook to be private, loopback, link-local or Tailscale. Refuse public mapped IPv4 and other special-purpose addresses before sending; HTTPS remains available for public hooks.
+- e65685d: Bind Claude watch delivery tickets to their authenticated MCP resource URL. Hold tickets when the configured gateway, path or query changes, preserve legacy pending notices, refuse redirects, and discard issuance results that finish after a session or configuration switch.
+- e65685d: Hold queued Watch webhook firings when their connection or agent loses Watches access. Recheck current authority after DNS and before starting each request, preserve retry budgets and stale-claim fences while held, and keep other connections delivering behind held batches.
+- 4d6d5d5: On Windows with an Intel CPU that has AMX, the gateway no longer crashes with a heap corruption error (0xC0000374) when it unloads a local model: after the local decision or completion model's idle timeout, or when swapping or rebuilding with another local embedding model. llama.cpp cannot free a model on such a host, so the gateway keeps each local model it has loaded until it restarts, reuses that copy when the same model is loaded again, and logs this once. Shutting down now completes, closing every store first, but the process can still end with that status as it exits, because Node frees the local embedding model when it ends the thread that holds it.
+- Updated dependencies [f407e83]
+- Updated dependencies [e6e33f7]
+- Updated dependencies [da8c96b]
+  - @omnesis/core@0.9.0
+  - @omnesis/cloud-relay@0.9.0
+  - @omnesis/agent@0.9.0
+  - @omnesis/config@0.9.0
+  - @omnesis/near-dupes@0.9.0
+  - @omnesis/provider-web@0.9.0
+  - @omnesis/source-sdk@0.9.0
+  - @omnesis/types@0.9.0
+  - @omnesis/watch@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

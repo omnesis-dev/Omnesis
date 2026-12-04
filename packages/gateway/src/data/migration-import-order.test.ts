@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { expect, test } from "vitest";
@@ -47,7 +47,9 @@ test("compiled migration graph initializes in a fresh native Node process", asyn
           name: "workspace-runtime",
           setup(builder) {
             builder.onResolve({ filter: /^[^./]/ }, ({ path }) =>
-              path.startsWith("@omnesis/") ? undefined : { path, external: true },
+              isAbsolute(path) || path.startsWith("@omnesis/")
+                ? undefined
+                : { path, external: true },
             );
           },
         },

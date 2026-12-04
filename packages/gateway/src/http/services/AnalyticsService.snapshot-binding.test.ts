@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 import { randomUUID } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { sourceParamsFingerprint } from "@omnesis/core";
 import { encodeRowKey, type AnalyticsTableSchema } from "@omnesis/source-sdk";
@@ -40,13 +44,18 @@ const schema: AnalyticsTableSchema = {
   record: { titleColumns: ["id"], keyColumns: ["id", "value"] },
 };
 async function fixture(maxAge?: string) {
+  const dir = mkdtempSync(join(tmpdir(), "omnesis-analytics-binding-"));
   const db = createDatabase(":memory:");
-  const analytics = new AnalyticsDb(":memory:");
-  await analytics.open();
+  const analytics = new AnalyticsDb(join(dir, "analytics.duckdb"));
   cleanup.push(async () => {
-    await analytics.close();
-    db.close();
+    try {
+      await analytics.close();
+    } finally {
+      db.close();
+    }
+    await rm(dir, { recursive: true, force: true });
   });
+  await analytics.open();
   const sourceId = "fixture:analytics",
     deviceId = "member";
   db.exec(

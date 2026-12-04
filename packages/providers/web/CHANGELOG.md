@@ -1,5 +1,13 @@
 # @omnesis/provider-web
 
+## 0.9.0
+
+### Patch Changes
+
+- Updated dependencies [f407e83]
+  - @omnesis/core@0.9.0
+  - @omnesis/source-sdk@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

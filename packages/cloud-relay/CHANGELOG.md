@@ -1,5 +1,14 @@
 # @omnesis/cloud-relay
 
+## 0.9.0
+
+### Patch Changes
+
+- e6e33f7: Reuse verified HTTP connections in the CLI and collector's paired gateway adapter, and spread out repeated tunnel reconnect attempts during outages. Interrupted requests are never replayed by the adapter.
+- da8c96b: Renew authenticated relay routing sessions without interrupting active requests and streams.
+- Updated dependencies [f407e83]
+  - @omnesis/core@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

@@ -94,7 +94,11 @@ function makeStub(name: string, body: string, signal?: AbortSignal): string {
 }
 
 /** Model a confirmed joined timeout independently of OS helper startup time. */
-async function withJoinedDecoderTimeout(ffmpeg: string, check: () => Promise<void>): Promise<void> {
+async function withJoinedDecoderTimeout(
+  ffmpeg: string,
+  check: () => Promise<void>,
+  stderr = "Invalid data found when processing input",
+): Promise<void> {
   const launcher = await vi.importActual<typeof import("../process-launcher/index.js")>(
     "../process-launcher/index.js",
   );
@@ -110,7 +114,7 @@ async function withJoinedDecoderTimeout(ffmpeg: string, check: () => Promise<voi
         exitCode: null,
         signal: null,
         stdout: new Uint8Array(),
-        stderr: "Invalid data found when processing input",
+        stderr,
         failure: "timeout",
       });
     },
@@ -207,6 +211,36 @@ describe("decodeToPcm16kMono", () => {
     ).rejects.toMatchObject({ unreadable: true });
   });
 
+  test.each([
+    { name: "unknown WAV codec", stderr: "Decoder (codec none) not found for input stream #0:0\n" },
+    {
+      name: "named codec with CRLF",
+      stderr: "Decoder (codec wmav2) not found for input stream #2:1\r\n",
+    },
+  ])("an unavailable input codec is unreadable audio: $name", async ({ stderr }) => {
+    const ffmpeg = makeStub(
+      "unsupported-codec-ffmpeg",
+      `process.stderr.write(${JSON.stringify(stderr)}); process.exit(1);`,
+    );
+    await expect(
+      decodeToPcm16kMono(new Uint8Array([1]), { ffmpegPath: ffmpeg }),
+    ).rejects.toMatchObject({ unreadable: true, runtimeFailure: false });
+  });
+
+  test.each([
+    "Unknown encoder 'pcm_f32le'",
+    "Encoder (codec pcm_f32le) not found for output stream #0:0\n",
+    "Decoder (codec none) not found for output stream #0:0\n",
+  ])("an output encoder failure remains a runtime failure: %s", async (stderr) => {
+    const ffmpeg = makeStub(
+      "output-encoder-ffmpeg",
+      `process.stderr.write(${JSON.stringify(stderr)}); process.exit(1);`,
+    );
+    await expect(
+      decodeToPcm16kMono(new Uint8Array([1]), { ffmpegPath: ffmpeg }),
+    ).rejects.toMatchObject({ unreadable: false, runtimeFailure: true });
+  });
+
   test("an incomplete final PCM sample is rejected instead of silently truncated", async () => {
     const ffmpeg = makeStub("incomplete-pcm-ffmpeg", "process.stdout.write(Buffer.alloc(7));");
     await expect(
@@ -226,7 +260,10 @@ describe("decodeToPcm16kMono", () => {
     expect((err as AudioDecodeError).unreadable).toBe(false);
   });
 
-  test("a killed decoder is not unreadable audio, whatever it printed", async () => {
+  test.each([
+    "Invalid data found when processing input",
+    "Decoder (codec none) not found for input stream #0:0\n",
+  ])("a killed decoder is not unreadable audio, whatever it printed: %j", async (stderr) => {
     if (process.platform === "win32") {
       // Windows external termination is an ordinary exit code, not a POSIX
       // signal. Exercise the observable owned cancellation boundary instead.
@@ -234,16 +271,14 @@ describe("decodeToPcm16kMono", () => {
       try {
         const ffmpeg = makeStub(
           "cancelled-ffmpeg",
-          `process.stderr.write("Invalid data found when processing input", () => {${cancellation.notify}}); setInterval(()=>{},1000);`,
+          `process.stderr.write(${JSON.stringify(stderr)}, () => {${cancellation.notify}}); setInterval(()=>{},1000);`,
           cancellation.signal,
         );
         await expect(
           decodeToPcm16kMono(new Uint8Array([1]), { ffmpegPath: ffmpeg }),
         ).rejects.toMatchObject({ unreadable: false, message: expect.stringMatching(/aborted/) });
         expect(cancellation.received()).toBe(true);
-        expect(fixtureCommands.get(ffmpeg)?.lastStderr).toContain(
-          "Invalid data found when processing input",
-        );
+        expect(fixtureCommands.get(ffmpeg)?.lastStderr).toContain(stderr);
       } finally {
         await cancellation.close();
       }
@@ -251,7 +286,7 @@ describe("decodeToPcm16kMono", () => {
     }
     const ffmpeg = makeStub(
       "killed-ffmpeg",
-      `process.stderr.write("Invalid data found when processing input", () => process.kill(process.pid, "SIGKILL"));`,
+      `process.stderr.write(${JSON.stringify(stderr)}, () => process.kill(process.pid, "SIGKILL"));`,
     );
     await expect(
       decodeToPcm16kMono(new Uint8Array([1]), { ffmpegPath: ffmpeg }),
@@ -268,13 +303,24 @@ describe("decodeToPcm16kMono", () => {
     expect((err as AudioDecodeError).unreadable).toBe(true);
   });
 
-  test("a joined decoder timeout is not unreadable audio even with invalid-input stderr", async () => {
+  test.each([
+    "Invalid data found when processing input",
+    "Decoder (codec none) not found for input stream #0:0\n",
+  ])("a joined decoder timeout remains retryable despite input stderr: %j", async (stderr) => {
     const ffmpeg = makeStub("slow-ffmpeg", `setTimeout(() => process.exit(0), 10_000);`);
-    await withJoinedDecoderTimeout(ffmpeg, async () => {
-      await expect(
-        decodeToPcm16kMono(new Uint8Array([1]), { ffmpegPath: ffmpeg, timeoutMs: 100 }),
-      ).rejects.toMatchObject({ unreadable: false, message: expect.stringMatching(/timed out/) });
-    });
+    await withJoinedDecoderTimeout(
+      ffmpeg,
+      async () => {
+        await expect(
+          decodeToPcm16kMono(new Uint8Array([1]), { ffmpegPath: ffmpeg, timeoutMs: 100 }),
+        ).rejects.toMatchObject({
+          unreadable: false,
+          runtimeFailure: false,
+          message: expect.stringMatching(/timed out/),
+        });
+      },
+      stderr,
+    );
   });
 
   test("a missing ffmpeg binary is not unreadable audio", async () => {
