@@ -33,7 +33,9 @@ process.stdin.on('end', () => { ended = true; finish(); });
 function finish() {
   if (!acked || !ended) return;
   if (process.env.HELPER_CRASH === '1') process.exit(9);
-  process.stdout.write(bytes, () => socket.end(Buffer.from([2])));
+  process.stdout.write(bytes, () => {
+    if (process.env.HELPER_WITHHOLD_JOIN !== '1') socket.end(Buffer.from([2]));
+  });
   socket.on('close', () => process.exit(7));
 }
 `;
@@ -49,7 +51,12 @@ function invocation(control: WindowsJobControl, crash = false) {
   return {
     command: process.execPath,
     args: ["-e", helperSource],
-    env: { ...process.env, CONTROL_ENDPOINT: control.endpoint, HELPER_CRASH: crash ? "1" : "0" },
+    env: {
+      ...process.env,
+      CONTROL_ENDPOINT: control.endpoint,
+      HELPER_CRASH: crash ? "1" : "0",
+      HELPER_WITHHOLD_JOIN: "0",
+    },
   };
 }
 
@@ -82,30 +89,36 @@ describe("owned process control at the Node boundary", () => {
     await expect(control.closed).resolves.toBeUndefined();
   });
 
-  it("retains missing join evidence when cancellation interrupts an output acknowledgement", async () => {
-    const control = new WindowsJobControl("123456789"),
-      spec = invocation(control);
-    const abort = new AbortController();
-    const result = await runWindowsOwnedProcess(
-      spec,
-      frame(control),
-      {
-        env: spec.env,
-        input: Buffer.alloc(2 * 1024 * 1024),
-        signal: abort.signal,
-        onStdout: async () => {
-          abort.abort();
-          await new Promise<void>(() => {});
+  it.each([1, 2 * 1024 * 1024])(
+    "retains missing join evidence when cancellation interrupts an output acknowledgement (%i bytes)",
+    async (size) => {
+      const control = new WindowsJobControl("123456789"),
+        spec = invocation(control);
+      // Pipe acceptance can precede the consumer's ACK. Make missing JOINED
+      // explicit rather than depending on the operating system's pipe capacity.
+      spec.env.HELPER_WITHHOLD_JOIN = "1";
+      const abort = new AbortController();
+      const result = await runWindowsOwnedProcess(
+        spec,
+        frame(control),
+        {
+          env: spec.env,
+          input: Buffer.alloc(size),
+          signal: abort.signal,
+          onStdout: async () => {
+            abort.abort();
+            await new Promise<void>(() => {});
+          },
         },
-      },
-      undefined,
-      control,
-    );
-    expect(result.failure).toBe("aborted");
-    // This wire fixture is not a native job: killing it cannot certify JOINED.
-    expect(result.cleanupFailure).toBeInstanceOf(Error);
-    await expect(control.closed).rejects.toBeInstanceOf(Error);
-  });
+        undefined,
+        control,
+      );
+      expect(result.failure).toBe("aborted");
+      // This wire fixture is not a native job: killing it cannot certify JOINED.
+      expect(result.cleanupFailure).toBeInstanceOf(Error);
+      await expect(control.closed).rejects.toBeInstanceOf(Error);
+    },
+  );
 
   it.each(["abort", "input"] as const)(
     "joins unused control resources after early %s refusal",
