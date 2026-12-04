@@ -67,6 +67,7 @@ import {
   buildEvidencePacket,
   type DeepResearchResult,
 } from "./deep-research.js";
+import type { SupportedLocale } from "@omnesis/core/i18n";
 import type { ConversationRetentionCandidate } from "./conversation-retention.js";
 import type { HistoryCleanupOutcome } from "../storage/history-cleanup-types.js";
 import type { NoteHandoff } from "../brain/note-agent/handoffs.js";
@@ -166,6 +167,7 @@ export interface AgentPromptContext {
    * leaves the builder on the host's zone.
    */
   timeZone?: string;
+  locale?: SupportedLocale;
 }
 export const MAX_READ_ONLY_ANSWER_CANDIDATE_CHARS = 200_000;
 const MAX_ACTIVE_TURN_REPLAY_EVENTS = 256;
@@ -478,6 +480,7 @@ export interface CreateSessionOptions {
    * disk-resumed session.
    */
   timeZone?: string;
+  locale?: SupportedLocale;
   /**
    * Who this session speaks for, as the boundary that opened it resolved them.
    * Rides every tool call, so a tool that scopes what it returns by audience
@@ -865,6 +868,7 @@ interface LiveSessionEntry {
   /** Controls safe for unrelated transcript saves; tentative mutations never escape their transaction. */
   committedControls?: ConversationControlState;
   session: AgentSession;
+  locale?: SupportedLocale;
   callerId: CallerId;
   lastActive: number;
   timer: ReturnType<typeof setTimeout> | null;
@@ -1366,6 +1370,7 @@ export class AgentService {
           // that update when a caller cancels a queued voice/profile switch.
           const prompt = await this.resolveChatPrompt(requested, {
             timeZone: live.session.timeZone,
+            ...(live.locale ? { locale: live.locale } : {}),
           });
           if (live.session.busy || this.deepResearchActive.has(opts.resumeFromId)) {
             live.pendingProfileSwap = { profile: requested, systemPrompt: prompt };
@@ -1472,7 +1477,10 @@ export class AgentService {
 
     // Where the caller is, for both consumers of the zone: the prompt text and
     // (via the session) every tool call the turn makes.
-    const promptContext: AgentPromptContext = { timeZone: opts.timeZone };
+    const promptContext: AgentPromptContext = {
+      timeZone: opts.timeZone,
+      ...(opts.locale ? { locale: opts.locale } : {}),
+    };
     let backend: ChatBackend;
     let systemPrompt: string;
     let tools: readonly ToolHandle[];
@@ -1519,6 +1527,7 @@ export class AgentService {
           }
         : {}),
       timeZone: opts.timeZone,
+      ...(opts.locale ? { locale: opts.locale } : {}),
       caller: opts.caller,
     });
     const meta = {
@@ -1534,6 +1543,7 @@ export class AgentService {
     this.attachSessionEvents(sessionId, session);
     this.sessions.set(sessionId, {
       session,
+      ...(opts.locale ? { locale: opts.locale } : {}),
       callerId,
       lastActive: Date.now(),
       timer: this.scheduleEviction(sessionId),
@@ -1645,6 +1655,7 @@ export class AgentService {
         const profile = entry.pendingProfileSwap?.profile ?? entry.promptProfile;
         const systemPrompt = await this.resolveChatPrompt(profile, {
           timeZone: entry.session.timeZone,
+          ...(entry.locale ? { locale: entry.locale } : {}),
         });
         if (generation !== this.labRefreshGeneration) return;
         if (this.sessions.get(sessionId) !== entry) break;

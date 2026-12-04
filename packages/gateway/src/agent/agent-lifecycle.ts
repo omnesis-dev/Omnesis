@@ -55,6 +55,7 @@ import { toCognitionRunUsage } from "../brain/run-driver.js";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
 import { captureKnowledgeRootContext } from "../brain/knowledge/root-context.js";
 import { namedPagesNote, renderKnowledgePageDirectory } from "../brain/knowledge/page-directory.js";
+import { resolveGatewayLocale } from "../i18n/index.js";
 import { renderNoteConversationContext } from "./note-context.js";
 import { makeReplayBackendFactory } from "./replay-factory.js";
 import {
@@ -159,6 +160,7 @@ export interface AgentServiceDeps {
    * a gateway assembled without a config directory (tests, embedded harnesses).
    */
   getOperatorInstructions?: () => string;
+  getLocale?: () => import("@omnesis/core/i18n").SupportedLocale;
   getKnowledgeRootMaxChars?: () => number;
   /** Snapshot at service construction; restart after changing the config. */
   useBrainKnowledgeMode?: AgentKnowledgeMode;
@@ -445,6 +447,7 @@ export function createAgentService(
       audience: options.audience,
       now: new Date(),
       timeZone: context.timeZone,
+      locale: context.locale ?? deps.getLocale?.(),
       catalog,
       sourceTypes,
       experimental,
@@ -1057,6 +1060,7 @@ export class AgentLifecycle {
         watchFiringCount: this.deps.watchFiringCount,
         ...(this.deps.watchPreflight ? { watchPreflight: this.deps.watchPreflight } : {}),
         ...operatorInstructionsSeam(this.deps.operatorInstructions),
+        getLocale: () => resolveGatewayLocale(this.deps.configStore.get().locale),
         getOmnesisChatRuntime: () => this.omnesisChatRuntime,
         notifyAgentAnswer: this.deps.notifyAgentAnswer,
         conversationReadState: this.conversationReadState,
