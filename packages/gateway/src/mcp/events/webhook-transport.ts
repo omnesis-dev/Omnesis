@@ -3,6 +3,7 @@
 
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { BlockList, isIP } from "node:net";
 import {
   allPubliclyRoutable,
   defaultPublicFetchDependencies,
@@ -28,13 +29,46 @@ import type { CallbackFailure } from "./protocol.js";
  * not a client's, so it may name a private, loopback or tailnet address. It
  * is still pinned to the address it resolved to, redirects are still never
  * followed, and plain HTTP is allowed only when every address it resolves to
- * is not publicly routable, so a hook's payload never crosses the internet
+ * is private, loopback or link-local, so a hook's payload never crosses the internet
  * unencrypted.
  */
 
 export const WEBHOOK_TIMEOUT_MS = 10_000;
 /** How long a callback host's name may take to resolve. */
 const DNS_TIMEOUT_MS = 3_000;
+
+// This is a positive local-network allowlist, not the complement of the
+// public-fetch SSRF policy: special ranges such as NAT64 can still reach
+// public hosts. BlockList also checks mapped IPv6 against IPv4 subnet rules.
+const privateHttpAddresses = new BlockList();
+for (const [network, prefix] of [
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+] as const) {
+  privateHttpAddresses.addSubnet(network, prefix, "ipv4");
+}
+for (const [network, prefix] of [
+  ["::1", 128],
+  ["fc00::", 7],
+  ["fe80::", 10],
+] as const) {
+  privateHttpAddresses.addSubnet(network, prefix, "ipv6");
+}
+
+function allPrivateHttpAddresses(addresses: readonly ResolvedAddress[]): boolean {
+  return (
+    addresses.length > 0 &&
+    addresses.every(
+      ({ address, family }) =>
+        isIP(address) === family &&
+        privateHttpAddresses.check(address, family === 4 ? "ipv4" : "ipv6"),
+    )
+  );
+}
 
 class DeadlineError extends Error {}
 
@@ -148,7 +182,7 @@ export function createWebhookTransport(options: WebhookTransportOptions = {}): W
         if (
           url.protocol === "http:" &&
           !trusted.has(url.origin) &&
-          addresses.some((address) => allPubliclyRoutable([address]))
+          !allPrivateHttpAddresses(addresses)
         ) {
           return { ok: false, failure: "connection_refused", requestSent: false };
         }

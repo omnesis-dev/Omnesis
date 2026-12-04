@@ -3513,8 +3513,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           A <strong>signed webhook</strong> is an address you type. Each firing is a POST of the
           same <code>omnesis.watch.fired</code> event an agent's webhook receives, signed with the
           Standard Webhooks scheme. Because you typed the address, it may be a private or Tailscale
-          one, and plain HTTP is accepted when the address is not public. Omnesis makes the signing
-          secret, a <code>whsec_</code> value, and shows it once, when the hook is saved;
+          one. Plain HTTP requires every resolved address to be private, loopback, link-local or
+          Tailscale; public and other special-purpose addresses require HTTPS. Omnesis makes the
+          signing secret, a <code>whsec_</code> value, and shows it once, when the hook is saved;
           <strong>New secret</strong> replaces it, and the previous secret keeps signing beside the
           new one for a day.
         </p>
