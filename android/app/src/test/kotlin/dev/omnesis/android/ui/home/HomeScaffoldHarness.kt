@@ -287,6 +287,14 @@ class MockGateway(private val pairedDeviceId: String = "device-test") : AutoClos
     }
 }
 
+/** Initialize the real WorkManager test scheduler before a Hilt session can read gateway status. */
+internal fun initializeHiltWorkManager() {
+    WorkManagerTestInitHelper.initializeTestWorkManager(
+        ApplicationProvider.getApplicationContext<HiltTestApplication>(),
+        Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
+    )
+}
+
 /**
  * Composes [HomeScaffold] into the Hilt host activity and exposes the handles a launch test
  * drives and reads: the navigation controller, the launch bus, the lifecycle, and the gateway.
@@ -294,14 +302,7 @@ class MockGateway(private val pairedDeviceId: String = "device-test") : AutoClos
 class HomeScaffoldHarness(
     private val compose: AndroidComposeTestRule<ActivityScenarioRule<HomeScaffoldHostActivity>, HomeScaffoldHostActivity>,
 ) : AutoCloseable {
-    init {
-        // HiltTestApplication does not provide the app's WorkManager configuration.
-        // Status probes also clear disabled Tasks widgets when no widgets exist.
-        WorkManagerTestInitHelper.initializeTestWorkManager(
-            ApplicationProvider.getApplicationContext<HiltTestApplication>(),
-            Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
-        )
-    }
+    init { initializeHiltWorkManager() }
 
     val gateway = MockGateway()
 
