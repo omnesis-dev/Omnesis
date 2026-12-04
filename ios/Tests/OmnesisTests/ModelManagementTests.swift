@@ -249,7 +249,10 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: nil, status: loggedOut))
         XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: pending, status: loggedIn))
     }
+}
 
+@available(iOS 17.0, *)
+extension ModelManagementTests {
     // MARK: - Picker backend grid (two-level flow)
 
     func testPickerBackendsGroupsLocalAnthropicThenHttp() {
@@ -471,7 +474,10 @@ final class ModelManagementTests: XCTestCase {
         let entries = await ModelManagement.loadRecent(client: recentClient(session), capability: "agent")
         XCTAssertTrue(entries.isEmpty)
     }
+}
 
+@available(iOS 17.0, *)
+extension ModelManagementTests {
     // MARK: - Backend-name validation (mirrors model-config.js nameValid)
 
     func testBackendNameValidationAcceptsOrdinaryNames() {

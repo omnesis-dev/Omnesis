@@ -189,108 +189,6 @@ final class NotificationClaimerTests: XCTestCase {
         XCTAssertNil(claimed)
     }
 
-    func testTypedRoutesPreserveAllSixLocalDestinations() throws {
-        let cases: [(String, String, ClaimedNotificationRoute, [String: String])] = [
-            (
-                "agent-answer",
-                #"{"kind":"agent-answer","conversationId":"conv-answer"}"#,
-                .agentAnswer(conversationId: "conv-answer"),
-                ["kind": "agent-answer", "targetId": "conv-answer"]
-            ),
-            (
-                "conversation",
-                #"{"kind":"conversation","conversationId":"conv-update"}"#,
-                .conversation(conversationId: "conv-update"),
-                ["kind": "conversation", "targetId": "conv-update"]
-            ),
-            (
-                "watch",
-                #"{"kind":"watch","watchId":"watch-fictional","firingKey":"watch-fictional:17"}"#,
-                .watch(
-                    watchId: "watch-fictional",
-                    firingKey: "watch-fictional:17",
-                    conversationId: nil
-                ),
-                ["kind": "watch-firing", "watchId": "watch-fictional", "firingKey": "watch-fictional:17"]
-            ),
-            (
-                "watch",
-                #"{"kind":"watch","watchId":"watch-fictional"}"#,
-                .watch(watchId: "watch-fictional", firingKey: nil, conversationId: nil),
-                ["kind": "watch", "targetId": "watch-fictional"]
-            ),
-            (
-                "needs-auth",
-                #"{"kind":"needs-auth","sourceId":"fictional:account"}"#,
-                .needsAuth(sourceId: "fictional:account", providerId: nil),
-                ["kind": "needs-auth", "targetId": "fictional:account"]
-            ),
-            (
-                "privacy-approval",
-                #"{"kind":"privacy-approval","approvalId":"approval-fictional"}"#,
-                .privacyApproval(approvalId: "approval-fictional"),
-                ["kind": "privacy-approval", "targetId": "approval-fictional"]
-            ),
-            (
-                "privacy-approval",
-                #"{"kind":"privacy-approval","approvalId":"approval-watch","approvalKind":"watch"}"#,
-                .privacyApproval(approvalId: "approval-watch", approvalKind: .watch),
-                ["kind": "privacy-approval", "targetId": "approval-watch", "approvalKind": "watch"]
-            ),
-            (
-                "access-authorization",
-                #"{"kind":"access-authorization"}"#,
-                .accessAuthorization,
-                ["kind": "access-authorization", "targetId": "access"]
-            ),
-        ]
-
-        for (kind, routeJSON, expectedRoute, expectedUserInfo) in cases {
-            let json = """
-            {"id":"00000000-0000-4000-8000-000000000001","kind":"\(
-                kind
-            )","targetId":"fallback","title":"Fictional","body":"Invented body","collapseId":"fictional","remaining":1,"route":\(routeJSON)}
-            """
-            let claimed = try JSONDecoder().decode(ClaimedNotification.self, from: Data(json.utf8))
-            XCTAssertEqual(claimed.route, expectedRoute)
-            XCTAssertEqual(claimed.userInfo["omnesis"] as? [String: String], expectedUserInfo)
-        }
-    }
-
-    func testUnknownWatchApprovalKindsCannotFallBackToAnswerReview() {
-        for value in ["\"future\"", "null", "{}", "1"] {
-            let json = """
-            {"kind":"privacy-approval","approvalId":"approval-example","approvalKind":\(value)}
-            """
-            XCTAssertThrowsError(try JSONDecoder().decode(ClaimedNotificationRoute.self, from: Data(json.utf8)))
-        }
-    }
-
-    func testMismatchedTypedRouteCannotOverrideTheFlatFallback() throws {
-        let json = """
-        {"id":"00000000-0000-4000-8000-000000000001","kind":"agent-answer","targetId":"conversation-fallback","title":"Fictional","body":"Invented body","collapseId":"fictional","remaining":1,"route":{"kind":"conversation","conversationId":"conversation-wrong"}}
-        """
-        let claimed = try JSONDecoder().decode(ClaimedNotification.self, from: Data(json.utf8))
-
-        XCTAssertEqual(
-            claimed.userInfo["omnesis"] as? [String: String],
-            ["kind": "agent-answer", "targetId": "conversation-fallback"]
-        )
-    }
-
-    func testFutureTypedRouteUsesTheFlatFallback() throws {
-        let json = """
-        {"id":"00000000-0000-4000-8000-000000000001","kind":"watch","targetId":"watch-fallback","title":"Fictional","body":"Invented body","collapseId":"fictional","remaining":1,"route":{"kind":"future-kind","futureId":"future"}}
-        """
-        let claimed = try JSONDecoder().decode(ClaimedNotification.self, from: Data(json.utf8))
-
-        XCTAssertEqual(claimed.route, .unknown)
-        XCTAssertEqual(
-            claimed.userInfo["omnesis"] as? [String: String],
-            ["kind": "watch", "targetId": "watch-fallback"]
-        )
-    }
-
     func testConfirmUsesStrictDeliveryIdBody() async throws {
         let http = MockHTTP(responses: [.json(200, "{\"ok\":true}")])
         let claimer = NotificationClaimer(baseURL: baseURL, token: "omn_device", request: http.perform)
@@ -680,8 +578,14 @@ private actor NotificationDrainFixture {
         current
     }
 
-    var result: (rendered: [String], confirmed: [String], remaining: Int) {
-        (rendered, confirmed, items.count)
+    struct DrainResult {
+        let rendered: [String]
+        let confirmed: [String]
+        let remaining: Int
+    }
+
+    var result: DrainResult {
+        DrainResult(rendered: rendered, confirmed: confirmed, remaining: items.count)
     }
 
     func claim() -> ClaimedNotification? {

@@ -2773,8 +2773,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     connectionWatches = new ConnectionWatchService({
       notifyPendingApprovals: () => watchApprovalNotifier.drain(),
       ownerWatchSample: (seq) => readWatchOwnerSample(watchV2.store, seq),
-      maxAutoApprovedFiringsPerDay: () =>
-        configStore.get().gateway?.watch?.maxAutoApprovedFiringsPerDay ?? 10,
+      maxAutoApprovedFiringsPerDay: () => {
+        const gateway = configStore.get().gateway;
+        return (gateway?.watch ?? gateway?.watchV2)?.maxAutoApprovedFiringsPerDay ?? 10;
+      },
       db,
       writeGate,
       subscriptions: () => subscriptionService,
