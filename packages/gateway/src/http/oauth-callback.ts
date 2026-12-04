@@ -12,17 +12,20 @@
  * string or has been HTML-escaped first.
  */
 
-const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+import { DEFAULT_LOCALE, type SupportedLocale } from "@omnesis/core/i18n";
+import { gt, type GatewayI18nKey } from "../i18n/index.js";
+
+const OAUTH_ERROR_KEYS: Record<string, GatewayI18nKey> = {
   // Standard OAuth 2.0 error codes (RFC 6749 §4.1.2.1) — short, safe.
-  access_denied: "You declined to authorize Omnesis.",
-  invalid_request: "The OAuth provider rejected the request as malformed.",
-  invalid_client: "The OAuth client credentials are misconfigured.",
-  invalid_grant: "The authorization grant was rejected.",
-  unauthorized_client: "The OAuth client is not authorized for this grant type.",
-  unsupported_response_type: "The OAuth provider does not support the requested response type.",
-  invalid_scope: "The requested scopes were rejected by the OAuth provider.",
-  server_error: "The OAuth provider returned an internal error.",
-  temporarily_unavailable: "The OAuth provider is temporarily unavailable.",
+  access_denied: "oauth.callback.error.access_denied",
+  invalid_request: "oauth.callback.error.invalid_request",
+  invalid_client: "oauth.callback.error.invalid_client",
+  invalid_grant: "oauth.callback.error.invalid_grant",
+  unauthorized_client: "oauth.callback.error.unauthorized_client",
+  unsupported_response_type: "oauth.callback.error.unsupported_response_type",
+  invalid_scope: "oauth.callback.error.invalid_scope",
+  server_error: "oauth.callback.error.server_error",
+  temporarily_unavailable: "oauth.callback.error.temporarily_unavailable",
 };
 
 /**
@@ -31,12 +34,12 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
  * input back to the rendered HTML, since that surface is reachable
  * by anyone who can craft a redirect to the gateway.
  */
-export function friendlyOauthError(raw: string): string {
+export function friendlyOauthError(raw: string, locale: SupportedLocale = DEFAULT_LOCALE): string {
   const trimmed = raw.trim().toLowerCase();
-  if (trimmed && trimmed in OAUTH_ERROR_MESSAGES) {
-    return OAUTH_ERROR_MESSAGES[trimmed];
+  if (trimmed && trimmed in OAUTH_ERROR_KEYS) {
+    return gt(locale, OAUTH_ERROR_KEYS[trimmed]!);
   }
-  return "The OAuth provider returned an error. Please retry from the Omnesis app.";
+  return gt(locale, "oauth.callback.error.generic");
 }
 
 /**
@@ -54,20 +57,24 @@ export function renderOauthCallbackPage(
   status: "success" | "error",
   message: string,
   flowId?: string,
+  locale: SupportedLocale = DEFAULT_LOCALE,
 ): string {
   const isSuccess = status === "success";
-  const heading = isSuccess ? "Authorization received" : "Authorization failed";
+  const heading = gt(
+    locale,
+    isSuccess ? "oauth.callback.headingSuccess" : "oauth.callback.headingError",
+  );
   const accent = isSuccess ? "#1f8a4c" : "#c0392b";
   const safeMessage = escapeHtml(message);
   const safeFlow = flowId ? escapeHtml(flowId) : "";
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${locale}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(heading)} — Omnesis</title>
+<title>${escapeHtml(gt(locale, "oauth.callback.title", { heading }))}</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; background: #fafafa; color: #1a1a1a; margin: 0; padding: 48px 16px; }
   main { max-width: 480px; margin: 0 auto; background: #fff; border-radius: 8px; padding: 32px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
@@ -81,8 +88,8 @@ export function renderOauthCallbackPage(
 <main>
   <h1>${escapeHtml(heading)}</h1>
   <p>${safeMessage}</p>
-  ${safeFlow ? `<p class="hint">Reference: <code>${safeFlow}</code></p>` : ""}
-  <p class="hint">You can close this window and return to Omnesis.</p>
+  ${safeFlow ? `<p class="hint">${escapeHtml(gt(locale, "oauth.callback.reference"))} <code>${safeFlow}</code></p>` : ""}
+  <p class="hint">${escapeHtml(gt(locale, "oauth.callback.closeWindow"))}</p>
 </main>
 </body>
 </html>`;
