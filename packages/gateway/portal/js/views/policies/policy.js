@@ -20,6 +20,7 @@ import { LoadMore } from "../../components/load-more.js";
 import { Loading } from "../../components/loading.js";
 import { TextEditor } from "../../lib/json-editor.js";
 import { renderMarkdown } from "../../lib/markdown.js";
+import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
 import { errorMessage } from "../shared/privacy-vocabulary.js";
 import { policyDiffPage } from "./policy-diff.js";
@@ -93,31 +94,31 @@ export function affectedPolicyAccess(overview, familyId, now = Date.now()) {
 
 function AffectedPolicyAccess({ overview, familyId, loading }) {
   if (loading) {
-    return html`<section class="privacy-policy-affected" aria-label="Affected access" aria-live="polite">
-      <h3>Affected access</h3><p>Checking current access…</p>
+    return html`<section class="privacy-policy-affected" aria-label=${t("access.policy.affectedAccessTitle")} aria-live="polite">
+      <h3>${t("access.policy.affectedAccessTitle")}</h3><p>${t("access.policy.checkingAccess")}</p>
     </section>`;
   }
   if (!overview) {
-    return html`<section class="privacy-policy-affected" aria-label="Affected access" aria-live="polite">
-      <h3>Affected access</h3><p>Current access could not be loaded. Close this dialog and try again.</p>
+    return html`<section class="privacy-policy-affected" aria-label=${t("access.policy.affectedAccessTitle")} aria-live="polite">
+      <h3>${t("access.policy.affectedAccessTitle")}</h3><p>${t("access.policy.accessLoadError")}</p>
     </section>`;
   }
   const affected = affectedPolicyAccess(overview, familyId);
-  return html`<section class="privacy-policy-affected" aria-label="Affected access" aria-live="polite">
-    <h3>Affected access</h3>
+  return html`<section class="privacy-policy-affected" aria-label=${t("access.policy.affectedAccessTitle")} aria-live="polite">
+    <h3>${t("access.policy.affectedAccessTitle")}</h3>
     ${affected.levels.length === 0 && affected.connections.length === 0
-      ? html`<p>No access levels or connections currently use this policy.</p>`
-      : html`<p>Saving this version immediately changes privacy review for:</p>
+      ? html`<p>${t("access.policy.noAffectedAccess")}</p>`
+      : html`<p>${t("access.policy.affectedSavingNote")}</p>
         <ul>
           ${affected.levels.map((level) => html`<li key=${`level-${level.id}`}>
             <strong>${level.name}</strong>
             <span>${level.connections.length + level.devices.length > 0
-              ? `Access level · ${[...level.connections, ...level.devices].map((user) => user.name).join(", ")}`
-              : "Access level · No connections"}</span>
+              ? t("access.policy.levelWithUsers", { users: [...level.connections, ...level.devices].map((user) => user.name).join(", ") })
+              : t("access.policy.levelNoConnections")}</span>
           </li>`)}
           ${affected.connections.map((connection) => html`<li key=${`connection-${connection.id}`}>
             <strong>${connection.name}</strong>
-            <span>Connection</span>
+            <span>${t("access.policy.connectionKind")}</span>
           </li>`)}
         </ul>`}
   </section>`;
@@ -134,38 +135,38 @@ function DiffText({ row }) {
         </span>`);
 }
 
-export function PrivacyPolicyDiff({ before, after, page = 0, onPage = () => {}, label = "Privacy policy changes" }) {
+export function PrivacyPolicyDiff({ before, after, page = 0, onPage = () => {}, label }) {
   const diff = policyDiffPage(before, after, page);
   return html`<div>
-    <div class="privacy-policy-diff" role="table" aria-label=${label}>
+    <div class="privacy-policy-diff" role="table" aria-label=${label ?? t("access.policy.diffAria")}>
     ${diff.rows.map((row, index) => row.kind === "omitted"
       ? html`<div key=${index} class="privacy-policy-diff-omitted" role="row">
-          <span role="cell">${row.count.toLocaleString()} unchanged lines collapsed.</span>
+          <span role="cell">${t("access.policy.unchangedCollapsed", { count: row.count.toLocaleString() })}</span>
         </div>`
       : html`<div
       key=${index}
       class=${`privacy-policy-diff-row privacy-policy-diff-row--${row.kind}`}
       role="row"
     >
-      <span role="cell" class="privacy-diff-line" aria-label=${row.oldLine ? `Old line ${row.oldLine}` : ""}>
+      <span role="cell" class="privacy-diff-line" aria-label=${row.oldLine ? t("access.policy.oldLineAria", { line: row.oldLine }) : ""}>
         ${row.oldLine ?? ""}
       </span>
-      <span role="cell" class="privacy-diff-line" aria-label=${row.newLine ? `New line ${row.newLine}` : ""}>
+      <span role="cell" class="privacy-diff-line" aria-label=${row.newLine ? t("access.policy.newLineAria", { line: row.newLine }) : ""}>
         ${row.newLine ?? ""}
       </span>
       <span role="cell" class="privacy-diff-marker" aria-hidden="true">
         ${row.kind === "add" ? "+" : row.kind === "remove" ? "−" : " "}
       </span>
-      <span role="cell" class="sr-only">${row.kind === "add" ? "Added" : row.kind === "remove" ? "Removed" : "Unchanged"}</span>
+      <span role="cell" class="sr-only">${row.kind === "add" ? t("access.policy.diffAdded") : row.kind === "remove" ? t("access.policy.diffRemoved") : t("access.policy.diffUnchanged")}</span>
       <code role="cell"><${DiffText} row=${row} /></code>
     </div>`)}
     </div>
-    ${diff.totalPages > 1 ? html`<nav class="privacy-diff-pagination" aria-label="Diff pages">
+    ${diff.totalPages > 1 ? html`<nav class="privacy-diff-pagination" aria-label=${t("access.policy.diffPagesAria")}>
       <button type="button" class="btn-secondary" disabled=${diff.page === 0}
-        onClick=${() => onPage(Math.max(0, diff.page - 1))}>Previous changes</button>
-      <span>Page ${(diff.page + 1).toLocaleString()} of ${diff.totalPages.toLocaleString()}</span>
+        onClick=${() => onPage(Math.max(0, diff.page - 1))}>${t("access.policy.previousChanges")}</button>
+      <span>${t("access.policy.pageOf", { page: (diff.page + 1).toLocaleString(), total: diff.totalPages.toLocaleString() })}</span>
       <button type="button" class="btn-secondary" disabled=${diff.page + 1 >= diff.totalPages}
-        onClick=${() => onPage(Math.min(diff.totalPages - 1, diff.page + 1))}>Next changes</button>
+        onClick=${() => onPage(Math.min(diff.totalPages - 1, diff.page + 1))}>${t("access.policy.nextChanges")}</button>
     </nav>` : null}
   </div>`;
 }
@@ -188,7 +189,7 @@ export function serializePolicyDraft(draft, policy) {
 }
 
 function formatHistoryTime(value) {
-  if (!value) return "Unknown time";
+  if (!value) return t("access.policy.unknownTime");
   return new Date(value).toLocaleString();
 }
 
@@ -196,14 +197,17 @@ function historyVersion(version) {
   return version?.familyVersion ?? version?.version ?? version?.generation;
 }
 
-const HISTORY_ACTION = {
-  bootstrap: "Initial version",
-  edit: "Edited",
-  revert: "Restored an earlier version",
-  restore: "Restored an earlier version",
-  fork: "Forked from another policy",
-  template: "Created from a template",
-};
+function historyActionLabel(action) {
+  switch (action) {
+    case "bootstrap": return t("access.policy.actionBootstrap");
+    case "edit": return t("access.policy.actionEdit");
+    case "revert":
+    case "restore": return t("access.policy.actionRestore");
+    case "fork": return t("access.policy.actionFork");
+    case "template": return t("access.policy.actionTemplate");
+    default: return t("access.policy.actionChanged");
+  }
+}
 
 export function PrivacyPolicyHistory({
   currentGeneration,
@@ -261,22 +265,22 @@ export function PrivacyPolicyHistory({
 
   return html`<section class="privacy-section privacy-policy-history">
     <header class="privacy-section-head">
-      <h3>Version history</h3>
+      <h3>${t("access.policy.versionHistoryTitle")}</h3>
     </header>
     ${error ? html`<div class="privacy-banner error" role="alert">${errorMessage(error)}</div>` : null}
     ${loading
-      ? html`<${Loading} label="Loading history…" />`
+      ? html`<${Loading} label=${t("access.policy.loadingHistory")} />`
       : !versions.length
         // A header row over an empty body would assert a structure with no
         // data under it — which is what a failed load leaves behind.
-        ? html`<p class="privacy-empty">${error ? "No versions could be read." : "No versions yet."}</p>`
+        ? html`<p class="privacy-empty">${error ? t("access.policy.noVersionsRead") : t("access.policy.noVersionsYet")}</p>`
         : html`<div class="portal-table-wrap">
           <table class="portal-table privacy-history-table">
             <thead>
               <tr>
-                <th class="portal-table-num">Version</th>
-                <th>Change</th>
-                <th>Saved</th>
+                <th class="portal-table-num">${t("access.policy.colVersion")}</th>
+                <th>${t("access.policy.colChange")}</th>
+                <th>${t("access.policy.colSaved")}</th>
                 <th class="portal-table-actions-col"></th>
               </tr>
             </thead>
@@ -289,9 +293,9 @@ export function PrivacyPolicyHistory({
                   <td class="portal-table-num">${number}</td>
                   <td>
                     <span class="privacy-history-change">
-                      <strong>${HISTORY_ACTION[version.action] ?? "Policy changed"}</strong>
-                      ${current ? html`<span class="portal-pill portal-pill-accent">Current</span>` : null}
-                      ${restored ? html`<small>Restored version ${restored}</small>` : null}
+                      <strong>${historyActionLabel(version.action)}</strong>
+                      ${current ? html`<span class="portal-pill portal-pill-accent">${t("access.policy.currentPill")}</span>` : null}
+                      ${restored ? html`<small>${t("access.policy.restoredVersion", { version: restored })}</small>` : null}
                     </span>
                   </td>
                   <td>${formatHistoryTime(version.createdAt)}</td>
@@ -301,8 +305,8 @@ export function PrivacyPolicyHistory({
                       : html`<button
                           type="button"
                           class="btn-secondary btn-icon privacy-history-view"
-                          aria-label=${`View version ${number}`}
-                          title=${`View version ${number}`}
+                          aria-label=${t("access.policy.viewVersion", { version: number })}
+                          title=${t("access.policy.viewVersion", { version: number })}
                           aria-busy=${detailLoading ? "true" : undefined}
                           disabled=${saving || detailLoading}
                           onClick=${() => inspect(version)}
@@ -318,18 +322,18 @@ export function PrivacyPolicyHistory({
       loading=${loadingMore}
       error=${null}
       onLoadMore=${() => load(pageInfo?.nextBeforeVersion ?? pageInfo?.nextBeforeGeneration, true)}
-      label="Load older versions"
+      label=${t("access.policy.loadOlderVersions")}
     />
     <${ConfirmModal}
       open=${Boolean(selected)}
-      title=${`Policy version ${historyVersion(selected) ?? ""}`}
+      title=${t("access.policy.versionModalTitle", { version: historyVersion(selected) ?? "" })}
       body=${html`<div>
-        <p>${HISTORY_ACTION[selected?.action] ?? "Policy changed"} ${formatHistoryTime(selected?.createdAt)}</p>
+        <p>${historyActionLabel(selected?.action)} ${formatHistoryTime(selected?.createdAt)}</p>
         <div class="privacy-history-preview doc-content"
           dangerouslySetInnerHTML=${{ __html: renderMarkdown(selected?.policy ?? "") }}
         ></div>
       </div>`}
-      confirmLabel="Restore as new version"
+      confirmLabel=${t("access.policy.restoreAsNew")}
       onConfirm=${() => { const version = selected; setSelected(null); if (version) onRevert(version); }}
       onCancel=${() => setSelected(null)}
     />
@@ -375,7 +379,7 @@ export function ForkPolicyButton({ policyId, policyName = null }) {
         ? created.family
         : summaryForDocument(namedPolicyDocument(created) ?? {}, trimmed);
       const nextId = family.id ?? family.familyId;
-      if (!nextId) throw new Error("Forked policy response was incomplete.");
+      if (!nextId) throw new Error(t("access.policy.forkIncomplete"));
       setOpen(false);
       setName("");
       navigate(`/portal/settings/policies/${encodeURIComponent(nextId)}`);
@@ -388,17 +392,17 @@ export function ForkPolicyButton({ policyId, policyName = null }) {
 
   return html`<${Fragment}>
     <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => {
-      setName(`${policyName ?? "Policy"} copy`);
+      setName(t("access.policy.forkCopyName", { name: policyName ?? t("access.policy.forkPolicyFallback") }));
       setError(null);
       setOpen(true);
-    }}>Fork policy</button>
-    <${Modal} open=${open} title="Fork policy" size="sm" onClose=${busy ? () => {} : () => setOpen(false)}>
+    }}>${t("access.policy.forkBtn")}</button>
+    <${Modal} open=${open} title=${t("access.policy.forkBtn")} size="sm" onClose=${busy ? () => {} : () => setOpen(false)}>
       <div class="privacy-policy-create">
         ${error ? html`<div class="privacy-banner error" role="alert">${errorMessage(error)}</div>` : null}
-        <label class="form-group"><span>New family name</span><input maxlength="120" value=${name}
+        <label class="form-group"><span>${t("access.policy.newFamilyName")}</span><input maxlength="120" value=${name}
           onInput=${(event) => setName(event.currentTarget.value)} /></label>
-        <p>The new family records this policy version as its origin and evolves independently.</p>
-        <div class="access-request-actions"><button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setOpen(false)}>Cancel</button><button type="button" class="btn-primary" disabled=${busy || !name.trim()} onClick=${fork}>${busy ? "Forking…" : "Fork policy"}</button></div>
+        <p>${t("access.policy.forkNote")}</p>
+        <div class="access-request-actions"><button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setOpen(false)}>${t("access.policies.cancel")}</button><button type="button" class="btn-primary" disabled=${busy || !name.trim()} onClick=${fork}>${busy ? t("access.policy.forking") : t("access.policy.forkBtn")}</button></div>
       </div>
     </${Modal}>
   </${Fragment}>`;
@@ -439,15 +443,15 @@ export function PrivacyPolicyPane({ policyId }) {
           setDraft(restored.draft);
           if (restored.stale) setNotice({
             kind: "warning",
-            message: "Your saved draft was based on an older policy. It has been rebased for review against the latest version; review every change before saving or discard it.",
+            message: t("access.policy.staleDraftWarning"),
           });
-        } else setNotice({ kind: "error", message: "Policy response was incomplete." });
+        } else setNotice({ kind: "error", message: t("access.policy.incompleteResponse") });
       } else {
         // A bookmark can name a policy the gateway no longer has. Say so in
         // the gateway's words rather than echoing the request line.
         setNotice({
           kind: "error",
-          message: `Failed to load policy: ${policyResult.reason?.serverMessage ?? errorMessage(policyResult.reason)}`,
+          message: t("access.policy.loadFailed", { reason: policyResult.reason?.serverMessage ?? errorMessage(policyResult.reason) }),
         });
       }
       setLoading(false);
@@ -485,8 +489,8 @@ export function PrivacyPolicyPane({ policyId }) {
         policy: draft,
         beforeVersion: historyVersion(policy),
       }));
-      if (!next) throw new Error("Saved policy response was incomplete.");
-      adopt(next, "Privacy policy saved.");
+      if (!next) throw new Error(t("access.policy.savedIncomplete"));
+      adopt(next, t("access.policy.savedNotice"));
     } catch (error) {
       setConfirmSave(false);
       if (error?.status === 409) {
@@ -496,13 +500,13 @@ export function PrivacyPolicyPane({ policyId }) {
             setPolicy(latest);
             setNotice({
               kind: "warning",
-              message: "The policy changed elsewhere. The latest version is loaded and your draft is still here; review and save again.",
+              message: t("access.policy.conflictLoaded"),
             });
-          } else throw new Error("Policy response was incomplete.");
+          } else throw new Error(t("access.policy.incompleteResponse"));
         } catch {
           setNotice({
             kind: "warning",
-            message: "The policy changed elsewhere. Your draft is still here; refresh before saving it.",
+            message: t("access.policy.conflictRefresh"),
           });
         }
       } else setNotice({ kind: "error", message: errorMessage(error) });
@@ -534,8 +538,8 @@ export function PrivacyPolicyPane({ policyId }) {
       const next = namedPolicyDocument(
         await restoreNamedPrivacyPolicy(policyId, version, policy.revision),
       );
-      if (!next) throw new Error("Restored policy response was incomplete.");
-      adopt(next, `Version ${version} restored as a new change.`);
+      if (!next) throw new Error(t("access.policy.restoredIncomplete"));
+      adopt(next, t("access.policy.restoredNotice", { version }));
     } catch (error) {
       setPendingRevert(null);
       if (error?.status === 409) {
@@ -548,7 +552,7 @@ export function PrivacyPolicyPane({ policyId }) {
       setNotice({
         kind: error?.status === 409 ? "warning" : "error",
         message: error?.status === 409
-          ? "The policy changed before it could be restored. Refresh and try again."
+          ? t("access.policy.conflictRestore")
           : errorMessage(error),
       });
     } finally {
@@ -556,8 +560,8 @@ export function PrivacyPolicyPane({ policyId }) {
     }
   }
 
-  if (loading) return html`<${Loading} label="Loading policy…" />`;
-  if (!policy) return html`<div class="privacy-banner error" role="alert">${notice?.message ?? "Policy unavailable."}</div>`;
+  if (loading) return html`<${Loading} label=${t("access.policy.loadingPolicy")} />`;
+  if (!policy) return html`<div class="privacy-banner error" role="alert">${notice?.message ?? t("access.policy.policyUnavailable")}</div>`;
 
   const invalidDraft = !draft.trim() || draft.length > MAX_POLICY_CHARS;
 
@@ -567,11 +571,11 @@ export function PrivacyPolicyPane({ policyId }) {
     </div>` : null}
 
     <section class="privacy-section privacy-policy-editor-section">
-      <div class="privacy-policy-label">Policy (Markdown)</div>
+      <div class="privacy-policy-label">${t("access.policy.editorLabel")}</div>
       <div id="privacy-policy-editor" class="privacy-policy-code-editor">
         <${TextEditor}
           value=${draft}
-          ariaLabel="Privacy policy Markdown"
+          ariaLabel=${t("access.policy.editorAria")}
           wrap
           onChange=${(value) => { setDraft(value); setNotice(null); }}
         />
@@ -582,9 +586,9 @@ export function PrivacyPolicyPane({ policyId }) {
         </span>
         <span class="privacy-policy-actions">
           <button type="button" class="btn-secondary" disabled=${saving || !dirty}
-            onClick=${() => { setDraft(policy.policy); setNotice(null); }}>Discard changes</button>
+            onClick=${() => { setDraft(policy.policy); setNotice(null); }}>${t("access.policy.discardChanges")}</button>
           <button type="button" class="btn-primary" disabled=${saving || !dirty || invalidDraft}
-            onClick=${reviewAndSave}>Review and save</button>
+            onClick=${reviewAndSave}>${t("access.policy.reviewAndSave")}</button>
         </span>
       </div>
     </section>
@@ -599,13 +603,13 @@ export function PrivacyPolicyPane({ policyId }) {
 
     <${ConfirmModal}
       open=${confirmSave}
-      title="Review privacy policy changes"
+      title=${t("access.policy.reviewChangesTitle")}
       body=${html`<div>
-        <p>Red lines will be removed. Green lines will be added. Changed characters are emphasized.</p>
+        <p>${t("access.policy.diffLegend")}</p>
         <${PrivacyPolicyDiff} before=${policy.policy} after=${draft} page=${diffPage} onPage=${setDiffPage} />
         <${AffectedPolicyAccess} overview=${accessOverview} familyId=${policyId} loading=${accessLoading} />
       </div>`}
-      confirmLabel=${saving ? "Saving…" : "Save policy"}
+      confirmLabel=${saving ? t("access.policy.saving") : t("access.policy.savePolicy")}
       confirmDisabled=${saving || accessLoading || !accessOverview}
       cancelDisabled=${saving}
       onConfirm=${save}
@@ -614,11 +618,11 @@ export function PrivacyPolicyPane({ policyId }) {
 
     <${ConfirmModal}
       open=${Boolean(pendingRevert)}
-      title=${`Restore version ${historyVersion(pendingRevert) ?? ""}?`}
+      title=${t("access.policy.restoreTitle", { version: historyVersion(pendingRevert) ?? "" })}
       body=${dirty
-        ? "This does not erase newer history, but it will discard your unsaved draft and copy the selected policy into a new current version."
-        : "This does not erase newer history. It copies the selected policy into a new current version."}
-      confirmLabel=${saving ? "Restoring…" : "Restore as new version"}
+        ? t("access.policy.restoreDirtyBody")
+        : t("access.policy.restoreCleanBody")}
+      confirmLabel=${saving ? t("access.policy.restoring") : t("access.policy.restoreAsNew")}
       confirmDisabled=${saving}
       cancelDisabled=${saving}
       onConfirm=${revert}

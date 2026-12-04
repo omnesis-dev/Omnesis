@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { StepNav } from "../../components/step-nav.js";
 import { STEP_LABELS } from "./model.js";
 
@@ -33,7 +34,7 @@ export function StepFrame({ flow, steps, heading, blurb, headingRef, error, acti
     </div>
     ${error && html`<p class="access-error" role="alert">${error}</p>`}
     <div class="access-request-actions remote-access-actions">
-      ${onCancel && html`<button type="button" class="btn-ghost" onClick=${onCancel}>Cancel</button>`}
+      ${onCancel && html`<button type="button" class="btn-ghost" onClick=${onCancel}>${t("access.remote.frame.cancel")}</button>`}
       <span class="access-wizard-nav">${actions}</span>
     </div>
   </div>`;
@@ -41,10 +42,10 @@ export function StepFrame({ flow, steps, heading, blurb, headingRef, error, acti
 
 /** The Back button, when there is a step before this one. */
 export function BackButton({ onBack, disabled = false }) {
-  return onBack && html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${onBack}>Back</button>`;
+  return onBack && html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${onBack}>${t("access.remote.frame.back")}</button>`;
 }
 
 /** The label of the button that moves on: the last step finishes. */
 export function nextLabel(last) {
-  return last ? "Finish" : "Continue";
+  return last ? t("access.remote.frame.finish") : t("access.remote.frame.continue");
 }

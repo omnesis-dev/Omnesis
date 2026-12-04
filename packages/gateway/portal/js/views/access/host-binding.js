@@ -17,14 +17,14 @@
 // so before it happens.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
 
 import { bindHostIdentity, checkHostKeys, unbindHostIdentity } from "../../api.js";
 import { Modal } from "../../components/modal.js";
 import { errorMessage } from "./shared.js";
 
-const ISSUER_FORM =
-  "Enter the host's address as https://…, or as http://localhost, 127.0.0.1 or [::1] for a host on this machine, with no path.";
+const ISSUER_FORM = () => t("access.hostBinding.issuerForm");
 
 /**
  * The issuer as the gateway saves it: the URL's origin. A spelling of the same
@@ -42,33 +42,33 @@ export function issuerOrigin(value) {
 export function hostCheckMessage(result) {
   if (result?.ok) {
     return result.keys === 1
-      ? "The host answers and publishes 1 signing key."
-      : `The host answers and publishes ${result.keys} signing keys.`;
+      ? t("access.hostBinding.checkOkOne")
+      : t("access.hostBinding.checkOkMany", { count: result.keys });
   }
   switch (result?.reason) {
     case "invalid-issuer":
-      return ISSUER_FORM;
+      return ISSUER_FORM();
     case "not-found":
-      return "The host answers but publishes no keys at /.well-known/jwks.json.";
+      return t("access.hostBinding.checkNotFound");
     case "not-a-key-set":
-      return "The host's /.well-known/jwks.json is not a key set.";
+      return t("access.hostBinding.checkNotKeySet");
     case "no-signing-keys":
-      return "The host publishes keys, but none it could sign calls with (P-256 keys with an id).";
+      return t("access.hostBinding.checkNoSigningKeys");
     default:
-      return "The gateway could not reach the host.";
+      return t("access.hostBinding.checkUnreachable");
   }
 }
 
 function refusal(error) {
   switch (error?.serverMessage) {
     case "audience-not-served":
-      return "That address is not one of this gateway's MCP addresses.";
+      return t("access.hostBinding.audienceNotServed");
     case "invalid-selection":
-      return ISSUER_FORM;
+      return ISSUER_FORM();
     case "not-found":
-      return "This connection no longer exists, or its access has expired.";
+      return t("access.hostBinding.notFound");
     default:
-      return errorMessage(error, "The binding could not be saved.");
+      return errorMessage(error, t("access.hostBinding.saveError"));
   }
 }
 
@@ -116,25 +116,23 @@ export function HostBindingDialog({ entry, binding, audiences, onDone, onClose }
       const saved = await bindHostIdentity(entry.id, issuer.trim(), audience);
       const boundTo = saved?.binding?.issuer ?? issuerOrigin(issuer);
       onDone(binding
-        ? `“${entry.name}” is now bound to ${boundTo}. Its earlier agent levels and defaults were removed.`
-        : `“${entry.name}” is bound to ${boundTo}. Each tool call now needs the host's signature.`);
+        ? t("access.hostBinding.boundUpdatedNotice", { name: entry.name, boundTo })
+        : t("access.hostBinding.boundNewNotice", { name: entry.name, boundTo }));
     });
   };
 
   const unbind = () => run(async () => {
     await unbindHostIdentity(entry.id);
-    onDone(`“${entry.name}” is no longer bound to an agent host. Its agent levels and defaults were removed.`);
+    onDone(t("access.hostBinding.unboundNotice", { name: entry.name }));
   });
 
-  return html`<${Modal} open title="Agent host" subtitle=${entry.name} onClose=${busy ? () => {} : onClose}>
+  return html`<${Modal} open title=${t("access.hostBinding.title")} subtitle=${entry.name} onClose=${busy ? () => {} : onClose}>
     <form class="access-dialog-form access-host-binding" onSubmit=${save}>
       <p class="access-dialog-note">
-        Bind this connection to the agent host that calls through it, so each of the host's agents gets its own access level.
-        Every tool call must then carry the host's signature naming the agent and the person it acts for; a call without one is refused.
-        The connection's own level stays the most any agent can read.
+        ${t("access.hostBinding.intro")}
       </p>
       <label class="access-host-field" for=${`${idPrefix}-issuer`}>
-        <span>Host address (issuer)</span>
+        <span>${t("access.hostBinding.issuerLabel")}</span>
         <input
           id=${`${idPrefix}-issuer`}
           type="url"
@@ -149,16 +147,16 @@ export function HostBindingDialog({ entry, binding, audiences, onDone, onClose }
             setChecked(null);
           }}
         />
-        <small>The gateway reads the host's public keys from this address's /.well-known/jwks.json.</small>
+        <small>${t("access.hostBinding.issuerHint")}</small>
       </label>
       <div class="access-host-check">
-        <button type="button" class="btn-secondary" disabled=${busy || issuer.trim().length === 0} onClick=${check}>Check host</button>
+        <button type="button" class="btn-secondary" disabled=${busy || issuer.trim().length === 0} onClick=${check}>${t("access.hostBinding.checkHostBtn")}</button>
         ${checked
           ? html`<span class=${checked.ok ? "access-host-check-ok" : "access-host-check-failed"} role="status">${hostCheckMessage(checked)}</span>`
           : null}
       </div>
       <label class="access-host-field" for=${`${idPrefix}-audience`}>
-        <span>This gateway's address, as the host saved it</span>
+        <span>${t("access.hostBinding.audienceLabel")}</span>
         <select
           id=${`${idPrefix}-audience`}
           value=${audience}
@@ -168,28 +166,28 @@ export function HostBindingDialog({ entry, binding, audiences, onDone, onClose }
           ${choices.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}
         </select>
         <small>${choices.length > 0
-          ? "Each signature must name exactly this address."
-          : "This gateway lists no MCP address to bind to. Set one up in Settings, Connectivity first."}</small>
+          ? t("access.hostBinding.audienceHint")
+          : t("access.hostBinding.noAudienceHint")}</small>
       </label>
       ${changesHost
-        ? html`<p class="access-host-warning">Changing the host or the address removes every agent level and default given on this connection.</p>`
+        ? html`<p class="access-host-warning">${t("access.hostBinding.changeWarning")}</p>`
         : null}
       ${error ? html`<p class="access-error" role="alert">${error}</p>` : null}
       ${confirmUnbind
-        ? html`<div class="access-host-unbind-confirm" role="group" aria-label="Confirm unbinding">
-            <p>Unbind “${entry.name}”? Its agent levels and defaults are removed, and every agent of the host gets the connection's own level again.</p>
+        ? html`<div class="access-host-unbind-confirm" role="group" aria-label=${t("access.hostBinding.unbindConfirmAria")}>
+            <p>${t("access.hostBinding.unbindConfirmBody", { name: entry.name })}</p>
             <div class="access-dialog-actions">
-              <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmUnbind(false)}>Keep it</button>
-              <button type="button" class="btn-primary danger" disabled=${busy} onClick=${unbind}>Unbind</button>
+              <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmUnbind(false)}>${t("access.hostBinding.keepIt")}</button>
+              <button type="button" class="btn-primary danger" disabled=${busy} onClick=${unbind}>${t("access.hostBinding.unbindBtn")}</button>
             </div>
           </div>`
         : html`<div class="access-dialog-actions">
             ${binding
-              ? html`<button type="button" class="btn-secondary access-host-unbind" disabled=${busy} onClick=${() => setConfirmUnbind(true)}>Unbind…</button>`
+              ? html`<button type="button" class="btn-secondary access-host-unbind" disabled=${busy} onClick=${() => setConfirmUnbind(true)}>${t("access.hostBinding.unbindDotsBtn")}</button>`
               : null}
-            <button type="button" class="btn-secondary" disabled=${busy} onClick=${onClose}>Cancel</button>
+            <button type="button" class="btn-secondary" disabled=${busy} onClick=${onClose}>${t("access.hostBinding.cancel")}</button>
             <button type="submit" class="btn-primary" disabled=${busy || !ready}>
-              ${busy ? "Saving…" : binding ? "Save" : "Bind"}
+              ${busy ? t("access.hostBinding.saving") : binding ? t("access.hostBinding.save") : t("access.hostBinding.bind")}
             </button>
           </div>`}
     </form>
