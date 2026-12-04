@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Play edition keeps foreground voice notes and dictation, but has no conversation recorder. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <application>
+        <service android:name="dev.omnesis.android.feature.recording.RecordingForegroundService" tools:node="remove" />
+        <activity android:name="dev.omnesis.android.feature.recording.RecordingStartActivity" tools:node="remove" />
+        <service android:name="dev.omnesis.android.feature.recording.RecordingTileService" tools:node="remove" />
+    </application>
+</manifest>

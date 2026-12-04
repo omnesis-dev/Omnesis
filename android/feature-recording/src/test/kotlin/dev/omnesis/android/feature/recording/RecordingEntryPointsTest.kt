@@ -88,6 +88,16 @@ class RecordingEntryPointsTest {
     }
 
     @Test
+    fun an_edition_without_recording_removes_old_shortcuts_without_touching_the_tile() {
+        val points = entryPointsFor()
+        points.apply(entryPoints(Availability.AVAILABLE, recording = false))
+        val previousTile = tileState()
+        points.removeShortcuts()
+        assertEquals(emptyList<String>(), shortcutIds())
+        assertEquals(previousTile, tileState())
+    }
+
+    @Test
     fun available_again_brings_the_shortcut_back() {
         val points = entryPointsFor()
         points.apply(entryPoints(Availability.AVAILABLE, recording = false))

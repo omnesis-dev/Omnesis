@@ -24,6 +24,17 @@ It locates JDK 17 (Homebrew `openjdk@17`, keg-only) and the Android SDK
 `sdkmanager` on PATH. Builds use the **committed Gradle wrapper** (`./gradlew`,
 pinned to Gradle 8.11.1) — never a system Gradle.
 
+## Google Play feature policy
+
+The `play` flavor excludes experimental conversation recording. Keep
+`CONVERSATION_RECORDING_ENABLED=false`, its microphone foreground-service
+permission and recording service/activity/tile absent from the merged Play
+manifest, and its routes, session availability and launcher shortcut disabled.
+The `full` flavor retains conversation recording for development and self-built
+installs. Ordinary voice notes, dictation and watch capture remain available in
+both editions; do not gate their microphone permission or capture paths.
+`verifyPlayReleasePolicy` guards the upload bundle against regressions.
+
 ## Build & run
 
 ```bash

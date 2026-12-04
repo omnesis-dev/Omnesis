@@ -24,16 +24,24 @@ class RecordingAvailabilityRuleTest {
 
     @Test
     fun recordings_need_experimental_mode_and_the_capability() {
-        assertEquals(Availability.UNAVAILABLE, recordingAvailability(status(experimental = false, recordings = true)))
-        assertEquals(Availability.UNAVAILABLE, recordingAvailability(status(experimental = true, recordings = false)))
-        assertEquals(Availability.AVAILABLE, recordingAvailability(status(experimental = true, recordings = true)))
+        assertEquals(Availability.UNAVAILABLE, recordingAvailability(status(experimental = false, recordings = true), enabled = true))
+        assertEquals(Availability.UNAVAILABLE, recordingAvailability(status(experimental = true, recordings = false), enabled = true))
+        assertEquals(Availability.AVAILABLE, recordingAvailability(status(experimental = true, recordings = true), enabled = true))
     }
 
     @Test
     fun transcription_switched_off_is_told_apart() {
         val status = status(experimental = true, recordings = true, dictation = DictationStatusDto(enabled = false))
 
-        assertEquals(Availability.TRANSCRIPTION_OFF, recordingAvailability(status))
+        assertEquals(Availability.TRANSCRIPTION_OFF, recordingAvailability(status, enabled = true))
+    }
+
+    @Test
+    fun a_disabled_edition_rejects_live_and_cached_recording_availability() {
+        assertEquals(Availability.UNAVAILABLE, recordingAvailability(status(true, true), enabled = false))
+        assertEquals(Availability.UNAVAILABLE, recordingAvailabilityForBuild(Availability.AVAILABLE, enabled = false))
+        assertEquals(Availability.UNAVAILABLE, recordingAvailabilityForBuild(Availability.TRANSCRIPTION_OFF, enabled = false))
+        assertEquals(Availability.AVAILABLE, recordingAvailabilityForBuild(Availability.AVAILABLE, enabled = true))
     }
 
     @Test
