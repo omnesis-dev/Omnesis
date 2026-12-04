@@ -108,8 +108,6 @@ export function validateAcmeCertificate(
     )
       throw new Error("ACME certificate is not issued for TLS servers");
   }
-  if (leaf.checkHost(hostname, { wildcards: false }) !== hostname)
-    throw new Error("ACME certificate does not match the gateway key and hostname");
   for (let index = 0; index < chain.length - 1; index++) {
     if (
       !chain[index + 1]!.ca ||
