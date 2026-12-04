@@ -326,6 +326,7 @@ const EXPECTED_INVENTORY = [
   "/indexer/reindexMissingAtBoot [boolean]",
   "/indexer/reindexMissingInterval [duration]",
   "/inference [object owned:Models]",
+  "/locale [enum]",
   "/multiDevice/leaseTtl [duration]",
   "/nearDuplicates/algorithm/bands [number]",
   "/nearDuplicates/algorithm/hashSeed [number]",

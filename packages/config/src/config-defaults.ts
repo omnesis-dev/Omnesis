@@ -51,6 +51,7 @@ export const CONFIG_DEFAULTS = {
   backupRetention: {
     preUpdateCount: 2,
   },
+  locale: "auto",
   releaseCheck: true,
   telemetry: {
     enabled: true,

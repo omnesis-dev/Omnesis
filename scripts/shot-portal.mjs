@@ -44,6 +44,7 @@ const route = (process.env.PORTAL_ROUTE ?? "").replace(/^\/+/, "");
 const waitSelector = process.env.PORTAL_WAIT || PORTAL_READY_SELECTOR;
 const clickSteps = (process.env.PORTAL_CLICK || "").split("\n").filter(Boolean);
 const appearance = process.env.PORTAL_APPEARANCE === "light" ? "light" : "dark";
+const locale = process.env.PORTAL_LOCALE || undefined;
 const width = Number(process.env.PORTAL_W ?? 1440);
 const height = Number(process.env.PORTAL_H ?? 980);
 const waitTimeout = Number(process.env.PORTAL_WAIT_TIMEOUT ?? 20000);
@@ -55,6 +56,7 @@ if (!url || !token || !out) {
 
 const { browser, page } = await launchPortal({
   appearance,
+  locale,
   viewport: { width, height },
   deviceScaleFactor: 2,
 });

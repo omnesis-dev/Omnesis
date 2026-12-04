@@ -9841,6 +9841,17 @@ describe("GET /status", () => {
     expect((await res.json()).release).toEqual(release);
   });
 
+  test("advertises the owner's interface language, auto when unset", async () => {
+    expect((await (await req("/status")).json()).locale).toBe("auto");
+
+    const { token } = mintToken([SCOPE_READ]);
+    const italianApp = createServer(db, dbPath, { config: { locale: "it" } });
+    const res = await italianApp.request("/status", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect((await res.json()).locale).toBe("it");
+  });
+
   test("carries the main database size beside a null diskUsage when no monitor is wired", async () => {
     const data = await (await req("/status")).json();
     expect(data).toHaveProperty("dbSizeBytes");

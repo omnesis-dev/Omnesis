@@ -657,6 +657,9 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       // off this rather than hardcoding a second number that has to stay
       // under it — a config change then propagates without a client release.
       conversationViewingTtlMs: resolveViewingTtlMs(configStore?.get() ?? config),
+      // The owner's interface language for apps that have no choice of their
+      // own; `auto` leaves each app on its device's language.
+      locale: (configStore?.get() ?? config)?.locale ?? "auto",
     });
   });
 }

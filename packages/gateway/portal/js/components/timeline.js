@@ -27,6 +27,7 @@ import {
 } from "../lib/graph-timeline.js";
 import { sourceIcon, sourceAccentColor, isOpenableExternalUrl } from "../lib/format.js";
 import { FileTypeIcon } from "../lib/file-type-icons.js";
+import { formatDate as formatLocaleDate, formatTime as formatLocaleTime } from "../lib/locale-format.js";
 
 // Doc types that warrant a file-type icon (mirrors the rule in
 // graph.js — files surfaced by a source or extracted attachments).
@@ -208,8 +209,8 @@ function formatDateHeader(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const weekday = d.toLocaleDateString("en-US", { weekday: "short" });
-  const day = d.toLocaleDateString("en-US", {
+  const weekday = formatLocaleDate(d, { weekday: "short" });
+  const day = formatLocaleDate(d, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -649,7 +650,7 @@ function formatTime(iso) {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return formatLocaleTime(d, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 function truncate(str, max) {

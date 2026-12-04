@@ -21,6 +21,7 @@ export * from "./config-diff.js";
 export * from "./config-describe.js";
 export * from "./config-defaults.js";
 export * from "./load-dotenv.js";
+export * from "./locale.js";
 
 export {
   legacyStorageRetentionBindingsFromInput,

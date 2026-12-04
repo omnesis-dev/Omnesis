@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+// Italian catalog. Same keys and placeholders as en.js; see docs/i18n.md for
+// the glossary.
+
+export const it = {
+  "time.justNow": "adesso",
+  "time.never": "mai",
+
+  "settings.language": "Lingua",
+  "settings.language.auto": "Automatica",
+  "settings.appearance": "Aspetto",
+  "settings.appearance.system": "Sistema",
+  "settings.appearance.light": "Chiaro",
+  "settings.appearance.dark": "Scuro",
+};

@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+// The portal's source catalog. Keys are semantic and grouped by area; a value
+// is a string with `{name}` placeholders, or plural forms `{ one, other }`
+// chosen by the `count` parameter. Every key here needs a translation in each
+// other catalog under js/i18n/; `i18n.test.ts` names what is missing.
+
+export const en = {
+  "time.justNow": "just now",
+  "time.never": "never",
+
+  "settings.language": "Language",
+  "settings.language.auto": "Automatic",
+  "settings.appearance": "Appearance",
+  "settings.appearance.system": "System",
+  "settings.appearance.light": "Light",
+  "settings.appearance.dark": "Dark",
+};

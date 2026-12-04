@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./dotenv": "./src/dotenv-reader.ts",
+    "./locale": "./src/locale.ts",
     "./dotenv-bootstrap": "./src/dotenv-bootstrap.ts"
   },
   "dependencies": {
