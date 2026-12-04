@@ -211,10 +211,12 @@ export class BeeperClient {
     signal: AbortSignal | undefined,
     opts: { anonymous?: boolean; missingIsUndefined?: boolean } = {},
   ): Promise<unknown> {
-    if (!READ_PATHS.some((allowed) => allowed.test(path))) {
-      throw new Error(`Refusing to request ${path} from Beeper: only read endpoints are allowed`);
-    }
     const url = new URL(this.baseUrl + path);
+    // Checked on the path the request will really go to: URL parsing resolves
+    // a `.` or `..` segment, and a chat id comes from the server.
+    if (path !== url.pathname || !READ_PATHS.some((allowed) => allowed.test(url.pathname))) {
+      throw new Error("Refusing a request to Beeper outside the read endpoints");
+    }
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
 
     const headers: Record<string, string> = { Accept: "application/json" };
@@ -229,7 +231,13 @@ export class BeeperClient {
 
     let res: Response;
     try {
-      res = await this.fetchImpl(url.toString(), { method: "GET", headers, signal: combined });
+      res = await this.fetchImpl(url.toString(), {
+        method: "GET",
+        headers,
+        // A redirect would carry the request to a path this client never chose.
+        redirect: "error",
+        signal: combined,
+      });
     } catch (err) {
       if (signal?.aborted) throw err;
       throw beeperNotRunningError(this.baseUrl, err);
@@ -250,9 +258,8 @@ export class BeeperClient {
       return (await res.json()) as unknown;
     } catch (err) {
       if (signal?.aborted) throw err;
-      throw new SyncError("transient", `Beeper sent an unreadable answer: ${describe(err)}`, {
-        cause: err,
-      });
+      // The parser's message quotes the start of the body, so it is not repeated here.
+      throw new SyncError("transient", "Beeper sent an answer that is not JSON.", { cause: err });
     }
   }
 }
@@ -304,8 +311,4 @@ function parseRetryAfterMs(header: string | null): number | undefined {
   if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
   const at = Date.parse(header);
   return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
-}
-
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

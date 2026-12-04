@@ -108,6 +108,7 @@ export async function registerClient(
   try {
     res = await fetchImpl(endpoints.registration_endpoint, {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
         client_name: "Omnesis",
@@ -170,6 +171,7 @@ export async function exchangeCode(
   try {
     res = await fetchImpl(endpoints.token_endpoint, {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams({
         grant_type: "authorization_code",

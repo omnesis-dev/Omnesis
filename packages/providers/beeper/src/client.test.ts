@@ -87,6 +87,19 @@ describe("BeeperClient", () => {
     );
   });
 
+  test("a chat id cannot steer a request off the allow-list", async () => {
+    const { fake, client } = setup();
+    for (const id of ["..", "."]) {
+      await expect(client.getChat(id, 10)).rejects.toThrow(/outside the read endpoints/);
+      await expect(client.listMessages(id, {})).rejects.toThrow(/outside the read endpoints/);
+    }
+    expect(fake.requests).toEqual([]);
+    // A slash in an id is encoded, so it stays one segment of an allowed path.
+    expect(await client.getChat("../../oauth/revoke", 10)).toBeNull();
+    expect(fake.requests.map((r) => r.method)).toEqual(["GET"]);
+    expect(fake.requests[0].path).toMatch(/^\/v1\/chats\/[^/]+$/);
+  });
+
   test("server info needs no token and names the OAuth endpoints", async () => {
     const fake = new FakeBeeper();
     const info = await new BeeperClient(undefined, { fetchImpl: fake.fetch }).readInfo();
