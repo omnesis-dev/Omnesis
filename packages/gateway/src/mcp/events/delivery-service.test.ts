@@ -62,6 +62,7 @@ function service(input: {
         return input.reply;
       },
     },
+    maySend: () => true,
     isEnabled: () => input.enabled ?? true,
     sweepRevokedConnections: async () => {
       swept += 1;
@@ -217,6 +218,7 @@ describe("delivering to a watch's own hook", () => {
         acceptsUrl: () => true,
         post: async () => ({ ok: false, failure: "http_4xx", status: 429, requestSent: true }),
       },
+      maySend: () => true,
       isEnabled: () => true,
       onWatchHookSuspended: async (suspension) => {
         told.push(suspension);
@@ -241,6 +243,7 @@ describe("delivering to a watch's own hook", () => {
         acceptsUrl: () => true,
         post: async () => ({ ok: false, failure: "http_5xx", status: 503, requestSent: true }),
       },
+      maySend: () => true,
       isEnabled: () => true,
       onWatchHookSuspended: async (suspension) => {
         told.push(suspension.watchId);
@@ -267,6 +270,7 @@ describe("delivering to a watch's own hook", () => {
           throw new Error("socket setup failed");
         },
       },
+      maySend: () => true,
       isEnabled: () => true,
       now: () => NOW,
     });

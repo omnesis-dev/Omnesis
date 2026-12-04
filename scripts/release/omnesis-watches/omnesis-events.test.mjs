@@ -256,7 +256,7 @@ describe("the helper's entry point", () => {
       input.end(
         JSON.stringify({
           url: URL,
-          streams: [{ watchId: "watch-1", ticket: TICKET, cursor: null }],
+          streams: [{ watchId: "watch-1", ticket: TICKET, cursor: null, resource: URL }],
         }),
       );
       await finished;

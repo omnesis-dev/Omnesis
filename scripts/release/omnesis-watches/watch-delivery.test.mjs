@@ -29,6 +29,7 @@ const issued = {
   watchId: "watch-1",
   ticket: TICKET,
   cursor: "c1_1_0",
+  resource: "https://gateway.example.com/mcp",
   event: "omnesis.watch.fired",
 };
 
@@ -100,7 +101,12 @@ describe("getting a delivery ticket", () => {
   });
 
   it("reads the ticket from get_watch_ticket's structured content, or else its JSON text", () => {
-    const expected = { watchId: "watch-1", ticket: TICKET, cursor: "c1_1_0" };
+    const expected = {
+      watchId: "watch-1",
+      ticket: TICKET,
+      cursor: "c1_1_0",
+      resource: "https://gateway.example.com/mcp",
+    };
     expect(
       ticketFromResult({ content: [], isError: false, structuredContent: issued }, "watch-1"),
     ).toEqual(expected);
@@ -148,6 +154,7 @@ describe("keeping tickets", () => {
       ticket: TICKET,
       cursor: "c1_1_0",
       stopped: null,
+      resource: issued.resource,
     });
     expect(withTicket(state, issued, NOW + 1).changed).toBe(false);
   });
@@ -156,7 +163,7 @@ describe("keeping tickets", () => {
     const read = applyHelperLine(streaming(), firing("firing-1", "c1_5_0"), NOW);
     const { state, changed } = withTicket(
       read,
-      { watchId: "watch-1", ticket: OTHER_TICKET, cursor: "c1_9_0" },
+      { ...issued, ticket: OTHER_TICKET, cursor: "c1_9_0" },
       NOW,
     );
     expect(changed).toBe(true);
@@ -182,14 +189,12 @@ describe("keeping tickets", () => {
       NOW,
     );
     expect(helperConfig(stopped, "https://gateway.example.com/mcp").streams).toEqual([]);
-    const renewed = withTicket(
-      stopped,
-      { watchId: "watch-1", ticket: OTHER_TICKET, cursor: "" },
-      NOW,
-    );
+    const renewed = withTicket(stopped, { ...issued, ticket: OTHER_TICKET, cursor: "" }, NOW);
     expect(helperConfig(renewed.state, "https://gateway.example.com/mcp")).toEqual({
       url: "https://gateway.example.com/mcp",
-      streams: [{ watchId: "watch-1", ticket: OTHER_TICKET, cursor: "c1_1_0" }],
+      streams: [
+        { watchId: "watch-1", ticket: OTHER_TICKET, cursor: "c1_1_0", resource: issued.resource },
+      ],
     });
   });
 });

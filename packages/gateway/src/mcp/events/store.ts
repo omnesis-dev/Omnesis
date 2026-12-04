@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomUUID } from "node:crypto";
+
 import {
   recordConnectionEventSettled,
   recordFiringHandled,
@@ -10,6 +12,7 @@ import {
   hostWatchAgentOfColumns,
   hostWatchAgentSql,
   sameHostWatchAgent,
+  watchKeeperLive,
   type HostWatchAgent,
 } from "../../subscriptions/host-watch-agent.js";
 import { connectionWatchReceivers } from "../../subscriptions/watch-route.js";
@@ -46,6 +49,8 @@ export const VERIFICATION_REUSE_MS = 24 * 60 * 60_000;
 const MAX_REPLAY_EVENTS = 500;
 /** How long a claimed delivery is held before another drain may take it. */
 const CLAIM_MS = 60_000;
+/** Hold permission changes off the due index without spending delivery retries. */
+const AUTHORITY_HOLD_RETRY_MS = 60_000;
 /** Attempts per message, and the window they are spread over. */
 export const MAX_DELIVERY_ATTEMPTS = 5;
 export const DELIVERY_RETRY_WINDOW_MS = 15 * 60_000;
@@ -589,6 +594,64 @@ export interface ClaimedWebhookDelivery {
     | { kind: "control"; body: Record<string, unknown> };
 }
 
+/** A logged event remains held while its keeper lacks current Watch authority. */
+function eventKeeperLive(db: Db, grantId: string, sequence: number, now: number): boolean {
+  const keeper = db
+    .prepare<
+      [number, string, string],
+      {
+        host_issuer: string | null;
+        host_person: string | null;
+        host_agent: string | null;
+      }
+    >(
+      `SELECT s.host_issuer, s.host_person, s.host_agent
+        FROM mcp_events e JOIN subscriptions s ON s.id = e.subscription_id
+        JOIN subscription_firings f ON f.id = e.firing_id
+       WHERE e.sequence = ? AND e.access_grant_id = ? AND s.access_grant_id = ?
+         AND f.status <> 'blocked'`,
+    )
+    .get(sequence, grantId, grantId);
+  return keeper !== undefined && watchKeeperLive(db, grantId, hostWatchAgentOfColumns(keeper), now);
+}
+
+/** Reader-side recheck at the network boundary, after a claim and DNS resolution. */
+export function webhookDeliveryMaySend(
+  db: Db,
+  delivery: ClaimedWebhookDelivery,
+  now: number,
+): boolean {
+  const row = db
+    .prepare<
+      [string, number],
+      {
+        kind: string;
+        event_sequence: number | null;
+        access_grant_id: string;
+        active: number;
+        terminated_at: number | null;
+        refresh_before: number | null;
+        url: string;
+      }
+    >(
+      `SELECT d.kind, d.event_sequence, s.access_grant_id, s.active, s.terminated_at, s.refresh_before, s.url
+        FROM mcp_event_deliveries d JOIN mcp_event_subscriptions s ON s.id = d.event_subscription_id
+       WHERE d.id = ? AND d.status = 'claimed' AND d.attempts = ?`,
+    )
+    .get(delivery.deliveryId, delivery.attempts);
+  if (!row) return false;
+  // Termination envelopes contain no firing and must reach a revoked connection.
+  if (row.kind === "terminated") return true;
+  return (
+    row.url === delivery.url &&
+    row.active === 1 &&
+    row.terminated_at === null &&
+    (row.refresh_before === null || row.refresh_before > now) &&
+    row.event_sequence !== null &&
+    eventKeeperLive(db, row.access_grant_id, row.event_sequence, now)
+  );
+}
+
 /**
  * Claim due messages. Expires lapsed webhooks first, and holds back messages
  * for a suspended webhook, a lapsed grant, or a firing whose evidence was
@@ -653,7 +716,19 @@ export function claimWebhookDeliveries(
     );
     const claimed: ClaimedWebhookDelivery[] = [];
     for (const row of rows) {
-      if (row.kind === "event" && !grantIsLive(db, row.access_grant_id, input.now)) continue;
+      if (
+        row.kind === "event" &&
+        (row.event_sequence === null ||
+          !eventKeeperLive(db, row.access_grant_id, row.event_sequence, input.now))
+      ) {
+        // The bounded due query must move past held rows, or one full batch
+        // can prevent every other connection from ever being considered.
+        db.prepare(
+          `UPDATE mcp_event_deliveries SET status = 'pending', claim_expires_at = NULL,
+            next_attempt_at = ?, first_attempt_at = NULL, last_error = 'access held' WHERE id = ?`,
+        ).run(input.now + AUTHORITY_HOLD_RETRY_MS, row.id);
+        continue;
+      }
       const hook = watchHookOf(row);
       const secrets = hook?.format === "claude_task" ? [] : signingSecrets(row, input.now);
       let message: ClaimedWebhookDelivery["message"];
@@ -873,6 +948,7 @@ function dropLongSuspended(db: Db, now: number): void {
 }
 
 export type WebhookAttemptOutcome =
+  | { kind: "held" }
   | { kind: "delivered" }
   | {
       kind: "failed";
@@ -968,6 +1044,17 @@ export function settleWebhookDelivery(
       )
       .get(input.deliveryId, input.attempts);
     if (!row) return { suspended: null };
+    if (input.outcome.kind === "held") {
+      // The outbox ID has no foreign-key dependents or public receiver role.
+      // Retire it to fence stale ACKs while refunding this unsent attempt;
+      // webhook_id remains the receiver's unchanged deduplication identity.
+      db.prepare(
+        `UPDATE mcp_event_deliveries SET id = ?, status = 'pending', claim_expires_at = NULL,
+          attempts = attempts - 1, next_attempt_at = ?, first_attempt_at = NULL,
+          last_error = 'access held' WHERE id = ?`,
+      ).run(`mcpdel_${randomUUID()}`, input.now + AUTHORITY_HOLD_RETRY_MS, input.deliveryId);
+      return { suspended: null };
+    }
     const hookFormat = row.watch_id === null ? null : row.hook_format;
     if (input.outcome.kind === "delivered") {
       db.prepare(

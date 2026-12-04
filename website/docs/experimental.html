@@ -3328,6 +3328,16 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           agent-wake daily limits.
         </p>
         <p>
+          Approving a connected app's watch requires the portal or an updated mobile app. Older
+          mobile apps can still show device-owned watches, but cannot open the approval details for
+          a connected app's watch.
+        </p>
+        <p>
+          Turning off a connection's Watches access, or holding its agent's access, holds queued
+          webhook firings as well as streams. Delivery checks authority again after resolving the
+          destination, before starting the request. A request already started may still arrive.
+        </p>
+        <p>
           With <code>create_watch</code>, an agent can also save <code>instructions</code>, at most
           2,000 characters saying what it will do when the watch fires, and <code>prefer</code>:
           <code>same_conversation</code> to continue the conversation that made the watch, or
@@ -3485,6 +3495,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           told so, as for any watch that runs with none.
         </p>
         <p>
+          Tickets are bound to the complete MCP URL that issued them, including its path and query.
+          Both plugins must use that same URL. After changing the URL, delivery is held until a
+          fresh ticket is obtained from that resource. Update the gateway and plugin for bound
+          tickets; older unbound tickets stay held, with pending notices and stream positions kept.
+          Repeating the original <code>create_watch</code> request with its original request id
+          obtains a fresh ticket without creating another watch. Redirects are refused.
+        </p>
+        <p>
           The plugin keeps each session's tickets and its position in each stream, and runs a small
           helper with Node or Bun, whichever is on the <code>PATH</code>, that holds the streams
           open at the plugin's MCP URL. The stream sends a heartbeat at least every two minutes; the
@@ -3520,8 +3538,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           A <strong>signed webhook</strong> is an address you type. Each firing is a POST of the
           same <code>omnesis.watch.fired</code> event an agent's webhook receives, signed with the
           Standard Webhooks scheme. Because you typed the address, it may be a private or Tailscale
-          one, and plain HTTP is accepted when the address is not public. Omnesis makes the signing
-          secret, a <code>whsec_</code> value, and shows it once, when the hook is saved;
+          one. Plain HTTP requires every resolved address to be private, loopback, link-local or
+          Tailscale; public and other special-purpose addresses require HTTPS. Omnesis makes the
+          signing secret, a <code>whsec_</code> value, and shows it once, when the hook is saved;
           <strong>New secret</strong> replaces it, and the previous secret keeps signing beside the
           new one for a day.
         </p>

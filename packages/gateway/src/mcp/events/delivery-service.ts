@@ -47,6 +47,8 @@ export interface McpEventDeliveryServiceDeps {
   transport: WebhookTransport;
   /** Whether watches for connections are switched on at all. */
   isEnabled(): boolean;
+  /** Reader-side authority and claim fence, checked again after DNS resolution. */
+  maySend(delivery: ClaimedWebhookDelivery): boolean;
   /**
    * Retire the watches and webhooks of connections whose access ended.
    * Returns how many it retired.
@@ -70,6 +72,7 @@ export interface McpEventDrainResult {
   delivered: number;
   failed: number;
   retired: number;
+  held: number;
 }
 
 const CLAIM_LIMIT = 20;
@@ -89,7 +92,13 @@ export class McpEventDeliveryService {
   }
 
   async drainOnce(): Promise<McpEventDrainResult> {
-    const result: McpEventDrainResult = { claimed: 0, delivered: 0, failed: 0, retired: 0 };
+    const result: McpEventDrainResult = {
+      claimed: 0,
+      delivered: 0,
+      failed: 0,
+      retired: 0,
+      held: 0,
+    };
     if (!this.deps.isEnabled()) return result;
     const now = this.now();
     if (
@@ -110,6 +119,7 @@ export class McpEventDeliveryService {
       const outcomes = await Promise.all(batch.map((delivery) => this.send(delivery)));
       for (const [position, outcome] of outcomes.entries()) {
         if (outcome.kind === "delivered") result.delivered += 1;
+        else if (outcome.kind === "held") result.held += 1;
         else result.failed += 1;
         const settledAt = this.now();
         const settled = await this.deps.writer.settleWebhookDelivery({
@@ -163,6 +173,13 @@ export class McpEventDeliveryService {
   }
 
   private async post(delivery: ClaimedWebhookDelivery): Promise<WebhookAttemptOutcome> {
+    let held = false;
+    const authorizeSend = () => {
+      const allowed = this.deps.isEnabled() && this.deps.maySend(delivery);
+      if (!allowed) held = true;
+      return allowed;
+    };
+    if (!authorizeSend()) return { kind: "held" };
     if (delivery.hook?.format === "claude_task") {
       if (delivery.message.kind !== "event" || delivery.hook.token === undefined) {
         return { kind: "failed", failure: "connection_refused", requestSent: false };
@@ -177,11 +194,11 @@ export class McpEventDeliveryService {
           purpose: delivery.hook.purpose,
         }),
       );
-      return attemptOutcome(
-        await this.deps.transport.post(delivery.url, request.headers, request.body, {
-          ownerEntered: false,
-        }),
-      );
+      const result = await this.deps.transport.post(delivery.url, request.headers, request.body, {
+        ownerEntered: false,
+        authorizeSend,
+      });
+      return held ? { kind: "held" } : attemptOutcome(result);
     }
     const body = JSON.stringify(webhookBody(delivery, this.now()));
     const timestamp = Math.floor(this.now() / 1000);
@@ -199,9 +216,9 @@ export class McpEventDeliveryService {
         "X-MCP-Subscription-Id": delivery.subscriptionId,
       },
       body,
-      { ownerEntered: delivery.ownerEntered },
+      { ownerEntered: delivery.ownerEntered, authorizeSend },
     );
-    return attemptOutcome(result);
+    return held ? { kind: "held" } : attemptOutcome(result);
   }
 }
 

@@ -27,6 +27,8 @@ The plugin needs Node or Bun on the `PATH` to run its helper.
 
 A connection hook the owner set in Omnesis takes a watch's firings ahead of the plugin's stream; the plugin still tells the session about them.
 
+Each ticket is bound to the complete MCP resource URL that issued it, including its path and query. Both plugins must use that same URL. Changing to another gateway or another address of the same gateway holds the stored streams until a fresh ticket is obtained from that resource; tickets without an issuing resource are also held. Upgrade both the gateway and this plugin for bound tickets. Existing queued firing notices and stream positions stay in the session store. Repeating the original `create_watch` request with its original request id lets the plugin obtain a fresh ticket for that watch without creating a duplicate. The helper refuses redirects.
+
 The helper sends a ticket only to the configured MCP URL, which must be HTTPS (plain HTTP only to `localhost`). A ticket ends when Claude deletes its watch, when the owner deletes it in Omnesis or its record expires, when its connection is removed, or when Watches is turned off; the gateway then refuses the ticket or answers that the watch is gone, and the plugin stops that stream for good. While the connection's access is held, the gateway refuses the stream and the helper tries again every five minutes. See [Omnesis Watch](https://omnesis.dev/docs/experimental#watch-claude-code) for the gateway's side.
 
 The desktop app and VS Code run the same plugin hooks, but that has not been checked by hand there.

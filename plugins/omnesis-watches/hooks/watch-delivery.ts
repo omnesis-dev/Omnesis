@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { canonicalResource } from "../helper/resource-url.mjs";
+
 /**
  * The watch-delivery logic of the omnesis-watches plugin, as pure functions: what a
  * session keeps about its watches' push streams, how a watch id is read from
@@ -70,6 +72,8 @@ export interface DeliveryTicket {
   ticket: string;
   /** Where the ticket's first stream starts: the event log's head when it was issued. */
   cursor: string;
+  /** The authenticated MCP resource that issued this bearer. */
+  resource: string;
 }
 
 /** One watch's push stream as the session keeps it. */
@@ -80,6 +84,8 @@ export interface WatchStream {
   cursor: string | null;
   /** Why the gateway refused the ticket, while it does; a new ticket clears it. */
   stopped: string | null;
+  /** Null holds legacy tickets whose destination cannot be established. */
+  resource: string | null;
 }
 
 /** A firing the session has not been told about yet. */
@@ -130,6 +136,7 @@ export function parseSessionDelivery(value: unknown, now: number): SessionDelive
         ticket: raw["ticket"],
         cursor: nonEmptyString(raw["cursor"]) ? raw["cursor"] : null,
         stopped: nonEmptyString(raw["stopped"]) ? raw["stopped"] : null,
+        resource: canonicalResource(raw["resource"]),
       };
     }
   }
@@ -209,10 +216,13 @@ function ticketFrom(value: unknown): DeliveryTicket | null {
   if (!isRecord(value)) return null;
   if (value["event"] !== undefined && value["event"] !== WATCH_EVENT) return null;
   if (!nonEmptyString(value["watchId"]) || !nonEmptyString(value["ticket"])) return null;
+  const resource = canonicalResource(value["resource"]);
+  if (!resource) return null;
   return {
     watchId: value["watchId"],
     ticket: value["ticket"],
     cursor: nonEmptyString(value["cursor"]) ? value["cursor"] : "",
+    resource,
   };
 }
 
@@ -249,12 +259,15 @@ export function withTicket(
   now: number,
 ): { state: SessionDelivery; changed: boolean } {
   const known = state.streams[ticket.watchId];
-  if (known && known.ticket === ticket.ticket) return { state, changed: false };
+  if (known && known.ticket === ticket.ticket && known.resource === ticket.resource) {
+    return { state, changed: false };
+  }
   const stream: WatchStream = {
     watchId: ticket.watchId,
     ticket: ticket.ticket,
-    cursor: known?.cursor ?? (ticket.cursor || null),
+    cursor: known?.resource === ticket.resource ? known.cursor : ticket.cursor || null,
     stopped: null,
+    resource: ticket.resource,
   };
   return {
     state: { ...state, streams: { ...state.streams, [ticket.watchId]: stream }, updatedAt: now },
@@ -419,15 +432,18 @@ export function promptFor(pending: readonly PendingFiring[]): string {
 /** What the helper is started with: the MCP URL and each stream it holds. */
 export interface HelperConfig {
   url: string;
-  streams: Array<{ watchId: string; ticket: string; cursor: string | null }>;
+  streams: Array<{ watchId: string; ticket: string; cursor: string | null; resource: string }>;
 }
 
 export function helperConfig(state: SessionDelivery, url: string): HelperConfig {
+  const resource = canonicalResource(url);
   return {
     url,
     streams: Object.values(state.streams)
-      .filter((stream) => stream.stopped === null)
-      .map(({ watchId, ticket, cursor }) => ({ watchId, ticket, cursor })),
+      .filter(
+        (stream) => resource !== null && stream.resource === resource && stream.stopped === null,
+      )
+      .map(({ watchId, ticket, cursor }) => ({ watchId, ticket, cursor, resource: resource! })),
   };
 }
 
@@ -436,16 +452,5 @@ export function helperConfig(state: SessionDelivery, url: string): HelperConfig 
  * send a ticket to: HTTPS, or plain HTTP to this machine alone.
  */
 export function mcpUrlFrom(options: Readonly<Record<string, unknown>>): string | null {
-  const raw = options["omnesis_mcp_url"];
-  if (typeof raw !== "string" || raw.trim().length === 0) return null;
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return null;
-  }
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) return null;
-  if (url.username || url.password) return null;
-  return url.toString();
+  return canonicalResource(options["omnesis_mcp_url"]);
 }

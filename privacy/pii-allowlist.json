@@ -2109,7 +2109,8 @@
       "value": "10.0.0.0",
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",
-        "packages/gateway/src/access/public-json-fetch.ts"
+        "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed private-address range constant"
     },
@@ -2175,7 +2176,8 @@
       "value": "172.16.0.0",
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",
-        "packages/gateway/src/access/public-json-fetch.ts"
+        "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed private-address range constant"
     },
@@ -2194,7 +2196,8 @@
       "value": "192.168.0.0",
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",
-        "packages/gateway/src/access/public-json-fetch.ts"
+        "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed private-address range constant"
     },
@@ -2288,7 +2291,8 @@
       "paths": [
         "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/routing/DirectGatewayRouteTest.kt",
         "ios/Tests/OmnesisTests/GatewayDirectRouteTests.swift",
-        "packages/cloud-relay/src/direct-path.test.ts"
+        "packages/cloud-relay/src/direct-path.test.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
     },
@@ -2465,6 +2469,16 @@
       "value": "172.18.0.2",
       "paths": ["packages/gateway/src/http/services/PairingQrService.test.ts"],
       "reason": "invented Docker container address fixture"
+    },
+    {
+      "value": "10.2.3.4",
+      "paths": ["packages/gateway/src/mcp/events/webhook-transport.test.ts"],
+      "reason": "invented network policy fixture, not an installation address"
+    },
+    {
+      "value": "192.168.0.1",
+      "paths": ["packages/gateway/src/mcp/events/webhook-transport.test.ts"],
+      "reason": "invented network policy fixture, not an installation address"
     }
   ],
   "tailnetIps": [
@@ -2494,7 +2508,8 @@
         "packages/collector/src/e2e/tailnet-harness.ts",
         "packages/core/src/models/inference-url-policy.ts",
         "packages/core/src/network-discovery.ts",
-        "packages/gateway/src/access/public-json-fetch.ts"
+        "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed carrier-grade NAT range constant"
     },
@@ -2534,7 +2549,8 @@
       "value": "100.64.0.1",
       "paths": [
         "packages/cloud-relay/src/direct-path.test.ts",
-        "packages/gateway/src/http/services/DirectCandidates.test.ts"
+        "packages/gateway/src/http/services/DirectCandidates.test.ts",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
     },
@@ -2575,7 +2591,8 @@
       "value": "fd7a:115c:a1e0::1",
       "paths": [
         "packages/gateway/src/http/client-ip.test.ts",
-        "packages/tailnet-helper/internal/protocol/testdata/wire.json"
+        "packages/tailnet-helper/internal/protocol/testdata/wire.json",
+        "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
       "reason": "Invented Tailscale ULA IPv6 fixture"
     },

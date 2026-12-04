@@ -72,10 +72,13 @@ function update(
   change: (state: SessionDelivery, now: number) => SessionDelivery,
 ): Promise<SessionDelivery | null> {
   const id = sessionId;
+  const mine = generation;
   const run = updates.then(async () => {
-    if (!id || id !== sessionId) return null;
+    if (!id || id !== sessionId || mine !== generation) return null;
     const before = await read($, id);
-    const after = change(before, await $.clock.now());
+    const now = await $.clock.now();
+    if (id !== sessionId || mine !== generation) return null;
+    const after = change(before, now);
     if (after !== before) await $.store.set(sessionKey(id), after);
     return after;
   });
@@ -83,9 +86,14 @@ function update(
   return run;
 }
 
-async function keepTicket($: EngineInterface, ticket: DeliveryTicket): Promise<void> {
+async function keepTicket(
+  $: EngineInterface,
+  ticket: DeliveryTicket,
+  isCurrent: () => boolean,
+): Promise<void> {
   let changed = false;
   await update($, (current, now) => {
+    if (!isCurrent()) return current;
     const kept = withTicket(current, ticket, now);
     changed = kept.changed;
     return kept.state;
@@ -95,20 +103,33 @@ async function keepTicket($: EngineInterface, ticket: DeliveryTicket): Promise<v
 
 /** Ask the omnesis plugin's MCP server for a delivery ticket for the watch a `create_watch` call made. */
 async function fetchTicket($: EngineInterface, result: unknown): Promise<void> {
+  const mine = generation;
+  const id = sessionId;
+  const resource = mcpUrl;
+  if (!id || !resource) return;
+  const current = () => mine === generation && id === sessionId && resource === mcpUrl;
   const watchId = watchIdFromCreateResult(result);
   if (!watchId) return;
   const connected = await $.mcp.connect(MCP_SERVER_LISTED_NAME);
+  if (!current()) return;
   if (!connected.isConnected) {
     debug($, `could not reach the Omnesis server for a ticket: ${connected.message}`);
     return;
   }
   const answer = await $.mcp.call(connected.server, GET_TICKET_TOOL, { watchId });
+  if (!current()) return;
   const ticket = ticketFromResult(answer, watchId);
-  if (!ticket) {
-    debug($, `Omnesis gave no ticket for watch ${watchId}`);
+  if (!ticket || ticket.resource !== resource) {
+    debug(
+      $,
+      "watch delivery held: ticket resource is missing or differs from the configured MCP URL",
+    );
+    $.ui.toast(
+      "Omnesis: watch delivery is held. Update the gateway and use the same MCP URL in both plugins.",
+    );
     return;
   }
-  await keepTicket($, ticket);
+  await keepTicket($, ticket, current);
 }
 
 async function onHelperLine($: EngineInterface, text: string): Promise<void> {
@@ -161,7 +182,12 @@ async function runHelper(
 ): Promise<HelperExit> {
   if (!mcpUrl) return "idle";
   const config = helperConfig(state, mcpUrl);
-  if (config.streams.length === 0) return "idle";
+  if (config.streams.length === 0) {
+    if (Object.keys(state.streams).length > 0) {
+      debug($, "watch delivery held: no active ticket is bound to the configured MCP URL");
+    }
+    return "idle";
+  }
   const { runtimes } = await $.session.machine();
   const runtime = runtimes.includes("node") ? "node" : runtimes.includes("bun") ? "bun" : null;
   if (!runtime) {
@@ -218,7 +244,9 @@ async function follow($: EngineInterface): Promise<void> {
   const mine = ++generation;
   wake?.();
   wake = null;
-  sessionId = await $.session.id();
+  const id = await $.session.id();
+  if (mine !== generation) return;
+  sessionId = id;
   if (!mcpUrl || mine !== generation) return;
   const now = await $.clock.now();
   const keys = await $.store.keys();
@@ -261,7 +289,11 @@ export const register: Register = (on, options) => {
   });
 
   on("tool.call", async ($, e, next) => {
+    const mine = generation;
+    const id = sessionId;
+    const resource = mcpUrl;
     const ran = await next(e);
+    if (mine !== generation || id !== sessionId || resource !== mcpUrl) return ran;
     if (!mcpUrl || !("result" in ran) || !isTicketTool(e.tool)) return ran;
     void fetchTicket($, ran.result).catch((error: unknown) =>
       debug($, `could not get a ticket: ${String(error)}`),
