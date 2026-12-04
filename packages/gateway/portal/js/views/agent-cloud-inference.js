@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { patchAdminConfig } from "../api.js";
 import { CloudInferenceConsentModal } from "../components/cloud-inference-consent.js";
 import { cloudProviderLabel } from "../lib/cloud-inference.js";
+import { t } from "../lib/i18n.js";
 
 /** Only the last failed turn can offer a retry; never replay an older message. */
 export function cloudInferenceRecovery(state) {
@@ -30,7 +31,7 @@ export function cloudInferenceRecovery(state) {
 export async function enableCloudInferenceForAgent({ patch = patchAdminConfig, getConfig, delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), isCurrent = () => true }) {
   const result = await patch({ inference: { allowRemoteInference: true } });
   if (!result.ok) {
-    throw new Error(result.body?.errors?.[0]?.message ?? result.body?.error ?? "Could not enable cloud inference.");
+    throw new Error(result.body?.errors?.[0]?.message ?? result.body?.error ?? t("agent.cloudInference.enableError"));
   }
   let lastConfig;
   for (let attempt = 0; attempt < 30 && isCurrent(); attempt += 1) {
@@ -42,9 +43,9 @@ export async function enableCloudInferenceForAgent({ patch = patchAdminConfig, g
   }
   if (!isCurrent()) return null;
   if (lastConfig?.disabledReason && lastConfig.disabledCode !== "remote_inference_disabled") {
-    throw new Error(`Cloud inference is enabled. ${lastConfig.disabledReason}`);
+    throw new Error(t("agent.cloudInference.enabledDetail", { reason: lastConfig.disabledReason }));
   }
-  throw new Error("Cloud inference was enabled, but the model is not ready yet. Try enabling again to check readiness, or open Settings → Models.");
+  throw new Error(t("agent.cloudInference.notReady"));
 }
 
 export function AgentCloudInferenceRecovery({ recovery, model, getConfig, onEnabled, onRetry, busy: agentBusy = false }) {
@@ -77,14 +78,14 @@ export function AgentCloudInferenceRecovery({ recovery, model, getConfig, onEnab
 
   return html`<div class="agent-cloud-inference" role="status">
     <div>
-      <strong>${ready ? "Cloud inference enabled" : "Cloud inference is disabled"}</strong>
+      <strong>${ready ? t("agent.cloudInference.enabledTitle") : t("agent.cloudInference.disabledTitle")}</strong>
       <p>${ready
-        ? "Your selected model is ready."
-        : `Your selected model${model?.modelName ? `, ${model.modelName},` : ""} runs remotely. Enable cloud inference to use it.`}</p>
+        ? t("agent.cloudInference.readyDesc")
+        : t("agent.cloudInference.disabledDesc", { modelPart: model?.modelName ? `, ${model.modelName},` : "" })}</p>
       ${ready && recovery.message
-        ? html`<button class="btn-primary" disabled=${agentBusy} onClick=${() => onRetry(recovery.message, { deepResearch: recovery.deepResearch })}>Retry message</button>`
-        : !ready ? html`<button class="btn-primary" disabled=${busy || agentBusy} onClick=${() => setOpen(true)}>Enable cloud inference…</button>` : null}
-      <a class="btn-secondary" href="/portal/settings/models/agent">${ready ? "Model settings" : "Choose a local model"}</a>
+        ? html`<button class="btn-primary" disabled=${agentBusy} onClick=${() => onRetry(recovery.message, { deepResearch: recovery.deepResearch })}>${t("agent.cloudInference.retryMessage")}</button>`
+        : !ready ? html`<button class="btn-primary" disabled=${busy || agentBusy} onClick=${() => setOpen(true)}>${t("agent.cloudInference.enableBtn")}</button>` : null}
+      <a class="btn-secondary" href="/portal/settings/models/agent">${ready ? t("agent.cloudInference.modelSettings") : t("agent.cloudInference.chooseLocal")}</a>
     </div>
     <${CloudInferenceConsentModal} open=${open} modelName=${model?.modelName} providerLabel=${cloudProviderLabel(model?.providerId, model?.providerLabel)} busy=${busy} error=${error} onConfirm=${enable} onCancel=${() => setOpen(false)} />
   </div>`;
