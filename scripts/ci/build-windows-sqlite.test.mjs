@@ -12,11 +12,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { rename } from "node:fs/promises";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, rename: vi.fn(actual.rename) };
+});
 import { buildWindowsSqlite, resolveSqlitePackages } from "./build-windows-sqlite.mjs";
 
 const cleanups = [];
 afterEach(() => {
+  vi.mocked(rename).mockClear();
   for (const path of cleanups.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
@@ -174,4 +181,74 @@ test("refuses the incompatible cipher binding before rebuilding", async () => {
 test("does not rebuild the existing Linux or macOS bindings", async () => {
   await expect(buildWindowsSqlite({ platform: "linux" })).rejects.toThrow("requires Windows");
   await expect(buildWindowsSqlite({ platform: "darwin" })).rejects.toThrow("requires Windows");
+});
+
+test.each(["EPERM", "EACCES", "EBUSY"])(
+  "retries a transient %s image-sharing error while restoring a joined failed probe",
+  async (code) => {
+    const f = fixture({ failAt: 4 });
+    const actualRename = await vi.importActual("node:fs/promises");
+    let refused = false;
+    vi.mocked(rename).mockImplementation(async (source, target) => {
+      if (!refused && readFileSync(source, "utf8") === "old-1") {
+        refused = true;
+        throw Object.assign(new Error("invented image-sharing lock"), { code });
+      }
+      return actualRename.rename(source, target);
+    });
+    try {
+      await expect(buildWindowsSqlite(f.options)).rejects.toThrow("encryption/publication proof");
+      expect(refused).toBe(true);
+      expect(f.binaries()).toEqual(["old-0", "old-1"]);
+      expect(existsSync(f.scratch())).toBe(false);
+    } finally {
+      vi.mocked(rename).mockImplementation(actualRename.rename);
+    }
+  },
+);
+
+test("retains recovery inputs when a permanent publication error prevents rollback", async () => {
+  const f = fixture({ failAt: 4 });
+  const actualRename = await vi.importActual("node:fs/promises");
+  vi.mocked(rename).mockImplementation(async (source, target) => {
+    if (readFileSync(source, "utf8") === "old-1") {
+      throw Object.assign(new Error("invented permanent publication failure"), { code: "EIO" });
+    }
+    return actualRename.rename(source, target);
+  });
+  try {
+    await expect(buildWindowsSqlite(f.options)).rejects.toThrow(
+      "previous bindings could not be restored",
+    );
+    expect(f.binaries()).toEqual(["old-0", "new-1"]);
+    expect(existsSync(f.scratch())).toBe(true);
+  } finally {
+    vi.mocked(rename).mockImplementation(actualRename.rename);
+  }
+});
+
+test("bounds a persistent sharing failure and retains recovery inputs", async () => {
+  const f = fixture({ failAt: 4 });
+  const actualRename = await vi.importActual("node:fs/promises");
+  let attempts = 0;
+  vi.mocked(rename).mockImplementation(async (source, target) => {
+    if (readFileSync(source, "utf8") === "old-1") {
+      attempts++;
+      throw Object.assign(new Error("invented persistent sharing lock"), { code: "EPERM" });
+    }
+    return actualRename.rename(source, target);
+  });
+  try {
+    await expect(buildWindowsSqlite(f.options)).rejects.toThrow(
+      "previous bindings could not be restored",
+    );
+    expect(attempts).toBe(6);
+    expect(f.binaries()).toEqual(["old-0", "new-1"]);
+    expect(existsSync(f.scratch())).toBe(true);
+    expect(
+      readFileSync(join(f.scratch(), "better-sqlite3-multiple-ciphers.previous.node"), "utf8"),
+    ).toBe("old-1");
+  } finally {
+    vi.mocked(rename).mockImplementation(actualRename.rename);
+  }
 });
