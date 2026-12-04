@@ -1254,7 +1254,7 @@ omnesis.example.com {
           </li>
           <li>
             any page with a password, one-time-code or payment-card field, including fields inside a
-            page component's shadow DOM.
+            page component's accessible open shadow DOM.
           </li>
         </ul>
         <p>
@@ -1277,8 +1277,9 @@ omnesis.example.com {
           that only contains one (<code>token_endpoint</code>, <code>secret_name</code>), and a
           type, a reference, a path or a placeholder after a name, is left as it is. When a page
           arrives, the gateway redacts it again, its address and metadata included, and turns away a
-          page the capture settings refuse or that has no web address, so a browser that missed
-          either cannot store the page.
+          page whose address or capture policy refuses it, or that has no web address. These checks
+          also apply to older browsers. Sensitive-form checks require an updated extension because
+          only the browser can inspect the page DOM, including accessible open shadow roots.
         </p>
         <p>
           The capture token can add pages but cannot search or read. The extension loads no remote
@@ -1536,10 +1537,11 @@ omnesis.example.com {
           access to all sites, so turning this on in a browser asks Chrome for that permission
           there; another paired browser shows <em>Allow screenshots in this browser</em> on its
           Options page until it is granted, and takes none before. The gateway keeps one per page,
-          in its own encrypted store, includes it in backups and exports, and deletes it with the
-          page, for good or as a copy, and with an excluded domain's pages. Turning screenshots off
-          stops new ones; those already saved stay with their pages. A gateway whose preview store
-          cannot be opened reports screenshots as unavailable, and browsers take none.
+          in its own store, encrypted when live-storage encryption is enabled, includes it in
+          backups and exports, and deletes it with the page, for good or as a copy, and with an
+          excluded domain's pages. Turning screenshots off stops new ones; those already saved stay
+          with their pages. A gateway whose preview store cannot be opened reports screenshots as
+          unavailable, and browsers take none.
         </p>
         <p>
           A browser rereads the settings when its copy is older than fifteen minutes, whenever the
