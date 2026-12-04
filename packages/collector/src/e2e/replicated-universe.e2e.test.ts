@@ -24,6 +24,8 @@ import { loadSourceFixtureJson, loadUniverse } from "@omnesis/providers-synth-co
 import { SyntheticE2EHarness, type HarnessDevice } from "./synth-harness.js";
 import { getDocumentCount } from "./helpers.js";
 import { waitForCondition } from "./multi-collector-harness.js";
+import { sourceParamsFingerprint } from "@omnesis/core";
+import { snapshotParamsMatch } from "@omnesis/gateway/src/absence/snapshot-binding.js";
 
 const UNIVERSE = "replicated";
 const THINGS = "things:local";
@@ -102,6 +104,33 @@ describe("replicated universe — two hosts per source", () => {
   afterAll(async () => {
     await harness.destroy();
   }, 15_000);
+
+  test("sibling factories retain distinct member-local parameters and matching gateway views", () => {
+    const db = new SqliteDatabase(harness.getDbPath(), { readonly: true });
+    try {
+      const selectors = thingsHosts.map(
+        (device) => device.sourceConfigs[THINGS]!.params?.__syntheticDeviceId,
+      );
+      expect(new Set(selectors).size).toBe(thingsHosts.length);
+      const shared = db.prepare("SELECT config FROM sources WHERE id=?").get(THINGS) as {
+        config: string;
+      };
+      expect(JSON.parse(shared.config).params?.__syntheticDeviceId).toBeUndefined();
+      for (const device of [...thingsHosts, ...healthHosts]) {
+        for (const sourceId of [THINGS, HEALTH].filter((id) => device.sourceConfigs[id])) {
+          const config = device.sourceConfigs[sourceId]!;
+          expect(
+            snapshotParamsMatch(db, sourceId, {
+              deviceId: device.deviceId,
+              fingerprint: sourceParamsFingerprint(config.params, config.maxAge),
+            }),
+          ).toBe(true);
+        }
+      }
+    } finally {
+      db.close();
+    }
+  });
 
   test("every host is a member; the owner is the roster's first host", async () => {
     expect(thingsHosts.map((d) => d.rosterId)).toEqual(["macbook", "imac"]);

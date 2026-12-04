@@ -689,12 +689,15 @@ export class SyntheticE2EHarness {
       for (const host of hosts) {
         sourcesByDevice.get(host.id)![sourceId] = {
           ...sourceConfig,
-          params: {
-            ...sourceConfig.params,
-            // Synth twins may use this generic, test-only context to model
-            // distinct local stores while preserving cross-host identities.
-            __syntheticDeviceId: host.id,
-          },
+          ...(host.kind === "collector"
+            ? {
+                params: {
+                  ...sourceConfig.params,
+                  // Collector twins can model distinct member-local stores.
+                  __syntheticDeviceId: host.id,
+                },
+              }
+            : {}),
         };
       }
       ownedByDevice.get(hosts[0]!.id)!.push(sourceId);
@@ -715,11 +718,11 @@ export class SyntheticE2EHarness {
       if (d.multiDevice?.replicaVersionPolicy) {
         announcedReplicaVersionPolicies[String(d.id)] = d.multiDevice.replicaVersionPolicy;
       }
-      // The formula a real collector uses, not a re-derivation of it. A
-      // harness that computes this differently agrees with production only
-      // while no source declares an advanced member-scoped setting, and then
-      // stops covering the contract it exists to cover — silently.
-      announcedMemberScopedParams[String(d.id)] = d.memberScopedParamNames ?? [];
+      // Preserve the descriptor's production contract and declare the
+      // collector twin's fixture-store selector as member-local too.
+      announcedMemberScopedParams[String(d.id)] = [
+        ...new Set([...(d.memberScopedParamNames ?? []), "__syntheticDeviceId"]),
+      ];
     }
 
     let primaryDevice: HarnessDevice | null = null;
@@ -858,9 +861,24 @@ export class SyntheticE2EHarness {
       const registered = await device.gateway.bulkUpsertSources(
         ids.map((id) => {
           const sep = id.indexOf(":");
+          const type = id.slice(0, sep);
+          const config = device.sourceConfigs[id]!;
+          const memberNames = new Set(
+            device.kind === "collector" ? announcedMemberScopedParams[type] : [],
+          );
+          const sharedParams: Record<string, string> = {};
+          const memberParams: Record<string, string> = {};
+          for (const [key, value] of Object.entries(config.params ?? {})) {
+            (memberNames.has(key) ? memberParams : sharedParams)[key] = value;
+          }
           return {
-            type: SourceType(id.slice(0, sep)),
+            type: SourceType(type),
             accountId: AccountId(id.slice(sep + 1)),
+            config: {
+              ...config,
+              params: Object.keys(sharedParams).length ? sharedParams : undefined,
+            },
+            ...(memberNames.size ? { memberConfig: { params: memberParams } } : {}),
             enabled: true,
           };
         }),

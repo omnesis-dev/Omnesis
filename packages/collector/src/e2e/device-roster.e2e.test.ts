@@ -17,6 +17,9 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { loadUniverse, sourceDeviceAssignments } from "@omnesis/providers-synth-common";
 import { SyntheticE2EHarness, syntheticModeOffersDescriptor } from "./synth-harness.js";
 import { getDocumentCount, getSyncState } from "./helpers.js";
+import Database from "better-sqlite3";
+import { sourceParamsFingerprint } from "@omnesis/core";
+import { snapshotParamsMatch } from "@omnesis/gateway/src/absence/snapshot-binding.js";
 
 const UNIVERSE = "e2e-minimal";
 const PHONE_SOURCE = "apple-health:ios-synth-johnsmith";
@@ -54,6 +57,25 @@ describe("device roster (e2e-minimal universe)", () => {
       expect(row?.kind).toBe(declared.kind);
       const paired = harness.getDevices().find((d) => d.rosterId === declared.id);
       expect(paired?.deviceId).toBe(row?.id);
+    }
+  });
+
+  test("every factory's parameters match the gateway's registered member view", () => {
+    const db = new Database(harness.getDbPath(), { readonly: true });
+    try {
+      for (const device of harness.getDevices()) {
+        for (const [sourceId, config] of Object.entries(device.sourceConfigs)) {
+          expect(
+            snapshotParamsMatch(db, sourceId, {
+              deviceId: device.deviceId,
+              fingerprint: sourceParamsFingerprint(config.params, config.maxAge),
+            }),
+            `${device.rosterId}: ${sourceId}`,
+          ).toBe(true);
+        }
+      }
+    } finally {
+      db.close();
     }
   });
 

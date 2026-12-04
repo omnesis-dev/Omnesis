@@ -22,8 +22,8 @@
  * decide `invalidatesSourceCursors` explicitly.
  */
 
-import { createMembershipInventoryTables } from "./repositories/MembershipInventoryRepository.js";
-import { createReplicaSnapshotObservationsTable } from "./repositories/ReplicaDeletionClaimRepository.js";
+import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
+import { createReplicaSnapshotObservationsTable } from "./migration-replica-snapshot-observations.js";
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
 import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";

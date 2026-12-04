@@ -48,6 +48,9 @@
  * member — detach, wipe, reset, the status counts — covers both at once.
  */
 
+import { createReplicaSnapshotObservationsTable } from "../migration-replica-snapshot-observations.js";
+export { createReplicaSnapshotObservationsTable } from "../migration-replica-snapshot-observations.js";
+
 import { removeMembershipInventory } from "./MembershipInventoryRepository.js";
 import { pendingPageOmissionsCodec } from "../json-columns.js";
 import { randomUUID } from "node:crypto";
@@ -75,24 +78,6 @@ const PRUNE_CHUNK = 200;
 
 /** Match the ordinary absence ledger's bounded transport-retry receipt window. */
 const OBSERVATION_RECEIPT_RETENTION_MS = 7 * 24 * 60 * 60_000;
-
-/** Shared by fresh schema creation and the additive membership migration. */
-export function createReplicaSnapshotObservationsTable(db: Db): void {
-  db.exec(`CREATE TABLE IF NOT EXISTS replica_snapshot_observations (
-        namespace TEXT NOT NULL,
-        source_id TEXT NOT NULL,
-        device_id TEXT NOT NULL,
-        stream_id TEXT NOT NULL,
-        observation_id TEXT NOT NULL,
-        observed_at INTEGER NOT NULL,
-        matured_keys TEXT NOT NULL DEFAULT '[]',
-        PRIMARY KEY (namespace, source_id, device_id, stream_id, observation_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_replica_snapshot_observations_at
-        ON replica_snapshot_observations(observed_at);
-      CREATE INDEX IF NOT EXISTS idx_replica_snapshot_observations_source_device
-        ON replica_snapshot_observations(source_id, device_id);`);
-}
 
 export function createReplicaDeletionClaimsTable(db: Db): void {
   createReplicaSnapshotObservationsTable(db);
