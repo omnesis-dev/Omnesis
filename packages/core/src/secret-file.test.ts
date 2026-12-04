@@ -323,7 +323,6 @@ describe("writing secrets while the keyring directory is unreadable", () => {
         const result = await writeSecretTextFile(path, JSON.stringify({ token: "abc" }), {
           backend: "auto",
           configDir,
-          backend: "auto",
         });
         expect(result.encrypted).toBe(true);
         expect(isEncryptedSecretFile(readFileSync(path, "utf8"))).toBe(true);
