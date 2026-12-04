@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Load $OMNESIS_CONFIG_DIR/.env into process.env before any env reads.
-import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { X509Certificate } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -35,6 +34,8 @@ import {
 import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
 import { setActivityMarker } from "@omnesis/agent";
+import { resolveGatewayLocale } from "./i18n/index.js";
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { DocumentPreviewStore } from "./previews/store.js";
 import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
 import { scheduleOrphanPreviewSweep } from "./previews/orphan-sweep.js";
@@ -840,6 +841,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // persisted per-(connection, device) de-dup + exponential backoff so one
   // revoke nudges once, not once per source per tick. The backoff
   // schedule is a boot-time config snapshot.
+  const gatewayLocale = () => resolveGatewayLocale(configStore.get().locale);
   const reauthBackoffConfig = resolveReauthBackoffConfig(config.gateway?.reauthReminders);
   const needsAuthNotifier = new NeedsAuthNotifier({
     publisher: pushBroadcaster,
@@ -868,6 +870,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       await writeGate.recoverReauthReminder(principal, deviceId, collapsePrefix, Date.now());
     },
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? deviceId,
+    locale: gatewayLocale,
   });
   const sourcePermissionReminderConfig = resolveSourcePermissionReminderConfig(
     config.gateway?.mobilePermissionReminders,
@@ -883,12 +886,14 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       return meta[sourceId]?.label?.trim() || meta[sourceType]?.label?.trim() || "Mobile source";
     },
     config: sourcePermissionReminderConfig,
+    locale: gatewayLocale,
   });
 
   const pairingNotifier = new PairingNotifier(
     pushBroadcaster,
     () => listDevices(db),
     () => listDeviceIdsWithActiveScope(db, SCOPE_ADMIN),
+    gatewayLocale,
   );
   // The gateway's own tailnet device, on an installation that has its helper program.
   // It stays idle until the owner turns it on, then starts once the HTTP server is
@@ -899,6 +904,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     pushBroadcaster,
     () => listDevices(db),
     () => listDeviceIdsWithActiveScope(db, SCOPE_ADMIN),
+    gatewayLocale,
   );
   const tailscaleEmbed = helperInstalled()
     ? new TailscaleEmbedService({
@@ -926,8 +932,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     pushBroadcaster,
     () => listDevices(db),
     () => listDeviceIdsWithActiveScope(db, SCOPE_ADMIN),
+    gatewayLocale,
   );
-  const privacyApprovalNotifier = new PrivacyApprovalNotifier(pushBroadcaster);
+  const privacyApprovalNotifier = new PrivacyApprovalNotifier(pushBroadcaster, gatewayLocale);
   const accessAuthorizationNotifier = new AccessAuthorizationNotifier(pushBroadcaster);
 
   // Tells the operator's phones that a conversation they were not looking at has

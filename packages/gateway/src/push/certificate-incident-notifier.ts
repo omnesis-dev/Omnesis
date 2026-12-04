@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger } from "@omnesis/core";
+import { DEFAULT_LOCALE, type SupportedLocale } from "@omnesis/core/i18n";
+import { gt } from "../i18n/index.js";
 import type { DeviceId, DeviceRecord } from "@omnesis/types";
 import type { NotificationPublisher } from "./broadcast.js";
 
@@ -20,6 +22,7 @@ export class CertificateIncidentNotifier {
     private readonly publisher: NotificationPublisher,
     private readonly devices: () => DeviceRecord[],
     private readonly administrators: () => readonly DeviceId[],
+    private readonly locale: () => SupportedLocale = () => DEFAULT_LOCALE,
   ) {}
 
   async notify(): Promise<void> {
@@ -37,8 +40,8 @@ export class CertificateIncidentNotifier {
       await this.publisher.publish(
         {
           kind: "diagnostic",
-          title: "Security check needed",
-          body: "Omnesis found a certificate for your gateway that it did not request. New devices now wait for your approval. On the gateway, run omnesis cloud status for details.",
+          title: gt(this.locale(), "push.certIncident.title"),
+          body: gt(this.locale(), "push.certIncident.body"),
           data: {},
           collapseId: "certificate-incident",
         },
