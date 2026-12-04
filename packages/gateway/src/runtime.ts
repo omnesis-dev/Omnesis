@@ -34,6 +34,7 @@ import {
 import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
 import { setActivityMarker } from "@omnesis/agent";
+import { resolveGatewayLocale } from "./i18n/index.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { DocumentPreviewStore } from "./previews/store.js";
 import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
@@ -847,6 +848,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // persisted per-(connection, device) de-dup + exponential backoff so one
   // revoke nudges once, not once per source per tick. The backoff
   // schedule is a boot-time config snapshot.
+  const gatewayLocale = () => resolveGatewayLocale(configStore.get().locale);
   const reauthBackoffConfig = resolveReauthBackoffConfig(config.gateway?.reauthReminders);
   const needsAuthNotifier = new NeedsAuthNotifier({
     publisher: pushBroadcaster,
@@ -875,6 +877,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       await writeGate.recoverReauthReminder(principal, deviceId, collapsePrefix, Date.now());
     },
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? deviceId,
+    locale: gatewayLocale,
   });
   const sourcePermissionReminderConfig = resolveSourcePermissionReminderConfig(
     config.gateway?.mobilePermissionReminders,
@@ -890,12 +893,14 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       return meta[sourceId]?.label?.trim() || meta[sourceType]?.label?.trim() || "Mobile source";
     },
     config: sourcePermissionReminderConfig,
+    locale: gatewayLocale,
   });
 
   const pairingNotifier = new PairingNotifier(
     pushBroadcaster,
     () => listDevices(db),
     () => listDeviceIdsWithActiveScope(db, SCOPE_ADMIN),
+    gatewayLocale,
   );
   // The gateway's own tailnet device, on an installation that has its helper program.
   // It stays idle until the owner turns it on, then starts once the HTTP server is
@@ -906,6 +911,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     pushBroadcaster,
     () => listDevices(db),
     () => listDeviceIdsWithActiveScope(db, SCOPE_ADMIN),
+    gatewayLocale,
   );
   const tailscaleEmbed = helperInstalled()
     ? new TailscaleEmbedService({
@@ -933,8 +939,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     pushBroadcaster,
     () => listDevices(db),
     () => listDeviceIdsWithActiveScope(db, SCOPE_ADMIN),
+    gatewayLocale,
   );
-  const privacyApprovalNotifier = new PrivacyApprovalNotifier(pushBroadcaster);
+  const privacyApprovalNotifier = new PrivacyApprovalNotifier(pushBroadcaster, gatewayLocale);
   const watchApprovalNotifier = new WatchApprovalNotifier({
     db,
     publisher: pushBroadcaster,

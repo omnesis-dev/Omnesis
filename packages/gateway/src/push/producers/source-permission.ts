@@ -3,7 +3,9 @@
 
 import { createHash } from "node:crypto";
 import { createLogger, parseDuration } from "@omnesis/core";
+import { DEFAULT_LOCALE, type SupportedLocale } from "@omnesis/core/i18n";
 import { aggregateDrivingMobilePermissionCapability } from "@omnesis/types/mobile-permission-health";
+import { gt } from "../../i18n/index.js";
 import { getSource } from "../../data/repositories/SourceRepository.js";
 import { listMobilePermissionHealth } from "../../data/repositories/MobilePermissionHealthRepository.js";
 import { DEFAULT_NOTIFICATION_TTL_MS, type DurableNotificationPublisher } from "../broadcast.js";
@@ -64,6 +66,7 @@ export interface SourcePermissionNotifierOptions {
   sourceName: (sourceId: SourceId, sourceType: SourceType) => string;
   config: SourcePermissionReminderConfig;
   now?: () => number;
+  locale?: () => SupportedLocale;
 }
 
 function clip(value: string, max: number): string {
@@ -130,23 +133,28 @@ export class SourcePermissionNotifier {
       const capability = aggregateDrivingMobilePermissionCapability(
         reservation.health.capabilities,
       );
+      const locale = this.options.locale?.() ?? DEFAULT_LOCALE;
       const stale = reservation.scope === "source-stale";
       const sourceName = displayName(
         this.options.sourceName(sourceId, source.type),
-        "Mobile source",
+        gt(locale, "push.sourcePerm.fallbackSource"),
       );
       const deviceName = displayName(
         this.options.deviceName(reservation.deviceId),
-        "the affected device",
+        gt(locale, "push.sourcePerm.fallbackDevice"),
       );
-      const title = stale ? "Source check overdue" : "Source permission needs attention";
+      const title = gt(locale, stale ? "push.sourcePerm.staleTitle" : "push.sourcePerm.title");
       const body = stale
-        ? clip(
-            `No recent ${sourceName} permission check has arrived from any contributing device. Open Omnesis on ${deviceName} or another contributing device to verify background access. If a device no longer contributes this source, remove it from Paired devices.`,
-            4096,
-          )
+        ? clip(gt(locale, "push.sourcePerm.staleBody", { sourceName, deviceName }), 4096)
         : clip(
-            `${sourceName} on ${deviceName} — ${capability?.label ?? "Permission access"}: ${capability?.impact ?? "Data collection is degraded."} ${capability?.remediation ?? "Open Omnesis to repair access."}`,
+            gt(locale, "push.sourcePerm.body", {
+              sourceName,
+              deviceName,
+              label: capability?.label ?? gt(locale, "push.sourcePerm.fallbackLabel"),
+              impact: capability?.impact ?? gt(locale, "push.sourcePerm.fallbackImpact"),
+              remediation:
+                capability?.remediation ?? gt(locale, "push.sourcePerm.fallbackRemediation"),
+            }),
             4096,
           );
       const message: NotificationMessage = {
