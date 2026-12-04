@@ -375,11 +375,13 @@ export class PrivacyAdminService {
     approvalId: string,
     action: "approve" | "deny",
     requestContext: ApprovalResolutionRequestContext,
+    expectedCandidateDigest?: string,
   ): Promise<AnswerResponse | null> {
     const tokenId = requestContext.tokenId ? TokenId(requestContext.tokenId) : null;
     return this.deps.writeGate.resolvePrivacyApproval({
       approvalId,
       action,
+      ...(expectedCandidateDigest ? { expectedCandidateDigest } : {}),
       requestContext: {
         ...requestContext,
         deviceId:

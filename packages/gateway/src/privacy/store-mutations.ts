@@ -591,6 +591,13 @@ export function resolvePrivacyApproval(
       return responseForTask(db, joined.id);
     }
 
+    if (
+      input.expectedCandidateDigest &&
+      input.expectedCandidateDigest !== joined.candidate_digest
+    ) {
+      throw new AnswerStoreError("task_state_conflict", "The proposed disclosure changed.");
+    }
+
     if (input.action === "deny") {
       db.prepare(
         "UPDATE answer_approvals SET status = 'denied', resolved_at = ? WHERE id = ? AND status = 'pending'",
@@ -820,6 +827,7 @@ function appendApprovalResolutionAudit(
   resolution?: Pick<ResolveApprovalInput, "action" | "requestContext">,
 ): void {
   const status = outcome === "approved" ? "approved" : outcome === "expired" ? "expired" : "denied";
+  const actor = resolution?.requestContext.authority === "hook" ? "Approval hook" : "User";
   appendAnswerAuditEvent(db, {
     id: auditId(),
     taskId: task.id,
@@ -828,11 +836,11 @@ function appendApprovalResolutionAudit(
     display: auditDisplay({
       title:
         outcome === "approved"
-          ? "User approved"
+          ? `${actor} approved`
           : outcome === "user_denied"
-            ? "User denied"
+            ? `${actor} denied`
             : outcome === "hard_stop"
-              ? "User approved; system blocked"
+              ? `${actor} approved; system blocked`
               : "Approval expired",
       status,
       approvalId: task.approval_id,

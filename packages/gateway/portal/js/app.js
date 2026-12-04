@@ -858,6 +858,7 @@ function App() {
               accessLevelId=${route.accessLevelId}
               accessNewLevel=${route.accessNewLevel}
               accessConnect=${route.accessConnect}
+              accessApprovalHook=${route.accessApprovalHook}
               pair=${route.pair ?? null}
               device=${route.device ?? null}
               deviceAction=${route.deviceAction ?? null}

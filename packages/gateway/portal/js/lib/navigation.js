@@ -35,7 +35,9 @@ export function routeLabel(route, conversationTitle) {
   if (route.view === "privacy" && (route.approvalId || route.conversationId)) return "Review · Audit";
   if (route.view === "settings" || route.view === "debug") {
     const section = sectionLabel(route.tab);
-    const detail = route.view === "debug" && route.tab === "brain"
+    const detail = route.view === "settings" && route.accessApprovalHook
+      ? "Approval hook"
+      : route.view === "debug" && route.tab === "brain"
       ? sectionLabel(route.cognitionTab === "overview" ? "runs" : route.cognitionTab)
       : sectionLabel(route.modelsSection);
     return [detail, section, page].filter(Boolean).join(" · ");
@@ -48,7 +50,7 @@ export function routeLabel(route, conversationTitle) {
 export function routeDestination(route) {
   const keys = ["view", "tab", "id", "personId", "sourceId", "convoId", "taskView", "modelsSection", "addSource", "sourceType", "recordingId", "deviceAction",
     "approvalId", "conversationId", "taskId", "directTab", "directSessionId", "accessAuthorizationId",
-    "accessLevelId", "accessNewLevel", "accessConnect", "policyId", "watchApprovalId", "watchId", "watchFiringId",
+    "accessLevelId", "accessNewLevel", "accessConnect", "accessApprovalHook", "policyId", "watchApprovalId", "watchId", "watchFiringId",
     "cognitionTab", "cognitionId", "calendarId", "watchDebugId", "watchDebugSeq"];
   return JSON.stringify(keys.map((key) => route[key] ?? null));
 }

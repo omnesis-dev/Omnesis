@@ -143,6 +143,23 @@ describe("publicPathAllowed", () => {
     }
   });
 
+  test("allows only the dedicated privacy decision callback, keeping settings and neighbors private", () => {
+    expect(publicPathAllowed("/privacy/approval-hook/decisions")).toBe(true);
+    for (const path of [
+      "/privacy",
+      "/privacy/approval-hook",
+      "/privacy/approval-hook/decisions/",
+      "/privacy/approval-hook/decisions-extra",
+      "/privacy/approval-hook/decisions/extra",
+      "/privacy/approval-hook/%64ecisions",
+      "/privacy/approval-hook/../approvals",
+      "/admin/privacy/approval-hook",
+      "/admin/privacy/approval-hook/rotate",
+      "/admin/privacy/approvals",
+    ])
+      expect(publicPathAllowed(path), path).toBe(false);
+  });
+
   test("every prefix entry ends at a path boundary", () => {
     for (const entry of PUBLIC_PATHS) expect(entry.startsWith("/"), entry).toBe(true);
   });

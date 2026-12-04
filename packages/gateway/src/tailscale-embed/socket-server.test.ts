@@ -6,10 +6,10 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { connect } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { request as httpsRequest } from "node:https";
-import { generateSelfSigned } from "../tls.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { generateSelfSigned } from "../tls.js";
 import { tailnetCallerOf, type TailnetCaller } from "./caller.js";
 import {
   TAILNET_TRANSPORT_HEADER,
@@ -162,6 +162,27 @@ describe("admission", () => {
       (await send("/mcp", { host: "omnesis.example-net.ts.net", "x-omnesis-tailnet": pub })).status,
     ).toBe(200);
     expect(seen[0]?.caller).toEqual({ via: "public", client: "198.51.100.4:61000" });
+  });
+
+  test("forwards the public approval callback as HTTPS while keeping hook settings private", async () => {
+    const headers = {
+      host: "omnesis.example-net.ts.net",
+      "x-omnesis-tailnet": encode({ via: "public", client: "198.51.100.4:61000" }),
+      Authorization: "Bearer example",
+      Signature: "omnesis=:fixture:",
+    };
+    expect((await send("/privacy/approval-hook/decisions", headers)).status).toBe(200);
+    expect(seen[0]?.url).toBe("https://omnesis.example-net.ts.net/privacy/approval-hook/decisions");
+    expect(rawSeen[0]).toContain("Bearer example");
+    expect(rawSeen[0]).toContain("omnesis=:fixture:");
+    for (const path of [
+      "/admin/privacy/approval-hook",
+      "/admin/privacy/approval-hook/rotate",
+      "/privacy/approval-hook/decisions/extra",
+    ]) {
+      expect((await send(path, headers)).status).toBe(404);
+    }
+    expect(seen).toHaveLength(1);
   });
 
   test("refuses a bad host", async () => {

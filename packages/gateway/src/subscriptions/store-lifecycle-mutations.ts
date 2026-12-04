@@ -3,6 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { assertNever } from "@omnesis/core";
+import { watchHookApprovalDestination } from "../mcp/events/watch-hook.js";
 import {
   getSubscriptionApproval,
   getSubscriptionForOwner,
@@ -15,7 +16,12 @@ import {
   subscriptionReactionWorkflowPurpose,
 } from "./store-codecs.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
-import { hostWatchAgentColumns } from "./host-watch-agent.js";
+import {
+  hostWatchAgentColumns,
+  hostWatchAgentOfColumns,
+  watchKeeperLive,
+} from "./host-watch-agent.js";
+import { getWatchInstructions, hasWatchInstructions } from "./watch-instructions.js";
 import {
   SUBSCRIPTION_APPROVAL_LIFETIME_MS,
   audit,
@@ -549,6 +555,8 @@ function approvalResolutionTitle(
   switch (resolvedBy.kind) {
     case "device":
       return "Watch approved";
+    case "hook":
+      return "Watch approved by approval hook";
     case "policy":
       return "Watch allowed by your privacy policy";
     case "operator":
@@ -572,6 +580,7 @@ function approvalResolutionAttribution(resolvedBy: SubscriptionApprovalResolvedB
     case "device":
       return { deviceId: resolvedBy.deviceId, tokenId: resolvedBy.tokenId };
     case "policy":
+    case "hook":
     case "operator":
       return { deviceId: null, tokenId: null };
     default:
@@ -596,20 +605,25 @@ function resolveSubscriptionApprovalInTransaction(
         expires_at: number;
         current_revision: number;
         subscription_status: string;
+        subscription_expires_at: number | null;
         policy_revision: string;
         integration_device_id: string | null;
         access_grant_id: string | null;
+        host_issuer: string | null;
+        host_person: string | null;
+        host_agent: string | null;
         workflow_id: string;
         privacy_categories_json: string;
         disclosure_categories_json: string;
+        privacy_review_json: string | null;
         compiled_plan_json: string;
       }
     >(
       `SELECT a.subscription_id, a.revision, a.status, a.expires_at,
-                s.current_revision, s.status AS subscription_status,
+                s.current_revision, s.status AS subscription_status, s.expires_at AS subscription_expires_at,
                 r.policy_revision, s.integration_device_id, s.access_grant_id,
-                r.workflow_id, r.privacy_categories_json,
-                a.disclosure_categories_json, r.compiled_plan_json
+                s.host_issuer, s.host_person, s.host_agent, r.workflow_id, r.privacy_categories_json,
+                a.disclosure_categories_json, a.privacy_review_json, r.compiled_plan_json
            FROM subscription_approvals a
            JOIN subscriptions s ON s.id = a.subscription_id
            JOIN subscription_revisions r
@@ -640,17 +654,63 @@ function resolveSubscriptionApprovalInTransaction(
   ) {
     return { outcome: "disclosure_changed" } as const;
   }
+  if (input.hookSnapshot) {
+    const expected = input.hookSnapshot;
+    const plan = parseStoredSubscriptionJson(
+      storedSubscriptionCompiledPlanCodec,
+      row.compiled_plan_json,
+      "compiled plan",
+    );
+    const watchId = isWatchV2Plan(plan) ? plan.predicate.watchId : null;
+    const currentInstructions = watchId ? getWatchInstructions(db, watchId)?.current : null;
+    const instructions =
+      currentInstructions && hasWatchInstructions(currentInstructions) ? currentInstructions : null;
+    const destination =
+      watchId && row.access_grant_id !== null
+        ? watchHookApprovalDestination(db, watchId, input.resolvedAt)
+        : null;
+    if (
+      expected.subscriptionExpiresAt !== row.subscription_expires_at ||
+      (input.decision === "approve" &&
+        input.grantExpiresAt >
+          Math.min(
+            expected.subscriptionExpiresAt ?? input.resolvedAt + expected.grantMaxLifetimeMs,
+            input.resolvedAt + expected.grantMaxLifetimeMs,
+          )) ||
+      expected.watchId !== watchId ||
+      JSON.stringify(expected.instructions) !== JSON.stringify(instructions) ||
+      JSON.stringify(expected.destination) !== JSON.stringify(destination) ||
+      row.revision !== expected.revision ||
+      row.disclosure_categories_json !== expected.disclosureCategoriesJson ||
+      row.privacy_review_json !== expected.privacyReviewJson ||
+      !workflowDisclosureMatches(
+        db,
+        row.workflow_id,
+        expected.answerDisclosureRevision,
+        expected.existenceDisclosureRevision,
+      )
+    )
+      return { outcome: "disclosure_changed" } as const;
+  }
+  if (
+    input.resolvedBy.kind === "hook" &&
+    input.decision === "approve" &&
+    row.access_grant_id !== null &&
+    !watchKeeperLive(db, row.access_grant_id, hostWatchAgentOfColumns(row), input.resolvedAt)
+  )
+    return { outcome: "terminal" } as const;
   const status = input.decision === "approve" ? "approved" : "denied";
   const attribution = approvalResolutionAttribution(input.resolvedBy);
   db.prepare(
     `UPDATE subscription_approvals
-          SET status = ?, resolved_at = ?, resolved_by = ?,
+          SET status = ?, resolved_at = ?, resolved_by = ?, resolved_by_hook = ?,
               resolved_by_device_id = ?, resolved_by_token_id = ?
         WHERE id = ?`,
   ).run(
     status,
     input.resolvedAt,
-    input.resolvedBy.kind,
+    input.resolvedBy.kind === "hook" ? null : input.resolvedBy.kind,
+    input.resolvedBy.kind === "hook" ? 1 : 0,
     attribution.deviceId,
     attribution.tokenId,
     input.approvalId,

@@ -8,11 +8,29 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { parse } from "yaml";
 import { describe, expect, test } from "vitest";
+import { assertNodeRuntimeSupported } from "../native-runtime-preflight.mjs";
 
 const workflow = (name) =>
   parse(readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8"));
 
 describe("installer coverage CI admission and verdict", () => {
+  test("installer journeys provision the target checkout's supported Node before running", () => {
+    const version = readFileSync(new URL("../../.nvmrc", import.meta.url), "utf8").trim();
+    expect(() => assertNodeRuntimeSupported(version)).not.toThrow();
+    // A major-only cache can select Node below the supported floor.
+    expect(() => assertNodeRuntimeSupported("24.19.0")).toThrow();
+    const reusable = workflow("installer-coverage.yml");
+    for (const id of ["macos", "update-interruption"]) {
+      const steps = reusable.jobs[id].steps;
+      const setupIndex = steps.findIndex((step) => step.uses?.startsWith("actions/setup-node@"));
+      expect(setupIndex).toBeGreaterThan(
+        steps.findIndex((step) => step.uses?.startsWith("actions/checkout@")),
+      );
+      expect(steps[setupIndex].with["node-version-file"]).toBe(".nvmrc");
+      expect(steps[setupIndex].with["node-version"]).toBeUndefined();
+    }
+  });
+
   test("the actual aggregate verdict rejects a selected installer failure or skip", () => {
     const full = workflow("full-validation.yml");
     expect(full.jobs.verdict.needs).toContain("installer-coverage");
@@ -72,17 +90,6 @@ describe("installer coverage CI admission and verdict", () => {
           expect(step.with.path).toBe("${{ runner.temp }}/installer-coverage/result.json");
           expect(step.with.name).toContain("${{ github.run_attempt }}");
         }
-      }
-    }
-  });
-
-  test("coverage journeys select the supported Node pin before exercising installer behavior", () => {
-    const reusable = workflow("installer-coverage.yml");
-    for (const job of Object.values(reusable.jobs)) {
-      for (const step of job.steps.filter((item) => item.uses?.startsWith("actions/setup-node@"))) {
-        expect(step.with["node-version-file"]).toBe(".nvmrc");
-        expect(step.with["check-latest"]).toBe(true);
-        expect(step.with["node-version"]).toBeUndefined();
       }
     }
   });

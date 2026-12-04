@@ -92,6 +92,18 @@ describe("Settings page tabs", () => {
     expect(route("/portal/settings/access/connect/")).toMatchObject({ accessConnect: true });
   });
 
+  test("the gateway-wide approval hook is an Access detail with a refreshable canonical route", () => {
+    const expected = { view: "settings", tab: "access", modelsSection: null, accessApprovalHook: true };
+    expect(route("/portal/settings/access/approval-hook")).toEqual(expected);
+    expect(route("/portal/settings/access/approval-hook/")).toEqual(expected);
+    expect(route("/portal/settings/approval-hook", "?from=bookmark")).toEqual({
+      ...expected, redirectTo: "/portal/settings/access/approval-hook?from=bookmark",
+    });
+    expect(route("/portal/settings/approval-hook/")).toEqual({
+      ...expected, redirectTo: "/portal/settings/access/approval-hook",
+    });
+  });
+
   test("one privacy policy is addressed by id on the Policies tab", () => {
     expect(route(
       "/portal/settings/policies/33333333-3333-4333-8333-333333333333",
