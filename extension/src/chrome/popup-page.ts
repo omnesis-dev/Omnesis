@@ -206,11 +206,20 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
    * countdown) would otherwise flip the switch back.
    */
   let pendingScreenshots: boolean | null = null;
+  /**
+   * Bumped by each screenshot paint. A paint whose reads were overtaken by a
+   * newer one is dropped, so a policy read before a save cannot repaint over
+   * the switch after it.
+   */
+  let screenshotPaint = 0;
 
   /** The shared screenshot switch, from the worker's copy of the policy. */
   async function renderScreenshots(): Promise<void> {
+    const paint = ++screenshotPaint;
     const cached = await readCachedPolicy(chromeLocalStore);
-    screenshotGrant = await hasScreenshotPermission().catch(() => false);
+    const grant = await hasScreenshotPermission().catch(() => false);
+    if (paint !== screenshotPaint) return;
+    screenshotGrant = grant;
     const toggle = $("screenshots-toggle") as HTMLInputElement;
     toggle.disabled = pendingScreenshots !== null;
     const enabled = pendingScreenshots ?? (cached !== null && screenshotsEnabled(cached.policy));

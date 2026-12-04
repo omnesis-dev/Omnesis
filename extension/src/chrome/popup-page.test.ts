@@ -702,6 +702,69 @@ describe("popup — page screenshots", () => {
     );
   });
 
+  it("drops a paint whose policy read was overtaken by a newer render", async () => {
+    let finishCheck!: (ack: { ok: true }) => void;
+    const check = new Promise<{ ok: true }>((resolve) => {
+      finishCheck = resolve;
+    });
+    let holdScreenshotGrant = false;
+    let releaseHeldGrant: (() => void) | null = null;
+    let currentPageReads = 0;
+    const popup = openPopup(pairedStorage(), (chrome) => {
+      chrome.screenshotPermission = true;
+      chrome.respond = (message) => {
+        if (message.type === "check-now") return check;
+        if (message.type === "set-screenshots") {
+          chrome.storage[CAPTURE_POLICY_KEY] = cachedPolicy(
+            policyBody({ screenshots: { enabled: message.enabled === true } }),
+          );
+        }
+        return { ok: true };
+      };
+      // Hold the screenshot switch's own permission read, after it has read
+      // the cached policy, for the one render the test chooses.
+      const getAll = chrome.api.permissions.getAll;
+      chrome.api.permissions.getAll = () => {
+        const reply = getAll();
+        if (!holdScreenshotGrant || !new Error().stack?.includes("hasScreenshotPermission")) {
+          return reply;
+        }
+        holdScreenshotGrant = false;
+        return new Promise((resolve) => {
+          releaseHeldGrant = () => resolve(reply);
+        });
+      };
+      const query = chrome.api.tabs.query;
+      chrome.api.tabs.query = () => {
+        currentPageReads += 1;
+        return query();
+      };
+    });
+    await vi.waitFor(() => expect(currentPageReads).toBe(1));
+    const toggle = popup.$("screenshots-toggle") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+
+    // The liveness re-render reads the policy (off) and waits on Chrome.
+    holdScreenshotGrant = true;
+    finishCheck({ ok: true });
+    await vi.waitFor(() => expect(releaseHeldGrant).not.toBeNull());
+
+    // Meanwhile the user turns screenshots on and the save's render paints it.
+    toggle.checked = true;
+    toggle.dispatchEvent(new popup.window.Event("change"));
+    await vi.waitFor(() => expect(currentPageReads).toBe(2));
+    expect(toggle.checked).toBe(true);
+    expect(toggle.disabled).toBe(false);
+
+    // The older render's permission reply lands last and must not repaint.
+    // Its current-page read follows its switch paint, so once it is counted
+    // that paint has run (or been dropped).
+    releaseHeldGrant!();
+    await vi.waitFor(() => expect(currentPageReads).toBe(3));
+    expect(toggle.checked).toBe(true);
+    expect(toggle.disabled).toBe(false);
+  });
+
   it("releases the switch when the worker message throws before it is sent", async () => {
     const popup = openPopup(pairedStorage(), (chrome) => {
       chrome.screenshotPermission = true;
