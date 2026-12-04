@@ -90,59 +90,80 @@ function commitRelease(dir, version) {
 }
 
 /**
- * Commit `packages/cli/package.json` at `version` and tag it. The installer
- * refuses a tag whose CLI manifest disagrees with the tag name, so the two
- * always move together.
+ * The git remote the current fixture's installer runs clone from, or "" between
+ * tests. It is the file's shared release remote until the test tags a release
+ * of its own; from then on it is the test's private copy.
  */
-export function tagRelease(version) {
-  commitRelease(fixture, version);
+let remote = "";
+
+/** The remote the current test's installer runs clone from. */
+export function fixtureRemote() {
+  return remote;
 }
 
 /**
- * The release remote for each list of versions, built once per test process.
- * Building one takes a git process per step (an init, two configs, and an add,
- * a commit and a tag per version), and a process launch on a loaded CI runner
- * can stall for seconds, so a test's `beforeEach`, which has only the hook
- * timeout to fit in, launches none: it gets an in-process copy of the remote,
- * and what the test commits or tags stays its own.
+ * Commit `packages/cli/package.json` at `version` and tag it. The installer
+ * refuses a tag whose CLI manifest disagrees with the tag name, so the two
+ * always move together. The first release a test tags copies the shared
+ * remote into the test's fixture, so the tag stays the test's own.
+ */
+export function tagRelease(version) {
+  const own = join(fixture, "remote");
+  if (remote !== own) {
+    cpSync(remote, own, { recursive: true });
+    remote = own;
+  }
+  commitRelease(remote, version);
+}
+
+/**
+ * The release remote for each list of versions, built once per test process
+ * and shared by every test in the file. Building one takes a git process per
+ * step (an init, two configs, and an add, a commit and a tag per version), and
+ * a process launch on a loaded CI runner can stall for seconds. Copying one per
+ * test touches every file of its git directory, and on a starved macOS runner
+ * those file operations alone have used up a `beforeEach`'s hook timeout. So a
+ * test's fixture refers to the shared remote and copies nothing: an installer
+ * run only reads it (`git ls-remote`, and a clone or fetch into the test's own
+ * checkout), and `tagRelease` gives a test that changes it a private copy first.
  */
 const releaseRemotes = new Map();
 // Registered while the importing test file is collected, so it runs after that
 // file's last test; a forked Vitest worker is stopped without an `exit` event.
 afterAll(() => {
-  for (const remote of releaseRemotes.values()) rmSync(remote, { recursive: true, force: true });
+  for (const shared of releaseRemotes.values()) rmSync(shared, { recursive: true, force: true });
   releaseRemotes.clear();
 });
 
 function releaseRemote(versions) {
   const key = JSON.stringify(versions);
-  let remote = releaseRemotes.get(key);
-  if (!remote) {
-    remote = mkdtempSync(join(tmpdir(), "omnesis-installer-remote-"));
+  let shared = releaseRemotes.get(key);
+  if (!shared) {
+    shared = mkdtempSync(join(tmpdir(), "omnesis-installer-remote-"));
     try {
-      git(remote, "init", "-b", "main");
-      git(remote, "config", "user.name", "omnesis-test");
-      git(remote, "config", "user.email", "release@example.com");
-      writeFileSync(join(remote, ".gitignore"), "node_modules/\n");
-      for (const version of versions) commitRelease(remote, version);
+      git(shared, "init", "-b", "main");
+      git(shared, "config", "user.name", "omnesis-test");
+      git(shared, "config", "user.email", "release@example.com");
+      writeFileSync(join(shared, ".gitignore"), "node_modules/\n");
+      for (const version of versions) commitRelease(shared, version);
     } catch (error) {
-      rmSync(remote, { recursive: true, force: true });
+      rmSync(shared, { recursive: true, force: true });
       throw error;
     }
-    releaseRemotes.set(key, remote);
+    releaseRemotes.set(key, shared);
   }
-  return remote;
+  return shared;
 }
 
 /**
- * Build a fixture: a git remote with the given release tags, and a fake-bin
+ * Build a fixture: the shared git remote with the given release tags, and a fake-bin
  * holding `npm`, `curl`, `tailscale` and `systemctl`. `cliShim` is the recorder planted as
  * `node_modules/.bin/tsx` by the fake `npm ci`; a suite passes its own, since
  * what the shim has to answer differs per role.
  */
 export function createFixture({ name, versions, cliShim }) {
+  remote = releaseRemote(versions);
   fixture = mkdtempSync(join(tmpdir(), `omnesis-installer-${name}-`));
-  cpSync(releaseRemote(versions), fixture, { recursive: true });
 
   const fakeBin = join(fixture, "fake-bin");
   mkdirSync(fakeBin);
@@ -303,6 +324,7 @@ printf '192.0.2.250\\t%s\\n' "$2"
 export function destroyFixture() {
   if (fixture) rmSync(fixture, { recursive: true, force: true });
   fixture = "";
+  remote = "";
 }
 
 /**
@@ -552,7 +574,7 @@ function installerEnv(home, extra) {
     // The fake bin shadows tailscale, systemctl, curl, and npm; git and node stay real.
     PATH: scrubbedPath(),
     SHELL: "/bin/zsh",
-    OMNESIS_REPO_URL: fixture,
+    OMNESIS_REPO_URL: remote,
     OMNESIS_TEST_CALLS: join(home, "cli-calls.log"),
     // macOS's system-wide Tailscale.app and Homebrew's prefixes, looked for
     // here instead: a developer's own connected app would otherwise be found
