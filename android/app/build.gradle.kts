@@ -11,6 +11,8 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
@@ -96,7 +98,7 @@ abstract class VerifyPlayReleasePolicy : DefaultTask() {
     abstract val mergedManifest: RegularFileProperty
 
     @get:Input
-    abstract val runtimeConfigurationName: Property<String>
+    abstract val runtimeComponents: ListProperty<String>
 
     /** The release variant's generated BuildConfig sources. */
     @get:InputFiles
@@ -127,10 +129,7 @@ abstract class VerifyPlayReleasePolicy : DefaultTask() {
         )) {
             check(excluded !in manifest) { "Play manifest must exclude conversation recording: $excluded" }
         }
-        val components = project.configurations
-            .getByName(runtimeConfigurationName.get())
-            .incoming.resolutionResult.allComponents
-            .map { it.id.displayName }
+        val components = runtimeComponents.get()
         check(components.none { it.contains("feature-call-log", ignoreCase = true) }) {
             "Play release runtime must not contain :feature-call-log: ${components.joinToString()}"
         }
@@ -400,7 +399,17 @@ androidComponents {
             mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
             buildConfigSources.from(layout.buildDirectory.dir("generated/source/buildConfig/play/release"))
             dependsOn("generatePlayReleaseBuildConfig")
-            runtimeConfigurationName.set("${variant.name}RuntimeClasspath")
+            runtimeComponents.set(
+                configurations.getByName("${variant.name}RuntimeClasspath").incoming.resolutionResult.rootComponent.map { root ->
+                    val names = linkedSetOf<String>()
+                    fun visit(component: org.gradle.api.artifacts.result.ResolvedComponentResult) {
+                        if (!names.add(component.id.displayName)) return
+                        component.dependencies.filterIsInstance<ResolvedDependencyResult>().forEach { visit(it.selected) }
+                    }
+                    visit(root)
+                    names.toList()
+                },
+            )
             dependsOn("verifyPlayReleaseShortcuts")
         }
         tasks.matching { it.name == "bundlePlayRelease" }.configureEach { dependsOn("verifyPlayReleasePolicy") }
