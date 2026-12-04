@@ -89,6 +89,7 @@ test(
         ticket: TICKET,
         cursor: "c1_1_0",
         event: "omnesis.watch.fired",
+        resource: URL_OPTION.omnesis_mcp_url,
       };
       return {
         value: {
@@ -130,7 +131,14 @@ test(
     ]);
     expect(JSON.parse(spawned[0]!.input ?? "{}")).toEqual({
       url: "https://gateway.example.com/mcp",
-      streams: [{ watchId: "watch-1", ticket: TICKET, cursor: "c1_1_0" }],
+      streams: [
+        {
+          watchId: "watch-1",
+          ticket: TICKET,
+          cursor: "c1_1_0",
+          resource: URL_OPTION.omnesis_mcp_url,
+        },
+      ],
     });
 
     await clock.advance(3_000);
@@ -157,7 +165,13 @@ test(
     const store = memoryStore(on, {
       "session:session-b": {
         streams: {
-          "watch-1": { watchId: "watch-1", ticket: TICKET, cursor: "c1_5_0", stopped: null },
+          "watch-1": {
+            watchId: "watch-1",
+            ticket: TICKET,
+            cursor: "c1_5_0",
+            stopped: null,
+            resource: URL_OPTION.omnesis_mcp_url,
+          },
         },
         pending: [{ firingId: "firing-5", watchId: "watch-1", label: "new mail" }],
         announced: ["firing-4"],
@@ -196,7 +210,12 @@ test(
     await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
     await clock.settle();
     expect(JSON.parse(spawned[0]?.input ?? "{}").streams).toEqual([
-      { watchId: "watch-1", ticket: TICKET, cursor: "c1_5_0" },
+      {
+        watchId: "watch-1",
+        ticket: TICKET,
+        cursor: "c1_5_0",
+        resource: URL_OPTION.omnesis_mcp_url,
+      },
     ]);
 
     await clock.advance(3_000);

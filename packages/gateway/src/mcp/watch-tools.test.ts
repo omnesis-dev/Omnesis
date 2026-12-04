@@ -135,7 +135,12 @@ describe("create_watch's deliverTo", () => {
 });
 
 describe("get_watch_ticket", () => {
-  const TICKET = { watchId: "watch-1", ticket: `omtk_${"a".repeat(43)}`, cursor: "c1_5_abc" };
+  const TICKET = {
+    watchId: "watch-1",
+    ticket: `omtk_${"a".repeat(43)}`,
+    cursor: "c1_5_abc",
+    resource: "https://gateway.example.com/mcp",
+  };
   const view: ConnectionWatchView = {
     watchId: "watch-1",
     condition: base.condition,

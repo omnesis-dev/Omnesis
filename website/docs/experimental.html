@@ -3478,6 +3478,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           told so, as for any watch that runs with none.
         </p>
         <p>
+          Tickets are bound to the complete MCP URL that issued them, including its path and query.
+          Both plugins must use that same URL. After changing the URL, delivery is held until a
+          fresh ticket is obtained from that resource. Update the gateway and plugin for bound
+          tickets; older unbound tickets stay held, with pending notices and stream positions kept.
+          Repeating the original <code>create_watch</code> request with its original request id
+          obtains a fresh ticket without creating another watch. Redirects are refused.
+        </p>
+        <p>
           The plugin keeps each session's tickets and its position in each stream, and runs a small
           helper with Node or Bun, whichever is on the <code>PATH</code>, that holds the streams
           open at the plugin's MCP URL. The stream sends a heartbeat at least every two minutes; the
