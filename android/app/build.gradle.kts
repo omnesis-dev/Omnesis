@@ -109,9 +109,23 @@ abstract class VerifyPlayReleasePolicy : DefaultTask() {
         check(Regex("""\bboolean CLOUD_RELAY_PUBLIC_CERT_CHECK = true;""").containsMatchIn(buildConfig.single().readText())) {
             "A release build must never skip the cloud relay public-certificate check"
         }
+        check(Regex("""\bboolean CONVERSATION_RECORDING_ENABLED = false;""").containsMatchIn(buildConfig.single().readText())) {
+            "Play builds must disable experimental conversation recording"
+        }
         val manifest = mergedManifest.get().asFile.readText()
         check("android.permission.READ_CALL_LOG" !in manifest) {
             "Play release manifest must not request android.permission.READ_CALL_LOG"
+        }
+        check("android.permission.RECORD_AUDIO" in manifest) {
+            "Play voice notes and dictation must retain microphone permission"
+        }
+        for (excluded in listOf(
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+            "dev.omnesis.android.feature.recording.RecordingForegroundService",
+            "dev.omnesis.android.feature.recording.RecordingStartActivity",
+            "dev.omnesis.android.feature.recording.RecordingTileService",
+        )) {
+            check(excluded !in manifest) { "Play manifest must exclude conversation recording: $excluded" }
         }
         val components = project.configurations
             .getByName(runtimeConfigurationName.get())
@@ -202,9 +216,11 @@ android {
     productFlavors {
         create("play") {
             dimension = "distribution"
+            buildConfigField("boolean", "CONVERSATION_RECORDING_ENABLED", "false")
         }
         create("full") {
             dimension = "distribution"
+            buildConfigField("boolean", "CONVERSATION_RECORDING_ENABLED", "true")
         }
     }
 
@@ -387,5 +403,6 @@ androidComponents {
             runtimeConfigurationName.set("${variant.name}RuntimeClasspath")
             dependsOn("verifyPlayReleaseShortcuts")
         }
+        tasks.matching { it.name == "bundlePlayRelease" }.configureEach { dependsOn("verifyPlayReleasePolicy") }
     }
 }

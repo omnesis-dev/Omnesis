@@ -1,6 +1,6 @@
 # Omnesis Android
 
-Build the Android app from this checkout with JDK 17, the Android SDK, and the committed Gradle wrapper. The `full` edition includes Call Log for sideloading; the `play` edition omits it.
+Build the Android app from this checkout with JDK 17, the Android SDK, and the committed Gradle wrapper. The `full` edition includes Call Log and experimental conversation recording for self-built or sideloaded installations. The `play` edition omits Call Log and disables conversation recording, including its microphone foreground service, tile and launcher shortcut. Ordinary voice notes, dictation and watch capture remain available in both editions.
 
 ## Build and install on your phone
 

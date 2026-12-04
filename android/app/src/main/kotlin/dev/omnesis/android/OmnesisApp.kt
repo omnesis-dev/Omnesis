@@ -44,7 +44,8 @@ class OmnesisApp : Application(), ImageLoaderFactory {
         // no settings screen open still has to put the phone's switch back.
         membershipRefusals.start()
         wearRelay.start()
-        recordingEntryPoints.start()
+        if (BuildConfig.CONVERSATION_RECORDING_ENABLED) recordingEntryPoints.start()
+        else recordingEntryPoints.removeShortcuts()
     }
 
     override fun newImageLoader(): ImageLoader =
