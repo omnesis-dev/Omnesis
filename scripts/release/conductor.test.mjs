@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "vitest";
-import { parseArgs } from "./conductor.mjs";
+import { afterEach, expect, test } from "vitest";
+import { parseArgs, readPendingChangesets, readRepoState } from "./conductor.mjs";
 import { formatReleasePrBody, formatTagDryRun, formatVersionDryRun } from "./plan.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -164,4 +166,69 @@ test("the version command refuses a version that is not strict SemVer", () => {
   const result = runConductor(["version", "1.2", "--dry-run"]);
   expect(result.code).toBe(1);
   expect(result.out).toMatch(/strict SemVer/u);
+});
+
+const changesetFixtures = [];
+afterEach(() => {
+  for (const root of changesetFixtures.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function changesetWorkspace(frontmatter) {
+  const root = mkdtempSync(join(tmpdir(), "omnesis-release-workspaces-"));
+  changesetFixtures.push(root);
+  mkdirSync(join(root, ".changeset"));
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ workspaces: ["packages/*", "extension"] }),
+  );
+  for (const [directory, name] of [
+    ["packages/cli", "omnesis"],
+    ["packages/core", "@omnesis/core"],
+    ["extension", "@omnesis/browser-extension"],
+  ]) {
+    mkdirSync(join(root, directory), { recursive: true });
+    writeFileSync(
+      join(root, directory, "package.json"),
+      JSON.stringify({ name, version: "0.8.1" }),
+    );
+  }
+  writeFileSync(
+    join(root, ".changeset/fixture.md"),
+    `---\n${frontmatter}\n---\n\nInvented release note.\n`,
+  );
+  return root;
+}
+
+test("pending changesets accept actual scoped and unscoped workspace names", () => {
+  const root = changesetWorkspace(
+    'omnesis: minor\n"@omnesis/core": patch\n"@omnesis/browser-extension": none',
+  );
+  expect(readPendingChangesets(root)).toMatchObject([
+    {
+      packages: ["omnesis", "@omnesis/core", "@omnesis/browser-extension"],
+      bumps: ["minor", "patch", "none"],
+    },
+  ]);
+});
+
+test.each(["@omnesis/cli", "nonexistent-package"])(
+  "release state rejects unknown %s before planning or writing versions",
+  (unknown) => {
+    const root = changesetWorkspace(`omnesis: minor\n"${unknown}": patch`);
+    const paths = ["package.json", "packages/cli/package.json", ".changeset/fixture.md"];
+    const before = paths.map((path) => readFileSync(join(root, path), "utf8"));
+    // Native state files deliberately do not exist: invalid package names must
+    // fail in the shared plan/version state reader before later release steps.
+    expect(() => readRepoState(root, "0.9.0")).toThrow(
+      `.changeset/fixture.md names unknown workspace package(s): ${unknown}`,
+    );
+    expect(paths.map((path) => readFileSync(join(root, path), "utf8"))).toEqual(before);
+  },
+);
+
+test("unknown package names cannot hide behind an unrecognized bump", () => {
+  const root = changesetWorkspace('omnesis: minor\n"missing-package": typo');
+  expect(() => readPendingChangesets(root)).toThrow(
+    "unknown workspace package(s): missing-package",
+  );
 });

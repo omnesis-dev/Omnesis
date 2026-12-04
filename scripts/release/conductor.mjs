@@ -28,7 +28,15 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  globSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,9 +117,16 @@ function cliPackageName(root) {
  * it would make the plan report fewer pending changes than `changeset version`
  * is about to apply.
  */
-function readPendingChangesets(root) {
+export function readPendingChangesets(root) {
   const dir = join(root, ".changeset");
   if (!existsSync(dir)) return [];
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const workspaceNames = new Set(
+    globSync(
+      manifest.workspaces.map((pattern) => `${pattern}/package.json`),
+      { cwd: root },
+    ).map((path) => JSON.parse(readFileSync(join(root, path), "utf8")).name),
+  );
   return readdirSync(dir)
     .filter((name) => name.endsWith(".md") && name !== "README.md")
     .map((name) => {
@@ -122,6 +137,12 @@ function readPendingChangesets(root) {
       if (entry.bumps.length === 0) {
         throw new Error(`.changeset/${name} declares no patch/minor/major bump`);
       }
+      const unknown = entry.packages.filter((name) => !workspaceNames.has(name));
+      if (unknown.length > 0) {
+        throw new Error(
+          `.changeset/${name} names unknown workspace package(s): ${unknown.join(", ")}`,
+        );
+      }
       return entry;
     });
 }
@@ -131,7 +152,7 @@ function readPendingChangesets(root) {
  * is the one network call here: only `plan`, which reports on the tag step,
  * needs to know whether origin already carries the tag.
  */
-function readRepoState(root, requestedVersion, { probeRemote = false, base } = {}) {
+export function readRepoState(root, requestedVersion, { probeRemote = false, base } = {}) {
   const productVersion = readProductVersion(root);
   const pendingChangesets = readPendingChangesets(root);
   const target = resolveTargetVersion({ productVersion, pendingChangesets, requestedVersion });
