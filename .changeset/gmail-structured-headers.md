@@ -2,4 +2,4 @@
 "omnesis": patch
 ---
 
-Gmail messages and drafts carry their sender, recipients, Reply-To and labels as structured metadata (`fromAddress`, `toAddresses`, `ccAddresses`, `bccAddresses`, `replyTo`, `gmailLabels`). A message that is still a draft is indexed only as its `gmail-draft:` document, and an earlier copy of it as an ordinary message is removed on the next sync.
+Gmail messages and drafts carry their sender, recipients, Reply-To and labels as structured metadata (`fromAddress`, `toAddresses`, `ccAddresses`, `bccAddresses`, `replyTo`, `gmailLabels`). Drafts keep their established indexed identity, including legacy raw message ids, so adding this metadata does not bypass a permanent deletion by moving the same draft to a new identity. Older untracked duplicate copies cannot always be identified for cleanup.

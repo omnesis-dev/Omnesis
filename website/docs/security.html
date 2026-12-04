@@ -183,8 +183,9 @@
         <p>
           Document previews — the page screenshots a browser sends and the thumbnails a Mac
           collector makes of iMessage photos, videos and PDFs — live in the gateway's preview store
-          (<code>previews.db</code>), which is encrypted under its own key like the other databases.
-          A thumbnail is served only while its document is readable, and is deleted with it.
+          (<code>previews.db</code>). When encryption at rest is enabled, this store is encrypted
+          under its own key like the other databases. A thumbnail is served only while its document
+          is readable, and is deleted with it.
         </p>
 
         <h3 id="encryption-setup">Turn it on</h3>
