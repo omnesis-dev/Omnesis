@@ -238,6 +238,13 @@ checks the portal and health endpoint, requires graceful shutdown, verifies that
 each instance mints a distinct bootstrap credential, and confirms the immutable
 seed was not modified.
 
+The compiled-image CI and release probe, `scripts/docker/image-smoke.sh`, reports
+its role, boot and phase. On failure it captures container state and the last
+200 log lines before removing its disposable containers, preserving the original
+exit status even if diagnostics or cleanup fail. Fixture API errors name the
+mode, method, path and request budget without credentials, query strings or
+request/response bodies. These diagnostics do not extend request deadlines.
+
 ### Seeded-state artifacts
 
 `npm run seeded-state -- create <spec.json> <output-dir>` creates a content-
