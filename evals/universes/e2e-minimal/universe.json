@@ -215,6 +215,11 @@
       "descriptorId": "kondo",
       "accountIds": ["900000101"],
       "device": "macbook"
+    },
+    {
+      "descriptorId": "beeper",
+      "accountIds": ["demo-beeper.example"],
+      "device": "macbook"
     }
   ]
 }

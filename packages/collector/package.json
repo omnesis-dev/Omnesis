@@ -74,6 +74,7 @@
     "@omnesis/provider-antigravity-synth": "*",
     "@omnesis/provider-apple-health-synth": "*",
     "@omnesis/provider-apple-synth": "*",
+    "@omnesis/provider-beeper-synth": "*",
     "@omnesis/provider-browser-history-synth": "*",
     "@omnesis/provider-chrome-synth": "*",
     "@omnesis/provider-claude-code-synth": "*",

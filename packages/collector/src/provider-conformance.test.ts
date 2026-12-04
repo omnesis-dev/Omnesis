@@ -246,6 +246,21 @@ const current: Record<string, unknown> = {
     lastSnapshotAt: timestamp,
     snapshot: { ids: { documents: ["3", "7", "9"] } },
   },
+  beeper: {
+    v: 1,
+    watermark: 700,
+    recent: { "!chat-1:beeper.example": 690 },
+    pass: {
+      floor: 600,
+      target: 900,
+      listing: true,
+      listCursor: "opaque-cursor",
+      pending: [{ chatId: "!chat-2:beeper.example", activityAt: 850 }],
+      seen: { "merged:!chat-3:beeper.example": 880 },
+      skipped: 1,
+      truncated: 0,
+    },
+  },
   kondo: {
     v: 1,
     watermark: 700,
@@ -304,6 +319,23 @@ const historical: Record<string, unknown> = {
 // Other cursors an install could hold besides the current fixture. Each must
 // resume as itself, whether stored bare or in the envelope the host writes.
 const installed: Record<string, Record<string, Record<string, unknown>>> = {
+  beeper: {
+    // Between cycles: the watermark and the chats inside the late-arrival window.
+    settled: { v: 1, watermark: 700, recent: { "!chat-1:beeper.example": 690 } },
+    // A first cycle that has listed every chat and is still reading them.
+    bootstrap: {
+      v: 1,
+      pass: {
+        floor: 600,
+        target: 650,
+        listing: false,
+        pending: [{ chatId: "!chat-1:beeper.example", activityAt: 650 }],
+        seen: {},
+        skipped: 0,
+        truncated: 0,
+      },
+    },
+  },
   kondo: {
     // Between cycles: only the watermark.
     settled: { v: 1, watermark: 700 },

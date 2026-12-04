@@ -127,8 +127,8 @@ describe("normalizeChat", () => {
       {
         role: "participant",
         name: "Maya",
-        email: "maya@example.org",
-        phone: "+12025550142",
+        emails: ["maya@example.org"],
+        phones: ["+12025550142"],
         lids: ["beeper:@linkedin_maya:beeper.example"],
       },
     ]);

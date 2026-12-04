@@ -70,13 +70,15 @@ function mentionFor(user: BeeperUser, phoneRegion: string | undefined): PersonMe
   const phone = user.phoneNumber
     ? normalizePhone(user.phoneNumber, phoneRegion as Parameters<typeof normalizePhone>[1])
     : null;
-  return {
+  // Built field by field: a spread would let a misnamed key through unchecked.
+  const mention: PersonMention = {
     role: "participant",
-    ...(name ? { name } : {}),
-    ...(email && email.includes("@") && !isNonIdentifyingEmail(email) ? { email } : {}),
-    ...(phone ? { phone } : {}),
     lids: [formatLid(BEEPER_LID_PLATFORM, user.id)],
   };
+  if (name) mention.name = name;
+  if (email && email.includes("@") && !isNonIdentifyingEmail(email)) mention.emails = [email];
+  if (phone) mention.phones = [phone];
+  return mention;
 }
 
 interface Roster {
@@ -136,15 +138,18 @@ function roster(chat: BeeperChat, messages: BeeperMessage[], ctx: NormalizeConte
       others.push(name);
     }
     otherIds.push(message.senderID);
-    people.push({
+    const mention: PersonMention = {
       role: "participant",
-      ...(name ? { name } : {}),
       lids: [formatLid(BEEPER_LID_PLATFORM, message.senderID)],
-    });
+    };
+    if (name) mention.name = name;
+    people.push(mention);
   }
 
   if (selfPresent || messages.some((m) => m.isSender)) {
-    people.unshift({ role: "participant", isSelf: true, ...(selfName ? { name: selfName } : {}) });
+    const self: PersonMention = { role: "participant", isSelf: true };
+    if (selfName) self.name = selfName;
+    people.unshift(self);
   }
   return { people, others, otherIds, selfName, names };
 }

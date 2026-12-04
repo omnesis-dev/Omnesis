@@ -144,6 +144,7 @@ describe("Beeper descriptor contract", () => {
     });
     expect(a.accountId).toBe("nova-beeper.example");
     expect(b.accountId).toBe("juno-beeper.example");
+    expect(a.client).not.toBe(b.client);
     expect(await provider.credentialState!(a)).toEqual({ status: "never-connected" });
   });
 

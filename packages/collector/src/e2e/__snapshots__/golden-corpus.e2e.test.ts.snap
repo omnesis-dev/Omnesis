@@ -9,6 +9,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > Jane Doe — full person c
     ],
     "lid": [
       "100200301@lid",
+      "beeper:@linkedin_p-jane:beeper.example",
       "github:jane-doe",
     ],
     "name": [
@@ -27,21 +28,21 @@ exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-s
   {
     "aliasCount": 7,
     "documentCount": 24,
+    "identifyingName": "Jane Doe",
+  },
+  {
+    "aliasCount": 7,
+    "documentCount": 24,
     "identifyingName": "John Smith",
   },
   {
     "aliasCount": 6,
-    "documentCount": 22,
-    "identifyingName": "Jane Doe",
-  },
-  {
-    "aliasCount": 5,
-    "documentCount": 17,
+    "documentCount": 18,
     "identifyingName": "Emma Park",
   },
   {
-    "aliasCount": 5,
-    "documentCount": 10,
+    "aliasCount": 6,
+    "documentCount": 11,
     "identifyingName": "Alex Chen",
   },
   {
@@ -50,9 +51,14 @@ exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-s
     "identifyingName": "<unknown>",
   },
   {
-    "aliasCount": 5,
-    "documentCount": 5,
+    "aliasCount": 6,
+    "documentCount": 6,
     "identifyingName": "Dave Ortiz",
+  },
+  {
+    "aliasCount": 4,
+    "documentCount": 5,
+    "identifyingName": "Carol Nakamura",
   },
   {
     "aliasCount": 4,
@@ -69,11 +75,6 @@ exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-s
     "documentCount": 5,
     "identifyingName": "Maya Reeves",
   },
-  {
-    "aliasCount": 3,
-    "documentCount": 4,
-    "identifyingName": "Carol Nakamura",
-  },
 ]
 `;
 
@@ -88,6 +89,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "apple-notes:john.smith@icloud.example": 3,
     "apple-reminders:john.smith@icloud.example": 3,
     "apple-voicemail:john.smith@icloud.example": 3,
+    "beeper:demo-beeper.example": 5,
     "browser-history:chrome": 3,
     "chrome-bookmarks:john.smith@example.com": 3,
     "coinbase:cb-portfolio-john": 3,
@@ -118,7 +120,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "things:local": 3,
     "whatsapp-messages:+15550100": 3,
   },
-  "total": 121,
+  "total": 126,
 }
 `;
 
@@ -208,6 +210,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > the source list contains e
   "apple-notes:john.smith@icloud.example",
   "apple-reminders:john.smith@icloud.example",
   "apple-voicemail:john.smith@icloud.example",
+  "beeper:demo-beeper.example",
   "browser-history:chrome",
   "chrome-bookmarks:john.smith@example.com",
   "coinbase:cb-portfolio-john",

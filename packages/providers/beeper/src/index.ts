@@ -15,6 +15,7 @@ export { BeeperClient, DEFAULT_BASE_URL, READ_PATHS } from "./client.js";
 export type { TokenSource } from "./client.js";
 export { BeeperSource } from "./source.js";
 export { normalizeChat, networkTag } from "./normalizer.js";
+export { identify } from "./provider.js";
 export { beeperStateSpec } from "./state.js";
 export type { BeeperCursor } from "./state.js";
 
@@ -22,6 +23,7 @@ export type { BeeperCursor } from "./state.js";
 export interface BeeperContext {
   accountId: string;
   configDir?: string;
+  client: BeeperClient;
 }
 
 const settings = config.object({
@@ -174,8 +176,15 @@ export default defineProvider<BeeperContext>({
     await cleanupCredentials(accountId, ctx?.configDir);
   },
 
-  createContext({ accountId, host }) {
-    return Promise.resolve({ accountId: String(accountId), configDir: host?.configDir });
+  async createContext({ accountId, host }) {
+    const id = String(accountId);
+    const configDir = host?.configDir;
+    // The address Beeper answered at when the account signed in.
+    const grant = await readGrant(id, configDir).catch(() => null);
+    const client = new BeeperClient(new StoredTokens(id, configDir), {
+      ...(grant?.base_url ? { baseUrl: grant.base_url } : {}),
+    });
+    return { accountId: id, configDir, client };
   },
 
   credentialState(ctx) {
@@ -207,12 +216,9 @@ export default defineProvider<BeeperContext>({
       // of a chat, so no URL pattern is declared rather than one that resolves
       // links to the wrong document.
       async create(options, ctx) {
-        const grant = await readGrant(ctx.accountId, ctx.configDir).catch(() => null);
         const host = options.host;
         const source = new BeeperSource({
-          client: new BeeperClient(new StoredTokens(ctx.accountId, ctx.configDir), {
-            ...(grant?.base_url ? { baseUrl: grant.base_url } : {}),
-          }),
+          client: ctx.client,
           providerId: options.providerId,
           sourceId: options.sourceId,
           historyDays: Number(options.config?.historyDays ?? DEFAULT_HISTORY_DAYS),
@@ -221,9 +227,12 @@ export default defineProvider<BeeperContext>({
           // The host's clock, where it lends one, measures the history window.
           ...(host ? { now: () => host.now().getTime() } : {}),
         });
+        const label = await readGrant(ctx.accountId, ctx.configDir)
+          .then((grant) => grant?.label)
+          .catch(() => undefined);
         return {
           icon: beeperIcon,
-          ...(grant?.label ? { label: grant.label } : {}),
+          ...(label ? { label } : {}),
           sync: (cursor, opts) => source.sync(decodeBeeperCursor(cursor), opts),
         };
       },

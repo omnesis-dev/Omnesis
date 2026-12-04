@@ -42,6 +42,7 @@
     { "path": "packages/providers/hermes" },
     { "path": "packages/providers/beeper" },
     { "path": "packages/providers/kondo" },
+    { "path": "packages/providers-synth/beeper" },
     { "path": "packages/providers-synth/kondo" },
     { "path": "packages/providers/immich" },
     { "path": "packages/providers/imap" },
