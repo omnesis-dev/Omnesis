@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { defineCommand } from "citty";
+import { ct } from "../i18n/index.js";
 import {
   c,
   gatewayJson,
@@ -35,11 +36,11 @@ export const resumeSourceCommand = defineCommand({
     const patterns = ctx.args._ as string[];
     const prompts = await import("@clack/prompts");
 
-    const { items: sources } = await withSpinner("Loading sources", () =>
+    const { items: sources } = await withSpinner(ct("cli.sources.loading"), () =>
       gatewayJson<{ items: AdminSource[] }>("/admin/sources"),
     );
     if (sources.length === 0) {
-      console.log(`${c.yellow}No sources registered.${c.reset}`);
+      console.log(`${c.yellow}${ct("cli.sources.noneRegistered")}${c.reset}`);
       return;
     }
 
@@ -47,16 +48,16 @@ export const resumeSourceCommand = defineCommand({
     if (patterns.length === 0) {
       const pausedSources = sources.filter((s) => !s.enabled);
       if (pausedSources.length === 0) {
-        console.log(`${c.yellow}No paused sources to resume.${c.reset}`);
+        console.log(`${c.yellow}${ct("cli.sources.nonePaused")}${c.reset}`);
         return;
       }
       const selected = await prompts.multiselect({
-        message: "Which sources would you like to resume?",
+        message: ct("cli.sources.resumePrompt"),
         options: pausedSources.map((s) => ({ value: s.id, label: s.id })),
         required: true,
       });
       if (prompts.isCancel(selected)) {
-        prompts.cancel("Cancelled.");
+        prompts.cancel(ct("cli.sources.cancelled"));
         throw new CliError("", EXIT_CANCELLED);
       }
       matches = selected as string[];
