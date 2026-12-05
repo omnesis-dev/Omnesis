@@ -1,5 +1,18 @@
 # @omnesis/provider-google-synth
 
+## 0.9.0
+
+### Patch Changes
+
+- Updated dependencies [dac843b]
+- Updated dependencies [d769e26]
+- Updated dependencies [f407e83]
+  - @omnesis/provider-google@0.9.0
+  - @omnesis/core@0.9.0
+  - @omnesis/providers-synth-common@0.9.0
+  - @omnesis/source-sdk@0.9.0
+  - @omnesis/types@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

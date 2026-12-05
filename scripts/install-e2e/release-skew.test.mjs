@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   answerFor,
@@ -163,4 +164,57 @@ describe("the certificate fingerprint", () => {
       .toLowerCase();
     expect(fingerprintOf(readFileSync(join(dir, "cert.pem"), "utf8"))).toBe(`sha256:${expected}`);
   });
+});
+
+describe("release-skew installation environment", () => {
+  test.each(["native", "docker"])(
+    "isolates %s after discarding inherited installer settings",
+    (mode) => {
+      const home = mkdtempSync(join(tmpdir(), "install-skew-environment-"));
+      try {
+        const script = fileURLToPath(new URL("./release-skew.sh", import.meta.url));
+        const source = readFileSync(script, "utf8");
+        const boundary = source.indexOf('\ncase "$MODE" in\n');
+        expect(boundary).toBeGreaterThan(0);
+        // Execute the real startup, stopping before either mode can install services.
+        const result = execFileSync(
+          "bash",
+          [
+            "-c",
+            source.slice(0, boundary) +
+              `
+export BOOTSTRAP_CONFIG_DIR="$CONFIG_DIR"
+node -e 'console.log(JSON.stringify(Object.fromEntries(["OMNESIS_RUNTIME_MODE", "OMNESIS_TELEMETRY", "OMNESIS_TEST_INSTANCE", "OMNESIS_REPO_URL", "OMNESIS_CLOUD_RELAY_URL", "BOOTSTRAP_CONFIG_DIR"].map(key => [key, process.env[key]]))))'
+`,
+            script,
+            mode,
+          ],
+          {
+            env: {
+              ...process.env,
+              HOME: home,
+              CI: "1",
+              E2E_WORK: join(home, "work"),
+              OMNESIS_RUNTIME_MODE: "production",
+              OMNESIS_TELEMETRY: "on",
+              OMNESIS_TEST_INSTANCE: "0",
+              OMNESIS_CONFIG_DIR: join(home, "inherited-config"),
+              OMNESIS_REPO_URL: "file:///unwanted-fixture",
+              OMNESIS_CLOUD_RELAY_URL: "http://127.0.0.1:1",
+            },
+            encoding: "utf8",
+            timeout: 10_000,
+          },
+        );
+        expect(JSON.parse(result)).toEqual({
+          OMNESIS_RUNTIME_MODE: "test",
+          OMNESIS_TELEMETRY: "off",
+          OMNESIS_TEST_INSTANCE: "1",
+          BOOTSTRAP_CONFIG_DIR: join(home, ".config", "omnesis"),
+        });
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
 });

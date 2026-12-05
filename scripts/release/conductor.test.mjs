@@ -41,6 +41,9 @@ test("parses the subcommand, its version argument and every flag", () => {
     subcommand: "sync-main",
     options: { requestedVersion: "0.8.2", dryRun: true },
   });
+  expect(parseArgs(["sync-main", "0.8.2", "--prep-ref", "release-preparation"])).toMatchObject({
+    options: { requestedVersion: "0.8.2", prepRef: "release-preparation" },
+  });
   expect(parseArgs(["tag", "--sign"]).options.sign).toBe(true);
   expect(parseArgs(["tag", "--allow-failed-install-e2e"]).options.allowFailedInstallE2e).toBe(true);
   expect(parseArgs(["status", "--registry", "http://localhost:4873"]).options.registry).toBe(
@@ -59,6 +62,12 @@ test("rejects an unknown flag and a second positional argument", () => {
   expect(() => parseArgs(["plan", "--publish"])).toThrow(/Unknown flag/u);
   expect(() => parseArgs(["tag", "1.2.3", "1.2.4"])).toThrow(/Unexpected argument/u);
   expect(() => parseArgs(["pr", "--base"])).toThrow(/--base needs a value/u);
+  expect(() => parseArgs(["sync-main", "0.8.2", "--prep-ref"])).toThrow(
+    /--prep-ref needs a value/u,
+  );
+  expect(() => parseArgs(["tag", "0.8.2", "--prep-ref", "prep"])).toThrow(
+    /only valid for sync-main/u,
+  );
 });
 
 test("a version dry run prints the exact sequence the real run would execute", () => {

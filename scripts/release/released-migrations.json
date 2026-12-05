@@ -64,6 +64,22 @@
     "v0.8.1": {
       "numberedHead": 220,
       "keyed": []
+    },
+    "v0.9.0": {
+      "numberedHead": 225,
+      "keyed": [
+        "2026-12-01-sync-cursor-compat-keys",
+        "2026-12-02-realtime-calling-lab",
+        "2026-12-02-mcp-watch-events",
+        "2026-12-02-watch-firing-delivery",
+        "2026-12-02-watch-agent-hosts",
+        "2026-12-03-watch-hooks",
+        "2026-12-03-mcp-event-streams",
+        "2026-12-03-watch-instructions",
+        "2026-12-03-snapshot-membership-coverage",
+        "2026-12-03-staged-membership-inventories",
+        "2026-12-03-approval-hook-attribution"
+      ]
     }
   },
   "forks": {}
