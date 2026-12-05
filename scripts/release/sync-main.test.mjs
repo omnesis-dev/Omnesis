@@ -11,6 +11,7 @@ import {
   changelogSections,
   mergeChangelogSections,
   planSyncMain,
+  readSyncMainFacts,
   sectionsAddedSince,
   setWorkspaceVersions,
   syncMain,
@@ -174,6 +175,15 @@ describe("planSyncMain", () => {
     expect(plan.changelogEdits).toEqual([]);
     expect(plan.notes[0]).toMatch(/does not exist on main/u);
   });
+
+  test("creates a missing changelog only when its package exists with the same name", () => {
+    const plan = planSyncMain(
+      facts({
+        changelogs: [{ ...changelog(null), packageName: "omnesis" }],
+      }),
+    );
+    expect(plan.changelogEdits[0].text).toBe("# omnesis\n\n## 0.8.2\n\n- Fix.\n");
+  });
 });
 
 describe("sync-main on a fixture repository", () => {
@@ -306,6 +316,119 @@ describe("sync-main on a fixture repository", () => {
     expect(applyVersion).not.toHaveBeenCalled();
   });
 
+  test("uses an identical-tree preparation ref to recover changesets hidden by a squash", () => {
+    git(origin, "switch", "-q", "-c", "prep", "release/0.8^");
+    const note = "---\nomnesis: patch\n---\n\nA prepared fix.\n";
+    commit(origin, "A fix added during preparation", { ".changeset/prepared.md": note });
+    commit(origin, "Version the preparation", versioned("0.8.2", v082), [
+      ".changeset/shared-fix.md",
+      ".changeset/branch-only.md",
+      ".changeset/prepared.md",
+    ]);
+    const prepRef = git(origin, "rev-parse", "HEAD");
+    git(origin, "switch", "-q", "-c", "published", "v0.8.1");
+    git(origin, "merge", "--squash", "prep");
+    commit(origin, "Squash the prepared release");
+    // These tags exist only in this disposable fixture repository.
+    git(origin, "tag", "-f", "-a", "v0.8.2", "-m", "Squashed release");
+    git(work, "tag", "-d", "v0.8.2");
+    git(work, "fetch", "-q", "origin", "prep");
+    git(origin, "switch", "-q", "main");
+    commit(origin, "Main receives the prepared fix and unrelated pending work", {
+      ".changeset/prepared.md": note,
+      ".changeset/pending.md": "---\nomnesis: minor\n---\n\nPending work.\n",
+    });
+    const { output } = sync({ prepRef });
+    expect(output).toContain("delete .changeset/prepared.md");
+    expect(existsSync(join(work, ".changeset/prepared.md"))).toBe(false);
+    expect(existsSync(join(work, ".changeset/shared-fix.md"))).toBe(false);
+    expect(existsSync(join(work, ".changeset/pending.md"))).toBe(true);
+    expect(existsSync(join(work, ".changeset/feature.md"))).toBe(true);
+    expect(git(work, "rev-parse", "HEAD~1")).toBe(git(work, "rev-parse", "origin/main"));
+    expect(read(CHANGELOG)).toBe(v082);
+  });
+
+  test("rejects missing, different-tree and unrelated preparation history before mutation", () => {
+    const orphan = git(work, "commit-tree", "v0.8.2^{tree}", "-m", "Unrelated identical tree");
+    for (const [prepRef, error] of [
+      ["missing-preparation", /Could not resolve --prep-ref/u],
+      ["origin/main", /exactly the same Git tree/u],
+      [orphan, /must contain the base release/u],
+    ]) {
+      expect(() => sync({ prepRef })).toThrow(error);
+      expect(git(work, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+      expect(git(work, "status", "--porcelain")).toBe("");
+      expect(git(work, "branch", "--list", "sync-main/v0.8.2")).toBe("");
+      expect(applyVersion).not.toHaveBeenCalled();
+    }
+  });
+
+  test("keeps a same-path changeset that main edited after the released fix", () => {
+    const pending = "---\nomnesis: minor\n---\n\nNew pending work at an old path.\n";
+    commit(origin, "Revise a pending changeset", { ".changeset/shared-fix.md": pending });
+    const { output } = sync();
+    expect(read(".changeset/shared-fix.md")).toBe(pending);
+    expect(output).toContain(".changeset/shared-fix.md changed on main; kept pending.");
+  });
+
+  test("uses the inspected main snapshot even when another worktree fetches before branch creation", () => {
+    const inspectedMain = git(work, "rev-parse", "origin/main");
+    commit(origin, "A concurrent main update", { "concurrent.txt": "Uninspected work.\n" });
+    const laterMain = git(origin, "rev-parse", "main");
+    // Keep the command's fetch snapshot fixed, then simulate another fetch
+    // after its plan is read but immediately before the branch is created.
+    const racingGit = (root, args) => {
+      if (args[0] === "fetch") return { code: 0, stdout: "", stderr: "" };
+      if (args[0] === "switch") {
+        git(work, "fetch", "-q", "origin", "main");
+      }
+      return runGit(root, args);
+    };
+    sync({ git: racingGit });
+    expect(git(work, "rev-parse", "origin/main")).toBe(laterMain);
+    expect(git(work, "rev-parse", "HEAD~1")).toBe(inspectedMain);
+    expect(existsSync(join(work, "concurrent.txt"))).toBe(false);
+  });
+
+  test("creates new changelogs for matching main packages without resurrecting absent or renamed packages", () => {
+    git(origin, "switch", "-q", "release/0.8");
+    commit(origin, "Release package changelogs", {
+      ...versioned(
+        "0.8.3",
+        "# omnesis\n\n## 0.8.3\n\n- Next fix.\n" + v082.slice("# omnesis\n".length),
+      ),
+      "packages/core/CHANGELOG.md": "# @omnesis/core\n\n## 0.8.3\n\n- Core fix.\n",
+      "packages/absent/package.json": manifest("@omnesis/absent", "0.8.3"),
+      "packages/absent/CHANGELOG.md": "# @omnesis/absent\n\n## 0.8.3\n\n- Branch package.\n",
+      "packages/reused/package.json": manifest("@omnesis/released-name", "0.8.3"),
+      "packages/reused/CHANGELOG.md": "# @omnesis/released-name\n\n## 0.8.3\n\n- Branch name.\n",
+    });
+    git(origin, "tag", "-a", "v0.8.3", "-m", "0.8.3");
+    git(origin, "switch", "-q", "main");
+    commit(origin, "Main has a different package at the reused path", {
+      "packages/reused/package.json": manifest("@omnesis/main-name", "0.8.1"),
+    });
+    syncMain(work, "0.8.3", { git: runGit, applyVersion, log: () => {} });
+    expect(read("packages/core/CHANGELOG.md")).toBe("# @omnesis/core\n\n## 0.8.3\n\n- Core fix.\n");
+    expect(existsSync(join(work, "packages/absent"))).toBe(false);
+    expect(existsSync(join(work, "packages/reused/CHANGELOG.md"))).toBe(false);
+  });
+
+  test("does not consume a note reintroduced in the published tree", () => {
+    git(origin, "switch", "-q", "release/0.8");
+    commit(origin, "Keep a pending note in the release tree", {
+      ".changeset/shared-fix.md": "---\nomnesis: patch\n---\n\nStill pending.\n",
+    });
+    git(origin, "tag", "-a", "v0.8.3", "-m", "Next release");
+    git(work, "fetch", "-q", "origin", "--tags");
+    const { facts } = readSyncMainFacts(work, runGit, {
+      version: "0.8.3",
+      tag: "v0.8.3",
+      main: "origin/main",
+    });
+    expect(facts.consumedChangesets).not.toContain(".changeset/shared-fix.md");
+  });
+
   test("once main carries the patch, a second run has nothing to do", () => {
     sync();
     git(origin, "switch", "-q", "--detach");
@@ -348,6 +471,22 @@ describe("sync-main on a fixture repository", () => {
     expect(lines).toEqual(["v0.8.3 is already on main; nothing to sync."]);
   });
 
+  test("validates optional preparation ancestry even when the release is already on main", () => {
+    git(origin, "tag", "-a", "v0.8.3", "-m", "on main", "main");
+    const orphan = git(work, "commit-tree", "main^{tree}", "-m", "Unrelated same tree");
+    expect(() =>
+      syncMain(work, "0.8.3", {
+        git: runGit,
+        applyVersion,
+        prepRef: orphan,
+        log: () => {},
+      }),
+    ).toThrow(/must contain the base release/u);
+    expect(git(work, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    expect(git(work, "status", "--porcelain")).toBe("");
+    expect(applyVersion).not.toHaveBeenCalled();
+  });
+
   test("refuses a dirty tree and an existing branch", () => {
     write(work, { "stray.txt": "x\n" });
     expect(() => sync()).toThrow(/not clean/u);
@@ -370,28 +509,84 @@ describe("setWorkspaceVersions", () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  test("moves only the manifests at the lockstep version, keeping their formatting", () => {
+  test("moves product workspaces including stale private versions, without changing third-party locks", () => {
     const files = {
-      "package.json": '{ "workspaces": ["packages/*", "extension"] }\n',
+      "package.json": '{ "version": "9.9.9", "workspaces": ["packages/*", "extension"] }\n',
       "packages/cli/package.json":
         '{\n  "name": "omnesis",\n  "version": "0.8.1",\n  "files": ["dist"]\n}\n',
       "packages/telemetry/package.json":
-        '{\n  "name": "@omnesis/telemetry",\n  "version": "0.7.8"\n}\n',
+        '{\n  "name": "@omnesis/telemetry",\n  "private": true,\n  "version": "0.7.8"\n}\n',
+      "packages/external/package.json":
+        '{\n  "name": "fictional-independent-workspace",\n  "version": "0.8.1"\n}\n',
       "extension/package.json": '{\n  "name": "@omnesis/extension",\n  "version": "0.8.1"\n}\n',
     };
+    const external = {
+      version: "0.8.1",
+      resolved: "https://example.com/dependency.tgz",
+      integrity: "sha512-fictional",
+    };
+    files["package-lock.json"] =
+      JSON.stringify(
+        {
+          lockfileVersion: 3,
+          packages: {
+            "": { version: "9.9.9" },
+            "packages/cli": { version: "0.8.1" },
+            "packages/telemetry": { version: "0.7.8" },
+            extension: { version: "0.8.1" },
+            "packages/external": { version: "0.8.1" },
+            "node_modules/dependency": external,
+          },
+        },
+        null,
+        2,
+      ) + "\n";
     for (const [path, content] of Object.entries(files)) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     }
     expect(setWorkspaceVersions(root, "0.8.1", "0.8.2").sort()).toEqual([
       "extension/package.json",
+      "package-lock.json",
       "packages/cli/package.json",
+      "packages/telemetry/package.json",
     ]);
     expect(readFileSync(join(root, "packages/cli/package.json"), "utf8")).toBe(
       '{\n  "name": "omnesis",\n  "version": "0.8.2",\n  "files": ["dist"]\n}\n',
     );
     expect(
       JSON.parse(readFileSync(join(root, "packages/telemetry/package.json"), "utf8")).version,
-    ).toBe("0.7.8");
+    ).toBe("0.8.2");
+    expect(readFileSync(join(root, "package.json"), "utf8")).toBe(files["package.json"]);
+    expect(readFileSync(join(root, "packages/external/package.json"), "utf8")).toBe(
+      files["packages/external/package.json"],
+    );
+    const locked = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"));
+    expect(locked.packages["node_modules/dependency"]).toEqual(external);
+    expect(locked.packages[""]).toEqual({ version: "9.9.9" });
+    expect(locked.packages["packages/external"]).toEqual({ version: "0.8.1" });
+    for (const directory of ["packages/cli", "packages/telemetry", "extension"]) {
+      expect(locked.packages[directory].version).toBe("0.8.2");
+    }
+    expect(setWorkspaceVersions(root, "0.8.2", "0.8.2")).toEqual([]);
+  });
+
+  test("refuses missing workspace lock records before writing any manifests", () => {
+    const cli = '{\n  "name": "omnesis",\n  "version": "0.8.1"\n}\n';
+    mkdirSync(join(root, "packages/cli"), { recursive: true });
+    mkdirSync(join(root, "packages/core"), { recursive: true });
+    writeFileSync(join(root, "package.json"), '{"workspaces":["packages/cli","packages/core"]}');
+    writeFileSync(join(root, "packages/cli/package.json"), cli);
+    writeFileSync(
+      join(root, "packages/core/package.json"),
+      '{\n  "name": "@omnesis/core",\n  "version": "0.8.1"\n}\n',
+    );
+    const lock = '{"packages":{"packages/cli":{"version":"0.8.1"}}}\n';
+    writeFileSync(join(root, "package-lock.json"), lock);
+    expect(() => setWorkspaceVersions(root, "0.8.1", "0.8.2")).toThrow(
+      /missing from package-lock/u,
+    );
+    expect(readFileSync(join(root, "packages/cli/package.json"), "utf8")).toBe(cli);
+    expect(readFileSync(join(root, "package-lock.json"), "utf8")).toBe(lock);
   });
 });
