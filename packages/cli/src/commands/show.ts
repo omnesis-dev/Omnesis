@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { defineCommand } from "citty";
+import { ct } from "../i18n/index.js";
 import {
   c,
   isJSON,
@@ -42,10 +43,10 @@ export const showCommand = defineCommand({
     const id = args.id;
     const metadataOnly = args["metadata-only"];
     if (!id) {
-      throw new CliError(`${c.red}Usage: omnesis show <id>${c.reset}`, EXIT_USER_ERROR);
+      throw new CliError(`${c.red}${ct("cli.show.usage")}${c.reset}`, EXIT_USER_ERROR);
     }
 
-    const res = await withSpinner(`Loading document ${id}`, () =>
+    const res = await withSpinner(ct("cli.show.spinner", { id }), () =>
       gw(`/documents/${encodeURIComponent(id)}`),
     );
     const data = (await res.json()) as Record<string, unknown>;
@@ -53,7 +54,7 @@ export const showCommand = defineCommand({
     if (!res.ok) {
       if (data.matches) {
         throw new CliError(
-          `${c.red}Ambiguous ID prefix. Matches: ${(data.matches as string[]).join(", ")}${c.reset}`,
+          `${c.red}${ct("cli.show.ambiguous", { matches: (data.matches as string[]).join(", ") })}${c.reset}`,
           EXIT_USER_ERROR,
         );
       }
@@ -66,7 +67,7 @@ export const showCommand = defineCommand({
               ? EXIT_GATEWAY_ERROR
               : EXIT_FAILURE;
       throw new CliError(
-        `${c.red}${String(data.error ?? `Request returned ${res.status}`)}${c.reset}`,
+        `${c.red}${String(data.error ?? ct("cli.show.requestFailed", { status: res.status }))}${c.reset}`,
         code,
       );
     }
@@ -83,37 +84,39 @@ export const showCommand = defineCommand({
     const srcIcon = iconFor(String(data.source_id ?? ""), fx);
     const srcIconPrefix = srcIcon ? `${srcIcon} ` : "";
 
-    console.log(`\n${c.bold}Document${c.reset} ${c.dim}${data.id}${c.reset}\n`);
+    console.log(`\n${c.bold}${ct("cli.show.document")}${c.reset} ${c.dim}${data.id}${c.reset}\n`);
     console.log(
-      `  ${c.dim}Title:${c.reset}          ${srcIconPrefix}${c.bold}${data.title}${c.reset}`,
+      `  ${c.dim}${ct("cli.show.title")}${c.reset}          ${srcIconPrefix}${c.bold}${data.title}${c.reset}`,
     );
-    console.log(`  ${c.dim}Source:${c.reset}         ${c.cyan}${data.source_id}${c.reset}`);
-    console.log(`  ${c.dim}Provider:${c.reset}       ${data.provider_id}`);
-    console.log(`  ${c.dim}Created:${c.reset}        ${data.source_created_at}`);
-    console.log(`  ${c.dim}Updated:${c.reset}        ${data.source_updated_at}`);
+    console.log(
+      `  ${c.dim}${ct("cli.show.source")}${c.reset}         ${c.cyan}${data.source_id}${c.reset}`,
+    );
+    console.log(`  ${c.dim}${ct("cli.show.provider")}${c.reset}       ${data.provider_id}`);
+    console.log(`  ${c.dim}${ct("cli.show.created")}${c.reset}        ${data.source_created_at}`);
+    console.log(`  ${c.dim}${ct("cli.show.updated")}${c.reset}        ${data.source_updated_at}`);
     if (metadata.sourceUrl) {
       console.log(
-        `  ${c.dim}URL:${c.reset}            ${c.cyan}${linkify(metadata.sourceUrl, metadata.sourceUrl, fx)}${c.reset}`,
+        `  ${c.dim}${ct("cli.show.url")}${c.reset}            ${c.cyan}${linkify(metadata.sourceUrl, metadata.sourceUrl, fx)}${c.reset}`,
       );
     }
     if (metadata.documentType)
-      console.log(`  ${c.dim}Type:${c.reset}           ${metadata.documentType}`);
+      console.log(`  ${c.dim}${ct("cli.show.type")}${c.reset}           ${metadata.documentType}`);
     if (metadata.relevanceScore != null)
       console.log(
-        `  ${c.dim}Relevance:${c.reset}      ${(metadata.relevanceScore * 100).toFixed(0)}%`,
+        `  ${c.dim}${ct("cli.show.relevance")}${c.reset}      ${(metadata.relevanceScore * 100).toFixed(0)}%`,
       );
 
     if (metadata.people && Array.isArray(metadata.people) && metadata.people.length > 0) {
-      console.log(`\n${c.bold}People${c.reset}`);
+      console.log(`\n${c.bold}${ct("cli.show.people")}${c.reset}`);
       const roleLabels: Record<string, string> = {
-        sender: "Sender",
-        author: "Author",
-        recipient: "Recipients",
-        attendee: "Attendees",
-        participant: "Participants",
-        owner: "Owner",
-        contact: "Contact",
-        mentioned: "Mentioned",
+        sender: ct("cli.show.role.sender"),
+        author: ct("cli.show.role.author"),
+        recipient: ct("cli.show.role.recipient"),
+        attendee: ct("cli.show.role.attendee"),
+        participant: ct("cli.show.role.participant"),
+        owner: ct("cli.show.role.owner"),
+        contact: ct("cli.show.role.contact"),
+        mentioned: ct("cli.show.role.mentioned"),
       };
       const byRole = new Map<
         string,

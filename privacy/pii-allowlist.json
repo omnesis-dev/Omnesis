@@ -8244,18 +8244,12 @@
     },
     {
       "value": "Index Build",
-      "paths": [
-        "packages/cli/src/commands/status-render.test.ts",
-        "packages/cli/src/commands/status-render.ts"
-      ],
+      "paths": ["packages/cli/src/commands/status-render.test.ts", "packages/cli/src/i18n/en.ts"],
       "reason": "index status header label"
     },
     {
       "value": "Index Migration",
-      "paths": [
-        "packages/cli/src/commands/status-render.test.ts",
-        "packages/cli/src/commands/status-render.ts"
-      ],
+      "paths": ["packages/cli/src/commands/status-render.test.ts", "packages/cli/src/i18n/en.ts"],
       "reason": "index status header label"
     },
     {
