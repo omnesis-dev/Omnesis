@@ -22,6 +22,10 @@ options:
     iOS: "17.0"
   xcodeVersion: "26.0"
   createIntermediateGroups: true
+  developmentLanguage: en
+  knownRegions:
+    - en
+    - it
 
 settings:
   base:
@@ -161,6 +165,7 @@ targets:
       - path: Resources/Assets.xcassets
       - path: Resources/BrandSymbols.xcassets
       - path: Resources/Fonts
+      - path: Resources/Localizable.xcstrings
       - path: Resources/AppPrivacy/PrivacyInfo.xcprivacy
     dependencies:
       # Widget extension (iOS 18 Control Center / Lock Screen control) —
@@ -231,6 +236,7 @@ targets:
       - path: Resources/Assets.xcassets
       - path: Resources/BrandSymbols.xcassets
       - path: Resources/Fonts
+      - path: Resources/Localizable.xcstrings
       - path: Resources/AppPrivacy/PrivacyInfo.xcprivacy
     dependencies:
       # Its own watch app and complications, paired with this app rather

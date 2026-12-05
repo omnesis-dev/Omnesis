@@ -43,6 +43,7 @@ export default defineConfig({
       "scripts/demo-host/**/*.test.ts",
       "scripts/release/**/*.test.mjs",
       "scripts/site/**/*.test.mjs",
+      "scripts/i18n/**/*.test.mjs",
       "scripts/docker/**/*.test.mjs",
       "scripts/ci/**/*.test.mjs",
       "scripts/install-e2e/**/*.test.mjs",
