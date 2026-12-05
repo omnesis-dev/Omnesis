@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { h, render as renderComponent, ThinkingDots } from "@omnesis/gateway/agent-ui";
+import { applyDocumentTranslations, et } from "../i18n/index.js";
 import { createFindConversation } from "./find-conversation.js";
 import { parseFindQuery, type FindMode } from "./find-query.js";
 import { findQueryTerms } from "./find-results.js";
@@ -74,6 +75,7 @@ export function initFindPanel(
   api: PanelApi,
   options: FindPanelOptions = {},
 ): void {
+  applyDocumentTranslations(document);
   const element = <T extends HTMLElement>(id: string): T => {
     const value = document.getElementById(id);
     if (!value) throw new Error(`Missing #${id}`);
@@ -132,11 +134,11 @@ export function initFindPanel(
         ...(run !== undefined ? { runId: run } : {}),
         newCopy,
       });
-      if (!response?.ok) throw new Error(response?.reason ?? "This result could not open");
+      if (!response?.ok) throw new Error(response?.reason ?? et("chrome.find.couldNotOpenResult"));
       void refresh(true);
     } catch (error) {
       status.hidden = false;
-      status.textContent = error instanceof Error ? error.message : "Try again";
+      status.textContent = error instanceof Error ? error.message : et("chrome.tryAgain");
     }
   }
   function canSearchWithAgent(): boolean {
@@ -183,32 +185,30 @@ export function initFindPanel(
     const agentic = next.enabled && currentResults && next.decision?.mode === "agentic";
     status.hidden = agentic && next.running;
     status.textContent = !next.supported
-      ? "Find is unavailable on this gateway."
+      ? et("chrome.find.unavailableGateway")
       : !next.enabled
-        ? "Find is unavailable. Check the gateway connection and experimental mode."
+        ? et("chrome.find.unavailable")
         : next.running && currentResults
           ? agentic
             ? ""
             : next.activity
-              ? `Omnesis · ${next.activity}`
-              : "Searching your Omnesis…"
+              ? et("chrome.find.activityPrefix", { activity: next.activity })
+              : et("chrome.find.searching")
           : ((currentResults ? next.error : undefined) ??
-            (next.interrupted && currentResults
-              ? "Search was interrupted. Results are kept; search again to continue."
-              : undefined) ??
+            (next.interrupted && currentResults ? et("chrome.find.interrupted") : undefined) ??
             (!input.value.trim()
-              ? "Find something you remember."
+              ? et("chrome.find.emptyPrompt")
               : !currentResults
                 ? run !== undefined && next.runId !== run && !searching
-                  ? "This search is no longer saved in the browser. Press Enter to search again."
-                  : "Press Enter to search."
+                  ? et("chrome.find.notSavedPressEnter")
+                  : et("chrome.find.pressEnter")
                 : !next.results.length
-                  ? "No browser links found. Try a different query."
-                  : `${next.results.length} ${next.results.length === 1 ? "result" : "results"} · ↑ ↓ to choose · Enter to open`));
+                  ? et("chrome.find.noResults")
+                  : et("chrome.find.resultsSummary", { count: next.results.length })));
     element("find-mode").hidden = !agentic;
     element("find-mode-label").textContent = next.decision?.requested
-      ? "Agentic mode enabled"
-      : "Agentic mode auto enabled";
+      ? et("chrome.find.agentRequested")
+      : et("chrome.find.agentAuto");
     const modeProgress = element("find-mode-progress");
     modeProgress.hidden = !agentic || !next.running;
     renderComponent(agentic && next.running ? h(ThinkingDots, {}) : null, modeProgress);
@@ -268,7 +268,7 @@ export function initFindPanel(
       if (next.openResults?.includes(result.id)) {
         const badge = document.createElement("span");
         badge.className = "find-open-badge";
-        badge.textContent = "Open tab";
+        badge.textContent = et("chrome.find.openTabBadge");
         meta.appendChild(badge);
       }
       body.appendChild(meta);
@@ -279,7 +279,9 @@ export function initFindPanel(
       if (result.evidence?.length) {
         const evidence = document.createElement("span");
         evidence.className = "find-result-meta";
-        evidence.textContent = `From ${result.evidence.map((ref) => ref.title).join(" · ")}`;
+        evidence.textContent = et("chrome.find.fromEvidence", {
+          titles: result.evidence.map((ref) => ref.title).join(" · "),
+        });
         body.appendChild(evidence);
       }
       if (result.attribution) {
@@ -316,7 +318,8 @@ export function initFindPanel(
       if (request === refreshGeneration) render(next);
     } catch (error) {
       if (request === refreshGeneration)
-        status.textContent = error instanceof Error ? error.message : "Gateway unavailable";
+        status.textContent =
+          error instanceof Error ? error.message : et("chrome.find.gatewayUnavailable");
     }
   }
   async function search(forcedMode?: FindMode): Promise<void> {
@@ -330,20 +333,21 @@ export function initFindPanel(
     searching = true;
     agentSearch.disabled = true;
     selected = 0;
-    status.textContent = "Searching your Omnesis…";
+    status.textContent = et("chrome.find.searching");
     form.setAttribute("aria-busy", "true");
     try {
       const next = await api.runtime.sendMessage<FindPanelView & { ok?: boolean; reason?: string }>(
         { type: "find-query", query, runId: run, ...(mode !== undefined ? { mode } : {}) },
       );
       if (request !== generation) return;
-      if (next?.ok === false) throw new Error(next.reason ?? "Search failed");
+      if (next?.ok === false) throw new Error(next.reason ?? et("chrome.find.searchFailed"));
       searching = false;
       render(next);
     } catch (error) {
       if (request === generation) {
         searching = false;
-        status.textContent = error instanceof Error ? error.message : "Search failed. Try again.";
+        status.textContent =
+          error instanceof Error ? error.message : et("chrome.find.searchFailedRetry");
       }
     } finally {
       if (request === generation) {

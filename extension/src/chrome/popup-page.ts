@@ -3,6 +3,7 @@
 
 import "./chrome-api.js";
 import { pauseRemainingMs, screenshotsEnabled } from "@omnesis/provider-web/capture-policy";
+import { applyDocumentTranslations, et, resolveExtensionLocale } from "../i18n/index.js";
 import { PushClient } from "../push/index.js";
 import { PAUSE_ONE_DAY_MS, PAUSE_ONE_HOUR_MS, readCachedPolicy } from "../capture/policy.js";
 import { chromeLocalStore, hasExactWebScope, loadConfig } from "./storage.js";
@@ -69,29 +70,33 @@ type SummaryState =
 function relativeTime(at: number, now: number): string {
   const ms = Math.max(0, now - at);
   const min = Math.floor(ms / 60000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min}m ago`;
+  if (min < 1) return et("chrome.popup.justNow");
+  if (min < 60) return et("chrome.popup.minutesAgo", { count: min });
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  return `${Math.floor(hr / 24)}d ago`;
+  if (hr < 24) return et("chrome.popup.hoursAgo", { count: hr });
+  return et("chrome.popup.daysAgo", { count: Math.floor(hr / 24) });
 }
 
 /** "resumes in 59m" / "resumes in 23h 59m" for a timed pause. */
 function resumesIn(remainingMs: number): string {
   const totalMin = Math.ceil(remainingMs / 60000);
-  if (totalMin < 60) return `resumes in ${totalMin}m`;
+  if (totalMin < 60) return et("chrome.popup.resumesInMin", { min: totalMin });
   const hr = Math.floor(totalMin / 60);
   const min = totalMin % 60;
-  return `resumes in ${hr}h${min ? ` ${min}m` : ""}`;
+  return et("chrome.popup.resumesInHr", { hr, minPart: min ? ` ${min}m` : "" });
 }
 
 /** "Jun 23" style short date for the paired-since line. */
 function shortDate(at: number): string {
-  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(at).toLocaleDateString(resolveExtensionLocale(), {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 /** Wire the popup document: render the cached state at once, then re-check with the worker. */
 export function initPopup(document: Document, chrome: PopupChrome): void {
+  applyDocumentTranslations(document);
   let countdownTimer: number | null = null;
   let renderRequest = 0;
   /** The host excluded from this popup, so the click keeps a visible result. */
@@ -113,22 +118,20 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
   async function sendControl(msg: PopupToSwMessage): Promise<void> {
     try {
       const ack = await chrome.runtime.sendMessage<PauseAck>(msg);
-      if (!ack?.ok) throw new Error(ack?.reason ?? "background worker unavailable");
+      if (!ack?.ok) throw new Error(ack?.reason ?? et("chrome.workerUnavailable"));
       await render();
     } catch {
-      $("warn").textContent =
-        "The capture control did not reach the extension background worker. Reload the extension and try again.";
+      $("warn").textContent = et("chrome.popup.controlFailedWarn");
       document.body.dataset.warn = "true";
-      setState("control-failed", "Control failed");
+      setState("control-failed", et("chrome.popup.stateControlFailed"));
     }
   }
 
   function showCheckFailure(): void {
     if ($("warn").textContent === "") {
-      $("warn").textContent =
-        "The extension background check failed. Reload this extension from chrome://extensions.";
+      $("warn").textContent = et("chrome.popup.checkFailedWarn");
       document.body.dataset.warn = "true";
-      setState("check-failed", "Check failed");
+      setState("check-failed", et("chrome.popup.stateCheckFailed"));
     }
   }
 
@@ -152,12 +155,12 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
       const remaining = pauseRemainingMs({ until: status.pause.until }, now);
       line.textContent =
         remaining === null
-          ? "Capture paused in every paired browser"
-          : `Capture paused in every paired browser — ${resumesIn(remaining)}`;
+          ? et("chrome.popup.pausedAll")
+          : et("chrome.popup.pausedAllUntil", { resumesIn: resumesIn(remaining) });
       host.appendChild(line);
 
       const resume = document.createElement("button");
-      resume.textContent = "Resume capturing";
+      resume.textContent = et("chrome.popup.resumeCapturing");
       resume.addEventListener("click", () => void sendControl({ type: "resume" }));
       host.appendChild(resume);
       return;
@@ -165,15 +168,15 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
 
     const label = document.createElement("div");
     label.className = "controls-label muted";
-    label.textContent = "Pause capture in every paired browser";
+    label.textContent = et("chrome.popup.pauseAllLabel");
     host.appendChild(label);
 
     const row = document.createElement("div");
     row.className = "btn-row";
     const buttons: Array<{ text: string; until: number | null }> = [
-      { text: "1 hour", until: now + PAUSE_ONE_HOUR_MS },
-      { text: "1 day", until: now + PAUSE_ONE_DAY_MS },
-      { text: "Until I resume", until: null },
+      { text: et("chrome.popup.pause1h"), until: now + PAUSE_ONE_HOUR_MS },
+      { text: et("chrome.popup.pause1d"), until: now + PAUSE_ONE_DAY_MS },
+      { text: et("chrome.popup.pauseIndef"), until: null },
     ];
     for (const b of buttons) {
       const btn = document.createElement("button");
@@ -259,7 +262,7 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
       document.body.dataset.warn = "true";
       document.body.dataset.notice = "false";
       ($("ack-warning") as HTMLButtonElement).hidden = true;
-      setState("not-capturing", "Not capturing");
+      setState("not-capturing", et("chrome.popup.stateNotCapturing"));
     }
   }
 
@@ -281,7 +284,7 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
       wrap.hidden = false;
       button.hidden = true;
       done.hidden = false;
-      done.textContent = `${excludedHere} is excluded.`;
+      done.textContent = et("chrome.popup.hostExcluded", { host: excludedHere });
       return;
     }
     done.hidden = true;
@@ -295,7 +298,7 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
     if (!offer || result.host === undefined) return;
     const host = result.host;
     button.hidden = false;
-    button.textContent = `Exclude ${host}`; // textContent — the host is page-controlled
+    button.textContent = et("chrome.popup.excludeHost", { host }); // textContent — the host is page-controlled
     button.disabled = false;
     button.onclick = () => {
       button.disabled = true;
@@ -305,12 +308,14 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
             type: "add-excluded-domain",
             input: host,
           } satisfies PopupToSwMessage);
-          if (!ack?.ok) throw new Error(ack?.reason ?? "background worker unavailable");
+          if (!ack?.ok) throw new Error(ack?.reason ?? et("chrome.workerUnavailable"));
           excludedHere = host;
           await render();
         } catch (error) {
-          $("warn").textContent =
-            `Could not exclude ${host}: ${error instanceof Error ? error.message : String(error)}`;
+          $("warn").textContent = et("chrome.popup.excludeFailed", {
+            host,
+            error: error instanceof Error ? error.message : String(error),
+          });
           document.body.dataset.warn = "true";
           button.disabled = false;
         }
@@ -357,11 +362,11 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
     );
     document.body.dataset.notice = String(historicalLoss && !activeFailure);
     ($("ack-warning") as HTMLButtonElement).hidden = activeFailure || !historicalLoss;
-    if (!status.paired) setState("unpaired", "Not paired");
-    else if (status.pause.paused) setState("paused", "Paused");
-    else if (activeFailure) setState("not-syncing", "Not syncing");
-    else if (status.queueDepth > 0) setState("syncing", "Syncing");
-    else setState("ready", "Ready");
+    if (!status.paired) setState("unpaired", et("chrome.popup.stateUnpaired"));
+    else if (status.pause.paused) setState("paused", et("chrome.popup.statePaused"));
+    else if (activeFailure) setState("not-syncing", et("chrome.popup.stateNotSyncing"));
+    else if (status.queueDepth > 0) setState("syncing", et("chrome.popup.stateSyncing"));
+    else setState("ready", et("chrome.popup.stateReady"));
 
     $("gateway").textContent = status.gatewayUrl
       ? `${status.gatewayUrl}${status.gatewayVersion ? ` · v${status.gatewayVersion}` : ""}`
@@ -373,9 +378,13 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
       ? "—"
       : status.lastCheckedAt
         ? relativeTime(status.lastCheckedAt, now)
-        : "checking…";
+        : et("chrome.checking");
     $("paired-since").textContent = status.pairedAt ? shortDate(status.pairedAt) : "—";
-    $("scope").textContent = !status.paired ? "—" : status.scopeOk ? "Yes" : "No";
+    $("scope").textContent = !status.paired
+      ? "—"
+      : status.scopeOk
+        ? et("chrome.yes")
+        : et("chrome.no");
 
     if (status.paired) {
       renderControls(status, now);
@@ -431,7 +440,7 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
   void chrome.runtime
     .sendMessage<PauseAck>({ type: "check-now" })
     .then((ack) => {
-      if (!ack?.ok) throw new Error(ack?.reason ?? "background worker unavailable");
+      if (!ack?.ok) throw new Error(ack?.reason ?? et("chrome.workerUnavailable"));
       return renderSafely();
     })
     .catch(showCheckFailure);
