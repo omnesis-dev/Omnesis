@@ -138,7 +138,6 @@ function keeperKey(keeper: WatchKeeper): string {
 /** One watch as its connection reads it: its own words and the lifecycle, nothing else. */
 export interface ConnectionWatchView {
   approvalId?: string;
-  firingEstimate?: { perDay: number | null; basis: "firings" | "nominations" };
   watchId: string;
   /** The condition, in the words the connection asked in. */
   condition: string;
@@ -1838,7 +1837,6 @@ export class ConnectionWatchService {
       getWatchHook(this.deps.db, watch.id, this.now()),
       getWatchInstructions(this.deps.db, watch.id),
     );
-    const estimate = watchFiringEstimate(this.deps.db, watch.id);
     const approval =
       anchor && result.status === "pending_approval"
         ? this.deps.db
@@ -1850,7 +1848,6 @@ export class ConnectionWatchService {
     return {
       ...result,
       ...(approval ? { approvalId: approval.id } : {}),
-      ...(estimate ? { firingEstimate: { perDay: estimate.perDay, basis: estimate.basis } } : {}),
     };
   }
 

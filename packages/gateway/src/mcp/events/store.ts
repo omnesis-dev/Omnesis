@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { WATCH_LIFECYCLE_EVENT } from "./lifecycle.js";
+import { WATCH_LIFECYCLE_EVENT, watchLifecycleEventData } from "./lifecycle.js";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -219,6 +219,7 @@ interface EventRow {
 }
 
 function toEvent(row: EventRow): McpEventRow {
+  const data: unknown = JSON.parse(row.data_json);
   return {
     sequence: row.sequence,
     eventId: row.event_id,
@@ -226,7 +227,10 @@ function toEvent(row: EventRow): McpEventRow {
     name: row.event_name,
     watchId: row.watch_id,
     occurredAt: row.occurred_at,
-    data: JSON.parse(row.data_json) as Record<string, unknown>,
+    data:
+      row.event_name === WATCH_LIFECYCLE_EVENT
+        ? watchLifecycleEventData(data)
+        : (data as Record<string, unknown>),
   };
 }
 

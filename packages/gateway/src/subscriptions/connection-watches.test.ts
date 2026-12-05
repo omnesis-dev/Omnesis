@@ -2380,7 +2380,7 @@ describe("replay rate owner confirmation", () => {
           requiresOwnerApproval: true,
         });
         expect(JSON.stringify(approval.firingEstimate)).not.toContain("fictional corpus sample");
-        expect(watch.firingEstimate).toEqual({ perDay: estimate.perDay, basis: estimate.basis });
+        expect(watch).not.toHaveProperty("firingEstimate");
       } finally {
         h.db.close();
       }
@@ -2556,4 +2556,60 @@ describe("privacy-safe compiler refusal explanations", () => {
       h.db.close();
     }
   });
+});
+
+describe("owner-only replay evidence", () => {
+  it.each(["pending_approval", "denied", "active"] as const)(
+    "keeps replay evidence private when the watch is %s",
+    async (status) => {
+      const h = setup();
+      try {
+        const caller = seedConnection(h.db, "grant-private-replay", "Fictional assistant", {
+          watches: "ask",
+        });
+        const estimate = {
+          perDay: 37.625,
+          basis: "nominations" as const,
+          samples: [{ seq: 724 }],
+          unavailableRevisions: 2,
+        };
+        h.firingEstimate = estimate;
+        const created = await h.service.create(caller, {
+          condition: "A planning memo arrives.",
+          idempotencyKey: "private-replay",
+        });
+        const approval = h.subscriptions.listApprovals()[0]!;
+        if (status !== "pending_approval") {
+          h.db
+            .prepare(
+              "INSERT INTO devices (id, name, kind, paired_at) VALUES ('device-replay-owner', 'Owner phone', 'ios', 1)",
+            )
+            .run();
+          await h.subscriptions.resolveApproval(
+            { deviceId: "device-replay-owner", tokenId: null },
+            approval.id,
+            status === "active" ? "approve" : "deny",
+          );
+        }
+        const view = h.service.get(caller, created.watchId);
+        expect(view.status).toBe(status);
+        for (const external of [created, view, h.service.list(caller)]) {
+          expect(JSON.stringify(external)).not.toMatch(
+            /"firingEstimate"|"perDay"|"samples"|"unavailableRevisions"/,
+          );
+        }
+        const owner = h.service.ownerDelivery(created.watchId);
+        expect(owner?.firingEstimate).toMatchObject(estimate);
+        expect(h.subscriptions.getApproval(approval.id).firingEstimate).toMatchObject(estimate);
+        const events = h.db
+          .prepare("SELECT data_json FROM mcp_events WHERE watch_id = ?")
+          .all(created.watchId);
+        expect(JSON.stringify(events)).not.toMatch(
+          /"firingEstimate"|"perDay"|"samples"|"unavailableRevisions"/,
+        );
+      } finally {
+        h.db.close();
+      }
+    },
+  );
 });

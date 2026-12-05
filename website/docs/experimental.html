@@ -2755,19 +2755,20 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           never have fired, would judge more than its budget allows or would speak far more often
           than the request implies, it gets one revision. For agent watches, the replay also
           estimates daily firings: a rate above <code>maxAutoApprovedFiringsPerDay</code>
-          (10 by default), or incomplete historical-body coverage, requires your approval even when
-          the privacy policy would allow the watch. The approval shows the estimate and sample
-          matches; the connected agent receives only the estimate. A compile can take minutes; a
-          single model call within it is abandoned after
+          (10 by default), an unavailable estimate, or incomplete historical-body coverage requires
+          your approval even when the privacy policy would allow the watch. The approval and your
+          watch page show the estimate and sample matches. Connected apps receive request and
+          lifecycle metadata. A compile can take minutes; a single model call within it is abandoned
+          after
           <code>gateway.watch.compileTimeoutMs</code> (three minutes). Some conditions cannot be
           watched, such as a verdict on how things are going overall with no event to hang it on;
           the compiler refuses those with a reason rather than producing a watch that never fires.
         </p>
         <p>
-          Every compile is recorded as a run of kind <code>subscription_compile</code> on
-          <strong>Debug → Brain → Agent runs</strong>, with the full transcript: what the compiler
-          looked up, what it wrote and each repair turn. An installed watch links to it from its
-          detail page. The transcript contains corpus text the compiler read.
+          The compilation transcript records what the compiler looked up, what it wrote and each
+          repair turn. Open it from the watch's <strong>Delivery settings</strong>, or open a failed
+          request from <strong>Watches</strong>. The transcript contains corpus text the compiler
+          read.
         </p>
         <p>
           <strong>An agent's request needs approval</strong> before it can wake anyone. Until then

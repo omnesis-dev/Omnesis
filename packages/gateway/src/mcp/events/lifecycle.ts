@@ -29,6 +29,7 @@ export interface WatchLifecycleInput {
   reason?: string;
   approvalId?: string;
   refusalAnswerTaskId?: string;
+  /** Stored separately for owner review; never included in an event's public data. */
   firingEstimate?: {
     perDay: number | null;
     basis: "firings" | "nominations";
@@ -37,6 +38,19 @@ export interface WatchLifecycleInput {
     shortWindowDays?: number;
   };
   now: number;
+}
+
+/** Only request and lifecycle metadata may cross a connection's event transport. */
+export function watchLifecycleEventData(input: unknown): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return result;
+  const data = input as Record<string, unknown>;
+  for (const key of ["watchId", "state", "label", "reason", "approvalId", "refusalAnswerTaskId"]) {
+    if (!Object.hasOwn(data, key)) continue;
+    const value = data[key];
+    if (typeof value === "string" || (key === "label" && value === null)) result[key] = value;
+  }
+  return result;
 }
 
 /** Append a transition once. Called only through the writer. */
@@ -50,15 +64,7 @@ export function recordWatchLifecycle(db: Db, input: WatchLifecycleInput): void {
       "SELECT data_json FROM mcp_events WHERE access_grant_id = ? AND watch_id = ? AND event_name = ? ORDER BY sequence DESC LIMIT 1",
     )
     .get(input.grantId, input.watchId, WATCH_LIFECYCLE_EVENT);
-  const data = JSON.stringify({
-    watchId: input.watchId,
-    state: input.state,
-    label: input.label,
-    ...(input.reason ? { reason: input.reason } : {}),
-    ...(input.approvalId ? { approvalId: input.approvalId } : {}),
-    ...(input.refusalAnswerTaskId ? { refusalAnswerTaskId: input.refusalAnswerTaskId } : {}),
-    ...(input.firingEstimate ? { firingEstimate: input.firingEstimate } : {}),
-  });
+  const data = JSON.stringify(watchLifecycleEventData(input));
   if (prior?.data_json === data) return;
   db.prepare(
     `INSERT INTO mcp_events

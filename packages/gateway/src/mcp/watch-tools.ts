@@ -159,9 +159,6 @@ const routeSchema = z.discriminatedUnion("kind", [
 
 const watchViewSchema = z.object({
   approvalId: z.string().optional(),
-  firingEstimate: z
-    .object({ perDay: z.number().nullable(), basis: z.enum(["firings", "nominations"]) })
-    .optional(),
   watchId: z.string(),
   condition: z.string(),
   label: z.string().nullable(),
@@ -272,7 +269,7 @@ function describe(view: ConnectionWatchView): string {
   const change = view.instructionsChange
     ? " A change of its instructions waits for the user's approval; firings keep the approved instructions until then."
     : "";
-  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}.${view.firingEstimate ? (view.firingEstimate.perDay === null ? " The firing rate could not be estimated; owner confirmation is required." : ` Replay estimates ${view.firingEstimate.perDay.toFixed(1)} ${view.firingEstimate.basis} per day.`) : ""} ${describeWatchRoute(view.route)}${task}${change}`;
+  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}. ${describeWatchRoute(view.route)}${task}${change}`;
 }
 
 /**
@@ -280,7 +277,7 @@ function describe(view: ConnectionWatchView): string {
  * next: the push stream that ticket opens is its route.
  */
 function describeForPlugin(view: ConnectionWatchView): string {
-  return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${STATUS_TEXT[view.status]}.${view.firingEstimate ? (view.firingEstimate.perDay === null ? " The firing rate could not be estimated; owner confirmation is required." : ` Replay estimates ${view.firingEstimate.perDay.toFixed(1)} ${view.firingEstimate.basis} per day.`) : ""} The Omnesis plugin opens its push stream and wakes this session when it fires.`;
+  return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${STATUS_TEXT[view.status]}. The Omnesis plugin opens its push stream and wakes this session when it fires.`;
 }
 
 /** One line per receiver a route test reached, or why it reached none. */
@@ -409,19 +406,20 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
             },
           };
         }
+        const watch = watchViewSchema.parse(started.watch);
         return {
           content: [
             {
               type: "text" as const,
               text:
-                started.watch.route.kind !== "none" || started.watch.deliverTo !== null
-                  ? describe(started.watch)
+                watch.route.kind !== "none" || watch.deliverTo !== null
+                  ? describe(watch)
                   : client.issueTicket
-                    ? describeForPlugin(started.watch)
-                    : `${describe(started.watch)} ${subscribeReminder(started.watch.watchId)}`,
+                    ? describeForPlugin(watch)
+                    : `${describe(watch)} ${subscribeReminder(watch.watchId)}`,
             },
           ],
-          structuredContent: started.watch,
+          structuredContent: watch,
         };
       } catch (error) {
         return failure(error);
@@ -472,7 +470,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     },
     async () => {
       try {
-        const watches = await client.list();
+        const watches = (await client.list()).map((watch) => watchViewSchema.parse(watch));
         const text =
           watches.length === 0
             ? "This connection has no watches."
@@ -494,7 +492,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     },
     async ({ watchId: id }) => {
       try {
-        const view = await client.get(id);
+        const view = watchViewSchema.parse(await client.get(id));
         return {
           content: [{ type: "text" as const, text: describe(view) }],
           structuredContent: view,
@@ -551,6 +549,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
         }
         if (paused !== undefined) view = await client.setPaused(id, paused);
         if (view === null) throw new McpWatchToolError("Pass paused, instructions or prefer.");
+        view = watchViewSchema.parse(view);
         return {
           content: [{ type: "text" as const, text: describe(view) }],
           structuredContent: view,

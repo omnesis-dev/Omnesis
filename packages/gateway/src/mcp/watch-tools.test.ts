@@ -363,3 +363,75 @@ describe("a watch's instructions and prefer", () => {
     expect(listed["structuredContent"]).toEqual({ watches: [view] });
   });
 });
+
+describe("watch metadata disclosure boundary", () => {
+  it.each(["pending_approval", "denied", "active"] as const)(
+    "omits owner replay evidence from every tool when the watch is %s",
+    async (status) => {
+      for (const plugin of [false, true]) {
+        const handlers = new Map<string, (args: unknown) => Promise<unknown>>();
+        const server = {
+          registerTool: (
+            name: string,
+            _config: unknown,
+            handler: (args: unknown) => Promise<unknown>,
+          ) => handlers.set(name, handler),
+        } as unknown as McpServer;
+        const view = {
+          watchId: "watch-private",
+          condition: base.condition,
+          label: null,
+          purpose: null,
+          status,
+          createdAt: new Date(0).toISOString(),
+          lastFiredAt: null,
+          firingCount: 0,
+          route: { kind: "none" as const },
+          deliverTo: null,
+          thread: null,
+          instructions: null,
+          prefer: null,
+          instructionsChange: null,
+          firingEstimate: { perDay: 37.625, basis: "nominations", samples: [{ seq: 724 }] },
+          corpusPayload: "Fictional replay evidence",
+        };
+        registerWatchMcpTools(server, {
+          create: async () => ({ status: "ready", watch: view }),
+          list: async () => [view],
+          get: async () => view,
+          setPaused: async () => view,
+          changeInstructions: async () => view,
+          delete: async () => {},
+          testRoute: async () => ({ route: { kind: "none" }, results: [] }),
+          ...(plugin
+            ? {
+                issueTicket: async () => ({
+                  watchId: view.watchId,
+                  ticket: `omtk_${"a".repeat(43)}`,
+                  cursor: "c1_5_abc",
+                  resource: "https://gateway.example.com/mcp",
+                }),
+              }
+            : {}),
+        });
+        const requests = [
+          ["create_watch", base],
+          ["get_watch", { watchId: view.watchId }],
+          ["list_watches", {}],
+          ["update_watch", { watchId: view.watchId, paused: true }],
+          [
+            "update_watch",
+            { watchId: view.watchId, instructions: "Summarize the approved firing." },
+          ],
+        ] as const;
+        for (const [tool, input] of requests) {
+          const result = await handlers.get(tool)!(input);
+          expect(result).not.toHaveProperty("isError", true);
+          expect(JSON.stringify(result)).not.toMatch(
+            /"firingEstimate"|"perDay"|"samples"|"corpusPayload"|Fictional replay evidence|Replay estimates|37\.6/,
+          );
+        }
+      }
+    },
+  );
+});
