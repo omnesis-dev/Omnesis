@@ -11,6 +11,7 @@
         "scripts/tailnet-helper/*.mjs",
         "scripts/tailnet-test/*.mjs",
         "scripts/blog/*.{mjs,ts}",
+        "scripts/i18n/*-audit.mjs",
         "bench/*.ts",
         "evals/universes/*/_build/*.mjs",
         "evals/universes/*/agent-demos/_build/*.mjs",
