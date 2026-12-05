@@ -678,11 +678,14 @@ omnesis storage cancel JOB_ID --yes</pre>
           represents you in the people graph; <code>omnesis self</code> shows the current values.
         </p>
         <p>
-          The portal shows its interface in English or Italian. A browser follows its own language
-          preferences until you choose a language under <strong>Settings → Language</strong>, which
-          this browser remembers. <code>omnesis config set /locale it</code> makes Italian the
-          default for every browser that has not chosen; the default, <code>auto</code>, leaves each
-          one on its own language preferences. Text without a translation stays in English.
+          The portal, gateway, browser extension, and CLI show their interface in English or
+          Italian. A browser follows its own language preferences until you choose a language under
+          <strong>Settings → Language</strong>, which this browser remembers.
+          <code>omnesis config set /locale it</code> makes Italian the default for every browser
+          that has not chosen; the default, <code>auto</code>, leaves each one on its own language
+          preferences. The CLI follows <code>--lang &lt;en|it&gt;</code>, <code>OMNESIS_LANG</code>,
+          or the system locale (<code>--json</code> output stays untranslated). Text without a
+          translation stays in English.
         </p>
         <p>
           In the portal every field says whether it is set in the file or falls back to a default,
