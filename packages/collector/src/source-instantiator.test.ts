@@ -4,9 +4,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { defineProvider, defineSource } from "@omnesis/source-sdk";
 import { AccountId, SourceType, ProviderType } from "@omnesis/types";
+import { AppleAccountResolver, resolveHostAppleAccount } from "@omnesis/provider-apple";
 import {
   setupSources,
   warnAboutUnreachableConfiguredSources,
@@ -1519,6 +1521,115 @@ describe("setupSources — an instantiation failure is reported, not swallowed",
           "fixture provider did not discover the configured account on this host; choose a device where that account is available",
       },
     ]);
+  });
+
+  // macOS 27 leaves MobileMeAccounts an empty dictionary while iCloud is
+  // signed in. A source of the apple provider that this host already ran for
+  // an account must keep passing the discovery check; an account this host
+  // never ran must still be refused.
+  describe("an Apple account the plist no longer names", () => {
+    /** The macOS accounts database with one signed-in Apple account. */
+    function writeAppleAccountsDatabase(path: string, username: string): void {
+      const db = new Database(path);
+      db.exec(`
+        CREATE TABLE ZACCOUNTTYPE (Z_PK INTEGER PRIMARY KEY, ZIDENTIFIER VARCHAR);
+        CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACCOUNTTYPE INTEGER,
+          ZPARENTACCOUNT INTEGER, ZACTIVE INTEGER, ZAUTHENTICATED INTEGER,
+          ZIDENTIFIER VARCHAR, ZUSERNAME VARCHAR);
+        INSERT INTO ZACCOUNTTYPE VALUES (1, 'com.apple.account.AppleAccount');
+      `);
+      db.prepare("INSERT INTO ZACCOUNT VALUES (1, 1, NULL, 1, 1, ?, ?)").run(
+        "0A1B2C3D-0000-4000-8000-00000000AAAA",
+        username,
+      );
+      db.close();
+    }
+
+    function appleFixture(create: ReturnType<typeof vi.fn>, accountsDatabase?: string) {
+      const plistPath = join(isolatedConfigDir, "MobileMeAccounts.plist");
+      writeFileSync(
+        plistPath,
+        '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict/></plist>\n',
+      );
+      // No accounts database unless the test writes one, as on a collector
+      // without full disk access; never the machine's own.
+      const accountsDir = join(isolatedConfigDir, "Accounts");
+      if (accountsDatabase) {
+        mkdirSync(accountsDir, { recursive: true });
+        writeAppleAccountsDatabase(join(accountsDir, "Accounts4.sqlite"), accountsDatabase);
+      }
+      return defineProvider({
+        provider: { id: "apple", name: "Apple" },
+        authType: "local",
+        discover: async (lifecycle) => [
+          resolveHostAppleAccount(
+            new AppleAccountResolver({ plistPath, accountsDatabase: { dir: accountsDir } }),
+            lifecycle?.configDir ?? isolatedConfigDir,
+          ),
+        ],
+        createContext: async () => ({}),
+        sources: [{ id: "apple-imessage", name: "iMessage", description: "x", create }],
+      });
+    }
+
+    it("keeps the account this host already syncs", async () => {
+      mkdirSync(join(isolatedConfigDir, "apple", "owner@example.com"), { recursive: true });
+      const create = vi.fn(async () => ({ sync: noopSync }));
+      const registered: RegisteredProvider[] = [];
+      const ctx = makeCtx(
+        [appleFixture(create)],
+        [makeDescriptor("apple-imessage", "apple")],
+        registered,
+      );
+
+      const failures = await setupSources(ctx, {
+        "apple-imessage:owner@example.com": { enabled: true },
+      });
+
+      expect(failures).toEqual([]);
+      expect(create).toHaveBeenCalledOnce();
+      expect(registered[0]?.sources[0]?.id).toBe("apple-imessage:owner@example.com");
+    });
+
+    it("accepts the Apple account the macOS accounts database names", async () => {
+      const create = vi.fn(async () => ({ sync: noopSync }));
+      const registered: RegisteredProvider[] = [];
+      const ctx = makeCtx(
+        [appleFixture(create, "owner@example.com")],
+        [makeDescriptor("apple-imessage", "apple")],
+        registered,
+      );
+
+      const failures = await setupSources(ctx, {
+        "apple-imessage:owner@example.com": { enabled: true },
+      });
+
+      expect(failures).toEqual([]);
+      expect(create).toHaveBeenCalledOnce();
+    });
+
+    it("still refuses an account this host never synced", async () => {
+      const create = vi.fn(async () => ({ sync: noopSync }));
+      const registered: RegisteredProvider[] = [];
+      const ctx = makeCtx(
+        [appleFixture(create)],
+        [makeDescriptor("apple-imessage", "apple")],
+        registered,
+      );
+
+      const failures = await setupSources(ctx, {
+        "apple-imessage:owner@example.com": { enabled: true },
+      });
+
+      expect(create).not.toHaveBeenCalled();
+      expect(failures).toEqual([
+        {
+          key: "apple-imessage:owner@example.com",
+          error:
+            "Apple did not discover the configured account on this host; choose a device where that account is available",
+        },
+      ]);
+    });
   });
 
   it("does not instantiate a provider child its own discovery marks unavailable", async () => {
