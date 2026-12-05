@@ -9,7 +9,9 @@ import { fakeSourceHost } from "@omnesis/source-sdk/testing";
 import { loadUniverse, resetActiveUniverseCache } from "@omnesis/providers-synth-common";
 import type { DocumentInput } from "@omnesis/types";
 
-const ACCOUNT = "demo-beeper.example";
+/** One source per network the fixture's Beeper has connected. */
+const ACCOUNTS = ["linkedin", "instagramgo", "whatsapp"];
+const ACCOUNT = "linkedin";
 const SOURCE_ID = `beeper:${ACCOUNT}`;
 const JANE_CHAT = "!linkedin-example-jane:beeper.example";
 
@@ -32,7 +34,7 @@ async function load() {
   return { definition: mod.default, controller: mod.getBeeperWrapsRealController };
 }
 
-async function createSource() {
+async function createSource(account = ACCOUNT) {
   const { definition, controller } = await load();
   const host = fakeSourceHost({
     configDir,
@@ -40,19 +42,19 @@ async function createSource() {
     // chats inside the history window.
     now: new Date("2031-06-01T00:00:00Z"),
   });
-  const ctx = await definition.createContext!({ accountId: ACCOUNT, host } as never);
+  const ctx = await definition.createContext!({ accountId: account, host } as never);
   const entry = definition.sources[0]!;
   const instance = await entry.create!(
     {
-      sourceId: SOURCE_ID,
-      providerId: `beeper:${ACCOUNT}`,
-      accountId: ACCOUNT,
+      sourceId: `beeper:${account}`,
+      providerId: `beeper:${account}`,
+      accountId: account,
       config: { historyDays: 365 },
       host,
     } as never,
     ctx,
   );
-  return { definition, entry, instance, ctrl: controller(SOURCE_ID)! };
+  return { definition, entry, instance, ctrl: controller(`beeper:${account}`)! };
 }
 
 /** Run one whole cycle, page by page, as the engine does. */
@@ -70,9 +72,9 @@ async function cycle(
   throw new Error("the cycle did not finish");
 }
 
-test("discovers the universe's inbox, and nothing in a universe without one", async () => {
+test("discovers one account per connected network, and nothing in a universe without Beeper", async () => {
   vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
-  expect(await (await load()).definition.discover?.({ configDir })).toEqual([ACCOUNT]);
+  expect(await (await load()).definition.discover?.({ configDir })).toEqual(ACCOUNTS);
 
   vi.resetModules();
   resetActiveUniverseCache();
@@ -80,25 +82,17 @@ test("discovers the universe's inbox, and nothing in a universe without one", as
   expect(await (await load()).definition.discover?.({ configDir })).toEqual([]);
 });
 
-test("every universe seeding Beeper names the inbox its fixture serves", async () => {
-  const { identify } = await import("@omnesis/provider-beeper");
+test("every universe seeding Beeper seeds the networks its fixture connects", async () => {
+  const { accountKey } = await import("@omnesis/provider-beeper");
   for (const name of ["default", "e2e-minimal"]) {
     const seeded = loadUniverse(name).manifest.sources.filter((s) => s.descriptorId === "beeper");
     expect(
       seeded.flatMap((s) => [...s.accountIds]),
       name,
-    ).toEqual([ACCOUNT]);
+    ).toEqual(ACCOUNTS);
   }
-  // The seeded id is the one a real sign-in to the fixture's Beeper user would produce.
-  expect(
-    identify([
-      {
-        accountID: "matrix",
-        bridge: { type: "matrix" },
-        user: { id: "@demo:beeper.example", username: "@demo" },
-      },
-    ]).accountId,
-  ).toBe(ACCOUNT);
+  // A seeded id is the one a real sign-in would give that Beeper account.
+  for (const account of ACCOUNTS) expect(accountKey(account)).toBe(account);
 });
 
 test("stays experimental and inherits no live path from the real source", async () => {
@@ -112,17 +106,16 @@ test("stays experimental and inherits no live path from the real source", async 
   expect(definition.sources[0]!.config).toBeUndefined();
 });
 
-test("runs the real source over the simulated server: networks, groups, archive, later posts", async () => {
+test("each network is its own source over the simulated server: its chats only, labelled, later posts", async () => {
   vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
-  const { instance, ctrl } = await createSource();
+  const { instance, ctrl } = await createSource("linkedin");
+  expect(instance.label).toBe("LinkedIn via Beeper");
 
   const first = await cycle(instance, null);
   expect(first.documents.map((d) => d.externalId).sort()).toEqual([
-    "!instagram-example-alex:beeper.example:2026-11-15",
     "!linkedin-example-carol:beeper.example:2026-10-02",
     `${JANE_CHAT}:2026-11-18`,
     `${JANE_CHAT}:2026-11-19`,
-    "!whatsapp-example-climbing:beeper.example:2026-11-10",
   ]);
   const byId = new Map(first.documents.map((d) => [d.externalId, d]));
   const jane = byId.get(`${JANE_CHAT}:2026-11-18`)!;
@@ -139,10 +132,16 @@ test("runs the real source over the simulated server: networks, groups, archive,
   expect(
     byId.get("!linkedin-example-carol:beeper.example:2026-10-02")!.metadata.extra,
   ).toMatchObject({ archived: true, network: "LinkedIn" });
-  const group = byId.get("!whatsapp-example-climbing:beeper.example:2026-11-10")!;
-  expect(group.title).toBe("WhatsApp group chat Climbing wall regulars — 2026-11-10");
-  expect(group.metadata.extra).toMatchObject({ isGroup: true, messageCount: 3 });
-  expect(group.metadata.tags).toEqual(["whatsapp"]);
+
+  // The WhatsApp network is another source, with its own chats and label.
+  const whatsapp = await createSource("whatsapp");
+  expect(whatsapp.instance.label).toBe("WhatsApp via Beeper");
+  const group = (await cycle(whatsapp.instance, null)).documents;
+  expect(group.map((d) => d.title)).toEqual([
+    "WhatsApp group chat Climbing wall regulars — 2026-11-10",
+  ]);
+  expect(group[0]!.metadata.extra).toMatchObject({ isGroup: true, messageCount: 3 });
+  expect(group[0]!.metadata.tags).toEqual(["whatsapp"]);
   // Nothing but reads ever reached the server.
   expect(ctrl.server.writes()).toEqual([]);
 
@@ -166,6 +165,8 @@ test("runs the real source over the simulated server: networks, groups, archive,
   ]);
   expect(later.documents[0]!.contentHash).toBe(jane.contentHash);
   expect(later.documents[1]!.content).toContain("Accepted, see you then.");
+  // The later posts are LinkedIn's alone.
+  expect((await cycle(whatsapp.instance, null)).documents).toHaveLength(1);
 
   await instance.dispose?.();
   expect((await load()).controller(SOURCE_ID)).toBeUndefined();

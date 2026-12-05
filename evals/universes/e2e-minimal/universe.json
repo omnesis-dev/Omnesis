@@ -218,7 +218,7 @@
     },
     {
       "descriptorId": "beeper",
-      "accountIds": ["demo-beeper.example"],
+      "accountIds": ["linkedin", "instagramgo", "whatsapp"],
       "device": "macbook"
     }
   ]

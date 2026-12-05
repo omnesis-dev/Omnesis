@@ -38,15 +38,25 @@ export interface StoredGrant {
   client_id?: string;
   expires_at?: string;
   scope?: string;
-  /** The Beeper identity named at sign-in, for the account's label. */
+  /** What the source is called: "LinkedIn via Beeper". */
   label?: string;
+  /** Beeper's own id for the account (one connected network) this source reads. */
+  beeper_account?: string;
+  /** The Beeper user the approval belongs to; sources sharing it share one token. */
+  inbox?: string;
   /** Set when Beeper answered 401 to the token: the operator must sign in again. */
   rejected_at?: string;
 }
 
 export function grantFromTokens(
   tokens: TokenSet,
-  base: { base_url: string; client_id?: string; label?: string },
+  base: {
+    base_url: string;
+    client_id?: string;
+    label?: string;
+    beeper_account?: string;
+    inbox?: string;
+  },
 ): StoredGrant {
   return {
     base_url: base.base_url,
@@ -57,6 +67,8 @@ export function grantFromTokens(
       : {}),
     ...(tokens.scope ? { scope: tokens.scope } : {}),
     ...(base.label ? { label: base.label } : {}),
+    ...(base.beeper_account ? { beeper_account: base.beeper_account } : {}),
+    ...(base.inbox ? { inbox: base.inbox } : {}),
   };
 }
 

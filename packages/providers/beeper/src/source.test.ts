@@ -27,7 +27,12 @@ const SOURCE_ID = SourceId("beeper:nova-beeper.example");
 
 function source(
   fake: FakeBeeper,
-  opts: { tuning?: Partial<BeeperTuning>; historyDays?: number; dataCutoff?: string } = {},
+  opts: {
+    tuning?: Partial<BeeperTuning>;
+    historyDays?: number;
+    dataCutoff?: string;
+    account?: string;
+  } = {},
 ): { src: BeeperSource; token: string } {
   const token = fake.issueToken();
   const src = new BeeperSource({
@@ -426,6 +431,59 @@ describe("Beeper sync: incremental", () => {
     expect(Object.keys(result.cursor.accounts?.[LINKEDIN_ACCOUNT.accountID]?.recent ?? {})).toEqual(
       ["!li-59:beeper.example"],
     );
+  });
+});
+
+describe("Beeper sync: one network is one source", () => {
+  test("a source reads only its own network, and its siblings read theirs", async () => {
+    const fake = populated();
+    const linkedin = source(fake, { account: LINKEDIN_ACCOUNT.accountID }).src;
+    const instagram = source(fake, { account: INSTAGRAM_ACCOUNT.accountID }).src;
+
+    const first = await cycle(linkedin, null);
+    expect(ids(first.docs)).toEqual([
+      "!li-maya:beeper.example:2026-03-07",
+      "!li-maya:beeper.example:2026-03-08",
+    ]);
+    expect(first.docs.every((d) => d.metadata.extra?.network === "LinkedIn")).toBe(true);
+    expect(Object.keys(first.cursor.accounts ?? {})).toEqual([LINKEDIN_ACCOUNT.accountID]);
+    const lists = fake.requests.filter((r) => r.path === "/v1/chats");
+    expect(lists.map((r) => r.query.accountIDs)).toEqual([LINKEDIN_ACCOUNT.accountID]);
+
+    expect(ids((await cycle(instagram, null)).docs)).toEqual([
+      "!ig-jamie:beeper.example:2026-03-09",
+    ]);
+
+    // New activity on Instagram is nothing to the LinkedIn source.
+    fake.chats
+      .get("!ig-jamie:beeper.example")!
+      .messages.push(msg("self", "2026-03-09T19:00:00.000Z", "Reply."));
+    expect((await cycle(linkedin, first.cursor)).docs).toEqual([]);
+  });
+
+  test("a sibling network logged out in Beeper is not this source's issue", async () => {
+    const fake = populated();
+    fake.accounts = [
+      MATRIX_ACCOUNT,
+      LINKEDIN_ACCOUNT,
+      { ...INSTAGRAM_ACCOUNT, status: "reconnect_required" },
+    ];
+    const linkedin = source(fake, { account: LINKEDIN_ACCOUNT.accountID }).src;
+    expect((await cycle(linkedin, null)).issues).toEqual([]);
+    const instagram = source(fake, { account: INSTAGRAM_ACCOUNT.accountID }).src;
+    expect((await cycle(instagram, null)).issues).toEqual([
+      expect.objectContaining({ code: "beeper-account-not-connected", subject: "Instagram" }),
+    ]);
+  });
+
+  test("a network removed from Beeper stops the source with what to do, and deletes nothing", async () => {
+    const fake = populated();
+    const { src } = source(fake, { account: INSTAGRAM_ACCOUNT.accountID });
+    const first = await cycle(src, null);
+    fake.accounts = [MATRIX_ACCOUNT, LINKEDIN_ACCOUNT];
+    const err = await failure(src.sync(first.cursor));
+    expect(err.kind).toBe("transient");
+    expect(err.remediation?.summary).toMatch(/connect the network in beeper again/i);
   });
 });
 

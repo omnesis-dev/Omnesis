@@ -4,9 +4,11 @@
 /**
  * The sync loop.
  *
- * A cycle walks each Beeper account's chat list in turn (one account per
- * connected network), ordered by last activity, newest first. Each account
- * keeps its own watermark: a network connected to Beeper later than the
+ * Beeper is a conduit, not a source: each network connected in it (LinkedIn,
+ * iMessage, Instagram) is a source of its own, created with the one Beeper
+ * account it reads. A cycle walks that account's chat list, ordered by last
+ * activity, newest first. (Created with no account, as tests do, it walks
+ * every account in turn.) Each account keeps its own watermark: a network connected to Beeper later than the
  * others arrives with history older than theirs, and one watermark for the
  * whole inbox would step over it. A walk pages back until it reaches the
  * floor: on a first sync the start of the history window, afterwards the
@@ -64,6 +66,11 @@ export interface BeeperSourceOptions {
   client: BeeperClient;
   providerId: ProviderId;
   sourceId: SourceId;
+  /**
+   * The Beeper account (one connected network) this source reads. A source is
+   * one network; without it every account is walked, which only tests do.
+   */
+  account?: string;
   historyDays?: number;
   dataCutoff?: string;
   /** Region hint for phone numbers that arrive without a country code. */
@@ -106,8 +113,11 @@ export class BeeperSource {
     if (!cur.pass) {
       // Also the cycle's check that Beeper is running and the token still works.
       const skipped = await this.loadAccounts(signal);
-      cur.pass = { queue: [...(this.accounts?.keys() ?? [])], skipped, truncated: 0 };
-      log.info(`Cycle start: ${cur.pass.queue.length} Beeper accounts to walk`);
+      const all = [...(this.accounts?.keys() ?? [])];
+      const own = this.opts.account;
+      if (own !== undefined && !all.includes(own)) throw accountGoneError(own);
+      cur.pass = { queue: own !== undefined ? [own] : all, skipped, truncated: 0 };
+      log.info(`Cycle start: ${cur.pass.queue.length} Beeper account(s) to walk`);
       return syncPage([], cur, { hasMore: true });
     }
 
@@ -355,6 +365,7 @@ export class BeeperSource {
   private issuesFor(pass: BeeperPass): SyncIssue[] {
     const issues: SyncIssue[] = [];
     for (const account of this.accounts?.values() ?? []) {
+      if (this.opts.account !== undefined && account.accountID !== this.opts.account) continue;
       const status = account.status?.trim();
       if (!status || status === "disabled" || HEALTHY_ACCOUNT_STATES.has(status)) continue;
       const network = account.network?.trim() || account.accountID;
@@ -396,6 +407,24 @@ export class BeeperSource {
     }
     return issues;
   }
+}
+
+/** The network this source reads is no longer connected in Beeper at all. */
+function accountGoneError(account: string): SyncError {
+  return new SyncError(
+    "transient",
+    `Beeper no longer lists the account this source reads (${account}). Connect the network in Beeper again.`,
+    {
+      remediation: {
+        summary: "Connect the network in Beeper again",
+        steps: [
+          "Open Beeper Desktop, go to Settings, Accounts, and connect the network this source reads.",
+          "If you removed it on purpose, remove this source in Omnesis; what it indexed stays until you do.",
+        ],
+        restartRequired: false,
+      },
+    },
+  );
 }
 
 /**

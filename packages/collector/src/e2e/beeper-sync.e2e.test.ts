@@ -11,8 +11,9 @@
  * real client, chat walk and normalizer over the in-memory Beeper server; only
  * the sign-in, the network and the clock the first history window is measured
  * from are replaced. Asserts, through a spawned gateway:
- *   - the first sync lands one document per chat per day across three networks,
- *     each labelled with its network, archived and group chats included;
+ *   - each network connected in Beeper is a source of its own (LinkedIn,
+ *     Instagram, WhatsApp), holding one document per chat per day, labelled
+ *     with its network, archived and group chats included;
  *   - the inbox owner resolves to the operator's self person, and a cast member
  *     is the person their email already names;
  *   - a closed Beeper is a transient failure naming the fix, never a sign-in
@@ -38,16 +39,20 @@ import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { BeeperWrapsRealController } from "@omnesis/provider-beeper-synth";
 import type { StatusChangeEvent } from "../sync-engine-types.js";
 
-const ACCOUNT = "demo-beeper.example";
-const SOURCE_ID = `beeper:${ACCOUNT}`;
+/** Each network the fixture's Beeper has connected is a source of its own. */
+const SOURCE_ID = "beeper:linkedin";
+const INSTAGRAM_ID = "beeper:instagramgo";
+const WHATSAPP_ID = "beeper:whatsapp";
+const ALL_IDS = [SOURCE_ID, INSTAGRAM_ID, WHATSAPP_ID];
 const JANE_CHAT = "!linkedin-example-jane:beeper.example";
 const GROUP_CHAT = "!whatsapp-example-climbing:beeper.example";
+const ALEX_DAY = "!instagram-example-alex:beeper.example:2026-11-15";
+const GROUP_DAY = `${GROUP_CHAT}:2026-11-10`;
+/** What the LinkedIn source holds after its first sync. */
 const FIRST_SYNC = [
-  "!instagram-example-alex:beeper.example:2026-11-15",
   "!linkedin-example-carol:beeper.example:2026-10-02",
   `${JANE_CHAT}:2026-11-18`,
   `${JANE_CHAT}:2026-11-19`,
-  `${GROUP_CHAT}:2026-11-10`,
 ];
 
 interface CastPerson {
@@ -102,14 +107,14 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
   let harness: SyntheticE2EHarness;
   let db: InstanceType<typeof Database>;
 
-  const docs = (): DocRow[] =>
+  const docs = (sourceId = SOURCE_ID): DocRow[] =>
     db
       .prepare(
         "SELECT id, external_id, title, content, content_hash, metadata FROM documents WHERE source_id = ? ORDER BY external_id",
       )
-      .all(SOURCE_ID) as DocRow[];
+      .all(sourceId) as DocRow[];
   const doc = (externalId: string): DocRow => {
-    const row = docs().find((d) => d.external_id === externalId);
+    const row = ALL_IDS.flatMap((id) => docs(id)).find((d) => d.external_id === externalId);
     if (!row) throw new Error(`no document ${externalId}`);
     return row;
   };
@@ -122,10 +127,10 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
          FROM document_people dp
          JOIN documents d ON d.id = dp.document_id
          JOIN people p ON p.id = dp.person_id
-         WHERE d.source_id = ? AND d.external_id = ?
+         WHERE d.source_id LIKE 'beeper:%' AND d.external_id = ?
          ORDER BY p.is_self DESC, p.canonical_name`,
       )
-      .all(SOURCE_ID, externalId) as Array<{ isSelf: number; name: string }>;
+      .all(externalId) as Array<{ isSelf: number; name: string }>;
   const cursorText = async () =>
     JSON.stringify(
       ((await getSyncState(harness.gatewayUrl, harness.apiKey, SOURCE_ID)) as { cursor?: unknown })
@@ -157,9 +162,9 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
       },
     });
     await harness.start();
-    expect(harness.getSourceIds()).toContain(SOURCE_ID);
+    for (const id of ALL_IDS) expect(harness.getSourceIds()).toContain(id);
     db = new Database(harness.getDbPath(), { readonly: true });
-    await harness.triggerSyncAndWait(SOURCE_ID, 60_000);
+    for (const id of ALL_IDS) await harness.triggerSyncAndWait(id, 60_000);
     await harness.waitForPeopleResolution(60_000);
   }, 240_000);
 
@@ -168,8 +173,10 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
     await harness?.destroy();
   }, 30_000);
 
-  test("the first sync lands one document per chat per day, labelled with its network", () => {
+  test("each network is its own source, holding one document per chat per day", () => {
     expect(docs().map((d) => d.external_id)).toEqual([...FIRST_SYNC].sort());
+    expect(docs(INSTAGRAM_ID).map((d) => d.external_id)).toEqual([ALEX_DAY]);
+    expect(docs(WHATSAPP_ID).map((d) => d.external_id)).toEqual([GROUP_DAY]);
     expect(doc(`${JANE_CHAT}:2026-11-18`).title).toBe(
       `LinkedIn chat with ${JANE.name} — 2026-11-18`,
     );
@@ -221,7 +228,7 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
     )) as { results?: Array<{ source_id: string; title: string }> };
     expect(res.results ?? []).toContainEqual(
       expect.objectContaining({
-        source_id: SOURCE_ID,
+        source_id: WHATSAPP_ID,
         title: "WhatsApp group chat Climbing wall regulars — 2026-11-10",
       }),
     );
@@ -302,6 +309,7 @@ describe("Beeper on a stable gateway", () => {
     expect(harness.getSourceIds()).not.toContain(SOURCE_ID);
     const { items } = await harness.gatewayJson<{ items: Array<{ id: string }> }>("/admin/sources");
     expect(items.map((s) => s.id)).not.toContain(SOURCE_ID);
+    for (const id of ALL_IDS) expect(items.map((s) => s.id)).not.toContain(id);
     // Its siblings in the same universe are there.
     expect(items.map((s) => s.id)).toContain("quo-messages:ORexample01");
   });

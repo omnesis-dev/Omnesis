@@ -147,37 +147,54 @@ export async function authenticateWith(
     fetchImpl: deps.fetchImpl,
   });
   const { accounts } = await withAuthFailure(() => client.listAccounts());
-  const { accountId, label } = identify(accounts);
-
-  if (session.accountId && accountId !== session.accountId) {
+  const inbox = identify(accounts).accountId;
+  const sources = sourcesFor(accounts);
+  if (sources.length === 0) {
+    throw new AuthFailure("unknown", "Beeper lists no connected account to read.", {
+      remedy: "Connect a chat network in Beeper Desktop, then add the source again.",
+    });
+  }
+  if (session.accountId && !sources.some((source) => source.accountId === session.accountId)) {
     throw new AuthFailure(
       "identity-mismatch",
-      `This sign-in reads the Beeper inbox ${accountId}, not ${session.accountId}.`,
+      `This Beeper does not list the account ${session.accountId}.`,
       {
         remedy:
-          "Sign in to Beeper Desktop as the original Beeper user, or add this inbox as a separate source.",
+          "Sign in to Beeper Desktop as the Beeper user that has this network connected, or connect the network in Beeper again.",
       },
     );
   }
 
-  try {
-    await writeGrant(
-      accountId,
-      grantFromTokens(tokens, { base_url: client.baseUrl, client_id: clientId, label }),
-      session.host.configDir,
-    );
-  } catch (err) {
-    throw new CredentialPersistError(BEEPER_FILE_KEY, accountId, err);
+  // One approval covers every network, so every source of this Beeper gets the
+  // new token: re-approving for one renews its siblings too.
+  for (const source of sources) {
+    try {
+      await writeGrant(
+        source.accountId,
+        grantFromTokens(tokens, {
+          base_url: client.baseUrl,
+          client_id: clientId,
+          label: source.label,
+          beeper_account: source.beeperAccount,
+          inbox,
+        }),
+        session.host.configDir,
+      );
+    } catch (err) {
+      throw new CredentialPersistError(BEEPER_FILE_KEY, source.accountId, err);
+    }
   }
-  const networks = accounts.map((a) => a.network?.trim() || a.accountID).join(", ");
-  log.info(`Connected Beeper inbox ${accountId} (${accounts.length} accounts: ${networks})`);
+  log.info(`Connected Beeper: ${sources.map((source) => source.label).join(", ")}`);
   const granted = (tokens.scope ?? "").split(/\s+/).filter(Boolean);
   const beyondRead = granted.filter((scope) => scope !== BEEPER_SCOPE);
   if (beyondRead.length > 0) {
     log.warn(`Beeper granted more than was asked for (${granted.join(" ")}); Omnesis only reads`);
   }
   return {
-    accounts: [{ accountId, state: { status: "connected" } }],
+    accounts: sources.map((source) => ({
+      accountId: source.accountId,
+      state: { status: "connected" as const },
+    })),
     ...(beyondRead.length > 0
       ? {
           notices: [
@@ -192,6 +209,46 @@ export async function authenticateWith(
         }
       : {}),
   };
+}
+
+/** One source per account connected in Beeper: the network is the source, Beeper the conduit. */
+export interface BeeperSourceAccount {
+  /** The Omnesis account id: Beeper's account id made safe for a path. */
+  accountId: string;
+  /** Beeper's own account id, as its API takes it. */
+  beeperAccount: string;
+  /** "LinkedIn via Beeper". */
+  label: string;
+}
+
+/** Beeper's account id as an Omnesis account id. */
+export function accountKey(beeperAccount: string): string {
+  const key = beeperAccount.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "");
+  return key || FALLBACK_ACCOUNT_ID;
+}
+
+export function sourcesFor(accounts: readonly BeeperAccount[]): BeeperSourceAccount[] {
+  const seen = new Set<string>();
+  const sources: BeeperSourceAccount[] = [];
+  const perNetwork = new Map<string, number>();
+  for (const account of accounts) {
+    const network = account.network?.trim() || account.bridge?.type?.trim() || "Chats";
+    perNetwork.set(network, (perNetwork.get(network) ?? 0) + 1);
+  }
+  for (const account of accounts) {
+    if (account.status === "disabled") continue;
+    const accountId = accountKey(account.accountID);
+    if (seen.has(accountId)) continue;
+    seen.add(accountId);
+    const network = account.network?.trim() || account.bridge?.type?.trim() || "Chats";
+    // Beeper's own Matrix chats are not "Beeper via Beeper".
+    const base = account.bridge?.type === "matrix" ? "Beeper chats" : `${network} via Beeper`;
+    // Two accounts on one network are told apart by the handle Beeper shows.
+    const handle = account.user?.username?.trim();
+    const label = (perNetwork.get(network) ?? 0) > 1 && handle ? `${base} (${handle})` : base;
+    sources.push({ accountId, beeperAccount: account.accountID, label });
+  }
+  return sources;
 }
 
 /**

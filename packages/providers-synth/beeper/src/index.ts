@@ -7,8 +7,8 @@
  * Spreads the REAL definition and gives it a client whose `fetch` is the
  * simulated Beeper Client API, so a synthetic gateway runs the production
  * client, chat walk and normalizer end to end, the read-only path guard
- * included. Only the sign-in and the clock are replaced: discovery reports the
- * universe's Beeper inbox, the OAuth step is the shared local fake, the
+ * included. Only the sign-in and the clock are replaced: discovery reports one
+ * account per network the universe's Beeper has connected, each its own source, the OAuth step is the shared local fake, the
  * context presents a token the simulated server issued, and the source
  * measures its first history window from the universe's fixture clock. The
  * state declaration is not inherited; the real source decodes its cursor
@@ -21,7 +21,7 @@ import realBeeper, { BeeperClient } from "@omnesis/provider-beeper";
 import { defineProvider } from "@omnesis/source-sdk";
 import { fakeLocalFlow, preDiscoveredAccounts } from "@omnesis/providers-synth-common";
 import {
-  beeperAccountId,
+  beeperSources,
   fixtureNow,
   registerController,
   simulatedAccessToken,
@@ -57,12 +57,22 @@ export default defineProvider<BeeperContext>({
   authType: "local",
   discover: () =>
     Promise.resolve(
-      universeHasBeeperCorpus() ? preDiscoveredAccounts(MARKER_KEY, [beeperAccountId()]) : [],
+      universeHasBeeperCorpus()
+        ? preDiscoveredAccounts(
+            MARKER_KEY,
+            beeperSources().map((source) => source.accountId),
+          )
+        : [],
     ),
   // A synthetic double spreads the real definition, so every auth entry point
   // the real source declares is overridden here, or a demo run would reach
   // for a real Beeper's sign-in.
-  authFlow: async () => fakeLocalFlow(MARKER_KEY, beeperAccountId()),
+  authFlow: async () => {
+    // One approval connects every network; the flow names the first.
+    const [first, ...rest] = beeperSources();
+    for (const source of rest) await fakeLocalFlow(MARKER_KEY, source.accountId);
+    return fakeLocalFlow(MARKER_KEY, first!.accountId);
+  },
   authenticate: undefined,
   cleanupCredentials: undefined,
   createContext: ({ accountId, host }) =>
@@ -70,6 +80,9 @@ export default defineProvider<BeeperContext>({
       accountId: String(accountId),
       configDir: host?.configDir,
       client: new BeeperClient(tokens, { fetchImpl }),
+      // In the fixture a network's Beeper account id is its Omnesis account id.
+      beeperAccount: String(accountId),
+      label: beeperSources().find((source) => source.accountId === String(accountId))?.label,
     }),
   credentialState: () => Promise.resolve({ status: "connected" as const }),
   disposeContext: async () => {},

@@ -13,8 +13,10 @@ import {
   authenticateWith,
   cleanupCredentials,
   discoverAccounts,
+  accountKey,
   FALLBACK_ACCOUNT_ID,
   identify,
+  sourcesFor,
 } from "./provider.js";
 import { resolveEndpoints } from "./oauth.js";
 import { BASE_URL, FakeBeeper, LINKEDIN_ACCOUNT, MATRIX_ACCOUNT } from "./testing/fake-beeper.js";
@@ -31,7 +33,12 @@ async function configDir(): Promise<string> {
   return dir;
 }
 
-const ACCOUNT = "nova-beeper.example";
+/** Who the fake inbox belongs to, and the three accounts connected in it. */
+const INBOX = "nova-beeper.example";
+const ACCOUNTS = ["matrix", "linkedin", "instagramgo"];
+const ACCOUNT = "linkedin";
+const connected = (ids: string[]) =>
+  ids.map((accountId) => ({ accountId, state: { status: "connected" } }));
 
 /** What the browser does with a loopback redirect: request it, and nothing else. */
 function browse(url: string): Promise<number> {
@@ -109,7 +116,7 @@ describe("Beeper sign-in", () => {
     const { session, asked } = scriptedSession({ configDir: dir, answer: viaLoopback(fake) });
     const result = await authenticateWith(session, { fetchImpl: fake.fetch });
 
-    expect(result.accounts).toEqual([{ accountId: ACCOUNT, state: { status: "connected" } }]);
+    expect(result.accounts).toEqual(connected(ACCOUNTS));
     // Beeper granted exactly what was asked for, so there is nothing to tell the operator.
     expect(result.notices).toBeUndefined();
     const challenge = asked[0];
@@ -124,10 +131,21 @@ describe("Beeper sign-in", () => {
     expect(url.searchParams.get("redirect_uri")).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/);
 
     const grant = await readGrant(ACCOUNT, dir);
-    expect(grant).toMatchObject({ base_url: BASE_URL, scope: "read", label: "@nova" });
+    // Each network is a source of its own, named for the network; Beeper is the conduit.
+    expect(grant).toMatchObject({
+      base_url: BASE_URL,
+      scope: "read",
+      label: "LinkedIn via Beeper",
+      beeper_account: "linkedin",
+      inbox: INBOX,
+    });
+    expect((await readGrant("matrix", dir))?.label).toBe("Beeper chats");
+    expect((await readGrant("instagramgo", dir))?.label).toBe("Instagram via Beeper");
+    // One approval, one token, shared by every network's source.
+    expect((await readGrant("instagramgo", dir))?.access_token).toBe(grant?.access_token);
     expect(grant?.access_token).toMatch(/^fake-token-/);
     expect(await grantState(ACCOUNT, dir)).toEqual({ status: "connected" });
-    expect(discoverAccounts(dir)).toEqual([ACCOUNT]);
+    expect(discoverAccounts(dir).sort()).toEqual([...ACCOUNTS].sort());
     expect(fake.writes()).toEqual([]);
     // The sign-in's own requests refuse redirects too, so a code is never resent elsewhere.
     expect(new Set(fake.requests.map((r) => r.redirect))).toEqual(new Set(["error"]));
@@ -162,7 +180,7 @@ describe("Beeper sign-in", () => {
       publicBaseUrl: "https://gateway.example",
     });
     const result = await authenticateWith(session, { fetchImpl: fake.fetch });
-    expect(result.accounts).toEqual([{ accountId: ACCOUNT, state: { status: "connected" } }]);
+    expect(result.accounts).toEqual(connected(ACCOUNTS));
     expect(result.notices).toHaveLength(1);
     expect(result.notices![0].title).toMatch(/more than read access/);
     expect(result.notices![0].detail).toContain('"read write"');
@@ -227,14 +245,14 @@ describe("Beeper sign-in", () => {
       configDir: dir,
       answer: viaHost(fake),
       publicBaseUrl: "https://gateway.example",
-      accountId: "someone-else-beeper.example",
+      accountId: "whatsapp",
     });
     const err = await failureFrom(authenticateWith(session, { fetchImpl: fake.fetch }));
     expect(err.code).toBe("identity-mismatch");
     expect(discoverAccounts(dir)).toEqual([]);
   });
 
-  test("cleanup removes only the named account", async () => {
+  test("re-approving for one network renews the token of every network's source", async () => {
     const dir = await configDir();
     const fake = new FakeBeeper();
     const first = scriptedSession({
@@ -243,18 +261,81 @@ describe("Beeper sign-in", () => {
       publicBaseUrl: "https://gateway.example",
     });
     await authenticateWith(first.session, { fetchImpl: fake.fetch });
-    fake.accounts = [
-      { ...MATRIX_ACCOUNT, user: { id: "@juno:beeper.example", username: "@juno", isSelf: true } },
-    ];
-    const second = scriptedSession({
+    const before = (await readGrant("instagramgo", dir))?.access_token;
+    const again = scriptedSession({
+      configDir: dir,
+      answer: viaHost(fake),
+      publicBaseUrl: "https://gateway.example",
+      accountId: ACCOUNT,
+    });
+    await authenticateWith(again.session, { fetchImpl: fake.fetch });
+    const after = (await readGrant("instagramgo", dir))?.access_token;
+    expect(after).not.toBe(before);
+    expect(after).toBe((await readGrant(ACCOUNT, dir))?.access_token);
+  });
+
+  test("cleanup removes only the named network's source", async () => {
+    const dir = await configDir();
+    const fake = new FakeBeeper();
+    const { session } = scriptedSession({
       configDir: dir,
       answer: viaHost(fake),
       publicBaseUrl: "https://gateway.example",
     });
-    await authenticateWith(second.session, { fetchImpl: fake.fetch });
-    expect(discoverAccounts(dir).sort()).toEqual(["juno-beeper.example", ACCOUNT]);
+    await authenticateWith(session, { fetchImpl: fake.fetch });
     await cleanupCredentials(ACCOUNT, dir);
-    expect(discoverAccounts(dir)).toEqual(["juno-beeper.example"]);
+    expect(discoverAccounts(dir).sort()).toEqual(["instagramgo", "matrix"]);
+  });
+
+  test("a Beeper with no connected account adds nothing", async () => {
+    const dir = await configDir();
+    const fake = new FakeBeeper();
+    fake.accounts = [];
+    const { session } = scriptedSession({
+      configDir: dir,
+      answer: viaHost(fake),
+      publicBaseUrl: "https://gateway.example",
+    });
+    const err = await failureFrom(authenticateWith(session, { fetchImpl: fake.fetch }));
+    expect(err.message).toMatch(/no connected account/);
+    expect(discoverAccounts(dir)).toEqual([]);
+  });
+});
+
+describe("sourcesFor", () => {
+  test("names each network's source, skips a disabled account, and tells two of one network apart", () => {
+    const accounts = [
+      toAccount(MATRIX_ACCOUNT),
+      toAccount(LINKEDIN_ACCOUNT),
+      { ...toAccount(LINKEDIN_ACCOUNT), accountID: "linkedin.second/odd id", status: "disabled" },
+      {
+        ...toAccount(LINKEDIN_ACCOUNT),
+        accountID: "instagramgo.1",
+        network: "Instagram",
+        user: { id: "@a:beeper.example", username: "first" },
+      },
+      {
+        ...toAccount(LINKEDIN_ACCOUNT),
+        accountID: "instagramgo.2",
+        network: "Instagram",
+        user: { id: "@b:beeper.example", username: "second" },
+      },
+    ];
+    expect(sourcesFor(accounts)).toEqual([
+      { accountId: "matrix", beeperAccount: "matrix", label: "Beeper chats" },
+      { accountId: "linkedin", beeperAccount: "linkedin", label: "LinkedIn via Beeper" },
+      {
+        accountId: "instagramgo.1",
+        beeperAccount: "instagramgo.1",
+        label: "Instagram via Beeper (first)",
+      },
+      {
+        accountId: "instagramgo.2",
+        beeperAccount: "instagramgo.2",
+        label: "Instagram via Beeper (second)",
+      },
+    ]);
+    expect(accountKey("imessage_ab/c d")).toBe("imessage_ab-c-d");
   });
 });
 
@@ -282,7 +363,7 @@ describe("resolveEndpoints", () => {
 describe("identify", () => {
   test("keys the inbox by the Beeper user's own id, made safe for a path", () => {
     expect(identify([LINKEDIN_ACCOUNT, MATRIX_ACCOUNT].map(toAccount))).toEqual({
-      accountId: ACCOUNT,
+      accountId: INBOX,
       label: "@nova",
     });
   });

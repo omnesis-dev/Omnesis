@@ -39,13 +39,12 @@ const fixtureMessageSchema = z.object({
 
 const fixtureSchema = z
   .object({
-    /** The Omnesis account id of the inbox: the Beeper user id made safe for a path. */
-    accountId: z.string().regex(/^[A-Za-z0-9._-]+$/),
     owner: z.object({ userId: z.string().min(1), username: z.string().min(1) }),
     accounts: z
       .array(
         z.object({
-          accountID: z.string().min(1),
+          /** Beeper's account id; also the Omnesis account id of that network's source. */
+          accountID: z.string().regex(/^[A-Za-z0-9._-]+$/),
           network: z.string().min(1),
           bridgeType: z.string().min(1),
           status: z.string().optional(),
@@ -102,9 +101,12 @@ export function universeHasBeeperCorpus(): boolean {
   }
 }
 
-/** The account id of the inbox the universe connects. */
-export function beeperAccountId(): string {
-  return loadBeeperFixture().accountId;
+/** One source per network the universe's Beeper has connected: its account id and its label. */
+export function beeperSources(): Array<{ accountId: string; label: string }> {
+  return loadBeeperFixture().accounts.map((account) => ({
+    accountId: account.accountID,
+    label: `${account.network} via Beeper`,
+  }));
 }
 
 /**
@@ -239,7 +241,7 @@ export function unregisterController(sourceId: string): void {
   controllers.delete(sourceId);
 }
 
-/** The controller of a fully qualified `beeper:<account id>` source. */
+/** The controller of a fully qualified `beeper:<account id>` source; every network shares one server. */
 export function getBeeperWrapsRealController(
   sourceId: string,
 ): BeeperWrapsRealController | undefined {
