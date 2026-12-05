@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import { createWriteStream, open } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -13,6 +15,11 @@ import {
   REFERENCE_MODEL,
   runWithEmbeddingRuntime,
 } from "./with-test-embedder.mjs";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal();
+  return { ...fs, createWriteStream: vi.fn(fs.createWriteStream) };
+});
 
 const roots = [];
 const servers = [];
@@ -290,6 +297,68 @@ test("abandons a transfer that stops delivering bytes and downloads it again", a
   expect(lines[1]).toContain("attempt 2 of 3: no data for 50 ms after 20 bytes; retrying");
   expect(lines[2]).toMatch(/^\[embedder\] downloaded fixture\.gguf: 42 bytes in \d+ ms\n$/);
   expect(await readdir(root)).toEqual([model.file]);
+});
+
+test("rejects a malformed response body before allocating an output file", async () => {
+  const root = await scratch();
+  const previousWrites = vi.mocked(createWriteStream).mock.calls.length;
+  await expect(
+    fetchModel(root, {
+      model,
+      attempts: 1,
+      fetchImpl: async () => ({ ok: true, body: {}, headers: new Headers() }),
+    }),
+  ).rejects.toThrow("transfer failed after 0 bytes");
+  expect(createWriteStream).toHaveBeenCalledTimes(previousWrites);
+  expect(await readdir(root)).toEqual([]);
+});
+
+test("joins an aborted file open before removing the partial download", async () => {
+  const root = await scratch();
+  const actualFs = await vi.importActual("node:fs");
+  let releaseOpen;
+  let opened;
+  const opening = new Promise((resolve) => {
+    opened = resolve;
+  });
+  let abort;
+  const aborted = new Promise((resolve) => {
+    abort = resolve;
+  });
+  let output;
+  vi.mocked(createWriteStream).mockImplementationOnce((path, options) => {
+    output = actualFs.createWriteStream(path, {
+      ...options,
+      fs: {
+        ...actualFs,
+        open(...args) {
+          releaseOpen = () => open(...args);
+          opened();
+        },
+      },
+    });
+    return output;
+  });
+  const failure = fetchModel(root, {
+    model,
+    fetchImpl: async (_url, { signal }) => {
+      signal.addEventListener("abort", abort, { once: true });
+      return stalledResponse();
+    },
+    attempts: 1,
+    stallMs: 50,
+    writeStderr: () => {},
+  });
+  // Observe the rejection immediately while keeping the real file open pending.
+  const rejected = expect(failure).rejects.toThrow("no data for 50 ms");
+  await opening;
+  const closed = new Promise((resolve) => output.once("close", resolve));
+  await aborted;
+  await nextTurn();
+  releaseOpen();
+  await closed;
+  await rejected;
+  expect(await readdir(root)).toEqual([]);
 });
 
 test("a download that keeps stalling fails naming its URL, limit and attempts", async () => {
