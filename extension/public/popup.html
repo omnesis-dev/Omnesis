@@ -11,13 +11,14 @@
       <img class="brand-logo" src="icons/icon-128.png" alt="" />
       <div>
         <div class="brand-title">Omnesis</div>
-        <div class="brand-sub">Browser capture</div>
+        <div class="brand-sub" data-i18n="chrome.brandSub">Browser capture</div>
       </div>
       <div class="brand-actions">
         <button
           id="tell-omnesis"
           class="icon-action"
           type="button"
+          data-i18n-attr="aria-label:chrome.tellOmnesis,title:chrome.tellOmnesis"
           aria-label="Tell Omnesis"
           title="Tell Omnesis"
           hidden
@@ -43,41 +44,51 @@
       <span id="state">…</span>
     </div>
 
-    <p class="popup-connect-intro">
+    <p class="popup-connect-intro" data-i18n="chrome.popup.connectIntro">
       Save the pages you read to your private index. Connect with a pairing code or your Omnesis
       account.
     </p>
 
     <p id="warn" class="warn-banner" role="alert"></p>
-    <button id="ack-warning" class="secondary" type="button" hidden>
+    <button
+      id="ack-warning"
+      class="secondary"
+      type="button"
+      data-i18n="chrome.popup.ackWarning"
+      hidden
+    >
       Dismiss past-loss notice
     </button>
 
     <button id="open-options" class="secondary" type="button">
-      <span class="popup-unpaired-label">Connect browser</span>
-      <span class="popup-paired-label">Settings</span>
-      <span class="popup-recovery-label">Review connection</span>
+      <span class="popup-unpaired-label" data-i18n="chrome.popup.connectBrowser"
+        >Connect browser</span
+      >
+      <span class="popup-paired-label" data-i18n="chrome.popup.settings">Settings</span>
+      <span class="popup-recovery-label" data-i18n="chrome.popup.reviewConnection"
+        >Review connection</span
+      >
     </button>
 
     <dl class="kv">
-      <dt>Gateway</dt>
+      <dt data-i18n="chrome.popup.labelGateway">Gateway</dt>
       <dd id="gateway">—</dd>
-      <dt>Pending uploads</dt>
+      <dt data-i18n="chrome.popup.labelPending">Pending uploads</dt>
       <dd id="queue">—</dd>
-      <dt>Current page</dt>
-      <dd id="current-page">checking…</dd>
-      <dt>Last page synced</dt>
+      <dt data-i18n="chrome.popup.labelCurrentPage">Current page</dt>
+      <dd id="current-page" data-i18n="chrome.checking">checking…</dd>
+      <dt data-i18n="chrome.popup.labelLastSync">Last page synced</dt>
       <dd id="last-sync">—</dd>
     </dl>
 
     <details class="connection-details">
-      <summary>Connection details</summary>
+      <summary data-i18n="chrome.popup.connectionDetails">Connection details</summary>
       <dl class="kv diagnostics">
-        <dt>Gateway checked</dt>
+        <dt data-i18n="chrome.popup.labelChecked">Gateway checked</dt>
         <dd id="last-checked">—</dd>
-        <dt>Paired</dt>
+        <dt data-i18n="chrome.popup.labelPaired">Paired</dt>
         <dd id="paired-since">—</dd>
-        <dt>Can index pages</dt>
+        <dt data-i18n="chrome.popup.labelScope">Can index pages</dt>
         <dd id="scope">—</dd>
       </dl>
     </details>
@@ -86,7 +97,7 @@
     <div id="exclude-wrap" class="controls" hidden>
       <button id="exclude-site" class="secondary chip" type="button"></button>
       <p id="exclude-done" class="exclude-done" hidden></p>
-      <p class="hint">
+      <p class="hint" data-i18n="chrome.popup.excludeHint">
         Excluded domains and pauses are shared by every browser paired to this gateway.
       </p>
     </div>
@@ -95,15 +106,24 @@
     <div id="screenshots-wrap" class="controls" hidden>
       <label class="consent" for="screenshots-toggle">
         <input id="screenshots-toggle" type="checkbox" />
-        Save a screenshot of each page
+        <span data-i18n="chrome.popup.screenshotsLabel">Save a screenshot of each page</span>
       </label>
-      <p class="hint">
+      <p class="hint" data-i18n="chrome.popup.screenshotsHint">
         The visible part of the page, shared by every paired browser. Screenshots are not redacted
         like text; each is deleted with its page.
       </p>
       <div id="screenshots-grant" hidden>
-        <p class="hint">Chrome has not allowed this browser to take screenshots yet.</p>
-        <button id="allow-screenshots" class="secondary" type="button">Allow screenshots</button>
+        <p class="hint" data-i18n="chrome.popup.screenshotsNotAllowed">
+          Chrome has not allowed this browser to take screenshots yet.
+        </p>
+        <button
+          id="allow-screenshots"
+          class="secondary"
+          type="button"
+          data-i18n="chrome.popup.allowScreenshots"
+        >
+          Allow screenshots
+        </button>
       </div>
     </div>
 
@@ -112,7 +132,10 @@
 
     <!-- Recent-synced proof-of-life. Populated from the durable delivery log. -->
     <details id="recent-wrap" class="recent" hidden>
-      <summary>Recently synced pages <span id="recent-count" class="muted"></span></summary>
+      <summary>
+        <span data-i18n="chrome.popup.recentSummary">Recently synced pages</span>
+        <span id="recent-count" class="muted"></span>
+      </summary>
       <ul id="recent-list" class="recent-list"></ul>
     </details>
 

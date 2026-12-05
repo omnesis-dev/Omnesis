@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { et } from "../i18n/index.js";
 import { normalizeGatewayUrl } from "../push/index.js";
 import { normalizeProfileLabel } from "./storage.js";
 import type { OptionsToSwMessage, PairingStateAck } from "./messages.js";
@@ -27,7 +28,7 @@ export async function commitBrowserPairing(
     pairingCode,
     profileLabel,
   })) as PairingStateAck | undefined;
-  if (!ack?.ok) throw new Error(ack?.reason ?? "the extension could not save the pairing");
+  if (!ack?.ok) throw new Error(ack?.reason ?? et("chrome.actions.couldNotSavePairing"));
   return ack.warning ?? null;
 }
 
@@ -39,13 +40,13 @@ export async function saveBrowserProfileLabel(
   const profileLabel = validatedProfileLabel(rawProfileLabel);
   const ack = (await actions.send({ type: "set-profile-label", profileLabel })) as
     PairingStateAck | undefined;
-  if (!ack?.ok) throw new Error(ack?.reason ?? "the extension could not save the profile name");
+  if (!ack?.ok) throw new Error(ack?.reason ?? et("chrome.actions.couldNotSaveProfile"));
 }
 
 /** Ask the worker to clear the credential and permission as one ordered transition. */
 export async function unpairBrowser(actions: PairingActions): Promise<string | null> {
   const ack = (await actions.send({ type: "unpair" })) as PairingStateAck | undefined;
-  if (!ack?.ok) throw new Error(ack?.reason ?? "background worker unavailable");
+  if (!ack?.ok) throw new Error(ack?.reason ?? et("chrome.workerUnavailable"));
   return ack.warning ?? null;
 }
 
@@ -53,7 +54,7 @@ export async function unpairBrowser(actions: PairingActions): Promise<string | n
 export async function revokeUnpairedCaptureAccess(actions: PairingActions): Promise<string | null> {
   const ack = (await actions.send({ type: "revoke-capture-access" })) as
     PairingStateAck | undefined;
-  if (!ack?.ok) throw new Error(ack?.reason ?? "background worker unavailable");
+  if (!ack?.ok) throw new Error(ack?.reason ?? et("chrome.workerUnavailable"));
   return ack.warning ?? null;
 }
 
@@ -75,14 +76,14 @@ export async function withBestEffortRefresh<T>(
 export async function grantCaptureAccess(actions: PairingActions): Promise<void> {
   await actions.requestPermission();
   const ack = (await actions.send({ type: "check-now" })) as PairingStateAck | undefined;
-  if (!ack?.ok) throw new Error(ack?.reason ?? "the extension could not activate page capture");
+  if (!ack?.ok) throw new Error(ack?.reason ?? et("chrome.actions.couldNotActivateCapture"));
 }
 
 function validatedProfileLabel(rawProfileLabel: string): string {
   const profileLabel = normalizeProfileLabel(rawProfileLabel);
   if (profileLabel) return profileLabel;
-  if (!rawProfileLabel.trim()) throw new Error("Enter this Chrome profile's name.");
-  throw new Error("Chrome profile name is too long.");
+  if (!rawProfileLabel.trim()) throw new Error(et("chrome.options.enterProfileName"));
+  throw new Error(et("chrome.options.profileNameTooLong"));
 }
 
 /** Load both Options views without leaking an unhandled startup rejection. */
