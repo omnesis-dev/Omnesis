@@ -104,7 +104,7 @@ child.once('message',({port})=>{
       expect(outcome.failure).toBe("cancelled");
       expect(outcome.cleanupFailure).toBeUndefined();
       expect(outcome.output).toContain("invented update ready");
-      // See #1614 — TCP self-connections are not evidence of a live descendant.
+      // TCP self-connections are not evidence of a live descendant.
       await assertListenerReleased(port);
     } finally {
       abort.abort();
