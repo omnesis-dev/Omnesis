@@ -14,6 +14,7 @@ import { defineProvider } from "@omnesis/source-sdk";
 import { unavailableStorePage } from "./store-unavailable.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
 import { AppleProvider } from "./provider.js";
+import { AppleAccountResolver, resolveHostAppleAccount } from "./account-resolver.js";
 import { appleFileReadAccess, probeAppleStoresReadAccess } from "./read-access.js";
 import { AppleNotesSource } from "./notes.js";
 import { AppleRemindersSource } from "./reminders.js";
@@ -94,6 +95,11 @@ function storeUnavailable<TCursor extends SyncCursor>(
 }
 
 export { AppleProvider } from "./provider.js";
+export {
+  AppleAccountResolver,
+  appleAccountsRecordedOnHost,
+  resolveHostAppleAccount,
+} from "./account-resolver.js";
 export { AppleNotesSource } from "./notes.js";
 export { AppleRemindersSource } from "./reminders.js";
 export { AppleIMessageSource } from "./imessage.js";
@@ -114,14 +120,14 @@ const APPLE_DATABASE_PATHS = [
   VOICEMAIL_DB_PATH,
 ] as const;
 
-/** Discover the local Apple account only when one of the requested stores exists. */
-async function discoverAppleAccounts(paths: readonly string[]): Promise<string[]> {
+/**
+ * Discover the local Apple account only when one of the requested stores
+ * exists. The account is the iCloud account MobileMeAccounts names, else the
+ * one this host already syncs, else `local`; see `resolveHostAppleAccount`.
+ */
+function discoverAppleAccounts(paths: readonly string[], configDir: string | undefined): string[] {
   if (process.platform !== "darwin" || !paths.some((path) => existsSync(path))) return [];
-  const provider = new AppleProvider();
-  await provider.initialize();
-  const accountId = provider.accountId ?? "local";
-  await provider.disconnect();
-  return [String(accountId)];
+  return [resolveHostAppleAccount(new AppleAccountResolver(), configDir ?? DEFAULT_CONFIG_DIR)];
 }
 
 /**
@@ -211,8 +217,8 @@ export default defineProvider<AppleContext>({
   // "add another" that can only dead-end.
   singleInstance: true,
 
-  async discover() {
-    return discoverAppleAccounts(APPLE_DATABASE_PATHS);
+  discover(ctx) {
+    return Promise.resolve(discoverAppleAccounts(APPLE_DATABASE_PATHS, ctx?.configDir));
   },
 
   async createContext({ accountId, dataCutoff, host }) {
@@ -255,7 +261,7 @@ export default defineProvider<AppleContext>({
         imageDataUri: appleNotesIconDataUri,
       },
       documentEventProfile: appleNotesDocumentProfile,
-      discover: async () => discoverAppleAccounts([NOTES_DB_PATH]),
+      discover: (ctx) => Promise.resolve(discoverAppleAccounts([NOTES_DB_PATH], ctx?.configDir)),
       async create({ sourceId, providerId, dataCutoff }, ctx) {
         const probeReadAccess = appleFileReadAccess(ctx.provider.notesDbFilePath);
         if (!ctx.provider.hasNotes) {

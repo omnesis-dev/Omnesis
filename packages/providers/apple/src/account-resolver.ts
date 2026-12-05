@@ -21,6 +21,12 @@
  *      to one of the MobileMeAccounts UUIDs and surface the right
  *      `accountEmail` to the source.
  *
+ *   3. The host's Apple account for discovery (`resolveHostAppleAccount`):
+ *      the plist's primary account, else the one account this host has
+ *      already run Apple sources for, else `local`. macOS 27 leaves the
+ *      plist an empty dictionary while iCloud is signed in, so the plist
+ *      alone can no longer be trusted to name an account that is there.
+ *
  * Pulled out of the original 653-line `AppleProvider` class.
  * Kept dependency-free so a test that needs to stub
  * the iCloud-account map can construct one without touching the
@@ -28,6 +34,8 @@
  */
 
 import { execSync } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
 import { AccountId } from "@omnesis/types";
 import type { Db } from "./db-helpers/internal.js";
@@ -38,40 +46,50 @@ const log = createLogger("provider:apple:accounts");
 const MOBILE_ME_PLIST = `${process.env.HOME ?? "~"}/Library/Preferences/MobileMeAccounts.plist`;
 
 /**
+ * The AccountUUID → AccountID map in a MobileMeAccounts plist already
+ * converted to JSON. A plist with no `Accounts` array — including the empty
+ * dictionary macOS 27 writes — yields an empty map.
+ */
+export function parseMobileMeAccountsJson(json: string): Map<string, string> {
+  const result = new Map<string, string>();
+  const parsed = JSON.parse(json) as { Accounts?: unknown } | null;
+  if (!parsed || !Array.isArray(parsed.Accounts)) return result;
+  for (const entry of parsed.Accounts) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    const id = typeof e.AccountID === "string" ? e.AccountID : undefined;
+    const uuid = typeof e.AccountUUID === "string" ? e.AccountUUID : undefined;
+    if (id && uuid) result.set(uuid.toUpperCase(), id);
+  }
+  return result;
+}
+
+/**
  * Parse MobileMeAccounts via `plutil -convert json`, the structured path.
  * Returns an empty Map on any failure so the caller can fall back to the
  * regex parser.
  */
-function parseMobileMeAccountsViaPlutil(): Map<string, string> {
-  const result = new Map<string, string>();
+function parseMobileMeAccountsViaPlutil(plistPath: string): Map<string, string> {
   try {
-    const json = execSync(`plutil -convert json -o - "${MOBILE_ME_PLIST}" 2>/dev/null`, {
+    const json = execSync(`plutil -convert json -o - "${plistPath}" 2>/dev/null`, {
       encoding: "utf-8",
       timeout: 5000,
     });
-    const parsed = JSON.parse(json) as { Accounts?: unknown };
-    if (!Array.isArray(parsed.Accounts)) return result;
-    for (const entry of parsed.Accounts) {
-      if (!entry || typeof entry !== "object") continue;
-      const e = entry as Record<string, unknown>;
-      const id = typeof e.AccountID === "string" ? e.AccountID : undefined;
-      const uuid = typeof e.AccountUUID === "string" ? e.AccountUUID : undefined;
-      if (id && uuid) result.set(uuid.toUpperCase(), id);
-    }
+    return parseMobileMeAccountsJson(json);
   } catch {
     // plutil missing, plist absent, JSON malformed — fall back.
+    return new Map();
   }
-  return result;
 }
 
 /**
  * Legacy `defaults read` regex parser. Kept as a defence-in-depth fallback
  * so a future plutil hiccup doesn't completely break account attribution.
  */
-function parseMobileMeAccountsViaDefaults(): Map<string, string> {
+function parseMobileMeAccountsViaDefaults(domain: string): Map<string, string> {
   const result = new Map<string, string>();
   try {
-    const output = execSync("defaults read MobileMeAccounts Accounts 2>/dev/null", {
+    const output = execSync(`defaults read "${domain}" Accounts 2>/dev/null`, {
       encoding: "utf-8",
       timeout: 5000,
     });
@@ -90,12 +108,25 @@ function parseMobileMeAccountsViaDefaults(): Map<string, string> {
 }
 
 export class AppleAccountResolver {
+  private readonly plistPath: string;
+  /**
+   * What `defaults read` is pointed at: the preference domain for the real
+   * plist, so a value cfprefsd holds but has not flushed is still seen, and
+   * the file itself for any other path.
+   */
+  private readonly defaultsDomain: string;
+
+  constructor(opts?: { plistPath?: string }) {
+    this.plistPath = opts?.plistPath ?? MOBILE_ME_PLIST;
+    this.defaultsDomain = opts?.plistPath ?? "MobileMeAccounts";
+  }
+
   /**
    * Parse all iCloud accounts from MobileMeAccounts.
    * Returns a map of AccountUUID → AccountID (email).
    */
   resolveAllICloudAccounts(): Map<string, string> {
-    const fromPlutil = parseMobileMeAccountsViaPlutil();
+    const fromPlutil = parseMobileMeAccountsViaPlutil(this.plistPath);
     if (fromPlutil.size > 0) {
       log.debug("Resolved iCloud accounts via plutil", {
         count: fromPlutil.size,
@@ -104,7 +135,7 @@ export class AppleAccountResolver {
       return fromPlutil;
     }
 
-    const fromDefaults = parseMobileMeAccountsViaDefaults();
+    const fromDefaults = parseMobileMeAccountsViaDefaults(this.defaultsDomain);
     if (fromDefaults.size > 0) {
       log.debug("Resolved iCloud accounts via defaults fallback", {
         count: fromDefaults.size,
@@ -114,11 +145,10 @@ export class AppleAccountResolver {
     }
 
     log.info(
-      "Could not resolve iCloud accounts from MobileMeAccounts — Apple " +
-        "items will be tagged with accountId=local. " +
-        "If you are signed into iCloud, check that " +
-        "~/Library/Preferences/MobileMeAccounts.plist exists and that " +
-        "your terminal has Full Disk Access.",
+      "Could not resolve iCloud accounts from MobileMeAccounts — macOS 27 " +
+        "leaves it empty even while iCloud is signed in. Discovery uses the " +
+        "Apple account this host already syncs, if any; otherwise new Apple " +
+        "items are tagged with accountId=local.",
     );
     return new Map();
   }
@@ -156,4 +186,68 @@ export class AppleAccountResolver {
       return null;
     }
   }
+}
+
+/**
+ * The provider directory the collector keeps under its config root. The host
+ * gives each account it instantiates a source for a state directory at
+ * `<configDir>/<provider>/<account>`, so the entries here are the Apple
+ * accounts this host has already run sources for.
+ */
+const APPLE_STATE_DIR = "apple";
+
+/** The account id Apple sources use when no iCloud account is known. */
+export const LOCAL_APPLE_ACCOUNT = "local";
+
+/**
+ * The Apple accounts this host has already run sources for, read from the
+ * account state directories under `<configDir>/apple/`. `local` is left out:
+ * it is the fallback, not an account. Empty when the directory is absent.
+ */
+export function appleAccountsRecordedOnHost(configDir: string): string[] {
+  try {
+    return readdirSync(join(configDir, APPLE_STATE_DIR), { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== LOCAL_APPLE_ACCOUNT,
+      )
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The account Apple discovery reports for this host.
+ *
+ * The MobileMeAccounts plist decides when it names an account. When it names
+ * none — macOS 27 writes it as an empty dictionary even while iCloud is signed
+ * in — the account this host already runs Apple sources for is still the right
+ * one: every Apple source reads the logged-in user's local stores, and those
+ * did not change when the plist went empty. Only a single recorded account is
+ * used. Several mean the user changed iCloud accounts on this Mac at some
+ * point, and without the plist nothing local says which one the stores belong
+ * to now, so discovery falls back to `local` rather than guess.
+ *
+ * The record is per host (it lives under this collector's config root), so an
+ * account that was only ever synced on another device is never adopted here.
+ */
+export function resolveHostAppleAccount(resolver: AppleAccountResolver, configDir: string): string {
+  const fromPlist = resolver.resolveICloudEmail();
+  if (fromPlist) return String(fromPlist);
+
+  const recorded = appleAccountsRecordedOnHost(configDir);
+  if (recorded.length === 1 && recorded[0]) {
+    log.info(
+      `MobileMeAccounts names no iCloud account; using ${recorded[0]}, the Apple account this host already syncs`,
+    );
+    return recorded[0];
+  }
+  if (recorded.length > 1) {
+    log.warn(
+      `MobileMeAccounts names no iCloud account and this host has synced ${recorded.length} Apple accounts (${recorded.join(", ")}); discovering ${LOCAL_APPLE_ACCOUNT} instead of guessing which one owns the local stores`,
+    );
+  }
+  return LOCAL_APPLE_ACCOUNT;
 }
