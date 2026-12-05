@@ -3,6 +3,7 @@
 
 import { defineCommand } from "citty";
 import { parseSourceKey, toolResultSchema } from "@omnesis/core";
+import { ct } from "../i18n/index.js";
 import {
   c,
   isJSON,
@@ -59,19 +60,16 @@ export const searchCommand = defineCommand({
     // `args.query` and `args._`.
     const query = args.query;
     if (!query) {
-      throw new CliError(
-        `${c.red}Usage: omnesis search <query> [--limit N] [-v]${c.reset}`,
-        EXIT_USER_ERROR,
-      );
+      throw new CliError(`${c.red}${ct("cli.search.usage")}${c.reset}`, EXIT_USER_ERROR);
     }
 
     const limit = parseInt(args.limit, 10);
     if (Number.isNaN(limit)) {
-      throw new CliError(`${c.red}--limit must be an integer${c.reset}`, EXIT_USER_ERROR);
+      throw new CliError(`${c.red}${ct("cli.search.limitInt")}${c.reset}`, EXIT_USER_ERROR);
     }
     const verbose = args.verbose;
 
-    const search = await withSpinner(`Searching "${query}"`, () =>
+    const search = await withSpinner(ct("cli.search.spinner", { query }), () =>
       requestSearch(query, limit, args["agent-context"] === true, gw, (message) =>
         console.error(message),
       ),
@@ -88,7 +86,10 @@ export const searchCommand = defineCommand({
             : res.status >= 400
               ? EXIT_USER_ERROR
               : EXIT_FAILURE;
-      throw new CliError(`${c.red}${data.error ?? `Search failed: ${res.status}`}${c.reset}`, code);
+      throw new CliError(
+        `${c.red}${data.error ?? ct("cli.search.failed", { status: res.status })}${c.reset}`,
+        code,
+      );
     }
 
     const data = await res.json();
@@ -96,7 +97,7 @@ export const searchCommand = defineCommand({
     if (search.agentContext) {
       const parsed = toolResultSchema.safeParse(data);
       if (!parsed.success || parsed.data.kind !== "search.results")
-        throw new CliError("Invalid agent context search response", EXIT_GATEWAY_ERROR);
+        throw new CliError(ct("cli.search.invalidAgentCtx"), EXIT_GATEWAY_ERROR);
       if (isJSON) console.log(JSON.stringify(data, null, 2));
       else
         for (const line of renderAgentSearch(parsed.data, verbose === true, await buildCliFx()))
@@ -110,21 +111,27 @@ export const searchCommand = defineCommand({
     }
 
     if (verbose) {
-      console.log(`${c.dim}── Pipeline Debug ──${c.reset}`);
-      console.log(`${c.dim}Query:    "${data.query.original}"${c.reset}`);
+      console.log(`${c.dim}${ct("cli.search.pipelineDebug")}${c.reset}`);
+      console.log(
+        `${c.dim}${ct("cli.search.queryLabel", { query: data.query.original })}${c.reset}`,
+      );
       if (data.query.effectiveText)
-        console.log(`${c.dim}Effective: "${data.query.effectiveText}"${c.reset}`);
+        console.log(
+          `${c.dim}${ct("cli.search.effectiveLabel", { query: data.query.effectiveText })}${c.reset}`,
+        );
       const t = data.timing;
       const stages: string[] = [];
       if (t.bm25Ms != null) stages.push(`bm25: ${t.bm25Ms}ms`);
       if (t.vectorMs != null) stages.push(`vector: ${t.vectorMs}ms`);
       stages.push(`total: ${t.totalMs}ms`);
-      console.log(`${c.dim}Timing:   ${stages.join(", ")}${c.reset}`);
+      console.log(
+        `${c.dim}${ct("cli.search.timingLabel", { stages: stages.join(", ") })}${c.reset}`,
+      );
       console.log(`${c.dim}────────────────────${c.reset}\n`);
     }
 
     if (data.results.length === 0) {
-      console.log(`${c.dim}No results found for "${query}"${c.reset}`);
+      console.log(`${c.dim}${ct("cli.search.noResults", { query })}${c.reset}`);
       return;
     }
 
