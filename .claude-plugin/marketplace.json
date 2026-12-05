@@ -3,7 +3,7 @@
   "owner": {
     "name": "Adrien Conrath"
   },
-  "description": "Index and search your entire digital life — fully local, fully private.",
+  "description": "Index and search your entire digital life \u2014 fully local, fully private.",
   "plugins": [
     {
       "name": "omnesis",
@@ -11,13 +11,6 @@
       "description": "Connect Claude Code to your Omnesis gateway over one OAuth-protected MCP server. The access level you approve decides which of Answer, Direct and Notes it exposes.",
       "homepage": "https://omnesis.dev",
       "keywords": ["mcp", "knowledge-base", "personal-data", "local", "privacy"]
-    },
-    {
-      "name": "omnesis-watches",
-      "source": "./plugins/omnesis-watches",
-      "description": "Experimental: wakes a Claude Code session when an Omnesis watch it created fires. Needs the omnesis plugin and Omnesis Lab Watches.",
-      "homepage": "https://omnesis.dev/docs/experimental#watch-claude-code",
-      "keywords": ["mcp", "omnesis", "watches", "experimental"]
     }
   ]
 }

@@ -1033,3 +1033,14 @@ describe("reading a window", () => {
     }
   });
 });
+
+describe("empty retained traces", () => {
+  test("does not claim the watch never ran when firing and judge evidence exists", async () => {
+    const { emptyTraceLines } = await import("./watch.js");
+    const text = emptyTraceLines("planning-memo", "w-1", true, true).join("\n");
+    expect(text).toContain("no retained trace records");
+    expect(text).toContain("omnesis watch firings w-1");
+    expect(text).toContain("omnesis watch judge w-1");
+    expect(text).not.toContain("done nothing");
+  });
+});

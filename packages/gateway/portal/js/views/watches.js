@@ -17,6 +17,7 @@
  */
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import {
@@ -29,6 +30,7 @@ import {
 } from "../api.js";
 import { LoadMore } from "../components/load-more.js";
 import { Loading } from "../components/loading.js";
+import { TabBar } from "../components/tab-bar.js";
 import { navigate, replaceRoute } from "../lib/router.js";
 import { usePortalSignal } from "../lib/portal-signals.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
@@ -175,6 +177,7 @@ export function DriftedWatchesBanner({
 
 export function WatchesDashboard() {
   const installed = useInstalledWatches();
+  const [view, setView] = useState("current");
   const [restampingAll, setRestampingAll] = useState(false);
   const [bulkOutcome, setBulkOutcome] = useState(null);
   const [bulkError, setBulkError] = useState(null);
@@ -211,8 +214,17 @@ export function WatchesDashboard() {
   usePortalSignal("watches", () => {
     approvalPage.refresh();
     agentRequests.reload();
+    installed.refresh();
   });
 
+  const pendingSubscriptions = new Set(approvalPage.items.map((approval) => approval.subscriptionId));
+  const visibleWatches = installed.watches.filter((watch) =>
+    !pendingSubscriptions.has(watch?.disclosure?.subscriptionId));
+  const currentWatches = visibleWatches.filter((watch) =>
+    watch.status !== "retired" && !["denied", "revoked", "expired"].includes(watch?.disclosure?.status));
+  const endedWatches = visibleWatches.filter((watch) => !currentWatches.includes(watch));
+  const failedRequests = agentRequests.requests.filter((request) => request.status !== "compiling");
+  const compilingRequests = agentRequests.requests.filter((request) => request.status === "compiling");
   const driftedCount = installed.watches.filter(isDriftedWatch).length;
 
   async function restampAll() {
@@ -268,7 +280,7 @@ export function WatchesDashboard() {
                   outcome=${bulkOutcome}
                   error=${bulkError}
                 />`}
-            <${AgentWatchRequestList} requests=${agentRequests.requests} />
+            <${AgentWatchRequestList} requests=${compilingRequests} />
             <${SubscriptionApprovalList} approvals=${approvalPage.items} />
             <${LoadMore}
               hasMore=${approvalPage.hasMore}
@@ -277,9 +289,15 @@ export function WatchesDashboard() {
               onLoadMore=${approvalPage.loadMore}
               label="Load more watch requests"
             />
-            ${installed.error
-              ? null
-              : html`<${InstalledWatchList} watches=${installed.watches} />`}
+            ${endedWatches.length + failedRequests.length > 0 ? html`<${TabBar}
+              tabs=${[{key:"current",label:`Current (${currentWatches.length})`},
+                {key:"past",label:`Past (${endedWatches.length + failedRequests.length})`}]}
+              active=${view} onSelect=${setView} label=${t("watches.history")} />` : null}
+            ${view === "past" ? html`
+              <${AgentWatchRequestList} requests=${failedRequests} />
+              <${InstalledWatchList} watches=${endedWatches} showEmpty=${false} />`
+              : installed.error ? null : html`<${InstalledWatchList} watches=${currentWatches}
+                  showEmpty=${approvalPage.items.length === 0 && compilingRequests.length === 0} />`}
           </div>`}
     </div>
   `;

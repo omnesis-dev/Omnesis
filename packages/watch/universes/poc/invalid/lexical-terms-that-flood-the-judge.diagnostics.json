@@ -23,9 +23,9 @@
     },
     {
       "code": "LEXICAL_TERM_FLOOD_PRONE",
-      "severity": "error",
+      "severity": "warning",
       "path": "/watch/nodes/0/recall/lexical/terms/2",
-      "message": "'Re' appears in 58 of 190 documents (31%). A term that common nominates most of the corpus and wakes the judge on all of it; a lexical arm is for terms that are rare enough to be nearly free.",
+      "message": "'Re' appears in 58 of 190 documents (31%). This condition may fire frequently; use the replay estimate and require owner confirmation above the configured firing-rate threshold.",
       "details": {
         "term": "Re",
         "documents": 58,

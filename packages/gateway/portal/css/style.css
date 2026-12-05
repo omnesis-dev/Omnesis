@@ -8006,6 +8006,54 @@ p.devices-pair-expiry {
   margin-bottom: 4px;
 }
 
+
+/* Audit kinds share one chronology and the portal's ordinary form controls. */
+.audit-timeline-controls { --audit-control-height: 44px; }
+.audit-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: var(--audit-control-height);
+  min-height: var(--audit-control-height);
+  max-width: min(280px, 100%);
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+.audit-filter-trigger:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border-color: var(--border-control);
+}
+.audit-filter-value { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audit-filter-label { color: var(--text-secondary); }
+.audit-filter-trigger:focus-visible, .audit-filter-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.audit-filter-popover { min-width: 200px; }
+.audit-filter-popover .audit-filter-option { min-height: 44px; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.audit-filter-option[aria-checked="true"] { background: var(--bg-tertiary); }
+.audit-filter-option .row-action-check { flex: 0 0 auto; margin-left: auto; }
+.audit-timeline-controls .segmented {
+  box-sizing: border-box;
+  height: var(--audit-control-height);
+}
+.audit-timeline-controls .segmented button { min-height: 0; height: 100%; }
+.audit-timeline .privacy-feed-meta {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.audit-timeline .privacy-direct-row .privacy-feed-meta > span {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+
 .privacy-feed {
   display: flex;
   flex-direction: column;
@@ -18055,62 +18103,6 @@ details[open] > .agent-tool-error-summary .agent-tool-error-chevron { transform:
   font-size: 12px;
 }
 
-/* ── The watch's own definition ─────────────────────────────────────────
-   Expanded on arrival, with a bounded scroll area for long definitions. */
-.watch-dsl {
-  margin: 16px 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-subtle);
-}
-.watch-dsl > summary {
-  cursor: pointer;
-  padding: 10px 14px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  user-select: none;
-}
-.watch-dsl > summary:hover { color: var(--text-primary); }
-.watch-dsl[open] > summary {
-  border-bottom: 1px solid var(--border);
-  color: var(--text-primary);
-}
-.watch-dsl-body { position: relative; }
-/* Sits over the scroll area rather than in the flow, so a long definition
-   does not push the control out of reach. */
-.watch-dsl-copy {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 8px;
-  border: 0;
-  background: transparent;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-.watch-dsl-copy:hover { background: transparent; }
-.watch-dsl-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.watch-dsl-pre {
-  margin: 0;
-  padding: 12px 48px 12px 14px;
-  /* The one thing a definition must never do is wrap: its shape is how you
-     read it. Horizontal scroll belongs to this block, never the page. */
-  overflow-x: auto;
-  max-height: 420px;
-  overflow-y: auto;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-primary);
-  white-space: pre;
-}
-
 /* ── Watch definition canvas (Debug → Watch, experimental) ──────────────────
    One watch's graph, drawn top to bottom: sources across the first rank, the
    sink alone on the last. Two layers share one coordinate space — an SVG edge
@@ -19080,102 +19072,43 @@ pre.watch-pane-code.sql-static {
 }
 .watch-firing-record:first-child { margin-left: 0; }
 
-/* ── Installed watch detail ──────────────────────────────────────────────
-   The request and what it does when it comes true, side by side: they are the
-   two halves of one sentence. Plain sections leave the definition as the
-   page’s main bounded surface. One column on a narrow screen. */
-.watch-detail-summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px 40px;
-  margin: 24px 0;
-}
-.watch-detail-summary > .privacy-section {
-  min-width: 0;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
-}
-.watch-detail-summary .privacy-section-head { margin-bottom: 8px; }
-.watch-detail-summary .privacy-section-head h2 {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.watch-detail-summary .privacy-subscription-exact {
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-}
+/* Installed watches lead with matched evidence; configuration has its own flat view. */
+.privacy-subscription-detail .privacy-detail-header { align-items: flex-start; gap: 16px; }
+.privacy-subscription-detail .privacy-detail-header h1 { max-width: 58ch; font-size: 22px; line-height: 1.4; }
+.watch-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 12px; color: var(--text-secondary); font-size: 13px; }
+.watch-detail-caller { display: inline-flex; align-items: center; gap: 6px; }
+.watch-route-state.success { color: var(--success); }
+.watch-route-state.warning { color: var(--warning); }
+.watch-firings { border-top: none; padding-top: 0; margin-top: 28px; }
+.watch-firings .privacy-section-head { margin-bottom: 6px; }
+.watch-firings .privacy-section-head h2 { font-size: 18px; }
+.watch-match-intro { color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.watch-match-list { list-style: none; padding: 0; margin: 20px 0 0; border-top: 1px solid var(--border-light); }
+.watch-match-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px 28px; padding: 20px 0; border-bottom: 1px solid var(--border-light); }
+.watch-match-main { min-width: 0; flex: 1 1 auto; }
+.watch-match-subject { color: var(--text-primary); font-size: 15px; line-height: 1.6; }
+.watch-match-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 8px; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.watch-match-meta time { font-variant-numeric: tabular-nums; }
+.watch-match-meta .privacy-item-status { white-space: normal; }
+.watch-match-links { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; }
+.watch-match-links .watch-firing-record { margin: 0; min-height: 32px; font-size: 13px; }
+.watch-match-delivery-help { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
+.watch-firing-about, .watch-match-delivery-note { color: var(--text-secondary); }
+.watch-firing-evidence.is-flat { display: flex; flex-direction: column; align-items: flex-start; margin: 0; padding: 0; border: none; gap: 8px; }
+.watch-match-row .watch-firing-evidence .doc-chip { max-width: 100%; margin: 0; padding: 0; border: none; background: none; font-size: 15px; line-height: 1.6; align-items: baseline; }
+.watch-match-row .doc-chip-title { white-space: normal; overflow-wrap: anywhere; }
+.watch-matches-empty { padding: 40px 0; }
+.watch-matches-empty strong { color: var(--text-primary); font-size: 16px; font-weight: 600; }
+.watch-matches-empty p { max-width: 60ch; margin-top: 8px; color: var(--text-secondary); line-height: 1.6; }
+.watch-settings-description { max-width: 75ch; line-height: 1.7; }
+.watch-settings-record-links, .watch-settings-actions { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-top: 14px; }
+.watch-settings-record-links .watch-link { min-height: 32px; display: inline-flex; align-items: center; }
+.watch-settings-management { margin-top: 28px; }
 @media (max-width: 720px) {
-  .watch-detail-summary { grid-template-columns: minmax(0, 1fr); }
-}
-
-/* The definition's own box already closes the section above, so the firings
-   need no rule of their own between them. */
-.watch-firings {
-  border-top: none;
-  padding-top: 0;
-}
-
-/* The firings, one row each, in the portal's shared table. A row is two lines
-   tall — the instant over its sequence — so cells align at the top and the
-   evidence column takes whatever width the fixed ones leave. */
-.watch-firing-table td {
-  padding: 10px 8px;
-  vertical-align: top;
-}
-.watch-firing-table th { padding: 8px 8px; }
-.watch-firing-table .watch-firing-when,
-.watch-firing-table .watch-firing-about,
-.watch-firing-table .watch-firing-records {
-  white-space: nowrap;
-  width: 1%;
-}
-/* A delivery that failed carries the error in its label, and a long one
-   wraps inside its own column rather than squeezing the evidence beside it. */
-.watch-firing-delivery .privacy-item-status { white-space: normal; }
-/* Block children rather than a flex cell: a cell that stops being a table
-   cell loses its column. */
-.watch-firing-when strong {
-  display: block;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
-}
-.watch-firing-when code {
-  display: block;
-  margin-top: 3px;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-.watch-firing-about {
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.watch-firing-delivery .privacy-item-status + .privacy-item-status { margin-left: 6px; }
-.watch-firing-records { text-align: right; }
-/* The evidence is what a reader scans the ledger for, so it keeps a share of
-   the width whatever a delivery label beside it says. */
-.watch-firing-table .watch-firing-docs { width: 38%; min-width: 220px; }
-/* A cell with nothing to say says so in one dim mark rather than sitting
-   empty, so a blank never reads as a row that failed to render. */
-.watch-firing-none { color: var(--text-muted); }
-/* The documents behind a firing sit directly on the cell: the table already
-   groups them under their row, so the indent rail the block draws elsewhere
-   would only push them off the column. */
-.watch-firing-evidence.is-flat {
-  margin: 0;
-  padding: 0;
-  border-left: none;
-  gap: 4px;
-}
-.watch-firing-evidence.is-flat .doc-chip {
-  padding: 1px 0;
-  font-size: 12px;
+  .privacy-subscription-detail .privacy-detail-header h1 { font-size: 21px; }
+  .watch-match-row { flex-direction: column; gap: 8px; padding: 18px 0; }
+  .watch-match-links { width: 100%; }
+  .watch-match-links .watch-firing-record, .watch-settings-record-links .watch-link, .watch-settings-actions button { min-height: 44px; }
 }
 
 /* ── Sweeps tab ──────────────────────────────────────────────────────────
@@ -21119,3 +21052,14 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 @media (max-width: 700px), (pointer: coarse) {
   .access-header .access-actions :is(button, .access-approval-hook-link) { min-height: 44px; }
 }
+
+/* Watch configuration has its own view; replay evidence stays visible. */
+.watch-delivery-settings { margin-top: 24px; }
+.watch-firing-estimate { display: block; margin: 24px 0; }
+.watch-firing-estimate .privacy-section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.watch-firing-estimate p { margin: 8px 0; }
+.watch-replay-samples { margin-top: 16px; }
+.watch-replay-samples > p { color: var(--text-secondary); font-size: 13px; }
+.watch-replay-samples .doc-chip { font-size: 13px; }
+.watch-replay-samples ul { display: flex; flex-wrap: wrap; gap: 8px 16px; list-style: none; padding: 0; }
+.watch-request-dismiss { margin: 0 12px 12px; }

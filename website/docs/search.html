@@ -511,7 +511,7 @@
             <p>
               <span class="t-prompt">❯</span> <span class="t-cmd">omnesis graph walk a1b2c3d4</span>
             </p>
-            <p class="t-dim"># fuzzy people lookup by name, email, phone, or handle</p>
+            <p class="t-dim"># people lookup by name, email, phone, or handle</p>
             <p>
               <span class="t-prompt">❯</span> <span class="t-cmd">omnesis people search maya</span>
             </p>
@@ -528,6 +528,10 @@
             </p>
           </div>
         </div>
+        <p>
+          People lookup treats a complete email address as an exact identity, including its
+          normalized form. Name and partial-address queries still support broader matches.
+        </p>
         <p>
           <code>trail</code> walks the reference graph — thread replies, attachments, links, shared
           people — outward from a document and lays the connected documents out in time order. One

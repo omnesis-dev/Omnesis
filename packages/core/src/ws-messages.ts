@@ -106,6 +106,7 @@ const deviceCapabilitySchema = z
     memberScopedParams: z.record(sourceTypeSchema, z.array(z.string().min(1).max(128))).optional(),
     syncLease: z.boolean().optional(),
     deviceDoctor: z.literal(true).optional(),
+    watchApprovalNotifications: z.boolean().optional(),
     pushAppId: z.string().trim().min(1).max(255).optional(),
     agentIntegration: z
       .object({

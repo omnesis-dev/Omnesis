@@ -50,6 +50,7 @@ enum ModelManagement {
         case "embedder": "embed"
         case "agent": "agent"
         case "privacy-reviewer": "agent"
+        case "watch-compiler": "agent"
         case "watch-judge": "agent"
         case "transcriber": "transcribe"
         default: nil
@@ -390,7 +391,7 @@ enum ModelManagement {
     /// role with a 400). Transcriber/OCR are not behaviorally verifiable here:
     /// they have no cheap text-only probe call.
     static let verifiableRoles: [String] = [
-        "embedder", "agent", "privacy-reviewer", "watch-judge",
+        "embedder", "agent", "privacy-reviewer", "watch-compiler", "watch-judge",
     ]
 
     /// Human-readable display title for a capability role. Mirrors the
@@ -401,6 +402,7 @@ enum ModelManagement {
         case "embedder": "Embedder"
         case "agent": "Agent"
         case "privacy-reviewer": "Privacy reviewer"
+        case "watch-compiler": "Watch compiler"
         case "watch-judge": "Watch judge"
         case "transcriber": "Transcriber"
         case "ocr": "OCR"

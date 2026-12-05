@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.home
 
+import dev.omnesis.android.notifications.NotificationApprovalKind
 import android.net.Uri
 import dev.omnesis.android.BuildConfig
 import androidx.activity.compose.BackHandler
@@ -423,7 +424,8 @@ fun HomeScaffold(
         if (request != null && !vm.setupPresenting.value) {
             vm.recordExplicitLaunch()
             closeDrawer()
-            nav.navigate("privacy/approvals/${Uri.encode(request.approvalId)}") {
+            val approvalRoute = if (request.approvalKind == NotificationApprovalKind.WATCH) "privacy/subscription-approvals" else "privacy/approvals"
+            nav.navigate("$approvalRoute/${Uri.encode(request.approvalId)}") {
                 launchSingleTop = true
             }
             vm.consumePrivacyApprovalRequest()

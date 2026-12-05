@@ -52,7 +52,6 @@ let mcpUrl: string | null = null;
 let sessionId: string | null = null;
 /** Bumped to retire the running helper and its loop. */
 let generation = 0;
-let idle = true;
 let flushScheduled = false;
 /** Every change to the session's record runs in turn. */
 let updates: Promise<unknown> = Promise.resolve();
@@ -125,7 +124,7 @@ async function fetchTicket($: EngineInterface, result: unknown): Promise<void> {
       "watch delivery held: ticket resource is missing or differs from the configured MCP URL",
     );
     $.ui.toast(
-      "Omnesis: watch delivery is held. Update the gateway and use the same MCP URL in both plugins.",
+      "Omnesis: watch delivery is held. Update the gateway and use the configured Omnesis MCP URL.",
     );
     return;
   }
@@ -141,6 +140,12 @@ async function onHelperLine($: EngineInterface, text: string): Promise<void> {
   }
   if (line.type === "stopped") debug($, `stream for watch ${line.watchId} stopped: ${line.reason}`);
   const state = await update($, (current, now) => applyHelperLine(current, line, now));
+  if (line.type === "lifecycle") {
+    $.ui.log(
+      `Omnesis watch ${line.label || line.watchId}: ${line.state.replaceAll("_", " ")}${line.reason ? ` — ${line.reason}` : ""}`,
+    );
+    $.ui.invalidate("ui.render");
+  }
   if (state && state.pending.length > 0) scheduleFlush($);
 }
 
@@ -158,7 +163,6 @@ function scheduleFlush($: EngineInterface): void {
     try {
       if (!id) return;
       await $.clock.sleep(GATHER_MS);
-      while (!idle) await $.clock.sleep(1_000);
       if (sessionId !== id) return;
       const { pending } = await read($, id);
       if (pending.length === 0) return;
@@ -258,11 +262,41 @@ async function follow($: EngineInterface): Promise<void> {
   }
   const state = await update($, (current) => current);
   if (state && state.pending.length > 0) scheduleFlush($);
-  await supervise($, mine);
+  void supervise($, mine).catch((error: unknown) =>
+    debug($, `stopped following: ${String(error)}`),
+  );
 }
 
 export const register: Register = (on, options) => {
   mcpUrl = mcpUrlFrom(options);
+
+  on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
+    if (mcpUrl && (await $.session.id()) !== sessionId) await follow($);
+    if (!sessionId || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
+    const state = await read($, sessionId);
+    const latest = Object.entries(state.statuses ?? {}).slice(-3);
+    if (latest.length === 0) return next(e);
+    const resource = mcpUrl ? new URL(mcpUrl) : null;
+    const existing = await next(e);
+    return {
+      type: "Box",
+      props: { flexDirection: "column" },
+      children: [
+        existing,
+        {
+          type: "Text",
+          children: latest.map(([watchId, status]) => {
+            const label = (status.label || watchId).replace(/[\x00-\x1f]/g, " ").slice(0, 120);
+            const link =
+              status.state === "awaiting_approval" && resource
+                ? ` — Open ${resource.origin}/portal/watches${status.approvalId ? `/approvals/${encodeURIComponent(status.approvalId)}` : ""}`
+                : "";
+            return `Omnesis: ${label} · ${status.state.replaceAll("_", " ")}${status.reason ? ` — ${status.reason.replace(/[\x00-\x1f]/g, " ").slice(0, 200)}` : ""}${link}\n`;
+          }),
+        },
+      ],
+    };
+  });
 
   on("session.start", async ($, e, next) => {
     const started = await next(e);
@@ -270,25 +304,14 @@ export const register: Register = (on, options) => {
     return started;
   });
 
-  // A resume, clear or branch swaps the conversation: follow the new one.
-  on("session.load", async ($, e, next) => {
-    const loaded = await next(e);
-    void follow($).catch((error: unknown) => debug($, `stopped following: ${String(error)}`));
-    return loaded;
-  }).catch(($, e, next) => next(e));
-
   on("session.end", async ($, e, next) => {
     generation += 1;
     wake?.();
     return next(e);
   });
 
-  on("session.state", async ($, e, next) => {
-    idle = e.status === "idle";
-    return next(e);
-  });
-
   on("tool.call", async ($, e, next) => {
+    if (mcpUrl && (await $.session.id()) !== sessionId) await follow($);
     const mine = generation;
     const id = sessionId;
     const resource = mcpUrl;

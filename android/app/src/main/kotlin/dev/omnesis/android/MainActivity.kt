@@ -24,6 +24,7 @@ import dev.omnesis.android.access.routeAccessAuthorizationDeepLink
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.notes.NotesRepository
+import dev.omnesis.android.notifications.NotificationApprovalKind
 import dev.omnesis.android.notifications.NotificationLaunchBus
 import dev.omnesis.android.notifications.validNotificationId
 import dev.omnesis.android.session.SessionManager
@@ -205,9 +206,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handlePrivacyApproval(launchIntent: Intent, delivery: LaunchDelivery): Boolean {
         val approvalId = launchIntent.getStringExtra(EXTRA_APPROVAL_ID)?.takeIf { it.isNotBlank() } ?: return false
+        val approvalKind = NotificationApprovalKind.fromWire(launchIntent.getStringExtra(EXTRA_APPROVAL_KIND)) ?: return false
         val stamp = launchIntent.getLongExtra(EXTRA_APPROVAL_LAUNCH_STAMP, 0L)
         if (!launches.accept(KIND_PRIVACY_APPROVAL, launchIntent, stamp, delivery)) return false
-        notificationLaunchBus.postPrivacyApproval(approvalId)
+        notificationLaunchBus.postPrivacyApproval(approvalId, approvalKind)
         return true
     }
 
@@ -324,6 +326,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CONVERSATION_LAUNCH_STAMP = "agent_conversation_launch_stamp"
         const val ACTION_PRIVACY_APPROVAL = "dev.omnesis.android.action.PRIVACY_APPROVAL"
         const val EXTRA_APPROVAL_ID = "privacy_approval_id"
+        const val EXTRA_APPROVAL_KIND = "privacy_approval_kind"
         const val EXTRA_APPROVAL_LAUNCH_STAMP = "privacy_approval_launch_stamp"
         const val ACTION_ACCESS_AUTHORIZATION = "dev.omnesis.android.action.ACCESS_AUTHORIZATION"
         const val EXTRA_ACCESS_AUTHORIZATION_LAUNCH_STAMP = "access_authorization_launch_stamp"

@@ -50,6 +50,50 @@ function node(id: string, wouldAsk: number): PreflightReport["nodes"][number] {
 }
 
 describe("what the loop is told about a live replay", () => {
+  it("does not extrapolate an ingest burst over a whole day", () => {
+    const measured = loopBacktestFrom(
+      report({ window: { ...report().window, observedMs: 10 }, firings: 43 }),
+      "ingest-burst",
+    );
+    expect(measured?.firingEstimate).toEqual({
+      perDay: 43,
+      shortWindowDays: 10 / DAY,
+      basis: "firings",
+      samples: [],
+    });
+    expect(measured?.days).toBe(10 / DAY);
+  });
+
+  it("keeps a half-day rate qualified and a full-day rate unchanged", () => {
+    expect(
+      loopBacktestFrom(
+        report({ window: { ...report().window, observedMs: DAY / 2 }, firings: 8 }),
+        "half-day",
+      )?.firingEstimate,
+    ).toMatchObject({ perDay: 8, shortWindowDays: 0.5 });
+    expect(
+      loopBacktestFrom(
+        report({ window: { ...report().window, observedMs: DAY }, firings: 8 }),
+        "day",
+      )?.firingEstimate,
+    ).toEqual({ perDay: 8, basis: "firings", samples: [] });
+  });
+
+  it("reports a conservative nomination ceiling and marks missing historical bodies", () => {
+    const replay = report({
+      nodes: [node("first", 18), node("second", 9)],
+      firings: 3,
+      unavailableBodyRevisions: 2,
+    });
+    const result = loopBacktestFrom(replay, "frequent");
+    expect(result?.firingEstimate).toEqual({
+      perDay: 30 / 90,
+      basis: "nominations",
+      samples: [],
+      unavailableRevisions: 2,
+    });
+  });
+
   it("divides by the window the replay consumed, not the one it asked for", async () => {
     // The rates the concern is computed from all hang off this. A ninety-day
     // request that the journal could only answer for twelve is a twelve-day
@@ -119,6 +163,7 @@ describe("what the loop is told about a live replay", () => {
       nodeId: "spend",
       detail: "sql: no such column: merchant_name",
     });
+    expect(measured?.firingEstimate).toBeUndefined();
   });
 
   it("says the replay ended early, so one firing is not read as a rate", async () => {

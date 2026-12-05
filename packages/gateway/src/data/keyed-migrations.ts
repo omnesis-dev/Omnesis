@@ -22,6 +22,8 @@
  * decide `invalidatesSourceCursors` explicitly.
  */
 
+import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
+import { addWatchApprovalNotificationReadiness } from "./migration-watch-approval-notifications.js";
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
 import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
@@ -216,6 +218,19 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "attribute watch privacy decisions to the configured approval service",
     invalidatesSourceCursors: false,
     up: addApprovalHookAttribution,
+  },
+  {
+    key: "2026-12-04-watch-lifecycle-events",
+    description: "keep watch lifecycle receipts in the connection event log",
+    ownTransaction: true,
+    invalidatesSourceCursors: false,
+    up: migrateWatchLifecycle,
+  },
+  {
+    key: "2026-12-04-watch-approval-notification-readiness",
+    description: "publish watch owner prompts only after privacy policy settlement",
+    invalidatesSourceCursors: false,
+    up: addWatchApprovalNotificationReadiness,
   },
 ];
 

@@ -70,6 +70,7 @@ object ModelManagement {
         "embedder" -> "embed"
         "agent" -> "agent"
         "privacy-reviewer" -> "agent"
+        "watch-compiler" -> "agent"
         "watch-judge" -> "agent"
         "transcriber" -> "transcribe"
         else -> null
@@ -475,6 +476,7 @@ object ModelManagement {
         "embedder",
         "agent",
         "privacy-reviewer",
+        "watch-compiler",
         "watch-judge",
     )
 
@@ -487,6 +489,7 @@ object ModelManagement {
         "embedder" -> "Embedder"
         "agent" -> "Agent"
         "privacy-reviewer" -> "Privacy reviewer"
+        "watch-compiler" -> "Watch compiler"
         "watch-judge" -> "Watch judge"
         "transcriber" -> "Transcriber"
         "ocr" -> "OCR"

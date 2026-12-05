@@ -201,6 +201,8 @@ const FORBIDDEN_TABLES = new Set([
   // What a connection's watch says to do when it fires: a connection's own
   // text, approved by this installation's owner, never a seed.
   "watch_instructions",
+  // Approval forecasts belong to this installation's connection authority.
+  "watch_compile_estimates",
 ]);
 
 // Export is deliberately default-deny. Adding a production table requires an

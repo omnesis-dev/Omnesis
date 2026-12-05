@@ -31,9 +31,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.designsystem.components.LoadingView
@@ -42,15 +45,16 @@ import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.session.SessionManager.GatewaySession
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionDetail
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.TimeFormat
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 data class PrivacySubscriptionApprovalUiState(
     val loading: Boolean = true,
@@ -147,20 +151,37 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
     private val approvalId: String = checkNotNull(savedStateHandle["subscriptionApprovalId"])
     private val _state = MutableStateFlow(PrivacySubscriptionApprovalUiState())
     val state = _state.asStateFlow()
-    private var generation = 0L
+    private val requestGate = PrivacyApprovalRequestGate()
+    private var loadedSession: GatewaySession? = null
+    private var observedSession = session.session
 
     init {
         load()
+        viewModelScope.launch {
+            session.state.collect {
+                val current = session.session
+                if (current !== observedSession) {
+                    observedSession = current
+                    requestGate.begin()
+                    loadedSession = null
+                    _state.value = PrivacySubscriptionApprovalUiState()
+                    load()
+                }
+            }
+        }
     }
 
     fun load() {
-        val request = ++generation
+        if (_state.value.resolving || _state.value.resolved) return
+        val request = requestGate.begin()
+        val captured = session.session
         _state.value = _state.value.copy(loading = true, error = null)
         viewModelScope.launch {
-            runCatching { session.requireSession().admin.privacySubscriptionApproval(approvalId) }
+            runCatching { checkNotNull(captured).admin.privacySubscriptionApproval(approvalId) }
                 .fold(
                     onSuccess = {
-                        if (request == generation) {
+                        if (requestGate.owns(request) && session.session === captured) {
+                            loadedSession = captured
                             _state.value = PrivacySubscriptionApprovalUiState(
                                 loading = false,
                                 detail = it,
@@ -168,7 +189,7 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
                         }
                     },
                     onFailure = {
-                        if (request == generation) {
+                        if (requestGate.owns(request) && session.session === captured) {
                             _state.value = _state.value.copy(loading = false, error = it)
                         }
                     },
@@ -178,14 +199,19 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
 
     fun resolve(approve: Boolean) {
         if (_state.value.resolving || _state.value.detail?.status != "pending") return
-        val request = ++generation
+        val captured = session.session ?: return
+        if (loadedSession !== captured) {
+            load()
+            return
+        }
+        val request = requestGate.begin()
         // A request showing a task waiting for the owner approves the watch and the task together.
         val confirmTask = approve && _state.value.detail?.approvesTask() == true
         _state.value = _state.value.copy(resolving = true, error = null)
         viewModelScope.launch {
             val outcome = resolveSubscriptionApprovalAndReconcile(
                 resolve = {
-                    val admin = session.requireSession().admin
+                    val admin = captured.admin
                     if (approve) {
                         admin.approvePrivacySubscription(approvalId, confirmTask = confirmTask)
                     } else {
@@ -193,10 +219,10 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
                     }
                 },
                 reload = {
-                    session.requireSession().admin.privacySubscriptionApproval(approvalId)
+                    captured.admin.privacySubscriptionApproval(approvalId)
                 },
             )
-            if (request != generation) return@launch
+            if (!requestGate.owns(request) || session.session !== captured) return@launch
             when (outcome) {
                 PrivacySubscriptionResolutionOutcome.Accepted -> {
                     resolutionBus.notifyChanged()
@@ -232,6 +258,15 @@ fun PrivacySubscriptionApprovalScreen(
     vm: PrivacySubscriptionApprovalViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(vm, lifecycleOwner) {
+        var firstStart = true
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (!firstStart) vm.load()
+            firstStart = false
+            kotlinx.coroutines.awaitCancellation()
+        }
+    }
     LaunchedEffect(state.resolved) {
         if (state.resolved) onBack()
     }
@@ -338,6 +373,13 @@ private fun SubscriptionApprovalBody(
         }
         detail.deliverTo?.let { task ->
             item { PrivacyWatchTaskCard(task) }
+        }
+        detail.firingEstimate?.let { estimate ->
+            item { TrustedTextCard("Expected activity", estimate.explanation) }
+            val titles = estimate.samples.mapNotNull { it.title }
+            if (titles.isNotEmpty()) {
+                item { TrustedTextCard("Examples from replay", titles.joinToString("\n")) }
+            }
         }
         item { TrustedTextCard("What to watch for", detail.condition.description) }
         detail.workflow.purpose.trim().takeIf { it.isNotEmpty() }?.let { purpose ->

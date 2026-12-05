@@ -28,7 +28,8 @@ export interface McpWatchActivityRoutesDeps {
   db: Db;
   isEnabled: () => boolean;
   /** The connection-watch service, which knows the requests still compiling. */
-  connectionWatches?: () => Pick<ConnectionWatchService, "compiling" | "describe"> | undefined;
+  connectionWatches?: () =>
+    Pick<ConnectionWatchService, "compiling" | "describe" | "ownerLifecycle"> | undefined;
   now?: () => number;
 }
 
@@ -45,6 +46,13 @@ export function mountMcpWatchActivityRoutes(app: RouteApp, deps: McpWatchActivit
     return c.json({
       requests: listAgentWatchRequests(deps.db, compiling, (deps.now ?? Date.now)()),
     });
+  });
+
+  app.get("/admin/watch/agents/requests/:id/status", noStore, scope.admin(), (c) => {
+    requireEnabled();
+    const lifecycle = deps.connectionWatches?.()?.ownerLifecycle(c.req.param("id"));
+    if (!lifecycle) throw new NotFoundError("No such watch request.");
+    return c.json(lifecycle);
   });
 
   app.get("/admin/watch/agents/webhooks", noStore, scope.admin(), (c) => {

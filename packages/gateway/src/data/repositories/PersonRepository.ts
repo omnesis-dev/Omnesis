@@ -3,7 +3,7 @@
 
 import type Database from "better-sqlite3";
 type Db = Database.Database;
-import { createLogger, normalizeEmail } from "@omnesis/core";
+import { createLogger, hasValidEmailTld, normalizeEmail } from "@omnesis/core";
 import { resolvePersonId, CONTACT_NAME_FLOOR } from "../../domain/PeopleResolutionService.js";
 import { DOCUMENTS_ID_TYPE_INDEX } from "../migration-216-documents-id-type-index.js";
 import {
@@ -703,6 +703,8 @@ export function searchPeople(
   const params = {
     pattern,
     normPattern,
+    emailRaw: query.trim().toLowerCase(),
+    emailNormalized: normalizeEmail(query),
     limit,
     afterIsSelf: after?.isSelf ?? 0,
     afterScore: after?.interactionScoreRecent ?? 0,
@@ -781,6 +783,17 @@ export function searchPeople(
     // be satisfied by an ordered walk of idx_people_interaction_recent instead
     // of a full sort of every person.
     return run("", null, limit);
+  }
+
+  // A complete email names an identity. Substring/fuzzy matches can turn
+  // extraction artifacts into apparent aliases of the requested person.
+  if (/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(query.trim()) && hasValidEmailTld(query.trim())) {
+    return run(
+      `AND p.id IN (SELECT person_id FROM person_aliases
+      WHERE alias_type = 'email' AND (LOWER(alias) = @emailRaw OR LOWER(alias) = @emailNormalized))`,
+      matchRankSql(),
+      limit,
+    );
   }
 
   // One cheap containment filter selects the candidates; the tier expression

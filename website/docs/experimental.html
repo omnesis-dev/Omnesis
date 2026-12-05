@@ -1129,15 +1129,22 @@
                 <td><code>background-agent</code></td>
                 <td>
                   Shown as <strong>Brain agent</strong> in Settings → Models. Runs every Brain agent
-                  run and compiles natural-language watches. Tell Omnesis uses the ordinary
-                  <strong>Agent</strong> model, independently of this assignment; its tokens appear
-                  as <strong>Note agent</strong> in the spend breakdown. The two assignments are
-                  separate and are never copied automatically. If an existing setup assigned only
-                  Brain agent, select Agent explicitly to process Tell Omnesis notes. Optional
-                  model-based identity classification also requires the Brain to be active; ordinary
-                  deterministic contact matching works without it.
+                  run. Tell Omnesis uses the ordinary <strong>Agent</strong> model, independently of
+                  this assignment; its tokens appear as <strong>Note agent</strong> in the spend
+                  breakdown. The two assignments are separate and are never copied automatically. If
+                  an existing setup assigned only Brain agent, select Agent explicitly to process
+                  Tell Omnesis notes. Optional model-based identity classification also requires the
+                  Brain to be active; ordinary deterministic contact matching works without it.
                 </td>
                 <td>Brain does not run. Stored records stay readable.</td>
+              </tr>
+              <tr>
+                <td><code>watch-compiler</code></td>
+                <td>
+                  Compiles natural-language Watches with read tools over the corpus. Shown in
+                  Settings → Models while Watches is enabled in Omnesis Lab; independent of Brain.
+                </td>
+                <td>Uses the interactive Agent model.</td>
               </tr>
               <tr>
                 <td><code>entailment-verifier</code></td>
@@ -2674,6 +2681,11 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           receives something the watch <em>fires</em>.
         </p>
         <p>
+          Literal terms match the title and full body of every document source, including notes. A
+          growing document, such as a day of messages or an edited note, can match when a term first
+          appears; an exact literal condition fires only once for that document.
+        </p>
+        <p>
           A firing is always recorded, with a trace of which node did what and why. Whether it goes
           anywhere is a separate, per-watch decision: a watch with no delivery is a row and a trace
           and nothing else. That default is deliberate. It lets you run a watch in the background
@@ -2730,27 +2742,33 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
         </div>
         <p>
           <strong>Compiling a sentence</strong> is an agent run on the
-          <code>background-agent</code> role, so it needs that role assigned even when Brain is not
-          otherwise in use. The compiler reads your sources' declared fields and people and may
-          search the corpus to resolve a name; it writes a definition, the validator checks it, and
-          validation errors go back to the compiler to fix. The compiler chooses the stored Watch
-          name. Tell Omnesis receipts use that saved name and the compiler’s interpretation, so a
-          later request can identify the same Watch.
+          <code>watch-compiler</code> role. When unassigned, it uses the interactive
+          <code>agent</code> model; Brain and its model assignment are independent. The compiler
+          reads your sources' declared fields and people and may search the corpus to resolve a
+          name; it writes a definition, the validator checks it, and validation errors go back to
+          the compiler to fix. The compiler chooses the stored Watch name. Tell Omnesis receipts use
+          that saved name and the compiler’s interpretation, so a later request can identify the
+          same Watch.
         </p>
         <p>
           It then replays the candidate over the last 90 days of the journal and, if the watch would
           never have fired, would judge more than its budget allows or would speak far more often
-          than the request implies, it gets one revision. A compile can take minutes; a single model
-          call within it is abandoned after
+          than the request implies, it gets one revision. For agent watches, the replay also
+          estimates daily firings: a rate above <code>maxAutoApprovedFiringsPerDay</code>
+          (10 by default), an unavailable estimate, or incomplete historical-body coverage requires
+          your approval even when the privacy policy would allow the watch. The approval and your
+          watch page show the estimate and sample matches. Connected apps receive request and
+          lifecycle metadata. A compile can take minutes; a single model call within it is abandoned
+          after
           <code>gateway.watch.compileTimeoutMs</code> (three minutes). Some conditions cannot be
           watched, such as a verdict on how things are going overall with no event to hang it on;
           the compiler refuses those with a reason rather than producing a watch that never fires.
         </p>
         <p>
-          Every compile is recorded as a run of kind <code>subscription_compile</code> on
-          <strong>Debug → Brain → Agent runs</strong>, with the full transcript: what the compiler
-          looked up, what it wrote and each repair turn. An installed watch links to it from its
-          detail page. The transcript contains corpus text the compiler read.
+          The compilation transcript records what the compiler looked up, what it wrote and each
+          repair turn. Open it from the watch's <strong>Delivery settings</strong>, or open a failed
+          request from <strong>Watches</strong>. The transcript contains corpus text the compiler
+          read.
         </p>
         <p>
           <strong>An agent's request needs approval</strong> before it can wake anyone. Until then
@@ -2856,13 +2874,13 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           “inbound” is a sender who is not you). The <code>recall</code> block nominates the emails
           whose text is close to the query; only those reach the <code>judge</code>, a single model
           call that must confirm the proposition before the node emits anything. The proposition is
-          written against the email's title, because the title is the evidence the judge is
-          guaranteed to see. <code>my_reply</code> has no recall and no judge: it exists only to
-          cancel, and judging every message you send would cost a model call each.
-          <code>unanswered</code> is a wait keyed on the thread, so an arm and a cancel meet only if
-          they belong to the same conversation; five business days after the arm, with no cancel, it
-          fires. <code>on_collision: "ignore"</code> means a second renewal email in the same thread
-          does not restart the clock.
+          checked against the email's title and bounded body evidence from the matching document
+          revision. <code>my_reply</code> has no recall and no judge: it exists only to cancel, and
+          judging every message you send would cost a model call each. <code>unanswered</code> is a
+          wait keyed on the thread, so an arm and a cancel meet only if they belong to the same
+          conversation; five business days after the arm, with no cancel, it fires.
+          <code>on_collision: "ignore"</code> means a second renewal email in the same thread does
+          not restart the clock.
         </p>
         <p>
           The <code>ontology_fingerprint</code> identifies the version of your install's sources,
@@ -2940,8 +2958,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
                   <code>source</code>, <code>documentType</code>, declared
                   <code>metadata</code> fields and <code>people</code> by role. An optional
                   <code>recall</code> block (<code>semantic</code> query and threshold,
-                  <code>lexical</code> terms matched against the title, or both) must be paired with
-                  a <code>judge</code>.
+                  <code>lexical</code> terms matched against title and full body, or both) selects
+                  candidates for a <code>judge</code>. When <code>lexical.exact</code> is true, the
+                  literal match is the entire condition and fires without a judge call; omit
+                  <code>semantic</code> and <code>judge</code> for that predicate.
                 </td>
               </tr>
               <tr>
@@ -3083,9 +3103,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           reports, per node, how many events matched out of how many were evaluated, with the
           runtime's reason for a sample of its decisions. Nothing is stored. Its judge never says
           yes, so it reports what would have reached a model rather than what the model would have
-          answered, and lexical terms are matched against titles only. It refuses when a semantic
-          recall arm has no embedder to score it, when the journal is empty, and when the definition
-          does not validate.
+          answered. Exact lexical predicates can fire without a judge, using title and body text
+          from the matching revision. Missing historical bodies are reported as incomplete coverage,
+          rather than counted as a non-match. It refuses when a semantic recall arm has no embedder
+          to score it, when the journal is empty, and when the definition does not validate.
         </p>
         <p>
           <code>watch probe</code> scores an installed watch's recall arm against past documents (90
@@ -3308,12 +3329,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           changes only the watches its own connection created.
         </p>
         <p>
-          Turning a sentence into a watch runs the model assigned to the background agent, so assign
-          one under <strong>Settings → Models</strong> first; until then the Watches page says so
-          and the agent is told it cannot create watches. Compiling can take a minute or more. When
-          it takes longer than about 20 seconds, <code>create_watch</code> answers that the watch is
-          still compiling, and calling it again with the same request id returns the watch once it
-          is ready, without starting a second compile.
+          Turning a sentence into a watch uses the <strong>Watch compiler</strong> model, or the
+          interactive <strong>Agent</strong> model when no compiler model is assigned. Choose a
+          model under <strong>Settings → Models</strong>; until a usable model is available, the
+          Watches page says so and the agent is told it cannot create watches. Compiling can take a
+          minute or more. When it takes longer than about 20 seconds,
+          <code>create_watch</code> answers that the watch is still compiling, and calling it again
+          with the same request id returns the watch once it is ready, without starting a second
+          compile.
         </p>
         <p>
           A request appears on the Watches page as soon as an agent makes it: while it compiles,
@@ -3327,14 +3350,18 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           reviewer checks each new watch the way it checks an answer: it allows the watch, which
           then starts at once, refuses it, or asks you. With
           <strong>Ask me for every watch</strong>, every new watch waits for your approval on the
-          Watches page. Either way, <strong>Audit → Watches</strong> lists each request with the
-          agent's stated purpose, the reviewer's findings and who decided. Watches share the
-          agent-wake daily limits.
+          Watches page. Either way, <strong>Audit</strong>, filtered to Watches, lists each request
+          with the agent's stated purpose, the reviewer's findings and who decided. Watches share
+          the agent-wake daily limits.
         </p>
         <p>
           Approving a connected app's watch requires the portal or an updated mobile app. Older
           mobile apps can still show device-owned watches, but cannot open the approval details for
-          a connected app's watch.
+          a connected app's watch. Updated iOS and Android apps can receive a content-free approval
+          notification, open the watch's review, and approve or deny it. The review shows the
+          estimated activity and any incomplete replay coverage. Returning to the app refreshes the
+          decision; a decision made elsewhere or a changed gateway session cannot be overwritten by
+          a stale review.
         </p>
         <p>
           Turning off a connection's Watches access, or holding its agent's access, holds queued
@@ -3436,13 +3463,11 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         </p>
         <h3 id="watch-claude-code">Watches in Claude Code</h3>
         <p>
-          The experimental <code>omnesis-watches</code> plugin for Claude Code wakes a session when
-          one of its watches fires. It is a separate plugin from the
-          <a href="connect#claude-code">Omnesis plugin</a> and needs it: install and sign in to that
-          plugin first, then add the watches plugin with the same MCP URL. A marketplace added with
-          <code>--sparse</code> holds only the folders it names, so name both plugins' folders; if
-          you added it with <code>plugins/omnesis-claude</code> alone, remove it with
-          <code>claude plugin marketplace remove omnesis</code> first.
+          The <a href="connect#claude-code">Omnesis plugin</a> includes experimental watch delivery.
+          Enable <code>OMNESIS_EXPERIMENTAL=1</code> and Watches in Omnesis Lab. With Claude Code
+          2.1.331 or newer, the session follows compilation, approval and firings without model
+          polling. Older Claude Code versions keep the plugin's ordinary MCP connection and skills.
+          No helper starts until the session has a watch ticket.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -3451,36 +3476,34 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
               <span class="t-prompt">❯</span>
               <span class="t-cmd"
                 >claude plugin marketplace add omnesis-dev/Omnesis --sparse .claude-plugin
-                plugins/omnesis-claude plugins/omnesis-watches</span
+                plugins/omnesis-claude</span
               >
             </p>
             <p>
               <span class="t-prompt">❯</span>
               <span class="t-cmd"
-                >claude plugin install omnesis-watches@omnesis --config
+                >claude plugin install omnesis@omnesis --config
                 omnesis_mcp_url=https://gateway.example.org/mcp</span
               >
             </p>
           </div>
         </div>
         <p>
-          Inside Claude Code, <code>/plugin install omnesis-watches@omnesis</code> does the same
-          from a marketplace added without <code>--sparse</code>. The watches plugin declares no MCP
-          server of its own: it calls the Omnesis plugin's server, which holds the session's
-          sign-in, so add the server through the Omnesis plugin rather than by hand. Claude Code
-          then gets the watch tools like any agent whose access level lets it keep watches, and a
-          session that creates a watch is told about its firings without polling.
+          If you installed the separate watch plugin, run
+          <code>claude plugin uninstall omnesis-watches@omnesis</code>, update the Omnesis plugin,
+          then reload plugins or restart Claude Code. The gateway keeps the watches.
         </p>
         <p>
           Right after Claude creates a watch, the plugin asks the same Omnesis connection for the
-          watch's delivery ticket with the <code>get_watch_ticket</code> tool. Omnesis offers that
-          tool only to Claude Code, and the plugin hides it from the model, so the ticket never
-          appears in the conversation. Omnesis issues a ticket only to the connection, or the agent,
-          that keeps the watch, and only while the watch has not ended. The plugin asks only after
-          the Omnesis plugin's server's <code>create_watch</code>, so a watch's firings come back to
-          the session that created it. A ticket is a receive-only credential: it opens the
-          <code>events/stream</code> push stream for its one watch and nothing else, with no tools,
-          no other watch and no question to Answer. Omnesis keeps only a hash of it.
+          watch's delivery ticket with the <code>get_watch_ticket</code> tool, even while
+          compilation is still running. Omnesis offers that tool only to Claude Code, and the plugin
+          hides it from the model, so the ticket never appears in the conversation. Omnesis issues a
+          ticket only to the connection, or the agent, that keeps the watch. Terminal lifecycle
+          receipts remain available briefly so the session can learn why a request ended. The plugin
+          asks only after the Omnesis plugin's server's <code>create_watch</code>, so a watch's
+          firings come back to the session that created it. A ticket is a receive-only credential:
+          it opens the <code>events/stream</code> push stream for its one watch and nothing else,
+          with no tools, no other watch and no question to Answer. Omnesis keeps only a hash of it.
         </p>
         <p>
           A ticket ends when Claude deletes its watch, when Watches is turned off in Omnesis Lab, or
@@ -3500,11 +3523,26 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         </p>
         <p>
           Tickets are bound to the complete MCP URL that issued them, including its path and query.
-          Both plugins must use that same URL. After changing the URL, delivery is held until a
-          fresh ticket is obtained from that resource. Update the gateway and plugin for bound
-          tickets; older unbound tickets stay held, with pending notices and stream positions kept.
-          Repeating the original <code>create_watch</code> request with its original request id
-          obtains a fresh ticket without creating another watch. Redirects are refused.
+          The plugin and its MCP server use that same configured URL. After changing the URL,
+          delivery is held until a fresh ticket is obtained from that resource. Update the gateway
+          and plugin for bound tickets; older unbound tickets stay held, with pending notices and
+          stream positions kept. Repeating the original <code>create_watch</code> request with its
+          original request id obtains a fresh ticket without creating another watch. Redirects are
+          refused.
+        </p>
+        <p>
+          Compilation, refusal, awaiting approval, approval, denial and ending are lifecycle events
+          in the connection's event log alongside firings. The plugin shows progress above the
+          prompt, including a link to the approval. Approval updates this status without waking the
+          model; refusal, denial and firing wake it. Agents must not poll the tools or ask you to
+          return and confirm that you approved.
+        </p>
+        <p>
+          A process monitor can instead run
+          <code>omnesis watches wait &lt;watchId&gt; --until live --timeout 30m</code>. The default
+          and maximum timeout is 30 minutes. Exit codes are 0 for live, 2 for compiler refusal, 3
+          for denial, 4 for ended, and 5 for timeout. This bounded process wait uses no model
+          tokens.
         </p>
         <p>
           The plugin keeps each session's tickets and its position in each stream, and runs a small
@@ -3607,11 +3645,11 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           webhooks go outward from the gateway and need no extra setup.
         </p>
         <p>
-          <strong>Audit → Watches</strong> shows the webhooks each agent registered and a timeline
-          of its watch calls and of each event the gateway sent, with whether the agent's endpoint
-          accepted it, which firings an agent handled, and which ones you were told about. A
-          question an agent asks about a firing appears under <strong>Audit → Answer</strong>, named
-          after that agent.
+          <strong>Audit</strong> combines watch calls, reviews and event deliveries with Answer
+          requests and Direct sessions. Filter by Watches or by agent name to narrow it. Delivery
+          entries show whether the agent's endpoint accepted it, which firings an agent handled, and
+          which ones you were told about. A question an agent asks about a firing appears as an
+          Answer request in the same timeline, named after that agent.
         </p>
         <p>
           Turning watches off on the connection's level, or removing its Answer access, holds its
@@ -3782,6 +3820,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
                 <td><code>traceRetained</code></td>
                 <td>2000</td>
                 <td>Trace records kept per watch.</td>
+              </tr>
+              <tr>
+                <td><code>maxAutoApprovedFiringsPerDay</code></td>
+                <td>10</td>
+                <td>
+                  Estimated daily firings above this rate require owner approval for an agent watch,
+                  even when the privacy policy permits it.
+                </td>
               </tr>
               <tr>
                 <td><code>compileTimeoutMs</code></td>

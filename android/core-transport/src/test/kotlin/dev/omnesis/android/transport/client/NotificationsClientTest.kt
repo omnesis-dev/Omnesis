@@ -41,6 +41,7 @@ class NotificationsClientTest {
         val request = server.takeRequest()
         assertEquals("/notifications/claim", request.path)
         assertEquals("1", request.getHeader("X-Omnesis-Pairing-Notifications"))
+        assertEquals("1", request.getHeader("X-Omnesis-Watch-Approval-Notifications"))
         assertEquals("1", request.getHeader("X-Omnesis-Tailscale-Join-Notifications"))
         assertEquals("Bearer device-token", request.getHeader("Authorization"))
         assertEquals("{}", request.body.readUtf8())

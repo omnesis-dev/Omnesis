@@ -38,6 +38,9 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertEqual(ModelManagement.catalogRole(for: "embedder"), "embed")
         XCTAssertEqual(ModelManagement.catalogRole(for: "agent"), "agent")
         XCTAssertEqual(ModelManagement.catalogRole(for: "privacy-reviewer"), "agent")
+        XCTAssertEqual(ModelManagement.catalogRole(for: "watch-compiler"), "agent")
+        XCTAssertEqual(ModelManagement.roleLabel("watch-compiler"), "Watch compiler")
+        XCTAssertTrue(ModelManagement.verifiableRoles.contains("watch-compiler"))
         XCTAssertEqual(ModelManagement.catalogRole(for: "watch-judge"), "agent")
         XCTAssertEqual(ModelManagement.catalogRole(for: "transcriber"), "transcribe")
         // OCR has no catalog role — only backend models / clear apply to it.
@@ -246,7 +249,10 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: nil, status: loggedOut))
         XCTAssertFalse(BackendsContent.shouldAutoPollCodexLogin(showSheet: true, flow: pending, status: loggedIn))
     }
+}
 
+@available(iOS 17.0, *)
+extension ModelManagementTests {
     // MARK: - Picker backend grid (two-level flow)
 
     func testPickerBackendsGroupsLocalAnthropicThenHttp() {
@@ -468,7 +474,10 @@ final class ModelManagementTests: XCTestCase {
         let entries = await ModelManagement.loadRecent(client: recentClient(session), capability: "agent")
         XCTAssertTrue(entries.isEmpty)
     }
+}
 
+@available(iOS 17.0, *)
+extension ModelManagementTests {
     // MARK: - Backend-name validation (mirrors model-config.js nameValid)
 
     func testBackendNameValidationAcceptsOrdinaryNames() {

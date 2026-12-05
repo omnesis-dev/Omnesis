@@ -765,6 +765,7 @@ describe("one watch, one page", () => {
 
   test("says where a firing goes and leaves the record's bookkeeping off screen", () => {
     const text = detail({
+      tab: "delivery",
       egress: [{ id: "firing-example", createdAt: 1_700_000_500_000, deliveryStatus: "delivered" }],
     })
       .map((node) => node.text)
@@ -788,9 +789,10 @@ describe("one watch, one page", () => {
       egress: [{ id: "firing-example", createdAt: 1_700_000_500_000, deliveryStatus: "delivered" }],
     });
     const text = nodes.map((node) => node.text).join(" ");
-    expect(text).toContain("firing-example");
+    expect(text).not.toContain("firing-example");
+    expect(text).toContain("Firing sent to the integration");
     expect(
-      nodes.find((node) => node.text?.trim() === "audit")?.props.href,
+      nodes.find((node) => node.tag === "a" && node.text?.trim() === "Delivery record")?.props.href,
     ).toBe("/portal/watches/subscription-example/firings/firing-example");
   });
 
@@ -804,47 +806,29 @@ describe("one watch, one page", () => {
         deliveryStatus: "delivered",
       }],
     });
-    const rows = nodes.filter((node) => node.props?.class === "privacy-subscription-firing-row");
+    const rows = nodes.filter((node) => String(node.props?.class).includes("privacy-subscription-firing-row"));
     expect(rows).toHaveLength(1);
     const links = nodes.filter((node) => node.tag === "a").map((node) => node.text.trim());
-    expect(links).toContain("debug");
-    expect(links).toContain("audit");
+    expect(links).toContain("Why it matched");
+    expect(links).toContain("Delivery record");
     // Both records exist, so neither word is dimmed.
     expect(nodes.filter((node) => String(node.class).includes("watch-link--absent"))).toEqual([]);
   });
 
-  // Every row of one watch carries the same pair of words, so the shape of the
-  // list is a property of the page rather than of which records happen to
-  // exist — and a reader who came looking for one of them is told it is not
-  // there. The reason rides in the title and in a screen-reader sibling,
-  // because a dim word alone says nothing to anyone who cannot see it.
-  const dimmed = (nodes: any[]) =>
-    nodes.filter((node) => String(node.class).includes("watch-link--absent"));
+  const dimmed = (nodes: any[]) => nodes.filter((node) => String(node.class).includes("watch-link--absent"));
 
-  test("a firing missing its sent half dims audit and says why", () => {
-    const nodes = detail({
-      firings: [{ seq: 41, firedAt: 1_700_000_500_000, delivery: { kind: "agent-wake", delivered: 1 } }],
-    });
-    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "debug")).toBeTruthy();
-    const absent = dimmed(nodes);
-    expect(absent).toHaveLength(1);
-    expect(absent[0].text).toContain("audit");
-    expect(absent[0].props.title).toContain("No egress record");
-    // The same sentence, reachable without seeing the tooltip.
-    expect(
-      nodes.filter((node) => String(node.class).includes("sr-only")).map((node) => node.text),
-    ).toContainEqual(expect.stringContaining("No egress record"));
+  test("a firing without its sent record retains the explanation without a dead audit control", () => {
+    const nodes = detail({ firings: [{ seq: 41, firedAt: 1_700_000_500_000, delivery: { kind: "agent-wake", delivered: 1 } }] });
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Why it matched")).toBeTruthy();
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Delivery record")).toBeUndefined();
+    expect(dimmed(nodes)).toHaveLength(0);
   });
 
-  test("a firing missing its caught half dims debug and says why", () => {
-    const nodes = detail({
-      egress: [{ id: "firing-example", createdAt: 1_700_000_500_000, deliveryStatus: "delivered" }],
-    });
-    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "audit")).toBeTruthy();
-    const absent = dimmed(nodes);
-    expect(absent).toHaveLength(1);
-    expect(absent[0].text).toContain("debug");
-    expect(absent[0].props.title).toContain("No runtime record");
+  test("a sent-only firing retains its delivery record without guessing a matching explanation", () => {
+    const nodes = detail({ egress: [{ id: "firing-example", createdAt: 1_700_000_500_000, deliveryStatus: "delivered" }] });
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Delivery record")).toBeTruthy();
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Why it matched")).toBeUndefined();
+    expect(dimmed(nodes)).toHaveLength(0);
   });
 
   // "This firing sent nothing" and "the ledger did not answer" are different
@@ -857,7 +841,7 @@ describe("one watch, one page", () => {
     });
     expect(nodes.map((node) => node.text).join(" ")).toContain("Failed to load what it has sent");
     expect(dimmed(nodes)).toEqual([]);
-    expect(nodes.filter((node) => node.text?.trim() === "audit")).toEqual([]);
+    expect(nodes.filter((node) => node.text?.trim() === "Delivery record")).toEqual([]);
   });
 
   // A watch that wakes nobody has no egress ledger, so "audit" names a record
@@ -870,23 +854,15 @@ describe("one watch, one page", () => {
         onRemove: () => {},
       }),
     );
-    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "debug")).toBeTruthy();
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Why it matched")).toBeTruthy();
     expect(dimmed(nodes)).toEqual([]);
-    expect(nodes.map((node) => node.text?.trim()).filter(Boolean)).not.toContain("audit");
+    expect(nodes.map((node) => node.text?.trim()).filter(Boolean)).not.toContain("Delivery record");
   });
 
-  // Defensive: the gateway types a firing's sequence as required, so this is a
-  // shape only a newer or broken one can produce. The row still draws, and the
-  // dim word says which of the two absences it is — the runtime record is here,
-  // its address is not.
-  test("a caught firing with no journal sequence says its address is missing, not its record", () => {
-    const nodes = detail({
-      firings: [{ firedAt: 1_700_000_500_000, delivery: { kind: "agent-wake", delivered: 1 } }],
-    });
-    const absent = dimmed(nodes);
-    expect(absent.map((node) => node.text.trim().split(" ")[0])).toContain("debug");
-    expect(absent.find((node) => node.text.includes("debug"))?.props.title)
-      .toContain("No journal sequence");
+  test("a firing with no sequence remains readable without a broken explanation link", () => {
+    const nodes = detail({ firings: [{ firedAt: 1_700_000_500_000, delivery: { kind: "agent-wake", delivered: 1 } }] });
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Why it matched")).toBeUndefined();
+    expect(nodes.map((node) => node.text).join(" ")).toContain("The watch condition was met");
   });
 
   // A watch that wakes nobody has no disclosure to make. An empty section would
@@ -934,11 +910,11 @@ describe("the status a watch shows", () => {
 });
 
 describe("the notice about compiling new watches", () => {
-  test("appears only when status says the background-agent model cannot run", () => {
-    expect(watchCompilerNotice({ brain: { modelAssigned: false, enabled: false } })).toContain(
+  test("appears only when the effective watch compiler cannot run", () => {
+    expect(watchCompilerNotice({ watchCompiler: { modelAssigned: false }, brain: { modelAssigned: true } })).toContain(
       "can't compile new watches",
     );
-    expect(watchCompilerNotice({ brain: { modelAssigned: true } })).toBeNull();
+    expect(watchCompilerNotice({ watchCompiler: { modelAssigned: true }, brain: { modelAssigned: false } })).toBeNull();
     expect(watchCompilerNotice({})).toBeNull();
     expect(watchCompilerNotice(null)).toBeNull();
   });
@@ -1056,7 +1032,7 @@ describe("watches the runtime is running", () => {
     expect(hrefs).toContain("/portal/watches/watch%2Fother%20example");
   });
 
-  test("orders the running ones above the finished, under no headings at all", () => {
+  test("orders needs-action watches first and finished watches last", () => {
     const watches = [
       { ...INSTALLED_WATCH_ENTRY, id: "watch-done", status: "retired" },
       { ...INSTALLED_WATCH_ENTRY, id: "watch-held", status: "paused" },
@@ -1064,9 +1040,9 @@ describe("watches the runtime is running", () => {
       { ...INSTALLED_WATCH_ENTRY, id: "watch-second", status: "active" },
     ];
     expect(orderedInstalledWatches(watches).map((watch) => watch.id)).toEqual([
+      "watch-held",
       INSTALLED_WATCH_ENTRY.id,
       "watch-second",
-      "watch-held",
       "watch-done",
     ]);
 
@@ -1114,9 +1090,9 @@ describe("watches the runtime is running", () => {
     }));
     const text = nodes.map((node) => node.text).join(" ");
     expect(text).toContain(INSTALLED_WATCH_ENTRY.request);
-    expect(text).toContain("Delivers nowhere");
+    expect(text).toContain("Records only");
     expect(text).toContain("This watch has not fired.");
-    expect(nodes.some((node) => node.tag === "button" && node.text === "Remove watch")).toBe(true);
+    expect(nodes.some((node) => node.tag === "button" && node.text === "Remove watch")).toBe(false);
 
     // How the watch is built is not what the page is for. The sentence a model
     // is asked to decide, the record's identifiers and the journal offset the
@@ -1127,18 +1103,17 @@ describe("watches the runtime is running", () => {
     expect(text).not.toContain("What it decides");
   });
 
-  test("names the compile transcript beside the watch, not in a table below it", () => {
+  test("keeps the compile transcript reachable in Delivery settings", () => {
     const nodes = expandToHostNodes(InstalledWatchDetail({
       watch: { ...INSTALLED_WATCH, compileRunId: "run-example" },
+      tab: "delivery",
       firings: [],
       onRemove: vi.fn(),
     }));
     const link = nodes.find((node) => node.text?.trim() === "View compilation transcript");
     expect(link?.props.href).toBe("/portal/watches/compiles/run-example");
-    // On the header's own subtitle line, beside the name and the date added.
     expect(link).toBeTruthy();
-    expect(nodes.find((node) => node.tag === "p" && node.text.includes("Added"))?.text)
-      .toContain("View compilation transcript");
+    expect(nodes.some((node) => node.class.includes("watch-settings-records"))).toBe(true);
   });
 
   test("marks a firing an operator forced rather than passing it off as a catch", () => {
@@ -1163,44 +1138,11 @@ describe("watches the runtime is running", () => {
     expect(nodes.some((node) => node.tag === "span" && node.text === "2")).toBe(true);
   });
 
-  test("opens the definition by default and preserves its source text", () => {
-    const closed = expandToHostNodes(InstalledWatchDetail({
-      watch: INSTALLED_WATCH,
-      firings: [],
-      onRemove: vi.fn(),
-    }));
-    expect(closed.some((node) => node.tag === "details" && node.props.open === true)).toBe(true);
-    const closedText = closed.map((node) => node.text).join(" ");
-    expect(closedText).toContain("Definition");
-    expect(closedText, "the definition is still loading").not.toContain(
-      "source.document_event",
-    );
-
-    const dsl = JSON.stringify({ watch: { nodes: [{ type: "source.document_event" }] } }, null, 2);
-    const open = expandToHostNodes(InstalledWatchDetail({
-      watch: INSTALLED_WATCH,
-      firings: [],
-      onRemove: vi.fn(),
-      dsl,
-    }));
-    const openText = open.map((node) => node.text).join(" ");
-    expect(openText).toContain("source.document_event");
-    // Verbatim, not reformatted: the shape is how a definition is read.
-    expect(open.filter((node) => node.tag === "span").some((node) => node.class === "cm-tok-property")).toBe(true);
-    const parts = open.filter((node) => node.tag === "span" && node.class.startsWith("cm-tok-"));
-    expect(parts.map((node) => node.text).join("")).toContain("source.document_event");
-  });
-
-  test("says why the definition could not be read, instead of showing nothing", () => {
-    const nodes = expandToHostNodes(InstalledWatchDetail({
-      watch: INSTALLED_WATCH,
-      firings: [],
-      onRemove: vi.fn(),
-      dslError: "The watch came back without its definition.",
-    }));
-    expect(nodes.map((node) => node.text).join(" ")).toContain(
-      "The watch came back without its definition.",
-    );
+  test("opens technical detail on its own debug screen without hiding activity in disclosures", () => {
+    const nodes = expandToHostNodes(InstalledWatchDetail({watch: INSTALLED_WATCH, tab: "delivery", firings: [], onRemove: vi.fn()}));
+    expect(nodes.some((node) => node.tag === "details")).toBe(false);
+    expect(nodes.find((node) => node.tag === "a" && node.text === "View technical definition")?.props.href)
+      .toContain(encodeURIComponent(INSTALLED_WATCH.id));
   });
 
   test("detail says why a held watch stopped rather than only that it is held", () => {
@@ -1240,17 +1182,14 @@ describe("watches the runtime is running", () => {
       onRemove: vi.fn(),
     }));
     const text = nodes.map((node) => node.text).join(" ");
-    expect(text).toContain("seq 87");
-    expect(text).toContain("seq 91");
+    expect(text).not.toContain("seq 87");
+    expect(text).not.toContain("seq 91");
     // The subject's own time is a column of its own, filled only on the row
     // whose subject was dated somewhere else than when the watch noticed it.
     const about = nodes
       .filter((node) => node.class.includes("watch-firing-about"))
       .map((node) => node.text.trim());
-    expect(about).toEqual([
-      "—",
-      new Date("2026-03-01T12:00:00.000Z").toLocaleString(),
-    ]);
+    expect(about).toEqual([`About ${new Date("2026-03-01T12:00:00.000Z").toLocaleString()}`]);
   });
 
   test("a firing links out to what the watch read to decide it", () => {
@@ -1344,7 +1283,7 @@ describe("watches the runtime is running", () => {
     }));
 
     expect(nodes.some((node) => node.class.includes("watch-firing-evidence"))).toBe(false);
-    expect(nodes.map((node) => node.text).join(" ")).toContain("seq 91");
+    expect(nodes.map((node) => node.text).join(" ")).toContain("The watch condition was met");
   });
 
   test("reports a failed firing read rather than claiming the watch never fired", () => {

@@ -611,6 +611,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
   const enabled = isEnabled(assignment);
   const configured = isConfigured(assignment);
   const settings = overview.modelSettings?.[role];
+  const inheritedCompiler = role === "watch-compiler" && Boolean(settings) && settings.assignment == null;
   const model = overview.modelControls?.[settings?.assignment];
   const behaviorEditor = hasBehaviorControls(role, assignment) && settings?.assignment
     ? html`<${ModelBehaviorEditor} key=${`${role}:${settings.assignment}`} settings=${settings} model=${model} onSave=${onSaveBehavior} />`
@@ -643,7 +644,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
                     ${display.modelName}
                     ${display.confidential ? html`<${ConfidentialShield} focusable />` : null}
                   </div>
-                  <div class="cap-detail-active-provider">${[display.providerLabel, decisionLocation].filter(Boolean).join(" · ")}</div>
+                  <div class="cap-detail-active-provider">${[display.providerLabel, inheritedCompiler ? "Uses the Agent model" : null, decisionLocation].filter(Boolean).join(" · ")}</div>
                 </div>
               </div>
               ${behaviorEditor}
@@ -662,7 +663,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
         ${isDecisionRole(role) && overview.inference.decisionChatModels !== true
           ? null
           : html`<button class="btn-secondary" onClick=${onAddBackend}>Add backend</button>`}
-        ${configured ? html`<button class="btn-secondary" onClick=${onDisable}>Disable</button>` : null}
+        ${configured && !inheritedCompiler ? html`<button class="btn-secondary" onClick=${onDisable}>${role === "watch-compiler" ? "Use Agent model" : "Disable"}</button>` : null}
       </div>
 
       ${enabled && display ? null : behaviorEditor}
@@ -1582,15 +1583,15 @@ export function ModelsView({ section, onModelsRefresh }) {
 
   const onDisable = () => {
     setConfirmState({
-      title: `Disable ${role}?`,
-      body: "This capability will be turned off until you choose a model again.",
-      confirmLabel: "Disable",
-      destructive: true,
+      title: role === "watch-compiler" ? "Use the Agent model for Watches?" : `Disable ${role}?`,
+      body: role === "watch-compiler" ? "New Watches will be compiled with the interactive Agent model." : "This capability will be turned off until you choose a model again.",
+      confirmLabel: role === "watch-compiler" ? "Use Agent model" : "Disable",
+      destructive: role !== "watch-compiler",
       onConfirm: async () => {
         try {
           const res = await assignCapability(role, null);
           if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
-          else flashOk(`Disabled ${role}.`);
+          else flashOk(role === "watch-compiler" ? "Watches now compile with the Agent model." : `Disabled ${role}.`);
           await refresh();
         } catch (e) {
           flashErr(e?.message ?? String(e));

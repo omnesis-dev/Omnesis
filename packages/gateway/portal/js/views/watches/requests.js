@@ -14,6 +14,7 @@
  */
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 
 import { listWatchAgentRequests } from "../../api.js";
@@ -47,7 +48,7 @@ export function agentWatchRequestDisplay(request, now = Date.now()) {
       : `${agent}'s watch request failed to compile`,
     chip: { label: "Not compiled", tone: "warning" },
     detail: refused
-      ? (request.refusals ?? []).map((refusal) => refusal.sentence).join(" ") || null
+      ? (request.reasons?.length ? request.reasons : (request.refusals ?? []).map((refusal) => refusal.sentence)).join(" ") || null
       : "The compiler did not produce a watch. Open it to see why.",
   };
 }
@@ -94,9 +95,19 @@ export function useAgentWatchRequests(onCompiled) {
 }
 
 export function AgentWatchRequestList({ requests, now = Date.now() }) {
-  if (requests.length === 0) return null;
+  const [dismissed, setDismissed] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem("dismissed-watch-requests") ?? "[]"); }
+    catch { return []; }
+  });
+  const visible = requests.filter((request) => !dismissed.includes(request.id));
+  function dismiss(id) {
+    const next = [...dismissed, id].slice(-100);
+    setDismissed(next);
+    try { sessionStorage.setItem("dismissed-watch-requests", JSON.stringify(next)); } catch { /* Storage can be disabled. */ }
+  }
+  if (visible.length === 0) return null;
   return html`<ul class="privacy-approval-list privacy-subscription-approval-list">
-    ${requests.map((request) => {
+    ${visible.map((request) => {
       const { title, chip, detail } = agentWatchRequestDisplay(request, now);
       const body = html`<span class="privacy-approval-main">
           <strong class="watch-request-title"
@@ -121,6 +132,8 @@ export function AgentWatchRequestList({ requests, now = Date.now() }) {
               >${body}</a
             >`
           : html`<div class="privacy-approval-row watch-request-compiling" aria-busy="true">${body}</div>`}
+        ${request.status !== "compiling" ? html`<button type="button" class="btn-tiny watch-request-dismiss"
+          onClick=${() => dismiss(request.id)}>${t("watches.requests.dismiss")}</button>` : null}
       </li>`;
     })}
   </ul>`;

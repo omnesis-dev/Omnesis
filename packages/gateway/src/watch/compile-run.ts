@@ -80,6 +80,7 @@ export interface BeginWatchCompileInput {
   readonly authoredBy: WatchV2Author;
   /** Which agent asked, when one did. */
   readonly requester?: WatchCompileRequester;
+  readonly conversationKey?: string;
   /** The watch this compile rewrites, when it replaces one. */
   readonly replaces?: string;
   /**
@@ -273,6 +274,7 @@ export class WatchCompileRecording {
               : undefined;
     const payload: CognitionSubscriptionCompileRunPayload = {
       request: this.input.request,
+      ...(this.input.conversationKey ? { conversationKey: this.input.conversationKey } : {}),
       authoredBy: this.input.authoredBy,
       ...(this.input.requester === undefined ? {} : { requester: this.input.requester }),
       // A compile that never reached a model — no backend assigned — is
@@ -282,7 +284,9 @@ export class WatchCompileRecording {
       ...(this.input.replaces === undefined ? {} : { replaces: this.input.replaces }),
       ...("attempts" in outcome ? { attempts: outcome.attempts } : {}),
       ...(outcome.kind === "compiled" && outcome.backtest ? { backtest: outcome.backtest } : {}),
-      ...(outcome.kind === "refused" ? { refusalCodes: [...outcome.codes] } : {}),
+      ...(outcome.kind === "refused"
+        ? { refusalCodes: [...outcome.codes], refusalReasons: [...outcome.reasons] }
+        : {}),
       ...(this.input.compileOnly === true ? { compileOnly: true as const } : {}),
       ...(this.input.withoutBacktest === true ? { withoutBacktest: true as const } : {}),
     };

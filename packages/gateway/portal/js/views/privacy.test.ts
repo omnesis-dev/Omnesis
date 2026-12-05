@@ -31,6 +31,10 @@ vi.mock("../api.js", () => ({
   getPrivacyReviewerHealth: vi.fn(),
   listPrivacyAuditEvents: vi.fn(),
   listPrivacyExchangeFeed: vi.fn(),
+  listDirectAuditSessions: vi.fn(async () => ({ sessions: [] })),
+  listSubscriptionApprovals: vi.fn(async () => ({ approvals: [] })),
+  listWatchAgentActivity: vi.fn(async () => ({ items: [] })),
+  listWatchAgentWebhooks: vi.fn(async () => ({ webhooks: [] })),
   listPrivacyExchanges: vi.fn(),
 }));
 
@@ -40,12 +44,12 @@ import { navigate } from "../lib/router.js";
 import { PrivacyView } from "./privacy.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import {
-  PrivacyExchangeFeed,
   PrivacyFeedRow,
   PrivacyReviewCard,
   pinnedApprovalRecord,
-  privacyFeedDays,
 } from "./audit/activity.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { AuditTimelineRows, auditTimelineDays, auditTimelineEntry } from "./audit/timeline.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import {
   PrivacyExchangeSpine,
@@ -713,7 +717,7 @@ describe("the activity feed", () => {
     const second = { ...SHARED_EXCHANGE, taskId: "task-second", question: "What about the following week?" };
 
     const nodes = expandToHostNodes(
-      PrivacyExchangeFeed({ exchanges: [SHARED_EXCHANGE, second, other] }),
+      AuditTimelineRows({ entries: [SHARED_EXCHANGE, second, other].map((value) => auditTimelineEntry("answer", value)) }),
     );
     expect(nodes.filter((node) => node.class === "privacy-feed-row")).toHaveLength(3);
     const text = allText(nodes);
@@ -723,11 +727,6 @@ describe("the activity feed", () => {
     expect(nodes.filter((node) => node.class === "privacy-feed-group-label")).toHaveLength(0);
     // And no glyph opens the row: the question is the row's identity.
     expect(nodes.filter((node) => node.class === "privacy-feed-avatar")).toHaveLength(0);
-  });
-
-  test("an empty feed says nothing has left rather than showing a broken list", () => {
-    const text = allText(expandToHostNodes(PrivacyExchangeFeed({ exchanges: [] })));
-    expect(text).toContain("Nothing has left this machine");
   });
 
   // `new Date(x).toISOString()` throws on a non-finite instant, and an
@@ -756,18 +755,18 @@ describe("the activity feed", () => {
       resolvedAt: undefined,
       createdAt: undefined,
     };
-    const days = privacyFeedDays([SHARED_EXCHANGE, undated]);
+    const days = auditTimelineDays([SHARED_EXCHANGE, undated].map((value) => auditTimelineEntry("answer", value)));
     expect(days).toHaveLength(2);
-    expect(days[1].heading).toBe("Date unknown");
-    expect(days[1].exchanges.map((exchange: { taskId: string }) => exchange.taskId))
+    expect(days[1].at).toBeNull();
+    expect(days[1].entries.map((entry: { value: { taskId: string } }) => entry.value.taskId))
       .toEqual(["task-undated"]);
   });
 
   test("consecutive rows from one day sit under one heading", () => {
-    const sameDay = { ...SHARED_EXCHANGE, taskId: "task-same-day", sharedAt: SHARED_EXCHANGE.sharedAt + 3_600_000 };
-    const otherDay = { ...SHARED_EXCHANGE, taskId: "task-other-day", sharedAt: SHARED_EXCHANGE.sharedAt - 86_400_000 };
-    const days = privacyFeedDays([SHARED_EXCHANGE, sameDay, otherDay]);
-    expect(days.map((day: { exchanges: unknown[] }) => day.exchanges.length)).toEqual([2, 1]);
+    const sameDay = { ...SHARED_EXCHANGE, taskId: "task-same-day", createdAt: SHARED_EXCHANGE.createdAt + 3_600_000 };
+    const otherDay = { ...SHARED_EXCHANGE, taskId: "task-other-day", createdAt: SHARED_EXCHANGE.createdAt - 86_400_000 };
+    const days = auditTimelineDays([SHARED_EXCHANGE, sameDay, otherDay].map((value) => auditTimelineEntry("answer", value)));
+    expect(days.map((day: { entries: unknown[] }) => day.entries.length)).toEqual([2, 1]);
     expect(new Set(days.map((day: { key: string }) => day.key)).size).toBe(2);
   });
 
@@ -814,12 +813,6 @@ describe("the activity feed", () => {
     for (const option of PRIVACY_FEED_FILTERS) {
       expect(privacyFeedFilterMatches(option.value, { outcome: "invented_by_a_newer_gateway" })).toBe(true);
     }
-  });
-
-  test("the filtered feed says the list is narrowed rather than claiming nothing was shared", () => {
-    const text = allText(expandToHostNodes(PrivacyExchangeFeed({ exchanges: [], filter: "failed" })));
-    expect(text).toContain("No matching activity");
-    expect(text).not.toContain("Nothing has left this machine");
   });
 
   test("a null timestamp does not become 1970 in the datetime attribute", () => {

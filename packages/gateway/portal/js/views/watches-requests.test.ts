@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.stubGlobal("window", parsed.window);
   host = parsed.document.querySelector("main") as unknown as HTMLElement;
   api.listWatchAgentRequests.mockReset().mockResolvedValue({ requests: [] });
-  api.getStatus.mockReset().mockResolvedValue({ brain: { modelAssigned: true } });
+  api.getStatus.mockReset().mockResolvedValue({ watchCompiler: { modelAssigned: true } });
   api.listWatchV2Watches.mockReset().mockResolvedValue({ watches: [] });
   api.listSubscriptionApprovals.mockReset().mockResolvedValue({ approvals: [], nextCursor: null, totalCount: 0 });
   api.restampWatchV2Watches.mockReset();
@@ -125,8 +125,8 @@ test("re-stamps all drifted watches from the list banner and refreshes the list"
   expect(host.textContent).not.toContain("Re-stamp all");
 });
 
-test("says new watches cannot be compiled while no background-agent model can run", async () => {
-  api.getStatus.mockResolvedValue({ brain: { enabled: false, modelAssigned: false } });
+test("says new watches cannot compile while neither compiler nor Agent can run", async () => {
+  api.getStatus.mockResolvedValue({ watchCompiler: { modelAssigned: false }, brain: { modelAssigned: true } });
   await act(async () => render(h(WatchesView, {}), host));
   await settle();
   const notice = host.querySelector(".privacy-banner.warning");
@@ -168,7 +168,12 @@ test("pins an agent's request while it compiles, linking nothing until it has a 
   const text = host.textContent ?? "";
   expect(text).toContain("Assistant asked for a watch");
   expect(text).toContain("A fictional parcel ships.");
-  expect(text).toContain("could not be compiled");
+  expect(text).not.toContain("could not be compiled");
+  const past = [...host.querySelectorAll("button")].find((node) => node.textContent?.startsWith("Past ("));
+  expect(past).toBeDefined();
+  await act(async () => { (past as HTMLButtonElement).click(); });
+  await settle();
+  expect(host.textContent).toContain("could not be compiled");
   const links = [...host.querySelectorAll("a.privacy-approval-row")].map((a) => a.getAttribute("href"));
   expect(links).toContain("/portal/watches/compiles/run_refused");
   expect(host.querySelectorAll(".watch-request-compiling")).toHaveLength(1);

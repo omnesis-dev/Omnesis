@@ -18,19 +18,12 @@
  */
 
 import { html } from "htm/preact";
-import { listSubscriptionApprovals } from "../../api.js";
-import { LoadMore } from "../../components/load-more.js";
-import { Loading } from "../../components/loading.js";
 import { navigate } from "../../lib/router.js";
-import { useCursorPage } from "../../lib/use-cursor-page.js";
 import {
-  errorMessage,
   formatPrivacyDate,
-  formatPrivacyDayHeading,
   formatPrivacyRelativeDate,
   formatPrivacyTimeOfDay,
   privacyDateTimeAttribute,
-  privacyDayKey,
 } from "../shared/privacy-vocabulary.js";
 import {
   subscriptionGrounding,
@@ -338,29 +331,13 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
   </div>`;
 }
 
-/* ── Audit → Watches: the list of reviews ─────────────────────────────────── */
-
-function reviewDays(approvals) {
-  const days = [];
-  for (const approval of approvals) {
-    const key = privacyDayKey(approval.createdAt);
-    let day = days.at(-1);
-    if (!day || day.key !== key) {
-      day = { key, heading: formatPrivacyDayHeading(approval.createdAt), approvals: [] };
-      days.push(day);
-    }
-    day.approvals.push(approval);
-  }
-  return days;
-}
-
 /** What a list row says the agent did. */
 export function watchReviewRowSentence(approval) {
   const action = approval?.revision > 1 ? "asked to change a watch" : "asked for a watch";
   return `${watchReviewAgentName(approval)} ${action}`;
 }
 
-function WatchReviewRow({ approval }) {
+export function WatchReviewRow({ approval }) {
   const href = watchReviewPath(approval.id);
   return html`<a
     class="privacy-feed-row"
@@ -386,38 +363,4 @@ function WatchReviewRow({ approval }) {
     >${formatPrivacyTimeOfDay(approval.createdAt)}</time>
     <span class="privacy-row-chevron" aria-hidden="true">›</span>
   </a>`;
-}
-
-/** Every watch request agents made, newest first, each opening its review. */
-export function WatchReviewList() {
-  const reviews = useCursorPage({
-    resetKey: "watch-reviews",
-    pageSize: 20,
-    // No status: decided and expired requests are as much the record as
-    // pending ones.
-    loadPage: ({ limit, cursor }) => listSubscriptionApprovals({ status: null, limit, cursor }),
-    itemKey: (approval) => approval.id,
-    selectItems: (payload) => payload?.approvals ?? [],
-  });
-  if (!reviews.loaded) return html`<${Loading} label="Loading watch reviews…" />`;
-  return html`<section class="watch-review-list">
-    <h2 class="privacy-watch-audit-heading">Watch reviews</h2>
-    ${reviews.error
-      ? html`<div class="privacy-banner error" role="alert">Failed to load watch reviews: ${errorMessage(reviews.error)}</div>`
-      : reviews.items.length === 0
-        ? html`<p class="privacy-empty">No agent has asked for a watch.</p>`
-        : reviewDays(reviews.items).map(
-            (day) => html`<section class="privacy-feed-day" key=${day.key}>
-              <h3 class="privacy-feed-day-heading">${day.heading}</h3>
-              ${day.approvals.map((approval) => html`<${WatchReviewRow} key=${approval.id} approval=${approval} />`)}
-            </section>`,
-          )}
-    <${LoadMore}
-      hasMore=${reviews.hasMore}
-      loading=${reviews.loadingMore}
-      error=${reviews.loadMoreError}
-      onLoadMore=${reviews.loadMore}
-      label="Load more watch reviews"
-    />
-  </section>`;
 }

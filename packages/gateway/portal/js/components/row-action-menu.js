@@ -37,7 +37,7 @@ export function handleMenuKeyNav(event, onClose) {
     onClose();
     return;
   }
-  const items = Array.from(event.currentTarget.querySelectorAll("[role='menuitem']:not(:disabled)"));
+  const items = Array.from(event.currentTarget.querySelectorAll("[role^='menuitem']:not(:disabled)"));
   if (items.length === 0) return;
   const index = items.indexOf(document.activeElement);
   if (event.key === "ArrowDown") {
@@ -57,11 +57,12 @@ export function handleMenuKeyNav(event, onClose) {
 
 /**
  * @param {object} props
- * @param {Array<{label: string, onSelect: () => void, danger?: boolean, disabled?: boolean, hint?: string, title?: string}>} props.items
+ * @param {Array<{label: string, onSelect: () => void, danger?: boolean, disabled?: boolean, hint?: string, title?: string, checked?: boolean}>} props.items
  * @param {string} [props.label="Actions"]  accessible name for the trigger.
+ * @param {import("preact").ComponentChildren} [props.triggerContent] Content for a labelled toolbar menu.
  */
 export function RowActionMenu({
-  items, label = "Actions", className = "row-action-menu", onOpenChange,
+  items, label = "Actions", className = "row-action-menu", onOpenChange, triggerContent,
   triggerClass = "row-action-trigger", popoverClass = "row-action-popover", itemClass = "row-action-item",
 }) {
   const [open, setOpen] = useState(false);
@@ -109,7 +110,7 @@ export function RowActionMenu({
         return next;
       });
     }
-    const choices = [...menuRef.current.querySelectorAll('[role="menuitem"]:not([disabled])')];
+    const choices = [...menuRef.current.querySelectorAll('[role^="menuitem"]:not([disabled])')];
     ((openAtEnd.current ? choices.at(-1) : choices[0]) ?? menuRef.current)?.focus();
     openAtEnd.current = false;
     const onDocMouse = (e) => {
@@ -167,14 +168,14 @@ export function RowActionMenu({
             openAtEnd.current = event.key === "ArrowUp";
             if (!open) toggle();
             else {
-              const choices = [...menuRef.current.querySelectorAll('[role="menuitem"]:not([disabled])')];
+              const choices = [...menuRef.current.querySelectorAll('[role^="menuitem"]:not([disabled])')];
               ((openAtEnd.current ? choices.at(-1) : choices[0]) ?? menuRef.current)?.focus();
             }
           }
         }}
         onClick=${toggle}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+        ${triggerContent ?? html`<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>`}
       </button>
       ${open &&
       html`<div
@@ -194,7 +195,8 @@ export function RowActionMenu({
               type="button"
               tabindex="-1"
               class=${`${itemClass}${item.danger ? " danger" : ""}`}
-              role="menuitem"
+              role=${typeof item.checked === "boolean" ? "menuitemradio" : "menuitem"}
+              aria-checked=${typeof item.checked === "boolean" ? item.checked : undefined}
               title=${item.title || item.hint || undefined}
               aria-label=${item.disabled && item.title ? `${item.label}: ${item.title}` : undefined}
               onClick=${item.disabled ? undefined : run(item.onSelect)}
@@ -202,6 +204,7 @@ export function RowActionMenu({
               aria-disabled=${explained ? "true" : undefined}
             >
               ${item.label}
+              ${item.checked ? html`<svg class="row-action-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4 10-10" /></svg>` : null}
               ${item.hint ? html`<small class="row-action-item-hint">${item.hint}</small>` : null}
             </button>
           `;

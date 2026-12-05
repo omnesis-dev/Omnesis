@@ -17,7 +17,7 @@
  * names only ids, and the allowed connection's question handles the firing.
  * A firing answered 500 is not sent again, and the owner is told.
  *
- * Substituted, at the production seams: the `background-agent` model that
+ * Substituted, at the production seams: the `watch-compiler` model that
  * compiles each condition and the `privacy-reviewer`, by scripted servers;
  * Anthropic's trigger endpoint, by a loopback stand-in the gateway is pointed
  * at with `OMNESIS_TEST_CLAUDE_TASK_TRIGGER_ORIGIN`; the hook's retry and
@@ -392,6 +392,7 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
       extraGatewayConfig: {
         gateway: {
           watch: {
+            maxAutoApprovedFiringsPerDay: 10_000,
             wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 },
             delivery: { dailyCap: 10_000, perWatchDailyCap: 10_000 },
           },
@@ -404,7 +405,7 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
         },
         assignments: {
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       extraGatewayEnv: {
@@ -423,6 +424,44 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
     const gmail = harness.getSourceIds().filter((id) => id.startsWith("gmail:"));
     expect(gmail).not.toHaveLength(0);
     for (const id of gmail) await harness.triggerSyncAndWait(id, 60_000);
+
+    // A bootstrap batch can share one observation timestamp. Seed two distinct
+    // materialization turns so policy tests have a measured rate, not an
+    // unknown rate that correctly requires a separate owner decision.
+    async function replayHistory() {
+      try {
+        return await harness.gatewayJson<{ window: { events: number; observedMs: number } }>(
+          "/admin/watch/preflight",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              dsl: { watch: compiledWatch("fixture-history")["watch"] },
+              days: 90,
+            }),
+          },
+        );
+      } catch {
+        return undefined;
+      }
+    }
+    await pushMail("Fictional replay seed one");
+    await waitFor(
+      "the first replay seed to materialize",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.events > 0 ? report : undefined;
+      },
+      60_000,
+    );
+    await pushMail("Fictional replay seed two");
+    await waitFor(
+      "a measured replay observation span",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.observedMs > 0 ? report : undefined;
+      },
+      60_000,
+    );
     ({ authToken: phoneAuth } = await harness.registerFakeIosDevice("Fictional owner phone"));
 
     const gateway = {
@@ -558,6 +597,7 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
               id: string;
               status: string;
               condition: { description: string };
+              firingEstimate?: { perDay: number | null; requiresOwnerApproval: boolean };
               deliverTo?: { triggerId: string; awaitingOwner: boolean; watchId: string };
             };
           }>(`/admin/privacy/subscription-approvals/${encodeURIComponent(id)}`);
@@ -569,6 +609,9 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
     );
     // The policy allows everything here; the task is what holds it.
     expect(approval.status).toBe("pending");
+    expect(approval.firingEstimate?.perDay).toEqual(expect.any(Number));
+    expect(approval.firingEstimate?.perDay).toBeLessThanOrEqual(10_000);
+    expect(approval.firingEstimate?.requiresOwnerApproval).toBe(false);
     expect(approval.deliverTo).toMatchObject({
       triggerId: TRIGGER_ID,
       awaitingOwner: true,

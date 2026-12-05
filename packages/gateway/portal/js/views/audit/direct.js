@@ -54,7 +54,7 @@ function sessionLabel(session) {
   return "Grouped by activity";
 }
 
-function DirectSessionRow({ session, onOpen }) {
+export function DirectSessionRow({ session, onOpen, showKind = false }) {
   const at = session.lastEventAt ?? session.createdAt;
   const agentName =
     typeof session.principalName === "string" && session.principalName.trim()
@@ -68,6 +68,7 @@ function DirectSessionRow({ session, onOpen }) {
     <span class="privacy-feed-main">
       <span class="privacy-feed-question"><span class="privacy-feed-asker"><${CallerMark} caller=${session} size=${14} class="privacy-feed-device" />${agentName}</span></span>
       <span class="privacy-feed-meta">
+        ${showKind ? html`<span class="privacy-chip privacy-chip--unknown" title="Direct tools read raw data without privacy review.">Direct · unreviewed</span>` : null}
         <span>${sessionLabel(session)}</span>
         <span>${session.eventCount} ${session.eventCount === 1 ? "call" : "calls"}</span>
         ${!session.explicitKey
@@ -318,49 +319,5 @@ export function DirectSessionDetailRoute({ sessionId }) {
             onBack=${() => navigate("/portal/audit/direct")}
             onDeleted=${() => navigate("/portal/audit/direct")}
           />`}
-  </div>`;
-}
-
-export function DirectAuditPane() {
-  const [sessions, setSessions] = useState(null);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setSessions(null);
-    setError(null);
-    listDirectAuditSessions({ limit: DIRECT_SESSION_LIMIT })
-      .then((payload) => {
-        if (!cancelled) setSessions(payload?.sessions ?? []);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorMessage(err));
-      });
-    return () => { cancelled = true; };
-  }, []);
-
-  return html`<div class="privacy-direct-pane">
-    ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
-    ${sessions === null
-      ? (error ? null : html`<${Loading} label="Loading Direct sessions…" />`)
-      : sessions.length === 0
-        ? html`<div class="privacy-empty-state">
-            <strong>No Direct reads recorded</strong>
-            <span>Every Direct tool call an external agent makes appears here, grouped into sessions.</span>
-          </div>`
-        : html`<div class="privacy-feed">
-            ${sessions.map((session) => html`<${DirectSessionRow}
-              key=${session.id}
-              session=${session}
-              onOpen=${(opened) => navigate(
-                `/portal/audit/direct/${encodeURIComponent(opened.id)}`,
-              )}
-            />`)}
-          </div>`}
-    ${sessions && sessions.length >= DIRECT_SESSION_LIMIT
-      ? html`<p class="privacy-feed-foot">
-          Showing the ${DIRECT_SESSION_LIMIT} most recent sessions.
-        </p>`
-      : null}
   </div>`;
 }

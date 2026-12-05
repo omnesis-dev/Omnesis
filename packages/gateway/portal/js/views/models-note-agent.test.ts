@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ getStatus: vi.fn(), patchAdminConfig: vi.fn(), getModelsOverview: vi.fn(), getSystemInfo: vi.fn(), getCodexRuntimeUpdate: vi.fn() }));
 vi.mock("../api.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
-import { ModelsView, NoteAgentSetting } from "./models.js";
+import { CapabilityDetail, ModelsView, NoteAgentSetting } from "./models.js";
 
 const noteAgent = (overrides = {}) => ({
   enabled: true, modelAssigned: true, active: true, ...overrides,
@@ -57,6 +57,22 @@ describe("Note agent setting", () => {
     await act(async () => { render(h(ModelsView, { section: "background-agent" }), host); });
     await settle();
     expect(host.textContent).not.toContain("Act on Tell Omnesis notes");
+  });
+
+  it("labels inherited Watch compiler models and only offers reset for an override", async () => {
+    const overview = {
+      capabilities: [{ role: "watch-compiler", title: "Watch compiler", description: "Compiles requests", icon: "scan-search" }],
+      inference: { assignments: { "watch-compiler": { kind: "http", available: true, model: "reasoning-model" } }, backends: {} },
+      assignmentDisplays: { "watch-compiler": { providerId: "example", providerLabel: "Example", modelName: "Reasoning model" } },
+      modelSettings: { "watch-compiler": { assignment: null, values: {} } },
+    };
+    await act(async () => render(h(CapabilityDetail, { role: "watch-compiler", overview }), host));
+    expect(host.textContent).toContain("Uses the Agent model");
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Use Agent model")).toBe(false);
+    overview.modelSettings["watch-compiler"].assignment = "example/compiler-model";
+    await act(async () => render(h(CapabilityDetail, { role: "watch-compiler", overview }), host));
+    expect(host.textContent).not.toContain("Uses the Agent model");
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Use Agent model")).toBe(true);
   });
 
   it("rechecks readiness when model settings refresh without remounting", async () => {

@@ -9,7 +9,7 @@
  * when the watch fires, asks Answer about that firing, and is told its webhook
  * is over once its access is revoked. Only two things are substituted:
  *
- * - the `background-agent` model that compiles the sentence, by a scripted
+ * - the `watch-compiler` model that compiles the sentence, by a scripted
  *   OpenAI-compatible server at the production inference seam (the same seam
  *   the Brain Bench uses), which answers the compile with a fixed Watch V2
  *   document; the gateway's real compile port, validator, backtest, authoring
@@ -365,7 +365,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
         backends: { "watch-compiler": { type: "http", url: compiler.url } },
         assignments: {
           "privacy-reviewer": "replay",
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       extraGatewayEnv: {

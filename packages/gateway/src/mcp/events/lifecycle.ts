@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { randomUUID } from "node:crypto";
+import {
+  hostWatchAgentColumns,
+  hostWatchAgentSql,
+  type HostWatchAgent,
+} from "../../subscriptions/host-watch-agent.js";
+import type { Db } from "../../data/types.js";
+
+export const WATCH_LIFECYCLE_EVENT = "omnesis.watch.lifecycle";
+export type WatchLifecycleState =
+  | "compiling"
+  | "compiled"
+  | "refused"
+  | "awaiting_approval"
+  | "approved"
+  | "denied"
+  | "paused"
+  | "ended";
+export interface WatchLifecycleInput {
+  grantId: string;
+  agent: HostWatchAgent | null;
+  watchId: string;
+  state: WatchLifecycleState;
+  label: string | null;
+  /** Fixed, request-only reasons; never a compiler's corpus-derived prose. */
+  reason?: string;
+  approvalId?: string;
+  refusalAnswerTaskId?: string;
+  /** Stored separately for owner review; never included in an event's public data. */
+  firingEstimate?: {
+    perDay: number | null;
+    basis: "firings" | "nominations";
+    samples: readonly { seq: number }[];
+    unavailableRevisions?: number;
+    shortWindowDays?: number;
+  };
+  now: number;
+}
+
+/** Only request and lifecycle metadata may cross a connection's event transport. */
+export function watchLifecycleEventData(input: unknown): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return result;
+  const data = input as Record<string, unknown>;
+  for (const key of ["watchId", "state", "label", "reason", "approvalId", "refusalAnswerTaskId"]) {
+    if (!Object.hasOwn(data, key)) continue;
+    const value = data[key];
+    if (typeof value === "string" || (key === "label" && value === null)) result[key] = value;
+  }
+  return result;
+}
+
+/** Append a transition once. Called only through the writer. */
+export function recordWatchLifecycle(db: Db, input: WatchLifecycleInput): void {
+  if (input.firingEstimate)
+    db.prepare(
+      "INSERT INTO watch_compile_estimates (watch_id, access_grant_id, estimate_json, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(watch_id) DO UPDATE SET estimate_json = excluded.estimate_json",
+    ).run(input.watchId, input.grantId, JSON.stringify(input.firingEstimate), input.now);
+  const prior = db
+    .prepare<[string, string, string], { data_json: string }>(
+      "SELECT data_json FROM mcp_events WHERE access_grant_id = ? AND watch_id = ? AND event_name = ? ORDER BY sequence DESC LIMIT 1",
+    )
+    .get(input.grantId, input.watchId, WATCH_LIFECYCLE_EVENT);
+  const data = JSON.stringify(watchLifecycleEventData(input));
+  if (prior?.data_json === data) return;
+  db.prepare(
+    `INSERT INTO mcp_events
+    (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id, data_json, occurred_at, created_at, host_issuer, host_person, host_agent)
+    VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    input.grantId,
+    WATCH_LIFECYCLE_EVENT,
+    `evt_${randomUUID()}`,
+    input.watchId,
+    data,
+    input.now,
+    input.now,
+    ...hostWatchAgentColumns(input.agent),
+  );
+}
+
+/** A receipt proves only lifecycle ownership, never authority to read evidence. */
+export function ownsWatchLifecycle(
+  db: Db,
+  keeper: { grantId: string; agent: HostWatchAgent | null },
+  watchId: string,
+  now: number,
+): boolean {
+  return (
+    db
+      .prepare<Array<string | number | null>, { present: number }>(
+        `SELECT 1 AS present FROM mcp_events e WHERE e.access_grant_id = ? AND e.watch_id = ?
+      AND e.event_name = ? AND e.created_at > ? AND ${hostWatchAgentSql("e")} LIMIT 1`,
+      )
+      .get(
+        keeper.grantId,
+        watchId,
+        WATCH_LIFECYCLE_EVENT,
+        now - 30 * 24 * 60 * 60_000,
+        ...hostWatchAgentColumns(keeper.agent),
+      ) !== undefined
+  );
+}
+
+export function watchFiringEstimate(
+  db: Db,
+  watchId: string,
+): WatchLifecycleInput["firingEstimate"] | null {
+  const row = db
+    .prepare<[string], { estimate_json: string }>(
+      "SELECT estimate_json FROM watch_compile_estimates WHERE watch_id = ?",
+    )
+    .get(watchId);
+  return row
+    ? (JSON.parse(row.estimate_json) as NonNullable<WatchLifecycleInput["firingEstimate"]>)
+    : null;
+}
+
+export function removeWatchCompileEstimate(db: Db, input: { watchId: string }): void {
+  db.prepare("DELETE FROM watch_compile_estimates WHERE watch_id = ?").run(input.watchId);
+}
+
+export function watchCompileEstimateIds(db: Db): string[] {
+  return db
+    .prepare<[], { watch_id: string }>("SELECT watch_id FROM watch_compile_estimates")
+    .all()
+    .map((row) => row.watch_id);
+}

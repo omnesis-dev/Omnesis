@@ -56,6 +56,16 @@ describe("seedOmnesisNotesSourceMeta", () => {
       >("SELECT icon, label, bg_color, accent_color FROM sync_state WHERE source_id = ?")
       .get(OMNESIS_NOTES_SOURCE_ID);
 
+    const profile = db
+      .prepare<[string], { profile_json: string }>(
+        "SELECT profile_json FROM source_document_profiles WHERE source_type = ?",
+      )
+      .get(OMNESIS_NOTES_SOURCE_ID);
+    expect(JSON.parse(profile!.profile_json)).toEqual({
+      documentTypes: ["note"],
+      personRoles: ["author", "recipient"],
+      metadataFields: [],
+    });
     expect(row).toBeTruthy();
     expect(row?.label).toBe(OMNESIS_NOTES_LABEL);
     expect(row?.bg_color).toBe(OMNESIS_NOTES_BG_COLOR);

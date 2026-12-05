@@ -12,7 +12,7 @@
  * is therefore not a list that exists.
  *
  * Everything comes from one snapshot, stated in the header, and the page
- * refreshes it on demand rather than tailing it. That is deliberate: a canvas
+ * refreshes it as one complete snapshot. A canvas
  * whose parts arrived at different moments would show a cell that has since
  * fired beside a timer that has already swept it, and no reader could tell which
  * half was stale.
@@ -102,8 +102,7 @@ export function WatchStateBar({
       ? html`<div class="watch-state-summary">
           ${state.empty
             ? html`<span class="watch-pane-dim"
-                >Nothing live: no cell, no armed timer, no parked nomination. Every node below is
-                waiting to be armed.</span
+                >Waiting for matching data. No keys or timers are active.</span
               >`
             : html`
                 <span>${total} live ${total === 1 ? "key" : "keys"}</span>
@@ -148,7 +147,7 @@ function AsOf({ state, error }) {
       ? html`<span
           class="watch-state-behind"
           title="The producer has written further than this watch has read."
-          >${` · ${behind} behind the journal head`}</span
+          >${` · Catching up: ${behind} new items`}</span
         >`
       : null}</span
   >`;

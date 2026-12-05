@@ -568,6 +568,8 @@ export interface DeviceCapability {
   pairingNotifications?: boolean;
   /** Shows and decides Tailscale join requests; absent on older phones. */
   tailscaleJoinNotifications?: boolean;
+  /** Opens owner watch approvals through the shared private notification flow. */
+  watchApprovalNotifications?: boolean;
   /** BCP 47 locale captured from the operating system. */
   locale?: string;
   /** ISO 3166-1 alpha-2 default region for national-format phone numbers. */

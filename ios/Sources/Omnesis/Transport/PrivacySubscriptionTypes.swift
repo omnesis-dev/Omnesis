@@ -180,6 +180,63 @@ public struct PrivacySubscriptionApprovalSummary: Decodable, Equatable, Identifi
     }
 }
 
+/// Owner-only replay disclosure from SubscriptionApprovalDetail.firingEstimate.
+public struct PrivacyWatchFiringEstimate: Decodable, Equatable, Sendable {
+    public struct Sample: Decodable, Equatable, Sendable {
+        public let seq: Int64
+        public let docId: String?
+        public let title: String?
+
+        public init(seq: Int64, docId: String? = nil, title: String? = nil) {
+            self.seq = seq
+            self.docId = docId
+            self.title = title
+        }
+    }
+
+    public let watchId: String
+    public let perDay: Double?
+    public let basis: String
+    public let samples: [Sample]
+    public let unavailableRevisions: Int?
+    public let shortWindowDays: Double?
+    public let requiresOwnerApproval: Bool
+
+    public init(
+        watchId: String, perDay: Double?, basis: String, samples: [Sample] = [],
+        unavailableRevisions: Int? = nil, shortWindowDays: Double? = nil,
+        requiresOwnerApproval: Bool
+    ) {
+        self.watchId = watchId
+        self.perDay = perDay
+        self.basis = basis
+        self.samples = samples
+        self.unavailableRevisions = unavailableRevisions
+        self.shortWindowDays = shortWindowDays
+        self.requiresOwnerApproval = requiresOwnerApproval
+    }
+
+    public var explanation: String {
+        var parts: [String] = []
+        if let perDay {
+            let unit = basis == "nominations" ? "possible matches" : "firings"
+            parts.append("Replay estimates \(perDay.formatted(.number.precision(.fractionLength(1)))) \(unit) per day.")
+        } else {
+            parts.append("The firing rate could not be estimated from the available history.")
+        }
+        if let unavailableRevisions, unavailableRevisions > 0 {
+            parts.append("\(unavailableRevisions) historical document revisions were unavailable.")
+        }
+        if shortWindowDays != nil {
+            parts.append("The replay window is too short to establish a reliable daily rate.")
+        }
+        if requiresOwnerApproval {
+            parts.append("Your confirmation is required before this watch starts.")
+        }
+        return parts.joined(separator: " ")
+    }
+}
+
 public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let subscriptionId: String
@@ -218,6 +275,7 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
     /// What a connected app's watch says to do when it fires. Nil when its
     /// agent saved none, and from a gateway that predates them.
     public let instructions: PrivacyWatchInstructions?
+    public let firingEstimate: PrivacyWatchFiringEstimate?
 
     public init(
         id: String,
@@ -244,7 +302,8 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         privacyReview: PrivacyReviewRecord? = nil,
         resolvedBy: PrivacySubscriptionResolver? = nil,
         deliverTo: PrivacyWatchTaskDestination? = nil,
-        instructions: PrivacyWatchInstructions? = nil
+        instructions: PrivacyWatchInstructions? = nil,
+        firingEstimate: PrivacyWatchFiringEstimate? = nil
     ) {
         self.id = id
         self.subscriptionId = subscriptionId
@@ -271,6 +330,7 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         self.resolvedBy = resolvedBy
         self.deliverTo = deliverTo
         self.instructions = instructions
+        self.firingEstimate = firingEstimate
     }
 }
 

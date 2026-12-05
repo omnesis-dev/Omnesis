@@ -1,0 +1,11 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "EXACT_LEXICAL_WITH_JUDGEMENT",
+      "severity": "error",
+      "path": "/watch/nodes/0/recall/lexical/exact",
+      "message": "An exact lexical condition cannot also require semantic recall or judge output."
+    }
+  ]
+}

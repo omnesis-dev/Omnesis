@@ -72,6 +72,7 @@ export function createSubscriptionTables(db: Db): void {
       resolved_at INTEGER,
       resolved_by_device_id TEXT REFERENCES devices(id) ON DELETE SET NULL,
       resolved_by_token_id TEXT REFERENCES tokens(id) ON DELETE SET NULL,
+      owner_notification_ready_at INTEGER,
       privacy_review_json TEXT,
       disclosure_categories_json TEXT NOT NULL DEFAULT '[]',
       UNIQUE(subscription_id, revision),

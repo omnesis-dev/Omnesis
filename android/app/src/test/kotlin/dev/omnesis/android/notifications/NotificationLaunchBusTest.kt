@@ -43,6 +43,11 @@ class NotificationLaunchBusTest {
         val bus = NotificationLaunchBus()
         bus.postPrivacyApproval("approval_example-123")
         assertEquals("approval_example-123", bus.privacyApproval.value?.approvalId)
+        assertEquals(NotificationApprovalKind.ANSWER, bus.privacyApproval.value?.approvalKind)
+        bus.consumePrivacyApproval()
+        assertNull(bus.privacyApproval.value)
+        bus.postPrivacyApproval("approval-watch", NotificationApprovalKind.WATCH)
+        assertEquals(NotificationApprovalKind.WATCH, bus.privacyApproval.value?.approvalKind)
         bus.consumePrivacyApproval()
         assertNull(bus.privacyApproval.value)
     }

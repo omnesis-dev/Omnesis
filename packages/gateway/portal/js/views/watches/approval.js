@@ -35,6 +35,7 @@ import {
   subscriptionSummary,
 } from "./vocabulary.js";
 import { ApprovalInstructions } from "./watch-instructions.js";
+import { WatchFiringEstimate } from "./firing-estimate.js";
 
 /**
  * Resolves a watch request, and treats a failed POST as undecided unless one
@@ -157,6 +158,7 @@ export function SubscriptionApprovalDetail({
         <p>${watchReviewAgentName(approval)} ${pending ? "wants" : "asked for"} a watch on your private index.</p>
       </div>
     </header>
+    <${WatchFiringEstimate} estimate=${approval.firingEstimate} watchId=${approval.firingEstimate?.watchId} pending=${pending} />
     <${ApprovalDestination}
       task=${task}
       askConnections=${askConnections}

@@ -10,8 +10,8 @@ import {
   parseSessionDelivery,
   ticketFromResult,
   withTicket,
-} from "../../../plugins/omnesis-watches/hooks/watch-delivery.ts";
-import { holdStream, main } from "../../../plugins/omnesis-watches/helper/omnesis-events.mjs";
+} from "../../../plugins/omnesis-claude/hooks/watch-delivery.ts";
+import { holdStream, main } from "../../../plugins/omnesis-claude/helper/omnesis-events.mjs";
 
 const TICKET = "fixture-receive-only-ticket";
 const servers = [];

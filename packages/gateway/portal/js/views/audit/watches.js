@@ -1,39 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-/**
- * The Watches half of the Audit view: what connected agents did with watches.
- *
- * Three parts. The watch reviews come first: every watch an agent asked for,
- * with who decided it, each opening the same review spine an Answer exchange
- * gets. The webhooks agents registered follow, because they are the standing
- * state: where Omnesis will reach out when a watch fires. Below them is the
- * record, newest first, of each watch call an agent made and each webhook
- * Omnesis sent, with whether the agent's endpoint took it.
- *
- * Nothing here is corpus content: the gateway sends ids, outcomes and a
- * webhook's host, never its full address or what a watch saw. What an agent
- * asked about a firing is in the Answer tab, like any other question.
- */
+/** Watch audit rows and the standalone review route. The shared timeline combines calls, deliveries and outcomes with Answer and Direct activity. */
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
 
-import { listWatchAgentActivity, listWatchAgentWebhooks } from "../../api.js";
-import { LoadMore } from "../../components/load-more.js";
-import { Loading } from "../../components/loading.js";
 import { navigate } from "../../lib/router.js";
-import { useCursorPage } from "../../lib/use-cursor-page.js";
-import { CallerMark, externalAgentName, externalAgentNarrativeName } from "./shared.js";
-import { WatchReviewList } from "./watch-review.js";
+import { CallerMark, externalAgentNarrativeName } from "./shared.js";
 import { SubscriptionApprovalRoute } from "../watches/approval.js";
 import {
-  errorMessage,
   formatPrivacyDate,
-  formatPrivacyDayHeading,
   formatPrivacyTimeOfDay,
   privacyDateTimeAttribute,
-  privacyDayKey,
 } from "../shared/privacy-vocabulary.js";
 
 /** What each call did, and how to say it when the call did not go through. */
@@ -198,70 +176,13 @@ export function watchActivityDisplay(item) {
   }
 }
 
-const WEBHOOK_STATES = {
-  active: { label: "Active", tone: "released" },
-  suspended: { label: "Suspended", tone: "failed" },
-  ended: { label: "Ended", tone: "unknown" },
-};
-
-const ENDED_REASONS = {
-  unsubscribed: "removed by the agent",
-  expired: "expired",
-  "delivery failing": "deliveries kept failing",
-};
-
-/** What one webhook row says beside its host. */
-export function watchWebhookDisplay(webhook) {
-  const chip = WEBHOOK_STATES[webhook?.state] ?? WEBHOOK_STATES.ended;
-  const facts = [externalAgentName(webhook?.connection)];
-  if (webhook?.registeredBy === "owner") facts.push("The connection's hook, set in Omnesis");
-  else if (webhook?.agent) facts.push(`Registered by agent ${webhook.agent}`);
-  if (webhook?.state === "ended") {
-    const reason = ENDED_REASONS[webhook.endedReason] ?? webhook?.endedReason;
-    if (reason) facts.push(`Ended: ${reason}`);
-  } else {
-    facts.push(
-      webhook?.lastDeliveryAt
-        ? `Last delivery ${formatPrivacyDate(webhook.lastDeliveryAt)}`
-        : "Nothing delivered yet",
-    );
-    if (webhook?.lastError) facts.push(`Last error: ${webhook.lastError}`);
-    if (webhook?.expiresAt) facts.push(`Expires ${formatPrivacyDate(webhook.expiresAt)}`);
-  }
-  return { chip, facts };
-}
-
 function Chip({ chip }) {
   return chip
     ? html`<span class=${`privacy-chip privacy-chip--${chip.tone}`}>${chip.label}</span>`
     : null;
 }
 
-function WebhookRow({ webhook }) {
-  const { chip, facts } = watchWebhookDisplay(webhook);
-  return html`<div class="privacy-feed-row privacy-watch-audit-row">
-    <span class="privacy-feed-main">
-      <span class="privacy-feed-question">
-        <span class="privacy-feed-asker"
-          ><${CallerMark} caller=${webhook.connection} size=${14} class="privacy-feed-device" />${webhook.host ??
-          "Unknown host"}</span
-        >
-      </span>
-      <span class="privacy-feed-meta">
-        <${Chip} chip=${chip} />
-        ${facts.map((fact) => html`<span>${fact}</span>`)}
-      </span>
-    </span>
-    <time
-      class="privacy-feed-time"
-      datetime=${privacyDateTimeAttribute(webhook.createdAt)}
-      title=${`Registered ${formatPrivacyDate(webhook.createdAt)}`}
-      >${formatPrivacyTimeOfDay(webhook.createdAt)}</time
-    >
-  </div>`;
-}
-
-function ActivityRow({ item }) {
+export function ActivityRow({ item }) {
   const { sentence, chip, detail, link } = watchActivityDisplay(item);
   return html`<div class="privacy-feed-row privacy-watch-audit-row">
     <span class="privacy-feed-main">
@@ -293,81 +214,6 @@ function ActivityRow({ item }) {
       title=${formatPrivacyDate(item.at)}
       >${formatPrivacyTimeOfDay(item.at)}</time
     >
-  </div>`;
-}
-
-function activityDays(items) {
-  const days = [];
-  for (const item of items) {
-    const key = privacyDayKey(item.at);
-    let day = days.at(-1);
-    if (!day || day.key !== key) {
-      day = { key, heading: formatPrivacyDayHeading(item.at), items: [] };
-      days.push(day);
-    }
-    day.items.push(item);
-  }
-  return days;
-}
-
-function useWebhooks() {
-  const [state, setState] = useState({ loading: true, error: null, webhooks: [] });
-  useEffect(() => {
-    let live = true;
-    listWatchAgentWebhooks()
-      .then((payload) => {
-        if (live) setState({ loading: false, error: null, webhooks: payload?.webhooks ?? [] });
-      })
-      .catch((error) => {
-        if (live) setState({ loading: false, error: errorMessage(error), webhooks: [] });
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
-  return state;
-}
-
-export function WatchAuditPane() {
-  const webhooks = useWebhooks();
-  const activity = useCursorPage({
-    resetKey: "watch-agent-activity",
-    pageSize: 50,
-    loadPage: ({ limit, cursor }) => listWatchAgentActivity({ limit, cursor }),
-    itemKey: (item) => `${item.kind}:${item.id}`,
-  });
-
-  if (webhooks.loading || !activity.loaded) return html`<${Loading} label="Loading watch activity…" />`;
-  return html`<div class="privacy-watch-audit">
-    <${WatchReviewList} />
-    <section>
-      <h2 class="privacy-watch-audit-heading">Webhooks</h2>
-      ${webhooks.error
-        ? html`<div class="privacy-banner error" role="alert">Failed to load webhooks: ${webhooks.error}</div>`
-        : webhooks.webhooks.length === 0
-          ? html`<p class="privacy-empty">No agent has registered a webhook.</p>`
-          : webhooks.webhooks.map((webhook) => html`<${WebhookRow} key=${webhook.id} webhook=${webhook} />`)}
-    </section>
-    <section>
-      <h2 class="privacy-watch-audit-heading">Activity</h2>
-      ${activity.error
-        ? html`<div class="privacy-banner error" role="alert">Failed to load watch activity: ${errorMessage(activity.error)}</div>`
-        : activity.items.length === 0
-          ? html`<p class="privacy-empty">No agent has used watches yet.</p>`
-          : activityDays(activity.items).map(
-              (day) => html`<section class="privacy-feed-day" key=${day.key}>
-                <h3 class="privacy-feed-day-heading">${day.heading}</h3>
-                ${day.items.map((item) => html`<${ActivityRow} key=${`${item.kind}:${item.id}`} item=${item} />`)}
-              </section>`,
-            )}
-      <${LoadMore}
-        hasMore=${activity.hasMore}
-        loading=${activity.loadingMore}
-        error=${activity.loadMoreError}
-        onLoadMore=${activity.loadMore}
-        label="Load more activity"
-      />
-    </section>
   </div>`;
 }
 

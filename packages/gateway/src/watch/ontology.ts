@@ -158,7 +158,18 @@ function unwatchable(
 async function declaredSurface(deps: OntologyDeps): Promise<DeclaredSurface> {
   const providers = providerBySourceType(deps.db);
 
-  const sources = listSourceDocumentProfiles(deps.db)
+  const profiles = listSourceDocumentProfiles(deps.db);
+  const described = new Set(profiles.map((entry) => entry.sourceType));
+  // Every document has title/body event semantics. Providers add only their
+  // source-owned types, roles and metadata to that common contract.
+  for (const sourceType of connectedSourceTypes(deps.db, providers)) {
+    if (!described.has(sourceType))
+      profiles.push({
+        sourceType,
+        profile: { documentTypes: [], personRoles: [], metadataFields: [] },
+      });
+  }
+  const sources = profiles
     .map((entry) => ({
       sourceId: entry.sourceType,
       // A source that has produced no documents yet has no recorded provider.

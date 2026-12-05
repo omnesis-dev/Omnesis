@@ -242,6 +242,7 @@ import { PushTransport } from "./watch/push-transport.js";
 import { omnesisNotifyDelivery } from "./watch/delivery.js";
 import { agentWakeDelivery } from "./watch/wake.js";
 import { createWakeAnchors, watchAnchorBreaches, wakesAnAgent } from "./watch/anchors.js";
+import { readWatchOwnerSample } from "./watch/owner-sample.js";
 import { ConnectionWatchService } from "./subscriptions/connection-watches.js";
 import { watchDisclosure, watchDisclosureSummaries } from "./watch/disclosure.js";
 import { LiveRecall } from "./watch/recall.js";
@@ -312,6 +313,7 @@ import {
 import { resolveReauthBackoffConfig } from "./push/reauth-reminder-policy.js";
 import { getDevice, listDevices } from "./data/repositories/DeviceRepository.js";
 import { getSourceMeta } from "./data/repositories/SyncStateRepository.js";
+import { WatchApprovalNotifier } from "./push/watch-approval-notifier.js";
 import { PrivacyApprovalNotifier } from "./privacy/approval-notifier.js";
 import { ConversationNotifier } from "./agent/conversation-notifier.js";
 import { AccessAuthorizationNotifier } from "./access/authorization-notifier.js";
@@ -932,6 +934,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     () => listDeviceIdsWithActiveScope(db, SCOPE_ADMIN),
   );
   const privacyApprovalNotifier = new PrivacyApprovalNotifier(pushBroadcaster);
+  const watchApprovalNotifier = new WatchApprovalNotifier({
+    db,
+    publisher: pushBroadcaster,
+    devices: () => listDevices(db),
+    administrators: () => listDeviceIdsWithActiveScope(db, SCOPE_ADMIN),
+  });
   const accessAuthorizationNotifier = new AccessAuthorizationNotifier(pushBroadcaster);
 
   // Tells the operator's phones that a conversation they were not looking at has
@@ -1819,7 +1827,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     }
   };
 
-  // The Brain and Watch compilation use the independent Brain model assignment.
+  // The Brain uses its independent model assignment.
   // Owner-triggered Tell Omnesis turns use the interactive Agent assignment.
   const resolveBackgroundAgentBackend = backgroundAgentBackendResolver({
     inferenceRegistry,
@@ -1834,6 +1842,16 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // assignments without copying or falling back between owner and Brain roles.
   const resolveOwnerAgentBackend = () =>
     resolveRoleBackend("agent", {
+      inferenceRegistry,
+      configDir,
+      db,
+      maxToolIterations: configStore.get().agent?.maxToolIterations,
+      log,
+      codexRuntimeService,
+      claudeCodeService,
+    });
+  const resolveWatchCompilerBackend = () =>
+    resolveRoleBackend("watch-compiler", {
       inferenceRegistry,
       configDir,
       db,
@@ -2007,6 +2025,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   const lastModelProgressBroadcastAt = new Map<string, number>();
   const modelManager = new ModelManager({
     realtimeCallingEnabled: () => labFeatureEnabled(db, "realtimeCalling"),
+    watchesEnabled: () => labFeatureEnabled(db, "watches"),
     assertStorageCanGrow: (additionalBytes) => {
       if (!storagePressureHandle)
         throw new InsufficientStorageError(
@@ -2571,6 +2590,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       stores: watchStores.stores,
       journal: watchV2.store,
       journalHistories: (requests) => ioGate.watchDocumentHistories(requests),
+      documentText: (document, terms) => ioGate.watchDocumentText(document, terms),
       // Shared with the materializer: both write the journal from the main
       // runner, and a synchronous driver makes the loser block the event loop
       // rather than wait.
@@ -2712,7 +2732,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
             ),
         ),
         backend: () =>
-          loadCompletionFromResolved(inferenceRegistry.resolve("background-agent"), {
+          loadCompletionFromResolved(inferenceRegistry.resolve("watch-compiler"), {
             health: inferenceRegistry.health,
             configDir,
             codexRuntimeService,
@@ -2730,7 +2750,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         session: (sessionId, { timeoutMs, onEvent }) =>
           createCompilerSession(
             {
-              backend: resolveBackgroundAgentBackend,
+              backend: resolveWatchCompilerBackend,
               // Exactly what the interactive agent holds; the read-only filter is
               // the compiler session's own policy, applied to this set.
               tools: () => agentLifecycle.routeDeps.agentService?.listTools() ?? [],
@@ -2751,6 +2771,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // Compiled, installed and removed through the same authoring path every
     // other asker uses; only the delivery block and the owner differ.
     connectionWatches = new ConnectionWatchService({
+      notifyPendingApprovals: () => watchApprovalNotifier.drain(),
+      ownerWatchSample: (seq) => readWatchOwnerSample(watchV2.store, seq),
+      maxAutoApprovedFiringsPerDay: () => {
+        const gateway = configStore.get().gateway;
+        return (gateway?.watch ?? gateway?.watchV2)?.maxAutoApprovedFiringsPerDay ?? 10;
+      },
       db,
       writeGate,
       subscriptions: () => subscriptionService,
@@ -2861,6 +2887,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           {
             journal: watchV2.store,
             journalHistories: (requests) => ioGate.watchDocumentHistories(requests),
+            documentText: (document, terms) => ioGate.watchDocumentText(document, terms),
             now: () => Date.now(),
             ontology: async () =>
               Ontology.parse(
@@ -3250,6 +3277,15 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       briefsFeatureStatus(inferenceRegistry, chatRoleReadinessDeps, () =>
         labFeatureEnabled(db, "brain"),
       ),
+    getWatchCompilerStatus: () => {
+      const resolved = inferenceRegistry.resolve("watch-compiler");
+      return {
+        modelAssigned:
+          resolved.kind === "local"
+            ? resolved.available
+            : chatRoleReadiness(resolved, chatRoleReadinessDeps).runnable,
+      };
+    },
     getNoteAgentStatus: () => noteAgent.status(),
     isNoteAgentEnabled: () => noteAgent.enabled(),
     getDictationStatus: () =>

@@ -53,6 +53,7 @@ function healthyInference(): InferenceOverview {
       },
       ocr: { role: "ocr", kind: "disabled" },
       "background-agent": { role: "background-agent", kind: "disabled" },
+      "watch-compiler": { role: "watch-compiler", kind: "disabled" },
       "watch-judge": { role: "watch-judge", kind: "disabled" },
       "entailment-verifier": { role: "entailment-verifier", kind: "disabled" },
       decision: { role: "decision", kind: "disabled" },

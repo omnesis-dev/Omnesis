@@ -347,6 +347,16 @@ export interface SubscriptionApprovalInstructions {
 
 /** Trusted approval detail. It still omits the private compiled plan. */
 export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary {
+  /** Replay forecast shown before deciding; incomplete history requires explicit owner review. */
+  firingEstimate?: {
+    watchId: string;
+    perDay: number | null;
+    basis: "firings" | "nominations";
+    samples: readonly { seq: number; docId?: string; title?: string }[];
+    unavailableRevisions?: number;
+    shortWindowDays?: number;
+    requiresOwnerApproval: boolean;
+  };
   condition: SubscriptionCondition;
   reaction: SubscriptionReaction;
   interpretation: SubscriptionInterpretation;

@@ -229,12 +229,36 @@ export class AnswerService {
   }
 
   /**
+   * Review a candidate prepared by trusted gateway code through the ordinary
+   * Answer policy, reduction and audit path. The producer must already have
+   * enforced the request's corpus boundary: review cannot establish which
+   * sources contributed uncited prose. This does not record external egress;
+   * callers must use recordEgress before returning any released text.
+   */
+  async answerCandidate(
+    request: AnswerRequest,
+    candidate: AnswerCandidate,
+  ): Promise<AnswerResponse> {
+    return (await this.runAnswer(request, structuredClone(candidate))).response;
+  }
+
+  /**
    * Answer, plus the timing profile when `request.profiling` is set. The
    * profile covers generation and review; egress recording (which happens
    * afterwards, on the boundary) is not included. Repeat polls of an
    * already-known ask run no turn, so they report a null profile.
    */
   async answerWithProfile(request: AnswerRequest): Promise<{
+    response: AnswerResponse;
+    profile: AnswerProfileReport | null;
+  }> {
+    return this.runAnswer(request);
+  }
+
+  private async runAnswer(
+    request: AnswerRequest,
+    candidate?: AnswerCandidate,
+  ): Promise<{
     response: AnswerResponse;
     profile: AnswerProfileReport | null;
   }> {
@@ -245,7 +269,7 @@ export class AnswerService {
       candidateWallMs: number;
       reviewWallMs: number;
       duplicate: boolean;
-    }> => this.answerWithinCapacity(request, profiler);
+    }> => this.answerWithinCapacity(request, profiler, candidate);
     const completed = profiler ? await runWithAnswerProfiler(profiler, run) : await run();
     if (!profiler || completed.duplicate) {
       // No profiler, or a repeat poll that ran no turn: nothing to profile.
@@ -264,6 +288,7 @@ export class AnswerService {
   private async answerWithinCapacity(
     request: AnswerRequest,
     profiler?: AnswerProfiler,
+    preparedCandidate?: AnswerCandidate,
   ): Promise<{
     response: AnswerResponse;
     candidateWallMs: number;
@@ -382,15 +407,17 @@ export class AnswerService {
           : {}),
         ...(profiler ? { profiler } : {}),
       };
-      const candidateResult = await this.deps.agent.generateReadOnlyAnswerCandidate(
-        request.question,
-        answerHistory,
-        request.signal,
-        (trace) => {
-          capturedTrace = trace;
-        },
-        Object.keys(candidateOptions).length > 0 ? candidateOptions : undefined,
-      );
+      const candidateResult: AnswerCandidate & { trace?: AnswerCandidateTrace } =
+        preparedCandidate ??
+        (await this.deps.agent.generateReadOnlyAnswerCandidate(
+          request.question,
+          answerHistory,
+          request.signal,
+          (trace) => {
+            capturedTrace = trace;
+          },
+          Object.keys(candidateOptions).length > 0 ? candidateOptions : undefined,
+        ));
       const candidate: AnswerCandidate = {
         answer: candidateResult.answer,
         citations: withholdCredentialCitationFields(candidateResult.citations),

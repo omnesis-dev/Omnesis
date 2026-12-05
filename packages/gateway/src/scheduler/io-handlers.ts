@@ -36,6 +36,8 @@ import {
   type PersonBrowseCursor,
   type PersonSortBy,
 } from "../data/repositories/PersonRepository.js";
+import { readWatchDocumentText } from "../watch/document-text.js";
+import type { DocEvent } from "@omnesis/watch/journal";
 import { getPersonDocuments } from "../data/repositories/DocumentPeopleRepository.js";
 import { listMergeJudgeWork } from "../domain/merge/merge-judge.js";
 import { listMergeRuleGroups, type MergeRuleGroupsOptions } from "../domain/merge/rule-groups.js";
@@ -224,6 +226,8 @@ export const ioHandlers = {
   // The Watch ontology's person directory, re-read on every evaluation pass:
   // the whole people table, mapped and hashed. The rows come back only when
   // the hash differs from the caller's.
+  "io.watchDocumentText": (db: Db, document: DocEvent, terms: string[]) =>
+    readWatchDocumentText(db, document, terms),
   "io.watchPeopleDirectory": (db: Db, knownHash: string | null) =>
     readPeopleDirectory(db, knownHash),
   // One catalog table's row count and MIN/MAX timestamps for the periodic

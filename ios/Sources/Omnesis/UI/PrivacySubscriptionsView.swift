@@ -47,6 +47,7 @@ struct PrivacySubscriptionApprovalRow: View {
 struct PrivacySubscriptionApprovalDetailView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     let approvalId: String
     let onResolved: () -> Void
@@ -55,7 +56,8 @@ struct PrivacySubscriptionApprovalDetailView: View {
     @State private var loadError: Error?
     @State private var actionError: Error?
     @State private var busy: String?
-    @State private var generation = 0
+    @State private var gate = PrivacyApprovalRequestGate()
+    @State private var loadedClient: PrivacyClient?
     private let isPreview: Bool
 
     init(approvalId: String, onResolved: @escaping () -> Void) {
@@ -100,6 +102,16 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         }
                         if let task = detail.deliverTo {
                             PrivacyWatchTaskSection(task: task)
+                        }
+                        if let estimate = detail.firingEstimate {
+                            trustedTextSection(title: "Expected activity", text: estimate.explanation)
+                            let titles = estimate.samples.compactMap(\.title)
+                            if !titles.isEmpty {
+                                trustedTextSection(
+                                    title: "Examples from replay",
+                                    text: titles.joined(separator: "\n")
+                                )
+                            }
                         }
                         trustedTextSection(
                             title: "What to watch for",
@@ -158,10 +170,18 @@ struct PrivacySubscriptionApprovalDetailView: View {
         )
         .navigationBarTitleDisplayMode(.inline)
         .background(Theme.bgPrimary.ignoresSafeArea())
-        .task {
+        .task(id: store.privacy.map(ObjectIdentifier.init)) {
             guard !isPreview else { return }
+            gate.invalidate()
+            busy = nil
+            detail = nil
             await load()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refresh() }
+        }
+        .onChange(of: store.notificationRouter.approvalRevision) { _, _ in refresh() }
+        .onDisappear { gate.invalidate() }
     }
 
     /// The purpose the app gave when it asked, when it gave one.
@@ -269,36 +289,50 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
     }
 
+    private func refresh() {
+        guard !isPreview, busy == nil else { return }
+        Task { await load() }
+    }
+
     private func load() async {
-        generation += 1
-        let request = generation
+        guard let request = gate.beginLoad(resolutionInFlight: busy != nil) else { return }
         loading = true
         loadError = nil
-        defer { if generation == request { loading = false } }
+        defer {
+            if gate.owns(request) {
+                gate.finishLoad(request)
+                loading = false
+            }
+        }
         guard let client = store.privacy else {
             loadError = URLError(.cannotConnectToHost)
             return
         }
         do {
             let loaded = try await client.getSubscriptionApproval(id: approvalId)
-            guard generation == request else { return }
+            guard !Task.isCancelled, gate.owns(request), store.privacy === client else { return }
             detail = loaded
+            loadedClient = client
             loadError = nil
         } catch {
-            if generation == request { loadError = error }
+            if gate.owns(request), store.privacy === client { loadError = error }
         }
     }
 
     private func resolve(approve: Bool, confirmTask: Bool = false) async {
-        guard busy == nil else { return }
+        guard busy == nil, detail?.status == "pending" else { return }
         guard let client = store.privacy else {
             actionError = URLError(.cannotConnectToHost)
             return
         }
-        generation += 1
+        guard loadedClient === client else {
+            await load()
+            return
+        }
+        let request = gate.beginResolution()
         busy = approve ? "approve" : "deny"
         actionError = nil
-        defer { busy = nil }
+        defer { if gate.owns(request) { busy = nil } }
         do {
             let outcome = try await resolveSubscriptionApprovalAndReconcile(
                 resolve: {
@@ -312,6 +346,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                     try await client.getSubscriptionApproval(id: approvalId)
                 }
             )
+            guard gate.owns(request), store.privacy === client else { return }
             switch outcome {
             case .accepted:
                 onResolved()
@@ -327,7 +362,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
         } catch is CancellationError {
             return
         } catch {
-            actionError = error
+            if gate.owns(request), store.privacy === client { actionError = error }
         }
     }
 }
@@ -337,6 +372,22 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
 }
 
 #if DEBUG
+#Preview("Watch approval — high activity") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalHighRateDetail)
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Watch approval — incomplete replay") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalIncompleteReplayDetail)
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
 #Preview("Subscription approval - pending") {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalDetail)
