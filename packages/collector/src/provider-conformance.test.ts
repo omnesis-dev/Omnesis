@@ -246,6 +246,24 @@ const current: Record<string, unknown> = {
     lastSnapshotAt: timestamp,
     snapshot: { ids: { documents: ["3", "7", "9"] } },
   },
+  beeper: {
+    v: 1,
+    accounts: { linkedin: { watermark: 700, recent: { "!chat-1:beeper.example": 690 } } },
+    pass: {
+      queue: ["instagramgo"],
+      walk: {
+        account: "linkedin",
+        floor: 600,
+        target: 900,
+        listing: true,
+        listCursor: "opaque-cursor",
+        pending: [{ chatId: "!chat-2:beeper.example", activityAt: 850 }],
+        seen: { "!chat-3:beeper.example": 880 },
+      },
+      skipped: 1,
+      truncated: 0,
+    },
+  },
   kondo: {
     v: 1,
     watermark: 700,
@@ -304,6 +322,22 @@ const historical: Record<string, unknown> = {
 // Other cursors an install could hold besides the current fixture. Each must
 // resume as itself, whether stored bare or in the envelope the host writes.
 const installed: Record<string, Record<string, Record<string, unknown>>> = {
+  beeper: {
+    // Between cycles: each account's watermark and its chats inside the late-arrival window.
+    settled: {
+      v: 1,
+      accounts: {
+        linkedin: { watermark: 700, recent: { "!chat-1:beeper.example": 690 } },
+        instagramgo: { watermark: 650, recent: {} },
+      },
+    },
+    // A first cycle between two accounts: one walked, one still queued.
+    bootstrap: {
+      v: 1,
+      accounts: { linkedin: { watermark: 650, recent: {} } },
+      pass: { queue: ["instagramgo"], skipped: 0, truncated: 0 },
+    },
+  },
   kondo: {
     // Between cycles: only the watermark.
     settled: { v: 1, watermark: 700 },
