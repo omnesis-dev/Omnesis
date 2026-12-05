@@ -1,5 +1,17 @@
 # @omnesis/provider-apple
 
+## 0.9.0
+
+### Patch Changes
+
+- 51f1848: Preserve retained Calendar, Notes and Call Log history across import-age limits by enumerating complete metadata membership during collector upgrades.
+- 556b653: Keep previously indexed iMessage history during limited imports, fail safely when inventory queries fail, and avoid scanning empty message ID ranges after a history restore.
+- Updated dependencies [f407e83]
+  - @omnesis/core@0.9.0
+  - @omnesis/config@0.9.0
+  - @omnesis/source-sdk@0.9.0
+  - @omnesis/types@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes
