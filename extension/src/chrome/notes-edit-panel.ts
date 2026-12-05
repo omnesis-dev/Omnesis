@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { et } from "../i18n/index.js";
 import { NOTES_PAGE_KEY, type NotesEditView } from "./notes-edit-service.js";
 import { NOTES_STATE_KEY, type NotesView } from "./notes-service.js";
 
@@ -44,8 +45,7 @@ export function initNotesEditPanel(
     editor.hidden = !active;
     newNote.hidden = composing && !active;
     const creationStatus = element("notes-status");
-    creationStatus.hidden =
-      active && creationStatus.textContent === "Write a note about this page.";
+    creationStatus.hidden = active && creationStatus.textContent === et("chrome.notes.writePrompt");
     const composer = element<HTMLFormElement>("notes-form");
     if (active) composer.hidden = true;
     else
@@ -60,7 +60,7 @@ export function initNotesEditPanel(
       editing(false);
       return;
     }
-    status.textContent = next.error ?? (next.notes.length ? "Saved notes on this page" : "");
+    status.textContent = next.error ?? (next.notes.length ? et("chrome.notes.savedOnPage") : "");
     list.replaceChildren();
     for (const note of next.notes) {
       const button = document.createElement("button");
@@ -68,7 +68,8 @@ export function initNotesEditPanel(
       button.className = "secondary saved-note-item";
       button.dataset.noteId = note.id;
       button.setAttribute("aria-current", String(next.draft?.id === note.id));
-      button.textContent = note.text.replace(/\s+/g, " ").slice(0, 110) || "Note";
+      button.textContent =
+        note.text.replace(/\s+/g, " ").slice(0, 110) || et("chrome.noteFallback");
       button.disabled = saving || !note.editable;
       button.addEventListener("click", () => {
         void action({ type: "notes-edit-select", id: note.id, url }, true);
@@ -98,7 +99,8 @@ export function initNotesEditPanel(
       render(next);
       return true;
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : "Your edit is kept. Try again.";
+      status.textContent =
+        error instanceof Error ? error.message : et("chrome.notes.editKeptRetry");
       return false;
     }
   }
@@ -132,8 +134,7 @@ export function initNotesEditPanel(
         if (document.activeElement?.closest("[hidden]")) text.focus();
       }
     } catch {
-      if (request === generation)
-        status.textContent = "Saved notes are unavailable. Your edit is kept.";
+      if (request === generation) status.textContent = et("chrome.notes.savedUnavailable");
     }
   }
   text.addEventListener("input", () => {
@@ -151,8 +152,7 @@ export function initNotesEditPanel(
         if (text.value === value) dirty = false;
       })
       .catch(() => {
-        status.textContent =
-          "Your edit could not be saved in this browser. Keep this panel open and try again.";
+        status.textContent = et("chrome.notes.editBrowserSaveFailed");
         throw new Error("Edit draft not saved");
       });
     void writes.catch(() => undefined);
@@ -173,12 +173,12 @@ export function initNotesEditPanel(
         render(next);
         if (!next.error && next.draft) {
           text.value = next.draft.text;
-          status.textContent = "Changes saved to Omnesis.";
+          status.textContent = et("chrome.notes.changesSaved");
           await onAccepted?.();
         }
       } catch (error) {
         status.textContent =
-          error instanceof Error ? error.message : "Your edit was not sent. Try again.";
+          error instanceof Error ? error.message : et("chrome.notes.editNotSent");
       } finally {
         saving = false;
         text.disabled = false;
@@ -208,13 +208,13 @@ export function initNotesEditPanel(
         });
         if (notes?.ok === false) throw new Error(notes.reason);
         if (!notes?.enabled || !notes.draft)
-          throw new Error("A new note could not open. Check the gateway connection and try again.");
+          throw new Error(et("chrome.notes.newNoteConnectFailed"));
         editing(false);
         onNewNote?.(notes);
         element<HTMLTextAreaElement>("note-text").focus();
       } catch (error) {
         status.textContent =
-          error instanceof Error ? error.message : "A new note could not open. Try again.";
+          error instanceof Error ? error.message : et("chrome.notes.newNoteFailed");
       } finally {
         newNote.disabled = false;
       }

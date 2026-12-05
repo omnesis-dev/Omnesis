@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { screenshotsEnabled } from "@omnesis/provider-web/capture-policy";
+import { et } from "../i18n/index.js";
 import { hasScreenshotPermission, requestScreenshotPermission } from "./host-permission.js";
 import type { CapturePolicySnapshot, OptionsToSwMessage, PauseAck } from "./messages.js";
 
@@ -44,16 +45,16 @@ export function installScreenshotSettings({
     toggle.checked = enabled;
     allow.hidden = !paired || !enabled || screenshotGrant;
     hint.textContent = !paired
-      ? "Pair this browser to change this setting for your paired browsers."
+      ? et("chrome.screenshots.hintUnpaired")
       : snapshot.policy === null
-        ? "Capture settings have not been loaded from the gateway yet."
+        ? et("chrome.options.exclusionsLoading")
         : unsupported
-          ? "Your gateway needs an update before page screenshots can be turned on."
+          ? et("chrome.screenshots.hintUnsupported")
           : unavailable
-            ? "Your gateway cannot store screenshots right now, so none are taken."
+            ? et("chrome.screenshots.hintUnavailable")
             : enabled && !screenshotGrant
-              ? "Screenshots are on for your paired browsers, but Chrome has not allowed this browser to take them."
-              : "This setting is shared by every browser paired to this gateway. Chrome asks each browser for permission to take screenshots.";
+              ? et("chrome.screenshots.hintNeedPermission")
+              : et("chrome.screenshots.hintDefault");
   }
 
   /** Ask Chrome for the screenshot grant; must be called inside the click. */
@@ -64,9 +65,7 @@ export function installScreenshotSettings({
   async function onAllowScreenshots(): Promise<void> {
     const granted = await askForScreenshotGrant();
     setStatus(
-      granted
-        ? "This browser now takes page screenshots."
-        : "Chrome did not allow screenshots in this browser.",
+      granted ? et("chrome.screenshots.allowOk") : et("chrome.screenshots.allowDenied"),
       granted ? "ok" : "error",
     );
     await refresh();
@@ -81,10 +80,7 @@ export function installScreenshotSettings({
     toggle.disabled = true;
     try {
       if (!(await grant)) {
-        setStatus(
-          "Chrome did not allow screenshots in this browser, so they were not turned on.",
-          "error",
-        );
+        setStatus(et("chrome.screenshots.toggleDenied"), "error");
         await refresh();
         return;
       }
@@ -94,20 +90,22 @@ export function installScreenshotSettings({
       } satisfies OptionsToSwMessage);
       if (!result?.ok) {
         setStatus(
-          `Could not change screenshots: ${result?.reason ?? "worker unavailable"}`,
+          et("chrome.screenshots.couldNotChange", {
+            error: result?.reason ?? et("chrome.workerShortUnavailable"),
+          }),
           "error",
         );
       } else {
         setStatus(
-          enabled
-            ? "Every paired browser now saves a screenshot of each page it captures."
-            : "Paired browsers no longer save page screenshots. Saved ones stay with their pages.",
+          enabled ? et("chrome.screenshots.enabledOk") : et("chrome.screenshots.disabledOk"),
           "ok",
         );
       }
     } catch (error) {
       setStatus(
-        `Could not change screenshots: ${error instanceof Error ? error.message : String(error)}`,
+        et("chrome.screenshots.couldNotChange", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
         "error",
       );
     }

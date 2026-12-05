@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { compareProductVersions, parseProductVersion } from "@omnesis/core/client-version";
+import { et } from "../i18n/index.js";
 import { minimumGatewayVersionFor } from "../push/pairing.js";
 import type { CaptureStatus } from "./status.js";
 
@@ -21,7 +22,7 @@ export function gatewayVersionNotice(
   const floor = minimumGatewayVersionFor(extensionVersion);
   const order = floor ? compareProductVersions(gatewayVersion, floor) : null;
   return order !== null && order < 0
-    ? `This gateway (${gatewayVersion}) is behind this extension's capture requirements (${floor}). Update the gateway.`
+    ? et("chrome.warn.gatewayVersion", { gatewayVersion, floor })
     : "";
 }
 
@@ -32,56 +33,59 @@ export function warningFor(status: CaptureStatus): string {
   // rather than by a warning.
   if (!status.paired) return "";
   if (status.health && !status.health.ok) {
-    return `Pages are being rejected by the gateway: ${
-      status.health.reason ?? "token lacks the required write scope"
-    }. Re-pair this browser to refresh its token.`;
+    return et("chrome.warn.rejected", {
+      reason: status.health.reason ?? et("chrome.warn.missingWriteScope"),
+    });
   }
   if (!status.scopeOk) {
-    return "This browser's pairing has an outdated or unexpected scope instead of write:web only. Re-pair to fix.";
+    return et("chrome.warn.badScope");
   }
   if (!status.hostPermissionOk) {
-    return "Chrome is not allowing Omnesis to watch HTTPS pages. Open Pairing settings and grant HTTPS page access.";
+    return et("chrome.warn.missingHost");
   }
   if (status.handoffFailure) {
-    return "Capture handoff is delayed. Omnesis is retrying; keep the page open.";
+    return et("chrome.warn.handoffDelayed");
   }
   if (status.serverState) {
     return status.serverState.state === "paused"
-      ? "Collecting from this browser is paused in Omnesis. Resume the Browser source there to continue."
-      : "Omnesis stopped collecting from this browser — the Browser source was removed. Re-pair this browser to resume.";
+      ? et("chrome.warn.serverPaused")
+      : et("chrome.warn.serverRemoved");
   }
   if (status.retry) {
-    const subject = status.retry.kind === "document" ? "page upload" : "visit-analytics upload";
-    return `${subject[0].toUpperCase()}${subject.slice(1)} failed: ${status.retry.reason}. The upload is retained and will retry automatically.`;
+    return et(
+      status.retry.kind === "document" ? "chrome.warn.retryDoc" : "chrome.warn.retryVisit",
+      { reason: status.retry.reason },
+    );
   }
   if (status.connectivity && !status.connectivity.reachable) {
-    return "Can't reach the gateway right now — captures are queued and will sync when it's back.";
+    return et("chrome.warn.unreachable");
   }
   if (status.connectivity?.degraded) {
-    return `The gateway answered, but its health check was inconclusive${
-      status.connectivity.reason ? ` (${status.connectivity.reason})` : ""
-    }. Omnesis will check again automatically.`;
+    return et("chrome.warn.degraded", {
+      reason: status.connectivity.reason ? ` (${status.connectivity.reason})` : "",
+    });
   }
   if (status.paired && !status.policyLoaded) {
-    return "Capture settings have not been loaded from the gateway yet. Nothing is captured until they are; Omnesis keeps trying.";
+    return et("chrome.warn.waitingPolicy");
   }
   if (status.queueCorruption) {
     const count = status.queueCorruption.discarded;
     return count === null
-      ? "Stored pending uploads were damaged and had to be reset. New pages will continue syncing."
-      : `${count} damaged pending upload${count === 1 ? " was" : "s were"} discarded. New pages will continue syncing.`;
+      ? et("chrome.warn.queueCorruptionUnknown")
+      : et("chrome.warn.queueCorruptionCount", { count });
   }
   if (status.queueOverflow) {
     const { discardedDocuments, discardedVisits } = status.queueOverflow;
-    return `The local upload budget was reached. ${discardedDocuments} page upload${
-      discardedDocuments === 1 ? " was" : "s were"
-    } and ${discardedVisits} visit-analytics upload${
-      discardedVisits === 1 ? " was" : "s were"
-    } discarded; new captures continue.`;
+    return et("chrome.warn.queueOverflow", {
+      docs: et("chrome.warn.queueOverflowDocs", { count: discardedDocuments }),
+      visits: et("chrome.warn.queueOverflowVisits", { count: discardedVisits }),
+    });
   }
   if (status.failure) {
-    const subject = status.failure.kind === "document" ? "page upload" : "visit-analytics upload";
-    return `${status.failure.count} ${subject}${status.failure.count === 1 ? " was" : "s were"} discarded: ${status.failure.reason}.`;
+    return et(
+      status.failure.kind === "document" ? "chrome.warn.failureDoc" : "chrome.warn.failureVisit",
+      { count: status.failure.count, reason: status.failure.reason },
+    );
   }
   return gatewayVersionNotice(status.gatewayVersion, status.extensionVersion);
 }

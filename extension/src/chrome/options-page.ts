@@ -3,6 +3,7 @@
 
 import "./chrome-api.js";
 import { normalizeCaptureDomain } from "@omnesis/provider-web/capture-policy";
+import { applyDocumentTranslations, et } from "../i18n/index.js";
 import { normalizeGatewayUrl } from "../push/index.js";
 import { isLikelyTailscaleAddress } from "./tailscale-guidance.js";
 import { loadConfig, loadProfileLabel, normalizeProfileLabel } from "./storage.js";
@@ -27,13 +28,13 @@ import {
   unpairBrowser,
   withBestEffortRefresh,
 } from "./options-actions.js";
+import { installScreenshotSettings } from "./screenshot-settings.js";
 import type {
   CapturePolicySnapshot,
   ExclusionAck,
   OptionsToSwMessage,
   PauseAck,
 } from "./messages.js";
-import { installScreenshotSettings } from "./screenshot-settings.js";
 
 /**
  * Options / pairing page controller.
@@ -68,6 +69,7 @@ export function initOptions(
   chrome: OptionsChrome,
   hooks: OptionsHooks = {},
 ): void {
+  applyDocumentTranslations(document);
   let pairingInFlight = false;
   let accountController: AbortController | null = null;
   let accountClient: Pick<BrowserAccountSignIn, "signIn" | "connect"> | undefined;
@@ -141,18 +143,20 @@ export function initOptions(
     ($("capture-consent") as HTMLInputElement).disabled = !setup;
     $("settings-exclusions").hidden = !config;
     $("options-title").textContent = config
-      ? "Browser settings"
+      ? et("chrome.options.titlePaired")
       : setup
-        ? "Set up browser capture"
-        : "Connect to Omnesis";
+        ? et("chrome.options.titleSetup")
+        : et("chrome.options.titleConnect");
     $("options-description").textContent = config
-      ? "Manage this browser’s connection and capture settings."
+      ? et("chrome.options.descPaired")
       : setup
-        ? "Choose a profile name and confirm what this browser may capture."
-        : "Create a Browser extension pairing code in Settings → Devices on your gateway.";
+        ? et("chrome.options.descSetup")
+        : et("chrome.options.descConnect");
     $("setup-gateway").hidden = !setup;
     $("setup-gateway").textContent =
-      setup && pendingConnection ? `Gateway: ${pendingConnection.gatewayUrl}` : "";
+      setup && pendingConnection
+        ? et("chrome.options.setupGateway", { url: pendingConnection.gatewayUrl })
+        : "";
     $("tailscale-guidance").hidden =
       !setup || !pendingConnection || !isLikelyTailscaleAddress(pendingConnection.gatewayUrl);
     form.style.display = config || setup ? "none" : "block";
@@ -188,7 +192,7 @@ export function initOptions(
 
   function accountCaptureConsent(): void {
     if (!($("capture-consent") as HTMLInputElement).checked)
-      throw new Error("Read the capture disclosure and confirm you want to start browser capture.");
+      throw new Error(et("chrome.options.accountConsentError"));
   }
 
   function accountFailure(error: unknown, controller: AbortController): void {
@@ -197,7 +201,9 @@ export function initOptions(
     // Reflect any previously granted capture access when returning to Connect.
     void refreshPairedState().catch(() => {});
     setAccountStatus(
-      `Sign-in failed: ${error instanceof Error ? error.message : String(error)}`,
+      et("chrome.options.signInFailed", {
+        error: error instanceof Error ? error.message : String(error),
+      }),
       "error",
     );
   }
@@ -215,7 +221,10 @@ export function initOptions(
       return;
     accountConnecting = true;
     $("account-gateways").hidden = true;
-    setAccountStatus(`Connecting to ${gateway.displayName ?? gateway.publicOrigin}…`, "info");
+    setAccountStatus(
+      et("chrome.options.connectingGateway", { name: gateway.displayName ?? gateway.publicOrigin }),
+      "info",
+    );
     try {
       // Gateway access is requested from this gateway button’s click gesture.
       await requestAccountPermission(gateway.publicOrigin);
@@ -224,17 +233,16 @@ export function initOptions(
         if (accountController !== controller || controller.signal.aborted) return;
         $("account-verification").hidden = false;
         $("account-verification-code").textContent = code;
-        $("account-verification-state").textContent = "Waiting for your approval…";
-        setAccountStatus("Approve this browser on a device you already use.", "info");
+        $("account-verification-state").textContent = et("chrome.options.waitingApproval");
+        setAccountStatus(et("chrome.options.approveBrowserInfo"), "info");
       });
       if (accountController !== controller || controller.signal.aborted) return;
       approvedAccount = result;
       $("account-verification").hidden = false;
       $("account-verification-code").textContent = result.verificationCode;
-      $("account-verification-state").textContent =
-        "Approved. Confirm that this is the code you compared on your other device.";
+      $("account-verification-state").textContent = et("chrome.options.approvedConfirmCode");
       $("account-confirm").hidden = false;
-      setAccountStatus("Confirm the codes matched to finish connecting.", "info");
+      setAccountStatus(et("chrome.options.confirmCodesMatched"), "info");
     } catch (error) {
       accountFailure(error, controller);
     }
@@ -249,7 +257,7 @@ export function initOptions(
       ($("account-sign-in") as HTMLButtonElement).disabled = true;
       ($("pair-submit") as HTMLButtonElement).disabled = true;
       $("account-cancel").hidden = false;
-      setAccountStatus("Sign in with Google or a passkey in the Omnesis window.", "info");
+      setAccountStatus(et("chrome.options.signInWindowInfo"), "info");
       // Authentication needs only the relay’s origin. Broad page access is a
       // separate choice after connection approval, in the capture setup step.
       await requestAccountPermission(DEFAULT_ACCOUNT_RELAY_URL);
@@ -257,27 +265,26 @@ export function initOptions(
       accountClient = hooks.accountSignIn ?? new BrowserAccountSignIn();
       const gateways = await accountClient.signIn("Browser", controller.signal);
       if (accountController !== controller || controller.signal.aborted) return;
-      if (gateways.length === 0)
-        throw new Error(
-          "This account has no gateways. Connect your gateway to this Omnesis account, then try again.",
-        );
+      if (gateways.length === 0) throw new Error(et("chrome.options.noGatewaysError"));
       const list = $("account-gateway-list");
       list.replaceChildren();
       for (const gateway of gateways) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "secondary account-gateway";
-        button.textContent = `${gateway.displayName ?? gateway.publicOrigin} — ${gateway.online ? "Online" : "Offline"}`;
+        button.textContent = `${gateway.displayName ?? gateway.publicOrigin} — ${gateway.online ? et("chrome.options.gatewayOnline") : et("chrome.options.gatewayOffline")}`;
         button.addEventListener("click", () => void connectAccountGateway(gateway, controller));
         list.appendChild(button);
       }
       $("account-gateways").hidden = false;
-      setAccountStatus("Choose the gateway to connect this browser to.", "info");
+      setAccountStatus(et("chrome.options.chooseGatewayInfo"), "info");
     } catch (error) {
       if (controller.signal.aborted) return;
       if (accountController === null && !pairingInFlight)
         setAccountStatus(
-          `Sign-in failed: ${error instanceof Error ? error.message : String(error)}`,
+          et("chrome.options.signInFailed", {
+            error: error instanceof Error ? error.message : String(error),
+          }),
           "error",
         );
       else accountFailure(error, controller);
@@ -291,11 +298,13 @@ export function initOptions(
     try {
       pendingConnection = { gatewayUrl: result.gatewayUrl, pairingCode: result.pairingCode };
       await refreshPairedState();
-      setStatus("Choose your capture settings to finish connecting.", "info");
+      setStatus(et("chrome.options.chooseCaptureSettings"), "info");
     } catch (error) {
       pendingConnection = null;
       setAccountStatus(
-        `Could not continue: ${error instanceof Error ? error.message : String(error)}`,
+        et("chrome.options.couldNotContinue", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
         "error",
       );
     }
@@ -309,16 +318,18 @@ export function initOptions(
       const gatewayUrl = normalizeGatewayUrl(($("gateway-url") as HTMLInputElement).value);
       const pairingCode = ($("pairing-code") as HTMLInputElement).value.trim();
       if (!pairingCode || pairingCode.length > 256)
-        throw new Error("Enter the pairing code from your gateway.");
+        throw new Error(et("chrome.options.enterPairingCode"));
       pendingConnection = { gatewayUrl, pairingCode };
       pairingInFlight = true;
       await refreshPairedState();
-      setStatus("Choose your capture settings to finish connecting.", "info");
+      setStatus(et("chrome.options.chooseCaptureSettings"), "info");
     } catch (error) {
       pendingConnection = null;
       pairingInFlight = false;
       setStatus(
-        `Could not continue: ${error instanceof Error ? error.message : String(error)}`,
+        et("chrome.options.couldNotContinue", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
         "error",
       );
     }
@@ -334,11 +345,11 @@ export function initOptions(
     try {
       accountCaptureConsent();
       const profileLabel = normalizeProfileLabel(($("profile-label") as HTMLInputElement).value);
-      if (!profileLabel) throw new Error("Enter this Chrome profile's name.");
+      if (!profileLabel) throw new Error(et("chrome.options.enterProfileName"));
       captureInFlight = true;
       submit.disabled = true;
       back.disabled = true;
-      setStatus("Starting browser capture…", "info");
+      setStatus(et("chrome.options.startingCapture"), "info");
       // commitBrowserPairing begins the Chrome permission request synchronously
       // within this submit gesture, before any asynchronous work.
       const warning = await withBestEffortRefresh(
@@ -353,7 +364,9 @@ export function initOptions(
       );
       resetAccountSetup();
       setStatus(
-        warning ? `${warning}. Grant HTTPS page access below.` : "Paired. You can close this page.",
+        warning
+          ? et("chrome.options.pairedGrantBelow", { warning })
+          : et("chrome.options.pairedDone"),
         warning ? "error" : "ok",
       );
       await pairingActions.send({ type: "check-now" }).catch(() => {});
@@ -361,7 +374,9 @@ export function initOptions(
       // Keep the approved code so an unknown redemption outcome retries with
       // the worker’s existing idempotency key rather than losing credentials.
       setStatus(
-        `Could not start capture: ${error instanceof Error ? error.message : String(error)}`,
+        et("chrome.options.couldNotStartCapture", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
         "error",
       );
       await refreshPairedState().catch(() => {});
@@ -377,10 +392,12 @@ export function initOptions(
     resetAccountSetup();
     try {
       await refreshPairedState();
-      setStatus("Connection setup cancelled. Choose how to connect again.", "info");
+      setStatus(et("chrome.options.setupCancelled"), "info");
     } catch (error) {
       setStatus(
-        `Could not load connection settings: ${error instanceof Error ? error.message : String(error)}`,
+        et("chrome.options.couldNotLoadConnection", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
         "error",
       );
     }
@@ -393,10 +410,12 @@ export function initOptions(
           saveBrowserProfileLabel(($("profile-label") as HTMLInputElement).value, pairingActions),
         refreshPairedState,
       );
-      setStatus("Chrome profile name saved.", "ok");
+      setStatus(et("chrome.options.profileSaved"), "ok");
     } catch (error) {
       setStatus(
-        `Could not save profile name: ${error instanceof Error ? error.message : String(error)}`,
+        et("chrome.options.couldNotSaveProfile", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
         "error",
       );
     }
@@ -411,13 +430,15 @@ export function initOptions(
       );
       setStatus(
         permissionWarning
-          ? `Unpaired, but Chrome could not remove page access: ${permissionWarning}. Remove it in the extension's site-access settings.`
-          : "Unpaired. The extension will stop pushing until you pair again.",
+          ? et("chrome.options.unpairPermWarn", { warning: permissionWarning })
+          : et("chrome.options.unpairedOk"),
         permissionWarning ? "error" : "info",
       );
     } catch (error) {
       setStatus(
-        `Unpair failed: ${error instanceof Error ? error.message : String(error)}`,
+        et("chrome.options.unpairFailed", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
         "error",
       );
     }
@@ -431,13 +452,15 @@ export function initOptions(
       );
       setStatus(
         warning
-          ? `Chrome could not remove page access: ${warning}. Remove it in the extension's site-access settings.`
-          : "HTTPS page access removed.",
+          ? et("chrome.options.revokePermWarn", { warning })
+          : et("chrome.options.httpsRemoved"),
         warning ? "error" : "info",
       );
     } catch (error) {
       setStatus(
-        `Could not remove page access: ${error instanceof Error ? error.message : String(error)}`,
+        et("chrome.options.couldNotRemoveAccess", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
         "error",
       );
     }
@@ -446,13 +469,10 @@ export function initOptions(
   async function onGrantCapturePermission(): Promise<void> {
     try {
       await withBestEffortRefresh(() => grantCaptureAccess(pairingActions), refreshPairedState);
-      setStatus(
-        "HTTPS page access granted. Reload any already-open page to start watching it.",
-        "ok",
-      );
+      setStatus(et("chrome.options.httpsGranted"), "ok");
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      setStatus(`Could not grant page access: ${detail}`, "error");
+      setStatus(et("chrome.options.couldNotGrantAccess", { error: detail }), "error");
       return;
     }
   }
@@ -472,10 +492,10 @@ export function initOptions(
     const empty = $("exclusions-empty") as HTMLParagraphElement;
     const paired = (await loadConfig()) !== null;
     empty.textContent = !paired
-      ? "Pair this browser to manage the exclusions shared by your paired browsers."
+      ? et("chrome.options.exclusionsUnpaired")
       : snapshot.policy === null
-        ? "Capture settings have not been loaded from the gateway yet."
-        : "No domains excluded yet.";
+        ? et("chrome.options.exclusionsLoading")
+        : et("chrome.options.exclusionsEmpty");
     empty.style.display = list.length ? "none" : "block";
     ($("exclusion-form") as HTMLFormElement).hidden = !paired;
     await screenshotSettings.render(paired, snapshot);
@@ -490,7 +510,7 @@ export function initOptions(
       const remove = document.createElement("button");
       remove.className = "secondary chip";
       remove.type = "button";
-      remove.textContent = "Remove";
+      remove.textContent = et("chrome.options.removeBtn");
       remove.addEventListener("click", () => {
         void (async () => {
           try {
@@ -500,16 +520,20 @@ export function initOptions(
             } satisfies OptionsToSwMessage);
             if (!result?.ok) {
               setStatus(
-                `Could not update exclusions: ${result?.reason ?? "worker unavailable"}`,
+                et("chrome.options.couldNotUpdateExclusions", {
+                  error: result?.reason ?? et("chrome.workerShortUnavailable"),
+                }),
                 "error",
               );
               return;
             }
-            setStatus(`${domain} is no longer excluded in any paired browser.`, "info");
+            setStatus(et("chrome.options.domainNoLongerExcluded", { domain }), "info");
             await refreshExclusions();
           } catch (error) {
             setStatus(
-              `Could not update exclusions: ${error instanceof Error ? error.message : String(error)}`,
+              et("chrome.options.couldNotUpdateExclusions", {
+                error: error instanceof Error ? error.message : String(error),
+              }),
               "error",
             );
           }
@@ -526,7 +550,7 @@ export function initOptions(
     const purge = ($("exclusion-purge") as HTMLInputElement).checked;
     const domain = normalizeCaptureDomain(input.value);
     if (domain === "") {
-      setStatus(`"${input.value}" isn't a valid domain.`, "error");
+      setStatus(et("chrome.options.invalidDomain", { value: input.value }), "error");
       return;
     }
     try {
@@ -537,7 +561,9 @@ export function initOptions(
       } satisfies OptionsToSwMessage);
       if (!result?.ok) {
         setStatus(
-          `Could not update exclusions: ${result?.reason ?? "worker unavailable"}`,
+          et("chrome.options.couldNotUpdateExclusions", {
+            error: result?.reason ?? et("chrome.workerShortUnavailable"),
+          }),
           "error",
         );
         return;
@@ -545,14 +571,16 @@ export function initOptions(
       input.value = "";
       setStatus(
         purge
-          ? `${domain} is excluded in every paired browser; ${result.purged} captured page${result.purged === 1 ? "" : "s"} deleted.`
-          : `${domain} is excluded in every paired browser.`,
+          ? et("chrome.options.domainExcludedPurged", { domain, count: result.purged ?? 0 })
+          : et("chrome.options.domainExcluded", { domain }),
         "ok",
       );
       await refreshExclusions();
     } catch (error) {
       setStatus(
-        `Could not update exclusions: ${error instanceof Error ? error.message : String(error)}`,
+        et("chrome.options.couldNotUpdateExclusions", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
         "error",
       );
     }
@@ -566,7 +594,7 @@ export function initOptions(
   $("account-cancel").addEventListener("click", () => {
     if (($("account-cancel") as HTMLButtonElement).disabled) return;
     resetAccountSetup();
-    setAccountStatus("Sign-in cancelled. Close the sign-in window if it is still open.", "info");
+    setAccountStatus(et("chrome.options.signInCancelled"), "info");
     void refreshPairedState().catch(() => {});
   });
   document.defaultView?.addEventListener("pagehide", () => accountController?.abort());
@@ -589,10 +617,7 @@ export function initOptions(
   );
   void loadInitialOptionsState(refreshPairedState, refreshExclusions).then((error) => {
     if (error) {
-      setStatus(
-        `Could not load extension settings: ${error}. Reload the extension and this page, then try again.`,
-        "error",
-      );
+      setStatus(et("chrome.options.couldNotLoadSettings", { error }), "error");
     }
   });
 }
