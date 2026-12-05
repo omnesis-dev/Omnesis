@@ -1,5 +1,15 @@
 # @omnesis/provider-github
 
+## 0.9.0
+
+### Patch Changes
+
+- dad8e0e: Refresh saved GitHub commits after upgrading so existing commits receive account-owner metadata used by Watch conditions. Re-reading preserves document identities and waits for complete snapshot coverage before reconciling deletions.
+- Updated dependencies [f407e83]
+  - @omnesis/core@0.9.0
+  - @omnesis/source-sdk@0.9.0
+  - @omnesis/types@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes
