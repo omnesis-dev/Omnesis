@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { et } from "../i18n/index.js";
 import { PAIRING_KEY } from "./pairing-record.js";
 import { NOTES_STATE_KEY, notePage, type NotesView } from "./notes-service.js";
 interface EntryChrome {
@@ -62,12 +63,12 @@ export function initNotesEntry(document: Document, api: EntryChrome): void {
   async function action(message: { type: string; tabId?: number; page?: unknown }): Promise<void> {
     try {
       const result = await api.runtime.sendMessage<{ ok?: boolean; reason?: string }>(message);
-      if (!result?.ok) throw new Error(result?.reason ?? "Try again");
+      if (!result?.ok) throw new Error(result?.reason ?? et("chrome.tryAgain"));
       if (!options) document.defaultView?.close();
       else await refresh();
     } catch (error) {
       wrap!.hidden = false;
-      hint!.textContent = error instanceof Error ? error.message : "Try again";
+      hint!.textContent = error instanceof Error ? error.message : et("chrome.tryAgain");
     }
   }
   open.addEventListener("click", () => {
@@ -99,16 +100,14 @@ export async function confirmNotesUnpair(
       type: "notes-view",
     });
   } catch {
-    throw new Error("Could not check unsent notes. Try unpairing again.");
+    throw new Error(et("chrome.notes.unpairCheckError"));
   }
-  if (view?.ok === false) throw new Error("Could not check unsent notes. Try unpairing again.");
+  if (view?.ok === false) throw new Error(et("chrome.notes.unpairCheckError"));
   const writtenDraft = typeof view?.draft?.text === "string" && view.draft.text.trim().length > 0;
   const pendingNotes =
     typeof view?.pending === "number" && Number.isInteger(view.pending) && view.pending > 0;
   return (
     (!writtenDraft && !pendingNotes && view?.pendingEdit !== true) ||
-    confirm(
-      "Unpairing deletes this browser’s drafts, unsaved edits and unsent notes. Saved notes remain in Omnesis. Unpair?",
-    )
+    confirm(et("chrome.notes.unpairConfirm"))
   );
 }

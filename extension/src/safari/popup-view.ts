@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { normalizeCaptureDomain } from "@omnesis/provider-web/capture-policy";
+import { applyDocumentTranslations, et, resolveExtensionLocale } from "../i18n/index.js";
 import type { CaptureContentStatus, CaptureExclusionReason } from "../chrome/messages.js";
 import type { SafariPopupAck, SafariPopupMessage, SafariStatus } from "./messages.js";
 
@@ -52,8 +53,11 @@ function coveredBy(domain: string, excluded: readonly string[]): string | null {
   return excluded.find((entry) => domain === entry || domain.endsWith(`.${entry}`)) ?? null;
 }
 
-function timeOfDay(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function timeOfDay(at: number, locale: string): string {
+  return new Date(at).toLocaleTimeString(locale === "en" ? [] : locale, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 export function popupModel(
@@ -62,16 +66,22 @@ export function popupModel(
   now: number,
   page: PageCapture = "unknown",
 ): PopupModel {
+  const locale = resolveExtensionLocale();
   const none = { site: null, showPause: false, showResume: false };
   if (!status) {
-    return { state: "loading", headline: "Checking…", detail: "", footnote: "", ...none };
+    return {
+      state: "loading",
+      headline: et("safari.checking", undefined, locale),
+      detail: "",
+      footnote: "",
+      ...none,
+    };
   }
   if (!status.paired) {
     return {
       state: "unpaired",
-      headline: "Not connected yet",
-      detail:
-        "Open the Omnesis app and pair it with your gateway. Pages you read in Safari are then saved to your index.",
+      headline: et("safari.unpairedHeadline", undefined, locale),
+      detail: et("safari.unpairedDetail", undefined, locale),
       footnote: "",
       ...none,
     };
@@ -80,19 +90,17 @@ export function popupModel(
   const excludedBy = domain ? coveredBy(domain, status.excludedDomains) : null;
   const site = domain ? { domain: excludedBy ?? domain, excluded: excludedBy !== null } : null;
   const waiting =
-    status.queued > 0
-      ? `${status.queued} ${status.queued === 1 ? "page is" : "pages are"} waiting to be sent.`
-      : "";
+    status.queued > 0 ? et("safari.queuedWaiting", { count: status.queued }, locale) : "";
   const last =
     status.lastCapturedAt !== undefined && now - status.lastCapturedAt < 24 * 60 * 60 * 1000
-      ? `Last page saved at ${timeOfDay(status.lastCapturedAt)}.`
+      ? et("safari.lastSavedAt", { time: timeOfDay(status.lastCapturedAt, locale) }, locale)
       : "";
   const footnote = [waiting, last].filter(Boolean).join(" ");
   if (!status.policyKnown) {
     return {
       state: "waiting",
-      headline: "Waiting for your gateway",
-      detail: `Nothing is captured until ${status.gatewayHost} has sent its capture settings.`,
+      headline: et("safari.waitingPolicyHeadline", undefined, locale),
+      detail: et("safari.waitingPolicyDetail", { gatewayHost: status.gatewayHost }, locale),
       footnote,
       site: null,
       showPause: false,
@@ -102,11 +110,11 @@ export function popupModel(
   if (status.paused) {
     return {
       state: "paused",
-      headline: "Capture is paused",
+      headline: et("safari.pausedHeadline", undefined, locale),
       detail:
         status.pausedUntil !== undefined
-          ? `Resumes at ${timeOfDay(status.pausedUntil)}.`
-          : "Paused until you resume it.",
+          ? et("safari.pausedUntil", { time: timeOfDay(status.pausedUntil, locale) }, locale)
+          : et("safari.pausedIndefinite", undefined, locale),
       footnote,
       site,
       showPause: false,
@@ -116,9 +124,8 @@ export function popupModel(
   if (status.refused) {
     return {
       state: "waiting",
-      headline: "Open the Omnesis app",
-      detail:
-        "Your gateway refused Safari's connection. Opening the app reconnects it; pages already read are kept on this device.",
+      headline: et("safari.refusedHeadline", undefined, locale),
+      detail: et("safari.refusedDetail", undefined, locale),
       footnote,
       site,
       showPause: false,
@@ -128,8 +135,8 @@ export function popupModel(
   if (!status.reachable) {
     return {
       state: "waiting",
-      headline: "Can't reach your gateway",
-      detail: `Pages are kept on this device and sent when ${status.gatewayHost} answers again.`,
+      headline: et("safari.unreachableHeadline", undefined, locale),
+      detail: et("safari.unreachableDetail", { gatewayHost: status.gatewayHost }, locale),
       footnote,
       site,
       showPause: true,
@@ -140,17 +147,16 @@ export function popupModel(
   if (site?.excluded) {
     return {
       state: "capturing",
-      headline: "This site is not captured",
-      detail: `Connected to ${status.gatewayHost}.`,
+      headline: et("safari.siteExcludedHeadline", undefined, locale),
+      detail: et("safari.connectedTo", { gatewayHost: status.gatewayHost }, locale),
       ...capturing,
     };
   }
   if (site && page === "absent") {
     return {
       state: "blocked",
-      headline: "Not allowed on this site yet",
-      detail:
-        "Allow Omnesis for this website in Safari's page menu, then reload the page. Until then nothing here is read.",
+      headline: et("safari.blockedHeadline", undefined, locale),
+      detail: et("safari.blockedDetail", undefined, locale),
       ...capturing,
     };
   }
@@ -163,18 +169,18 @@ export function popupModel(
   ) {
     return {
       state: "capturing",
-      headline: "This page is not captured",
+      headline: et("safari.pageExcludedHeadline", undefined, locale),
       detail:
         page.reason === "sensitive-field"
-          ? "Pages with a password, code or card field are never read."
-          : `Connected to ${status.gatewayHost}.`,
+          ? et("safari.sensitiveFieldDetail", undefined, locale)
+          : et("safari.connectedTo", { gatewayHost: status.gatewayHost }, locale),
       ...capturing,
     };
   }
   return {
     state: "capturing",
-    headline: "Saving pages you read",
-    detail: `Connected to ${status.gatewayHost}.`,
+    headline: et("safari.capturingHeadline", undefined, locale),
+    detail: et("safari.connectedTo", { gatewayHost: status.gatewayHost }, locale),
     ...capturing,
   };
 }
@@ -191,6 +197,7 @@ export interface PopupDeps {
 /** Wire the popup's markup to the background. Returns once the first status is shown. */
 export async function startPopup(deps: PopupDeps): Promise<void> {
   const { document: doc } = deps;
+  applyDocumentTranslations(doc);
   const byId = <T extends HTMLElement>(id: string): T => {
     const node = doc.getElementById(id);
     if (!node) throw new Error(`popup markup is missing #${id}`);
@@ -226,8 +233,8 @@ export async function startPopup(deps: PopupDeps): Promise<void> {
     if (model.site) {
       siteDomain.textContent = model.site.domain;
       siteToggle.textContent = model.site.excluded
-        ? "Capture this site again"
-        : "Don't capture this site";
+        ? et("safari.includeSite")
+        : et("safari.excludeSite");
     }
     pauseCard.hidden = !model.showPause && !model.showResume;
     pauseHour.hidden = !model.showPause;
@@ -242,11 +249,11 @@ export async function startPopup(deps: PopupDeps): Promise<void> {
       const ack = await deps.send(message);
       if (ack?.ok) render(ack.status);
       else {
-        error.textContent = ack?.reason ?? "The Omnesis app did not answer.";
+        error.textContent = ack?.reason ?? et("safari.appNoAnswer");
         error.hidden = false;
       }
     } catch {
-      error.textContent = "The Omnesis app did not answer.";
+      error.textContent = et("safari.appNoAnswer");
       error.hidden = false;
     } finally {
       for (const button of buttons) button.disabled = false;
