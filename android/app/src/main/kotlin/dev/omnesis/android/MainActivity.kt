@@ -3,6 +3,7 @@
 
 package dev.omnesis.android
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -75,6 +76,10 @@ class MainActivity : ComponentActivity() {
 
     /** Which launch intents were already acted on; kept across recreations. */
     private lateinit var launches: OneShotLaunches
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(dev.omnesis.android.ui.settings.AppLocaleManager.wrapBaseContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
