@@ -2565,7 +2565,7 @@ describe("owner-only replay evidence", () => {
       const h = setup();
       try {
         const caller = seedConnection(h.db, "grant-private-replay", "Fictional assistant", {
-          watches: "ask",
+          watches: "policy",
         });
         const estimate = {
           perDay: 37.625,
