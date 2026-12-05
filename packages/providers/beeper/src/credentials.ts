@@ -6,7 +6,8 @@
  * lives on disk, and one held in memory while a sign-in is still deciding
  * which account it belongs to.
  *
- * Beeper issues no refresh token, so there is nothing to renew. A grant ends
+ * Beeper issues no refresh token, so there is nothing to renew. The user picks
+ * how long an approval lasts on Beeper's approval page. A grant ends
  * in one of two ways, and both are recorded here so the account's state can be
  * read without a request: the server named an expiry at sign-in and it passed,
  * or Beeper answered 401 to the token (the user removed Omnesis from Beeper's

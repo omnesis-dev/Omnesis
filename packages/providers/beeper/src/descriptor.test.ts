@@ -102,17 +102,24 @@ describe("Beeper descriptor contract", () => {
   });
 
   test("decodes settled and in-progress state and refuses a newer envelope", () => {
-    const settled = { v: 1, watermark: 1000, recent: { "!c:beeper.example": 990 } };
+    const settled = {
+      v: 1,
+      accounts: { linkedin: { watermark: 1000, recent: { "!c:beeper.example": 990 } } },
+    };
     const pending = {
       v: 1,
-      watermark: 1000,
+      accounts: { linkedin: { watermark: 1000, recent: {} } },
       pass: {
-        floor: 900,
-        target: 2000,
-        listing: true,
-        listCursor: "opaque",
-        pending: [{ chatId: "!c:beeper.example", activityAt: 1200 }],
-        seen: { "merged:!m:beeper.example": 1500 },
+        queue: ["instagramgo"],
+        walk: {
+          account: "linkedin",
+          floor: 900,
+          target: 2000,
+          listing: true,
+          listCursor: "opaque",
+          pending: [{ chatId: "!c:beeper.example", activityAt: 1200 }],
+          seen: { "!d:beeper.example": 1500 },
+        },
         skipped: 1,
         truncated: 0,
       },

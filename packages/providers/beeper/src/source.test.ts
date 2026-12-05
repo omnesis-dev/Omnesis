@@ -81,6 +81,28 @@ function populated(): FakeBeeper {
   return fake;
 }
 
+/** Step the source until the cursor it hands back satisfies `ready`. */
+async function advance(
+  src: BeeperSource,
+  start: BeeperCursor | null,
+  ready: (cursor: BeeperCursor) => boolean,
+): Promise<{ cursor: BeeperCursor; docs: DocumentInput[] }> {
+  const docs: DocumentInput[] = [];
+  let cursor = start;
+  for (let i = 0; i < 200; i++) {
+    const page = await src.sync(cursor);
+    docs.push(...page.documents);
+    cursor = page.cursor;
+    if (ready(cursor)) return { cursor, docs };
+    if (!page.hasMore) break;
+  }
+  throw new Error("the cursor never reached the wanted state");
+}
+
+/** A walk of `account` that has listed its chats and read none of them yet. */
+const listed = (account: string) => (cursor: BeeperCursor) =>
+  cursor.pass?.walk?.account === account && cursor.pass.walk.pending.length > 0;
+
 const ids = (docs: DocumentInput[]): string[] => docs.map((d) => d.externalId).sort();
 
 async function failure(run: Promise<unknown>): Promise<SyncError> {
@@ -110,9 +132,13 @@ describe("Beeper sync: first cycle", () => {
     const instagram = result.docs.find((d) => d.metadata.extra?.network === "Instagram")!;
     expect(instagram.metadata.tags).toEqual(["instagram"]);
 
+    // Each account keeps its own watermark.
     expect(result.cursor).toMatchObject({
       v: 1,
-      watermark: Date.parse("2026-03-09T18:00:00.000Z"),
+      accounts: {
+        [LINKEDIN_ACCOUNT.accountID]: { watermark: Date.parse("2026-03-08T08:00:00.000Z") },
+        [INSTAGRAM_ACCOUNT.accountID]: { watermark: Date.parse("2026-03-09T18:00:00.000Z") },
+      },
     });
     expect(result.cursor.pass).toBeUndefined();
     expect(result.issues).toEqual([]);
@@ -275,7 +301,12 @@ describe("Beeper sync: shapes a real Beeper sends", () => {
     const before = fake.requests.length;
     const second = await cycle(src, first.cursor);
     expect(second.docs).toEqual([]);
-    expect(fake.requests.slice(before).map((r) => r.path)).toEqual(["/v1/accounts", "/v1/chats"]);
+    expect(fake.requests.slice(before).map((r) => r.path)).toEqual([
+      "/v1/accounts",
+      "/v1/chats",
+      "/v1/chats",
+      "/v1/chats",
+    ]);
   });
 
   test("every request refuses redirects", async () => {
@@ -295,9 +326,14 @@ describe("Beeper sync: incremental", () => {
     const before = fake.requests.length;
     const second = await cycle(src, first.cursor);
     expect(second.docs).toEqual([]);
-    expect(second.cursor.watermark).toBe(first.cursor.watermark);
-    // The accounts, and one page of the chat list: no chat is read again.
-    expect(fake.requests.slice(before).map((r) => r.path)).toEqual(["/v1/accounts", "/v1/chats"]);
+    expect(second.cursor.accounts).toEqual(first.cursor.accounts);
+    // The accounts, and one page of each account's chat list: no chat is read again.
+    expect(fake.requests.slice(before).map((r) => r.path)).toEqual([
+      "/v1/accounts",
+      "/v1/chats",
+      "/v1/chats",
+      "/v1/chats",
+    ]);
   });
 
   test("a new message re-emits only its chat's day, whole", async () => {
@@ -314,7 +350,13 @@ describe("Beeper sync: incremental", () => {
       direction: "sent",
       lastMessageFromSelf: true,
     });
-    expect(second.cursor.watermark).toBe(Date.parse("2026-03-09T19:00:00.000Z"));
+    expect(second.cursor.accounts?.[INSTAGRAM_ACCOUNT.accountID]?.watermark).toBe(
+      Date.parse("2026-03-09T19:00:00.000Z"),
+    );
+    // The other network's watermark has not moved.
+    expect(second.cursor.accounts?.[LINKEDIN_ACCOUNT.accountID]).toEqual(
+      first.cursor.accounts?.[LINKEDIN_ACCOUNT.accountID],
+    );
   });
 
   test("a message delivered late, dated before the watermark, is still picked up", async () => {
@@ -381,7 +423,117 @@ describe("Beeper sync: incremental", () => {
     const result = await cycle(src, null);
     expect(result.docs).toHaveLength(60);
     // Only the chats inside the late-arrival window are remembered.
-    expect(Object.keys(result.cursor.recent ?? {})).toEqual(["!li-59:beeper.example"]);
+    expect(Object.keys(result.cursor.accounts?.[LINKEDIN_ACCOUNT.accountID]?.recent ?? {})).toEqual(
+      ["!li-59:beeper.example"],
+    );
+  });
+});
+
+describe("Beeper sync: networks connected at different times", () => {
+  const WHATSAPP = {
+    accountID: "whatsapp",
+    network: "WhatsApp",
+    bridgeType: "whatsapp",
+    user: { id: "@whatsapp_nova:beeper.example", fullName: "Nova", isSelf: true },
+  };
+
+  test("a network connected later is read from the start of its own history", async () => {
+    const fake = populated();
+    const { src } = source(fake);
+    const first = await cycle(src, null);
+    expect(first.docs).toHaveLength(3);
+
+    // Months of older chats arrive with a network connected after the others
+    // have synced: all of it is dated before every existing watermark.
+    fake.accounts = [...fake.accounts, WHATSAPP];
+    fake.addChat({
+      id: "!wa-david:beeper.example",
+      accountID: WHATSAPP.accountID,
+      participants: [WHATSAPP.user, DAVID],
+      messages: [
+        msg(DAVID, "2025-09-01T10:00:00.000Z", "From last autumn."),
+        msg(DAVID, "2026-01-15T10:00:00.000Z", "And from the winter."),
+      ],
+    });
+    const second = await cycle(src, first.cursor);
+    expect(ids(second.docs)).toEqual([
+      "!wa-david:beeper.example:2025-09-01",
+      "!wa-david:beeper.example:2026-01-15",
+    ]);
+    expect(second.docs.every((d) => d.metadata.extra?.network === "WhatsApp")).toBe(true);
+    expect(second.cursor.accounts?.[WHATSAPP.accountID]?.watermark).toBe(
+      Date.parse("2026-01-15T10:00:00.000Z"),
+    );
+    // The networks already synced are untouched, and nothing is read twice.
+    expect(second.cursor.accounts?.[LINKEDIN_ACCOUNT.accountID]).toEqual(
+      first.cursor.accounts?.[LINKEDIN_ACCOUNT.accountID],
+    );
+    expect((await cycle(src, second.cursor)).docs).toEqual([]);
+  });
+
+  test("an account still backfilling keeps its watermark, so older chats that arrive are read", async () => {
+    const fake = new FakeBeeper();
+    fake.accounts = [MATRIX_ACCOUNT, { ...LINKEDIN_ACCOUNT, status: "backfilling" }];
+    fake.addChat({
+      id: "!li-maya:beeper.example",
+      accountID: LINKEDIN_ACCOUNT.accountID,
+      participants: [LINKEDIN_ACCOUNT.user, MAYA],
+      messages: [msg(MAYA, "2026-03-08T08:00:00.000Z", "The newest chat arrives first.")],
+    });
+    const { src } = source(fake);
+    const first = await cycle(src, null);
+    expect(first.docs).toHaveLength(1);
+    expect(first.cursor.accounts?.[LINKEDIN_ACCOUNT.accountID]).toBeUndefined();
+
+    // The backfill reaches an older chat, then finishes.
+    fake.addChat({
+      id: "!li-david:beeper.example",
+      accountID: LINKEDIN_ACCOUNT.accountID,
+      participants: [LINKEDIN_ACCOUNT.user, DAVID],
+      messages: [msg(DAVID, "2025-12-01T10:00:00.000Z", "Backfilled a day later.")],
+    });
+    fake.accounts = [MATRIX_ACCOUNT, LINKEDIN_ACCOUNT];
+    const second = await cycle(src, first.cursor);
+    expect(ids(second.docs)).toContain("!li-david:beeper.example:2025-12-01");
+    expect(second.cursor.accounts?.[LINKEDIN_ACCOUNT.accountID]?.watermark).toBe(
+      Date.parse("2026-03-08T08:00:00.000Z"),
+    );
+    expect((await cycle(src, second.cursor)).docs).toEqual([]);
+  });
+
+  test("each account's chat list is asked for by account, and a stray chat is not taken on trust", async () => {
+    const fake = populated();
+    const { src } = source(fake);
+    await cycle(src, null);
+    const lists = fake.requests.filter((r) => r.path === "/v1/chats");
+    expect(lists.map((r) => r.query.accountIDs)).toEqual([
+      MATRIX_ACCOUNT.accountID,
+      LINKEDIN_ACCOUNT.accountID,
+      INSTAGRAM_ACCOUNT.accountID,
+    ]);
+
+    // A server that ignores the filter: every chat is still read exactly once.
+    const loose = populated();
+    const original = loose.fetch;
+    const ignoring: typeof fetch = (input, init) => {
+      const url = new URL(String(input));
+      url.searchParams.delete("accountIDs");
+      return original(url.toString(), init);
+    };
+    const unfiltered = new BeeperSource({
+      client: new BeeperClient(new MemoryTokens({ accessToken: loose.issueToken() }), {
+        fetchImpl: ignoring,
+      }),
+      providerId: ProviderId("beeper:nova-beeper.example"),
+      sourceId: SOURCE_ID,
+      now: () => NOW,
+    });
+    const result = await cycle(unfiltered, null);
+    expect(ids(result.docs)).toEqual([
+      "!ig-jamie:beeper.example:2026-03-09",
+      "!li-maya:beeper.example:2026-03-07",
+      "!li-maya:beeper.example:2026-03-08",
+    ]);
   });
 });
 
@@ -389,14 +541,9 @@ describe("Beeper sync: errors", () => {
   test("Beeper closed is something to open, and the cycle resumes where it stopped", async () => {
     const fake = populated();
     const { src } = source(fake, { tuning: { chatsPerCall: 1 } });
-    let cursor: BeeperCursor | null = null;
-    const docs: DocumentInput[] = [];
-    for (let i = 0; i < 3; i++) {
-      const page = await src.sync(cursor);
-      docs.push(...page.documents);
-      cursor = page.cursor;
-    }
-    expect(cursor?.pass?.pending).toHaveLength(1);
+    // LinkedIn is read; Instagram is listed and its chat is still queued.
+    const { cursor, docs } = await advance(src, null, listed(INSTAGRAM_ACCOUNT.accountID));
+    expect(docs).toHaveLength(2);
 
     fake.down = true;
     const err = await failure(src.sync(cursor));
@@ -435,7 +582,7 @@ describe("Beeper sync: errors", () => {
   test("a 429 is a rate limit that carries the server's delay and keeps the cursor", async () => {
     const fake = populated();
     const { src } = source(fake);
-    const started = await src.sync(null);
+    const started = await advance(src, null, (c) => c.pass?.walk?.listing === true);
     fake.failNext.push({ status: 429, headers: { "Retry-After": "7" } });
     const err = await failure(src.sync(started.cursor));
     expect(err.kind).toBe("rate-limit");
@@ -447,15 +594,13 @@ describe("Beeper sync: errors", () => {
   test("a server error mid-chat leaves the chat queued", async () => {
     const fake = populated();
     const { src } = source(fake);
-    let cursor = (await src.sync(null)).cursor;
-    cursor = (await src.sync(cursor)).cursor;
-    expect(cursor.pass?.pending).toHaveLength(2);
+    const { cursor } = await advance(src, null, listed(INSTAGRAM_ACCOUNT.accountID));
     // The chat itself reads; its messages fail.
     fake.failNext.push({ status: 200, body: populatedChatBody() }, { status: 503 });
     const err = await failure(src.sync(cursor));
     expect(err.kind).toBe("transient");
     const rest = await cycle(src, cursor);
-    expect(rest.docs).toHaveLength(3);
+    expect(ids(rest.docs)).toEqual(["!ig-jamie:beeper.example:2026-03-09"]);
   });
 
   test("an account logged out inside Beeper is reported without failing the others", async () => {
@@ -506,13 +651,15 @@ describe("Beeper sync: errors", () => {
   test("a chat removed between listing and reading is skipped, not fatal", async () => {
     const fake = populated();
     const { src } = source(fake);
-    let cursor = (await src.sync(null)).cursor;
-    cursor = (await src.sync(cursor)).cursor;
+    const { cursor, docs } = await advance(src, null, listed(INSTAGRAM_ACCOUNT.accountID));
     fake.chats.delete("!ig-jamie:beeper.example");
     const rest = await cycle(src, cursor);
-    expect(ids(rest.docs)).toEqual([
+    expect(ids([...docs, ...rest.docs])).toEqual([
       "!li-maya:beeper.example:2026-03-07",
       "!li-maya:beeper.example:2026-03-08",
+    ]);
+    expect(rest.issues).toEqual([
+      expect.objectContaining({ code: "beeper-unreadable-items", count: 1 }),
     ]);
   });
 

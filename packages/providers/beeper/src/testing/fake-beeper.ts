@@ -374,7 +374,9 @@ export class FakeBeeper {
   /** Newest activity first; the cursor is the number of rows already served. */
   private listChats(query: Record<string, string>): Response {
     const limit = Math.min(200, Math.max(1, Number(query.limit ?? 25)));
-    const ordered = [...this.chats.values()].sort((a, b) => this.activity(b) - this.activity(a));
+    const ordered = [...this.chats.values()]
+      .filter((chat) => !query.accountIDs || chat.accountID === query.accountIDs)
+      .sort((a, b) => this.activity(b) - this.activity(a));
     const offset = query.cursor ? Number(query.cursor.replace("chats:", "")) : 0;
     const slice = ordered.slice(offset, offset + limit);
     const end = offset + slice.length;

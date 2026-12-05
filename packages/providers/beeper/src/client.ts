@@ -137,12 +137,13 @@ export class BeeperClient {
     return { accounts, skipped };
   }
 
-  /** One page of every account's chats, newest activity first. */
+  /** One page of chats, newest activity first: every account's, or one account's. */
   async listChats(
-    params: { limit: number; cursor?: string },
+    params: { limit: number; cursor?: string; accountId?: string },
     signal?: AbortSignal,
   ): Promise<ListPage<BeeperChat>> {
     const query: Record<string, string> = { limit: String(params.limit) };
+    if (params.accountId) query.accountIDs = params.accountId;
     if (params.cursor) {
       query.cursor = params.cursor;
       query.direction = "before";

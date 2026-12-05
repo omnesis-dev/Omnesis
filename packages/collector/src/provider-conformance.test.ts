@@ -248,15 +248,18 @@ const current: Record<string, unknown> = {
   },
   beeper: {
     v: 1,
-    watermark: 700,
-    recent: { "!chat-1:beeper.example": 690 },
+    accounts: { linkedin: { watermark: 700, recent: { "!chat-1:beeper.example": 690 } } },
     pass: {
-      floor: 600,
-      target: 900,
-      listing: true,
-      listCursor: "opaque-cursor",
-      pending: [{ chatId: "!chat-2:beeper.example", activityAt: 850 }],
-      seen: { "merged:!chat-3:beeper.example": 880 },
+      queue: ["instagramgo"],
+      walk: {
+        account: "linkedin",
+        floor: 600,
+        target: 900,
+        listing: true,
+        listCursor: "opaque-cursor",
+        pending: [{ chatId: "!chat-2:beeper.example", activityAt: 850 }],
+        seen: { "!chat-3:beeper.example": 880 },
+      },
       skipped: 1,
       truncated: 0,
     },
@@ -320,20 +323,19 @@ const historical: Record<string, unknown> = {
 // resume as itself, whether stored bare or in the envelope the host writes.
 const installed: Record<string, Record<string, Record<string, unknown>>> = {
   beeper: {
-    // Between cycles: the watermark and the chats inside the late-arrival window.
-    settled: { v: 1, watermark: 700, recent: { "!chat-1:beeper.example": 690 } },
-    // A first cycle that has listed every chat and is still reading them.
+    // Between cycles: each account's watermark and its chats inside the late-arrival window.
+    settled: {
+      v: 1,
+      accounts: {
+        linkedin: { watermark: 700, recent: { "!chat-1:beeper.example": 690 } },
+        instagramgo: { watermark: 650, recent: {} },
+      },
+    },
+    // A first cycle between two accounts: one walked, one still queued.
     bootstrap: {
       v: 1,
-      pass: {
-        floor: 600,
-        target: 650,
-        listing: false,
-        pending: [{ chatId: "!chat-1:beeper.example", activityAt: 650 }],
-        seen: {},
-        skipped: 0,
-        truncated: 0,
-      },
+      accounts: { linkedin: { watermark: 650, recent: {} } },
+      pass: { queue: ["instagramgo"], skipped: 0, truncated: 0 },
     },
   },
   kondo: {

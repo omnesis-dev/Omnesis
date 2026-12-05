@@ -4,16 +4,20 @@
 /**
  * The sync loop.
  *
- * A cycle walks Beeper's chat list, which combines every connected network and
- * is ordered by last activity, newest first. It pages back until it reaches
- * the floor: on a first sync the start of the history window, afterwards the
+ * A cycle walks each Beeper account's chat list in turn (one account per
+ * connected network), ordered by last activity, newest first. Each account
+ * keeps its own watermark: a network connected to Beeper later than the
+ * others arrives with history older than theirs, and one watermark for the
+ * whole inbox would step over it. A walk pages back until it reaches the
+ * floor: on a first sync the start of the history window, afterwards the
  * newest activity the previous cycle covered less a late-arrival window (a
  * bridge can deliver a message late under its original timestamp). Chats
  * inside that window whose activity has not moved since the previous cycle are
  * skipped; every other chat above the floor is read, and its UTC days from the
  * floor's day onward are rendered whole, so a day that gained a message is
- * re-emitted complete. The watermark moves only when the cycle has read every
- * chat it listed.
+ * re-emitted complete. An account's watermark moves only when its walk has
+ * read every chat it listed, and only while Beeper reports the account
+ * connected.
  *
  * One bounded step per `sync()` call (the account list, one page of the chat
  * list, or a few chats), with the cursor handed back in between, so a cycle
@@ -51,7 +55,7 @@ import {
 import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/types";
 import type { BeeperClient } from "./client.js";
-import type { BeeperCursor, BeeperPass } from "./state.js";
+import type { BeeperCursor, BeeperPass, BeeperWalk } from "./state.js";
 import type { BeeperAccount, BeeperMessage, BeeperTuning } from "./types.js";
 
 const log = createLogger("source:beeper");
@@ -102,44 +106,74 @@ export class BeeperSource {
     if (!cur.pass) {
       // Also the cycle's check that Beeper is running and the token still works.
       const skipped = await this.loadAccounts(signal);
-      const floor = this.floorFor(cur.watermark);
-      cur.pass = {
-        floor,
-        target: cur.watermark ?? floor,
-        listing: true,
-        pending: [],
-        seen: {},
-        skipped,
-        truncated: 0,
-      };
-      log.info(`Cycle start: listing chats with activity after ${new Date(floor).toISOString()}`);
+      cur.pass = { queue: [...(this.accounts?.keys() ?? [])], skipped, truncated: 0 };
+      log.info(`Cycle start: ${cur.pass.queue.length} Beeper accounts to walk`);
       return syncPage([], cur, { hasMore: true });
     }
 
     const pass = cur.pass;
-    if (pass.pending.length > 0) {
-      const docs = await this.readPending(pass, signal);
+    if (!pass.walk) {
+      const account = pass.queue.shift();
+      if (account === undefined) return this.finish(cur, pass, signal);
+      const floor = this.floorFor(cur.accounts?.[account]?.watermark);
+      pass.walk = {
+        account,
+        floor,
+        target: cur.accounts?.[account]?.watermark ?? floor,
+        listing: true,
+        pending: [],
+        seen: {},
+      };
+      return syncPage([], cur, { hasMore: true });
+    }
+
+    const walk = pass.walk;
+    if (walk.pending.length > 0) {
+      const docs = await this.readPending(pass, walk, signal);
       return syncPage(applyDataCutoff(docs, this.cutoffDate(), log, "chat-days"), cur, {
         hasMore: true,
       });
     }
 
-    if (pass.listing) {
-      await this.listPage(pass, cur.recent ?? {}, signal);
+    if (walk.listing) {
+      await this.listPage(pass, walk, cur.accounts?.[walk.account]?.recent ?? {}, signal);
       return syncPage([], cur, { hasMore: true });
     }
 
     if (!this.accounts) await this.loadAccounts(signal);
+    // An account still connecting or backfilling, or one that needs attention,
+    // can gain chats dated before anything it has shown so far. Its watermark
+    // stays where it was until Beeper reports it connected, so the next cycle
+    // lists it from the same floor again; unchanged days are a no-op downstream.
+    if (this.accounts?.get(walk.account)?.status === "connected") {
+      const before = cur.accounts?.[walk.account];
+      const watermark = Math.max(before?.watermark ?? walk.target, walk.target);
+      const keepAfter = watermark - LATE_ARRIVAL_WINDOW_MS;
+      cur.accounts = {
+        ...cur.accounts,
+        [walk.account]: {
+          watermark,
+          recent: Object.fromEntries(
+            Object.entries({ ...before?.recent, ...walk.seen }).filter(([, at]) => at > keepAfter),
+          ),
+        },
+      };
+    }
+    delete pass.walk;
+    return syncPage([], cur, { hasMore: true });
+  }
+
+  /** Every account is walked: report what the cycle survived and end it. */
+  private async finish(
+    cur: BeeperCursor,
+    pass: BeeperPass,
+    signal: AbortSignal | undefined,
+  ): Promise<SyncResult<BeeperCursor>> {
+    if (!this.accounts) await this.loadAccounts(signal);
     const issues = this.issuesFor(pass);
-    const covered = pass.target;
-    cur.watermark = Math.max(cur.watermark ?? covered, covered);
-    const keepAfter = cur.watermark - LATE_ARRIVAL_WINDOW_MS;
-    cur.recent = Object.fromEntries(
-      Object.entries({ ...cur.recent, ...pass.seen }).filter(([, at]) => at > keepAfter),
-    );
     delete cur.pass;
     this.accounts = undefined;
-    log.info(`Cycle complete: chats covered through ${new Date(cur.watermark).toISOString()}`);
+    log.info("Cycle complete");
     return syncPage([], cur, { hasMore: false, issues });
   }
 
@@ -166,11 +200,12 @@ export class BeeperSource {
   /** One page of the chat list; queues every changed chat above the floor. */
   private async listPage(
     pass: BeeperPass,
+    walk: BeeperWalk,
     recent: Readonly<Record<string, number>>,
     signal: AbortSignal | undefined,
   ): Promise<void> {
     const page = await this.opts.client.listChats(
-      { limit: this.tuning.listPageSize, cursor: pass.listCursor },
+      { limit: this.tuning.listPageSize, cursor: walk.listCursor, accountId: walk.account },
       signal,
     );
     if (page.skipped > 0) {
@@ -178,62 +213,53 @@ export class BeeperSource {
       log.warn(`Skipped ${page.skipped} unreadable chats in the list`);
     }
 
-    const queued = new Set(pass.pending.map((ref) => ref.chatId));
+    const queued = new Set(walk.pending.map((ref) => ref.chatId));
     let reachedFloor = false;
     for (const chat of page.items) {
+      // The filter is the server's; a chat of another account is never taken on trust.
+      if (chat.accountID !== walk.account) continue;
       const activity = chat.lastActivity;
       // A chat with no activity has no message to place on a day.
       if (activity === undefined) continue;
-      if (activity <= pass.floor) {
+      if (activity <= walk.floor) {
         reachedFloor = true;
         continue;
       }
-      pass.target = Math.max(pass.target, activity);
+      walk.target = Math.max(walk.target, activity);
 
-      if (chat.memberChatIDs) {
-        // A merged chat holds no messages of its own; its members do.
-        const key = `merged:${chat.id}`;
-        if (recent[key] !== activity) {
-          for (const member of chat.memberChatIDs) {
-            if (queued.has(member) || pass.seen[member] !== undefined) continue;
-            queued.add(member);
-            pass.pending.push({ chatId: member, activityAt: activity });
-          }
-        }
-        remember(pass, key, activity);
-        continue;
-      }
+      // A merged chat groups one person's chats across accounts and holds no
+      // messages of its own; each member chat is listed under its own account.
+      if (chat.memberChatIDs) continue;
 
       if (queued.has(chat.id)) continue;
-      const handled = pass.seen[chat.id] !== undefined;
-      if (handled || recent[chat.id] === activity) {
-        // Read already this cycle (as a merged chat's member), or unchanged
-        // since the last one. Either way its own activity is what to remember.
-        remember(pass, chat.id, activity);
+      if (recent[chat.id] === activity) {
+        // Unchanged since the last cycle: remembered, not read again.
+        remember(walk, chat.id, activity);
         continue;
       }
       queued.add(chat.id);
-      pass.pending.push({ chatId: chat.id, activityAt: activity });
+      walk.pending.push({ chatId: chat.id, activityAt: activity });
     }
 
-    const stuck = page.oldestCursor !== undefined && page.oldestCursor === pass.listCursor;
+    const stuck = page.oldestCursor !== undefined && page.oldestCursor === walk.listCursor;
     if (stuck) log.warn("Beeper returned the same chat-list cursor twice; ending the listing");
     if (reachedFloor || !page.hasMore || !page.oldestCursor || stuck) {
-      pass.listing = false;
-      delete pass.listCursor;
+      walk.listing = false;
+      delete walk.listCursor;
       return;
     }
-    pass.listCursor = page.oldestCursor;
+    walk.listCursor = page.oldestCursor;
   }
 
   /** Read the next few queued chats and render their days from the floor's day on. */
   private async readPending(
     pass: BeeperPass,
+    walk: BeeperWalk,
     signal: AbortSignal | undefined,
   ): Promise<DocumentInput[]> {
     if (!this.accounts) await this.loadAccounts(signal);
-    const batch = pass.pending.slice(0, this.tuning.chatsPerCall);
-    const fromDay = utcDay(pass.floor);
+    const batch = walk.pending.slice(0, this.tuning.chatsPerCall);
+    const fromDay = utcDay(walk.floor);
     const docs: DocumentInput[] = [];
     let skipped = 0;
     let truncated = 0;
@@ -272,8 +298,8 @@ export class BeeperSource {
 
     // Applied only once every chat of the batch is read, so a failure part-way
     // leaves the cursor exactly as it was handed in.
-    pass.pending.splice(0, batch.length);
-    for (const [chatId, activity] of Object.entries(seen)) remember(pass, chatId, activity);
+    walk.pending.splice(0, batch.length);
+    for (const [chatId, activity] of Object.entries(seen)) remember(walk, chatId, activity);
     pass.skipped += skipped;
     pass.truncated += truncated;
     if (docs.length > 0) log.info(`Read ${batch.length} chats → ${docs.length} chat-day documents`);
@@ -378,8 +404,8 @@ export class BeeperSource {
  * cycle's target is known from its first page, and anything older can never be
  * listed again. That keeps the cursor small however many chats a first sync reads.
  */
-function remember(pass: BeeperPass, key: string, activity: number): void {
-  if (activity > pass.target - LATE_ARRIVAL_WINDOW_MS) pass.seen[key] = activity;
+function remember(walk: BeeperWalk, key: string, activity: number): void {
+  if (activity > walk.target - LATE_ARRIVAL_WINDOW_MS) walk.seen[key] = activity;
 }
 
 function describe(err: unknown): string {

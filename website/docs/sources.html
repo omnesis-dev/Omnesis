@@ -803,9 +803,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           Adding the source opens Beeper's approval page in your browser, on the machine Beeper runs
           on; approve the request. The redirect returns to the collector on a loopback port (or to
           the Gateway when it has a public address). Omnesis keeps the token with the collector's
-          other credentials. Beeper issues no renewable grant: if you remove Omnesis from Beeper's
-          approved connections under Settings, Integrations, or sign out of Beeper, the source asks
-          you to approve it again.
+          other credentials. Beeper's approval page also asks how long the approval lasts; choose
+          one that does not expire, or the source will ask you to approve it again when it lapses.
+          Beeper issues no renewable grant: if you remove Omnesis from Beeper's approved connections
+          under Settings, Integrations, or sign out of Beeper, the source asks you to approve it
+          again.
         </p>
         <ul>
           <li>
@@ -827,10 +829,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             not a full archive, and how much depends on the network and on how the account is
             connected. The first sync reads the chats active in the last year (the
             <code>historyDays</code> setting) from what Beeper holds. Later syncs read only the
-            chats with new activity and re-render their days from the last sync on. A chat that
-            disappears from Beeper never removes what is already indexed. An edit, a reaction or a
-            deletion on an older message is picked up when the chat next has activity, or by a
-            resync.
+            chats with new activity and re-render their days from the last sync on. Each network
+            keeps its own place, so one you connect in Beeper later is read from the start of its
+            own history. A chat that disappears from Beeper never removes what is already indexed.
+            An edit, a reaction or a deletion on an older message is picked up when the chat next
+            has activity, or by a resync.
           </li>
           <li>
             <strong>People.</strong> Each person in a chat is identified by their Beeper user id and

@@ -2,10 +2,11 @@
 // Copyright (c) 2026 John Randall
 
 /**
- * What the Beeper source persists between runs: the newest chat activity a
- * finished cycle covered, the activity of each chat inside the late-arrival
- * window (so an unchanged chat there is not read again), and, while a cycle is
- * running, where its listing stands and which chats it has still to read.
+ * What the Beeper source persists between runs, kept per Beeper account: the
+ * newest chat activity a finished walk covered and the activity of each chat
+ * inside the late-arrival window (so an unchanged chat there is not read
+ * again); and, while a cycle is running, which accounts are still to walk,
+ * where the current walk's listing stands and which chats it has still to read.
  *
  * `rebootstrap` is the answer to a value this build cannot read. Beeper keeps
  * the chats, and a re-walk re-renders the same chat-days under the same ids,
@@ -20,10 +21,13 @@ const chatRefSchema = z.object({
   activityAt: z.number(),
 });
 
-const passSchema = z.object({
-  /** Chats with activity at or below this are out of this cycle's reach. */
+/** One account's walk of its own chat list. */
+const walkSchema = z.object({
+  /** The Beeper account being walked. */
+  account: z.string().min(1),
+  /** Chats with activity at or below this are out of this walk's reach. */
   floor: z.number(),
-  /** Newest activity this cycle has listed; the watermark once it finishes. */
+  /** Newest activity this walk has listed; the account's watermark once it finishes. */
   target: z.number(),
   /** Whether the chat list still has pages to walk. */
   listing: z.boolean(),
@@ -31,24 +35,43 @@ const passSchema = z.object({
   listCursor: z.string().optional(),
   /** Chats listed and still to read. Never more than one list page. */
   pending: z.array(chatRefSchema),
-  /** Activity of every chat this cycle has read or found unchanged, by chat id. */
+  /** Activity of every chat this walk has read or found unchanged, by chat id. */
   seen: z.record(z.string(), z.number()),
+});
+
+const passSchema = z.object({
+  /** Accounts still to walk this cycle, in order. */
+  queue: z.array(z.string()),
+  /** The walk in progress; absent between two accounts. */
+  walk: walkSchema.optional(),
   /** Rows and messages this cycle could not read, for the cycle's report. */
   skipped: z.number().int().nonnegative(),
   /** Chats whose history ran past the page cap, for the cycle's report. */
   truncated: z.number().int().nonnegative(),
 });
 
+/** What is remembered of one account between cycles. */
+const accountStateSchema = z.object({
+  /** Newest chat activity a finished walk of this account covered. */
+  watermark: z.number().optional(),
+  /** Activity of the chats inside the late-arrival window when that walk finished. */
+  recent: z.record(z.string(), z.number()).optional(),
+});
+
 const cursorSchema = z.object({
   v: z.literal(1),
-  watermark: z.number().optional(),
-  /** Activity of the chats inside the late-arrival window when the last cycle finished. */
-  recent: z.record(z.string(), z.number()).optional(),
+  /**
+   * One entry per Beeper account, by account id. Each network connected in
+   * Beeper keeps its own watermark, because a network can be connected long
+   * after the others and arrives with history older than theirs.
+   */
+  accounts: z.record(z.string(), accountStateSchema).optional(),
   pass: passSchema.optional(),
 });
 
 export type BeeperCursor = z.infer<typeof cursorSchema>;
 export type BeeperPass = z.infer<typeof passSchema>;
+export type BeeperWalk = z.infer<typeof walkSchema>;
 
 export function decodeBeeperCursor(value: unknown): BeeperCursor | null {
   const parsed = cursorSchema.safeParse(value);

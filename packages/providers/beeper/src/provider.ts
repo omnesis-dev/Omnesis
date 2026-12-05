@@ -60,7 +60,8 @@ export interface AuthenticateDeps {
 const TITLE = "Approve Omnesis in Beeper";
 const INSTRUCTIONS =
   "Beeper Desktop must be running on this machine. Approve the request it shows and leave " +
-  "its option to allow sensitive actions off: Omnesis asks to read chats and messages only, and never to send.";
+  "its option to allow sensitive actions off: Omnesis asks to read chats and messages only, and never to send. " +
+  "If Beeper asks how long the approval lasts, choose one that does not expire, or you will be asked again when it lapses.";
 
 export function authenticate(session: AuthSession): Promise<AuthResult> {
   return authenticateWith(session, {});
