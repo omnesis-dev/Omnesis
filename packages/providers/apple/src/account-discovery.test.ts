@@ -4,7 +4,8 @@
 /**
  * Discovery for the apple provider, through its real definition, on a
  * Mac whose MobileMeAccounts plist is populated, an empty dictionary (macOS
- * 27), or missing. The plist readers and the store check are stubbed so this
+ * 27), or missing, and whose accounts database is readable or refused. The
+ * plist readers, the accounts database and the store check are stubbed so this
  * runs the same on any platform and never reads the machine's own accounts.
  */
 
@@ -16,10 +17,37 @@ import { IMESSAGE_DB_PATH, NOTES_DB_PATH } from "./paths.js";
 
 type PlistState = "populated" | "empty-dict" | "missing";
 
+type DatabaseState = "owner" | "denied" | "absent";
+
 const host = vi.hoisted(() => ({
   plist: "missing" as PlistState,
+  database: "absent" as DatabaseState,
   presentStores: new Set<string>(),
 }));
+
+vi.mock("./db-helpers/accounts-db.js", async (original) => {
+  const actual = await original<typeof import("./db-helpers/accounts-db.js")>();
+  return {
+    ...actual,
+    readAppleAccounts: (): import("./db-helpers/accounts-db.js").AppleAccountsRead => {
+      if (host.database === "denied") return { kind: "denied", message: "Operation not permitted" };
+      if (host.database === "absent") return { kind: "absent" };
+      return {
+        kind: "ok",
+        path: "/fixture/Accounts4.sqlite",
+        accounts: [
+          {
+            accountId: "owner@example.com",
+            uuid: "0A1B2C3D-0000-4000-8000-00000000AAAA",
+            active: true,
+            authenticated: true,
+            topLevel: true,
+          },
+        ],
+      };
+    },
+  };
+});
 
 vi.mock("node:child_process", async (original) => {
   const actual = await original<typeof import("node:child_process")>();
@@ -60,6 +88,7 @@ beforeEach(() => {
   configDir = mkdtempSync(join(tmpdir(), "omnesis-apple-discovery-"));
   host.presentStores = new Set([IMESSAGE_DB_PATH, NOTES_DB_PATH]);
   host.plist = "missing";
+  host.database = "absent";
 });
 
 afterEach(() => {
@@ -84,10 +113,19 @@ describe("Apple discovery", () => {
     expect(await appleProvider.discover?.({ configDir })).toEqual(["owner@example.com"]);
   });
 
+  test("an empty plist takes the Apple account the accounts database names", async () => {
+    host.plist = "empty-dict";
+    host.database = "owner";
+    recordAccount("former@example.com");
+    expect(await appleProvider.discover?.({ configDir })).toEqual(["owner@example.com"]);
+    expect(await notesDiscover()).toEqual(["owner@example.com"]);
+  });
+
   test.each<PlistState>(["empty-dict", "missing"])(
-    "a %s plist keeps the account this host already syncs",
+    "a %s plist and a refused accounts database keep the account this host already syncs",
     async (plist) => {
       host.plist = plist;
+      host.database = "denied";
       recordAccount("owner@example.com");
       expect(await appleProvider.discover?.({ configDir })).toEqual(["owner@example.com"]);
       // The notes child narrows discovery to its own store; it must agree.

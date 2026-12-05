@@ -99,7 +99,16 @@ export {
   AppleAccountResolver,
   appleAccountsRecordedOnHost,
   resolveHostAppleAccount,
+  resolveHostAppleAccountWithStep,
+  type HostAppleAccountStep,
 } from "./account-resolver.js";
+export {
+  choosePrimaryAppleAccount,
+  locateAccountsDatabase,
+  readAppleAccounts,
+  type AppleAccountRecord,
+  type AppleAccountsRead,
+} from "./db-helpers/accounts-db.js";
 export { AppleNotesSource } from "./notes.js";
 export { AppleRemindersSource } from "./reminders.js";
 export { AppleIMessageSource } from "./imessage.js";
@@ -123,7 +132,8 @@ const APPLE_DATABASE_PATHS = [
 /**
  * Discover the local Apple account only when one of the requested stores
  * exists. The account is the iCloud account MobileMeAccounts names, else the
- * one this host already syncs, else `local`; see `resolveHostAppleAccount`.
+ * Apple Account the macOS accounts database names, else the one this host
+ * already syncs, else `local`; see `resolveHostAppleAccountWithStep`.
  */
 function discoverAppleAccounts(paths: readonly string[], configDir: string | undefined): string[] {
   if (process.platform !== "darwin" || !paths.some((path) => existsSync(path))) return [];

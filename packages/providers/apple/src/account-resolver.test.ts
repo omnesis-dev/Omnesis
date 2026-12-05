@@ -5,13 +5,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { AccountId } from "@omnesis/types";
 import {
   AppleAccountResolver,
   appleAccountsRecordedOnHost,
   parseMobileMeAccountsJson,
   resolveHostAppleAccount,
+  resolveHostAppleAccountWithStep,
 } from "./account-resolver.js";
+import { writeAccountsDatabase } from "./testing/accounts-db-fixture.js";
+import type { AppleAccountsRead } from "./db-helpers/accounts-db.js";
 
 const POPULATED_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -38,13 +40,42 @@ const EMPTY_DICT_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
-/** A resolver whose plist answer is fixed, for the discovery decision alone. */
+const OWNER_UUID = "0A1B2C3D-0000-4000-8000-00000000AAAA";
+
+/** No accounts database: what a test resolver reads unless it says otherwise. */
+const NO_DATABASE: AppleAccountsRead = { kind: "absent" };
+const DENIED: AppleAccountsRead = { kind: "denied", message: "Operation not permitted" };
+
+function databaseWith(...accountIds: string[]): AppleAccountsRead {
+  return {
+    kind: "ok",
+    path: "/fixture/Accounts4.sqlite",
+    accounts: accountIds.map((accountId, index) => ({
+      accountId,
+      uuid: `0A1B2C3D-0000-4000-8000-00000000000${index}`,
+      active: true,
+      authenticated: true,
+      topLevel: true,
+    })),
+  };
+}
+
+/**
+ * A resolver whose plist and accounts-database answers are fixed, for the
+ * discovery decision alone.
+ */
 class FixedResolver extends AppleAccountResolver {
-  constructor(private readonly email: string | undefined) {
+  constructor(
+    private readonly email: string | undefined,
+    private readonly database: AppleAccountsRead = NO_DATABASE,
+  ) {
     super({ plistPath: "/nonexistent/MobileMeAccounts.plist" });
   }
-  override resolveICloudEmail(): AccountId | undefined {
-    return this.email ? AccountId(this.email) : undefined;
+  override resolveMobileMeAccounts(): Map<string, string> {
+    return this.email ? new Map([[OWNER_UUID, this.email]]) : new Map();
+  }
+  override readAccountsDatabase(): AppleAccountsRead {
+    return this.database;
   }
 }
 
@@ -82,7 +113,10 @@ describe("parseMobileMeAccountsJson", () => {
 
 describe("AppleAccountResolver on a plist file", () => {
   test("a missing plist names no account", () => {
-    const resolver = new AppleAccountResolver({ plistPath: join(dir, "absent.plist") });
+    const resolver = new AppleAccountResolver({
+      plistPath: join(dir, "absent.plist"),
+      accountsDatabase: { dir: join(dir, "Accounts") },
+    });
     expect(resolver.resolveAllICloudAccounts().size).toBe(0);
     expect(resolver.resolveICloudEmail()).toBeUndefined();
   });
@@ -90,16 +124,56 @@ describe("AppleAccountResolver on a plist file", () => {
   test("an empty-dictionary plist names no account", () => {
     const plistPath = join(dir, "MobileMeAccounts.plist");
     writeFileSync(plistPath, EMPTY_DICT_PLIST);
-    const resolver = new AppleAccountResolver({ plistPath });
+    const resolver = new AppleAccountResolver({
+      plistPath,
+      accountsDatabase: { dir: join(dir, "Accounts") },
+    });
     expect(resolver.resolveAllICloudAccounts().size).toBe(0);
     expect(resolver.resolveICloudEmail()).toBeUndefined();
+  });
+
+  test("an empty-dictionary plist falls back to the accounts database for the UUID map", () => {
+    const plistPath = join(dir, "MobileMeAccounts.plist");
+    writeFileSync(plistPath, EMPTY_DICT_PLIST);
+    const accountsDir = join(dir, "Accounts");
+    mkdirSync(accountsDir);
+    writeAccountsDatabase(join(accountsDir, "Accounts4.sqlite"), [
+      { username: "owner@example.com", identifier: OWNER_UUID.toLowerCase() },
+      {
+        username: "owner@example.com",
+        identifier: "0A1B2C3D-0000-4000-8000-00000000CCCC",
+        type: "com.apple.account.CloudKit",
+        parent: OWNER_UUID.toLowerCase(),
+      },
+      {
+        username: "former@example.com",
+        identifier: "0A1B2C3D-0000-4000-8000-00000000DDDD",
+        active: 0,
+      },
+    ]);
+    const resolver = new AppleAccountResolver({
+      plistPath,
+      accountsDatabase: { dir: accountsDir },
+    });
+    expect(resolver.resolveAllICloudAccounts()).toEqual(
+      new Map([[OWNER_UUID, "owner@example.com"]]),
+    );
+    expect(resolver.resolveICloudEmail()).toBe("owner@example.com");
   });
 
   // plutil and defaults ship only with macOS.
   test.skipIf(process.platform !== "darwin")("a populated plist names its account", () => {
     const plistPath = join(dir, "MobileMeAccounts.plist");
     writeFileSync(plistPath, POPULATED_PLIST);
-    const resolver = new AppleAccountResolver({ plistPath });
+    const accountsDir = join(dir, "Accounts");
+    mkdirSync(accountsDir);
+    writeAccountsDatabase(join(accountsDir, "Accounts4.sqlite"), [
+      { username: "other@example.com", identifier: "0A1B2C3D-0000-4000-8000-00000000EEEE" },
+    ]);
+    const resolver = new AppleAccountResolver({
+      plistPath,
+      accountsDatabase: { dir: accountsDir },
+    });
     expect(resolver.resolveAllICloudAccounts()).toEqual(
       new Map([["0A1B2C3D-0000-4000-8000-00000000AAAA", "owner@example.com"]]),
     );
@@ -120,20 +194,49 @@ describe("appleAccountsRecordedOnHost", () => {
 });
 
 describe("resolveHostAppleAccount", () => {
-  test("the plist's account wins over a recorded one", () => {
+  test("the plist's account wins over the database and a recorded one", () => {
     recordAccounts(dir, "former@example.com");
-    expect(resolveHostAppleAccount(new FixedResolver("owner@example.com"), dir)).toBe(
+    expect(
+      resolveHostAppleAccountWithStep(
+        new FixedResolver("owner@example.com", databaseWith("other@example.com")),
+        dir,
+      ),
+    ).toEqual({ account: "owner@example.com", step: "mobileme" });
+  });
+
+  test("an empty plist uses the accounts database's Apple account over a recorded one", () => {
+    recordAccounts(dir, "former@example.com");
+    expect(
+      resolveHostAppleAccountWithStep(
+        new FixedResolver(undefined, databaseWith("owner@example.com")),
+        dir,
+      ),
+    ).toEqual({ account: "owner@example.com", step: "accounts-database" });
+  });
+
+  test("an empty plist and an unreadable database keep the one account this host already syncs", () => {
+    recordAccounts(dir, "owner@example.com");
+    expect(resolveHostAppleAccountWithStep(new FixedResolver(undefined, DENIED), dir)).toEqual({
+      account: "owner@example.com",
+      step: "recorded",
+    });
+    expect(resolveHostAppleAccount(new FixedResolver(undefined, NO_DATABASE), dir)).toBe(
       "owner@example.com",
     );
   });
 
-  test("an empty plist keeps the one account this host already syncs", () => {
+  test("a database with no signed-in Apple account also falls back to the recorded one", () => {
     recordAccounts(dir, "owner@example.com");
-    expect(resolveHostAppleAccount(new FixedResolver(undefined), dir)).toBe("owner@example.com");
+    expect(
+      resolveHostAppleAccountWithStep(new FixedResolver(undefined, databaseWith()), dir),
+    ).toEqual({ account: "owner@example.com", step: "recorded" });
   });
 
-  test("an empty plist on a host that never synced an account falls back to local", () => {
-    expect(resolveHostAppleAccount(new FixedResolver(undefined), dir)).toBe("local");
+  test("with nothing else to go on, a host that never synced an account falls back to local", () => {
+    expect(resolveHostAppleAccountWithStep(new FixedResolver(undefined, DENIED), dir)).toEqual({
+      account: "local",
+      step: "local",
+    });
   });
 
   test("an empty plist with only the local account recorded stays local", () => {
@@ -144,5 +247,24 @@ describe("resolveHostAppleAccount", () => {
   test("an empty plist with several recorded accounts does not guess", () => {
     recordAccounts(dir, "owner@example.com", "former@example.com");
     expect(resolveHostAppleAccount(new FixedResolver(undefined), dir)).toBe("local");
+  });
+
+  test("the whole order on real files: plist empty, database read", () => {
+    const plistPath = join(dir, "MobileMeAccounts.plist");
+    writeFileSync(plistPath, EMPTY_DICT_PLIST);
+    const accountsDir = join(dir, "Accounts");
+    mkdirSync(accountsDir);
+    writeAccountsDatabase(join(accountsDir, "Accounts4.sqlite"), [
+      { username: "owner@example.com", identifier: OWNER_UUID },
+    ]);
+    recordAccounts(dir, "former@example.com");
+    const resolver = new AppleAccountResolver({
+      plistPath,
+      accountsDatabase: { dir: accountsDir },
+    });
+    expect(resolveHostAppleAccountWithStep(resolver, dir)).toEqual({
+      account: "owner@example.com",
+      step: "accounts-database",
+    });
   });
 });

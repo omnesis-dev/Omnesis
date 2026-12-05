@@ -22,10 +22,11 @@
  *      `accountEmail` to the source.
  *
  *   3. The host's Apple account for discovery (`resolveHostAppleAccount`):
- *      the plist's primary account, else the one account this host has
- *      already run Apple sources for, else `local`. macOS 27 leaves the
- *      plist an empty dictionary while iCloud is signed in, so the plist
- *      alone can no longer be trusted to name an account that is there.
+ *      the plist's primary account, else the Apple Account the macOS
+ *      accounts database names, else the one account this host has already
+ *      run Apple sources for, else `local`. macOS 27 leaves the plist an
+ *      empty dictionary while iCloud is signed in and keeps the account only
+ *      in the accounts database, which needs Full Disk Access to read.
  *
  * Pulled out of the original 653-line `AppleProvider` class.
  * Kept dependency-free so a test that needs to stub
@@ -38,7 +39,12 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
 import { AccountId } from "@omnesis/types";
-import type { Db } from "./db-helpers/internal.js";
+import { fullDiskAccessDenial, type Db } from "./db-helpers/internal.js";
+import {
+  choosePrimaryAppleAccount,
+  readAppleAccounts,
+  type AppleAccountsRead,
+} from "./db-helpers/accounts-db.js";
 
 const log = createLogger("provider:apple:accounts");
 
@@ -107,6 +113,48 @@ function parseMobileMeAccountsViaDefaults(domain: string): Map<string, string> {
   return result;
 }
 
+/**
+ * The accounts-database answer as AccountUUID → email, the primary Apple
+ * Account first, then any other top-level active one. Empty unless the
+ * database was read.
+ */
+function accountsDatabaseMap(read: AppleAccountsRead): Map<string, string> {
+  const result = new Map<string, string>();
+  if (read.kind !== "ok") return result;
+  const primary = choosePrimaryAppleAccount(read.accounts);
+  const ordered = primary ? [primary, ...read.accounts] : read.accounts;
+  for (const account of ordered) {
+    if (!account.topLevel || !account.active || !account.accountId || !account.uuid) continue;
+    if (!result.has(account.uuid)) result.set(account.uuid, account.accountId);
+  }
+  return result;
+}
+
+/** Where the resolver reads the macOS accounts database; see `readAppleAccounts`. */
+export interface AccountsDatabaseLocation {
+  /** The database file itself. */
+  path?: string;
+  /** The directory to scan for `Accounts<N>.sqlite`; defaults to `~/Library/Accounts`. */
+  dir?: string;
+}
+
+/**
+ * Whether the accounts-database denial has been logged. Full Disk Access is
+ * granted per executable, so the refusal holds for the life of the process;
+ * discovery runs every cycle, and one line says everything there is to say.
+ */
+let accountsDenialLogged = false;
+
+function announceAccountsDenial(message: string): void {
+  if (accountsDenialLogged) return;
+  accountsDenialLogged = true;
+  log.info(
+    `Cannot read the macOS accounts database (${message}). On macOS 27 it is the only ` +
+      "local record of the signed-in Apple Account, so without it Apple sources fall back " +
+      `to the account this collector already syncs, or to local. ${fullDiskAccessDenial().hint}`,
+  );
+}
+
 export class AppleAccountResolver {
   private readonly plistPath: string;
   /**
@@ -115,17 +163,19 @@ export class AppleAccountResolver {
    * the file itself for any other path.
    */
   private readonly defaultsDomain: string;
+  private readonly accountsDatabase: AccountsDatabaseLocation | undefined;
 
-  constructor(opts?: { plistPath?: string }) {
+  constructor(opts?: { plistPath?: string; accountsDatabase?: AccountsDatabaseLocation }) {
     this.plistPath = opts?.plistPath ?? MOBILE_ME_PLIST;
     this.defaultsDomain = opts?.plistPath ?? "MobileMeAccounts";
+    this.accountsDatabase = opts?.accountsDatabase;
   }
 
   /**
-   * Parse all iCloud accounts from MobileMeAccounts.
-   * Returns a map of AccountUUID → AccountID (email).
+   * The iCloud accounts MobileMeAccounts names, as AccountUUID → AccountID
+   * (email). Empty on macOS 27, which leaves the plist an empty dictionary.
    */
-  resolveAllICloudAccounts(): Map<string, string> {
+  resolveMobileMeAccounts(): Map<string, string> {
     const fromPlutil = parseMobileMeAccountsViaPlutil(this.plistPath);
     if (fromPlutil.size > 0) {
       log.debug("Resolved iCloud accounts via plutil", {
@@ -141,21 +191,51 @@ export class AppleAccountResolver {
         count: fromDefaults.size,
         emails: Array.from(fromDefaults.values()),
       });
-      return fromDefaults;
+    }
+    return fromDefaults;
+  }
+
+  /**
+   * Read the Apple Account rows of the macOS accounts database. Never throws;
+   * a refusal (no Full Disk Access) is logged once per process.
+   */
+  readAccountsDatabase(): AppleAccountsRead {
+    const result = readAppleAccounts(this.accountsDatabase);
+    if (result.kind === "denied") announceAccountsDenial(result.message);
+    else if (result.kind === "unreadable") {
+      log.debug("Could not read the macOS accounts database", { reason: result.message });
+    }
+    return result;
+  }
+
+  /**
+   * Parse all iCloud accounts, as a map of AccountUUID → AccountID (email),
+   * the primary account first: from MobileMeAccounts when it names any, else
+   * from the macOS accounts database (top-level, active Apple Accounts).
+   */
+  resolveAllICloudAccounts(): Map<string, string> {
+    const fromPlist = this.resolveMobileMeAccounts();
+    if (fromPlist.size > 0) return fromPlist;
+
+    const fromDatabase = accountsDatabaseMap(this.readAccountsDatabase());
+    if (fromDatabase.size > 0) {
+      log.debug("Resolved iCloud accounts via the macOS accounts database", {
+        count: fromDatabase.size,
+      });
+      return fromDatabase;
     }
 
     log.info(
-      "Could not resolve iCloud accounts from MobileMeAccounts — macOS 27 " +
-        "leaves it empty even while iCloud is signed in. Discovery uses the " +
-        "Apple account this host already syncs, if any; otherwise new Apple " +
-        "items are tagged with accountId=local.",
+      "Could not resolve the iCloud account from MobileMeAccounts or the macOS accounts " +
+        "database. Discovery uses the Apple account this host already syncs, if any; " +
+        "otherwise new Apple items are tagged with accountId=local.",
     );
     return new Map();
   }
 
   /**
-   * Resolve the iCloud email address from macOS system preferences.
-   * Returns the first (primary) account email.
+   * Resolve the iCloud email address of the signed-in account: the plist's
+   * first account, else the accounts database's primary Apple Account.
    */
   resolveICloudEmail(): AccountId | undefined {
     const accounts = this.resolveAllICloudAccounts();
@@ -218,36 +298,57 @@ export function appleAccountsRecordedOnHost(configDir: string): string[] {
   }
 }
 
+/** Which step of the order in `resolveHostAppleAccount` produced the account. */
+export type HostAppleAccountStep = "mobileme" | "accounts-database" | "recorded" | "local";
+
 /**
- * The account Apple discovery reports for this host.
+ * The account Apple discovery reports for this host, and which step found it.
  *
- * The MobileMeAccounts plist decides when it names an account. When it names
- * none — macOS 27 writes it as an empty dictionary even while iCloud is signed
- * in — the account this host already runs Apple sources for is still the right
- * one: every Apple source reads the logged-in user's local stores, and those
- * did not change when the plist went empty. Only a single recorded account is
- * used. Several mean the user changed iCloud accounts on this Mac at some
- * point, and without the plist nothing local says which one the stores belong
- * to now, so discovery falls back to `local` rather than guess.
- *
- * The record is per host (it lives under this collector's config root), so an
- * account that was only ever synced on another device is never adopted here.
+ * 1. MobileMeAccounts, when it names an account: unchanged for the macOS
+ *    releases that still write it.
+ * 2. The macOS accounts database (`~/Library/Accounts`), where macOS 27 keeps
+ *    the signed-in Apple Account: the top-level, active Apple Account row.
+ * 3. When the database gives no answer — most often because the collector
+ *    lacks Full Disk Access, which that directory sits behind — the one Apple
+ *    account this host has already run sources for. Every Apple source reads
+ *    the logged-in user's local stores, which do not change with where macOS
+ *    records the account. Only a single recorded account is used: several
+ *    mean the user changed accounts on this Mac at some point, and nothing
+ *    local then says which one the stores belong to now. The record is per
+ *    host (under this collector's config root), so an account only ever
+ *    synced on another device is never adopted here.
+ * 4. Otherwise `local`.
  */
-export function resolveHostAppleAccount(resolver: AppleAccountResolver, configDir: string): string {
-  const fromPlist = resolver.resolveICloudEmail();
-  if (fromPlist) return String(fromPlist);
+export function resolveHostAppleAccountWithStep(
+  resolver: AppleAccountResolver,
+  configDir: string,
+): { account: string; step: HostAppleAccountStep } {
+  const fromPlist = resolver.resolveMobileMeAccounts().values().next().value;
+  if (fromPlist) return { account: fromPlist, step: "mobileme" };
+
+  const database = resolver.readAccountsDatabase();
+  if (database.kind === "ok") {
+    const primary = choosePrimaryAppleAccount(database.accounts);
+    if (primary) return { account: primary.accountId, step: "accounts-database" };
+    log.debug("The macOS accounts database names no signed-in Apple Account");
+  }
 
   const recorded = appleAccountsRecordedOnHost(configDir);
   if (recorded.length === 1 && recorded[0]) {
     log.info(
-      `MobileMeAccounts names no iCloud account; using ${recorded[0]}, the Apple account this host already syncs`,
+      `Neither MobileMeAccounts nor the macOS accounts database named an Apple Account; using ${recorded[0]}, the Apple account this host already syncs`,
     );
-    return recorded[0];
+    return { account: recorded[0], step: "recorded" };
   }
   if (recorded.length > 1) {
     log.warn(
-      `MobileMeAccounts names no iCloud account and this host has synced ${recorded.length} Apple accounts (${recorded.join(", ")}); discovering ${LOCAL_APPLE_ACCOUNT} instead of guessing which one owns the local stores`,
+      `Neither MobileMeAccounts nor the macOS accounts database named an Apple Account and this host has synced ${recorded.length} Apple accounts (${recorded.join(", ")}); discovering ${LOCAL_APPLE_ACCOUNT} instead of guessing which one owns the local stores`,
     );
   }
-  return LOCAL_APPLE_ACCOUNT;
+  return { account: LOCAL_APPLE_ACCOUNT, step: "local" };
+}
+
+/** The account Apple discovery reports for this host; see `resolveHostAppleAccountWithStep`. */
+export function resolveHostAppleAccount(resolver: AppleAccountResolver, configDir: string): string {
+  return resolveHostAppleAccountWithStep(resolver, configDir).account;
 }
