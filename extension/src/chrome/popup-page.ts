@@ -109,17 +109,29 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
     el.dataset.state = state;
   }
 
-  /** Tell the service worker to change the pause state, then re-render. */
-  async function sendControl(msg: PopupToSwMessage): Promise<void> {
+  /**
+   * Tell the service worker to apply a control, then re-render; resolves to
+   * whether it applied. `settled` runs once the worker has answered or failed,
+   * before anything is painted.
+   */
+  async function sendControl(msg: PopupToSwMessage, settled = (): void => {}): Promise<boolean> {
     try {
-      const ack = await chrome.runtime.sendMessage<PauseAck>(msg);
+      let ack: PauseAck | undefined;
+      try {
+        ack = await chrome.runtime.sendMessage<PauseAck>(msg);
+      } finally {
+        // Also when sendMessage throws before returning a promise.
+        settled();
+      }
       if (!ack?.ok) throw new Error(ack?.reason ?? "background worker unavailable");
       await render();
+      return true;
     } catch {
       $("warn").textContent =
         "The capture control did not reach the extension background worker. Reload the extension and try again.";
       document.body.dataset.warn = "true";
       setState("control-failed", "Control failed");
+      return false;
     }
   }
 
@@ -187,19 +199,37 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
 
   /** Whether this browser holds Chrome's screenshot grant, read at each render. */
   let screenshotGrant = false;
+  /**
+   * The screenshot setting the user just chose, until the worker has answered.
+   * The worker's copy of the policy changes only once the gateway has accepted
+   * it, so a render in the meantime (the opening liveness check, a pause
+   * countdown) would otherwise flip the switch back.
+   */
+  let pendingScreenshots: boolean | null = null;
+  /**
+   * Bumped by each screenshot paint. A paint whose reads were overtaken by a
+   * newer one is dropped, so a policy read before a save cannot repaint over
+   * the switch after it.
+   */
+  let screenshotPaint = 0;
 
   /** The shared screenshot switch, from the worker's copy of the policy. */
   async function renderScreenshots(): Promise<void> {
+    const paint = ++screenshotPaint;
     const cached = await readCachedPolicy(chromeLocalStore);
-    screenshotGrant = await hasScreenshotPermission().catch(() => false);
-    const enabled = cached !== null && screenshotsEnabled(cached.policy);
+    const grant = await hasScreenshotPermission().catch(() => false);
+    if (paint !== screenshotPaint) return;
+    screenshotGrant = grant;
+    const toggle = $("screenshots-toggle") as HTMLInputElement;
+    toggle.disabled = pendingScreenshots !== null;
+    const enabled = pendingScreenshots ?? (cached !== null && screenshotsEnabled(cached.policy));
     // Hidden while the gateway cannot store screenshots, and on a gateway too
     // old to have the setting at all.
     $("screenshots-wrap").hidden =
       cached === null ||
       cached.policy.screenshots === undefined ||
       cached.policy.screenshots.available === false;
-    ($("screenshots-toggle") as HTMLInputElement).checked = enabled;
+    toggle.checked = enabled;
     $("screenshots-grant").hidden = !enabled || screenshotGrant;
   }
 
@@ -403,16 +433,30 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
     void chrome.runtime.openOptionsPage();
   });
   ($("screenshots-toggle") as HTMLInputElement).addEventListener("change", (event) => {
-    const enabled = (event.target as HTMLInputElement).checked;
+    const toggle = event.target as HTMLInputElement;
+    const enabled = toggle.checked;
     // Chrome shows its permission prompt only from inside the click, so the
     // grant is asked for before anything is awaited.
     const grant =
       enabled && !screenshotGrant
         ? requestScreenshotPermission().catch(() => false)
         : Promise.resolve(true);
-    void grant.then((granted) =>
-      granted ? sendControl({ type: "set-screenshots", enabled }) : renderSafely(),
-    );
+    pendingScreenshots = enabled;
+    toggle.disabled = true;
+    const settle = (): void => {
+      pendingScreenshots = null;
+    };
+    void grant.then(async (granted) => {
+      if (!granted) {
+        settle();
+        return renderSafely();
+      }
+      // A refused change leaves the stored setting as it was: show it again
+      // without repainting over the failure the control reported.
+      if (!(await sendControl({ type: "set-screenshots", enabled }, settle))) {
+        await renderScreenshots().catch(() => {});
+      }
+    });
   });
   ($("allow-screenshots") as HTMLButtonElement).addEventListener("click", () => {
     // Asked for inside the click, where Chrome allows its permission prompt.
