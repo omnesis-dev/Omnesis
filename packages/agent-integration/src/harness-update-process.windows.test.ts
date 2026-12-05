@@ -3,7 +3,7 @@
 
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, connect } from "node:net";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { expect, it } from "vitest";
@@ -97,23 +97,15 @@ child.once('message',({port})=>{
           throw new Error(`update stopped before readiness: ${value.failure ?? value.code}`);
         }),
       ]);
+      // A live descendant owns this address; a successful rebind must prove its release.
+      await expect(assertListenerReleased(port)).rejects.toMatchObject({ code: "EADDRINUSE" });
       abort.abort();
       const outcome = await running;
       expect(outcome.failure).toBe("cancelled");
       expect(outcome.cleanupFailure).toBeUndefined();
       expect(outcome.output).toContain("invented update ready");
-      await new Promise<void>((resolve, reject) => {
-        const socket = connect({ host: "127.0.0.1", port });
-        socket.once("connect", () => {
-          socket.destroy();
-          reject(new Error("owned update descendant still accepts connections"));
-        });
-        socket.once("error", (error) => {
-          socket.destroy();
-          if ((error as NodeJS.ErrnoException).code === "ECONNREFUSED") resolve();
-          else reject(error);
-        });
-      });
+      // TCP self-connections are not evidence of a live descendant.
+      await assertListenerReleased(port);
     } finally {
       abort.abort();
       await running;
@@ -127,3 +119,18 @@ child.once('message',({port})=>{
   },
   70_000,
 );
+
+async function assertListenerReleased(port: number): Promise<void> {
+  const server = createServer();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen({ host: "127.0.0.1", port, exclusive: true }, resolve);
+    });
+  } finally {
+    if (server.listening)
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+  }
+}
