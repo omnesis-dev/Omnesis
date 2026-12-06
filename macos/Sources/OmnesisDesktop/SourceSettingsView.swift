@@ -315,7 +315,7 @@ struct DesktopSourceSettingsView: View {
                         Label(deviceName(only), systemImage: "desktopcomputer").font(DesktopDesignTokens.Typography.body.weight(.medium))
                             .accessibilityIdentifier("source-settings-computer")
                     } else {
-                        Text("No computer collects this source.").foregroundStyle(DesktopTheme.secondary)
+                        Text("No computer is collecting this source.").foregroundStyle(DesktopTheme.secondary)
                             .accessibilityIdentifier("source-settings-no-computers")
                     }
                     ForEach(flow.localParams) { param in

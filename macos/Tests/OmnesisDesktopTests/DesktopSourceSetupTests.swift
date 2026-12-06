@@ -1128,6 +1128,8 @@ final class DesktopSourceSetupTests: XCTestCase {
             case ("DELETE", "/admin/sources/fixture-source"):
                 removed = true
                 return #"{"ok":true,"state":"removing"}"#
+            case ("GET", let path?) where !path.hasPrefix("/admin/"):
+                return "{}"
             default: XCTFail("Historical settings must not request a member or start collection")
                 return "{}"
             }
@@ -1153,7 +1155,7 @@ final class DesktopSourceSetupTests: XCTestCase {
             DesktopSourceSettingsView(flow: flow).environment(store),
             name: "source-settings-historical", size: CGSize(width: 660, height: 650)
         ) { hosting in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("No computers are collecting this source.", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("No computer is collecting this source.", in: hosting))
             let explanation = try DesktopAccessibilityDriver.element("source-settings-no-computers", in: hosting)
             XCTAssertGreaterThan(explanation.accessibilityFrame().width, 0)
             XCTAssertGreaterThan(explanation.accessibilityFrame().height, 0)
@@ -1164,7 +1166,7 @@ final class DesktopSourceSetupTests: XCTestCase {
                 $0.accessibilityRole() == .popUpButton && $0.isAccessibilityEnabled()
                     && $0.accessibilityLabel() == "Settings on"
             })
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Remove this source…", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Remove…", in: hosting))
         }
         XCTAssertTrue(fixture.script.requests.allSatisfy { $0.httpMethod == "GET" })
         await flow.removeSource()

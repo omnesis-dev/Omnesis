@@ -41,7 +41,9 @@ final class SourceSettingsSheetLayoutTests: XCTestCase {
             size: CGSize(width: 860, height: 560)
         ) { hosting in
             let elements = try DesktopAccessibilityDriver.elements(in: hosting)
-            let titles = elements.filter { ($0.accessibilityTextValue() ?? $0.accessibilityLabel()) == "Fictional notes" }
+            let titles = elements.filter {
+                $0.accessibilityRole() == .staticText && ($0.accessibilityTextValue() ?? $0.accessibilityLabel()) == "Fictional notes"
+            }
             XCTAssertEqual(titles.count, 1, "The page names its source exactly once")
             let labels = elements.filter { $0.accessibilityRole() == .button }
                 .compactMap { $0.accessibilityTextValue() ?? $0.accessibilityLabel() }

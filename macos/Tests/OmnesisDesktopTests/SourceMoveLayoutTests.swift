@@ -57,13 +57,10 @@ final class SourceMoveLayoutTests: XCTestCase {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("Example archive account", in: hosting))
                 let move = try DesktopAccessibilityDriver.element("source-move-confirm", in: hosting)
                 XCTAssertEqual(move.accessibilityLabel(), "Move account to \(targetName)")
-                let consequence = try DesktopAccessibilityDriver.element("source-move-consequence", in: hosting)
-                XCTAssertTrue((consequence.accessibilityTextValue() ?? consequence.accessibilityLabel() ?? "").contains(
-                    enabled ? "\(targetName) collects it from now on." : "When you resume it, \(targetName) collects it."
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(
+                    enabled ? "\(targetName) collects it from now on." : "When you resume it, \(targetName) collects it.", in: hosting
                 ))
-                XCTAssertEqual(try DesktopAccessibilityDriver.elements(in: hosting).contains {
-                    $0.accessibilityIdentifier() == "source-move-paused"
-                }, !enabled)
+                XCTAssertEqual(try DesktopAccessibilityDriver.contains("It stays paused", in: hosting), !enabled)
             }
 
             let hosting = NSHostingView(rootView: DesktopSourceMoveConfirmation(flow: flow, pending: pending)

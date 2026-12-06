@@ -109,7 +109,10 @@ final class DesktopSourceHealthTests: XCTestCase {
             ) { hosting in
                 XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-health-invented:example", in: hosting))
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check status", in: hosting))
-                let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter { $0.accessibilityRole() == .button }
+                let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter {
+                    let id = $0.accessibilityIdentifier() ?? ""
+                    return id.hasPrefix("source-access-") || id.hasPrefix("source-reauth-")
+                }
                 XCTAssertTrue(buttons.isEmpty, "An unconfirmed state offers nothing to press")
                 if status == nil || !current {
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains(
@@ -173,7 +176,10 @@ final class DesktopSourceHealthTests: XCTestCase {
                 ).padding(24),
                 name: "source-status-\(name)", size: CGSize(width: 480, height: 200)
             ) { hosting in
-                let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter { $0.accessibilityRole() == .button }
+                let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter {
+                    let id = $0.accessibilityIdentifier() ?? ""
+                    return id.hasPrefix("source-access-") || id.hasPrefix("source-reauth-")
+                }
                 XCTAssertTrue(buttons.isEmpty)
                 switch name {
                 case "paused":

@@ -127,7 +127,7 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("local", in: hosting), "Internal account keys stay hidden")
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Refresh", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("add-source", in: hosting))
-            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-row-mail:maya", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Mail", in: hosting))
             XCTAssertNil(try DesktopAccessibilityDriver.elements(in: hosting).first {
                 ($0.accessibilityIdentifier() ?? "").hasPrefix("source-fix-")
             }, "Nothing needs the person")

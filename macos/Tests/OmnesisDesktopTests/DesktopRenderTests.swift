@@ -85,8 +85,17 @@ final class DesktopRenderTests: XCTestCase {
             XCTAssertGreaterThan(add.accessibilityFrame().height, 0)
             let window = try XCTUnwrap(hosting.window)
             XCTAssertTrue(window.frame.contains(add.accessibilityFrame()), "The actual Add-source button must remain inside the toolbar")
-            XCTAssertTrue(add.accessibilityPerformPress())
+            try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title"])
+            let review = try DesktopAccessibilityDriver.element("required-setup-review", in: hosting)
+            XCTAssertTrue(review.isAccessibilityEnabled())
+            XCTAssertTrue(review.accessibilityPerformPress())
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(store.destination, .setup, "The visible required action must navigate through its real handler")
+            try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title"])
+            store.destination = .sources
+            try await Task.sleep(for: .milliseconds(100))
             // Add a source is a page pushed inside the window, never a sheet.
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("add-source", in: hosting).accessibilityPerformPress())
             let presentationDeadline = ContinuousClock.now + .seconds(3)
             while ContinuousClock.now < presentationDeadline,
                   (try? DesktopAccessibilityDriver.contains("Finding available sources", in: hosting)) != true {
@@ -95,14 +104,9 @@ final class DesktopRenderTests: XCTestCase {
             XCTAssertNil(window.attachedSheet, "Add a source opens in the window")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finding available sources", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("add-source-search", in: hosting))
-            try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title"])
-            let review = try DesktopAccessibilityDriver.element("required-setup-review", in: hosting)
-            XCTAssertTrue(review.isAccessibilityEnabled())
-            XCTAssertTrue(review.accessibilityPerformPress())
+            // Leave and return through ordinary store navigation so both appearances start on the source list.
+            store.destination = .setup
             try await Task.sleep(for: .milliseconds(100))
-            XCTAssertEqual(store.destination, .setup, "The visible required action must navigate through its real handler")
-            try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title"])
-            // Return through ordinary store navigation so both appearances cover the source list.
             store.destination = .sources
         }
     }

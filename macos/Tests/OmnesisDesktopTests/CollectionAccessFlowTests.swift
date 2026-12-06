@@ -267,7 +267,8 @@ final class CollectionAccessFlowTests: XCTestCase {
             ) { hosting in
                 appearances += 1
                 let elements = try DesktopAccessibilityDriver.elements(in: hosting)
-                let buttons = elements.filter { $0.accessibilityRole() == .button }
+                // The window's own title-bar buttons carry no identifier; every control the card offers does.
+                let buttons = elements.filter { $0.accessibilityRole() == .button && !($0.accessibilityIdentifier() ?? "").isEmpty }
                 if local {
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis needs your permission to read Fictional source", in: hosting))
                     XCTAssertEqual(buttons.map { $0.accessibilityIdentifier() }, ["collection-access-settings"], "One action, nothing else")
