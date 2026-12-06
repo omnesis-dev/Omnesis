@@ -624,6 +624,47 @@ final class PreviewSnapshotTests: XCTestCase {
         }
     }
 
+    /// Settings for a phone whose gateway moved: the address row offers
+    /// "Change" for a system-trusted pairing, and a connection that has failed
+    /// for a while carries "Fix connection". Then the confirmation home shows
+    /// once re-pairing succeeds.
+    func testGatewayAddressRecovery() {
+        let states: [(String, DeviceSocket.ConnectionState)] = [
+            ("sustained", .reconnecting(.init(
+                network: .available,
+                lastError: "Could not connect to the server.",
+                failedAttemptsOnNetwork: GatewayConnectionStatus.sustainedFailureAttempts
+            ))),
+            ("certificate", .failed(.init(kind: .certificate, detail: "The certificate for this server is invalid."))),
+            ("offline", .reconnecting(.init(
+                network: .unavailable,
+                lastError: "The Internet connection appears to be offline.",
+                failedAttemptsOnNetwork: 0
+            ))),
+        ]
+        for (name, state) in states {
+            snapshot(
+                SettingsView(initialDestination: .root, previewData: true)
+                    .environment(AppStore.preview(
+                        pairedDeviceId: "preview-device",
+                        pairingTlsMode: name == "certificate" ? .pinnedLeaf : .system,
+                        wsState: state
+                    )),
+                name: "gateway-recovery-settings-\(name)"
+            )
+        }
+        snapshot(GatewayConnectionRowGallery(), name: "gateway-recovery-connection-rows")
+        snapshot(
+            ReconnectedBanner(
+                confirmation: ReconnectConfirmation(gatewayName: "Home gateway", address: "https://gateway.example.com"),
+                onDismiss: {}
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Theme.bgPrimary),
+            name: "gateway-recovery-reconnected-banner"
+        )
+    }
+
     func testChapterTwoSettingsAndLegacyPairing() {
         for path in [GatewayConnectionPath.local, .relay, .reconnecting] {
             let state: DeviceSocket.ConnectionState = path == .reconnecting ? .connecting :

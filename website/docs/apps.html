@@ -485,6 +485,20 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           gateway data is untouched; mint a fresh code and pair it.
         </p>
         <p>
+          If the gateway's address changes, for example when it moves to a new Tailscale name, the
+          app can no longer reach the old one. Settings then offers
+          <strong>Fix connection</strong> beside the connection status, and
+          <strong>Change</strong> beside the address. A pairing checked by the gateway's ordinary
+          HTTPS certificate never moves to another address by editing, because the app does not send
+          its credentials to an address it has not been paired with: open the portal at the new
+          address, mint a pairing code and re-pair. A pairing pinned to the gateway's certificate
+          can also have its address edited, and the pin still decides whether the app connects.
+          Re-pairing with the same gateway gives the phone its device back, so its source settings
+          stay, and the phone reads its data again from where the gateway last received it; pairing
+          with a different gateway starts clean. The app confirms the connection as soon as the new
+          pairing succeeds.
+        </p>
+        <p>
           A paired phone reports its app version to the gateway, and
           <code>omnesis devices list</code> and the portal's Devices page show it beside a reading:
           current, behind or unsupported. <strong>Behind</strong> is ordinary rather than a fault;

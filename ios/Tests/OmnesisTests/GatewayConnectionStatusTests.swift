@@ -71,6 +71,52 @@ final class GatewayConnectionStatusTests: XCTestCase {
         XCTAssertNil(connected.diagnostic)
     }
 
+    func testRecoveryIsOfferedOnlyWhereRepairingCanHelp() {
+        XCTAssertFalse(reconnecting(.unavailable, attempts: 500).offersRecovery, "offline is never a pairing problem")
+        XCTAssertFalse(reconnecting(.available, attempts: GatewayConnectionStatus.sustainedFailureAttempts - 1).offersRecovery)
+        XCTAssertTrue(reconnecting(.available, attempts: GatewayConnectionStatus.sustainedFailureAttempts).offersRecovery)
+        XCTAssertTrue(reconnecting(.unknown, attempts: GatewayConnectionStatus.sustainedFailureAttempts).offersRecovery)
+        for kind: DeviceSocket.Failure.Kind in [.authentication, .certificate] {
+            XCTAssertTrue(GatewayConnectionStatus(.failed(.init(kind: kind, detail: "x"))).offersRecovery)
+        }
+        XCTAssertFalse(
+            GatewayConnectionStatus(.failed(.init(kind: .incompatible, detail: "x"))).offersRecovery,
+            "only an update fixes a protocol mismatch"
+        )
+        XCTAssertFalse(GatewayConnectionStatus(.connecting).offersRecovery)
+        XCTAssertFalse(GatewayConnectionStatus(.connected(deviceId: "d", deviceName: "n", scopes: [])).offersRecovery)
+    }
+
+    func testRecoveryCopyNeverOffersToEditASystemTrustedAddress() {
+        let system = GatewayRecoveryCopy(tlsMode: .system)
+        XCTAssertFalse(system.offersAddressEdit)
+        XCTAssertTrue(system.message.contains("pairing code"))
+        for mode: PairingTlsMode in [.legacy, .pinnedLeaf, .pinnedLeafStrict, .pinnedKeyStrict] {
+            XCTAssertTrue(GatewayRecoveryCopy(tlsMode: mode).offersAddressEdit, "\(mode)")
+        }
+        for copy in [system.message, GatewayRecoveryCopy(tlsMode: .pinnedLeaf).message, GatewayRecoveryCopy.repairMessage] {
+            XCTAssertTrue(copy.contains(GatewayRecoveryCopy.keepsData))
+        }
+    }
+
+    func testReconnectConfirmationFollowsARepairAndShowsOnlyOnASettledHome() throws {
+        let pairing = Pairing(
+            url: try XCTUnwrap(URL(string: "https://gateway.example.com")),
+            token: "t",
+            accountId: "local",
+            deviceId: "device",
+            gatewayName: "Home gateway"
+        )
+        XCTAssertNil(ReconnectConfirmation.after(pairing: pairing, wasRepairing: false))
+        let confirmation = try XCTUnwrap(ReconnectConfirmation.after(pairing: pairing, wasRepairing: true))
+        XCTAssertEqual(confirmation.title, "Connected to Home gateway")
+        XCTAssertEqual(confirmation.address, "https://gateway.example.com")
+        XCTAssertNotNil(ReconnectConfirmation.visible(confirmation, on: .home, setupGateActive: false))
+        XCTAssertNil(ReconnectConfirmation.visible(confirmation, on: .home, setupGateActive: true))
+        XCTAssertNil(ReconnectConfirmation.visible(confirmation, on: .setup, setupGateActive: false))
+        XCTAssertNil(ReconnectConfirmation.visible(confirmation, on: .onboarding, setupGateActive: false))
+    }
+
     func testPathIndicatorNeverShowsAStaleSuccessfulRouteDuringRecoveryOrFailure() {
         let connected = DeviceSocket.ConnectionState.connected(deviceId: "d", deviceName: "n", scopes: [])
         for path in [GatewayConnectionPath.local, .relay, .reconnecting] {

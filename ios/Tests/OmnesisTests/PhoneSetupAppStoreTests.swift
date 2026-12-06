@@ -549,3 +549,62 @@ private actor RecordingNotificationPermissionCenter: NotificationPermissionCente
     }
 }
 #endif
+
+// MARK: - Re-pairing confirms the connection
+
+/// Re-pairing is how a phone reaches its gateway at a new address. Once the
+/// new pairing lands, home says the phone is connected, from the pairing
+/// result alone; a re-pair that opens phone setup lets setup's own page say it.
+#if canImport(UIKit)
+@MainActor
+extension PhoneSetupAppStoreTests {
+    func testRepairingTheSameDeviceConfirmsTheConnectionOnHome() async throws {
+        let store = try makeStore(progress: DictionaryDefaults(), exchange: exchangeIssuing(deviceId))
+        try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
+        store.phoneSetup.complete()
+        installStubAdmin(on: store)
+
+        try await bounded(.seconds(20)) { await store.beginRepair() }
+        XCTAssertNil(store.reconnectConfirmation)
+        try await bounded(.seconds(20)) { await store.pairAsync(raw: self.pairingPayload) }
+        try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
+
+        let confirmation = try XCTUnwrap(store.reconnectConfirmation)
+        XCTAssertEqual(confirmation.title, "Connected to \(store.pairing?.gatewayName ?? "")")
+        XCTAssertEqual(confirmation.address, gatewayURL)
+        XCTAssertNotNil(ReconnectConfirmation.visible(
+            store.reconnectConfirmation,
+            on: RootScreen.choose(isPaired: true, setupPresentation: store.phoneSetup.presentation),
+            setupGateActive: store.phoneSetup.isGateActive
+        ), "home shows it")
+    }
+
+    func testRepairingIntoAnotherDeviceLeavesTheConfirmationToSetup() async throws {
+        let exchange = exchangeIssuing(deviceId)
+        let store = try makeStore(progress: DictionaryDefaults(), exchange: exchange)
+        try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
+        store.phoneSetup.complete()
+        installStubAdmin(on: store)
+
+        try await bounded(.seconds(20)) { await store.beginRepair() }
+        exchange.response = exchangeIssuing(otherDeviceId).response
+        try await bounded(.seconds(20)) { await store.pairAsync(raw: self.pairingPayload) }
+        try await bounded(.seconds(20)) { await store.awaitPairingRuntimeForTesting() }
+
+        XCTAssertEqual(store.pairing?.deviceId, otherDeviceId)
+        XCTAssertEqual(store.phoneSetup.presentation, .firstRun)
+        XCTAssertNil(ReconnectConfirmation.visible(
+            store.reconnectConfirmation,
+            on: RootScreen.choose(isPaired: true, setupPresentation: store.phoneSetup.presentation),
+            setupGateActive: store.phoneSetup.isGateActive
+        ), "setup's own page confirms instead")
+    }
+
+    func testAFirstPairingHasNoReconnectConfirmation() async throws {
+        let store = try makeStore(progress: DictionaryDefaults(), exchange: exchangeIssuing(deviceId), paired: false)
+        await store.awaitPairingRuntimeForTesting()
+        await store.pairAsync(raw: pairingPayload)
+        XCTAssertNil(store.reconnectConfirmation)
+    }
+}
+#endif
