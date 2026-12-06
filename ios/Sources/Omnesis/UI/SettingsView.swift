@@ -19,6 +19,7 @@ struct SettingsView: View {
     @State private var saveError: String?
     @State private var showUnpairConfirm = false
     @State private var showRepairConfirm = false
+    @State private var showGatewayRecovery = false
     @State private var editingURL = false
     @State private var observedClaimReason: NotificationClaimDiagnostic.Reason?
     /// Why a switch just snapped back: its source can't be turned on here.
@@ -172,20 +173,13 @@ struct SettingsView: View {
                             + "You'll need to scan a fresh pairing QR from the gateway CLI to resume syncing."
                     )
                 }
-                .alert("Re-pair with gateway?", isPresented: $showRepairConfirm) {
-                    Button("Re-pair", role: .destructive) {
-                        Task {
-                            await store.beginRepair()
-                            dismiss()
-                        }
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text(
-                        "Buffered batches will be discarded and the app will reopen the pairing QR scanner. "
-                            + "HealthKit permissions stay granted."
-                    )
-                }
+                .gatewayRecoveryDialogs(
+                    confirmingRepair: $showRepairConfirm,
+                    recovering: $showGatewayRecovery,
+                    tlsMode: store.pairing?.tlsMode,
+                    onEditAddress: beginEditingURL,
+                    onRepair: startRepair
+                )
                 .alert("Save failed", isPresented: Binding(
                     get: { saveError != nil },
                     set: { if !$0 { saveError = nil } }
@@ -775,18 +769,26 @@ extension SettingsView {
                         LabeledContent("URL", value: pairing.url.absoluteString)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        if pairing.tlsMode != .system {
-                            Button("Edit") {
-                                urlString = pairing.url.absoluteString
-                                editingURL = true
+                        // A system-trusted address is changed by re-pairing, so
+                        // its button explains that rather than opening an editor
+                        // whose save would be refused.
+                        Button(pairing.tlsMode == .system ? "Change address" : "Edit") {
+                            if pairing.tlsMode == .system {
+                                showGatewayRecovery = true
+                            } else {
+                                beginEditingURL()
                             }
-                            .font(.callout)
-                            .buttonStyle(.borderless)
                         }
+                        .font(.callout)
+                        .buttonStyle(.borderless)
                     }
                 }
 
-                GatewayConnectionRow(state: store.wsState, path: store.connectionPath)
+                GatewayConnectionRow(
+                    state: store.wsState,
+                    path: store.connectionPath,
+                    onFixConnection: { showGatewayRecovery = true }
+                )
             }
 
             NavigationLink(value: SettingsDestination.models(initialRole: nil)) {
@@ -823,6 +825,18 @@ extension SettingsView {
             Text("Gateway")
         }
         .listRowBackground(Theme.bgSecondary)
+    }
+
+    private func beginEditingURL() {
+        urlString = store.pairing?.url.absoluteString ?? ""
+        editingURL = true
+    }
+
+    private func startRepair() {
+        Task {
+            await store.beginRepair()
+            dismiss()
+        }
     }
 
     private func saveURL() {

@@ -853,6 +853,29 @@ class GatewayConnectionStatusTest {
     }
 
     @Test
+    fun recovery_is_offered_only_where_pairing_again_can_help() {
+        val threshold = GatewayConnectionStatus.SUSTAINED_FAILURE_ATTEMPTS
+        assertTrue(reconnecting(NetworkAvailability.AVAILABLE, threshold).offersRecovery)
+        assertTrue(reconnecting(NetworkAvailability.AVAILABLE, threshold + 20).offersRecovery)
+        assertFalse(reconnecting(NetworkAvailability.AVAILABLE, threshold - 1).offersRecovery)
+        assertFalse("offline is never a pairing problem", reconnecting(NetworkAvailability.UNAVAILABLE, 500).offersRecovery)
+        assertTrue(GatewayConnectionStatus.of(ConnectionState.Failed(FailureKind.AUTHENTICATION, "401")).offersRecovery)
+        assertTrue(GatewayConnectionStatus.of(ConnectionState.Failed(FailureKind.CERTIFICATE, "pin")).offersRecovery)
+        assertFalse(
+            "only an update fixes a protocol mismatch",
+            GatewayConnectionStatus.of(ConnectionState.Failed(FailureKind.INCOMPATIBLE, "v9")).offersRecovery,
+        )
+        for (state in listOf(
+            ConnectionState.Disconnected,
+            ConnectionState.Connecting,
+            ConnectionState.Authenticating,
+            ConnectionState.Connected("d", "n", emptyList()),
+        )) {
+            assertFalse(state.toString(), GatewayConnectionStatus.of(state).offersRecovery)
+        }
+    }
+
+    @Test
     fun steady_states_have_no_explanation() {
         assertEquals("Connecting…", GatewayConnectionStatus.of(ConnectionState.Connecting).title)
         val connected = GatewayConnectionStatus.of(ConnectionState.Connected("d", "n", emptyList()))
