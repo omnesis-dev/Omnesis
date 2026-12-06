@@ -72,6 +72,7 @@ enum DesktopSnapshotRenderer {
             XCTAssertEqual(hosting.bounds.size, size, "The capture must use the complete window content bounds")
             let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
             hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+            drawListRows(of: hosting, into: bitmap)
             let center = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)
             XCTAssertEqual(center?.alphaComponent ?? 0, 1, accuracy: 0.01, "Snapshots must have an opaque background")
             let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
@@ -84,10 +85,14 @@ enum DesktopSnapshotRenderer {
                 "settings-storage-required-first" || name ==
                 "welcome" || name == "sources-library" ||
                 name == "ask-increased-contrast" {
-                try await captureOwnedWindow(window, output: output, name: name, appearance: appearance, componentOnly: true)
+                try await captureOwnedWindow(
+                    window, output: output, name: name, appearance: appearance, componentOnly: true, whenUnavailable: .continueWithNote
+                )
             }
             if name == "ready-sidebar" {
-                try await captureOwnedWindow(window, output: output, name: name, appearance: appearance, componentOnly: true)
+                try await captureOwnedWindow(
+                    window, output: output, name: name, appearance: appearance, componentOnly: true, whenUnavailable: .continueWithNote
+                )
                 try writeSidebarDiagnostics(hosting, output: output, appearance: appearance)
                 // Compare native layer compositing with cacheDisplay before changing the product layout.
                 hosting.wantsLayer = true
@@ -113,6 +118,47 @@ enum DesktopSnapshotRenderer {
                 try data.write(to: output.appendingPathComponent("ready-sidebar-layers-\(appearance.rawValue).png"))
             }
         }
+    }
+
+    /// The sidebar list sits in a floating glass container that `cacheDisplay` on the window content
+    /// skips, so a library render showed an empty panel where the navigation is. Each visible row of
+    /// every list is cached on its own and drawn where it sits, so offscreen renders show the real
+    /// navigation.
+    static func drawListRows(of root: NSView, into bitmap: NSBitmapImageRep) {
+        func tables(_ view: NSView) -> [NSTableView] {
+            (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
+        }
+        let visible = tables(root).filter { !$0.isHiddenOrHasHiddenAncestor && $0.numberOfRows > 0 }
+        guard !visible.isEmpty, let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return }
+        let scale = CGFloat(bitmap.pixelsWide) / max(root.bounds.width, 1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.cgContext.scaleBy(x: scale, y: scale)
+        for table in visible {
+            // cacheDisplay skips the glass sidebar container and leaves a blank placeholder, so paint an opaque
+            // sidebar panel in the window's appearance before the rows.
+            if let scroll = table.enclosingScrollView {
+                var column = scroll.convert(scroll.bounds, to: root)
+                column = NSRect(x: 0, y: 0, width: column.maxX + 8, height: root.bounds.height)
+                root.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    NSColor.windowBackgroundColor.setFill()
+                    column.fill()
+                    NSColor.windowBackgroundColor.blended(withFraction: 0.05, of: .labelColor)?.setFill()
+                    NSBezierPath(roundedRect: column.insetBy(dx: 8, dy: 8), xRadius: 18, yRadius: 18).fill()
+                }
+            }
+            let range = table.rows(in: table.visibleRect)
+            for index in range.location ..< range.location + range.length {
+                guard let row = table.rowView(atRow: index, makeIfNecessary: false), !row.isHidden,
+                      let raster = row.bitmapImageRepForCachingDisplay(in: row.bounds) else { continue }
+                row.cacheDisplay(in: row.bounds, to: raster)
+                var rect = row.convert(row.bounds, to: root)
+                // A bitmap context's origin is the bottom left.
+                if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
+                raster.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     /// Ordinary AppKit constraints and real screen coverage are intentionally separate from component rasters.
@@ -184,6 +230,8 @@ enum DesktopSnapshotRenderer {
                 let validationFailure = error
                 do {
                     try await captureOwnedWindow(window, output: output, name: name, appearance: appearance, requireActive: true)
+                } catch is XCTSkip {
+                    // The semantic failure below is the outcome; a locked screen only loses the picture.
                 } catch {
                     XCTFail("The owned window capture also failed after semantic validation")
                 }
@@ -199,8 +247,15 @@ enum DesktopSnapshotRenderer {
         name: String,
         appearance: NSAppearance.Name,
         componentOnly: Bool = false,
-        requireActive: Bool = false
+        requireActive: Bool = false,
+        whenUnavailable: CaptureUnavailablePolicy = .skip
     ) async throws {
+        if screenLocked {
+            try captureUnavailable(
+                reason: "screen-locked", error: nil, output: output, name: name, appearance: appearance, policy: whenUnavailable
+            )
+            return
+        }
         guard #available(macOS 14.4, *) else {
             throw NSError(
                 domain: "DesktopSnapshot",
@@ -330,13 +385,59 @@ enum DesktopSnapshotRenderer {
             let stage = (state["captureStage"] as? String).flatMap(CaptureStage.init(rawValue:)) ?? .ownedWindowReady
             state.merge(captureFailureFacts(error, stage: stage)) { _, observed in observed }
             try? writeState()
-            throw error
+            guard isCaptureUnavailable(error) else { throw error }
+            try captureUnavailable(
+                reason: screenLocked ? "screen-locked" : "capture-refused", error: error, output: output, name: name,
+                appearance: appearance, policy: whenUnavailable
+            )
+            return
         }
         if name == "hosted-chat-ready-to-send" || requireActive {
             XCTAssertTrue(
                 active,
                 "Primary-control qualification requires this exact app and window to be active; see the owned state artifact"
             )
+        }
+    }
+
+    /// What a capture does when the window server cannot provide pixels, as on a locked screen.
+    enum CaptureUnavailablePolicy {
+        /// The test exists to prove on-screen pixels: it is skipped with the reason.
+        case skip
+        /// The capture is extra evidence beside an offscreen raster: a note is written and the test goes on.
+        case continueWithNote
+    }
+
+    /// The console session's screen lock, which makes every ScreenCaptureKit capture fail.
+    static var screenLocked: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return (session?["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue == true
+    }
+
+    /// ScreenCaptureKit refusals (a locked screen reports -3811, a missing grant another code) and any
+    /// failure while the screen is locked mean "no pixels available", not a product defect.
+    static func isCaptureUnavailable(_ error: Error) -> Bool {
+        let error = error as NSError
+        return error.domain == SCStreamErrorDomain || screenLocked
+    }
+
+    private static func captureUnavailable(
+        reason: String,
+        error: Error?,
+        output: URL,
+        name: String,
+        appearance: NSAppearance.Name,
+        policy: CaptureUnavailablePolicy
+    ) throws {
+        var note: [String: Any] = ["capture": "unavailable", "reason": reason, "policy": policy == .skip ? "skip" : "continue"]
+        if let error = error as NSError? {
+            note["domain"] = error.domain == SCStreamErrorDomain ? "SCStreamErrorDomain" : "other"
+            note["code"] = error.code
+        }
+        try? JSONSerialization.data(withJSONObject: note, options: [.sortedKeys])
+            .write(to: output.appendingPathComponent("\(name)-capture-unavailable-\(appearance.rawValue).json"))
+        if policy == .skip {
+            throw XCTSkip("Screen capture is unavailable (\(reason)); the offscreen render was kept and on-screen coverage is skipped")
         }
     }
 
@@ -427,9 +528,9 @@ enum DesktopSnapshotRenderer {
         facts["accessibilityEnumerationSucceeded"] = observedElements != nil
         let elements = observedElements ?? []
         for identifier in [
-            "required-setup-banner",
+            "required-setup",
             "required-setup-label",
-            "required-setup-review",
+            "required-setup-action",
             "library-brand-title",
             "chat-history-refresh",
         ] {
@@ -513,9 +614,9 @@ enum DesktopSnapshotRenderer {
     ) throws {
         let window = try XCTUnwrap(hosting.window, file: file, line: line)
         let usable = window.convertToScreen(window.contentLayoutRect).insetBy(dx: -1, dy: -1)
-        let group = try DesktopAccessibilityDriver.element("required-setup-banner", in: hosting).accessibilityFrame()
+        let group = try DesktopAccessibilityDriver.element("required-setup", in: hosting).accessibilityFrame()
         let label = try DesktopAccessibilityDriver.element("required-setup-label", in: hosting).accessibilityFrame()
-        let review = try DesktopAccessibilityDriver.element("required-setup-review", in: hosting).accessibilityFrame()
+        let review = try DesktopAccessibilityDriver.element("required-setup-action", in: hosting).accessibilityFrame()
         // A Group's backdrop can extend into the safe area. Its actual label/action must not.
         XCTAssertGreaterThan(group.height, 30, file: file, line: line)
         for frame in [label, review] {

@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import ServiceManagement
+import SwiftUI
+
+/// Search is downloading: a bar with real sizes, and after a while the reassurance that the window
+/// can close.
+struct DesktopPreparingStep: View {
+    @Environment(DesktopStore.self) private var store
+    @State private var patient = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            if let connected = store.accountConnected { DesktopAccountConnectedNote(progress: connected) }
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+                if let model = store.state.searchModel, let downloaded = model.downloadedBytes, let total = model.totalBytes, total > 0 {
+                    ProgressView(value: Double(min(downloaded, total)), total: Double(total))
+                    Text("\(Self.size(downloaded)) of \(Self.size(total))").monospacedDigit()
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                } else {
+                    ProgressView().progressViewStyle(.linear)
+                    Text("Getting ready…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                }
+            }
+            .padding(DesktopDesignTokens.Space.regular)
+            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+            if patient {
+                Text("You can close this window. Omnesis keeps going.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            }
+        }
+        .task {
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            patient = true
+        }
+    }
+
+    static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+/// Waiting for a library: on this Mac it is starting; elsewhere Omnesis keeps looking by itself.
+struct DesktopWaitingStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        if store.state.retired == true {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                DesktopStatusCard(
+                    kind: .off,
+                    title: "Omnesis is stopped on this Mac",
+                    message: "It won’t open in the background. Your removal choice is kept."
+                ).accessibilityIdentifier("waiting-retired-summary")
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
+                    if store.state.retirement?.mode == "keep-data", store.state.retirement?.phase == "complete" {
+                        Button("Set Up Omnesis Again") { store.command("connect") }
+                            .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                    }
+                    Button("Review Removal") {
+                        store.removalPlan = nil
+                        store.removalOutcome = nil
+                        store.presentRemoval = true
+                    }.buttonStyle(DesktopButtonStyle()).controlSize(.large)
+                }
+            }
+        } else if store.state.waitingForLocalLibrary {
+            DesktopStatusCard(
+                kind: .working,
+                title: "Starting your library on this Mac",
+                message: "This usually takes a moment. Your library is safe."
+            )
+        } else {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                DesktopStatusCard(
+                    kind: .working,
+                    title: "Open Omnesis on the computer that keeps your library",
+                    message: "This Mac connects by itself as soon as it finds it.",
+                    icon: AnyView(Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(DesktopTheme.accent).symbolEffect(.variableColor.iterative, isActive: true))
+                ).accessibilityIdentifier("waiting-disconnected-summary")
+                if store.state.canChangeUnpreparedChoice {
+                    Button("Change setup choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                        .font(DesktopDesignTokens.Typography.secondary)
+                }
+            }
+            // Keeps looking while this screen is shown; there is nothing to press.
+            .task {
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    if !store.busy, store.interaction == nil { store.command("connect") }
+                }
+            }
+        }
+    }
+}
+
+/// The runtime stopped at a step: one plain sentence and the one action that continues.
+struct DesktopOnboardingErrorStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        let needsSearch = store.state.searchModel?.state == "needs-download"
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            if let connected = store.accountConnected { DesktopAccountConnectedNote(progress: connected) }
+            DesktopStatusCard(
+                kind: needsSearch ? .attention : .failed,
+                title: needsSearch ? "Search isn’t installed yet" : explanation,
+                message: needsSearch ? "Omnesis downloads it to this Mac." : nil
+            ).accessibilityIdentifier("onboarding-error-explanation")
+            if needsSearch {
+                Button("Install Search") { store.command("prepare", params: ["mode": .string("home")]) }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                    .accessibilityIdentifier("onboarding-error-retry")
+            } else {
+                Button("Try Again") { store.command("status") }.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                    .accessibilityIdentifier("onboarding-error-retry")
+            }
+        }
+        .onAppear { if let message = store.state.message { DesktopFailureNotice.record(message) } }
+    }
+
+    private var explanation: String {
+        guard let message = store.state.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty
+        else { return "Omnesis couldn’t finish this step." }
+        return DesktopFailureNotice.isPlain(message) ? message : "Omnesis couldn’t finish this step."
+    }
+}
+
+/// Starting failed before any library was open: one sentence and Try Again. Above the welcome screen
+/// it is a card whose button stays secondary, so Get Started remains the one primary action.
+struct DesktopOnboardingFailureStep: View {
+    @Environment(DesktopStore.self) private var store
+    var inline = false
+
+    var body: some View {
+        let failure = store.failure ?? ""
+        Group {
+            if inline {
+                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false)) { retry.buttonStyle(DesktopButtonStyle()) }
+                    .accessibilityIdentifier("runtime-error")
+            } else {
+                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                    DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false))
+                        .accessibilityIdentifier("runtime-error")
+                    retry.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                }
+            }
+        }
+        .onChange(of: failure, initial: true) { DesktopFailureNotice.record(failure) }
+    }
+
+    private var retry: some View {
+        Button("Try Again") { store.failure = nil
+            store.start()
+        }
+        .disabled(store.busy)
+        .accessibilityIdentifier("runtime-error-retry")
+    }
+}
+
+/// Open at Login is off and starting failed because of it. Turning it on retries by itself.
+struct DesktopStartupRepairStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopRowGroup { DesktopStartupPrerequisiteView() }
+                .accessibilityIdentifier("startup-repair-explanation")
+        }
+        .onChange(of: store.automaticStartup.ready) {
+            if store.automaticStartup.ready { store.failure = nil
+                store.start()
+            }
+        }
+    }
+}

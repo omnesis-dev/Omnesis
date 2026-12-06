@@ -58,7 +58,6 @@ struct OmnesisDesktopApp: App {
 struct DesktopRootView: View {
     @Environment(DesktopStore.self) private var store
     @State private var columns = NavigationSplitViewVisibility.all
-    @State private var hadVerifiedSetup = false
     private var accessHealth: DesktopSourceHealthMonitor {
         store.collectionHealth
     }
@@ -73,20 +72,16 @@ struct DesktopRootView: View {
             if store.state.canOpenLibrary { libraryNavigation }
             else {
                 NavigationStack {
-                    VStack(spacing: 0) {
-                        prerequisiteBanners
-                        failureBanner
-                        DesktopOnboardingView()
-                    }
-                    .modifier(DesktopRootPages())
-                    .desktopPage(isPresented: $store.presentSettings) { DesktopSettingsView() }
+                    // Before the library opens, the setup screen shows its own state and failures.
+                    DesktopOnboardingView()
+                        .modifier(DesktopRootPages())
+                        .desktopPage(isPresented: $store.presentSettings) { DesktopSettingsView() }
                 }
             }
         }
         .onChange(of: DesktopActionRouter.shared.pending?.id, initial: true) {
             if DesktopActionRouter.shared.pending != nil { store.destination = .ask }
         }
-        .onChange(of: store.requiredSetupReady) { if store.requiredSetupReady { hadVerifiedSetup = true } }
         .onChange(of: store.state.canOpenLibrary) { if store.state.canOpenLibrary, store.presentSettings {
             store.presentSettings = false
             store.destination = .settings
@@ -94,41 +89,28 @@ struct DesktopRootView: View {
         .omnesisTheme().omnesisWindowChrome()
     }
 
-    private var prerequisiteBanners: some View {
-        VStack(spacing: 0) {
-            if store.state.canOpenLibrary, !store.requiredSetupReady, store.requiredSetupNeedsAction || !hadVerifiedSetup {
-                HStack(alignment: .center, spacing: DesktopDesignTokens.Space.medium) {
-                    Label(DesktopSetupRepair.bannerTitle(in: store), systemImage: "checklist")
-                        .font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("required-setup-label")
-                    Spacer(minLength: DesktopDesignTokens.Space.small)
-                    Button("Review setup") { store.destination = .setup }.buttonStyle(DesktopButtonStyle())
-                        .accessibilityIdentifier("required-setup-review")
-                }.padding(.horizontal, DesktopDesignTokens.Layout.pageMargin).padding(.vertical, DesktopDesignTokens.Space.small)
-                    .background(DesktopTheme.surface)
-                    .accessibilityElement(children: .contain).accessibilityIdentifier("required-setup-banner")
-            }
-            if let issue = accessIssues.first {
-                HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-                    Image(systemName: "lock.trianglebadge.exclamationmark").foregroundStyle(DesktopTheme.warning)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(issue.account) needs attention on \(issue.computer)")
-                            .font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                        Text(accessHealth
-                            .failure == nil ?
-                            "Your indexed information is kept. Review the affected source and computer before collecting again." :
-                            "The last collection reported an access problem. Its current status could not be refreshed.")
-                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    }
-                    Spacer()
-                    Button(issue.target == nil ? "Review sources" : "Review access") {
-                        if let target = issue.target { store.accessFocus = target
-                            store.presentAccess = true
-                        } else { store.destination = .sources }
-                    }.buttonStyle(DesktopButtonStyle())
-                }.padding(.horizontal, DesktopDesignTokens.Layout.pageMargin).padding(.vertical, DesktopDesignTokens.Space.medium)
-                    .background(DesktopTheme.surface)
+    /// At most one calm strip above a page, and only when something needs the person. Setup itself
+    /// shows the full checklist, so the strip stays off it.
+    @ViewBuilder private var prerequisiteBanners: some View {
+        if store.state.canOpenLibrary, store.destination != .setup {
+            if store.requiredSetupNeedsAction, !store.requiredSetupReady {
+                DesktopStatusStrip(
+                    kind: .attention,
+                    text: DesktopSetupRepair.attentionTitle(in: store),
+                    actionTitle: "Open Setup",
+                    identifier: "required-setup"
+                ) { store.destination = .setup }
+            } else if let issue = accessIssues.first {
+                DesktopStatusStrip(
+                    kind: .attention,
+                    text: "\(issue.account) needs your permission on \(issue.computer)",
+                    actionTitle: issue.target == nil ? "Open Sources" : "Give Access",
+                    identifier: "access-issue"
+                ) {
+                    if let target = issue.target { store.accessFocus = target
+                        store.presentAccess = true
+                    } else { store.destination = .sources }
+                }
             }
         }
     }
@@ -147,14 +129,7 @@ struct DesktopRootView: View {
                     ForEach(DesktopStore.Destination.allCases.filter { $0 != .settings }) { item in sidebarRow(item) }
                     Section { sidebarRow(.settings) }
                 }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                HStack(spacing: 6) {
-                    Circle().fill(store.state.canOpenLibrary ? DesktopTheme.success : DesktopTheme.warning)
-                        .frame(width: 7, height: 7).accessibilityHidden(true)
-                    Text(store.state.statusLabel)
-                }
-                .font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
-                .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, DesktopDesignTokens.Space.medium)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                sidebarStatus
             }.frame(maxHeight: .infinity)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 216, max: 276)
                 .background(DesktopTheme.sidebar)
@@ -195,17 +170,42 @@ struct DesktopRootView: View {
                 .fill(store.destination == item ? DesktopTheme.selected : .clear))
     }
 
+    /// The library's state as a coloured dot and two or three words; when something needs the person
+    /// it opens Setup.
+    private var sidebarStatus: some View {
+        let status = DesktopLibraryStatus.of(store)
+        return Button { if status.needsPerson { store.destination = .setup } } label: {
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                Circle().fill(status.kind.color).frame(width: 8, height: 8).accessibilityHidden(true)
+                Text(status.label).font(DesktopDesignTokens.Typography.metadata.weight(.medium))
+                    .foregroundStyle(status.needsPerson ? DesktopTheme.ink : DesktopTheme.secondary)
+                Spacer(minLength: 0)
+                if status.needsPerson {
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(DesktopTheme.decorative).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, DesktopDesignTokens.Space.small)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(status.needsPerson)
+        .padding(.horizontal, DesktopDesignTokens.Space.xSmall).padding(.bottom, DesktopDesignTokens.Space.small)
+        .accessibilityLabel(Text("Status: \(status.label)"))
+        .accessibilityIdentifier("sidebar-status")
+    }
+
+    /// A failure once the library is open: one plain sentence and OK. The raw text goes to the log.
     @ViewBuilder
     private var failureBanner: some View {
-        if let failure = store.failure {
-            HStack {
-                Image(systemName: "exclamationmark.triangle").foregroundStyle(DesktopTheme.danger).accessibilityHidden(true)
-                Text(failure).textSelection(.enabled).accessibilityIdentifier("runtime-error")
-                Spacer()
-                Button("Retry") { store.start() }
-            }.font(DesktopDesignTokens.Typography.secondary)
-                .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin).padding(.vertical, DesktopDesignTokens.Space.medium)
-                .background(DesktopTheme.surface)
+        if store.state.canOpenLibrary, let failure = store.failure {
+            DesktopStatusStrip(
+                kind: .failed,
+                text: DesktopFailureNotice.message(for: failure, libraryOpen: true),
+                actionTitle: "OK",
+                identifier: "runtime-error"
+            ) { store.failure = nil }
+                .onChange(of: failure, initial: true) { DesktopFailureNotice.record(failure) }
         }
     }
 }

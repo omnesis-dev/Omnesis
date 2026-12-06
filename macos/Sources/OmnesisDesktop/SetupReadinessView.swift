@@ -1,133 +1,107 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import SwiftUI
 
+/// Everything this Mac needs, one row each, on one surface. Rows that are fine say so in a few words;
+/// a row that needs the person adds one sentence and one action. Nothing here asks to check again:
+/// each requirement is watched and the rows follow it.
 struct DesktopSetupReadinessView: View {
     @Environment(DesktopStore.self) private var store
-    @State private var showPowerSteps = false
-    @State private var powerWasReady = false
+
     var body: some View {
-        GroupBox {
-            VStack(
-                alignment: .leading,
-                spacing: store.requiredSetupReady ? DesktopDesignTokens.Space.medium : DesktopDesignTokens.Space.regular
-            ) {
-                Label(
-                    store.requiredSetupReady ? "Required setup is complete on this Mac" : store
-                        .requiredSetupNeedsAction ? "Finish setting up this Mac" : "Checking required settings",
-                    systemImage: store.requiredSetupReady ? "checkmark.shield" : "checklist"
-                )
-                .font(DesktopDesignTokens.Typography.section)
-                .foregroundStyle(store.requiredSetupReady ? DesktopTheme.success : DesktopTheme.ink)
-                .accessibilityAddTraits(.isHeader)
-                if store.state.canOpenLibrary, store.state.encrypted == true, store.installationIdentityReady {
-                    ready("Library connected and protected")
-                } else {
-                    Text(
-                        "This Mac’s setup has not been confirmed. Reconnect or reopen the installed app, then check again. Your library is kept."
-                    )
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    Button("Check this Mac’s connection") { store.command("status") }
-                        .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .connection))
+        DesktopRowGroup {
+            library
+            if let block = store.backgroundStartupBlock {
+                DesktopRowSeparator()
+                background(block)
+            }
+            DesktopRowSeparator()
+            DesktopStartupPrerequisiteView()
+            if store.state.mode == "home" {
+                DesktopRowSeparator()
+                DesktopMacServerPrerequisite(flow: store.serverPower, primaryAction: DesktopSetupRepair.first(in: store) == .power)
+                DesktopRowSeparator()
+                DesktopHomeServicePrerequisites(separated: true)
+            }
+            DesktopRowSeparator()
+            collection
+        }
+        .accessibilityIdentifier("setup-readiness")
+    }
+
+    @ViewBuilder private var library: some View {
+        if store.state.canOpenLibrary, store.state.encrypted == true, store.installationIdentityReady, store.nativeOwnerReady {
+            DesktopChecklistRow(kind: .ready, title: "Library connected and protected")
+        } else {
+            DesktopChecklistRow(kind: .working, title: "Checking your library…")
+        }
+    }
+
+    private func background(_ block: DesktopBackgroundObserver.StartupBlock) -> some View {
+        let recovery = block == .ownerMismatch || block == .originRequired
+        return DesktopChecklistRow(
+            kind: .attention,
+            title: recovery ? "Omnesis is finishing an update" : "Omnesis can’t run in the background",
+            detail: recovery ? "Review it to resume collecting. Your library is safe." : "Collecting is paused. Your library is safe."
+        ) {
+            let primary = DesktopSetupRepair.first(in: store) == .background
+            if recovery {
+                Button("Review") { store.openSettings("updates") }
+                    .buttonStyle(DesktopButtonStyle(primary: primary))
+                    .accessibilityIdentifier("background-review-recovery")
+            } else {
+                Button("Try Again") { store.start() }.buttonStyle(DesktopButtonStyle(primary: primary)).disabled(store.busy)
+                    .accessibilityIdentifier("background-retry-connection")
+            }
+        }
+    }
+
+    /// The sources this Mac collects: their permissions, then their connections.
+    @ViewBuilder private var collection: some View {
+        if store.sourceMetadataFailure != nil {
+            DesktopChecklistRow(kind: .working, title: "Checking your sources…")
+        } else if !store.sourcesLoaded || (!store.sources.isEmpty && store.api?.connection.collectorDeviceId == nil) {
+            DesktopChecklistRow(kind: .working, title: "Checking your sources…")
+        } else if store.localCollectionSources.isEmpty {
+            DesktopChecklistRow(kind: .ready, title: "No permissions needed yet")
+        } else {
+            if store.sourceAccessReady {
+                DesktopChecklistRow(kind: .ready, title: "Permissions granted")
+            } else if accessDenied {
+                DesktopChecklistRow(kind: .attention, title: "Omnesis needs your permission", detail: "Some sources can’t be read on this Mac.") {
+                    Button("Give Access") { store.accessFocus = nil
+                        store.presentAccess = true
+                    }.buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .access))
+                        .accessibilityIdentifier("setup-collection-access")
                 }
-                if let block = store.backgroundStartupBlock {
-                    VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                        Text("Background connection needs attention").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                            .accessibilityAddTraits(.isHeader)
-                        Text(block == .ownerMismatch || block == .originRequired ?
-                            "Review the app or library change before collection can resume. Information already opened in this app remains available." :
-                            "Restore Omnesis’s background connection so collection can resume. Your indexed information is kept.")
-                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                        if block == .ownerMismatch || block == .originRequired {
-                            Button("Review recovery") { store.settingsTab = "updates"
-                                store.openSettings()
-                            }
-                            .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .background))
-                            .accessibilityIdentifier("background-review-recovery")
-                        }
-                        Button("Retry background connection") { store.start() }.buttonStyle(DesktopButtonStyle())
-                            .accessibilityIdentifier("background-retry-connection")
-                    }
-                } else if !store.nativeOwnerReady {
-                    checking("Checking Omnesis’s background connection…")
-                }
-                DesktopStartupPrerequisiteView()
-                if store.state.mode == "home" {
-                    if store.serverPower.ready || (powerWasReady && store.serverPower.status == .checking) {
-                        HStack {
-                            if store.serverPower.ready { ready("Automatic sleep is off while plugged in") }
-                            else { checking("Checking automatic sleep settings…") }
-                            Spacer()
-                            Button("Show steps") { showPowerSteps = true }.buttonStyle(DesktopButtonStyle())
-                                .accessibilityIdentifier("mac-server-steps")
-                        }
-                    } else { DesktopMacServerPrerequisite(
-                        flow: store.serverPower,
-                        primaryAction: DesktopSetupRepair.first(in: store) == .power
-                    ) }
-                    DesktopHomeServicePrerequisites()
-                }
-                if let message = store.sourceMetadataFailure {
-                    Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    Button("Check library connection again") { Task { await store.refreshPrerequisiteMetadata() } }
-                        .buttonStyle(DesktopButtonStyle())
-                }
-                if !store.sourcesLoaded {
-                    checking("Checking current sources and computers…")
-                } else if store.sources.isEmpty {
-                    ready("No local source permissions are needed yet")
-                } else if store.api?.connection.collectorDeviceId == nil {
-                    checking("Confirming this Mac’s collection connection…")
-                } else if store.localCollectionSources.isEmpty {
-                    ready("No sources are set to collect on this Mac")
-                } else {
-                    if store.sourceAccessReady { ready("Chosen-source file access checked") }
-                    else {
-                        checking(store.collectionAccess.flows.values.contains {
-                            $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.state)
-                        } ? "Chosen-source access needs attention" : "Checking chosen-source access…")
-                        Text(
-                            "Review the access this Mac needs for your selected sources. Your indexed information and setup choices are kept."
-                        )
-                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                        Button("Review collection access") { store.accessFocus = nil
-                            store.presentAccess = true
-                        }.buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .access))
-                    }
-                    if store.sourceConnectionsReady, store.localCollectionIdentityReady { ready("Chosen-source connections are ready") }
-                    else {
-                        Text(
-                            "Review the sign-in or computer connection for the sources this Mac collects. A file-access check does not confirm a sign-in."
-                        )
-                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                        Button("Review sources") { store.destination = .sources }
+            } else {
+                DesktopChecklistRow(kind: .working, title: "Checking permissions…")
+            }
+            DesktopRowSeparator()
+            if store.sourceConnectionsReady, store.localCollectionIdentityReady {
+                DesktopChecklistRow(kind: .ready, title: "Sources connected")
+            } else if store.collectionHealth.loaded, store.collectionHealth.failure == nil {
+                DesktopChecklistRow(kind: .attention, title: store.localCollectionIdentityReady ? "A source needs you" :
+                    "This Mac needs to reconnect") {
+                    if store.localCollectionIdentityReady {
+                        Button("Open Sources") { store.destination = .sources }
                             .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .sources))
+                    } else {
+                        Button("Open Devices") { store.destination = .devices }
+                            .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .devices))
                     }
                 }
-                if store.sourcesLoaded, !store.localCollectionIdentityReady {
-                    Text(
-                        "This Mac’s collection connection needs attention. Repair its existing device connection; your indexed information is kept."
-                    )
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    Button("Review devices") { store.destination = .devices }
-                        .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .devices))
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                DesktopChecklistRow(kind: .working, title: "Checking your sources…")
+            }
         }
-        .onAppear { powerWasReady = store.serverPower.ready }
-        .onChange(of: store.serverPower.status) {
-            if store.serverPower.ready { powerWasReady = true }
-            else if store.serverPower.status != .checking { powerWasReady = false }
-        }
-        .desktopPage(isPresented: $showPowerSteps) { DesktopMacServerGuidanceView() }
     }
 
-    private func ready(_ title: String) -> some View {
-        Label(title, systemImage: "checkmark.circle").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.success)
-    }
-
-    private func checking(_ title: String) -> some View {
-        Label(title, systemImage: "circle").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+    private var accessDenied: Bool {
+        store.collectionAccess.flows.values.contains {
+            $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.state)
+        }
     }
 }

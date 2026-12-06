@@ -24,48 +24,56 @@ enum DesktopSetupRepair: Equatable {
         return nil
     }
 
+    /// What to say where something needs the person: the first repair, unless that one is still being
+    /// checked, in which case a later row is what needs them.
+    static func attentionTitle(in store: DesktopStore) -> String {
+        let title = bannerTitle(in: store)
+        return store.requiredSetupNeedsAction && title.hasSuffix("…") ? "Something on this Mac needs you" : title
+    }
+
+    /// The first repair in plain words, including while it is still being checked.
     static func bannerTitle(in store: DesktopStore) -> String {
         guard let repair = first(in: store) else {
-            return store.requiredSetupNeedsAction ? "Required settings need checking" : "Checking required settings"
+            return store.requiredSetupNeedsAction ? "Something on this Mac needs you" : "Checking this Mac…"
         }
         switch repair {
-        case .installation: return "Finish installing the recovered app"
-        case .background: return "Background connection needs attention"
-        case .connection: return "Checking this copy of Omnesis"
+        case .installation: return "Finish installing Omnesis"
+        case .background: return "Omnesis can’t run in the background"
+        case .connection: return "Checking this Mac…"
         case .startup:
-            if store.automaticStartup.working { return "Checking automatic startup" }
+            if store.automaticStartup.working { return "Turning on Open at Login…" }
             switch store.automaticStartup.status {
-            case .needsCheck, .enabled: return "Checking automatic startup"
-            case .disabled: return "Automatic startup is required"
-            case .approvalRequired: return "Approve automatic startup in Settings"
-            case .unavailable: return "Automatic startup needs checking"
+            case .needsCheck, .enabled: return "Checking Open at Login…"
+            case .disabled: return "Turn on Open at Login"
+            case .approvalRequired: return "Allow Omnesis in Login Items"
+            case .unavailable: return "Open Omnesis from your Applications folder"
             }
         case .power:
             switch store.serverPower.status {
-            case .needed, .checking, .ready: return "Checking this Mac’s power settings"
-            case .sleepEnabled: return "Keep this Mac awake for your library"
-            case .onBattery: return "Connect this Mac to power"
-            case .unavailable: return "Power settings need checking"
+            case .needed, .checking, .ready: return "Checking sleep settings…"
+            case .sleepEnabled: return "Keep this Mac awake"
+            case .onBattery: return "Plug this Mac into power"
+            case .unavailable: return "Sleep settings couldn’t be checked"
             }
         case .storage:
-            return store.homeServices.storage == .blocked ? "Collection needs more storage" : "Storage needs checking"
-        case .route: return "Your library’s remote connection needs checking"
+            return store.homeServices.storage == .blocked ? "This Mac is almost out of space" : "Free space couldn’t be checked"
+        case .route: return "Your other devices can’t reach this Mac"
         case .access:
-            if store.sourceMetadataFailure != nil { return "Collection access needs checking" }
-            guard store.collectionAccess.context == store.permissionContext else { return "Checking collection access" }
+            if store.sourceMetadataFailure != nil { return "Permissions couldn’t be checked" }
+            guard store.collectionAccess.context == store.permissionContext else { return "Checking permissions…" }
             let observations = store.collectionAccess.flows.values
             if observations.contains(where: { $0.memberAccessProblem || $0.unresolvedDenial || $0.state == .denied }) {
-                return "Collection access needs attention"
+                return "Omnesis needs your permission"
             }
             if observations.contains(where: { [.unavailable, .unsupported].contains($0.state) }) {
-                return "Collection access needs checking"
+                return "Permissions couldn’t be checked"
             }
-            return "Checking collection access"
+            return "Checking permissions…"
         case .sources:
             return store.collectionHealth.loaded && store.collectionHealth.failure == nil
-                ? "Source collection needs attention" : "Collection status needs checking"
+                ? "A source needs you" : "Checking your sources…"
         case .devices:
-            return store.sourcesLoaded ? "This computer’s collection connection needs checking" : "Checking this computer’s collection connection"
+            return store.sourcesLoaded ? "This Mac needs to reconnect" : "Checking this Mac…"
         }
     }
 }

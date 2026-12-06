@@ -3,76 +3,58 @@
 
 import SwiftUI
 
+/// Free space and the route other devices use, as checklist rows for the Mac that keeps the library.
+/// Both follow the runtime's own evidence, which the status updates refresh; nothing here re-checks.
 struct DesktopHomeServicePrerequisites: View {
     @Environment(DesktopStore.self) private var store
     @State private var showConnection = false
+    /// Accepted for callers that size the rows by state; the rows are always compact.
     var compactReady = false
+    /// Rows are separated when the caller groups them on one surface.
+    var separated = false
 
     var body: some View {
         if store.state.mode == "home" {
-            VStack(
-                alignment: .leading,
-                spacing: compactReady && store.homeServices.storage == .ready && store.homeServices.route == .ready ? 6 : 16
-            ) {
-                switch store.homeServices.storage {
-                case .ready:
-                    passed("Storage is ready for collection")
-                case .checking:
-                    checking("Checking space for collection…")
-                case .blocked, .unavailable:
-                    VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                        Text(store.homeServices.storage == .blocked ? "Collection needs more storage" : "Storage needs checking")
-                            .font(DesktopDesignTokens.Typography.body.weight(.medium)).accessibilityAddTraits(.isHeader)
-                        Text("Review storage before collecting more information. Your existing library remains available to read.")
-                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                        HStack {
-                            Button("Review storage") { store.settingsTab = "storage"
-                                store.openSettings()
-                            }
-                            .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .storage))
-                            .accessibilityIdentifier("setup-review-storage")
-                            recheck
-                        }
-                    }
-                }
-                switch store.homeServices.route {
-                case .ready:
-                    passed("Your library can be reached from other devices")
-                case .checking:
-                    checking("Checking your library’s remote connection…")
-                case .blocked, .unavailable:
-                    VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                        Text("Your library’s remote connection needs checking").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                            .accessibilityAddTraits(.isHeader)
-                        Text(
-                            "Omnesis could not confirm the connection used by your other devices. Keep this Mac online and review its connection. You can still read information already available here."
-                        ).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                        HStack {
-                            Button("Review connection") {
-                                showConnection = true
-                            }.buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .route))
-                                .accessibilityIdentifier("setup-review-connection")
-                            recheck
-                        }
-                    }
-                }
+            VStack(spacing: 0) {
+                storage
+                if separated { DesktopRowSeparator() }
+                route
             }
             .desktopPage(isPresented: $showConnection) { DesktopLibraryConnectionView().environment(store) }
         }
     }
 
-    private var recheck: some View {
-        Button("Check again") { store.homeServices.refreshClock()
-            store.command("status")
+    @ViewBuilder private var storage: some View {
+        switch store.homeServices.storage {
+        case .ready: DesktopChecklistRow(kind: .ready, title: "Enough free space")
+        case .checking: DesktopChecklistRow(kind: .working, title: "Checking free space…")
+        case .blocked, .unavailable:
+            DesktopChecklistRow(
+                kind: .attention,
+                title: store.homeServices.storage == .blocked ? "This Mac is almost out of space" : "Free space couldn’t be checked",
+                detail: "Collection is paused. Everything already in your library stays available."
+            ) {
+                Button("Review Storage") { store.openSettings("storage") }
+                    .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .storage))
+                    .accessibilityIdentifier("setup-review-storage")
+            }
         }
-        .buttonStyle(DesktopButtonStyle()).disabled(store.busy)
     }
 
-    private func passed(_ title: String) -> some View {
-        Label(title, systemImage: "checkmark.circle").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.success)
-    }
-
-    private func checking(_ title: String) -> some View {
-        Label(title, systemImage: "clock").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+    @ViewBuilder private var route: some View {
+        switch store.homeServices.route {
+        case .ready: DesktopChecklistRow(kind: .ready, title: "Reachable from your other devices")
+        case .checking: DesktopChecklistRow(kind: .working, title: "Checking the connection to your devices…")
+        case .blocked, .unavailable:
+            DesktopChecklistRow(
+                kind: .attention,
+                title: "Your other devices can’t reach this Mac",
+                detail: "Keep this Mac online. You can still use your library here."
+            ) {
+                Button("Review") { showConnection = true }
+                    .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .route))
+                    .accessibilityIdentifier("setup-review-connection")
+            }
+        }
     }
 }
