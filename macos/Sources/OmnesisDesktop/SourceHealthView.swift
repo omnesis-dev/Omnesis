@@ -3,14 +3,17 @@
 
 import SwiftUI
 
+/// How collection is going for one source: a badge and one line, a row per computer when several
+/// collect it, and the collection notes on their own page.
 struct DesktopSourceHealthView: View {
     let source: DesktopSource
     let status: DesktopSourceHealth?
     let current: Bool
     let devices: [DesktopDevice]
     let canSignIn: Bool
+    /// This Mac's device, so its row reads "This Mac".
+    var localId: String?
     var reviewAccess: (String?) -> Void = { _ in }
-    var checkStatus: (() -> Void)?
     let signIn: (String) -> Void
     @State private var showDetails = false
 
@@ -20,136 +23,127 @@ struct DesktopSourceHealthView: View {
         return [status]
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-            if DesktopSourceActionPolicy(source: source, devices: devices).historical {
-                Label("Historical data", systemImage: "clock.arrow.circlepath")
-                Text("Indexed information is kept. Attach a computer to collect again.")
-                    .foregroundStyle(DesktopTheme.secondary)
-            } else if let status, current {
-                Label(source.enabled ? status.title : "Paused", systemImage: source.enabled ? symbol(status) : "pause.circle")
-                    .foregroundStyle(source.enabled && status.needsAttention ? DesktopTheme.warning : DesktopTheme.ink)
-                if source.enabled, status.state == "syncing", !status.needsAccessRecovery {
-                    if let fraction = status.progress?.fraction { ProgressView(value: fraction) }
-                    else { ProgressView().controlSize(.small) }
-                    if let message = status.progress?.message, !message.isEmpty {
-                        Text(message).foregroundStyle(DesktopTheme.secondary).lineLimit(2)
-                    }
-                }
-                if let date = status.lastSyncDate {
-                    (Text("Last synced ") + Text(date, style: .relative)).foregroundStyle(DesktopTheme.secondary)
-                }
-                if reports.count > 1 {
-                    ForEach(reports) { report in
-                        Text("\(deviceName(report)): \(report.title)")
-                            .foregroundStyle(DesktopTheme.secondary)
-                    }
-                }
-                ForEach(reports.filter(\.needsSignIn)) { report in
-                    if let deviceId = repairDevice(report), canSignIn {
-                        Button(reports.count > 1 ? "Sign in again on \(deviceName(report))" : "Sign in again") {
-                            signIn(deviceId)
-                        }.accessibilityIdentifier("source-reauth-\(source.id)-\(deviceId)")
-                            .accessibilityLabel("Sign in again for \(source.accountId) on \(repairDeviceName(deviceId))")
-                    }
-                }
-                ForEach(reports.filter(\.needsAccessRecovery)) { report in
-                    Button("Review access on \(deviceName(report))") { reviewAccess(report.deviceId) }
-                        .accessibilityLabel("Review collection access for \(source.accountId) on \(deviceName(report))")
-                }
-                if reports.contains(where: { !$0.displayNotices.isEmpty }) {
-                    Button("Review details") { showDetails = true }
-                        .accessibilityLabel("Review collection details for \(source.accountId)")
-                }
-            } else {
-                Label(source.enabled ? "Status unavailable" : "Paused", systemImage: source.enabled ? "clock" : "pause.circle")
-                    .foregroundStyle(DesktopTheme.secondary)
-            }
-            if source.enabled, !DesktopSourceActionPolicy(source: source, devices: devices).historical, needsStatusCheck {
-                Text("Omnesis hasn’t confirmed collection status yet. Your saved information is kept.")
-                    .foregroundStyle(DesktopTheme.secondary)
-                if let checkStatus {
-                    Button("Check status", action: checkStatus)
-                        .buttonStyle(DesktopButtonStyle())
-                        .accessibilityIdentifier("source-check-status-\(source.id)")
-                        .accessibilityLabel("Check collection status for \(source.accountId)")
-                }
-            }
-        }.font(DesktopDesignTokens.Typography.secondary).frame(maxWidth: 290, alignment: .leading)
-            .desktopPage(isPresented: $showDetails) {
-                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
-                    Text("Collection details").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
-                            ForEach(reports) { report in
-                                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                                    if reports
-                                        .count > 1 { Text(deviceName(report)).font(DesktopDesignTokens.Typography.body.weight(.medium)) }
-                                    ForEach(Array(report.displayNotices.enumerated()), id: \.offset) { _, notice in
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            Label(
-                                                notice.title,
-                                                systemImage: notice.severity == "error" ? "exclamationmark.circle" : "info.circle"
-                                            )
-                                            .font(DesktopDesignTokens.Typography.body.weight(.medium))
-                                            if let detail = notice.detail { Text(detail).foregroundStyle(DesktopTheme.secondary) }
-                                            ForEach(
-                                                Array((report.needsAccessRecovery ? [] : notice.steps ?? []).enumerated()),
-                                                id: \.offset
-                                            ) { index, step in
-                                                Text("\(index + 1). \(step)").foregroundStyle(DesktopTheme.secondary)
-                                            }
-                                            if report.needsAccessRecovery {
-                                                Text(
-                                                    "Review this source’s collection access. Existing indexed information is kept; opening Settings alone does not verify access."
-                                                )
-                                                .foregroundStyle(DesktopTheme.secondary)
-                                            }
-                                        }.textSelection(.enabled)
-                                    }
-                                }
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    HStack { Spacer()
-                        Button("Done") { showDetails = false }.keyboardShortcut(.cancelAction)
-                    }
-                }.padding(DesktopDesignTokens.Space.section).frame(width: 520, height: 440).omnesisTheme()
-            }
+    private var policy: DesktopSourceActionPolicy {
+        DesktopSourceActionPolicy(source: source, devices: devices)
     }
 
-    private var needsStatusCheck: Bool {
-        guard current, let status else { return true }
-        return switch status.state {
-        case "idle", "syncing", "synced", "completed", "paused", "needs-auth", "auth-expiring", "rate-limited",
-             "permission-degraded", "background-access-missing", "stale", "error": false
-        default: true
+    var body: some View {
+        DesktopRowGroup {
+            summary
+            if current, reports.count > 1 {
+                ForEach(reports) { report in
+                    DesktopRowSeparator()
+                    member(report)
+                }
+            } else if current, let report = reports.first, needsAction(report) {
+                HStack(spacing: DesktopDesignTokens.Space.small) {
+                    actions(report)
+                    Spacer()
+                }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, DesktopDesignTokens.Space.small)
+            }
+            if current, reports.contains(where: { !$0.displayNotices.isEmpty }) {
+                DesktopRowSeparator()
+                DesktopListRow(title: "Collection notes", detail: notesSummary, action: { showDetails = true })
+                    .accessibilityIdentifier("source-health-details-\(source.id)")
+            }
+        }
+        .desktopPage(isPresented: $showDetails) { DesktopSourceNotesPage(source: source, reports: reports, name: deviceName) }
+    }
+
+    private var summary: some View {
+        let state = DesktopSourceStatus.make(source: source, health: current ? status : nil, devices: devices)
+        return HStack(spacing: DesktopDesignTokens.Space.medium) {
+            DesktopStatusBadge(kind: state?.kind ?? .off, label: state?.label ?? "Waiting for news")
+            Text(line).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary).lineLimit(2)
+            Spacer(minLength: 0)
+            if let progress = state?.progress, state?.kind == .working {
+                ProgressView(value: progress).frame(width: 120).accessibilityLabel("Collection progress")
+            }
+        }
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+        .accessibilityElement(children: .combine).accessibilityIdentifier("source-health-\(source.id)")
+    }
+
+    private var line: String {
+        if policy.historical { return "What it collected stays searchable. Connect a computer to collect again." }
+        if !source.enabled { return "Nothing new is collected until you resume it." }
+        guard current, let status else { return "Omnesis hasn’t heard from the computer collecting it yet." }
+        if status.state == "syncing", let message = status.progress?.message, !message.isEmpty { return message }
+        if let date = status.lastSyncDate { return "Last collected " + DesktopSourceText.relative(date) }
+        return status.title
+    }
+
+    private var notesSummary: String {
+        let count = reports.reduce(0) { $0 + $1.displayNotices.count }
+        return count == 1 ? reports.lazy.flatMap(\.displayNotices).first?.title ?? "1 note" : "\(count) notes"
+    }
+
+    private func member(_ report: DesktopSourceHealth) -> some View {
+        let state = DesktopSourceStatus.make(source: source, health: report, devices: devices)
+        return HStack(spacing: DesktopDesignTokens.Space.medium) {
+            Image(systemName: "desktopcomputer").foregroundStyle(DesktopTheme.secondary).frame(width: 24).accessibilityHidden(true)
+            Text(deviceName(report.deviceId)).font(DesktopDesignTokens.Typography.body)
+            Spacer(minLength: DesktopDesignTokens.Space.medium)
+            if let state { DesktopStatusBadge(kind: state.kind, label: state.label, compact: true) }
+            actions(report)
+        }
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func needsAction(_ report: DesktopSourceHealth) -> Bool {
+        source.enabled && (report.needsAccessRecovery || (report.needsSignIn && canSignIn && repairDevice(report) != nil))
+    }
+
+    /// The one fix a computer's report asks for: access, or signing in again.
+    @ViewBuilder private func actions(_ report: DesktopSourceHealth) -> some View {
+        if report.needsAccessRecovery, source.enabled {
+            Button("Give access") { reviewAccess(report.deviceId) }
+                .accessibilityLabel("Give access on \(deviceName(report.deviceId))")
+                .accessibilityIdentifier("source-access-\(source.id)-\(report.deviceId ?? "unknown")")
+        } else if report.needsSignIn, canSignIn, let deviceId = repairDevice(report) {
+            Button("Sign in again") { signIn(deviceId) }
+                .accessibilityIdentifier("source-reauth-\(source.id)-\(deviceId)")
+                .accessibilityLabel("Sign in again for \(DesktopSourceText.account(source, descriptor: nil) ?? "this account") on \(deviceName(deviceId))")
         }
     }
 
     private func repairDevice(_ report: DesktopSourceHealth) -> String? {
         let id = report.deviceId ?? (reports.count == 1 ? source.deviceId : "")
-        return DesktopSourceActionPolicy(source: source, devices: devices).canRepair(id) ? id : nil
+        return policy.canRepair(id) ? id : nil
     }
 
-    private func repairDeviceName(_ id: String) -> String {
-        devices.first(where: { $0.id == id })?.name ?? "Another device"
+    private func deviceName(_ id: String?) -> String {
+        DesktopSourceText.computer(id, devices: devices, localId: localId)
     }
+}
 
-    private func deviceName(_ report: DesktopSourceHealth) -> String {
-        devices.first(where: { $0.id == report.deviceId })?.name ?? "Another device"
-    }
+/// The notes collection left for one source, one group per computer.
+private struct DesktopSourceNotesPage: View {
+    let source: DesktopSource
+    let reports: [DesktopSourceHealth]
+    let name: (String?) -> String
 
-    private func symbol(_ status: DesktopSourceHealth) -> String {
-        switch status.state {
-        case "synced", "completed": "checkmark.circle"
-        case "syncing": "arrow.triangle.2.circlepath"
-        case "paused": "pause.circle"
-        case "needs-auth", "auth-expiring": "person.crop.circle.badge.exclamationmark"
-        case "error", "stale", "permission-degraded", "background-access-missing": "exclamationmark.circle"
-        case "unavailable": "wifi.slash"
-        default: "clock"
+    var body: some View {
+        DesktopPage(title: "Collection notes", width: DesktopDesignTokens.Layout.formWidth) {
+            ForEach(reports.filter { !$0.displayNotices.isEmpty }) { report in
+                DesktopSection(title: reports.count > 1 ? name(report.deviceId) : nil) {
+                    ForEach(report.displayNotices) { notice in
+                        DesktopStatusCard(
+                            kind: notice.severity == "error" ? .failed : .attention,
+                            title: notice.title,
+                            message: report.needsAccessRecovery ? notice.detail : [notice.detail, steps(notice)].compactMap { $0 }
+                                .joined(separator: " ")
+                        ).textSelection(.enabled)
+                    }
+                }
+            }
         }
+    }
+
+    private func steps(_ notice: DesktopSourceHealth.Notice) -> String? {
+        guard let steps = notice.steps, !steps.isEmpty else { return nil }
+        return steps.joined(separator: " ")
     }
 }
 

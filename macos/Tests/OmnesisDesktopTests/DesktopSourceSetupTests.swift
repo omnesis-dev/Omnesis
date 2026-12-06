@@ -92,8 +92,8 @@ final class DesktopSourceSetupTests: XCTestCase {
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
             try await wait { try contains("source-auth-attention") }
             let heading = try DesktopAccessibilityDriver.element("source-auth-attention", in: host)
-            XCTAssertTrue(heading.accessibilityLabel() == "Connection needs attention" || heading
-                .accessibilityTextValue() == "Connection needs attention")
+            XCTAssertTrue(heading.accessibilityLabel() == "Couldn’t finish connecting Invented" || heading
+                .accessibilityTextValue() == "Couldn’t finish connecting Invented")
             XCTAssertTrue(try contains("source-setup-error"))
             XCTAssertFalse(try contains("source-auth-waiting"))
             XCTAssertFalse(try contains("source-setup-progress"))
@@ -457,7 +457,7 @@ final class DesktopSourceSetupTests: XCTestCase {
                 "temporarily-unavailable",
                 true,
                 false,
-                ["source-recovery-sign-in", "source-recovery-credentials", "source-recovery-account"]
+                ["source-recovery-sign-in", "source-recovery-account"]
             ),
             ("credentials", "denied", true, false, ["source-recovery-credentials", "source-recovery-account"]),
             ("no-supported-repair", "denied", false, true, []),
@@ -491,7 +491,7 @@ final class DesktopSourceSetupTests: XCTestCase {
                 let explanation = try DesktopAccessibilityDriver.element("source-setup-error", in: root)
                 XCTAssertTrue(explanation.accessibilityLabel() == reason || explanation.accessibilityTextValue() == reason)
                 let heading = try DesktopAccessibilityDriver.element("source-auth-attention", in: root)
-                let attention = code == "completed" ? "Connection needs attention" : "Sign-in needs attention"
+                let attention = code == "completed" ? "Couldn’t finish connecting Invented" : "Sign-in didn’t finish"
                 XCTAssertTrue(heading.accessibilityLabel() == attention || heading.accessibilityTextValue() == attention)
                 XCTAssertFalse(elements.contains { $0.accessibilityIdentifier() == "source-auth-waiting" })
                 let window = try XCTUnwrap(root.window)
@@ -503,21 +503,22 @@ final class DesktopSourceSetupTests: XCTestCase {
                     XCTAssertTrue(window.frame.contains(frame), "Recovery must remain inside its owning window")
                     return frame
                 }
-                var previous = visibleFrame(explanation)
+                let reasonFrame = visibleFrame(explanation)
                 for identifier in allRepairs {
                     let present = elements.contains { $0.accessibilityIdentifier() == identifier }
                     XCTAssertEqual(present, repairs.contains(identifier), "Only supported recovery controls may be shown")
                 }
-                for identifier in repairs + ["source-cancel-sign-in", "source-advanced-setup"] {
+                XCTAssertFalse(elements.contains { $0.accessibilityIdentifier() == "source-advanced-setup" })
+                var previous: NSRect?
+                for identifier in repairs + ["source-cancel-sign-in"] {
                     let control = try DesktopAccessibilityDriver.element(identifier, in: root)
                     XCTAssertEqual(control.accessibilityRole(), .button)
                     XCTAssertTrue(control.isAccessibilityEnabled())
                     let frame = visibleFrame(control)
-                    XCTAssertGreaterThanOrEqual(
-                        previous.minY,
-                        frame.maxY,
-                        "Reason, recovery, cancellation and advanced setup must read in order"
-                    )
+                    XCTAssertGreaterThanOrEqual(reasonFrame.minY, frame.maxY, "The reason reads before the actions")
+                    if let previous {
+                        XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX, "The fix comes first, cancellation last")
+                    }
                     previous = frame
                 }
             }
@@ -678,8 +679,10 @@ final class DesktopSourceSetupTests: XCTestCase {
                 XCTAssertTrue(elements.contains { $0.accessibilityIdentifier() == marker })
                 XCTAssertFalse(elements.contains { $0.accessibilityIdentifier() == "source-setup-added" })
                 XCTAssertFalse(elements.contains { $0.accessibilityIdentifier() == "source-auth-waiting" })
-                let portal = try DesktopAccessibilityDriver.element("source-guide-portal", in: root)
-                XCTAssertTrue(portal.isAccessibilityEnabled())
+                XCTAssertEqual(
+                    elements.contains { $0.accessibilityIdentifier() == "source-guide-portal" }, !supported,
+                    "A guide Omnesis can show needs no browser detour"
+                )
                 if supported {
                     let link = try DesktopAccessibilityDriver.element("source-guide-link-0", in: root)
                     XCTAssertTrue(link.isAccessibilityEnabled())
@@ -692,12 +695,15 @@ final class DesktopSourceSetupTests: XCTestCase {
     }
 
     func testCompanionGuideActionsUseInjectedDestinationsOnlyAfterAnActualPress() async throws {
-        let descriptor = try companionDescriptor(content: companionContent())
         let expectedURL = "https://companion.example.com/install"
         var opened = [URL](), portalOpens = 0, completedAppearances = 0
-        let view = SourceCompanionGuideView(descriptor: descriptor, openLink: { opened.append($0) }, openPortal: { portalOpens += 1 })
+        let supported = SourceCompanionGuideView(
+            descriptor: try companionDescriptor(content: companionContent()),
+            openLink: { opened.append($0) },
+            openPortal: { portalOpens += 1 }
+        )
         try await DesktopSnapshotRenderer.render(
-            view.omnesisTheme(),
+            supported.omnesisTheme(),
             name: "source-companion-actions",
             size: CGSize(width: 680, height: 480)
         ) { root in
@@ -705,18 +711,29 @@ final class DesktopSourceSetupTests: XCTestCase {
             // appearance passes, never from the observed action counters themselves.
             let expectedBefore = completedAppearances
             XCTAssertEqual(opened.map(\.absoluteString), Array(repeating: expectedURL, count: expectedBefore))
-            XCTAssertEqual(portalOpens, expectedBefore, "Mounting the next appearance cannot navigate automatically")
             let link = try DesktopAccessibilityDriver.element("source-guide-link-0", in: root)
             XCTAssertTrue(link.accessibilityPerformPress())
             XCTAssertEqual(opened.map(\.absoluteString), Array(repeating: expectedURL, count: expectedBefore + 1))
-            XCTAssertEqual(portalOpens, expectedBefore, "An install press cannot open the portal")
-            let portal = try DesktopAccessibilityDriver.element("source-guide-portal", in: root)
-            XCTAssertTrue(portal.accessibilityPerformPress())
-            XCTAssertEqual(portalOpens, expectedBefore + 1)
-            XCTAssertEqual(opened.map(\.absoluteString), Array(repeating: expectedURL, count: expectedBefore + 1))
+            XCTAssertEqual(portalOpens, 0, "An install press cannot open the browser setup")
             completedAppearances += 1
         }
         XCTAssertEqual(completedAppearances, 2, "Both actual renderer appearances must exercise the actions")
+        let unsupported = SourceCompanionGuideView(
+            descriptor: try companionDescriptor(content: ["version": 9]),
+            openLink: { opened.append($0) },
+            openPortal: { portalOpens += 1 }
+        )
+        var unsupportedAppearances = 0
+        try await DesktopSnapshotRenderer.render(
+            unsupported.omnesisTheme(),
+            name: "source-companion-browser",
+            size: CGSize(width: 680, height: 240)
+        ) { root in
+            XCTAssertEqual(portalOpens, unsupportedAppearances, "Mounting cannot navigate automatically")
+            try DesktopAccessibilityDriver.press("source-guide-portal", in: root)
+            XCTAssertEqual(portalOpens, unsupportedAppearances + 1)
+            unsupportedAppearances += 1
+        }
         XCTAssertEqual(opened.map(\.absoluteString), [expectedURL, expectedURL])
         XCTAssertEqual(portalOpens, 2)
     }
@@ -1055,24 +1072,24 @@ final class DesktopSourceSetupTests: XCTestCase {
             let picker = try DesktopAccessibilityDriver.element("source-settings-computer", in: hosting)
             XCTAssertTrue(picker.isAccessibilityEnabled())
             XCTAssertEqual(picker.accessibilityRole(), .popUpButton)
-            XCTAssertEqual(picker.accessibilityTextValue(), "My Mac")
-            let done = try DesktopAccessibilityDriver.element("source-settings-done", in: hosting)
-            XCTAssertEqual(done.accessibilityRole(), .button)
-            XCTAssertEqual(done.accessibilityLabel(), "Done")
-            XCTAssertTrue(done.isAccessibilityEnabled())
+            XCTAssertTrue(["My Mac", "This Mac"].contains(picker.accessibilityTextValue() ?? ""))
             XCTAssertGreaterThan(picker.accessibilityFrame().width, 0)
             XCTAssertGreaterThan(picker.accessibilityFrame().height, 0)
             XCTAssertTrue(try XCTUnwrap(hosting.window).frame.contains(picker.accessibilityFrame()))
+            XCTAssertNil(try DesktopAccessibilityDriver.elements(in: hosting).first { $0.accessibilityIdentifier() == "source-settings-done" })
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("source-settings-save-local", in: hosting).isAccessibilityEnabled())
         }
         flow.busy = true
         try await DesktopSnapshotRenderer.render(
             DesktopSourceSettingsView(flow: flow).environment(store),
-            name: "source-settings-busy-dismissal", size: CGSize(width: 660, height: 650)
+            name: "source-settings-busy", size: CGSize(width: 660, height: 650)
         ) { hosting in
-            let done = try DesktopAccessibilityDriver.element("source-settings-done", in: hosting)
-            XCTAssertEqual(done.accessibilityRole(), .button)
-            XCTAssertEqual(done.accessibilityLabel(), "Done")
-            XCTAssertFalse(done.isAccessibilityEnabled(), "The Escape-bound Done action must retain its busy guard")
+            for identifier in ["source-settings-remove", "source-settings-save-local", "source-settings-resume"] {
+                XCTAssertFalse(
+                    try DesktopAccessibilityDriver.element(identifier, in: hosting).isAccessibilityEnabled(),
+                    "\(identifier) waits while a change is in progress"
+                )
+            }
         }
         flow.busy = false
         let move = DesktopSourceFlow(descriptor: descriptor, api: fixture.api)
@@ -1099,324 +1116,6 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertTrue(fixture.script.requests.allSatisfy { $0.httpMethod == "GET" })
     }
 
-    func testSourceSettingsEscapeKeyDownUsesTheOwnedSheetAndRetainsItsBusyGuard() async throws {
-        enum Phase: String { case materialize, presentKeyReady, doneEnabled, busyRetention, unbusy, detachment }
-        enum Event: String { case entered, observed, failed }
-        enum Field: String, CaseIterable {
-            case sheetPresent, contentPresent, parentMatches, keyMatches, sheetKey, appActive, runningActive
-            case currentAPI, doneFound, doneEnabled, expectedEnabled, matchesExpected, attached, presented, notPresented, busy, detached
-        }
-        enum OwnWindowField: String, CaseIterable {
-            case keyPresent, keyIsSheet, keyIsParent, keyIsOtherOwned, appActive, runningActive, parentKey, parentVisible
-            case sheetKey, sheetCanKey, sheetVisible, sheetMiniaturized, sheetOnActiveSpace, sheetOcclusionVisible
-            case sheetParentMatches, parentAttachedMatches, sheetIsOwned, parentIsOwned
-        }
-        var ownWindowObservations: [OwnWindowField: Bool] = [:]
-        @MainActor func observeOwnedWindows(_ sheet: NSWindow, parent: NSWindow) {
-            let key = NSApp.keyWindow
-            let owned = NSApp.windows
-            ownWindowObservations = [
-                .keyPresent: key != nil, .keyIsSheet: key === sheet, .keyIsParent: key === parent,
-                .keyIsOtherOwned: key.map { candidate in
-                    candidate !== sheet && candidate !== parent && owned.contains { $0 === candidate }
-                } ?? false,
-                .appActive: NSApp.isActive, .runningActive: NSRunningApplication.current.isActive,
-                .parentKey: parent.isKeyWindow, .parentVisible: parent.isVisible,
-                .sheetKey: sheet.isKeyWindow, .sheetCanKey: sheet.canBecomeKey, .sheetVisible: sheet.isVisible,
-                .sheetMiniaturized: sheet.isMiniaturized, .sheetOnActiveSpace: sheet.isOnActiveSpace,
-                .sheetOcclusionVisible: sheet.occlusionState.contains(.visible),
-                .sheetParentMatches: sheet.sheetParent === parent, .parentAttachedMatches: parent.attachedSheet === sheet,
-                .sheetIsOwned: owned.contains { $0 === sheet }, .parentIsOwned: owned.contains { $0 === parent },
-            ]
-        }
-        var phase = Phase.materialize
-        var initiallyBusyCase = false
-        var checkEvaluated = false
-        var observations: [Field: Bool] = [:]
-        @MainActor func fact(_ value: Bool, _ field: Field) -> Bool {
-            observations[field] = value
-            return value
-        }
-        @MainActor func emit(_ event: Event) {
-            var line = "source-settings-keyboard phase=" + phase.rawValue + " event=" + event.rawValue
-            line += " initiallyBusy=" + String(initiallyBusyCase) + " checkEvaluated=" + String(checkEvaluated)
-            for field in Field.allCases {
-                let value = observations[field]
-                line += " " + field.rawValue + "Observed=" + String(value != nil)
-                line += " " + field.rawValue + "=" + String(value ?? false)
-            }
-            for field in OwnWindowField.allCases {
-                let value = ownWindowObservations[field]
-                line += " own_" + field.rawValue + "Observed=" + String(value != nil)
-                line += " own_" + field.rawValue + "=" + String(value ?? false)
-            }
-            line += "\n"
-            try? FileHandle.standardError.write(contentsOf: Data(line.utf8))
-        }
-        @MainActor func begin(_ next: Phase) {
-            phase = next
-            checkEvaluated = false
-            observations.removeAll(keepingCapacity: true)
-            ownWindowObservations.removeAll(keepingCapacity: true)
-            emit(.entered)
-        }
-        @MainActor func beginCheck() {
-            checkEvaluated = true
-            observations.removeAll(keepingCapacity: true)
-            ownWindowObservations.removeAll(keepingCapacity: true)
-        }
-        @MainActor func wait(_ condition: () throws -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(3)
-            while ContinuousClock.now < deadline {
-                if try condition(), ContinuousClock.now < deadline { return }
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            throw URLError(.timedOut)
-        }
-        enum KeyboardFixtureFailure: Error { case notOwnedKeySheet }
-        @MainActor func requireOwnedKeySheet(_ sheet: NSWindow, parent: NSWindow) throws {
-            guard parent.attachedSheet === sheet, sheet.sheetParent === parent,
-                  NSApp.keyWindow === sheet, sheet.isKeyWindow,
-                  NSApp.isActive, NSRunningApplication.current.isActive,
-                  NSRunningApplication.current.processIdentifier == ProcessInfo.processInfo.processIdentifier,
-                  NSApp.windows.contains(where: { $0 === parent }),
-                  NSApp.windows.contains(where: { $0 === sheet }) else {
-                XCTFail("Synthetic Escape requires this active application's exact owned key sheet")
-                throw KeyboardFixtureFailure.notOwnedKeySheet
-            }
-        }
-        @MainActor func escapeKeyDown(in sheet: NSWindow, parent: NSWindow) throws {
-            try requireOwnedKeySheet(sheet, parent: parent)
-            let event = try XCTUnwrap(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: sheet.windowNumber, context: nil,
-                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
-                isARepeat: false, keyCode: 53
-            ))
-            guard event.type == .keyDown, event.window === sheet, event.windowNumber == sheet.windowNumber,
-                  event.windowNumber > 0, event.timestamp.isFinite,
-                  event.locationInWindow.x.isFinite, event.locationInWindow.y.isFinite,
-                  event.keyCode == 53, event.modifierFlags.isEmpty,
-                  event.characters == "\u{1b}", event.charactersIgnoringModifiers == "\u{1b}",
-                  !event.isARepeat else {
-                XCTFail("Synthetic Escape keyDown must remain bound to its exact owned sheet")
-                throw KeyboardFixtureFailure.notOwnedKeySheet
-            }
-            // One local keyDown triggers the command; no global key state or retired-sheet keyUp.
-            NSApp.sendEvent(event)
-        }
-
-        for initiallyBusy in [false, true] {
-            initiallyBusyCase = initiallyBusy
-            let fixture = try fixture { _ in
-                XCTFail("Prepared keyboard settings must not load or mutate a source")
-                return "{}"
-            }
-            defer { fixture.close() }
-            let source = try decode(
-                DesktopSource.self,
-                #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":false,"deviceId":"local","config":{}}"#
-            )
-            let flow = try DesktopSourceSettingsFlow(source: source, descriptor: basicDescriptor(), api: fixture.api)
-            // The existing prepared-error seam suppresses loading without changing the product view.
-            flow.error = "Fictional settings are unavailable."
-            flow.busy = initiallyBusy
-            let store = DesktopStore.preview()
-            store.api = fixture.api
-            let context = try XCTUnwrap(store.apiContext)
-            let presentation = SourceSettingsKeyboardPresentation()
-            let hosting = NSHostingView(rootView: SourceSettingsKeyboardPresenter(
-                presentation: presentation, flow: flow
-            ).environment(store).omnesisTheme())
-            hosting.sizingOptions = []
-            hosting.frame = NSRect(x: 0, y: 0, width: 860, height: 600)
-            let window = NSWindow(
-                contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable],
-                backing: .buffered, defer: false
-            )
-            window.isReleasedWhenClosed = false
-            window.contentView = hosting
-            NSApp.activate()
-            window.makeKeyAndOrderFront(nil)
-            @MainActor func closePresentation() async {
-                if let sheet = window.attachedSheet {
-                    window.endSheet(sheet)
-                    sheet.orderOut(nil)
-                }
-                window.close()
-                store.api = nil
-                await context.drain()
-            }
-            do {
-                begin(.materialize)
-                try await DesktopAccessibilityDriver.materializeOwnedApplication()
-                begin(.presentKeyReady)
-                presentation.presented = true
-                try await wait {
-                    beginCheck()
-                    let candidate = window.attachedSheet
-                    guard fact(candidate != nil, .sheetPresent), let sheet = candidate else { return false }
-                    let candidateContent = sheet.contentView
-                    guard fact(candidateContent != nil, .contentPresent), let content = candidateContent else { return false }
-                    observeOwnedWindows(sheet, parent: window)
-                    return fact(sheet.sheetParent === window, .parentMatches) && fact(NSApp.keyWindow === sheet, .keyMatches) &&
-                        fact(sheet.isKeyWindow, .sheetKey) && fact(NSApp.isActive, .appActive) &&
-                        fact(NSRunningApplication.current.isActive, .runningActive) &&
-                        fact(flow.isCurrentAPI?() == true, .currentAPI) &&
-                        fact((try? DesktopAccessibilityDriver.element("source-settings-done", in: content)) != nil, .doneFound)
-                }
-                let sheet = try XCTUnwrap(window.attachedSheet)
-                let content = try XCTUnwrap(sheet.contentView)
-                @MainActor func doneEnabled() throws -> Bool {
-                    try DesktopAccessibilityDriver.element("source-settings-done", in: content).isAccessibilityEnabled()
-                }
-                XCTAssertTrue(store.api === flow.api)
-                XCTAssertTrue(context.isCurrent)
-                let done = try DesktopAccessibilityDriver.element("source-settings-done", in: content)
-                XCTAssertEqual(done.accessibilityRole(), .button)
-                XCTAssertEqual(done.accessibilityLabel(), "Done")
-                let doneFrame = done.accessibilityFrame()
-                let sheetFrame = sheet.frame
-                XCTAssertGreaterThan(doneFrame.width, 0)
-                XCTAssertGreaterThan(doneFrame.height, 0)
-                XCTAssertTrue(
-                    sheetFrame.contains(doneFrame),
-                    "Done AX frame \(doneFrame) must fit its owned sheet frame \(sheetFrame)"
-                )
-                // The real sheet window, including its toolbar, is the visual evidence for where Done renders.
-                try await DesktopSnapshotRenderer.captureOwnedWindow(
-                    sheet, output: URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true),
-                    name: initiallyBusy ? "source-settings-escape-busy-sheet" : "source-settings-escape-idle-sheet",
-                    appearance: XCTUnwrap(sheet.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]))
-                )
-                if !sheetFrame.contains(doneFrame) {
-                    // Failure-only native observations follow the unchanged cached AX assertion.
-                    // Times are relative to this receipt; the original cached reads precede it.
-                    let began = ProcessInfo.processInfo.systemUptime
-                    let candidateView = (done.object as? NSView) ?? (done.object as? NSCell)?.controlView
-                    let ownedView = candidateView.flatMap { $0.window === sheet ? $0 : nil }
-                    let cell = done.object as? NSCell
-                    let nativeReadBegan = ProcessInfo.processInfo.systemUptime - began
-                    let nativeBounds = ownedView?.bounds
-                    let nativeFrame = ownedView?.frame
-                    let nativeScreen = ownedView.map { sheet.convertToScreen($0.convert($0.bounds, to: nil)) }
-                    let contentBounds = content.bounds
-                    let contentFrame = content.frame
-                    let contentLayout = sheet.contentLayoutRect
-                    let parentFrame = window.frame
-                    let nativeReadEnded = ProcessInfo.processInfo.systemUptime - began
-                    let typeName = String(String(reflecting: type(of: done.object)).prefix(96))
-                        .filter { $0.isASCII && ($0.isLetter || $0.isNumber || "._$".contains($0)) }
-                    @MainActor func rect(_ value: NSRect?) -> Any {
-                        guard let value else { return NSNull() }
-                        let numbers = [value.minX, value.minY, value.width, value.height]
-                        guard numbers.allSatisfy(\.isFinite) else { return NSNull() }
-                        return numbers
-                    }
-                    @MainActor func state(_ value: Bool?) -> Any {
-                        value.map { $0 as Any } ?? NSNull()
-                    }
-                    let receipt: [String: Any] = [
-                        "format": 1, "phase": "doneGeometry", "initiallyBusy": initiallyBusy,
-                        "cachedReadTiming": "before-receipt-not-measured", "atomicSnapshot": false,
-                        "objectType": typeName,
-                        "objectKind": done.object is NSView ? "view" : cell != nil ? "cell" : "other",
-                        "viewPresent": candidateView != nil,
-                        "viewInOwnedSheet": state(candidateView.map { $0.window === sheet }),
-                        "cellControlPresent": state(cell.map { $0.controlView != nil }),
-                        "cellControlMatches": state(cell.flatMap { current in
-                            (current.controlView as? NSControl).map { $0.cell === current }
-                        }),
-                        "contentInOwnedSheet": content.window === sheet,
-                        "contentMatches": sheet.contentView === content,
-                        "sheetParentMatches": sheet.sheetParent === window,
-                        "parentAttachedMatches": window.attachedSheet === sheet,
-                        "doneAXCached": rect(doneFrame), "sheetCached": rect(sheetFrame),
-                        "viewBounds": rect(nativeBounds), "viewFrameInSuperview": rect(nativeFrame),
-                        "viewBoundsInScreen": rect(nativeScreen), "contentBounds": rect(contentBounds),
-                        "contentFrameInSuperview": rect(contentFrame), "sheetContentLayout": rect(contentLayout),
-                        "parentFrame": rect(parentFrame),
-                        "nativeReadStartSeconds": nativeReadBegan, "nativeReadEndSeconds": nativeReadEnded,
-                    ]
-                    enum ReceiptFailure: Error { case refused }
-                    do {
-                        let data = try JSONSerialization.data(withJSONObject: receipt, options: [.sortedKeys])
-                        guard data.count <= 4096 else { throw ReceiptFailure.refused }
-                        let directory = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
-                        try FileManager.default.createDirectory(
-                            at: directory, withIntermediateDirectories: true,
-                            attributes: [.posixPermissions: 0o700]
-                        )
-                        let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
-                        guard attributes[.type] as? FileAttributeType == .typeDirectory,
-                              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
-                              let permissions = attributes[.posixPermissions] as? NSNumber,
-                              permissions.intValue & 0o022 == 0 else { throw ReceiptFailure.refused }
-                        let name = initiallyBusy ? "source-settings-escape-busy-native-frame.txt" : "source-settings-escape-idle-native-frame.txt"
-                        let file = directory.appendingPathComponent(name)
-                        let descriptor = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
-                        guard descriptor >= 0 else { throw ReceiptFailure.refused }
-                        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-                        defer { try? handle.close() }
-                        try handle.write(contentsOf: data)
-                    } catch {
-                        try? FileHandle.standardError
-                            .write(contentsOf: Data("source-settings-keyboard native-frame-receipt=refused\n".utf8))
-                    }
-                }
-                begin(.doneEnabled)
-                try await wait {
-                    beginCheck()
-                    let enabled = try doneEnabled()
-                    _ = fact(enabled, .doneEnabled)
-                    _ = fact(!initiallyBusy, .expectedEnabled)
-                    return fact(enabled == !initiallyBusy, .matchesExpected)
-                }
-                try escapeKeyDown(in: sheet, parent: window)
-
-                if initiallyBusy {
-                    begin(.busyRetention)
-                    // Allow real event/layout processing before checking the rejected dismissal.
-                    let deadline = ContinuousClock.now + .milliseconds(200)
-                    while ContinuousClock.now < deadline {
-                        try await Task.sleep(for: .milliseconds(10))
-                    }
-                    beginCheck()
-                    XCTAssertTrue(fact(window.attachedSheet === sheet, .attached))
-                    XCTAssertTrue(fact(sheet.sheetParent === window, .parentMatches))
-                    XCTAssertTrue(fact(presentation.presented, .presented))
-                    XCTAssertTrue(fact(flow.busy, .busy))
-                    XCTAssertFalse(try fact(doneEnabled(), .doneEnabled))
-                    emit(.observed)
-                    begin(.unbusy)
-                    flow.busy = false
-                    try await wait {
-                        beginCheck()
-                        return try fact(doneEnabled(), .doneEnabled) && fact(sheet.isKeyWindow, .sheetKey) &&
-                            fact(NSApp.keyWindow === sheet, .keyMatches)
-                    }
-                    try escapeKeyDown(in: sheet, parent: window)
-                }
-                begin(.detachment)
-                try await wait {
-                    beginCheck()
-                    return fact(window.attachedSheet == nil, .detached) && fact(!presentation.presented, .notPresented)
-                }
-                XCTAssertNil(sheet.sheetParent)
-                XCTAssertFalse(flow.busy)
-                XCTAssertTrue(store.api === flow.api)
-                XCTAssertTrue(context.isCurrent)
-                XCTAssertTrue(fixture.script.requests.isEmpty, "Escape must not issue a source operation")
-            } catch {
-                emit(.failed)
-                await closePresentation()
-                throw error
-            }
-            await closePresentation()
-        }
-    }
-
     func testHistoricalSettingsLoadWithoutMemberAndRemovalRemainsAccessible() async throws {
         let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":false,"deviceId":"forgotten","members":[],"archived":true,"archivedDevices":[{"deviceId":"forgotten","name":"Previous computer","kind":"collector","forgottenAt":1}],"config":{}}"#
         var removed = false
@@ -1429,6 +1128,8 @@ final class DesktopSourceSetupTests: XCTestCase {
             case ("DELETE", "/admin/sources/fixture-source"):
                 removed = true
                 return #"{"ok":true,"state":"removing"}"#
+            case ("GET", let path?) where !path.hasPrefix("/admin/"):
+                return "{}"
             default: XCTFail("Historical settings must not request a member or start collection")
                 return "{}"
             }
@@ -1454,7 +1155,7 @@ final class DesktopSourceSetupTests: XCTestCase {
             DesktopSourceSettingsView(flow: flow).environment(store),
             name: "source-settings-historical", size: CGSize(width: 660, height: 650)
         ) { hosting in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("No computers are collecting this source.", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("No computer is collecting this source.", in: hosting))
             let explanation = try DesktopAccessibilityDriver.element("source-settings-no-computers", in: hosting)
             XCTAssertGreaterThan(explanation.accessibilityFrame().width, 0)
             XCTAssertGreaterThan(explanation.accessibilityFrame().height, 0)
@@ -1465,7 +1166,7 @@ final class DesktopSourceSetupTests: XCTestCase {
                 $0.accessibilityRole() == .popUpButton && $0.isAccessibilityEnabled()
                     && $0.accessibilityLabel() == "Settings on"
             })
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Remove this source…", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Remove…", in: hosting))
         }
         XCTAssertTrue(fixture.script.requests.allSatisfy { $0.httpMethod == "GET" })
         await flow.removeSource()
@@ -2125,25 +1826,4 @@ private final class SourceSetupURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
-}
-
-@MainActor
-private final class SourceSettingsKeyboardPresentation: ObservableObject {
-    @Published var presented = false
-}
-
-@MainActor
-private struct SourceSettingsKeyboardPresenter: View {
-    @ObservedObject var presentation: SourceSettingsKeyboardPresentation
-    let flow: DesktopSourceSettingsFlow
-
-    var body: some View { NavigationStack { page } }
-
-    private var page: some View {
-        Text("Fictional settings keyboard presenter")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .desktopPage(isPresented: $presentation.presented) {
-                DesktopSourceSettingsView(flow: flow)
-            }
-    }
 }

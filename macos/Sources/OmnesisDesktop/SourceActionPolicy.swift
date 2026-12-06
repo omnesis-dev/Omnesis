@@ -47,7 +47,7 @@ extension DesktopAPI {
         guard let source = page.items.first(where: { $0.id == sourceId }),
               DesktopSourceActionPolicy(source: source, devices: roster).canRepair(deviceId) else {
             throw DesktopAPIError
-                .message("This computer can no longer sign in for this source. Refresh Sources and review its collection details.")
+                .message("This computer can no longer sign in for this source. Open the source to see which computer collects it.")
         }
         try Task.checkCancellation()
     }
@@ -58,7 +58,7 @@ extension DesktopAPIContext {
         let page = try await perform { try await $0.sourcePage() }
         let roster = try await perform { try await $0.devices() }
         guard let source = page.items.first(where: { $0.id == sourceId }) else {
-            throw DesktopAPIError.message("This source has changed. Refresh Sources before continuing.")
+            throw DesktopAPIError.message("This source changed in the meantime. Try again.")
         }
         let policy = DesktopSourceActionPolicy(source: source, devices: roster)
         guard sync ? policy.canSync : (!enabled || policy.canResume) else {

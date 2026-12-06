@@ -234,12 +234,11 @@ final class CollectionAccessFlowTests: XCTestCase {
         XCTAssertFalse(flow.allowsCollection)
     }
 
-    func testMacAttributionAdviceStaysLocalWhileRemoteRecoveryKeepsItsComputerAndActions() async throws {
+    func testDeniedAccessOffersOneSettingsActionHereAndNoneForAnotherComputer() async throws {
         let api = try api()
         let store = DesktopStore(startRuntime: false)
         store.api = api
         defer { store.api = nil }
-        let attribution = "Omnesis has not confirmed which app macOS lists for this access. Do not grant an unrelated app broad access. Only review the files or folders listed above."
         for local in [true, false] {
             let computer = local ? "This Mac" : "Example Linux computer"
             let selected = DesktopAccessTarget(
@@ -253,60 +252,43 @@ final class CollectionAccessFlowTests: XCTestCase {
             let flow = DesktopCollectionAccessFlow { _, _ in observation }
             flow.configure(selected, api: api)
             await flow.check(api: api)
-            var navigations = 0
-            var checks = 0
+            var navigations: [DesktopPermissionSettings.Category] = []
             var appearances = 0
             defer { flow.cancel() }
             try await DesktopSnapshotRenderer.render(
                 DesktopCollectionAccessCard(
-                    flow: flow, requirements: observation.requirements, computer: computer, local: local,
-                    check: { checks += 1 },
-                    navigate: { navigations += 1
+                    flow: flow, requirements: observation.requirements, sourceName: "Fictional source", computer: computer, local: local,
+                    navigate: { navigations.append($0)
                         return .requestedCategoryOpened
                     }
-                ).environment(store),
+                ).environment(store).padding(24),
                 name: local ? "access-copy-local-denied-component" : "access-copy-remote-denied-component",
-                size: CGSize(width: 700, height: 720)
+                size: CGSize(width: 700, height: 260)
             ) { hosting in
                 appearances += 1
                 let elements = try DesktopAccessibilityDriver.elements(in: hosting)
-                let text = elements.filter { $0.accessibilityRole() == .staticText }
-                    .compactMap { $0.accessibilityTextValue() ?? $0.accessibilityLabel() }
-                XCTAssertEqual(text.contains(attribution), local)
-                XCTAssertTrue(text.contains("Computer: " + computer))
-                XCTAssertTrue(text.contains("Read the chosen information"))
-                XCTAssertTrue(text.contains("Only the selected notebook"))
-                if !local {
-                    XCTAssertTrue(text
-                        .contains(
-                            "Review access on Example Linux computer, then check again here. Opening Settings on this Mac cannot grant access on another computer."
-                        ))
-                }
-                let buttons = elements.filter { $0.accessibilityRole() == .button }
-                XCTAssertEqual(buttons.contains { $0.accessibilityIdentifier() == "collection-access-settings" }, local)
-                XCTAssertFalse(buttons.contains { $0.accessibilityIdentifier() == "collection-access-folder" })
-                XCTAssertEqual(
-                    buttons.contains { ($0.accessibilityTextValue() ?? $0.accessibilityLabel()) == "Restart collection on this Mac…" },
-                    local
-                )
-                XCTAssertEqual(
-                    buttons.contains { ($0.accessibilityTextValue() ?? $0.accessibilityLabel()) == "I changed a permission; what next?" },
-                    !local
-                )
-                XCTAssertEqual(navigations, local ? appearances - 1 : 0)
+                // The window's own title-bar buttons carry no identifier; every control the card offers does.
+                let buttons = elements.filter { $0.accessibilityRole() == .button && !($0.accessibilityIdentifier() ?? "").isEmpty }
                 if local {
+                    XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis needs your permission to read Fictional source", in: hosting))
+                    XCTAssertEqual(buttons.map { $0.accessibilityIdentifier() }, ["collection-access-settings"], "One action, nothing else")
                     try DesktopAccessibilityDriver.press("collection-access-settings", in: hosting)
-                    XCTAssertEqual(navigations, appearances)
+                    XCTAssertEqual(navigations.last, .privacySecurity)
+                } else {
+                    XCTAssertTrue(try DesktopAccessibilityDriver.contains(
+                        "Allow Omnesis to read Fictional source on Example Linux computer", in: hosting
+                    ))
+                    XCTAssertTrue(buttons.isEmpty, "Settings on this Mac can’t grant access on another computer")
                 }
-                try DesktopAccessibilityDriver.press("collection-access-check", in: hosting)
-                XCTAssertEqual(flow.state, .denied)
-                XCTAssertFalse(flow.allowsCollection)
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for access", in: hosting))
+                for gone in ["Check access", "Restart collection", "Continue", "Open advanced setup", "Check again"] {
+                    XCTAssertFalse(buttons.contains { ($0.accessibilityTextValue() ?? $0.accessibilityLabel() ?? "").hasPrefix(gone) })
+                }
+                XCTAssertEqual(flow.state, .denied, "Opening Settings is navigation, never a grant")
                 XCTAssertTrue(store.sources.isEmpty)
             }
             XCTAssertEqual(appearances, 2)
-            try await wait { checks == 2 }
-            XCTAssertEqual(checks, 2)
-            XCTAssertEqual(navigations, local ? 2 : 0)
+            XCTAssertEqual(navigations.count, local ? 2 : 0)
         }
     }
 
@@ -321,7 +303,7 @@ final class CollectionAccessFlowTests: XCTestCase {
             await flow.check(api: api)
             let hosting = NSHostingView(rootView: DesktopCollectionAccessCard(
                 flow: flow, requirements: observation.requirements, computer: "Example Mac", local: true,
-                check: {}, continueUnverified: {}
+                continueUnverified: {}
             ).environment(store).omnesisTheme())
             hosting.frame = NSRect(x: 0, y: 0, width: 700, height: 600)
             let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -386,8 +368,7 @@ final class CollectionAccessFlowTests: XCTestCase {
             requirements: next.requirements,
             computer: "This Mac",
             local: true,
-            check: { await flow.check(api: api) },
-            navigate: { .requestedCategoryOpened }
+            navigate: { _ in .requestedCategoryOpened }
         ).environment(store).omnesisTheme())
         hosting.frame = NSRect(x: 0, y: 0, width: 640, height: 580)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -402,7 +383,7 @@ final class CollectionAccessFlowTests: XCTestCase {
         window.displayIfNeeded()
         try await wait {
             (try? DesktopAccessibilityDriver.elements(in: hosting).contains {
-                $0.accessibilityIdentifier() == "collection-access-check"
+                $0.accessibilityIdentifier() == "collection-access-granted"
             }) == true
         }
         let initialProbes = probes
@@ -428,8 +409,13 @@ final class CollectionAccessFlowTests: XCTestCase {
         XCTAssertEqual(draft.params["chosenFolder"], "/tmp/fictional-notebook")
         XCTAssertEqual(draft.accounts, ["Fictional notebook"])
         next = try evidence("readable", date: "2030-01-01T12:02:00Z")
-        try DesktopAccessibilityDriver.press("collection-access-check", in: hosting)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
         try await wait { flow.allowsCollection }
+        try await wait {
+            (try? DesktopAccessibilityDriver.elements(in: hosting).contains {
+                $0.accessibilityIdentifier() == "collection-access-granted"
+            }) == true
+        }
         XCTAssertEqual(store.sources.count, 0, "Checking access must not register, erase or replace indexed sources")
     }
 
@@ -439,7 +425,7 @@ final class CollectionAccessFlowTests: XCTestCase {
         let checking = DesktopCollectionAccessFlow { _, _ in try await withCheckedThrowingContinuation { pending = $0 } }
         checking.configure(target, api: api)
         try await DesktopSnapshotRenderer.render(
-            DesktopCollectionAccessCard(flow: checking, requirements: nil, computer: "This Mac", local: true, check: {})
+            DesktopCollectionAccessCard(flow: checking, requirements: nil, sourceName: "Fictional source", computer: "This Mac", local: true)
                 .environment(DesktopStore.preview()),
             name: "access-needed",
             size: CGSize(width: 700, height: 460)
@@ -450,7 +436,7 @@ final class CollectionAccessFlowTests: XCTestCase {
         }
         try await wait { pending != nil }
         try await DesktopSnapshotRenderer.render(
-            DesktopCollectionAccessCard(flow: checking, requirements: nil, computer: "This Mac", local: true, check: {})
+            DesktopCollectionAccessCard(flow: checking, requirements: nil, sourceName: "Fictional source", computer: "This Mac", local: true)
                 .environment(DesktopStore.preview()),
             name: "access-checking",
             size: CGSize(width: 700, height: 460)
@@ -466,8 +452,8 @@ final class CollectionAccessFlowTests: XCTestCase {
         try await DesktopSnapshotRenderer.render(ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 Text("Some chosen sources need attention").font(.title2)
-                DesktopCollectionAccessCard(flow: available, requirements: nil, computer: "This Mac", local: true, check: {})
-                DesktopCollectionAccessCard(flow: checking, requirements: nil, computer: "This Mac", local: true, check: {})
+                DesktopCollectionAccessCard(flow: available, requirements: nil, sourceName: "Fictional source", computer: "This Mac", local: true)
+                DesktopCollectionAccessCard(flow: checking, requirements: nil, sourceName: "Fictional source", computer: "This Mac", local: true)
             }.padding(24)
         }.environment(DesktopStore.preview()), name: "access-partial", size: CGSize(width: 740, height: 760))
         XCTAssertTrue(available.allowsCollection)
@@ -485,12 +471,12 @@ final class CollectionAccessFlowTests: XCTestCase {
                 DesktopCollectionAccessCard(
                     flow: flow,
                     requirements: observation.requirements,
+                    sourceName: "Fictional source",
                     computer: status == "unavailable" ? "Fictional library Mac" : "This Mac",
-                    local: status != "unavailable",
-                    check: {}
-                ).environment(DesktopStore.preview()),
+                    local: status != "unavailable"
+                ).environment(DesktopStore.preview()).padding(24),
                 name: "access-" + status,
-                size: CGSize(width: 700, height: 640)
+                size: CGSize(width: 700, height: 240)
             )
         }
     }

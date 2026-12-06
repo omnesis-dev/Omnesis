@@ -84,6 +84,7 @@ final class DesktopSourceSettingsFlow {
     var removalComplete = false
     var disconnected = false
     private var generation = 0
+    static let fallback = "Omnesis couldn’t update this source. Check that the computer collecting it is on, then try again."
 
     init(source: DesktopSource, descriptor: DesktopDescriptor, api: DesktopAPI, focusDeviceId: String? = nil) {
         sourceId = source.id
@@ -116,7 +117,7 @@ final class DesktopSourceSettingsFlow {
         let current = generation
         defer { if current == generation { busy = false } }
         do { try await refresh(current) }
-        catch { if current == generation { self.error = error.localizedDescription } }
+        catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     func selectDevice(_ id: String) async {
@@ -135,7 +136,7 @@ final class DesktopSourceSettingsFlow {
         let page = try await api.sourcePage()
         try check(current)
         guard let row = page.items.first(where: { $0.id == sourceId }) else {
-            throw DesktopAPIError.message("This source has been removed. Refresh Sources before continuing.")
+            throw DesktopAPIError.message("This source has been removed.")
         }
         let roster = try await api.devices()
         try check(current)
@@ -170,7 +171,7 @@ final class DesktopSourceSettingsFlow {
             guard global.source.id == sourceId, local.source.id == sourceId,
                   global.source.type == scoped.id, local.source.type == scoped.id,
                   global.source.accountId == local.source.accountId else {
-                throw DesktopAPIError.message("The source settings changed computer or account. Refresh before editing them.")
+                throw DesktopAPIError.message("This source moved to another computer or account. Open it again to edit its settings.")
             }
             try await api.requireSourceRepair(sourceId, deviceId: selected)
             try check(current)
@@ -208,7 +209,7 @@ final class DesktopSourceSettingsFlow {
     }
 
     private func parameters(_ config: [String: SourceJSONValue]?) throws -> [String: SourceJSONValue] {
-        guard let config else { throw DesktopAPIError.message("The source settings are unavailable. Refresh before editing them.") }
+        guard let config else { throw DesktopAPIError.message("This source’s settings aren’t available yet. Omnesis keeps trying.") }
         guard let value = config["params"] else { return [:] }
         guard let params = value.objectValue else { throw DesktopAPIError.message("These source settings need repair on their computer.") }
         return params
@@ -233,7 +234,7 @@ final class DesktopSourceSettingsFlow {
             let freshDescriptor = try await api.descriptor(id: descriptor.id, deviceId: selectedDeviceId)
             try check(current)
             guard freshDescriptor == selectedDescriptor else {
-                throw DesktopAPIError.message("This computer's source settings changed. Refresh and review your draft before saving.")
+                throw DesktopAPIError.message("These settings changed on the computer while you were editing. Review them, then save again.")
             }
             try await api.requireSourceRepair(sourceId, deviceId: selectedDeviceId)
             try check(current)
@@ -267,8 +268,8 @@ final class DesktopSourceSettingsFlow {
             message = self.snapshot?.source.enabled == false ? "Settings saved. The source remains paused." : "Settings saved."
         } catch {
             if current == generation {
-                self.error = error.localizedDescription
-                // A refusal or lost reply may follow a committed write. Refresh
+                self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
+                // A refusal or lost reply may follow a committed write. Reload
                 // actual state without presenting stale settings as current.
                 let sharedDraft = sharedValues, localDraft = localValues
                 try? await refresh(current)
@@ -288,7 +289,7 @@ final class DesktopSourceSettingsFlow {
         current: Int
     ) async throws {
         guard let descriptor = selectedDescriptor, descriptorReady, descriptorDeviceId == selectedDeviceId else {
-            throw DesktopAPIError.message("Refresh this computer's source settings before editing them.")
+            throw DesktopAPIError.message("This computer’s settings for the source aren’t loaded yet. Omnesis keeps trying.")
         }
         for field in fields {
             guard ["string", "path", "select", "secret"].contains(field.type) else {
@@ -352,7 +353,7 @@ final class DesktopSourceSettingsFlow {
             try check(current)
             try await refresh(current)
             message = enabled ? "The source is enabled." : "The source is paused. Indexed information stays in your library."
-        } catch { if current == generation { self.error = error.localizedDescription
+        } catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
             try? await refresh(current)
         } }
     }
@@ -370,7 +371,7 @@ final class DesktopSourceSettingsFlow {
             disconnected = true
             message = "This device is disconnected from the source."
             try await refresh(current)
-        } catch { if current == generation { self.error = error.localizedDescription
+        } catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
             try? await refresh(current)
         } }
     }
@@ -393,13 +394,13 @@ final class DesktopSourceSettingsFlow {
             )
             try check(current)
             guard response.ok,
-                  response.state == "removing" else { throw DesktopAPIError.message("Removal was not confirmed. Refresh Sources.") }
+                  response.state == "removing" else { throw DesktopAPIError.message("Omnesis couldn’t confirm the removal. Try again.") }
             removalRequested = true
             busy = false
             await observeRemoval()
         } catch {
             guard current == generation else { return }
-            self.error = error.localizedDescription
+            self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
             // A lost acknowledgement must not invite a second destructive
             // request. Observe the gateway's durable removal state instead.
             if let page = try? await api.sourcePage(), current == generation,
@@ -423,7 +424,7 @@ final class DesktopSourceSettingsFlow {
                 try check(current)
                 guard let pending = page.pendingRemovals
                 else {
-                    throw DesktopAPIError.message("Removal was requested, but its progress is unavailable. Refresh Sources to check it.")
+                    throw DesktopAPIError.message("Removal started. Its progress appears on the Sources page.")
                 }
                 if !pending.contains(where: { $0.id == sourceId }), !page.items.contains(where: { $0.id == sourceId }) {
                     removalComplete = true
@@ -432,7 +433,7 @@ final class DesktopSourceSettingsFlow {
                 try await Task.sleep(for: .seconds(1))
             }
         } catch is CancellationError { return }
-        catch { if current == generation { self.error = error.localizedDescription } }
+        catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     func cancelPresentation() {

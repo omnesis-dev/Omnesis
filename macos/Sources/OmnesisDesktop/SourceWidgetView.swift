@@ -71,7 +71,7 @@ struct SourceWidgetView: View {
             else if configuration == nil { ProgressView("Opening secure account connection…") }
         }.task(id: widget.kind) {
             do { configuration = try await SourceWidgetConfiguration.load(flow: flow, widget: widget) }
-            catch { failure = error.localizedDescription }
+            catch { failure = DesktopSourceText.plain(error, fallback: "Omnesis couldn’t finish this step. Try again.") }
         }
     }
 }

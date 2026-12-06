@@ -104,36 +104,42 @@ struct SourceCompanionGuide: Equatable {
 struct SourceCompanionGuideView: View {
     let descriptor: DesktopDescriptor
     let openLink: (URL) -> Void
-    let openPortal: () -> Void
+    var openPortal: (() -> Void)?
     var body: some View {
         if let guide = SourceCompanionGuide.read(descriptor) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-                Label { Text(verbatim: guide.title) } icon: { Image(systemName: "arrow.up.forward.app") }
-                    .font(DesktopDesignTokens.Typography.section).accessibilityIdentifier("source-guide-title")
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(Array(guide.paragraphs.enumerated()), id: \.offset) { _, paragraph in Text(verbatim: paragraph) }
-                ForEach(Array(guide.links.enumerated()), id: \.offset) { index, link in
-                    Button {
-                        if let url = SourceCompanionGuide.safeURL(link.url) { openLink(url) }
-                    } label: { Text(verbatim: link.label) }
-                        .buttonStyle(DesktopButtonStyle(primary: index == 0))
-                        .accessibilityIdentifier("source-guide-link-\(index)")
+                SourceFieldGroup {
+                    Text(verbatim: guide.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                        .accessibilityIdentifier("source-guide-title").accessibilityAddTraits(.isHeader)
+                    ForEach(Array(guide.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                        Text(verbatim: paragraph).font(DesktopDesignTokens.Typography.body).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let note = guide.note {
+                        Text(verbatim: note).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                if let note = guide
-                    .note { Text(verbatim: note).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary) }
-                // This native action opens the portal home; it does not promise a pairing deep link.
-                Button("Open web setup", action: openPortal).buttonStyle(DesktopButtonStyle())
-                    .accessibilityIdentifier("source-guide-portal")
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
+                    ForEach(Array(guide.links.enumerated()), id: \.offset) { index, link in
+                        Button {
+                            if let url = SourceCompanionGuide.safeURL(link.url) { openLink(url) }
+                        } label: { Text(verbatim: link.label) }
+                            .buttonStyle(DesktopButtonStyle(primary: index == 0))
+                            .accessibilityIdentifier("source-guide-link-\(index)")
+                    }
+                }
             }
         } else {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-                Text("Companion setup").font(DesktopDesignTokens.Typography.section).accessibilityIdentifier("source-guide-unavailable")
-                    .accessibilityAddTraits(.isHeader)
-                Text("This gateway does not provide a supported setup guide. Open web setup to continue.")
-                    .foregroundStyle(DesktopTheme.secondary)
-                Button("Open web setup", action: openPortal).buttonStyle(DesktopButtonStyle(primary: true))
-                    .accessibilityIdentifier("source-guide-portal")
-            }
+            DesktopStatusCard(
+                kind: .off,
+                title: "Set this up from your browser",
+                message: "This source is connected from its own app. Your browser shows the steps."
+            ) {
+                if let openPortal {
+                    Button("Open in browser", action: openPortal).buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("source-guide-portal")
+                }
+            }.accessibilityIdentifier("source-guide-unavailable")
         }
     }
 }

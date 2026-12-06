@@ -72,16 +72,19 @@ final class DesktopRenderTests: XCTestCase {
             )
             store.destination = .sources
             try await Task.sleep(for: .milliseconds(100))
+            // Add a source is a page pushed inside the window, never a sheet.
             XCTAssertTrue(try DesktopAccessibilityDriver.element("add-source", in: hosting).accessibilityPerformPress())
-            // The picker is a page pushed in the same window, never a sheet.
             let presentationDeadline = ContinuousClock.now + .seconds(3)
-            while (try? DesktopAccessibilityDriver.contains("Finding available sources", in: hosting)) != true,
-                  ContinuousClock.now < presentationDeadline {
+            while ContinuousClock.now < presentationDeadline,
+                  (try? DesktopAccessibilityDriver.contains("Finding available sources", in: hosting)) != true {
                 try await Task.sleep(for: .milliseconds(25))
             }
+            XCTAssertNil(window.attachedSheet, "Add a source opens in the window")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finding available sources", in: hosting))
-            XCTAssertNil(window.attachedSheet, "Add a source pushes its picker as a page")
-            // Return through ordinary store navigation so both appearances cover the source list.
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("add-source-search", in: hosting))
+            // Leave and return through ordinary store navigation so both appearances start on the source list.
+            store.destination = .setup
+            try await Task.sleep(for: .milliseconds(100))
             store.destination = .sources
         }
     }

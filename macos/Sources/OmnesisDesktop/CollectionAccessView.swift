@@ -5,341 +5,344 @@ import AppKit
 import DesktopCore
 import SwiftUI
 
+/// One status card for one source's access: what Omnesis needs, in one sentence, with the one
+/// action that grants it. While it is visible the card checks again every few seconds and when
+/// the app comes back to the front, and calls `proceed` once access is confirmed.
 struct DesktopCollectionAccessCard: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     let flow: DesktopCollectionAccessFlow
     let requirements: [DesktopPermissionRequirement]?
+    var sourceName = "this source"
+    var art: DesktopIdentityArt?
     let computer: String
     let local: Bool
-    var checkLabel = "Check again"
-    let check: () async -> Void
+    var proceed: (() async -> Void)?
     var chooseFolder: (() -> Void)?
-    var navigate: () -> DesktopPermissionSettings.NavigationResult = { DesktopPermissionSettings.open(.privacySecurity) }
     var continueUnverified: (() async -> Void)?
-    @State private var confirmRestart = false
+    var navigate: (DesktopPermissionSettings.Category) -> DesktopPermissionSettings.NavigationResult = { DesktopPermissionSettings.open($0) }
+    var pollInterval: Duration = .seconds(3)
+    @State private var settled: DesktopCollectionAccessFlow.State?
+    @State private var openedSettings = false
+    @State private var restartedForVisit = false
+    @State private var proceeded = false
 
     private var declarations: [DesktopPermissionRequirement] {
         flow.observation?.requirements ?? requirements ?? []
     }
 
-    private var checking: Bool {
-        flow.state == .checking || flow.restarting
+    private var actions: [DesktopPermissionAction] {
+        declarations.flatMap(\.actions)
+    }
+
+    /// A background re-check keeps showing the last answer instead of flickering to "Checking".
+    private var shown: DesktopCollectionAccessFlow.State {
+        flow.state == .checking ? (settled ?? .checking) : flow.state
+    }
+
+    private var granted: Bool {
+        flow.allowsCollection && !flow.memberAccessProblem
+    }
+
+    private var blocked: Bool {
+        shown == .denied || flow.unresolvedDenial || flow.memberAccessProblem
     }
 
     var body: some View {
-        let context = store.apiContext
-        GroupBox {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-                Label(
-                    flow.restarting ? "Restarting collection" : title,
-                    systemImage: flow.allowsCollection ? "checkmark.shield" : "lock.shield"
-                )
-                .font(DesktopDesignTokens.Typography.body.weight(.medium))
-                .accessibilityAddTraits(.isHeader)
-                .foregroundStyle(flow.allowsCollection && !flow.memberAccessProblem ? DesktopTheme.success : DesktopTheme.ink)
-                Text("Computer: \(computer)").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                Text(explanation).foregroundStyle(DesktopTheme.secondary)
-                ForEach(declarations) { requirement in
-                    VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-                        Text(requirement.summary).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                        Text(requirement.scope).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    }
-                }
-                if checking { ProgressView("Checking access on \(computer)…").controlSize(.small) }
-                if let failure = flow.failure { Text(failure).foregroundStyle(DesktopTheme.danger) }
-                if let message = flow
-                    .navigationMessage {
-                    Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
-                if flow.memberAccessProblem {
-                    Text(
-                        "Collection still needs access to information inside this source. Checking the listed folders does not confirm every file inside; collection must succeed before this step is complete."
-                    )
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
-                if flow.unresolvedDenial, flow.state != .denied {
-                    Text(
-                        "The earlier access refusal has not been resolved. Check again after reviewing access; an unavailable check cannot clear that refusal."
-                    )
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
-                if flow.restartSuggested {
-                    Text(
-                        "The collection process may need to restart after a permission change. Reopening this window is not proof of access. Keep your source choices, then check again after restarting collection on this computer."
-                    )
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
-                if local, flow.observation?.target == "unverified", !flow.allowsCollection, flow.state != .notRequired {
-                    Text(
-                        "Omnesis has not confirmed which app macOS lists for this access. Do not grant an unrelated app broad access. Only review the files or folders listed above."
-                    )
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
-                HStack {
-                    if hasRepairAction { settingsAction
-                        folderAction
-                        checkAction
-                    } else { checkAction
-                        settingsAction
-                        folderAction
-                    }
-                }
-                if declarations.contains(where: { $0.actions.contains(where: { $0.kind == .restart }) }),
-                   !flow.allowsCollection || flow.memberAccessProblem {
-                    if local {
-                        Button("Restart collection on this Mac…") { confirmRestart = true }.buttonStyle(DesktopButtonStyle())
-                            .disabled(checking || store.busy)
-                    } else {
-                        Button("I changed a permission; what next?") { flow.restartSuggested = true }.buttonStyle(DesktopButtonStyle())
-                    }
-                }
-                if let continueUnverified, flow.observation != nil, !flow.unresolvedDenial, !flow.memberAccessProblem,
-                   [.unavailable, .unsupported].contains(flow.state) {
-                    if local, flow.hasManagedPublicationGuard,
-                       let selected = flow.target?.deviceId, selected == store.api?.connection.collectorDeviceId {
-                        Button("Try collection to check access") { Task { await continueUnverified() } }
-                            .buttonStyle(DesktopButtonStyle()).disabled(checking)
-                            .accessibilityIdentifier("collection-access-try")
-                        Text(
-                            "Setup stays incomplete until access is confirmed. Previously indexed information is kept if some information cannot be read."
-                        )
-                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                    } else {
-                        Text(
-                            "Update Omnesis on \(computer), then check access again before starting this source. This collection connection has not confirmed that it can safely try unverified access."
-                        )
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            card
+            if blocked, !granted {
+                HStack(spacing: DesktopDesignTokens.Space.small) {
+                    ProgressView().controlSize(.small)
+                    Text(flow.restarting ? "Restarting collection to pick up the new permission…" : "Waiting for access…")
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    }
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }.onChange(of: scenePhase) {
-            if scenePhase == .active, flow.target != nil, let api = store.api { Task { await flow.foreground(api: api) } }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification, object: NSApp)) { _ in
-            if let api = store.api { Task { await flow.foreground(api: api) } }
-        }
-        .confirmationDialog("Restart collection on this Mac?", isPresented: $confirmRestart) {
-            Button("Restart collection") {
-                context?.run { scope in
-                    await flow.restartCollector(api: scope.api) {
-                        try scope.check()
-                        let result = try await store.request("restartCollector")
-                        try scope.check()
-                        return result
-                    }
-                }
+                .accessibilityElement(children: .combine).accessibilityIdentifier("collection-access-waiting")
+                .padding(.leading, DesktopDesignTokens.Space.xSmall)
             }
-        } message: {
-            Text(
-                "Active collection on this Mac will briefly stop. Your indexed information and setup choices are kept. Omnesis will check access again after its new collection connection is ready."
-            )
+        }
+        .onChange(of: flow.state, initial: true) { if flow.state != .checking { settled = flow.state } }
+        .onChange(of: granted, initial: true) {
+            guard granted, !proceeded, let proceed else { return }
+            proceeded = true
+            Task { await proceed() }
+        }
+        .task(id: flow.target?.id) { await watch() }
+        .onChange(of: scenePhase) { if scenePhase == .active { Task { await returned() } } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification, object: NSApp)) { _ in
+            Task { await returned() }
         }
     }
 
-    private var repairKind: DesktopPermissionAction.Kind? {
-        guard local, flow.state == .denied || flow.unresolvedDenial || flow.memberAccessProblem else { return nil }
-        return declarations.flatMap(\.actions).first { $0.kind == .settings || ($0.kind == .folder && chooseFolder != nil) }?.kind
-    }
-
-    private var hasRepairAction: Bool {
-        repairKind != nil
-    }
-
-    private var checkAction: some View {
-        Button(checkLabel) { Task { await check() } }.buttonStyle(DesktopButtonStyle(primary: !hasRepairAction && !flow.allowsCollection))
-            .disabled(checking).accessibilityIdentifier("collection-access-check")
-            .accessibilityLabel("\(checkLabel) for \(accessLabel)")
-    }
-
-    @ViewBuilder private var settingsAction: some View {
-        if local, declarations.contains(where: { $0.actions.contains(where: { $0.kind == .settings }) }) {
-            Button("Open Privacy & Security") { openSettings() }.buttonStyle(DesktopButtonStyle(primary: repairKind == .settings))
-                .accessibilityIdentifier("collection-access-settings")
-                .accessibilityLabel("Open Privacy & Security for \(accessLabel)")
+    @ViewBuilder private var card: some View {
+        let icon = art.map { AnyView(DesktopIdentityIcon(art: $0, size: 28)) }
+        if granted {
+            DesktopStatusCard(kind: .ready, title: "Omnesis can read \(sourceName)", message: proceed == nil ? nil : "Continuing…", icon: icon)
+                .accessibilityIdentifier("collection-access-granted")
+        } else if blocked {
+            blockedCard(icon)
+        } else {
+            switch shown {
+            case .unavailable:
+                DesktopStatusCard(
+                    kind: .off,
+                    title: "Can’t check access right now",
+                    message: "Make sure \(computer == "This Mac" ? "this Mac" : computer) is on and awake. Omnesis keeps checking.",
+                    icon: icon
+                ) { tryAnyway }
+            case .unsupported:
+                DesktopStatusCard(
+                    kind: .off,
+                    title: "Omnesis can’t check this access in advance",
+                    message: canTryAnyway
+                        ? "Continue, and Omnesis tells you if anything can’t be read."
+                        : "Update Omnesis on \(computer == "This Mac" ? "this Mac" : computer) to continue.",
+                    icon: icon
+                ) { tryAnyway }
+            default:
+                DesktopStatusCard(kind: .working, title: "Checking access to \(sourceName)…", icon: icon)
+                    .accessibilityIdentifier("collection-access-checking")
+            }
         }
     }
 
-    @ViewBuilder private var folderAction: some View {
-        if local, let chooseFolder, declarations.contains(where: { $0.actions.contains(where: { $0.kind == .folder }) }) {
-            Button("Review chosen folder", action: chooseFolder).buttonStyle(DesktopButtonStyle(primary: repairKind == .folder))
-                .accessibilityIdentifier("collection-access-folder")
-                .accessibilityLabel("Review chosen folder for \(accessLabel)")
+    @ViewBuilder private func blockedCard(_ icon: AnyView?) -> some View {
+        let settings = actions.first(where: { $0.kind == .settings })
+        let folder = actions.contains(where: { $0.kind == .folder })
+        if !local {
+            DesktopStatusCard(
+                kind: .attention,
+                title: "Allow Omnesis to read \(sourceName) on \(computer)",
+                message: "Give access on that computer. This page updates by itself.",
+                icon: icon
+            ).accessibilityIdentifier("collection-access-remote")
+        } else if settings == nil, folder, let chooseFolder {
+            DesktopStatusCard(
+                kind: .attention,
+                title: "Omnesis can’t open the folder chosen for \(sourceName)",
+                message: "Choose a folder this Mac lets Omnesis read.",
+                icon: icon
+            ) {
+                Button("Choose another folder", action: chooseFolder).buttonStyle(DesktopButtonStyle(primary: true))
+                    .accessibilityIdentifier("collection-access-folder")
+            }
+        } else {
+            DesktopStatusCard(
+                kind: .attention,
+                title: "Omnesis needs \(Self.permissionName(settings?.category)) to read \(sourceName)",
+                message: "Turn on Omnesis in System Settings › Privacy & Security › \(Self.paneName(settings?.category)). "
+                    + "Collection starts again by itself.",
+                icon: icon
+            ) {
+                Button("Open Privacy & Security") { openSettings(settings?.category) }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
+                    .accessibilityIdentifier("collection-access-settings")
+                    .accessibilityLabel("Open Privacy & Security for \(sourceName)")
+            }.accessibilityIdentifier("collection-access-denied")
         }
     }
 
-    private var accessLabel: String {
-        "\(flow.target?.accountId ?? flow.target?.descriptorId ?? "this source") on \(computer)"
+    private var canTryAnyway: Bool {
+        continueUnverified != nil && flow.observation != nil && !flow.unresolvedDenial && !flow.memberAccessProblem
+            && local && flow.hasManagedPublicationGuard
+            && flow.target?.deviceId != nil && flow.target?.deviceId == store.api?.connection.collectorDeviceId
     }
 
-    private var title: String {
-        switch flow.state {
-        case .needed: "Access for this source"
-        case .checking: "Checking access"
-        case .available: "Required file access checked"
-        case .notRequired: "No local permission needed"
-        case .denied: "Access needs your attention"
-        case .unavailable: "Access could not be checked"
-        case .unsupported: "This access check is unavailable"
+    @ViewBuilder private var tryAnyway: some View {
+        if canTryAnyway, let continueUnverified {
+            Button("Continue anyway") { Task { await continueUnverified() } }
+                .buttonStyle(DesktopButtonStyle(primary: true))
+                .accessibilityIdentifier("collection-access-try")
         }
     }
 
-    private var explanation: String {
-        switch flow.state {
-        case .needed: "Only the access needed by your chosen source is checked. Collection waits until this computer can read the selected information."
-        case .checking: "Checking access on \(computer). Your selected files and folders are kept."
-        case .available: "The check passed for the folders or files listed below. This does not confirm every file inside or access to other information."
-        case .notRequired: "This source does not require local file permissions. Its separate sign-in may still be needed."
-        case .denied: local ?
-            "macOS or another file-access rule refused this source. Review the requested access, then check again. Your indexed information and setup choices are kept." :
-            "Review access on \(computer), then check again here. Opening Settings on this Mac cannot grant access on another computer."
-        case .unavailable: "This is not proof that a permission was denied. The selected computer or information may be unavailable. Keep the computer awake and connected, then check again."
-        case .unsupported: "This source or version cannot perform the quick access check. Access remains unverified; an update may add support."
+    static func permissionName(_ category: DesktopPermissionAction.Category?) -> String {
+        switch category {
+        case .fullDiskAccess: "Full Disk Access"
+        case .filesAndFolders: "access to your files"
+        default: "your permission"
         }
     }
 
-    private func openSettings() {
-        // Responsibility is not yet verified: show the general privacy pane, never a guessed grant target.
-        let result = navigate()
-        flow.navigationMessage = result == .unavailable
-            ? "Open System Settings → Privacy & Security manually, then return and check again."
-            : "Privacy & Security was opened. No permission has been confirmed; return here and check again after making your choice."
+    static func paneName(_ category: DesktopPermissionAction.Category?) -> String {
+        switch category {
+        case .fullDiskAccess: "Full Disk Access"
+        case .filesAndFolders: "Files and Folders"
+        default: "the item for Omnesis"
+        }
+    }
+
+    // MARK: - Watching
+
+    /// Checks once when nothing has been checked yet, then, while access is refused or can't be
+    /// checked, asks again every few seconds so the page notices the grant by itself.
+    private func watch() async {
+        if flow.state == .needed, flow.observation == nil, !flow.restarting, let api = store.api { await flow.check(api: api) }
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: pollInterval) } catch { return }
+            let waiting = blocked || [.unavailable, .unsupported].contains(flow.state)
+            if waiting, !granted, !flow.restarting, let api = store.api { await flow.check(api: api) }
+        }
+    }
+
+    /// Back from System Settings: check at once. If access is still refused right after the person
+    /// visited Settings, collection on this Mac restarts once so it can pick up the new permission.
+    private func returned() async {
+        guard let api = store.api else { return }
+        await flow.foreground(api: api)
+        guard openedSettings, local, !restartedForVisit, flow.state == .denied,
+              actions.contains(where: { $0.kind == .restart }),
+              flow.target?.deviceId == api.connection.collectorDeviceId else { return }
+        restartedForVisit = true
+        let context = store.apiContext
+        await flow.restartCollector(api: api) {
+            try context?.check()
+            return try await store.request("restartCollector")
+        }
+    }
+
+    private func openSettings(_ category: DesktopPermissionAction.Category?) {
+        openedSettings = true
+        restartedForVisit = false
+        _ = navigate(category == .fullDiskAccess ? .fullDiskAccess : .privacySecurity)
     }
 }
 
+/// The access page: for one source when a problem sent the person here, else every source this
+/// Mac collects that needs a permission. Once access is granted, collection resumes by itself.
 struct DesktopAccessCoach: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
     @State private var flows: [String: DesktopCollectionAccessFlow] = [:]
     @State private var ownedFlows: Set<String> = []
-    @State private var draft: DesktopSourceFlow?
+    @State private var resumed: Set<String> = []
+
     private var targets: [DesktopAccessTarget] {
         if let focus = store.accessFocus { return [focus] }
         guard let local = store.api?.connection.collectorDeviceId else { return [] }
-        return store.sources.filter { $0.enabled && DesktopSourceActionPolicy(source: $0, devices: store.devices).members.contains(local) }
-            .map { DesktopAccessTarget(descriptorId: $0.type, deviceId: local, sourceId: $0.id, accountId: $0.accountId, params: [:]) }
+        return store.sources.filter { source in
+            source.enabled && DesktopSourceActionPolicy(source: source, devices: store.devices).members.contains(local)
+                && store.localDescriptors.first(where: { $0.id == source.type })?.permissionRequirements?.isEmpty == false
+        }.map { DesktopAccessTarget(descriptorId: $0.type, deviceId: local, sourceId: $0.id, accountId: $0.accountId, params: [:]) }
     }
 
-    private var context: String {
+    private var key: String {
         store.permissionContext + targets.map(\.id).joined(separator: "|")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
-            HStack {
-                Text(store.accessFocus == nil ? "Access on this Mac" : "Collection access").font(DesktopDesignTokens.Typography.section)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
-                    Text(
-                        "Choose what Omnesis may collect. Reading or asking about a library on another computer does not require access to this Mac’s protected files, screen or other apps."
-                    )
-                    .foregroundStyle(DesktopTheme.secondary)
+        Group {
+            if let focus = store.accessFocus, targets.count == 1 {
+                focused(focus)
+            } else {
+                DesktopPage(title: "Access on this Mac", subtitle: "What Omnesis may read on this Mac, source by source.") {
                     if targets.isEmpty, !store.sourcesLoaded {
-                        Text("Checking which sources collect on this Mac…").foregroundStyle(DesktopTheme.secondary)
-                        Button("Check current sources") { Task { await store.refreshPrerequisiteMetadata() } }
-                            .buttonStyle(DesktopButtonStyle())
+                        DesktopLoadingRows(count: 2)
                     } else if targets.isEmpty {
-                        Label("No local source needs a permission check yet", systemImage: "shield")
-                        Text(
-                            "When you choose a source below, Omnesis explains its access before starting collection. Nothing is requested just because you opened this page."
+                        DesktopEmptyState(
+                            symbol: "checkmark.shield",
+                            title: "Nothing needs permission",
+                            message: "When a source needs access to something on this Mac, it appears here."
                         )
-                        .foregroundStyle(DesktopTheme.secondary)
                     } else {
-                        let available = flows.values.filter { $0.allowsCollection && !$0.memberAccessProblem }.count
-                        Text(available == targets
-                            .count ? "Required file-access checks passed" : available > 0 ? "Some file-access checks still need attention" :
-                            "Review access for your selected sources").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        Text(
-                            "Each check covers only the scope listed for that source. Sign-in, collection results and access to nested files are checked separately."
-                        )
-                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                         ForEach(targets) { target in
-                            if let flow = flows[target.id] {
-                                Text(target.accountId ?? store.descriptors.first(where: { $0.id == target.descriptorId })?
-                                    .name ?? "Selected source").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                                DesktopCollectionAccessCard(
-                                    flow: flow,
-                                    requirements: target.deviceId == store.api?.connection.collectorDeviceId ?
-                                        store.localDescriptors.first(where: { $0.id == target.descriptorId })?.permissionRequirements : nil,
-                                    computer: store.devices.first(where: { $0.id == target.deviceId })?.name ?? "Selected computer",
-                                    local: target.deviceId == store.api?.connection.collectorDeviceId,
-                                    check: { if let api = store.api { await flow.check(api: api) } },
-                                    chooseFolder: {
-                                        store.sourceSettingsFocus = target
-                                        store.destination = .sources
-                                        store.presentAccess = false
-                                    }
-                                )
-                            }
+                            if let flow = flows[target.id] { card(target, flow: flow) }
                         }
                     }
-                    Divider()
-                    Text("Choose a source to set up").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                    ForEach(store.descriptors
-                        .filter {
-                            !$0.hasCompanionGuide && $0.pushBased != true && $0.devices?
-                                .contains(where: { $0.id == store.api?.connection.collectorDeviceId }) == true
-                        }) { descriptor in
-                            Button { if let api = store.api { draft = store.sourceDraft(descriptor, api: api) } } label: {
-                                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-                                    Text(descriptor.name).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                                    Text(descriptor.permissionRequirements?
-                                        .isEmpty == true ? "No local file permission required" : descriptor
-                                        .permissionRequirements?.first?.summary ?? "Access will be checked before collection")
-                                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                            }.buttonStyle(DesktopButtonStyle())
-                        }
-                    Text(
-                        "Source choices stay in this app while you remain connected to this library. Passwords and approval codes are not saved as a setup draft."
-                    )
-                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }.padding(DesktopDesignTokens.Space.section).frame(width: 680, height: 660).omnesisTheme()
-            .task(id: context) {
-                for key in ownedFlows {
-                    flows[key]?.cancel()
-                }
-                flows = [:]
-                ownedFlows = []
-                guard let api = store.api else { return }
-                for target in targets {
-                    if let shared = store.collectionAccess.flows[target.id] { flows[target.id] = shared }
-                    else { let flow = DesktopCollectionAccessFlow()
-                        flow.configure(target, api: api)
-                        flows[target.id] = flow
-                        ownedFlows.insert(target.id)
-                    }
-                }
-                while !Task.isCancelled {
-                    for key in ownedFlows {
-                        if let flow = flows[key] { await flow.check(api: api) }
-                    }
-                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 }
             }
-            .onChange(of: scenePhase) { if scenePhase == .active { Task { await checkAll() } } }
-            .onDisappear { for key in ownedFlows {
-                flows[key]?.cancel()
-            } }
-            .desktopPage(isPresented: Binding(get: { draft != nil }, set: { if !$0 { draft = nil } })) {
-                if let draft { Group { SourceSetupView(flow: draft).environment(store).toolbar {
-                    Button("Not now") { self.draft = nil }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
-                } } }
-            }
+        }
+        .task { if !store.sourcesLoaded { await store.refreshPrerequisiteMetadata() } }
+        .task(id: key) { configure() }
+        .onDisappear { for id in ownedFlows {
+            flows[id]?.cancel()
+        } }
     }
 
-    private func checkAll() async {
+    private func focused(_ target: DesktopAccessTarget) -> some View {
+        let descriptor = store.descriptors.first(where: { $0.id == target.descriptorId })
+        let source = store.sources.first(where: { $0.id == target.sourceId })
+        let account = source.flatMap { DesktopSourceText.account($0, descriptor: descriptor) }
+        return DesktopPage(
+            title: descriptor?.name ?? "Access",
+            subtitle: account,
+            icon: AnyView(DesktopIdentityIcon(art: descriptor?.art ?? DesktopIdentityArt(), size: 40)),
+            width: DesktopDesignTokens.Layout.formWidth
+        ) {
+            if resumed.contains(target.id) {
+                DesktopStatusCard(
+                    kind: .ready,
+                    title: "\(descriptor?.name ?? "This source") is collecting again",
+                    message: "Omnesis has access and picks up where it left off."
+                ) {
+                    Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+                }.accessibilityIdentifier("collection-access-resumed")
+            } else if let flow = flows[target.id] {
+                accessCard(target, flow: flow, name: descriptor?.name, art: descriptor?.art)
+            } else {
+                DesktopLoadingRows(count: 1)
+            }
+        }
+    }
+
+    private func card(_ target: DesktopAccessTarget, flow: DesktopCollectionAccessFlow) -> some View {
+        let descriptor = store.descriptors.first(where: { $0.id == target.descriptorId })
+        return Group {
+            if resumed.contains(target.id) {
+                DesktopStatusCard(
+                    kind: .ready, title: "\(descriptor?.name ?? "This source") is collecting again",
+                    icon: descriptor.map { AnyView(DesktopIdentityIcon(art: $0.art, size: 28)) }
+                )
+            } else {
+                accessCard(target, flow: flow, name: descriptor?.name, art: descriptor?.art)
+            }
+        }
+    }
+
+    private func accessCard(_ target: DesktopAccessTarget, flow: DesktopCollectionAccessFlow, name: String?, art: DesktopIdentityArt?) -> some View {
+        let local = target.deviceId == store.api?.connection.collectorDeviceId
+        return DesktopCollectionAccessCard(
+            flow: flow,
+            requirements: local ? store.localDescriptors.first(where: { $0.id == target.descriptorId })?.permissionRequirements : nil,
+            sourceName: name ?? "this source",
+            art: art,
+            computer: DesktopSourceText.computer(target.deviceId, devices: store.devices, localId: store.api?.connection.collectorDeviceId),
+            local: local,
+            proceed: { await resume(target) },
+            chooseFolder: {
+                store.sourceSettingsFocus = target
+                store.destination = .sources
+                store.presentAccess = false
+            }
+        )
+    }
+
+    /// Access is back: collect at once so the person sees the source working again.
+    private func resume(_ target: DesktopAccessTarget) async {
+        guard let sourceId = target.sourceId, let context = store.apiContext else { return }
+        if let source = store.sources.first(where: { $0.id == sourceId }), source.enabled {
+            try? await context.mutateSourceCollection(sourceId, sync: true)
+        }
+        guard context.isCurrent else { return }
+        resumed.insert(target.id)
+        await store.refresh(includeHistory: false, reportFailure: false)
+    }
+
+    private func configure() {
+        for id in ownedFlows {
+            flows[id]?.cancel()
+        }
+        flows = [:]
+        ownedFlows = []
         guard let api = store.api else { return }
-        for flow in flows.values {
-            guard !Task.isCancelled, store.api === api else { return }
-            await flow.check(api: api)
+        for target in targets {
+            if let shared = store.collectionAccess.flows[target.id] { flows[target.id] = shared }
+            else {
+                let flow = DesktopCollectionAccessFlow()
+                flow.configure(target, api: api)
+                flows[target.id] = flow
+                ownedFlows.insert(target.id)
+            }
         }
     }
 }

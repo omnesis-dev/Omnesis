@@ -108,7 +108,7 @@ final class DesktopSourceFlow {
         try check(current)
         guard selected == deviceId, roster.contains(where: { $0.id == selected && $0.revokedAt == nil && $0.needsPairing != true }) else {
             throw DesktopAPIError
-                .message("The selected computer is no longer available for this source. Review its connection and try again.")
+                .message("The selected computer can’t collect this source right now. Make sure it’s on and connected.")
         }
         let fresh = try await api.descriptor(id: descriptor.id, deviceId: selected)
         try check(current)
@@ -129,7 +129,7 @@ final class DesktopSourceFlow {
         if requireUnchanged, wasBound, changed {
             needsDescriptorReview = true
             throw DesktopAPIError
-                .message("Source settings changed on the selected computer. Review the updated settings before connecting.")
+                .message("This source’s settings changed on the selected computer. Review them before connecting.")
         }
     }
 
@@ -141,7 +141,7 @@ final class DesktopSourceFlow {
         let current = generation
         defer { if generation == current { busy = false } }
         do { try await bindSelectedDescriptor(current) }
-        catch is CancellationError {} catch { if current == generation { self.error = error.localizedDescription } }
+        catch is CancellationError {} catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     func invalidatePresentation() {
@@ -174,7 +174,7 @@ final class DesktopSourceFlow {
         guard isCurrentAPI?() != false else { return }
         guard !needsDescriptorReview else { return }
         guard !busy, !complete else { return }
-        guard !deviceId.isEmpty else { error = "No connected device can add this source yet."
+        guard !deviceId.isEmpty else { error = "No computer connected to your library can collect this source yet."
             return
         }
         busy = true
@@ -232,8 +232,8 @@ final class DesktopSourceFlow {
                     if !accounts.isEmpty { return }
                     if !descriptor.hasAuthFlow {
                         throw DesktopAPIError.message(result.accounts.isEmpty
-                            ? "No accounts were found on this device. Check the source’s settings and try again."
-                            : "These accounts are already connected on this device.")
+                            ? "Omnesis found no account to connect on this computer."
+                            : "Every account on this computer is already connected.")
                     }
                 } catch is CancellationError { throw CancellationError() }
                 catch { if !descriptor.hasAuthFlow { throw error } }
@@ -254,7 +254,7 @@ final class DesktopSourceFlow {
                 try await addAccounts(current)
             }
         } catch is CancellationError {}
-        catch { if generation == current { self.error = error.localizedDescription } }
+        catch { if generation == current { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     private func check(_ current: Int) throws {
@@ -348,6 +348,11 @@ final class DesktopSourceFlow {
         targetHostId == nil
     }
 
+    /// Signing in again to an account Omnesis already collects.
+    var isRepair: Bool {
+        repairSourceId != nil || (existingAccountId != nil && movingSource == nil)
+    }
+
     func continueCredentials() async {
         guard isCurrentAPI?() != false else { return }
         guard let spec = descriptor.credentials, !busy else { return }
@@ -363,7 +368,7 @@ final class DesktopSourceFlow {
             credentialsCollected = true
             needsCredentials = false
             await begin()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) }
     }
 
     func authenticateAnotherAccount() async {
@@ -425,7 +430,7 @@ final class DesktopSourceFlow {
         let current = generation
         defer { if current == generation { busy = false } }
         do { try await addAccounts(current)
-        } catch { if current == generation { self.error = error.localizedDescription } }
+        } catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     private func addAccounts(_ current: Int) async throws {
@@ -464,7 +469,7 @@ final class DesktopSourceFlow {
                     _ = try settings.checkedRevision()
                     try check(current)
                     guard settings.source.multiDeviceMode == "exclusive", settings.source.accountId == account else {
-                        throw DesktopAPIError.message("This account's connection changed. Refresh Sources before continuing.")
+                        throw DesktopAPIError.message("This account changed while you were connecting it. Go back and try again.")
                     }
                     auth = nil
                     pendingMove = settings
@@ -478,7 +483,7 @@ final class DesktopSourceFlow {
                 try await api.mutate("POST", "admin/sources/\(pathPart(source.id))/members", body: body)
             } else {
                 if movingSource !=
-                    nil { throw DesktopAPIError.message("This source was removed. Refresh Sources before connecting it again.") }
+                    nil { throw DesktopAPIError.message("This source was removed in the meantime. Add it again from Sources.") }
                 try await api.mutate("POST", "admin/sources/add", body: [
                     "descriptorId": descriptor.id, "deviceId": deviceId, "accountIds": [account], "params": selectedParams,
                 ])
@@ -532,7 +537,7 @@ final class DesktopSourceFlow {
         } catch {
             if current == generation {
                 self.pendingMove = nil
-                self.error = error.localizedDescription
+                self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
             }
         }
     }
@@ -568,12 +573,13 @@ final class DesktopSourceFlow {
                             sharedCredentialsSaved = false
                             needsCredentials = true
                         }
-                        error = next.errorDetail?.remedy ?? next.errorMessage ?? "Sign-in could not finish. Try again."
+                        if let message = next.errorMessage { DesktopSourceText.log(message) }
+                        error = next.errorDetail?.remedy ?? "The sign-in didn’t finish. Try again."
                         return
                     }
                     try await Task.sleep(for: .seconds(1))
                 } catch is CancellationError { return }
-                catch { if generation == current, !Task.isCancelled { self.error = error.localizedDescription }
+                catch { if generation == current, !Task.isCancelled { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) }
                     return
                 }
             }
@@ -590,7 +596,7 @@ final class DesktopSourceFlow {
             try await requireRepairTarget(current)
             let challenge = pending.challenge
             if let deadline = challenge.expiration, deadline < Date() {
-                throw DesktopAPIError.message("This sign-in step expired. Cancel and try again for a fresh one.")
+                throw DesktopAPIError.message("This sign-in step expired. Cancel and start again.")
             }
             if challenge.kind == "redirect" {
                 guard let code = answer["url"], !code.isEmpty else { throw DesktopAPIError.message("Paste the completed sign-in link.") }
@@ -623,7 +629,7 @@ final class DesktopSourceFlow {
             answer = [:]
             error = nil
         } catch is CancellationError {}
-        catch { if current == generation { self.error = error.localizedDescription } }
+        catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     func submitLegacyCode() async {
@@ -639,7 +645,7 @@ final class DesktopSourceFlow {
             try check(current)
             answer = [:]
         } catch is CancellationError {}
-        catch { if current == generation { self.error = error.localizedDescription } }
+        catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     func submitWidgetResult(token: String?, metadata: [String: Any]?) async {
@@ -656,7 +662,7 @@ final class DesktopSourceFlow {
         } catch is CancellationError {}
         catch DesktopAPIError
             .refusal(status: 409, code: _, message: _) { /* The flow may already have completed after an earlier widget result. */ }
-        catch { if current == generation { self.error = error.localizedDescription } }
+        catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     var canRetryAuthentication: Bool {
@@ -694,7 +700,7 @@ final class DesktopSourceFlow {
         guard isCurrentAPI?() != false else { return }
         guard canRetryAuthentication else { return }
         if let retryAvailableAt, retryAvailableAt > Date() {
-            error = "The provider asked you to wait before trying again. Review the message above and try again later."
+            error = "The provider asked to wait a little before trying again."
             return
         }
         await cancel(clearCredentials: false)
@@ -728,13 +734,13 @@ final class DesktopSourceFlow {
         await cleanup?.value
         guard let previous, !complete else { return }
         do { try await api.mutate("POST", "admin/auth-flows/\(pathPart(previous))/cancel") }
-        catch { if generation == current { self.error = error.localizedDescription } }
+        catch { if generation == current { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     private func checkCollectionAccess(_ current: Int, account: String?, sourceId: String? = nil) async throws -> Bool {
         guard !descriptor.hasCompanionGuide else { return false }
         guard descriptorDeviceId == deviceId
-        else { throw DesktopAPIError.message("Check the selected computer’s source settings before continuing.") }
+        else { throw DesktopAPIError.message("Omnesis is still getting the selected computer ready. Try again in a moment.") }
         if descriptor.permissionRequirements?.isEmpty == true, !access.unresolvedDenial, !access.memberAccessProblem { needsAccess = false
             return true
         }
@@ -784,6 +790,10 @@ final class DesktopSourceFlow {
         unverifiedAccessChoices.insert(target.id + ":" + digest)
         await continueAfterAccess()
     }
+}
+
+extension DesktopSourceFlow {
+    static let fallback = "Omnesis couldn’t finish connecting this source. Check that the computer collecting it is on, then try again."
 }
 
 func pathPart(_ value: String) -> String {
