@@ -136,7 +136,6 @@ describe("runAuthFlowDetailed — paste prompt gating + code delivery", () => {
     sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
     sse.close();
     await expect(run).resolves.toEqual({
-      accountId: "maya@example.com",
       accountIds: ["maya@example.com"],
     });
     expect(rlHolder.createCount).toBe(0);
@@ -178,7 +177,6 @@ describe("runAuthFlowDetailed — paste prompt gating + code delivery", () => {
     sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
     sse.close();
     await expect(run).resolves.toEqual({
-      accountId: "maya@example.com",
       accountIds: ["maya@example.com"],
     });
   });
@@ -213,7 +211,6 @@ describe("runAuthFlowDetailed — paste prompt gating + code delivery", () => {
     sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
     sse.close();
     await expect(run).resolves.toEqual({
-      accountId: "maya@example.com",
       accountIds: ["maya@example.com"],
     });
   });
@@ -328,7 +325,6 @@ describe("typed challenge rendering through the live event loop", () => {
     sse.push("auth", { type: "complete", ok: true, accountId: "owner@example.com" });
     sse.close();
     await expect(run).resolves.toEqual({
-      accountId: "owner@example.com",
       accountIds: ["owner@example.com"],
     });
   }
@@ -455,7 +451,6 @@ describe("a typed answer with no terminal to type it on", () => {
     sse.push("auth", { type: "complete", ok: true, accountId: "owner@example.com" });
     sse.close();
     await expect(run).resolves.toEqual({
-      accountId: "owner@example.com",
       accountIds: ["owner@example.com"],
     });
   });
@@ -553,7 +548,7 @@ describe("a dropped event stream is not a failed flow", () => {
     const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "quo-messages", {});
     await waitFor(() => utilsMocks.gatewayFetch.mock.calls.length >= 1);
     sse.fail(new TypeError("terminated"));
-    expect(await run).toEqual({ accountId: "ORexample01", accountIds: ["ORexample01"] });
+    expect(await run).toEqual({ accountIds: ["ORexample01"] });
     const logged = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
     expect(logged).toContain("Lost the gateway's event stream");
     expect(utilsMocks.gatewayFetch).toHaveBeenCalledWith("/admin/auth-flows/flow-dropped");
@@ -647,7 +642,7 @@ describe("a dropped event stream is not a failed flow", () => {
       await vi.advanceTimersByTimeAsync(2_000);
       await waitFor(() => record.mock.calls.length >= 2);
       await vi.advanceTimersByTimeAsync(2_000);
-      expect(await run).toEqual({ accountId: "ORexample02", accountIds: ["ORexample02"] });
+      expect(await run).toEqual({ accountIds: ["ORexample02"] });
       expect(record).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
@@ -670,7 +665,6 @@ describe("runAuthFlowDetailed — a sign-in that resolves several accounts", () 
     });
     sse.close();
     await expect(run).resolves.toEqual({
-      accountId: "team-north",
       accountIds: ["team-north", "team-south", "team-east"],
     });
   });
@@ -694,7 +688,6 @@ describe("runAuthFlowDetailed — a sign-in that resolves several accounts", () 
     await waitFor(() => utilsMocks.gatewayFetch.mock.calls.length >= 1);
     sse.fail(new TypeError("terminated"));
     expect(await run).toEqual({
-      accountId: "team-north",
       accountIds: ["team-north", "team-south"],
     });
   });

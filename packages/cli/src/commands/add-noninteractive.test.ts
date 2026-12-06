@@ -415,7 +415,6 @@ describe("credentials with no terminal", () => {
       { fileKey: "mailco", providerName: "Synth", configured: false, spec: mail.credentials },
     ];
     mocks.runAuthFlowDetailed.mockResolvedValue({
-      accountId: "maya@example.com",
       accountIds: ["maya@example.com"],
     });
     // No account is signed in on the collector yet, so the add signs one in.
@@ -448,7 +447,6 @@ describe("credentials with no terminal", () => {
       { fileKey: "mailco", providerName: "Synth", configured: true, spec: mail.credentials },
     ];
     mocks.runAuthFlowDetailed.mockResolvedValue({
-      accountId: "maya@example.com",
       accountIds: ["maya@example.com"],
     });
     mocks.gatewayJson.mockImplementation(async (path: string) => {
@@ -485,7 +483,6 @@ describe("credentials with no terminal", () => {
     expect(refused.message).toContain("--config @file");
 
     mocks.runAuthFlowDetailed.mockResolvedValue({
-      accountId: "photos.example.com",
       accountIds: ["photos.example.com"],
     });
     await runAdd({
@@ -525,7 +522,6 @@ describe("credentials with no terminal", () => {
       { fileKey: "mailco", providerName: "Synth", configured: true, spec: mail.credentials },
     ];
     mocks.runAuthFlowDetailed.mockResolvedValue({
-      accountId: "north@example.com",
       accountIds: ["north@example.com", "south@example.com", "east@example.com"],
     });
     const base = mocks.gatewayJson.getMockImplementation()!;

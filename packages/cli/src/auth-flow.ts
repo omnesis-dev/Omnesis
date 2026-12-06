@@ -11,14 +11,13 @@ import { c, gatewayFetch, gatewayJson, buildCliFx, linkify, withSpinner } from "
 /**
  * Outcome of a runAuthFlowDetailed call. On success `accountIds` lists every account
  * the sign-in resolved (one sign-in can cover several, such as several Slack
- * workspaces), and `accountId` is the first of them.
+ * workspaces).
  * `missingCredentials` carries the provider's fileKey/name when the auth
  * subprocess refused for lack of user-supplied OAuth credentials — callers
  * can then run the credentials wizard and retry without polluting the CLI
  * with raw error text.
  */
 export interface AuthFlowOutcome {
-  accountId?: string;
   accountIds?: string[];
   missingCredentials?: { fileKey: string; providerName: string };
   errorMessage?: string;
@@ -711,7 +710,7 @@ export async function runAuthFlowDetailed(
   }
 
   if (resolvedAccountIds) {
-    return { accountId: resolvedAccountIds[0], accountIds: resolvedAccountIds };
+    return { accountIds: resolvedAccountIds };
   }
   if (missingCredentials) return { missingCredentials, errorMessage };
   if (errorMessage) return { errorMessage };

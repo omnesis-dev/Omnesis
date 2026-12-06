@@ -478,9 +478,10 @@ async function chooseAccounts(
  * several accounts (several workspaces, every network one app connects). The
  * ones the gateway already lists stay as they are and the rest are offered:
  * on a terminal as a choice with every one ticked, and without a terminal all
- * of them, since the sign-in itself already chose them. `--account` narrows
- * them to the ones it names. A sign-in that resolved one account, or nothing
- * new, goes on with its first account, which the add settles like any other.
+ * of them, since the sign-in itself already chose them. `--account` takes
+ * exactly the accounts it names, refusing one the sign-in did not resolve. A
+ * sign-in that resolved one account, or nothing new, goes on with its first
+ * account. The add then settles every account the gateway already lists.
  */
 export async function accountsFromSignIn(
   descriptorId: string,
@@ -488,16 +489,13 @@ export async function accountsFromSignIn(
   sources: readonly AdminSourceEntry[],
   deps: Pick<AddDeps, "prompts" | "interactive" | "accounts">,
 ): Promise<string[]> {
+  if (deps.accounts) return selectRequestedAccounts(descriptorId, signedIn, deps.accounts);
   const [first] = signedIn;
   if (first === undefined) return [];
   if (signedIn.length === 1) return [first];
-  let { fresh } = splitConfiguredAccounts(descriptorId, signedIn, sources);
-  if (deps.accounts) {
-    const requested = deps.accounts;
-    fresh = fresh.filter((a) => requested.includes(a));
-  }
+  const { fresh } = splitConfiguredAccounts(descriptorId, signedIn, sources);
   if (fresh.length <= 1) return fresh.length === 1 ? fresh : [first];
-  if (deps.interactive && !deps.accounts) {
+  if (deps.interactive) {
     return pickMany(deps.prompts, {
       message: `This sign-in covers ${fresh.length} ${descriptorId} accounts not added yet. Which would you like to add?`,
       options: fresh.map((a) => ({ value: a, label: a })),

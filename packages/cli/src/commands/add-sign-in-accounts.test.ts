@@ -87,11 +87,23 @@ describe("accountsFromSignIn", () => {
     ).toEqual(["north"]);
   });
 
-  test("--account narrows the new accounts to the ones it names, without a question", async () => {
-    const deps = { prompts: prompts(), interactive: true, accounts: ["east", "west"] };
+  test("--account takes exactly the accounts it names, without a question", async () => {
+    const deps = { prompts: prompts(), interactive: true, accounts: ["east", "north"] };
     expect(
-      await accountsFromSignIn("chat-synth", ["north", "south", "east", "west"], [], deps),
-    ).toEqual(["east", "west"]);
+      await accountsFromSignIn(
+        "chat-synth",
+        ["north", "south", "east", "west"],
+        [existing("north")],
+        deps,
+      ),
+    ).toEqual(["north", "east"]);
     expect(deps.prompts.autocompleteMultiselect).not.toHaveBeenCalled();
+  });
+
+  test("--account naming an account the sign-in did not resolve is refused", async () => {
+    const deps = { prompts: prompts(), interactive: false, accounts: ["central"] };
+    await expect(accountsFromSignIn("chat-synth", ["north", "south"], [], deps)).rejects.toThrow(
+      "found no chat-synth account central",
+    );
   });
 });

@@ -62,7 +62,6 @@ describe("reauth member routing", () => {
       }),
     );
     (runAuthFlowDetailed as Mock).mockResolvedValue({
-      accountId: "maya@example.org",
       accountIds: ["maya@example.org"],
     });
     (gatewayJson as Mock).mockImplementation((path: string) => {
@@ -129,7 +128,6 @@ describe("reauth member routing", () => {
 
   test("a sign-in that renews several accounts renews the one asked for when it is among them", async () => {
     (runAuthFlowDetailed as Mock).mockResolvedValue({
-      accountId: "sam@example.org",
       accountIds: ["sam@example.org", "maya@example.org"],
     });
 
@@ -145,7 +143,6 @@ describe("reauth member routing", () => {
 
   test("a sign-in that renews only other accounts is refused before anything is finalized", async () => {
     (runAuthFlowDetailed as Mock).mockResolvedValue({
-      accountId: "sam@example.org",
       accountIds: ["sam@example.org", "lee@example.org"],
     });
 
