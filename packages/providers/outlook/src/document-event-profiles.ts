@@ -16,6 +16,46 @@
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
 /**
+ * The output revision from which an Outlook Email record carries the id of
+ * its folder.
+ */
+export const OUTLOOK_EMAIL_OUTPUT_REVISION = 2;
+
+/** Profile path of the folder an Outlook message sits in. */
+export const OUTLOOK_EMAIL_FOLDER_FIELD = "extra.folderId";
+
+export const outlookEmailDocumentEventProfile: DocumentEventProfile = {
+  documentTypes: ["email", "attachment"],
+  // The sender and every To, Cc and Bcc recipient by lowercased address;
+  // addresses and phone numbers in the body are mentions.
+  personRoles: ["sender", "recipient", "mentioned"],
+  metadataFields: [
+    {
+      path: OUTLOOK_EMAIL_FOLDER_FIELD,
+      type: "string",
+      description:
+        "Graph's own id for the mail folder the message sits in. An id stays the same when its folder is renamed or moved; moving the message itself makes it a new record. Opaque: never shown to a person. Attachment documents carry none; an attachment is filed with its message.",
+      filter: {
+        capability: "tree",
+        minVersion: OUTLOOK_EMAIL_OUTPUT_REVISION,
+        scope: "global",
+        noun: { one: "folder", many: "folders" },
+        levels: [{ one: "folder", many: "folders" }],
+        picker: "tree",
+        inside: { one: "folder", many: "folders" },
+      },
+    },
+  ],
+  // A message involves whoever sent it and whoever it was addressed to, each
+  // by address; nothing is read from the rest of its conversation.
+  personFilter: {
+    minVersion: OUTLOOK_EMAIL_OUTPUT_REVISION,
+    roles: ["sender", "recipient"],
+    identifiers: ["email", "domain"],
+  },
+};
+
+/**
  * The Outlook Calendar output revision. Every stored event already carries
  * the id of its calendar, so the calendar filter reads records of any
  * revision.

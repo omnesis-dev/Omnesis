@@ -14091,6 +14091,16 @@
       "reason": "The name Google Drive gives every account's root folder; a product label, not a person or corpus data."
     },
     {
+      "value": "Deleted Items",
+      "paths": ["packages/providers/outlook/src/mail-filter.test.ts"],
+      "reason": "The name Outlook gives every mailbox's deleted-items folder; a product label, not a person or corpus data."
+    },
+    {
+      "value": "Junk Email",
+      "paths": ["packages/providers/outlook/src/mail-filter.test.ts"],
+      "reason": "The name Outlook gives every mailbox's junk folder; a product label, not a person or corpus data."
+    },
+    {
       "value": "Maya Reeves",
       "paths": [
         "evals/universes/repository-filters/cast.json",

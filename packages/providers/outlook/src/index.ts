@@ -26,7 +26,10 @@ import { OutlookCalendarSource } from "./outlook-calendar.js";
 import {
   OUTLOOK_CALENDAR_FIELD,
   OUTLOOK_CALENDAR_OUTPUT_REVISION,
+  OUTLOOK_EMAIL_FOLDER_FIELD,
+  OUTLOOK_EMAIL_OUTPUT_REVISION,
   outlookCalendarDocumentEventProfile,
+  outlookEmailDocumentEventProfile,
 } from "./document-event-profiles.js";
 import { validateOutlookEmailCursor } from "./outlook-types.js";
 import { validateOneDriveCursor } from "./onedrive-types.js";
@@ -42,7 +45,7 @@ export {
 export { OutlookEmailSource } from "./outlook-email.js";
 export { OneDriveSource } from "./onedrive.js";
 export { OutlookCalendarSource } from "./outlook-calendar.js";
-export { OUTLOOK_CALENDAR_FIELD } from "./document-event-profiles.js";
+export { OUTLOOK_CALENDAR_FIELD, OUTLOOK_EMAIL_FOLDER_FIELD } from "./document-event-profiles.js";
 export { OUTLOOK_CALENDAR_EVENTS_TABLE } from "./outlook-calendar-schema.js";
 export { outlookCredentialsSpec } from "./credentials-spec.js";
 export {
@@ -211,13 +214,16 @@ export default defineProvider<MicrosoftContext>({
         url: outlookIconUrl,
       },
       contract: {
-        outputRevision: 1,
+        outputRevision: OUTLOOK_EMAIL_OUTPUT_REVISION,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
         state: outlookEmailStateSpec,
         requires: ["state-envelope"],
       },
+      documentEventProfile: outlookEmailDocumentEventProfile,
+      resyncCost:
+        "This reads every message in the mailbox again from Outlook, one folder at a time, and then fetches each message's body.",
       async create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
         const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
           defaultEnabled: true,
@@ -230,7 +236,10 @@ export default defineProvider<MicrosoftContext>({
           dataCutoff,
           { attachmentConfig, extractAttachment: host?.extractAttachment },
         );
-        return { sync: (cursor) => source.sync(validateOutlookEmailCursor(cursor)) };
+        return withFilterLists(
+          { sync: (cursor) => source.sync(validateOutlookEmailCursor(cursor)) },
+          { [OUTLOOK_EMAIL_FOLDER_FIELD]: () => source.listFolderItems() },
+        );
       },
     },
     {

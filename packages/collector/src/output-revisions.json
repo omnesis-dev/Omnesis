@@ -170,8 +170,11 @@
     }
   },
   "outlook-email": {
-    "revision": 1,
-    "filters": {}
+    "revision": 2,
+    "filters": {
+      "extra.folderId": 2,
+      "people": 2
+    }
   },
   "paperless-documents": {
     "revision": 1,

@@ -3,6 +3,7 @@
 
 import realOutlook, {
   OUTLOOK_CALENDAR_FIELD,
+  OUTLOOK_EMAIL_FOLDER_FIELD,
   OneDriveSource,
   OutlookCalendarSource,
   validateOneDriveCursor,
@@ -15,7 +16,7 @@ import {
   resolvePerson,
   syncFromFixture,
 } from "@omnesis/providers-synth-common";
-import { loadEmails, mapEmail } from "./fixtures.js";
+import { emailFolderItems, loadEmails, mapEmail } from "./fixtures.js";
 import { loadOneDriveItems, syntheticOneDriveGraph } from "./onedrive-fixtures.js";
 import { loadCalendarEvents, syntheticCalendarGraph } from "./calendar-fixtures.js";
 
@@ -121,17 +122,23 @@ export default defineProvider<Record<string, never>>({
     return {
       ...s,
       // The double drives its own cursor; the real source's decoder does not
-      // know it. Inheriting the declaration refuses that cursor on the next tick.
-      contract: undefined,
+      // know it, so only the output revision is inherited.
+      contract: { outputRevision: s.contract?.outputRevision },
       async create({ sourceId, providerId }) {
         const entries = loadEmails();
-        return {
-          async sync(cursor) {
-            return syncFromFixture(entries, cursor, (e) => mapEmail(e, { sourceId, providerId }), {
-              sourceId,
-            });
+        return withFilterLists(
+          {
+            async sync(cursor) {
+              return syncFromFixture(
+                entries,
+                cursor,
+                (e) => mapEmail(e, { sourceId, providerId }),
+                { sourceId },
+              );
+            },
           },
-        };
+          { [OUTLOOK_EMAIL_FOLDER_FIELD]: () => emailFolderItems(entries) },
+        );
       },
     };
   }),
