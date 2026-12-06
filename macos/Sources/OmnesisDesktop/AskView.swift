@@ -182,12 +182,11 @@ private struct DesktopAskContent: View {
                 do { try await Task.sleep(for: DesktopChat.modelRecheckInterval) } catch { break }
                 await chat.checkModel(context.api)
             }
-            await art
-        }
-        .task(id: chat.model?.providerId) {
             // Local and custom backends have no brand mark.
-            guard let context, let providerId = chat.model?.providerId, !["local", "none", "http"].contains(providerId) else { return }
-            await artwork.loadProviderMark(providerId, from: context.api)
+            if let providerId = chat.model?.providerId, !["local", "none", "http"].contains(providerId) {
+                await artwork.loadProviderMark(providerId, from: context.api)
+            }
+            await art
         }
         .task(id: engine.sessionId) {
             // Queued follow-ups and the agent's open question come from the conversation's controls.
