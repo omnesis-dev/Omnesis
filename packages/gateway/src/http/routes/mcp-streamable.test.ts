@@ -2528,4 +2528,59 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       expect(plugin.instructions).toContain("omnesis watches wait");
     });
   });
+
+  describe("a watch request the service cannot honour as asked", () => {
+    async function pauseFailingWith(error: ConnectionWatchError) {
+      const built = appFixture(service(), {
+        connectionWatches: {
+          setPaused: async () => {
+            throw error;
+          },
+        } as unknown as ConnectionWatchService,
+      });
+      closeables.push(built.runtime);
+      const { client, transport } = await connect(
+        built.app,
+        watchesToken,
+        "2026-07-28",
+        DECLARES_EVENTS,
+      );
+      closeables.push(client, transport);
+      return client.callTool({
+        name: "update_watch",
+        arguments: { watchId: "watch-fictional", paused: true },
+      });
+    }
+
+    it("tells the agent why, in the service's own sentence", async () => {
+      const result = await pauseFailingWith(
+        new ConnectionWatchError("conflict", "Only an approved watch can be paused or resumed."),
+      );
+      expect(result.isError).toBe(true);
+      const text = JSON.stringify(result.content);
+      expect(text).toContain("Only an approved watch can be paused or resumed.");
+      expect(text).not.toContain("requestId");
+    });
+
+    it("keeps the request id sentence for a request id that names another watch", async () => {
+      const result = await pauseFailingWith(
+        new ConnectionWatchError(
+          "request_conflict",
+          "This request id already names a different watch.",
+        ),
+      );
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(
+        "This requestId already names a different watch. Use a new requestId.",
+      );
+    });
+
+    it("says a watch still compiling cannot change yet", async () => {
+      const result = await pauseFailingWith(
+        new ConnectionWatchError("compiling", "This watch is still compiling."),
+      );
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("This watch is still compiling");
+    });
+  });
 });

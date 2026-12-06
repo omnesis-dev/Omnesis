@@ -1588,10 +1588,14 @@ function asWatchToolError(error: unknown): unknown {
       return new McpWatchToolError(
         "Omnesis could not compile the watch right now. Try again in a minute with the same requestId.",
       );
-    case "conflict":
+    case "request_conflict":
       return new McpWatchToolError(
         "This requestId already names a different watch. Use a new requestId.",
       );
+    case "conflict":
+      // The watch service's own fixed sentences, saying why the request cannot
+      // be honoured as asked.
+      return new McpWatchToolError(error.message);
     case "limit":
       return new McpWatchToolError(
         "This connection has reached its limit of watches. Delete one before creating another.",

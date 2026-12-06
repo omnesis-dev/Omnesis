@@ -2723,6 +2723,31 @@ describe("a watch's instructions", () => {
     expect(h.instructionChanges).toHaveLength(1);
   });
 
+  it("says why a pause cannot be honoured, in a sentence for the agent", async () => {
+    const pending = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    await expect(h.service.setPaused(maya, pending.watchId, true)).rejects.toMatchObject({
+      code: "conflict",
+      message: "Only an approved watch can be paused or resumed.",
+    });
+  });
+
+  it("reports Watches turned off while a create compiled as unavailable, not as a request id clash", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    const creating = h.service.create(maya, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "lab-off",
+    });
+    const settled = expect(creating).rejects.toMatchObject({ code: "unavailable" });
+    await vi.waitFor(() => expect(h.compileCalls).toBeGreaterThan(0));
+    h.enabled = false;
+    release();
+    await settled;
+  });
+
   it("takes no change while the watch waits for approval, nor from another connection", async () => {
     const pending = await h.service.create(maya, {
       condition: "A readout lands.",

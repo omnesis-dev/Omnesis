@@ -223,8 +223,13 @@ export type ConnectionWatchErrorCode =
   | "busy"
   /** No model is assigned to compile watches; retrying cannot help until the owner assigns one. */
   | "no_compiler"
-  /** The request cannot be honoured as asked, and an unchanged retry will not help. */
+  /**
+   * The request cannot be honoured as asked, and an unchanged retry will not
+   * help. The message is a fixed sentence saying why, written for the agent.
+   */
   | "conflict"
+  /** The request id already names a different watch of this connection. */
+  | "request_conflict"
   /** The connection already keeps {@link MAX_CONNECTION_WATCHES} standing watches. */
   | "limit"
   /** A field is out of bounds. */
@@ -1102,7 +1107,13 @@ export class ConnectionWatchService {
           refusalAnswerTaskId ?? undefined,
         );
       case "conflict":
-        throw new ConnectionWatchError("conflict", result.because);
+        if (result.reason === "disabled") {
+          throw new ConnectionWatchError("unavailable", "Watches are unavailable.");
+        }
+        throw new ConnectionWatchError(
+          "request_conflict",
+          "This request id already names a different watch.",
+        );
       case "unarmed":
       case "installed": {
         const created = this.viewOne(keeper, result.watch);
