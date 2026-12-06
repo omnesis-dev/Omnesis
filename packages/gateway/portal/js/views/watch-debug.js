@@ -19,9 +19,8 @@
  * experimental mode, so a miss is read as "this install has no such watch"
  * rather than as a failure of the read.
  *
- * State is **refreshed on demand**, never tailed. One read, one moment, stated
- * on the page — so nothing on the canvas can belong to a different instant from
- * anything else on it.
+ * State refreshes as one snapshot while the page is visible. Selecting a
+ * historical event pauses automatic refresh, preserving the moment being read.
  */
 
 import { html } from "htm/preact";
@@ -29,6 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { getWatchV2Watch, getWatchV2WatchState, listWatchV2Watches } from "../api.js";
 import { navigate } from "../lib/router.js";
+import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { layoutWatchDag, readWatchDag } from "../lib/watch-dag.js";
 import {
   cellsForKey,
@@ -75,6 +75,8 @@ function WatchPicker() {
   const [error, setError] = useState(null);
   const [journalHead, setJournalHead] = useState(null);
   const generation = useRef(0);
+  const [refresh, setRefresh] = useState(0);
+  useVisiblePoll(() => setRefresh((count) => count + 1), 5_000);
 
   useEffect(() => {
     const current = ++generation.current;
@@ -98,7 +100,7 @@ function WatchPicker() {
     return () => {
       if (generation.current === current) generation.current += 1;
     };
-  }, []);
+  }, [refresh]);
 
   if (loading) return html`<div class="debug-loading">Loading watches…</div>`;
   if (error) return html`<div class="debug-error" role="alert">${error}</div>`;
@@ -197,7 +199,7 @@ function Liveness({ watch, journalHead }) {
           <span
             class="watch-liveness-behind"
             title="This watch has not read that many journal events yet, so what it holds is not the whole story."
-            >${live.behind} behind</span
+            >Catching up: ${live.behind} new items</span
           >`}
   </span>`;
 }
@@ -279,6 +281,8 @@ function WatchDefinitionRoute({ watchId, seq }) {
       stateGeneration.current += 1;
     };
   }, [refreshState]);
+
+  useVisiblePoll(refreshState, 5_000, { enabled: seq === null });
 
   // Escape closes the pane, which is the reflex a slide-in panel earns. A pane
   // opened on an event closes by navigating, because that is where its

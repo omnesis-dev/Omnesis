@@ -76,6 +76,9 @@ class ModelManagementTest {
         assertEquals("embed", ModelManagement.catalogRole("embedder"))
         assertEquals("agent", ModelManagement.catalogRole("agent"))
         assertEquals("agent", ModelManagement.catalogRole("privacy-reviewer"))
+        assertEquals("agent", ModelManagement.catalogRole("watch-compiler"))
+        assertEquals("Watch compiler", ModelManagement.roleLabel("watch-compiler"))
+        assertTrue(ModelManagement.VERIFIABLE_ROLES.contains("watch-compiler"))
         assertEquals("agent", ModelManagement.catalogRole("watch-judge"))
         assertEquals("transcribe", ModelManagement.catalogRole("transcriber"))
         // OCR has no catalog role — only backend models / clear apply to it.

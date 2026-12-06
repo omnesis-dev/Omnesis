@@ -66,6 +66,7 @@ export interface CompilePortRequest {
   readonly authoredBy: WatchV2Author;
   /** Which agent asked, when one did. Recorded on the run, never shown to the compiler. */
   readonly requester?: WatchCompileRequester;
+  readonly conversationKey?: string;
   /** The watch this compile rewrites, when it replaces one. */
   readonly replaces?: string;
   /**
@@ -186,7 +187,7 @@ function chatModel(
 ): ChatModel {
   let turn = 0;
   return {
-    name: backend.name ?? "background-agent",
+    name: backend.name ?? "watch-compiler",
     async complete(messages: readonly ChatMessage[]) {
       const prompt = messages.map((m) => `<|${m.role}|>\n${m.content}`).join("\n\n");
       const text = await backend.complete(prompt, { maxTokens: 8_000 });
@@ -358,6 +359,7 @@ export function createCompilePort(
     ontology,
     authoredBy,
     requester,
+    conversationKey,
     replaces,
     compileOnly,
     withoutBacktest,
@@ -369,6 +371,7 @@ export function createCompilePort(
         request,
         authoredBy,
         ...(requester === undefined ? {} : { requester }),
+        ...(conversationKey === undefined ? {} : { conversationKey }),
         ...(replaces === undefined ? {} : { replaces }),
         ...(compileOnly === undefined ? {} : { compileOnly }),
         ...(withoutBacktest === undefined ? {} : { withoutBacktest }),

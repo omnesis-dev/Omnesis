@@ -51,6 +51,7 @@ export const CONFIG_DEFAULTS = {
   backupRetention: {
     preUpdateCount: 2,
   },
+  locale: "auto",
   releaseCheck: true,
   telemetry: {
     enabled: true,
@@ -378,6 +379,7 @@ export const CONFIG_DEFAULTS = {
       idleEvaluateIntervalMs: 30_000,
       eventsPerWatch: 200,
       traceRetained: 2_000,
+      maxAutoApprovedFiringsPerDay: 10,
       promptPeople: 200,
       compileTimeoutMs: 180_000,
       judge: {
@@ -550,6 +552,7 @@ export const NO_STATIC_DEFAULT_PATHS: readonly string[] = [
   "/gateway/watchV2/idleEvaluateIntervalMs",
   "/gateway/watchV2/eventsPerWatch",
   "/gateway/watchV2/traceRetained",
+  "/gateway/watchV2/maxAutoApprovedFiringsPerDay",
   "/gateway/watchV2/compileTimeoutMs",
   "/gateway/watchV2/promptPeople",
   "/gateway/watchV2/compileReasoningTokens",

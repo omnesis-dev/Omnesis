@@ -8,7 +8,7 @@ extension ModelManagement {
     /// These capabilities issue chat-model requests. Embeddings, speech and
     /// OCR use distinct inference paths that do not carry reasoning settings.
     static let behaviorRoles: Set<String> = [
-        "agent", "privacy-reviewer", "background-agent", "watch-judge",
+        "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge",
         "entailment-verifier",
     ]
 

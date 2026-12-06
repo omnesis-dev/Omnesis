@@ -11,6 +11,8 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
@@ -96,7 +98,7 @@ abstract class VerifyPlayReleasePolicy : DefaultTask() {
     abstract val mergedManifest: RegularFileProperty
 
     @get:Input
-    abstract val runtimeConfigurationName: Property<String>
+    abstract val runtimeComponents: ListProperty<String>
 
     /** The release variant's generated BuildConfig sources. */
     @get:InputFiles
@@ -109,14 +111,25 @@ abstract class VerifyPlayReleasePolicy : DefaultTask() {
         check(Regex("""\bboolean CLOUD_RELAY_PUBLIC_CERT_CHECK = true;""").containsMatchIn(buildConfig.single().readText())) {
             "A release build must never skip the cloud relay public-certificate check"
         }
+        check(Regex("""\bboolean CONVERSATION_RECORDING_ENABLED = false;""").containsMatchIn(buildConfig.single().readText())) {
+            "Play builds must disable experimental conversation recording"
+        }
         val manifest = mergedManifest.get().asFile.readText()
         check("android.permission.READ_CALL_LOG" !in manifest) {
             "Play release manifest must not request android.permission.READ_CALL_LOG"
         }
-        val components = project.configurations
-            .getByName(runtimeConfigurationName.get())
-            .incoming.resolutionResult.allComponents
-            .map { it.id.displayName }
+        check("android.permission.RECORD_AUDIO" in manifest) {
+            "Play voice notes and dictation must retain microphone permission"
+        }
+        for (excluded in listOf(
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+            "dev.omnesis.android.feature.recording.RecordingForegroundService",
+            "dev.omnesis.android.feature.recording.RecordingStartActivity",
+            "dev.omnesis.android.feature.recording.RecordingTileService",
+        )) {
+            check(excluded !in manifest) { "Play manifest must exclude conversation recording: $excluded" }
+        }
+        val components = runtimeComponents.get()
         check(components.none { it.contains("feature-call-log", ignoreCase = true) }) {
             "Play release runtime must not contain :feature-call-log: ${components.joinToString()}"
         }
@@ -177,7 +190,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.8.1"
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The UI journeys (src/androidTest, run by scripts/run-mobile-journeys.sh)
         // each start from a fresh install: the orchestrator runs every test in its
@@ -202,9 +215,11 @@ android {
     productFlavors {
         create("play") {
             dimension = "distribution"
+            buildConfigField("boolean", "CONVERSATION_RECORDING_ENABLED", "false")
         }
         create("full") {
             dimension = "distribution"
+            buildConfigField("boolean", "CONVERSATION_RECORDING_ENABLED", "true")
         }
     }
 
@@ -384,8 +399,19 @@ androidComponents {
             mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
             buildConfigSources.from(layout.buildDirectory.dir("generated/source/buildConfig/play/release"))
             dependsOn("generatePlayReleaseBuildConfig")
-            runtimeConfigurationName.set("${variant.name}RuntimeClasspath")
+            runtimeComponents.set(
+                configurations.getByName("${variant.name}RuntimeClasspath").incoming.resolutionResult.rootComponent.map { root ->
+                    val names = linkedSetOf<String>()
+                    fun visit(component: org.gradle.api.artifacts.result.ResolvedComponentResult) {
+                        if (!names.add(component.id.displayName)) return
+                        component.dependencies.filterIsInstance<ResolvedDependencyResult>().forEach { visit(it.selected) }
+                    }
+                    visit(root)
+                    names.toList()
+                },
+            )
             dependsOn("verifyPlayReleaseShortcuts")
         }
+        tasks.matching { it.name == "bundlePlayRelease" }.configureEach { dependsOn("verifyPlayReleasePolicy") }
     }
 }

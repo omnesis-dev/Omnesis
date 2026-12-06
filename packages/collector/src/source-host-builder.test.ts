@@ -331,3 +331,78 @@ describe("document previews", () => {
     expect((provider as unknown as Record<string, unknown>).previews).toBeUndefined();
   });
 });
+
+describe("known document ID presence", () => {
+  it("binds provider/source, exposes only requested IDs and bounds each query", async () => {
+    const configDir = tempConfigDir();
+    try {
+      const checkExistingExternalIds = vi.fn(async () => ["canonical", "unrequested"]);
+      const host = buildSourceHost({
+        ...inputs(configDir),
+        sourceId: "acme-mail:person@example.com",
+        sourceType: "acme-mail",
+        providerId: "acme:person@example.com",
+        declaresAnalytics: false,
+        gateway: { checkExistingExternalIds } as unknown as GatewayClient,
+      });
+      expect(await host.checkExistingExternalIds!(["canonical", "canonical", "missing"])).toEqual([
+        "canonical",
+      ]);
+      expect(checkExistingExternalIds).toHaveBeenCalledWith(
+        "acme:person@example.com",
+        "acme-mail:person@example.com",
+        ["canonical", "missing"],
+      );
+      expect(await host.checkExistingExternalIds!([])).toEqual([]);
+      await expect(
+        host.checkExistingExternalIds!(Array.from({ length: 501 }, (_, i) => `id-${i}`)),
+      ).rejects.toThrow("500");
+      expect(checkExistingExternalIds).toHaveBeenCalledOnce();
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+});
+
+it("version proof is source-bound, bounded and keeps an immutable import policy", async () => {
+  const configDir = tempConfigDir();
+  try {
+    const policy = { maxAge: "1d" };
+    const checkExistingDocumentVersions = vi.fn(async (): Promise<string[] | undefined> => [
+      "canonical",
+      "unrequested",
+    ]);
+    const host = buildSourceHost({
+      ...inputs(configDir),
+      sourceId: "acme-mail:person@example.com",
+      sourceType: "acme-mail",
+      declaresAnalytics: false,
+      importPolicy: policy,
+      gateway: { checkExistingDocumentVersions } as unknown as GatewayClient,
+    });
+    policy.maxAge = "2d";
+    expect(host.importPolicy).toEqual({ maxAge: "1d" });
+    expect(Object.isFrozen(host.importPolicy)).toBe(true);
+    const version = { externalId: "canonical", contentHash: "expected-version" };
+    expect(await host.checkExistingDocumentVersions!([version, version])).toEqual(["canonical"]);
+    expect(checkExistingDocumentVersions).toHaveBeenCalledWith(
+      "acme:person@example.com",
+      "acme-mail:person@example.com",
+      [version],
+    );
+    checkExistingDocumentVersions.mockResolvedValueOnce(undefined);
+    expect(await host.checkExistingDocumentVersions!([version])).toBeUndefined();
+    await expect(
+      host.checkExistingDocumentVersions!([
+        version,
+        { ...version, contentHash: "another-version" },
+      ]),
+    ).rejects.toThrow("Conflicting");
+    await expect(
+      host.checkExistingDocumentVersions!(Array.from({ length: 501 }, () => version)),
+    ).rejects.toThrow("500");
+    expect(checkExistingDocumentVersions).toHaveBeenCalledTimes(2);
+  } finally {
+    rmSync(configDir, { recursive: true, force: true });
+  }
+});

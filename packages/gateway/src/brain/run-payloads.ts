@@ -687,6 +687,10 @@ export const cognitionSubscriptionCompileRunPayloadSchema = z
         z.object({ kind: z.literal("device"), deviceId: z.string().min(1) }).strict(),
       ])
       .optional(),
+    /** Opaque identity of the conversation that requested this compile. */
+    conversationKey: z.string().min(1).optional(),
+    /** Admin-only compiler explanations; these may quote evidence. */
+    refusalReasons: z.array(z.string()).optional(),
     /**
      * Which compile ran.
      *
@@ -705,6 +709,16 @@ export const cognitionSubscriptionCompileRunPayloadSchema = z
      * never reached an answer to validate — no model assigned, or a deadline.
      */
     attempts: z.number().int().min(0).optional(),
+    /** Bounded replay summary recorded by the compiler. */
+    backtest: z
+      .object({
+        days: z.number().nonnegative(),
+        events: z.number().int().nonnegative(),
+        firings: z.number().int().nonnegative(),
+        totalReaches: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
     /**
      * What about the request could not be written. Present only on a refusal;
      * these are the codes, not the reasons — a reason can quote the corpus the

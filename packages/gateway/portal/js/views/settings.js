@@ -18,6 +18,7 @@ import { WarningTriangle } from "../components/model-health.js";
 import { AttentionIcon } from "../components/attention-icon.js";
 import { settingsTabAttention } from "../lib/attention.js";
 import { TabBar } from "../components/tab-bar.js";
+import { SUPPORTED_LOCALES, localeName, t } from "../lib/i18n.js";
 import {
   settingsTabs,
   settingsTabAvailable,
@@ -34,6 +35,7 @@ const OmnesisMdView = lazy(() => import("./omnesis-md.js").then((m) => m.Omnesis
 const ModelsView = lazy(() => import("./models.js").then((m) => m.ModelsView));
 const AccessView = lazy(() => import("./access.js").then((m) => m.AccessView));
 const PoliciesView = lazy(() => import("./policies.js").then((m) => m.PoliciesView));
+const AccessApprovalHookPage = lazy(() => import("./access/approval-hook-entry.js").then((m) => m.AccessApprovalHookPage));
 const DevicesView = lazy(() => import("./devices.js").then((m) => m.DevicesView));
 const RelayView = lazy(() => import("./relay.js").then((m) => m.RelayView));
 const TailscaleView = lazy(() => import("./tailscale.js").then((m) => m.TailscaleView));
@@ -55,6 +57,7 @@ export function SettingsView({
   accessLevelId,
   accessNewLevel,
   accessConnect,
+  accessApprovalHook,
   pair,
   device,
   deviceAction,
@@ -68,6 +71,9 @@ export function SettingsView({
   attention = null,
   themePreference = "system",
   onThemeChange,
+  locale = "en",
+  localePreference = "auto",
+  onLocaleChange,
   onLogout,
 } = {}) {
   // The URL is the single source of truth for which tab is open — no mirrored
@@ -93,7 +99,8 @@ export function SettingsView({
         || accessLevelId
         || accessNewLevel
         || accessAuthorizationId
-        || accessConnect,
+        || accessConnect
+        || accessApprovalHook,
     );
     if (next === activeTab && !pageOpen) return;
     navigate(`/portal/settings/${next}`);
@@ -112,9 +119,15 @@ export function SettingsView({
           </p>
         </div>
         <div class="settings-actions">
-          <label class="settings-theme-control">Appearance
-            <select value=${themePreference} onChange=${(event) => onThemeChange?.(event.target.value)} aria-label="Appearance">
-              ${["system", "light", "dark"].map((value) => html`<option value=${value} selected=${themePreference === value}>${value[0].toUpperCase() + value.slice(1)}</option>`)}
+          <label class="settings-theme-control">${t("settings.language")}
+            <select value=${localePreference} onChange=${(event) => onLocaleChange?.(event.target.value)} aria-label=${t("settings.language")} data-locale=${locale}>
+              <option value="auto" selected=${localePreference === "auto"}>${t("settings.language.auto")} (${localeName(locale)})</option>
+              ${SUPPORTED_LOCALES.map((value) => html`<option value=${value} selected=${localePreference === value}>${localeName(value)}</option>`)}
+            </select>
+          </label>
+          <label class="settings-theme-control">${t("settings.appearance")}
+            <select value=${themePreference} onChange=${(event) => onThemeChange?.(event.target.value)} aria-label=${t("settings.appearance")}>
+              ${["system", "light", "dark"].map((value) => html`<option value=${value} selected=${themePreference === value}>${t(`settings.appearance.${value}`)}</option>`)}
             </select>
           </label>
           <button type="button" class="btn-secondary settings-logout-btn" onClick=${onLogout}>
@@ -123,6 +136,7 @@ export function SettingsView({
         </div>
       </div>
       <${TabBar}
+        revealActive
         label="Settings sections"
         style="margin-bottom:16px;"
         active=${activeTab}
@@ -152,7 +166,8 @@ export function SettingsView({
       ${page === "tailscale" && html`<${TailscaleView} />`}
       ${page === "connectivity" && html`<${RemoteAccessView} tailscaleEmbed=${tailscaleEmbed} />`}
       ${activeTab === "sweeps" && html`<${SweepsView} />`}
-      ${activeTab === "access" && html`<${AccessView}
+      ${activeTab === "access" && accessApprovalHook && html`<${AccessApprovalHookPage} />`}
+      ${activeTab === "access" && !accessApprovalHook && html`<${AccessView}
         authorizationId=${accessAuthorizationId ?? null}
         levelId=${accessLevelId ?? null}
         newLevel=${accessNewLevel ?? false}

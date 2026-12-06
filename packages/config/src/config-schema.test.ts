@@ -394,6 +394,7 @@ describe("validateConfig — happy paths", () => {
       inference: {
         assignments: {
           "background-agent": "codex/gpt-5.6-luna",
+          "watch-compiler": "codex/compiler-model",
           "watch-judge": "fireworks/accounts/fireworks/models/deepseek-v4-flash",
         },
       },
@@ -401,6 +402,7 @@ describe("validateConfig — happy paths", () => {
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.config.inference?.assignments?.["background-agent"]).toBe("codex/gpt-5.6-luna");
+      expect(res.config.inference?.assignments?.["watch-compiler"]).toBe("codex/compiler-model");
       expect(res.config.inference?.assignments?.["watch-judge"]).toBe(
         "fireworks/accounts/fireworks/models/deepseek-v4-flash",
       );

@@ -5764,6 +5764,40 @@ extension PreviewMocks {
         policyRevision: "policy-revision-example-001"
     )
 
+    static let subscriptionApprovalHighRateDetail = subscriptionApprovalReplayDetail(
+        PrivacyWatchFiringEstimate(
+            watchId: "watch-example", perDay: 24, basis: "firings",
+            samples: [.init(seq: 7, docId: "doc-example", title: "Fictional depot update")],
+            requiresOwnerApproval: true
+        )
+    )
+
+    static let subscriptionApprovalIncompleteReplayDetail = subscriptionApprovalReplayDetail(
+        PrivacyWatchFiringEstimate(
+            watchId: "watch-example", perDay: nil, basis: "nominations",
+            unavailableRevisions: 2, shortWindowDays: 0.2, requiresOwnerApproval: true
+        )
+    )
+
+    private static func subscriptionApprovalReplayDetail(
+        _ estimate: PrivacyWatchFiringEstimate
+    )
+        -> PrivacySubscriptionApprovalDetail {
+        let base = subscriptionApprovalDetail
+        return PrivacySubscriptionApprovalDetail(
+            id: base.id, subscriptionId: base.subscriptionId, workflowHandle: base.workflowHandle,
+            integration: base.integration, status: base.status,
+            interpretedCondition: base.interpretedCondition, interpretation: base.interpretation,
+            workflowId: base.workflowId, integrationDeviceId: base.integrationDeviceId,
+            integrationDevice: base.integrationDevice, workflow: base.workflow,
+            revisionId: base.revisionId, revision: base.revision,
+            createdAt: base.createdAt, expiresAt: base.expiresAt, resolvedAt: base.resolvedAt,
+            condition: base.condition, reaction: base.reaction,
+            categories: base.categories, policyRevision: base.policyRevision,
+            firingEstimate: estimate
+        )
+    }
+
     static let subscriptionApprovalRevisionDetail = PrivacySubscriptionApprovalDetail(
         id: "subscription-approval-northstar-revision-2",
         subscriptionId: subscriptionApprovalDetail.subscriptionId,

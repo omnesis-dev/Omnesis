@@ -607,6 +607,37 @@ data class PrivacySubscriptionApprovalSummary(
 )
 
 @Serializable
+data class PrivacyWatchFiringEstimate(
+    val watchId: String,
+    val perDay: Double? = null,
+    val basis: String,
+    val samples: List<PrivacyWatchFiringSample> = emptyList(),
+    val unavailableRevisions: Int? = null,
+    val shortWindowDays: Double? = null,
+    val requiresOwnerApproval: Boolean,
+) {
+    val explanation: String
+        get() = buildList {
+            if (perDay != null) {
+                val unit = if (basis == "nominations") "possible matches" else "firings"
+                add("Replay estimates ${String.format(java.util.Locale.ROOT, "%.1f", perDay)} $unit per day.")
+            } else {
+                add("The firing rate could not be estimated from the available history.")
+            }
+            if ((unavailableRevisions ?: 0) > 0) {
+                add("$unavailableRevisions historical document revisions were unavailable.")
+            }
+            if (shortWindowDays != null) {
+                add("The replay window is too short to establish a reliable daily rate.")
+            }
+            if (requiresOwnerApproval) add("Your confirmation is required before this watch starts.")
+        }.joinToString(" ")
+}
+
+@Serializable
+data class PrivacyWatchFiringSample(val seq: Long, val docId: String? = null, val title: String? = null)
+
+@Serializable
 data class PrivacySubscriptionApprovalDetail(
     val id: String,
     val subscriptionId: String,
@@ -654,6 +685,7 @@ data class PrivacySubscriptionApprovalDetail(
      */
     @Serializable(with = PrivacyWatchInstructionsSerializer::class)
     val instructions: PrivacyWatchInstructions? = null,
+    val firingEstimate: PrivacyWatchFiringEstimate? = null,
 )
 
 /**

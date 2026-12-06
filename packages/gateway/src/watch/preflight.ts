@@ -52,6 +52,8 @@ import {
   validateWatch,
   WatchEngine,
   type AnalyticsPort,
+  type DocumentTextReader,
+  type DocEvent,
   type JournalDocument,
   type JournalEvent,
   type Ontology,
@@ -163,6 +165,7 @@ export interface PreflightDeps {
   /** The analytics surface a row predicate is evaluated against. */
   readonly analytics: () => AnalyticsPort;
   /** The same scorer the runtime nominates on. */
+  readonly documentText?: DocumentTextReader;
   readonly recall: RecallScorer;
   /**
    * Whether recall can actually score.
@@ -248,6 +251,8 @@ export interface PreflightReport {
    * `wouldAsk` is where the rest of the answer would come from.
    */
   readonly firings: number;
+  /** Historical bodies no longer readable at their exact journal revision. */
+  readonly unavailableBodyRevisions?: number;
   /**
    * Nodes that broke, when any did.
    *
@@ -435,6 +440,7 @@ export async function preflight(
     );
   }
 
+  const unavailableBodies = new Set<string>();
   const judge = new CountingJudge();
   const engine = new WatchEngine({
     watch,
@@ -444,6 +450,16 @@ export async function preflight(
     ...(checked.types ? { valueTypes: checked.types } : {}),
     judge,
     recall: deps.recall,
+    ...(deps.documentText
+      ? {
+          documentText: async (document: DocEvent, terms: readonly string[]) => {
+            const text = await deps.documentText!(document, terms);
+            if (text === null)
+              unavailableBodies.add(`${document.docId}:${document.contentHash ?? ""}`);
+            return text;
+          },
+        }
+      : {}),
     // The same bounded lookup the host gives the engine, read ahead the same
     // way. Without it a `doc.indexed` event for a document written before the
     // window opened resolves to nothing, and the node decides on an absence
@@ -468,7 +484,7 @@ export async function preflight(
   // window would describe a watch's behaviour over a stretch it never saw.
   const ran = journal.slice(0, engine.eventsConsumed);
   const nodes = watch.nodes.map((node) =>
-    summariseNode(node, trace.records, reaches[node.id] ?? 0),
+    summariseNode(node, trace.records, reaches[node.id] ?? 0, deps.documentText !== undefined),
   );
   // A candidate that BROKE must never read as a candidate that caught nothing.
   // The engine contains a node failure and pauses rather than throwing, so
@@ -506,6 +522,7 @@ export async function preflight(
       },
       nodes,
       firings: trace.firings.length,
+      ...(unavailableBodies.size > 0 ? { unavailableBodyRevisions: unavailableBodies.size } : {}),
       ...(failures.length > 0 ? { failed: failures } : {}),
       judgeGated: judge.total > 0 && trace.firings.length === 0,
     },
@@ -532,6 +549,7 @@ function summariseNode(
   node: WatchNode,
   records: readonly TraceRecord[],
   wouldAsk: number,
+  hasBodyReader = false,
 ): PreflightNode {
   const mine = records.filter((record) => record.nodeId === node.id);
   const matched = mine.filter((record) => TOOK_IT_UP.has(record.transition)).length;
@@ -550,11 +568,10 @@ function summariseNode(
     );
   }
   if (node.type === "source.document_event" && node.recall?.lexical) {
-    // Worth saying every time: a lexical arm reads the journal event's title,
-    // and the journal carries no bodies. A zero here means the term is absent
-    // from titles, which is a much narrower claim than absent from the corpus.
     diagnostics.push(
-      "its lexical arm matches the event title only — the journal carries no bodies",
+      hasBodyReader
+        ? "its lexical arm matches the full body and title at the exact document revision; unavailable historical bodies are reported separately"
+        : "its lexical arm matches the event title only — the journal carries no bodies",
     );
   }
 

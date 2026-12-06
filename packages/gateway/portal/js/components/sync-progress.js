@@ -13,12 +13,11 @@
  */
 
 import { html } from "htm/preact";
+import { formatNumber } from "../lib/locale-format.js";
 
-const COUNT_FORMAT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-
-/** A count with thousands separators: 146246 → "146,246". */
+/** A count with the active language's thousands separators: 146246 → "146,246" in English. */
 export function fmtCount(n) {
-  return COUNT_FORMAT.format(n);
+  return formatNumber(n, { maximumFractionDigits: 0 });
 }
 
 const isCount = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;

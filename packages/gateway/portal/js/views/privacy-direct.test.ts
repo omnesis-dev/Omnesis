@@ -19,6 +19,9 @@ vi.mock("../api.js", () => ({
   getDirectAuditEvent: vi.fn(),
   listDirectAuditSessions: vi.fn(),
   listDirectSessionEvents: vi.fn(),
+  listPrivacyExchangeFeed: vi.fn(async () => ({ exchanges: [], nextCursor: null })),
+  listSubscriptionApprovals: vi.fn(async () => ({ approvals: [] })),
+  listWatchAgentActivity: vi.fn(async () => ({ items: [] })),
 }));
 
 vi.mock("../lib/router.js", () => ({
@@ -35,7 +38,9 @@ import { listDirectAuditSessions } from "../api.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { listDirectSessionEvents } from "../api.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { DirectAuditPane, DirectSessionDetailRoute } from "./audit/direct.js";
+import { DirectSessionDetailRoute } from "./audit/direct.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { AuditTimeline } from "./audit/timeline.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { navigate } from "../lib/router.js";
 
@@ -117,7 +122,7 @@ describe("Direct audit pane, mounted", () => {
   async function mountPane(props: Record<string, unknown> = {}) {
     await act(async () => {
       render(null, host);
-      render(h(DirectAuditPane, props), host);
+      render(h(AuditTimeline, { initialKind: "direct", ...props }), host);
     });
     await act(async () => {});
   }

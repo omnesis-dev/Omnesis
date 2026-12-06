@@ -39,6 +39,16 @@ describe("Settings header actions", () => {
     else globalThis.window = originalWindow;
   });
 
+  test("the approval hook detail selects Access, and its tab returns to the access inventory", async () => {
+    await act(async () => { render(h(SettingsView, { tab: "access", accessApprovalHook: true, experimental: false }), host); });
+    expect(host.querySelector(".config-tab.active")?.textContent).toBe("Access");
+    expect([...host.querySelectorAll(".config-tab")].map((entry) => entry.textContent?.trim())).not.toContain("Approval hook");
+    expect(host.querySelectorAll(".stub-settings-tab")).toHaveLength(1);
+    const tab = [...host.querySelectorAll<HTMLAnchorElement>(".config-tab")].find((entry) => entry.textContent?.trim() === "Access")!;
+    await act(() => tab.click());
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/access");
+  });
+
   const attention = (devices: number, access: number) => ({
     devices: { cloud: [], tailscale: [], count: devices },
     access: { requests: [], count: access },

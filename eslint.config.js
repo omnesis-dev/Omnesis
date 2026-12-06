@@ -86,7 +86,7 @@ export default tseslint.config(
       // against the declarations Claude Code writes beside an installed mod,
       // which the repository does not hold; `claude plugin validate` and
       // `claude plugin test` check them. Their pure logic is linted.
-      "plugins/omnesis-watches/hooks/register.ts",
+      "plugins/omnesis-claude/hooks/register.ts",
       "scripts/release/omnesis-watches/*.engine-test.ts",
     ],
   },

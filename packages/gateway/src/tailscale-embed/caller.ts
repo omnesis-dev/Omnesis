@@ -85,12 +85,14 @@ export function tailnetCallerAddress(caller: TailnetCaller): string {
 
 /**
  * The paths the public address may serve: what a cloud agent needs to connect
- * and sign in, the address a data source's sign-in redirects back to, and the
- * static files the sign-in page loads. Entries ending in "/" are prefixes.
+ * and sign in, privacy approval callbacks, the address a data source's
+ * sign-in redirects back to, and the static files the sign-in page loads.
+ * Entries ending in "/" are prefixes.
  * The helper refuses everything else before it reaches the gateway, and the
  * gateway refuses it again.
  */
 export const PUBLIC_PATHS: readonly string[] = [
+  "/privacy/approval-hook/decisions",
   "/mcp",
   "/mcp/",
   "/.well-known/omnesis-startup",

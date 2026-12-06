@@ -284,47 +284,39 @@ say who sent something on a source that declares no \`sender\` — the refusal a
 A field's \`spoken as:\` list maps what a request says onto what you must write. A phrasing
 is not itself a value: write the value it means.
 
-Its optional \`recall\` block nominates documents for a mandatory \`judge\`. Nomination is
-never firing: whatever nominates a document, the judge is the only thing that turns it
-into a signal, and a \`recall\` without a \`judge\` is an error. Recall has two arms and you
-may use either or both — they are OR-composed, and a document nominated by either is
-judged once. Only available on a semantically indexed source: nomination happens on the
-same clock as indexing, so an unindexed source never nominates at all. Either way a
-nomination arrives seconds after ingest, never instantly.
+Its optional \`recall\` block has semantic and lexical arms. Semantic recall needs
+an indexed source. Lexical recall reads the full document body and title and works
+on every document source, including notes and growing daily conversations.
 
-\`semantic\` is a \`query\` plus a \`threshold\`, frozen into the plan — start from 0.35. It
-captures meaning, and it is blind exactly where meaning is not the point.
+\`semantic\` is a \`query\` plus a \`threshold\`, frozen into the plan — start from 0.35.
+Use it for meaning; literal identifiers belong in lexical recall.
 
-\`lexical\` is a list of \`terms\` matched literally against the document's title. Declare
-\`token\` for a single word and \`phrase\` for several in order — the validator holds you to
-that, and a term with a space in it declared as a token is an error. Reach for it when the request turns on something an embedding cannot
-retrieve: a reference code, an order number, a serial, a proper noun the corpus rarely
-uses. A token like that scores near zero against a topical floor on the very document
-that mentions it.
+\`lexical\` is a list of literal \`terms\`. Declare \`match: "token"\` for a single
+word and \`match: "phrase"\` for several adjacent words. Matching ignores case and
+punctuation, but never stems words or invents synonyms. Prefer distinctive terms
+when the request permits; terms may also be common. Do
+not refuse a request just because its literal term occurs frequently. The compile
+replay estimates firing frequency and a high rate requires the owner's confirmation.
 
-A lexical term carries an obligation: it must be **distinctive**. A rare term is nearly
-free — it almost never matches, so the judge almost never wakes. A common one nominates a
-large share of the corpus and puts every one of those documents in front of a model. Terms
-appearing in a fifth of documents are rejected and terms appearing in a twentieth are
-flagged, so choose the token the request actually turns on rather than a word around it:
-the code itself, not the word around it.
+When the complete condition is just “a document contains this literal term”, set
+\`recall.lexical.exact: true\` and omit both semantic recall and the judge. The
+runtime proves the literal condition without calling a model.
+It fires only once per document, when the term first appears. Include both
+\`created\` and \`updated\` events so a growing day document or edited note can
+match later. Do not set exact when a term merely nominates documents for a richer
+condition or the output needs model extraction.
 
-If a request needs neither meaning nor a distinctive token — if the only way to satisfy it
-is to find an undistinctive word somewhere in some text — refuse. And if the condition can
-be stated structurally instead, with a source, a document type, a declared metadata field
-or a person, state it that way: a filter fires deterministically and wakes no model.
+Other recall conditions require a \`judge\` describing the remaining claim. The
+judge receives the title, body, document type, semantic time and person roles.
+Write propositions against that evidence, including body conditions when needed.
+Missing or ambiguous evidence means no. Do not infer ownership or authorship from
+something merely being in the corpus.
 
-**Write the \`proposition\` against what the judge is given, which is exactly this:**
-
-    { "docId": "<the document's id>", "title": "<the document's title>" }
-
-The host may attach structural fields and a revision-fenced body excerpt so the judge can
-spot a misleading title. Those are disambiguating context only: the proposition must still
-be proved by the title above, so the same plan remains valid on every Watch host. Not the
-body, not the sender, not a date — a judgement that needs any of those cannot be made. So
-state the claim in title terms. The judge is told that missing or ambiguous evidence means
-no. Do not infer ownership, authorship, tenancy, or relationships from the document merely
-being in the operator's corpus.
+Check the request for mutually contradictory constraints before compiling. Interpret
+source metadata using its declared values and meanings: if a source describes self-authored
+items as sent, “received from my own address” conflicts with that direction. Explain
+that conflict plainly and ask which meaning is intended rather than producing an
+impossible filter or treating a zero-match replay as proof that it works.
 
 In \`output_map\`, \`$e.<path>\` reads the event, \`$e.people[role=sender].personId\` reads a
 role, and \`$judge.<field>\` reads the judge's structured output.

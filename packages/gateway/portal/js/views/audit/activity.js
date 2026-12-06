@@ -1,17 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-/**
- * The Privacy landing: what is waiting on you, then what left this machine.
- *
- * Anything pending is pinned at the top as a full review card — the exact held
- * answer, the reason Omnesis paused, and both decisions inline — because a
- * pending item is an exchange, and putting it behind a separate tab is what
- * hides it. Below it the flat feed, newest first, one row per exchange. Rows
- * are grouped by workflow with a quiet rule rather than collapsed into a
- * conversation: a collapsed row's title, time and status each describe a
- * different event.
- */
+/** Reusable Answer rows, pending review cards and standalone approval details. The shared Audit timeline owns filters, pagination and day grouping. */
 
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -20,29 +10,19 @@ import {
   approvePrivacyApproval,
   denyPrivacyApproval,
   getPrivacyApproval,
-  listPrivacyExchangeFeed,
 } from "../../api.js";
-import { LoadMore } from "../../components/load-more.js";
 import { Loading } from "../../components/loading.js";
-import { Segmented } from "../../components/segmented.js";
-import { usePortalSignal } from "../../lib/portal-signals.js";
 import { navigate } from "../../lib/router.js";
-import { useCursorPage } from "../../lib/use-cursor-page.js";
 import {
   errorMessage,
   formatPrivacyDate,
-  formatPrivacyDayHeading,
   formatPrivacyRelativeDate,
   formatPrivacyTimeOfDay,
-  privacyCollection,
   privacyDateTimeAttribute,
-  privacyDayKey,
 } from "../shared/privacy-vocabulary.js";
 import { PrivacyCitationList } from "./citations.js";
 import {
   CallerMark,
-  PRIVACY_FEED_FILTERS,
-  PrivacyActivityLoadFailure,
   PrivacyActor,
   PrivacyAnswerContent,
   PrivacyFeedOutcome,
@@ -52,21 +32,12 @@ import {
   externalAgentNarrativeName,
   privacyApprovalDocument,
   privacyFailureDiagnostics,
-  privacyFeedFilterMatches,
   privacyPauseCopy,
   privacyResolutionCopy,
   reviewFindings,
 } from "./shared.js";
 
-/**
- * How many pending exchanges get a full review card. Pending items are few by
- * construction — they expire — but the cap keeps one runaway integration from
- * turning the landing page into an unreadable stack, and the rest stay visible
- * as feed rows carrying the "Needs your review" chip.
- */
-const MAX_PINNED_REVIEWS = 5;
-
-function isPendingReview(exchange) {
+export function isPendingReview(exchange) {
   return exchange?.outcome === "needs_review" && exchange?.approval?.status === "pending";
 }
 
@@ -153,7 +124,7 @@ export function PrivacyReviewCard({
 }
 
 /** The instant a row is filed under: when it concluded, else when it began. */
-function privacyFeedRowInstant(exchange) {
+export function privacyFeedRowInstant(exchange) {
   return exchange?.sharedAt ?? exchange?.resolvedAt ?? exchange?.createdAt ?? null;
 }
 
@@ -166,10 +137,10 @@ function privacyFeedRowInstant(exchange) {
  * read as a sequence, where twelve rows each saying "yesterday" are not. The
  * full instant stays on the element for anyone who hovers or reads the markup.
  */
-export function PrivacyFeedRow({ exchange }) {
+export function PrivacyFeedRow({ exchange, instant = privacyFeedRowInstant(exchange) }) {
   const agentName = externalAgentNarrativeName(exchange);
   const href = exchangeDetailPath(exchange.conversationId, exchange.taskId);
-  const at = privacyFeedRowInstant(exchange);
+  const at = instant;
   // The chip already says an answer failed; this says which failure it was, so
   // a run of failed rows is legible as one cause or several without opening
   // each one.
@@ -207,60 +178,6 @@ export function PrivacyFeedRow({ exchange }) {
 }
 
 /**
- * The feed, cut into the days it happened on, newest first.
- *
- * Grouping by day is the one heading this list can carry without breaking what
- * it is: the feed is read as a chronology, and a day boundary is part of that
- * chronology rather than a second axis laid across it. Which workflow a row
- * belongs to — the cut that would break it — stays on the row's detail page.
- */
-export function privacyFeedDays(exchanges) {
-  const days = [];
-  const byKey = new Map();
-  for (const exchange of exchanges) {
-    const at = privacyFeedRowInstant(exchange);
-    const key = privacyDayKey(at);
-    let day = byKey.get(key);
-    if (!day) {
-      day = { key, heading: formatPrivacyDayHeading(at), exchanges: [] };
-      byKey.set(key, day);
-      days.push(day);
-    }
-    day.exchanges.push(exchange);
-  }
-  return days;
-}
-
-/**
- * Every exchange, newest first, under the day it happened on.
- *
- * `filter` is what the reader narrowed to, and it changes what an empty list
- * means: with nothing filtered out, an empty feed says nothing has ever left
- * this machine; under a filter it says only that this page of activity holds
- * none of that kind, which is a different and much smaller claim.
- */
-export function PrivacyExchangeFeed({ exchanges, filter = "all" }) {
-  if (exchanges.length === 0) {
-    return html`<div class="privacy-empty-state">
-      ${filter === "all"
-        ? html`<strong>Nothing has left this machine</strong>
-            <span>Every question an external agent asks Omnesis appears here, with what was shared.</span>`
-        : html`<strong>No matching activity</strong>
-            <span>Nothing in the activity loaded so far has this status. Load older activity to look further back.</span>`}
-    </div>`;
-  }
-  return html`<div class="privacy-feed">
-    ${privacyFeedDays(exchanges).map((day) => html`<section class="privacy-feed-day" key=${day.key}>
-      <h3 class="privacy-feed-day-heading">${day.heading}</h3>
-      ${day.exchanges.map((exchange) => html`<${PrivacyFeedRow}
-        key=${exchange.taskId}
-        exchange=${exchange}
-      />`)}
-    </section>`)}
-  </div>`;
-}
-
-/**
  * Shapes a pending feed exchange like the approval detail used by the card.
  */
 export function pinnedApprovalRecord(exchange) {
@@ -287,7 +204,7 @@ export function pinnedApprovalRecord(exchange) {
   };
 }
 
-function PrivacyPendingReviews({ exchanges, onResolved }) {
+export function PrivacyPendingReviews({ exchanges, onResolved }) {
   const [busy, setBusy] = useState(null);
   const [errors, setErrors] = useState({});
 
@@ -327,98 +244,6 @@ function PrivacyPendingReviews({ exchanges, onResolved }) {
       />`;
     })}
   </section>`;
-}
-
-/**
- * The status filter, and a tally of what each option would leave on screen.
- *
- * The tallies count the activity that has been loaded, which is what the list
- * below can show — a number drawn from the whole ledger would promise rows the
- * filter cannot produce until more pages are fetched.
- */
-function PrivacyFeedFilter({ value, onChange, exchanges }) {
-  const options = PRIVACY_FEED_FILTERS.map((option) => ({
-    ...option,
-    count: exchanges.filter((exchange) => privacyFeedFilterMatches(option.value, exchange)).length,
-  }));
-  return html`<${Segmented}
-    className="privacy-feed-filter"
-    options=${options}
-    value=${value}
-    onChange=${onChange}
-  />`;
-}
-
-export function PrivacyActivityPane() {
-  const [resolution, setResolution] = useState(null);
-  const [filter, setFilter] = useState("all");
-  const page = useCursorPage({
-    resetKey: "privacy-exchange-feed",
-    pageSize: 50,
-    loadPage: async ({ limit, cursor }) => {
-      const payload = await listPrivacyExchangeFeed({ limit, cursor });
-      const items = privacyCollection(payload, "exchanges");
-      if (!items) throw new Error("Activity feed response was incomplete.");
-      return { items, nextCursor: payload.nextCursor ?? null };
-    },
-    itemKey: (item) => item.taskId,
-  });
-  // A held answer arriving or decided elsewhere moves the pinned reviews at once.
-  usePortalSignal("answers", page.refresh);
-
-  const pending = page.items.filter(isPendingReview).slice(0, MAX_PINNED_REVIEWS);
-  const pinnedTaskIds = new Set(pending.map((exchange) => exchange.taskId));
-  // The pinned reviews are not part of the feed and the filter never touches
-  // them: they are the one thing on this page that is waiting on the operator,
-  // and a narrowed list is not a reason to stop showing it.
-  const listed = page.items.filter((exchange) => !pinnedTaskIds.has(exchange.taskId));
-  const feed = listed.filter((exchange) => privacyFeedFilterMatches(filter, exchange));
-
-  function onResolved(copy) {
-    setResolution(copy);
-    page.reload();
-  }
-
-  return html`
-    <div class="privacy-activity">
-      ${resolution
-        ? html`<div class="privacy-banner success privacy-resolution-banner" role="status">
-            <strong>${resolution.title}</strong> <span>${resolution.message}</span>
-          </div>`
-        : null}
-
-      ${page.error
-        ? html`<${PrivacyActivityLoadFailure} error=${page.error} onRetry=${page.reload} />`
-        : null}
-      ${page.loading && !page.error ? html`<${Loading} label="Loading activity…" />` : null}
-
-      ${page.loaded && !page.error
-        ? html`
-            <${PrivacyPendingReviews}
-              exchanges=${pending}
-              onResolved=${onResolved}
-            />
-            <section class="privacy-section privacy-pane-section">
-              <header class="privacy-feed-head">
-                <${PrivacyFeedFilter}
-                  value=${filter}
-                  onChange=${setFilter}
-                  exchanges=${listed}
-                />
-              </header>
-              <${PrivacyExchangeFeed} exchanges=${feed} filter=${filter} />
-              <${LoadMore}
-                hasMore=${page.hasMore}
-                loading=${page.loadingMore}
-                error=${page.loadMoreError}
-                onLoadMore=${page.loadMore}
-                label="Load older activity"
-              />
-            </section>
-          `
-        : null}
-    </div>
-  `;
 }
 
 /**

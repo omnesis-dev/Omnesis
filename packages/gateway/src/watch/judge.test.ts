@@ -665,6 +665,39 @@ describe("what the judge writes down", () => {
     expect(kept[0]?.ms).toBeGreaterThan(0);
   });
 
+  it("allows a body to prove the proposition while retaining no copied body diagnostics", async () => {
+    const body = "Fictional body evidence: the delivery was accepted at the depot.";
+    const completer = capturing(
+      JSON.stringify({
+        decision: "matched",
+        because: body,
+        category: "accepted",
+        unsolicited: body,
+      }),
+    );
+    const kept: { prompt: string; reply: string }[] = [];
+    const judge = new LiveJudge({
+      completer: () => completer,
+      recordExchange: async (entry) => {
+        kept.push(entry);
+      },
+    });
+    const verdict = await judge.judge({
+      ...ask(),
+      evidence: { docId: "d-1", title: "An ordinary update", body, bodyIsExcerpt: true },
+      outputSchema: { category: "string" },
+    });
+    expect(verdict).toEqual({ fired: true, output: { category: "accepted" } });
+    expect(completer.prompts).toHaveLength(1);
+    expect(completer.prompts[0]).toContain(body);
+    expect(completer.prompts[0]).toContain(
+      "Never infer document-wide absence or completeness from an excerpt",
+    );
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.prompt).not.toContain(body);
+    expect(kept[0]!.reply).not.toContain(body);
+  });
+
   it("omits body-backed evidence and rationale from the durable exchange", async () => {
     const body = "Fictional document body that must not persist";
     const kept: { prompt: string; reply: string }[] = [];

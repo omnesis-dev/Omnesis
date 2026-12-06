@@ -61,12 +61,12 @@ val BackgroundSyncingSetupCopy = SetupStepCopy(
 )
 
 /**
- * Where Android's unused-app restriction is switched off, in the words the
- * running version shows: Android 12's Pause app activity, or the App
- * permissions toggle on Android 11 and in the Play services backport on 6–10.
+ * Where Android's unused-app restriction is switched off. App info labels
+ * vary across system releases and manufacturers, so modern guidance names
+ * both labels rather than assuming the SDK level identifies the wording.
  */
 fun backgroundSyncingSettingsSteps(sdkInt: Int = Build.VERSION.SDK_INT): String =
-    if (sdkInt >= Build.VERSION_CODES.S) PAUSE_APP_ACTIVITY_STEPS else REMOVE_PERMISSIONS_STEPS
+    if (sdkInt >= Build.VERSION_CODES.S) APP_INFO_STEPS else REMOVE_PERMISSIONS_STEPS
 
 /** The Background syncing page for the running Android version, naming its setting before and after the round trip. */
 fun backgroundSyncingSetupCopy(sdkInt: Int = Build.VERSION.SDK_INT): SetupStepCopy {
@@ -75,7 +75,8 @@ fun backgroundSyncingSetupCopy(sdkInt: Int = Build.VERSION.SDK_INT): SetupStepCo
 }
 
 private const val REMOVE_PERMISSIONS_STEPS = "In App permissions, turn off Remove permissions if app isn't used."
-private const val PAUSE_APP_ACTIVITY_STEPS = "Turn off Pause app activity if unused."
+private const val APP_INFO_STEPS = "In App info, scroll down to Unused app settings. " +
+    "Turn off Manage app if unused (also called Pause app activity if unused), then return to Omnesis."
 
 /** Whether Android's unused-app restrictions currently apply to this app. */
 enum class BackgroundSyncingState { ON, LIMITED }
@@ -121,7 +122,7 @@ class UnusedAppRestrictionsReader @Inject constructor(@ApplicationContext privat
         return status
     }
 
-    /** The system screen where "Pause app activity if unused" is switched for this app. */
+    /** The system screen for this app's unused-app restrictions. */
     fun manageIntent(): Intent = IntentCompat.createManageUnusedAppRestrictionsIntent(context, context.packageName)
 
     private companion object {

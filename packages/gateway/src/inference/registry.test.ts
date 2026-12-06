@@ -77,6 +77,43 @@ function installGguf(filename: string, id?: string): void {
 // ── resolve() ────────────────────────────────────────────────────────
 
 describe("InferenceRegistry.resolve", () => {
+  it("compiles with Agent when unset or cleared, independent of the Brain", () => {
+    const reg = makeRegistry();
+    for (const compiler of [undefined, null]) {
+      reg.loadConfig(
+        configWithAssignments({
+          agent: "replay/owner.jsonl",
+          "background-agent": "replay/brain.jsonl",
+          "watch-compiler": compiler,
+        }),
+      );
+      expect(reg.resolve("watch-compiler")).toMatchObject({
+        role: "watch-compiler",
+        kind: "replay",
+        fixture: "owner.jsonl",
+      });
+      expect(reg.resolve("background-agent")).toMatchObject({ fixture: "brain.jsonl" });
+    }
+    reg.loadConfig(configWithAssignments({ "background-agent": "replay/brain.jsonl" }));
+    expect(reg.resolve("watch-compiler")).toEqual({ role: "watch-compiler", kind: "disabled" });
+  });
+
+  it("keeps an explicit compiler assignment independent and follows Agent changes after clearing", () => {
+    const reg = makeRegistry();
+    reg.loadConfig(
+      configWithAssignments({
+        agent: "replay/owner.jsonl",
+        "watch-compiler": "replay/compiler.jsonl",
+      }),
+    );
+    expect(reg.resolve("watch-compiler")).toMatchObject({ fixture: "compiler.jsonl" });
+    expect(reg.resolve("agent")).toMatchObject({ fixture: "owner.jsonl" });
+    reg.loadConfig(
+      configWithAssignments({ agent: "replay/replacement.jsonl", "watch-compiler": null }),
+    );
+    expect(reg.resolve("watch-compiler")).toMatchObject({ fixture: "replacement.jsonl" });
+  });
+
   // ── String assignment → local GGUF ──────────────────────────────
 
   it("resolves a catalog id string as a local GGUF when the file exists", () => {
@@ -1107,6 +1144,7 @@ describe("InferenceRegistry.getOverview", () => {
         "agent",
         "privacy-reviewer",
         "background-agent",
+        "watch-compiler",
         "watch-judge",
         "entailment-verifier",
         "decision",
@@ -1115,6 +1153,7 @@ describe("InferenceRegistry.getOverview", () => {
         "agent",
         "privacy-reviewer",
         "background-agent",
+        "watch-compiler",
         "watch-judge",
         "entailment-verifier",
         "decision",
@@ -1205,6 +1244,7 @@ describe("InferenceRegistry.probeBackends", () => {
         "agent",
         "privacy-reviewer",
         "background-agent",
+        "watch-compiler",
         "watch-judge",
         "entailment-verifier",
         "decision",

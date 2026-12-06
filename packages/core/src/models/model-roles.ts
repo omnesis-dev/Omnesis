@@ -94,7 +94,7 @@ const NO_DECISION_RE =
  * Classify a model id into the capability roles it can serve.
  *
  * Generative models serve every text-completion role: `agent`,
- * `privacy-reviewer`, `background-agent`, `watch-judge` and
+ * `privacy-reviewer`, `background-agent`, `watch-compiler`, `watch-judge` and
  * `entailment-verifier`, and `decision` (answered from the model's token
  * probabilities) unless the family reasons before answering. Those roles
  * deliberately offer exactly the models the Agent capability does; `embedder`,
@@ -118,6 +118,7 @@ export function classifyModelRoles(modelId: string): CapabilityRole[] {
     "agent",
     "privacy-reviewer",
     "background-agent",
+    "watch-compiler",
     "watch-judge",
     "entailment-verifier",
     ...(NO_DECISION_RE.test(modelId) ? [] : (["decision"] as const)),

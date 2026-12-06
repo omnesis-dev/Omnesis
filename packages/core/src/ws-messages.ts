@@ -112,6 +112,7 @@ const deviceCapabilitySchema = z
     syncLease: z.boolean().optional(),
     deviceDoctor: z.literal(true).optional(),
     sourcePermissions: z.literal(true).optional(),
+    watchApprovalNotifications: z.boolean().optional(),
     pushAppId: z.string().trim().min(1).max(255).optional(),
     agentIntegration: z
       .object({

@@ -26,6 +26,7 @@ import {
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { incompleteRequestBodyResponse, isIncompleteRequestBody } from "./http/incomplete-body.js";
 import { resolveRequestOAuthUrls } from "./http/oauth-request.js";
 import { PairingQrService } from "./http/services/PairingQrService.js";
@@ -205,6 +206,10 @@ import {
 } from "./http/routes/agent.js";
 import { createGatewayDirectMcpService } from "./agent/direct-mcp.js";
 import { mountPrivacyRoutes } from "./http/routes/privacy.js";
+import { mountApprovalHookRoutes } from "./http/routes/approval-hook.js";
+import { ApprovalHookService } from "./privacy/approval-hook.js";
+import { createApprovalHookAdapters } from "./privacy/approval-hook-adapters.js";
+import { createWatchInstructionsApprovalHookAdapter } from "./privacy/approval-hook-instructions.js";
 import { mountInstructionsRoutes } from "./http/routes/instructions.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
 import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
@@ -545,6 +550,7 @@ export function createServer(
      * shown-but-needs-a-model. Omitted ⇒ advertised inactive.
      */
     getBriefsStatus?: () => import("./brain/index.js").BriefsFeatureStatus;
+    getWatchCompilerStatus?: () => { modelAssigned: boolean };
     /**
      * Gateway dictation gate — advertised as `dictation` on
      * `GET /status` and enforced by `POST /notes/voice`. Omitted ⇒ the route
@@ -1158,6 +1164,12 @@ export function createServer(
               minFreeBytes: (opts?.minFreeDiskMb ?? 0) * 1024 * 1024,
               assertStorageCanGrow: opts?.assertStorageCanGrow,
             },
+        db,
+        () =>
+          captureAbsenceImportPolicy(
+            opts?.configStore?.get() ?? opts?.config ?? {},
+            opts?.configStore?.captureRevisionFence(),
+          ),
       )
     : null;
   const statusCache = new StatusCache(db, opts?.analyticsDb, opts?.readPorts);
@@ -1745,6 +1757,7 @@ export function createServer(
     getModelHealth: opts?.getModelHealth,
     getReleaseCheck: opts?.getReleaseCheck,
     getBriefsStatus: opts?.getBriefsStatus,
+    getWatchCompilerStatus: opts?.getWatchCompilerStatus,
     getDictationStatus: opts?.getDictationStatus,
     getWatchCaptureStatus: () => watchRouting.status(),
     getCaptureStatus: () => captureRouting.status(),
@@ -2331,11 +2344,23 @@ export function createServer(
           reviewWatchExistence: createWatchExistenceReviewer(
             agentDeps.privacyReviewer ?? new PrivacyReviewer({ resolveBackend: () => null }),
           ),
-          onApprovalsChanged: () => portalSignals.publish("watches"),
+          onApprovalsChanged: () => {
+            portalSignals.publish("watches");
+            void opts
+              .connectionWatches?.()
+              ?.publishLifecycleChanges()
+              .catch((error: unknown) => {
+                log.warn(
+                  `Could not publish watch lifecycle: ${error instanceof Error ? error.message : String(error)}`,
+                );
+              });
+          },
           // A destination an agent supplied with the watch is the owner's to
           // confirm, so such a watch is never approved by the policy alone.
           watchDestinationAwaitsOwner: (watchId) =>
             opts.connectionWatches?.()?.destinationAwaitsOwner(watchId) ?? false,
+          watchFiringEstimate: (watchId) =>
+            opts.connectionWatches?.()?.ownerFiringEstimate(watchId) ?? null,
           watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, Date.now()),
           watchInstructions: (watchId) =>
             opts.connectionWatches?.()?.instructionsForReview(watchId) ?? null,
@@ -2346,6 +2371,42 @@ export function createServer(
         })
       : undefined);
   if (subscriptionService) opts?.onSubscriptionService?.(subscriptionService);
+  const approvalHook =
+    opts?.configDir && agentDeps.privacyAdminService
+      ? new ApprovalHookService({
+          configDir: opts.configDir,
+          adapters: [
+            ...createApprovalHookAdapters({
+              privacyAdminService: agentDeps.privacyAdminService,
+              subscriptionService,
+              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+            }),
+            createWatchInstructionsApprovalHookAdapter({
+              db,
+              writeGate: w,
+              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+            }),
+          ],
+        })
+      : undefined;
+  let approvalHookClosed = false;
+  const approvalHookReady = approvalHook
+    ?.load()
+    .catch(() => {
+      // Fail closed without preventing the owner from replacing corrupt settings.
+      log.warn("Approval hook configuration unavailable; app approvals remain available");
+    })
+    .then(() => {
+      if (!approvalHookClosed) approvalHook.start();
+    });
+  mountApprovalHookRoutes(app, {
+    service: approvalHook,
+    ready: approvalHookReady,
+    onDecided: () => {
+      portalSignals.publish("answers");
+      portalSignals.publish("watches");
+    },
+  });
   mountSubscriptionRoutes(app, {
     isEnabled: () => labFeatureEnabled(db, "watches"),
     service: subscriptionService,
@@ -2370,6 +2431,9 @@ export function createServer(
         deviceId,
         now: Date.now(),
         supportsPairingNotifications: support.pairingNotifications === true,
+        ...(support.watchApprovalNotifications === true
+          ? { supportsWatchApprovalNotifications: true }
+          : {}),
         ...(support.tailscaleJoinNotifications === true
           ? { supportsTailscaleJoinNotifications: true }
           : {}),
@@ -2722,6 +2786,10 @@ export function createServer(
     close: () =>
       (closePromise ??= (async () => {
         const results = await Promise.allSettled([
+          Promise.resolve().then(async () => {
+            approvalHookClosed = true;
+            await approvalHook?.stop();
+          }),
           Promise.resolve().then(() => brainAdmin.close()),
           Promise.resolve().then(() => analyticsRoutes.close()),
           Promise.resolve().then(() => artifactDownloads?.close()),

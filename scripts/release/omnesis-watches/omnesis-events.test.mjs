@@ -9,7 +9,7 @@ import {
   backoffMs,
   holdStream,
   main,
-} from "../../../plugins/omnesis-watches/helper/omnesis-events.mjs";
+} from "../../../plugins/omnesis-claude/helper/omnesis-events.mjs";
 
 const URL = "https://gateway.example.com/mcp";
 const TICKET = `omtk_${"A".repeat(43)}`;
@@ -256,7 +256,7 @@ describe("the helper's entry point", () => {
       input.end(
         JSON.stringify({
           url: URL,
-          streams: [{ watchId: "watch-1", ticket: TICKET, cursor: null }],
+          streams: [{ watchId: "watch-1", ticket: TICKET, cursor: null, resource: URL }],
         }),
       );
       await finished;
@@ -270,5 +270,38 @@ describe("the helper's entry point", () => {
         .split("\n")
         .map((line) => JSON.parse(line)),
     ).toEqual([{ type: "stopped", watchId: "watch-1", reason: "ticket_refused" }]);
+  });
+});
+
+describe("lifecycle receipts", () => {
+  it("requests lifecycle progress with the firing stream, then stops after its terminal receipt", async () => {
+    const transition = (state, cursor) =>
+      frame({
+        jsonrpc: "2.0",
+        method: "notifications/events/event",
+        params: {
+          name: "omnesis.watch.lifecycle",
+          eventId: `event-${state}`,
+          cursor,
+          data: { watchId: "watch-1", state, label: "Planning" },
+        },
+      });
+    const { done, requests, lines } = run([
+      () =>
+        sse([
+          active("c1_0_0"),
+          transition("compiled", "c1_1_0"),
+          transition("awaiting_approval", "c1_2_0"),
+          transition("denied", "c1_3_0"),
+        ]),
+    ]);
+    await done;
+    expect(requests[0].body.params.includeLifecycle).toBe(true);
+    expect(lines.filter((line) => line.type === "lifecycle").map((line) => line.state)).toEqual([
+      "compiled",
+      "awaiting_approval",
+      "denied",
+    ]);
+    expect(lines.at(-1)).toMatchObject({ type: "stopped", reason: "denied" });
   });
 });

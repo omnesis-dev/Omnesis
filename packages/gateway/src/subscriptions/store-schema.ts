@@ -6,6 +6,7 @@ import {
   createSubscriptionOwnerIndexes,
   subscriptionTableColumns,
 } from "../data/migration-mcp-watch-events.js";
+import { addApprovalHookAttribution } from "../data/migration-approval-hook.js";
 import { addFiringDeliveryColumns } from "../data/migration-watch-firing-delivery.js";
 import { addWatchAgentHostColumns } from "../data/migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "../data/migration-watch-hooks.js";
@@ -71,6 +72,7 @@ export function createSubscriptionTables(db: Db): void {
       resolved_at INTEGER,
       resolved_by_device_id TEXT REFERENCES devices(id) ON DELETE SET NULL,
       resolved_by_token_id TEXT REFERENCES tokens(id) ON DELETE SET NULL,
+      owner_notification_ready_at INTEGER,
       privacy_review_json TEXT,
       disclosure_categories_json TEXT NOT NULL DEFAULT '[]',
       UNIQUE(subscription_id, revision),
@@ -282,6 +284,7 @@ export function createSubscriptionTables(db: Db): void {
   createSubscriptionOwnerIndexes(db);
   createMcpEventTables(db);
   addFiringDeliveryColumns(db);
+  addApprovalHookAttribution(db);
   addWatchAgentHostColumns(db);
   addWatchHookColumns(db);
   createMcpEventStreamTables(db);

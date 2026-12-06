@@ -14,7 +14,7 @@
  * as handled when the app asks Omnesis about it, and Audit lists the outcome.
  * A firing with no route is brought to the owner.
  *
- * Substituted, at the production inference seam: the `background-agent`
+ * Substituted, at the production inference seam: the `watch-compiler`
  * model that compiles each condition, by a scripted server answering a fixed
  * Watch V2 document, and the `privacy-reviewer`, by a scripted verdict server
  * that decides each watch by its condition (and allows every Answer). The
@@ -176,6 +176,7 @@ interface ApprovalDetail {
     rationale: string;
   } | null;
   resolvedBy: "policy" | "owner" | "operator" | null;
+  firingEstimate?: { perDay: number | null; requiresOwnerApproval: boolean };
 }
 
 interface FiringDelivery {
@@ -430,7 +431,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
         },
         assignments: {
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       // The watches also fire on mail the corpus already holds, in one burst.
@@ -438,7 +439,12 @@ describe("a connection's watches under the privacy policy, and their firings", (
       // spend it before the test's own mail arrives, and that firing is then
       // suppressed rather than delivered.
       extraGatewayConfig: {
-        gateway: { watch: { wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 } } },
+        gateway: {
+          watch: {
+            maxAutoApprovedFiringsPerDay: 10_000,
+            wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 },
+          },
+        },
       },
       extraGatewayEnv: {
         OMNESIS_MCP_EVENTS_TRUSTED_CALLBACK_ORIGINS: receiver.origin,
@@ -453,6 +459,44 @@ describe("a connection's watches under the privacy policy, and their firings", (
     const gmail = harness.getSourceIds().filter((id) => id.startsWith("gmail:"));
     expect(gmail).not.toHaveLength(0);
     for (const id of gmail) await harness.triggerSyncAndWait(id, 60_000);
+
+    // A bootstrap batch can share one observation timestamp. Seed two distinct
+    // materialization turns so policy tests have a measured rate, not an
+    // unknown rate that correctly requires a separate owner decision.
+    async function replayHistory() {
+      try {
+        return await harness.gatewayJson<{ window: { events: number; observedMs: number } }>(
+          "/admin/watch/preflight",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              dsl: { watch: compiledWatch("fixture-history")["watch"] },
+              days: 90,
+            }),
+          },
+        );
+      } catch {
+        return undefined;
+      }
+    }
+    await pushMail("Fictional replay seed one");
+    await waitFor(
+      "the first replay seed to materialize",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.events > 0 ? report : undefined;
+      },
+      60_000,
+    );
+    await pushMail("Fictional replay seed two");
+    await waitFor(
+      "a measured replay observation span",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.observedMs > 0 ? report : undefined;
+      },
+      60_000,
+    );
     ({ authToken: phoneAuth } = await harness.registerFakeIosDevice("Fictional owner phone"));
 
     connection = await authorizeMcpClient(
@@ -493,7 +537,6 @@ describe("a connection's watches under the privacy policy, and their firings", (
     allowedId = view.watchId;
     expect(view.route).toEqual({ kind: "none" });
     expect(textOf(created)).toContain("Nothing receives this watch's firings yet");
-    expect(reviewedConditions).toContain(ALLOWED);
 
     const active = await waitFor(
       "the allowed watch to start",
@@ -508,6 +551,10 @@ describe("a connection's watches under the privacy policy, and their firings", (
 
     const approval = await waitFor("its approval", () => approvalFor(ALLOWED), 30_000);
     expect(approval).toMatchObject({ status: "approved", resolvedBy: "policy" });
+    expect(reviewedConditions).toContain(ALLOWED);
+    expect(approval.firingEstimate?.perDay).toEqual(expect.any(Number));
+    expect(approval.firingEstimate?.perDay).toBeLessThanOrEqual(10_000);
+    expect(approval.firingEstimate?.requiresOwnerApproval).toBe(false);
     expect(approval.privacyReview?.findings).toEqual([
       expect.objectContaining({ category: "new mail", disposition: "allow" }),
     ]);

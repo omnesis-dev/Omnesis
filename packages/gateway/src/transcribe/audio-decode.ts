@@ -31,6 +31,7 @@ import {
   processLauncher,
   assertProcessCleanupConfirmed,
   hasUnconfirmedProcessCleanup,
+  type RunProcessOptions,
 } from "../process-launcher/index.js";
 import { streamableCaf } from "./caf-stream.js";
 
@@ -83,23 +84,30 @@ export async function audioDecoderAvailable(
 
 export class AudioDecodeError extends Error {
   /**
-   * Whether the bytes themselves are not decodable audio, so decoding them
-   * again gives the same answer. False for a failure of the decoder rather
-   * than of its input: ffmpeg missing, failing to start, timing out or being
-   * killed, or exiting with an error that does not name the input as invalid.
+   * Whether the input cannot be decoded by this runtime, so retrying the same
+   * recording cannot help. False for retryable failures, including a decode
+   * budget being exhausted, cancellation, or a failure of the decoder itself.
    */
   readonly unreadable: boolean;
+  /** False when the recording failed without evidence that the decoder is unavailable. */
+  readonly runtimeFailure: boolean;
 
-  constructor(message: string, opts: { unreadable?: boolean } = {}) {
+  constructor(message: string, opts: { unreadable?: boolean; runtimeFailure?: boolean } = {}) {
     super(message);
     this.name = "AudioDecodeError";
     this.unreadable = opts.unreadable ?? false;
+    this.runtimeFailure = opts.runtimeFailure ?? !this.unreadable;
   }
 }
 
 /** Whether `error` says the recording's bytes, not the decoder, are at fault. */
 export function isUnreadableAudio(error: unknown): boolean {
   return error instanceof AudioDecodeError && error.unreadable;
+}
+
+/** Decode failures are not model inference failures, including a per-input active deadline. */
+export function isAudioInputFailure(error: unknown): boolean {
+  return error instanceof AudioDecodeError && !error.runtimeFailure;
 }
 
 /**
@@ -110,7 +118,10 @@ export function isUnreadableAudio(error: unknown): boolean {
 const UNREADABLE_INPUT_MESSAGES = [
   "Invalid data found when processing input",
   "does not contain any stream",
+  "Decoding requested, but no decoder found for:",
 ];
+const UNREADABLE_INPUT_CODEC_MESSAGE =
+  /^Decoder \(codec [^\r\n)]+\) not found for input stream #\d+:\d+\r?$/mu;
 
 /**
  * Box types that can open an ISO base media file: `ftyp` for MP4, M4A and
@@ -140,10 +151,28 @@ export function needsSeekableInput(bytes: Uint8Array): boolean {
  * missing, exits non-zero, or produces no samples; the error is `unreadable`
  * when the input is at fault (see {@link AudioDecodeError.unreadable}).
  */
+export interface AudioDecodeOptions {
+  ffmpegPath?: string;
+  timeoutMs?: number;
+  tempDir?: string;
+  signal?: AbortSignal;
+}
+
 export async function decodeToPcm16kMono(
   bytes: Uint8Array,
-  opts: { ffmpegPath?: string; timeoutMs?: number; tempDir?: string; signal?: AbortSignal } = {},
+  opts: AudioDecodeOptions = {},
 ): Promise<Float32Array> {
+  const buf = await runAudioDecoder(bytes, opts);
+  const aligned = new ArrayBuffer(buf.byteLength);
+  new Uint8Array(aligned).set(buf.subarray(0, aligned.byteLength));
+  return new Float32Array(aligned);
+}
+
+/** Owned decode; streaming callers acknowledge bounded output before decoding continues. */
+export async function runAudioDecoder(
+  bytes: Uint8Array,
+  opts: AudioDecodeOptions & Pick<RunProcessOptions, "onStdout"> = {},
+): Promise<Uint8Array> {
   opts.signal?.throwIfAborted();
   const ffmpegPath = opts.ffmpegPath ?? (await resolveFfmpegPath());
   if (!ffmpegPath) {
@@ -156,6 +185,7 @@ export async function decodeToPcm16kMono(
       input: streamableCaf(bytes),
       timeoutMs,
       signal: opts.signal,
+      onStdout: opts.onStdout,
     });
   }
 
@@ -194,6 +224,7 @@ export async function decodeToPcm16kMono(
     return await runFfmpeg(ffmpegPath, ["-nostdin", "-i", `file:${path}`], {
       timeoutMs,
       signal: opts.signal,
+      onStdout: opts.onStdout,
     });
   } catch (error) {
     retain = hasUnconfirmedProcessCleanup(error);
@@ -212,9 +243,15 @@ export async function decodeToPcm16kMono(
 async function runFfmpeg(
   ffmpegPath: string,
   inputArgs: string[],
-  opts: { input?: Uint8Array; timeoutMs: number; signal?: AbortSignal },
-): Promise<Float32Array> {
+  opts: {
+    input?: Uint8Array;
+    timeoutMs: number;
+    signal?: AbortSignal;
+    onStdout?: RunProcessOptions["onStdout"];
+  },
+): Promise<Uint8Array> {
   const { timeoutMs } = opts;
+  let decodedBytes = 0;
   const run = await processLauncher().run(
     ffmpegPath,
     [
@@ -234,30 +271,41 @@ async function runFfmpeg(
       ...(opts.input ? { input: opts.input } : {}),
       timeoutMs,
       ...(opts.signal ? { signal: opts.signal } : {}),
+      ...(opts.onStdout
+        ? {
+            onStdout: async (bytes: Uint8Array) => {
+              decodedBytes += bytes.byteLength;
+              await opts.onStdout!(bytes);
+            },
+          }
+        : {}),
     },
   );
   assertProcessCleanupConfirmed(run);
+  opts.signal?.throwIfAborted();
   if (run.failure === "timeout")
-    throw new AudioDecodeError(`ffmpeg timed out after ${timeoutMs}ms`);
+    throw new AudioDecodeError(`ffmpeg timed out after ${timeoutMs}ms of active decoding`, {
+      runtimeFailure: false,
+    });
   if (run.failure)
     throw new AudioDecodeError(`ffmpeg failed to start: ${run.failureMessage ?? run.failure}`);
   if (run.exitCode !== 0) {
     // A null code is a signal (the process was killed), whatever it printed.
     const unreadable =
-      run.exitCode !== null && UNREADABLE_INPUT_MESSAGES.some((m) => run.stderr.includes(m));
+      run.exitCode !== null &&
+      (UNREADABLE_INPUT_MESSAGES.some((m) => run.stderr.includes(m)) ||
+        UNREADABLE_INPUT_CODEC_MESSAGE.test(run.stderr));
     throw new AudioDecodeError(
       `ffmpeg exited ${run.exitCode}: ${run.stderr.trim().slice(0, 500)}`,
       { unreadable },
     );
   }
   const buf = run.stdout;
-  if (buf.byteLength < 4) {
+  if ((opts.onStdout ? decodedBytes : buf.byteLength) < 4) {
     throw new AudioDecodeError("ffmpeg produced no audio samples", { unreadable: true });
   }
-  // ffmpeg's stdout is a stream of little-endian float32 samples. Copy into an
-  // aligned ArrayBuffer so the Float32Array view is valid whatever the
-  // alignment of the bytes it arrived in.
-  const aligned = new ArrayBuffer(buf.byteLength - (buf.byteLength % 4));
-  new Uint8Array(aligned).set(buf.subarray(0, aligned.byteLength));
-  return new Float32Array(aligned);
+  if ((opts.onStdout ? decodedBytes : buf.byteLength) % 4 !== 0) {
+    throw new AudioDecodeError("ffmpeg produced an incomplete audio sample", { unreadable: true });
+  }
+  return buf;
 }

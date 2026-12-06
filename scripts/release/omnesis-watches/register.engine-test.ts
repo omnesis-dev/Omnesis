@@ -66,7 +66,7 @@ test(
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-a" }));
     on("session.machine", () => ({ value: MACHINE }));
-    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-watches" } }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-claude" } }));
     on("process.spawn", async function* (_, e) {
       spawned.push(e);
       yield { stream: "stdout" as const, text: eventLine("firing-1", "c1_2_0").slice(0, 20) };
@@ -89,6 +89,7 @@ test(
         ticket: TICKET,
         cursor: "c1_1_0",
         event: "omnesis.watch.fired",
+        resource: URL_OPTION.omnesis_mcp_url,
       };
       return {
         value: {
@@ -124,13 +125,17 @@ test(
       { server: SERVER, tool: "get_watch_ticket", args: { watchId: "watch-1" } },
     ]);
     expect(spawned.length).toBe(1);
-    expect(spawned[0]!.argv).toEqual([
-      "node",
-      "/plugins/omnesis-watches/helper/omnesis-events.mjs",
-    ]);
+    expect(spawned[0]!.argv).toEqual(["node", "/plugins/omnesis-claude/helper/omnesis-events.mjs"]);
     expect(JSON.parse(spawned[0]!.input ?? "{}")).toEqual({
       url: "https://gateway.example.com/mcp",
-      streams: [{ watchId: "watch-1", ticket: TICKET, cursor: "c1_1_0" }],
+      streams: [
+        {
+          watchId: "watch-1",
+          ticket: TICKET,
+          cursor: "c1_1_0",
+          resource: URL_OPTION.omnesis_mcp_url,
+        },
+      ],
     });
 
     await clock.advance(3_000);
@@ -157,7 +162,13 @@ test(
     const store = memoryStore(on, {
       "session:session-b": {
         streams: {
-          "watch-1": { watchId: "watch-1", ticket: TICKET, cursor: "c1_5_0", stopped: null },
+          "watch-1": {
+            watchId: "watch-1",
+            ticket: TICKET,
+            cursor: "c1_5_0",
+            stopped: null,
+            resource: URL_OPTION.omnesis_mcp_url,
+          },
         },
         pending: [{ firingId: "firing-5", watchId: "watch-1", label: "new mail" }],
         announced: ["firing-4"],
@@ -180,7 +191,7 @@ test(
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-b" }));
     on("session.machine", () => ({ value: MACHINE }));
-    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-watches" } }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-claude" } }));
     on("process.spawn", async function* (_, e) {
       spawned.push(e);
       yield { stream: "stdout" as const, text: eventLine("firing-4", "c1_6_0") };
@@ -196,13 +207,18 @@ test(
     await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
     await clock.settle();
     expect(JSON.parse(spawned[0]?.input ?? "{}").streams).toEqual([
-      { watchId: "watch-1", ticket: TICKET, cursor: "c1_5_0" },
+      {
+        watchId: "watch-1",
+        ticket: TICKET,
+        cursor: "c1_5_0",
+        resource: URL_OPTION.omnesis_mcp_url,
+      },
     ]);
 
     await clock.advance(3_000);
     expect(prompts).toEqual([
       [
-        "2 Omnesis watches fired while this session was not reading them:",
+        "2 Omnesis watch updates arrived while this session was not reading them:",
         "- Watch new mail fired (firing firing-5); ask Omnesis about it with ask_omnesis firingId=firing-5",
         "- Watch new mail fired (firing firing-7); ask Omnesis about it with ask_omnesis firingId=firing-7",
       ].join("\n"),
@@ -223,7 +239,7 @@ test(
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-c" }));
     on("session.machine", () => ({ value: MACHINE }));
-    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-watches" } }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-claude" } }));
     on("process.spawn", async function* (_, e) {
       spawned.push(e);
       return { value: { code: 0, signal: null } };
@@ -261,7 +277,7 @@ test(
     on("session.start", (_, e) => ({ cwd: e.cwd }));
     on("session.id", () => ({ value: "session-d" }));
     on("session.machine", () => ({ value: MACHINE }));
-    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-watches" } }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-claude" } }));
     on("process.spawn", async function* (_, e) {
       spawned.push(e);
       return { value: { code: 0, signal: null } };
@@ -318,3 +334,101 @@ test("the model is never offered get_watch_ticket", { options: URL_OPTION }, asy
     ).toBe(false);
   }
 });
+
+test(
+  "a compiling JSON result subscribes immediately and shows the actual approval link without waking the model",
+  { options: URL_OPTION },
+  async ($, on) => {
+    const clock = mock.clock(on, { now: STARTED_AT });
+    const store = memoryStore(on);
+    const prompts: string[] = [];
+    let advance!: () => void;
+    let finish!: () => void;
+    const approved = new Promise<void>((resolve) => {
+      advance = resolve;
+    });
+    const ended = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    on("session.end", () => ({ sessionId: "session-lifecycle" }));
+    on("session.start", (_, e) => ({ cwd: e.cwd }));
+    on("session.id", () => ({ value: "session-lifecycle" }));
+    on("session.machine", () => ({ value: MACHINE }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-claude" } }));
+    on("ui.log", () => ({ value: undefined }));
+    on("ui.invalidate", () => ({ value: undefined }));
+    on("ui.render", () => ({ type: "Text", children: ["engine"] }));
+    on("process.spawn", async function* () {
+      yield {
+        stream: "stdout" as const,
+        text: `${JSON.stringify({ type: "lifecycle", watchId: "watch-slow", state: "awaiting_approval", eventId: "event-pending", label: "Planning", approvalId: "approval-slow", cursor: "c1_2_0" })}\n`,
+      };
+      await approved;
+      yield {
+        stream: "stdout" as const,
+        text: `${JSON.stringify({ type: "lifecycle", watchId: "watch-slow", state: "approved", eventId: "event-approved", label: "Planning", cursor: "c1_3_0" })}\n`,
+      };
+      await ended;
+      return { value: { code: 0, signal: null } };
+    });
+    on("mcp.connect", () => ({ value: { isConnected: true as const, server: SERVER } }));
+    on("mcp.call", () => ({
+      value: {
+        structuredContent: {
+          watchId: "watch-slow",
+          ticket: TICKET,
+          cursor: "c1_1_0",
+          resource: URL_OPTION.omnesis_mcp_url,
+        },
+      },
+    }));
+    // A synthetic content envelope, exercised through the real SDK event boundary.
+    on("tool.call", () => ({
+      result: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            watchId: "watch-slow",
+            status: "compiling",
+            requestId: "request-slow",
+          }),
+        },
+      ],
+    }));
+    on("prompt.submit", (_, e) => {
+      prompts.push(e.text);
+      return { text: e.text };
+    });
+    await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
+    await clock.settle();
+    await $.tool.call({ tool: TOOL, condition: "A planning memo arrives" });
+    await clock.settle();
+    const band = await $.ui.render({
+      component: "AbovePrompt",
+      surface: "terminal",
+      requestId: "watch-band",
+      viewport: { columns: 160, rows: 50 },
+      props: {
+        hasSurvey: false,
+        isWorking: false,
+        bodyColumns: 100,
+        maxRows: 10,
+        scroll: { offset: 0, bodyRows: 9 },
+        view: {},
+      },
+    });
+    expect(JSON.stringify(band)).toContain("/portal/watches/approvals/approval-slow");
+    expect(JSON.stringify(band)).toContain("awaiting approval");
+    expect(prompts).toEqual([]);
+    advance();
+    await clock.settle();
+    await clock.advance(3_000);
+    expect(prompts).toEqual([]);
+    expect(
+      (store.get("session:session-lifecycle") as { statuses: Record<string, { state: string }> })
+        .statuses["watch-slow"]!.state,
+    ).toBe("approved");
+    finish();
+    await $.session.end({ reason: "exit" });
+  },
+);

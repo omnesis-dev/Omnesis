@@ -263,6 +263,17 @@ class NotificationDispatchTest {
         assertNull(relayChallengeNonce(mapOf("kind" to "relay-enrol-challenge", "nonce" to "")))
     }
 
+    @Test
+    fun watch_approvals_use_the_shared_route_and_unknown_kinds_fail_closed() {
+        assertEquals(
+            ClaimedPushAction("privacy-approval", NotificationTarget.PrivacyApproval("approval-watch", NotificationApprovalKind.WATCH)),
+            notificationAction(notification("privacy-approval", "fallback", """{"kind":"privacy-approval","approvalId":"approval-watch","approvalKind":"watch"}""")),
+        )
+        listOf("\"future\"", "null", "{}", "1").forEach { kind ->
+            assertNull(notificationAction(notification("privacy-approval", "approval-example", """{"kind":"privacy-approval","approvalId":"approval-example","approvalKind":$kind}""")))
+        }
+    }
+
     private fun notification(kind: String, targetId: String, route: String? = null) =
         ClaimedNotificationDelivery(
             id = "00000000-0000-4000-8000-000000000001",

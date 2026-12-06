@@ -17,6 +17,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("../../api.js", () => ({
   deleteWatchV2Watch: vi.fn(),
   getWatchV2Watch: vi.fn(),
+  getWatchHook: vi.fn(async () => ({ hook: null, askConnections: [] })),
+  getWatchInstructions: vi.fn(async () => ({ instructions: "", prefer: null, change: null })),
   listPrivacySubscriptionFirings: vi.fn(),
   listWatchV2Firings: vi.fn(),
   purgePrivacySubscription: vi.fn(),
@@ -131,20 +133,26 @@ describe("one watch's screen, mounted", () => {
     await settle();
   }
 
+  async function openDeliverySettings() {
+    const button = [...host.querySelectorAll("button")].find((item) => item.textContent === "Delivery settings")!;
+    await act(async () => button.click());
+    await settle();
+  }
+
   /**
    * The two reads start together on mount. Each has to be able to settle
    * without the other's start discarding its result — a guard that discarded a
    * read it did not belong to would leave this screen waiting on a response it
    * had already thrown away, for as long as it stayed open.
    */
-  test("loads the expanded definition on arrival without a toggle", async () => {
+  test("links to the dedicated technical view while activity stays flat", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
     await mount();
-    expect(getWatchV2Watch).toHaveBeenCalledWith(WATCH.id);
-    expect(host.querySelector(".watch-dsl")?.hasAttribute("open")).toBe(true);
-    expect(host.querySelector(".watch-dsl-pre")?.textContent).toBe(JSON.stringify({ watch: { name: "shipment-delay" } }, null, 2));
-    expect(host.querySelector(".watch-dsl-pre .cm-tok-property")?.textContent).toBe('"watch"');
+    expect(getWatchV2Watch).not.toHaveBeenCalled();
+    expect(text()).toContain("Recent matches");
+    await openDeliverySettings();
+    expect(host.querySelector("a[href*='/debug/watch/']")?.textContent).toBe("View technical definition");
   });
 
   test("both reads settle whichever order they land in", async () => {
@@ -169,8 +177,8 @@ describe("one watch's screen, mounted", () => {
       // One firing, both halves: the runtime's own link and the egress record's.
       expect(host.querySelectorAll(".privacy-subscription-firing-row")).toHaveLength(1);
       const links = [...host.querySelectorAll("a")].map((node) => node.textContent?.trim());
-      expect(links).toContain("debug");
-      expect(links).toContain("audit");
+      expect(links).toContain("Why it matched");
+      expect(links).toContain("Delivery record");
 
       await act(() => render(null, host));
     }
@@ -229,6 +237,7 @@ describe("one watch's screen, mounted", () => {
       },
     });
 
+    await openDeliverySettings();
     expect(text()).toContain("What it tells an integration");
     expect(text()).toContain("conversation");
     expect(text()).toContain("thread-8821");
@@ -300,7 +309,8 @@ describe("one watch's screen, mounted", () => {
     expect(restampWatchV2Watch).toHaveBeenCalledWith(WATCH.id);
     expect(text()).toContain("Re-stamped and resumed against the current ontology.");
     expect(text()).not.toContain("Accept & resume");
-    expect(host.querySelector(".watch-dsl-pre")?.textContent).toContain("new-fingerprint");
+    await openDeliverySettings();
+    expect(host.querySelector("a[href*='/debug/watch/']")).not.toBeNull();
   });
 
   test("surfaces validation diagnostics inline when re-stamping is refused", async () => {
@@ -361,4 +371,47 @@ describe("one watch's screen, mounted", () => {
     expect(buttons).not.toContain("Accept & resume");
     expect(buttons).not.toContain("Re-stamp");
   });
+  test("Activity prioritizes matched evidence once and keeps forecast, disclosure and management in settings", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [{ ...CAUGHT, delivery: undefined, documents: [{ id: "doc-release", title: "Fictional release update", sourceId: "files:example" }] }] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    await mount({ ...WATCH, delivery: { route: { kind: "stream", open: true }, firings: [], firingEstimate: { perDay: 14, basis: "firings", samples: [] } } });
+    expect(host.querySelector("h1")?.textContent).toBe(WATCH.request);
+    expect(text().split(WATCH.request)).toHaveLength(2);
+    expect(text()).toContain("Recent matches");
+    expect(text()).toContain("Fictional release update");
+    expect(text()).toContain("App connected");
+    expect(text()).toContain("Delivery not confirmed");
+    expect(text()).toContain("No delivery receipt was found for this match.");
+    const recovery = host.querySelector(".watch-match-links button") as HTMLButtonElement;
+    expect(recovery.textContent).toBe("Check delivery settings");
+    expect(text()).not.toContain("seq 41");
+    expect(host.querySelector("table")).toBeNull();
+    expect(host.querySelector("details")).toBeNull();
+    expect(text()).not.toContain("Expected activity");
+    expect(text()).not.toContain("What it tells an integration");
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Remove watch")).toBe(false);
+    await act(() => recovery.click());
+    expect(text()).toContain("Expected activity");
+    expect(text()).toContain("14 firings per day");
+    expect(text()).toContain("What it tells an integration");
+    expect(text()).toContain(DISCLOSURE.instruction);
+    expect(text()).toContain("Manage watch");
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Remove watch")).toBe(true);
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Revoke this watch's access")).toBe(true);
+    expect(host.querySelector("details")).toBeNull();
+  });
+
+  test("the match uses its recorded delivery outcome rather than the route's current connectivity", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [CAUGHT] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [SENT] });
+    await mount({ ...WATCH, delivery: { route: { kind: "stream", open: false }, firings: [{ firingId: SENT.id, state: "handled", handledAt: 1_777_000_060_000 } ] } });
+    const row = host.querySelector(".watch-match-row");
+    expect(text()).toContain("Waiting for app");
+    expect(row?.textContent).toContain("Handled");
+    expect(row?.textContent).not.toContain("Delivery not confirmed");
+    expect(row?.querySelector(".watch-match-delivery-help")).toBeNull();
+    expect(row?.querySelector(".watch-match-links button")).toBeNull();
+    expect(row?.querySelector('a[href*="/firings/"]')?.textContent).toBe("Delivery record");
+  });
+
 });

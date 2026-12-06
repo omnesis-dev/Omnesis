@@ -1500,6 +1500,11 @@ export const deleteOperatorInstructions = (expectedUpdatedAt) =>
 
 // --- Answer privacy boundary ---
 
+export const getApprovalHook = () => request("GET", "/admin/privacy/approval-hook", { cache: "no-store" });
+export const configureApprovalHook = (body) => request("PUT", "/admin/privacy/approval-hook", { body });
+export const rotateApprovalHook = () => request("POST", "/admin/privacy/approval-hook/rotate");
+export const revokeApprovalHook = () => request("DELETE", "/admin/privacy/approval-hook");
+
 const privacyRequest = (method, path, opts = {}) =>
   request(method, path, { ...opts, cache: "no-store" });
 

@@ -362,8 +362,9 @@ async function connect(
   protocolVersion: "2026-07-28" | "2025-11-25" = "2026-07-28",
   capabilities?: Record<string, unknown>,
   userAgent?: string,
+  requestUrl = "https://omnesis.test/mcp",
 ) {
-  const transport = new StreamableHTTPClientTransport(new URL("https://omnesis.test/mcp"), {
+  const transport = new StreamableHTTPClientTransport(new URL(requestUrl), {
     authProvider: { token: async () => token },
     onInsufficientScope: "throw",
     fetch: (input, init) => {
@@ -915,40 +916,58 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       expect(declared.tools).not.toContain("get_watch_ticket");
     });
 
-    it("issues a ticket through get_watch_ticket for the caller, audited with the watch", async () => {
-      const asked: Array<{ grantId: string; watchId: string }> = [];
-      const built = appFixture(service(), {
-        connectionWatches: {
-          issueTicket: async (caller: { grantId: string }, watchId: string) => {
-            asked.push({ grantId: caller.grantId, watchId });
-            return { watchId, ticket: `omtk_${"c".repeat(43)}`, cursor: "c1_1_fictional" };
-          },
-        } as unknown as ConnectionWatchService,
-      });
-      closeables.push(built.runtime);
-      const { client, transport } = await connect(
-        built.app,
-        watchesToken,
-        "2026-07-28",
-        undefined,
-        "claude-code/2.1.334 (external, cli)",
-      );
-      closeables.push(client, transport);
-      const result = await client.callTool({
-        name: "get_watch_ticket",
-        arguments: { watchId: "watch-7" },
-      });
-      expect(asked).toEqual([{ grantId: expect.any(String), watchId: "watch-7" }]);
-      expect(result.structuredContent).toEqual({
-        watchId: "watch-7",
-        ticket: `omtk_${"c".repeat(43)}`,
-        cursor: "c1_1_fictional",
-        event: "omnesis.watch.fired",
-      });
-      expect(built.recordMcpToolInvocation).toHaveBeenCalledWith(
-        expect.objectContaining({ tool: "get_watch_ticket", subject: { watchId: "watch-7" } }),
-      );
-    });
+    it.each([
+      { requestUrl: "https://omnesis.test/mcp", resource: "https://omnesis.test/mcp" },
+      {
+        requestUrl: "https://omnesis.test/mcp?tenant=fictional",
+        resource: "https://omnesis.test/mcp?tenant=fictional",
+      },
+      { requestUrl: "https://unconfigured.example.org/mcp", resource: null },
+    ])(
+      "binds an issued ticket to configured request resource $requestUrl",
+      async ({ requestUrl, resource }) => {
+        const asked: Array<{ grantId: string; watchId: string }> = [];
+        const built = appFixture(service(), {
+          connectionWatches: {
+            issueTicket: async (caller: { grantId: string }, watchId: string) => {
+              asked.push({ grantId: caller.grantId, watchId });
+              return { watchId, ticket: `omtk_${"c".repeat(43)}`, cursor: "c1_1_fictional" };
+            },
+          } as unknown as ConnectionWatchService,
+        });
+        closeables.push(built.runtime);
+        const { client, transport } = await connect(
+          built.app,
+          watchesToken,
+          "2026-07-28",
+          undefined,
+          "claude-code/2.1.334 (external, cli)",
+          requestUrl,
+        );
+        closeables.push(client, transport);
+        const result = await client.callTool({
+          name: "get_watch_ticket",
+          arguments: { watchId: "watch-7" },
+        });
+        if (resource === null) {
+          expect(result.isError).toBe(true);
+          expect(asked).toEqual([]);
+          return;
+        }
+        expect(result.isError, JSON.stringify(result)).not.toBe(true);
+        expect(asked).toEqual([{ grantId: expect.any(String), watchId: "watch-7" }]);
+        expect(result.structuredContent).toEqual({
+          watchId: "watch-7",
+          ticket: `omtk_${"c".repeat(43)}`,
+          cursor: "c1_1_fictional",
+          event: "omnesis.watch.fired",
+          resource,
+        });
+        expect(built.recordMcpToolInvocation).toHaveBeenCalledWith(
+          expect.objectContaining({ tool: "get_watch_ticket", subject: { watchId: "watch-7" } }),
+        );
+      },
+    );
 
     it("does not treat an unknown User-Agent as able to receive Events", async () => {
       const { tools } = await toolsAndCapabilities(

@@ -211,11 +211,11 @@ test("current-mode revocation joins an actual LocalVoiceSeparator's active worke
   let message: ((value: VoiceWorkerMessage) => void) | undefined,
     exit: ((value: { code: number | null; signal: string | null }) => void) | undefined;
   const write = vi.fn();
-  const stop = vi.fn(() => joined.promise);
+  const kill = vi.fn();
   const worker: VoiceWorkerProcess = {
     joined: joined.promise,
     write,
-    stop,
+    kill,
     onMessage: (handler) => {
       message = handler;
     },
@@ -257,7 +257,7 @@ test("current-mode revocation joins an actual LocalVoiceSeparator's active worke
     await Promise.resolve();
     expect(ready).toBe(false);
     expect(available).toHaveBeenCalledTimes(1);
-    expect(stop).toHaveBeenCalledOnce();
+    expect(kill).toHaveBeenCalled();
     exit!({ code: null, signal: "SIGKILL" });
     joined.resolve();
     expect(await settled).toBe("ready");

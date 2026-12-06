@@ -121,6 +121,7 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
     "REF_NODE_UNKNOWN",
   ],
   "row-predicate-escapes-into-a-query": ["SQL_PREDICATE_NOT_AN_EXPRESSION"],
+  "exact-lexical-with-judge-output": ["EXACT_LEXICAL_WITH_JUDGEMENT"],
   "semantic-identifier-query": ["SEMANTIC_ARM_IDENTIFIER_QUERY"],
   "lexical-terms-that-flood-the-judge": [
     "LEXICAL_TERM_EMPTY",

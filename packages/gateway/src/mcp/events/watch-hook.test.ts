@@ -58,11 +58,21 @@ function grant(id: string, name: string, revoked = false): void {
   db.prepare(
     "INSERT INTO access_grants (id, principal_id, name, created_at, updated_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(id, `principal-${id}`, name, NOW, NOW, revoked ? NOW : null);
+  db.prepare(
+    `INSERT INTO access_grant_capabilities
+    (grant_id, capability, source_mode, source_ids, release_mode, watches)
+    VALUES (?, 'answer', 'all', '[]', 'unreviewed', 'policy')`,
+  ).run(id);
 }
 
 let firingCounter = 0;
 /** Log one firing of `watchId` and queue it to the endpoints its route names. */
 function fire(watchId: string, grantId = "grant-a"): { firingId: string; sequence: number } {
+  db.prepare(
+    `INSERT OR IGNORE INTO subscriptions
+    (id, access_grant_id, owner_id, workflow_id, client_request_id, request_fingerprint, status, created_at, updated_at)
+    VALUES ('sub-anchor', ?, ?, 'workflow-1', 'fixture-request', 'fixture-fingerprint', 'active', ?, ?)`,
+  ).run(grantId, `access-grant:${grantId}`, NOW, NOW);
   firingCounter += 1;
   const firingId = `firing-${firingCounter}`;
   db.prepare(

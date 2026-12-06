@@ -21,8 +21,9 @@
  *   patch's version. A `main` already past the patch's line has not released
  *   those changes to its own users yet, and keeps their changesets.
  *
- * Everything about the patch is read from its tag with git, so this runs from
- * a checkout of `main`'s tooling whatever the release branch carries.
+ * Release content is read from its tag with git. An optional preparation ref
+ * with the identical tree supplies deletion history erased by a squash. This
+ * runs from main's tooling whatever the release branch carries.
  */
 
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -116,20 +117,21 @@ export function planSyncMain({
   consumedChangesets,
   mainChangesets,
   changelogs,
+  retainedChangesets = [],
   migrations = { entry: null, mainText: null },
 }) {
   const order = compareStableVersions(version, mainVersion);
   const adoptsVersion = order >= 0;
-  const notes = [];
+  const notes = retainedChangesets.map((path) => `${path} changed on main; kept pending.`);
   const changelogEdits = [];
-  for (const { path, patchText, baseText, mainText } of changelogs) {
+  for (const { path, patchText, baseText, mainText, packageName } of changelogs) {
     const sections = sectionsAddedSince(patchText, baseText);
     if (sections.length === 0) continue;
-    if (mainText === null) {
+    if (mainText === null && !packageName) {
       notes.push(`${path} does not exist on main; its ${version} section stays on the branch.`);
       continue;
     }
-    const merged = mergeChangelogSections(mainText, sections);
+    const merged = mergeChangelogSections(mainText ?? `# ${packageName}\n`, sections);
     if (merged.added.length > 0) changelogEdits.push({ path, ...merged });
   }
   const present = new Set(mainChangesets);
@@ -216,8 +218,26 @@ function mustGit(root, git, args, what) {
   return result.stdout;
 }
 
+/** A preparation ref supplies history only when its entire release tree agrees. */
+function prepHistory(root, git, tag, prepRef) {
+  if (prepRef === undefined) return tag;
+  const commit = mustGit(
+    root,
+    git,
+    ["rev-parse", "--verify", "--end-of-options", `${prepRef}^{commit}`],
+    "Could not resolve --prep-ref",
+  ).trim();
+  const tree = (ref) =>
+    mustGit(root, git, ["rev-parse", `${ref}^{tree}`], "Could not read release tree").trim();
+  if (tree(commit) !== tree(tag)) {
+    throw new Error(`--prep-ref must have exactly the same Git tree as ${tag}.`);
+  }
+  return commit;
+}
+
 /** The facts `planSyncMain` reasons over, read with git from `tag` and `main`. */
-export function readSyncMainFacts(root, git, { version, tag, main }) {
+export function readSyncMainFacts(root, git, { version, tag, main, prepRef }) {
+  const history = prepHistory(root, git, tag, prepRef);
   const merged = lines(
     mustGit(
       root,
@@ -228,7 +248,10 @@ export function readSyncMainFacts(root, git, { version, tag, main }) {
   );
   const base = highestStableTag(merged.filter((name) => name !== tag));
   if (!base) throw new Error(`${tag} contains no earlier release to compare it with.`);
-  const consumedChangesets = [
+  if (git(root, ["merge-base", "--is-ancestor", base, history]).code !== 0) {
+    throw new Error(`--prep-ref history must contain the base release ${base}.`);
+  }
+  const deletedChangesets = [
     ...new Set(
       lines(
         mustGit(
@@ -239,7 +262,7 @@ export function readSyncMainFacts(root, git, { version, tag, main }) {
             "--diff-filter=D",
             "--name-only",
             "--format=",
-            `${base}..${tag}`,
+            `${base}..${history}`,
             "--",
             ".changeset",
           ],
@@ -248,6 +271,25 @@ export function readSyncMainFacts(root, git, { version, tag, main }) {
       ).filter((path) => path.endsWith(".md") && !path.endsWith("/README.md")),
     ),
   ];
+  const retainedChangesets = [];
+  const consumedChangesets = deletedChangesets.filter((path) => {
+    // A note present in the published tree is still pending, even if an
+    // earlier commit deleted a file of the same name.
+    if (show(root, git, tag, path) !== null) return false;
+    const current = show(root, git, main, path);
+    if (current === null) return false;
+    const deletion = mustGit(
+      root,
+      git,
+      ["log", "-1", "--diff-filter=D", "--format=%H", `${base}..${history}`, "--", path],
+      `Could not read the deletion of ${path}`,
+    ).trim();
+    if (current !== show(root, git, `${deletion}^`, path)) {
+      retainedChangesets.push(path);
+      return false;
+    }
+    return true;
+  });
   const mainChangesets = lines(
     mustGit(
       root,
@@ -259,12 +301,21 @@ export function readSyncMainFacts(root, git, { version, tag, main }) {
   const changelogPaths = lines(
     mustGit(root, git, ["ls-tree", "-r", "--name-only", tag], `Could not list the files of ${tag}`),
   ).filter((path) => path === "CHANGELOG.md" || path.endsWith("/CHANGELOG.md"));
-  const changelogs = changelogPaths.map((path) => ({
-    path,
-    patchText: show(root, git, tag, path),
-    baseText: show(root, git, base, path),
-    mainText: show(root, git, main, path),
-  }));
+  const changelogs = changelogPaths.map((path) => {
+    const manifestPath = path.slice(0, -"CHANGELOG.md".length) + "package.json";
+    const packageAt = (revision) => {
+      const text = show(root, git, revision, manifestPath);
+      return text === null ? null : JSON.parse(text).name;
+    };
+    const packageName = packageAt(main);
+    return {
+      path,
+      patchText: show(root, git, tag, path),
+      baseText: show(root, git, base, path),
+      mainText: show(root, git, main, path),
+      packageName: packageName && packageName === packageAt(tag) ? packageName : null,
+    };
+  });
   const mainManifest = show(root, git, main, PRODUCT_MANIFEST);
   if (mainManifest === null) throw new Error(`Could not read ${PRODUCT_MANIFEST} on main`);
   const surface = show(root, git, tag, RELEASED_SURFACE_FILE);
@@ -276,6 +327,7 @@ export function readSyncMainFacts(root, git, { version, tag, main }) {
       version,
       mainVersion: JSON.parse(mainManifest).version,
       consumedChangesets,
+      retainedChangesets,
       mainChangesets,
       changelogs,
       migrations: {
@@ -315,7 +367,11 @@ export function applySyncMainPlan(root, plan, { surface, applyVersion }) {
  * new branch off origin/main, then print how to push it and open its pull
  * request. Returns the branch it committed on, or null.
  */
-export function syncMain(root, version, { git, applyVersion, dryRun = false, log = console.log }) {
+export function syncMain(
+  root,
+  version,
+  { git, applyVersion, dryRun = false, prepRef, log = console.log },
+) {
   const tag = `v${version}`;
   mustGit(
     root,
@@ -326,15 +382,28 @@ export function syncMain(root, version, { git, applyVersion, dryRun = false, log
   if (git(root, ["rev-parse", "--verify", "--quiet", `${tag}^{commit}`]).code !== 0) {
     throw new Error(`${tag} does not exist here or on origin.`);
   }
-  if (git(root, ["merge-base", "--is-ancestor", tag, "origin/main"]).code === 0) {
+  const history = prepHistory(root, git, tag, prepRef);
+  // Other worktrees can fetch into the shared remote-tracking ref. Read and
+  // apply metadata against one immutable main snapshot throughout this run.
+  const main = mustGit(
+    root,
+    git,
+    ["rev-parse", "origin/main^{commit}"],
+    "Could not resolve main",
+  ).trim();
+  const readFacts = () =>
+    readSyncMainFacts(root, git, {
+      version,
+      tag,
+      main,
+      prepRef: prepRef === undefined ? undefined : history,
+    });
+  if (git(root, ["merge-base", "--is-ancestor", tag, main]).code === 0) {
+    if (prepRef !== undefined) readFacts();
     log(`${tag} is already on main; nothing to sync.`);
     return null;
   }
-  const { base, surface, facts } = readSyncMainFacts(root, git, {
-    version,
-    tag,
-    main: "origin/main",
-  });
+  const { base, surface, facts } = readFacts();
   const plan = planSyncMain(facts);
   const branch = `sync-main/${tag}`;
   log(`${tag} was cut from ${base} on a branch main does not contain.`);
@@ -353,7 +422,7 @@ export function syncMain(root, version, { git, applyVersion, dryRun = false, log
   mustGit(
     root,
     git,
-    ["switch", "--quiet", "--no-track", "-c", branch, "origin/main"],
+    ["switch", "--quiet", "--no-track", "-c", branch, main],
     `Could not create ${branch}`,
   );
   applySyncMainPlan(root, plan, { surface, applyVersion });
@@ -375,14 +444,14 @@ export function syncMain(root, version, { git, applyVersion, dryRun = false, log
 }
 
 /**
- * Set every workspace manifest that carries `from` — the lockstep product
- * version — to `to`, editing the field as text so the rest of the file keeps
- * its formatting. `changeset version` does this for a release; carrying a
+ * Set every product workspace manifest and its lock entry to `to`, including
+ * private workspaces that drifted from `from`. Edit manifest fields as text so
+ * the rest of each file keeps its formatting. `changeset version` does this for a release; carrying a
  * patch onto `main` must not consume `main`'s own pending changesets to do it.
  */
-export function setWorkspaceVersions(root, from, to) {
+export function setWorkspaceVersions(root, _from, to) {
   const rootManifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  const field = new RegExp(`^( {2}"version":\\s*)"${from.replaceAll(".", "\\.")}"`, "mu");
+  const field = /^( {2}"version":\s*)"[^"\n]+"/mu;
   const directories = (rootManifest.workspaces ?? []).flatMap((pattern) => {
     if (!pattern.endsWith("/*")) return [pattern];
     const parent = pattern.slice(0, -2);
@@ -391,14 +460,37 @@ export function setWorkspaceVersions(root, from, to) {
       .filter((entry) => entry.isDirectory())
       .map((entry) => `${parent}/${entry.name}`);
   });
+  const lockPath = join(root, "package-lock.json");
+  const lock = existsSync(lockPath) ? JSON.parse(readFileSync(lockPath, "utf8")) : null;
+  let lockChanged = false;
   const changed = [];
+  const edits = [];
   for (const directory of directories) {
     const path = join(root, directory, "package.json");
     if (!existsSync(path)) continue;
     const text = readFileSync(path, "utf8");
-    if (JSON.parse(text).version !== from || !field.test(text)) continue;
-    writeFileSync(path, text.replace(field, `$1${JSON.stringify(to)}`));
-    changed.push(`${directory}/package.json`);
+    const manifest = JSON.parse(text);
+    if (manifest.name !== "omnesis" && !manifest.name?.startsWith("@omnesis/")) continue;
+    if (!manifest.version || !field.test(text)) {
+      throw new Error(`Could not write the product version in ${directory}/package.json`);
+    }
+    if (lock) {
+      const locked = lock.packages?.[directory];
+      if (!locked) throw new Error(`${directory} is missing from package-lock.json`);
+      if (locked.version !== to) {
+        locked.version = to;
+        lockChanged = true;
+      }
+    }
+    if (manifest.version !== to) {
+      edits.push({ path, text: text.replace(field, `$1${JSON.stringify(to)}`) });
+      changed.push(`${directory}/package.json`);
+    }
+  }
+  for (const edit of edits) writeFileSync(edit.path, edit.text);
+  if (lockChanged) {
+    writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+    changed.push("package-lock.json");
   }
   return changed;
 }

@@ -701,15 +701,19 @@ function commandGithubRelease({ requestedVersion, runId, dryRun }) {
  * pushes; the pull
  * request is opened by the operator with the command it prints.
  */
-function commandSyncMain({ requestedVersion, dryRun }) {
-  if (!requestedVersion) throw new Error("Usage: release sync-main <x.y.z> [--dry-run]");
+function commandSyncMain({ requestedVersion, dryRun, prepRef }) {
+  if (!requestedVersion)
+    throw new Error("Usage: release sync-main <x.y.z> [--prep-ref <ref>] [--dry-run]");
   assertStrictSemver(requestedVersion);
   syncMain(repoRoot, requestedVersion, {
     git: runGit,
     dryRun,
+    prepRef,
     applyVersion: (root, from, version, surface) => {
       setWorkspaceVersions(root, from, version);
-      writeVersionFields(version, { surface });
+      // Only workspace lock records change: a metadata carry-forward must
+      // not resolve dependencies again or consume main's pending changesets.
+      writeVersionFields(version, { surface, settled: true });
     },
   });
   return 0;
@@ -732,6 +736,7 @@ const VALUE_FLAGS = {
   "--store-versions": "storeVersions",
   "--run": "runId",
   "--base": "base",
+  "--prep-ref": "prepRef",
 };
 
 export function parseArgs(argv) {
@@ -759,6 +764,9 @@ export function parseArgs(argv) {
     else positional.push(arg);
   }
   if (positional.length > 1) throw new Error(`Unexpected argument: ${positional[1]}`);
+  if (options.prepRef !== undefined && subcommand !== "sync-main") {
+    throw new Error("--prep-ref is only valid for sync-main");
+  }
   options.requestedVersion = positional[0];
   return { subcommand, options };
 }
@@ -783,6 +791,7 @@ function usage() {
     "",
     "  --dry-run           print what would happen; change nothing",
     "  --base <branch>     (plan, pr) the branch the release commit lands on (default main)",
+    "  --prep-ref <ref>    (sync-main) preparation history whose tree equals the release tag",
     "  --sign              (tag) sign the tag with your configured release key",
     `  ${ALLOW_FAILED_INSTALL_E2E}  (tag) release although the install/update lanes are red`,
     `  ${ALLOW_SCHEMA_CHANGE_FLAG}     (tag) release a commit main lacks although it changes the`,

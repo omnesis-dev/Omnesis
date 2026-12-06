@@ -43,6 +43,7 @@ describe("watches CLI", () => {
       "update",
       "revoke",
       "purge",
+      "wait",
     ]);
   });
 
@@ -292,5 +293,54 @@ describe("the watches command name", () => {
     expect(
       watchesCommand.meta && "name" in watchesCommand.meta ? watchesCommand.meta.name : "",
     ).toBe("watches");
+  });
+});
+
+describe("watch wait", () => {
+  test("caps the duration and rejects malformed values before any request", async () => {
+    const { watchWaitTimeout } = await import("./watches.js");
+    expect(watchWaitTimeout(undefined)).toBe(1_800_000);
+    expect(watchWaitTimeout("1s")).toBe(1_000);
+    for (const value of ["0s", "31m", "tomorrow", "Infinityh"])
+      expect(() => watchWaitTimeout(value)).toThrow(/30m/);
+  });
+
+  test("waits through slow compilation and delayed approval without inference", async () => {
+    const { waitForWatch } = await import("./watches.js");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    (gatewayJson as Mock)
+      .mockReset()
+      .mockResolvedValueOnce({ state: "compiling" })
+      .mockResolvedValueOnce({ state: "awaiting_approval" })
+      .mockResolvedValueOnce({ state: "approved" });
+    let now = 0;
+    await waitForWatch("watch-1", 30_000, {
+      now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+    });
+    expect(now).toBe(2_000);
+    expect(gatewayJson).toHaveBeenCalledTimes(3);
+  });
+
+  test("returns distinct terminal and timeout exit codes", async () => {
+    const { waitForWatch, WATCH_WAIT_EXIT } = await import("./watches.js");
+    for (const state of ["refused", "denied", "ended"] as const) {
+      (gatewayJson as Mock).mockReset().mockResolvedValue({ state });
+      await expect(waitForWatch("watch-1", 100)).rejects.toMatchObject({
+        exitCode: WATCH_WAIT_EXIT[state],
+      });
+    }
+    (gatewayJson as Mock).mockReset().mockResolvedValue({ state: "awaiting_approval" });
+    let now = 0;
+    await expect(
+      waitForWatch("watch-1", 10, {
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+      }),
+    ).rejects.toMatchObject({ exitCode: WATCH_WAIT_EXIT.timeout });
   });
 });

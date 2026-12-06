@@ -237,6 +237,7 @@ export type CapabilityRole =
   | "transcriber"
   | "ocr"
   | "background-agent"
+  | "watch-compiler"
   | "watch-judge"
   | "entailment-verifier"
   | "decision"
@@ -249,6 +250,7 @@ export const CAPABILITY_ROLES = [
   "transcriber",
   "ocr",
   "background-agent",
+  "watch-compiler",
   "watch-judge",
   "entailment-verifier",
   "decision",
@@ -260,6 +262,7 @@ export const CODEX_SUPPORTED_ROLES: readonly CapabilityRole[] = [
   "agent",
   "privacy-reviewer",
   "background-agent",
+  "watch-compiler",
   "watch-judge",
   "entailment-verifier",
   "ocr",
@@ -380,8 +383,17 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityRole, CapabilityMeta
     role: "background-agent",
     title: "Brain agent",
     description:
-      "The model for autonomous Brain work and compiling Watches, including task suggestions, memory maintenance and model-based people judgements. Same model choices as the Agent capability.",
+      "The model for autonomous Brain work, including task suggestions, memory maintenance and model-based people judgements. Same model choices as the Agent capability.",
     icon: "bot",
+    experimental: true,
+    section: "cognition",
+  },
+  "watch-compiler": {
+    role: "watch-compiler",
+    title: "Watch compiler",
+    description:
+      "Turns requests into Watches using read tools over your corpus. Uses the Agent model unless you choose a separate model here; independent of the Brain.",
+    icon: "scan-search",
     experimental: true,
     section: "cognition",
   },

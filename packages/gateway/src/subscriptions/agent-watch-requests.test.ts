@@ -101,4 +101,65 @@ describe("agents' watch requests that are not a watch yet", () => {
     });
     expect(listAgentWatchRequests(db, [], NOW)).toEqual([]);
   });
+  it("shows only the latest outcome of a conversation and hides failures after success", () => {
+    const base = {
+      authoredBy: "integration",
+      path: "session",
+      requester,
+      conversationKey: "opaque-thread-a",
+    };
+    compileRun("first", NOW - 90_000, "failed", "refused", {
+      ...base,
+      request: "A status update arrives.",
+      refusalCodes: ["ambiguous_request"],
+    });
+    compileRun("second", NOW - 60_000, "failed", "refused", {
+      ...base,
+      request: "A project status update arrives.",
+      refusalCodes: ["ambiguous_request"],
+      refusalReasons: ["Name the project to watch."],
+    });
+    expect(listAgentWatchRequests(db, [], NOW).map((r) => r.id)).toEqual(["second"]);
+    expect(listAgentWatchRequests(db, [], NOW)[0]?.reasons).toEqual(["Name the project to watch."]);
+    compileRun("success", NOW - 30_000, "completed", null, {
+      ...base,
+      request: "A project status update arrives.",
+      backtest: { days: 7, events: 30, firings: 1, totalReaches: 1 },
+    });
+    expect(listAgentWatchRequests(db, [], NOW)).toEqual([]);
+  });
+
+  it("does not collapse unrelated requests or let another connection hide a refusal", () => {
+    const base = { authoredBy: "integration", path: "session", requester };
+    compileRun("refused-a", NOW - 90_000, "failed", "refused", {
+      ...base,
+      request: "A status update arrives.",
+      refusalCodes: ["ambiguous_request"],
+    });
+    compileRun("success-b", NOW - 30_000, "completed", null, {
+      ...base,
+      requester: { kind: "connection", grantId: "grant-b" },
+      request: "A status update arrives.",
+    });
+    compileRun("other-request", NOW - 10_000, "completed", null, {
+      ...base,
+      request: "An appointment changes.",
+    });
+    expect(listAgentWatchRequests(db, [], NOW).map((r) => r.id)).toEqual(["refused-a"]);
+    expect(
+      listAgentWatchRequests(
+        db,
+        [
+          {
+            grantId: "grant-a",
+            requestId: "retry",
+            condition: "A status update arrives.",
+            label: null,
+            startedAt: NOW - 1000,
+          },
+        ],
+        NOW,
+      ).map((r) => r.id),
+    ).toEqual(["retry"]);
+  });
 });

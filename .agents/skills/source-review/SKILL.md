@@ -163,6 +163,16 @@ through the registry. Verify:
   `@omnesis/gateway` or `@omnesis/collector`, and never a relative path into
   another package.
 
+- **Representation migrations.** A complete raw API inventory cannot retire a retained legacy
+  document identity until its replacement at the stable anchor is durably admitted. Verify both tombstone
+  and snapshot paths when reads fail, the replacement is age-filtered, or a historical
+  identity mirror or copy exists without confirming the current replacement. Neither path may erase the last
+  retained copy. Confirm the expected stored source content hash: ID presence or an emitted
+  checkpoint does not prove that replacement version was admitted. Missing older-host version
+  support stays conservative. Parameter-dependent tombstones also need the immutable factory binding, including effective
+  import policy when it controls admission (never a rolling cutoff timestamp); a stale
+  page must be refused before consuming its checkpoint, while committed journals remain replayable.
+
 ## 3. Descriptor and identity
 
 - Exactly one default export: `defineSource()`, `defineProvider()`, or
@@ -182,8 +192,10 @@ through the registry. Verify:
   plane.
 - `experimental: true` until the source has run against real data for long
   enough to trust; the collector then hides it from the add-source picker
-  unless `OMNESIS_EXPERIMENTAL=1`. An experimental source is documented only
-  on `website/docs/experimental.html`.
+  unless `OMNESIS_EXPERIMENTAL=1`. An experimental source is documented on
+  `website/docs/sources.html` like any other, with an Experimental pill on
+  its row and a first paragraph saying it is offered only in experimental
+  mode and may change between releases (the Kondo section is the pattern).
 - `supportedPlatforms` is set for a source that reads an OS-specific local
   store; omitted for a cross-platform one.
 - `singleInstance: true` only when a host genuinely admits one instance
@@ -438,13 +450,27 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
   permission-limited stores must cover every record type in a shared table
   and all accessible history before asserting whole-table absence.
 - **Membership coverage is independent of content age.** A completed raw
-  document inventory that includes IDs across all ages must explicitly set
+  flat document inventory that includes IDs across all ages must explicitly set
   `membershipCoverage: "all-history"`; otherwise old omissions remain
   conservative under an import-only age limit. Do not certify date-filtered,
   partial, unreadable or merely cached inventories. Prove an older item that
   genuinely disappears can still be deleted after token expiry, using both
   current and legacy saved cursors, without importing old content or bypassing
   the normal corroboration, spacing and age thresholds.
+- **Large inventories use bounded staging.** A source opting in with
+  `supportsMembershipInventory` receives a positively negotiated context and
+  emits at most 500 additions/removals per `inventoryPage`. Its cursor carries
+  only bounded checkpoints, never accumulated IDs. A terminal seal certifies
+  complete raw membership across all history; it cannot follow a date-filtered
+  or partial read, or mix with flat/partition claims. Prove generation fencing,
+  exact replay through the durable page journal and postcommit reconcile, loss
+  after page zero, old-gateway fallback, scope invalidation despite a recent
+  completion marker, and repeated fresh observations. A sealed current summary
+  may survive staging-row cleanup; it never supplies a new observation. On an
+  expired or missing stage, restart only metadata enumeration while content
+  history, IDs and backfill checkpoints remain intact. Measure large metadata
+  pages for constant cursor size and linear transport; avoid full-set work on
+  the main thread or writer.
 - Certify partition claims individually: one certified partition must never
   grant whole-source authority. Test mixed certified/filtered claims, legacy
   pending-page replay, older collectors interleaved with current ones, gateway
@@ -762,25 +788,25 @@ by a collector has extra obligations on both sides of the wire:
 
 Most of these are silent when forgotten. Check each:
 
-| Touchpoint                                                                                                                                                | Why                                                                                         | If forgotten                                                              |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `packages/collector/package.json` dependency on `@omnesis/provider-<name>`                                                                                | the only registration step; the collector imports every `@omnesis/provider-*` it depends on | source never appears (silent)                                             |
-| `package-lock.json` entries for the package                                                                                                               | `npm ci` in CI                                                                              | install fails (loud)                                                      |
-| root `tsconfig.json` `references`                                                                                                                         | `tsc --build` coverage                                                                      | package never type-checked (silent)                                       |
-| package `tsconfig.json`; a `tsconfig.tests.json` only if the main one excludes `*.test.ts`                                                                | every suite must be in some typecheck program                                               | `scripts/typecheck-lanes.test.mjs` reddens when a suite is in none (loud) |
-| `package.json`: `@omnesis/provider-<name>`, `license: AGPL-3.0-or-later`, src-pointing `main`, declared runtime deps                                      | release transform, phantom-deps test                                                        | publish breaks (loud)                                                     |
-| SPDX header on every file (`scripts/add-license-header.mjs`)                                                                                              | license hygiene                                                                             | pre-commit hook (loud)                                                    |
-| `knip.json` collector `ignoreDependencies`                                                                                                                | dep-only registration reads as unused                                                       | knip reddens (loud)                                                       |
-| synth twin `packages/providers-synth/<name>/` (also in root tsconfig, knip, collector deps)                                                               | demo gateway, every synthetic e2e sweep                                                     | source missing from demos and e2e (silent)                                |
-| `evals/universes/default/` fixtures + `universe.json` seed; `e2e-minimal` fixtures and its build script                                                   | universes                                                                                   | seeded-without-fixture is loud; missing entirely is silent                |
-| golden corpus snapshot regenerated; `synth-pipeline.e2e.test.ts` non-one-to-one list if a fixture entry yields ≠ 1 document                               | e2e                                                                                         | snapshot diff / count assertion (loud)                                    |
-| `snapshot-emitters.json` row (§ 6)                                                                                                                        | snapshot discipline                                                                         | snapshot-contract test (loud)                                             |
-| `DEVICE_HOSTED_SOURCE_TYPES` (phone sources) / `packages/gateway/src/internal-source-descriptors.ts` (gateway-hosted)                                     | § 14                                                                                        | 403s / never advertised                                                   |
-| `privacy/pii-allowlist.json` path-scoped entries for invented fixture identities                                                                          | PII scan                                                                                    | commit hook (loud)                                                        |
-| `website/docs/sources.html` row (or `experimental.html` while experimental); `setup.html` / `apps.html` if setup steps exist; any per-app user cap stated | public docs                                                                                 | nothing checks it (silent)                                                |
-| `TRADEMARKS.md`, `THIRD_PARTY_NOTICES.md` (§ 10)                                                                                                          | marks                                                                                       | undocumented mark use                                                     |
-| source roadmap master issue: row moves to Implemented                                                                                                     | process                                                                                     | roadmap drifts                                                            |
-| `CHANGELOG.md`                                                                                                                                            | release notes                                                                               | none                                                                      |
+| Touchpoint                                                                                                                                                   | Why                                                                                         | If forgotten                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `packages/collector/package.json` dependency on `@omnesis/provider-<name>`                                                                                   | the only registration step; the collector imports every `@omnesis/provider-*` it depends on | source never appears (silent)                                             |
+| `package-lock.json` entries for the package                                                                                                                  | `npm ci` in CI                                                                              | install fails (loud)                                                      |
+| root `tsconfig.json` `references`                                                                                                                            | `tsc --build` coverage                                                                      | package never type-checked (silent)                                       |
+| package `tsconfig.json`; a `tsconfig.tests.json` only if the main one excludes `*.test.ts`                                                                   | every suite must be in some typecheck program                                               | `scripts/typecheck-lanes.test.mjs` reddens when a suite is in none (loud) |
+| `package.json`: `@omnesis/provider-<name>`, `license: AGPL-3.0-or-later`, src-pointing `main`, declared runtime deps                                         | release transform, phantom-deps test                                                        | publish breaks (loud)                                                     |
+| SPDX header on every file (`scripts/add-license-header.mjs`)                                                                                                 | license hygiene                                                                             | pre-commit hook (loud)                                                    |
+| `knip.json` collector `ignoreDependencies`                                                                                                                   | dep-only registration reads as unused                                                       | knip reddens (loud)                                                       |
+| synth twin `packages/providers-synth/<name>/` (also in root tsconfig, knip, collector deps)                                                                  | demo gateway, every synthetic e2e sweep                                                     | source missing from demos and e2e (silent)                                |
+| `evals/universes/default/` fixtures + `universe.json` seed; `e2e-minimal` fixtures and its build script                                                      | universes                                                                                   | seeded-without-fixture is loud; missing entirely is silent                |
+| golden corpus snapshot regenerated; `synth-pipeline.e2e.test.ts` non-one-to-one list if a fixture entry yields ≠ 1 document                                  | e2e                                                                                         | snapshot diff / count assertion (loud)                                    |
+| `snapshot-emitters.json` row (§ 6)                                                                                                                           | snapshot discipline                                                                         | snapshot-contract test (loud)                                             |
+| `DEVICE_HOSTED_SOURCE_TYPES` (phone sources) / `packages/gateway/src/internal-source-descriptors.ts` (gateway-hosted)                                        | § 14                                                                                        | 403s / never advertised                                                   |
+| `privacy/pii-allowlist.json` path-scoped entries for invented fixture identities                                                                             | PII scan                                                                                    | commit hook (loud)                                                        |
+| `website/docs/sources.html` row (with an Experimental pill while experimental); `setup.html` / `apps.html` if setup steps exist; any per-app user cap stated | public docs                                                                                 | nothing checks it (silent)                                                |
+| `TRADEMARKS.md`, `THIRD_PARTY_NOTICES.md` (§ 10)                                                                                                             | marks                                                                                       | undocumented mark use                                                     |
+| source roadmap master issue: row moves to Implemented                                                                                                        | process                                                                                     | roadmap drifts                                                            |
+| `CHANGELOG.md`                                                                                                                                               | release notes                                                                               | none                                                                      |
 
 ## 16. Tests
 

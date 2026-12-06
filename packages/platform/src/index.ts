@@ -6,3 +6,4 @@ export * from "./windows-job-exec.js";
 export * from "./windows-private-file.js";
 export * from "./windows-powershell.js";
 export * from "./windows-process.js";
+export * from "./process-output.js";

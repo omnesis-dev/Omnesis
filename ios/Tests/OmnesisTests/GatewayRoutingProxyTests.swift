@@ -223,7 +223,9 @@ extension GatewayRoutingProxyTests {
             allowLoopbackForTesting: true
         ))
         let limits = GatewayRoutingProxy.Limits(handshake: 0.1, attempt: 0.05, lanBudget: 0.1, fallback: 0.1, idle: 0.1)
-        let proxy = try GatewayRoutingProxy(route: route, limits: limits, listenPort: 0)
+        // See #1603 — byte replies must not race a wall-clock handshake deadline.
+        let clock = ScriptedGatewayClock()
+        let proxy = try GatewayRoutingProxy(route: route, limits: limits, listenPort: 0, clock: clock.clock)
         defer { proxy.close() }
         for bytes in [Data([5, 1, 0]), Data([4, 1, 2])] {
             let fd = try openLocalSocket(proxy.listeningPort)
@@ -237,8 +239,12 @@ extension GatewayRoutingProxyTests {
         XCTAssertEqual(try readBytes(2, from: wrong), Data([5, 2]))
         try sendBytes(Data([1, 1, 65, 1, 66]), to: wrong)
         XCTAssertEqual(try readBytes(2, from: wrong), Data([1, 1]))
+        let priorDeadlines = clock.deadlines.count
         let silent = try openLocalSocket(proxy.listeningPort)
         defer { Darwin.close(silent) }
+        try await clock.waitForScheduledDeadline(after: priorDeadlines)
+        clock.advance(limits.handshake)
+        clock.expireDue()
         XCTAssertThrowsError(try readBytes(1, from: silent))
         await waitForClosedStreams(proxy)
         XCTAssertEqual(proxy.activeStreamCount, 0)

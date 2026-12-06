@@ -19,7 +19,7 @@ import {
   ticketFromResult,
   watchIdFromCreateResult,
   withTicket,
-} from "../../../plugins/omnesis-watches/hooks/watch-delivery.ts";
+} from "../../../plugins/omnesis-claude/hooks/watch-delivery.ts";
 
 const NOW = 1_800_000_000_000;
 const TICKET = `omtk_${"A".repeat(43)}`;
@@ -29,6 +29,7 @@ const issued = {
   watchId: "watch-1",
   ticket: TICKET,
   cursor: "c1_1_0",
+  resource: "https://gateway.example.com/mcp",
   event: "omnesis.watch.fired",
 };
 
@@ -100,7 +101,12 @@ describe("getting a delivery ticket", () => {
   });
 
   it("reads the ticket from get_watch_ticket's structured content, or else its JSON text", () => {
-    const expected = { watchId: "watch-1", ticket: TICKET, cursor: "c1_1_0" };
+    const expected = {
+      watchId: "watch-1",
+      ticket: TICKET,
+      cursor: "c1_1_0",
+      resource: "https://gateway.example.com/mcp",
+    };
     expect(
       ticketFromResult({ content: [], isError: false, structuredContent: issued }, "watch-1"),
     ).toEqual(expected);
@@ -148,6 +154,7 @@ describe("keeping tickets", () => {
       ticket: TICKET,
       cursor: "c1_1_0",
       stopped: null,
+      resource: issued.resource,
     });
     expect(withTicket(state, issued, NOW + 1).changed).toBe(false);
   });
@@ -156,7 +163,7 @@ describe("keeping tickets", () => {
     const read = applyHelperLine(streaming(), firing("firing-1", "c1_5_0"), NOW);
     const { state, changed } = withTicket(
       read,
-      { watchId: "watch-1", ticket: OTHER_TICKET, cursor: "c1_9_0" },
+      { ...issued, ticket: OTHER_TICKET, cursor: "c1_9_0" },
       NOW,
     );
     expect(changed).toBe(true);
@@ -182,14 +189,12 @@ describe("keeping tickets", () => {
       NOW,
     );
     expect(helperConfig(stopped, "https://gateway.example.com/mcp").streams).toEqual([]);
-    const renewed = withTicket(
-      stopped,
-      { watchId: "watch-1", ticket: OTHER_TICKET, cursor: "" },
-      NOW,
-    );
+    const renewed = withTicket(stopped, { ...issued, ticket: OTHER_TICKET, cursor: "" }, NOW);
     expect(helperConfig(renewed.state, "https://gateway.example.com/mcp")).toEqual({
       url: "https://gateway.example.com/mcp",
-      streams: [{ watchId: "watch-1", ticket: OTHER_TICKET, cursor: "c1_1_0" }],
+      streams: [
+        { watchId: "watch-1", ticket: OTHER_TICKET, cursor: "c1_1_0", resource: issued.resource },
+      ],
     });
   });
 });
@@ -248,7 +253,7 @@ describe("the prompt", () => {
       { firingId: "firing-2", watchId: "watch-2", label: "invoice\nfrom the bookshop" },
     ]);
     expect(text.split("\n")).toEqual([
-      "2 Omnesis watches fired while this session was not reading them:",
+      "2 Omnesis watch updates arrived while this session was not reading them:",
       "- Watch new mail fired (firing firing-1); ask Omnesis about it with ask_omnesis firingId=firing-1",
       "- Watch invoice from the bookshop fired (firing firing-2); ask Omnesis about it with ask_omnesis firingId=firing-2",
     ]);
@@ -291,5 +296,65 @@ describe("the configured MCP URL", () => {
     expect(mcpUrlFrom({ omnesis_mcp_url: "http://gateway.example.com/mcp" })).toBeNull();
     expect(mcpUrlFrom({ omnesis_mcp_url: "https://user:pw@gateway.example.com/mcp" })).toBeNull();
     expect(mcpUrlFrom({})).toBeNull();
+  });
+});
+
+describe("watch lifecycle delivery", () => {
+  it("reads structured JSON content as Claude Code tool.call presents it, including slow compilation", () => {
+    const payload = { watchId: "watch-slow", status: "compiling", requestId: "fictional-slow" };
+    for (const value of [
+      payload,
+      JSON.stringify(payload),
+      [{ type: "text", text: JSON.stringify(payload) }],
+      { content: [{ type: "text", text: JSON.stringify(payload) }] },
+      { structuredContent: payload },
+      { result: { structuredContent: payload } },
+    ]) {
+      expect(watchIdFromCreateResult(value)).toBe("watch-slow");
+    }
+    expect(watchIdFromCreateResult({ isError: true, structuredContent: payload })).toBeNull();
+    expect(
+      watchIdFromCreateResult({
+        content: [{ type: "text", text: '{"isError":true,"watchId":"other"}' }],
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps progress and approval in zero-token state and wakes only on a refusal or denial", () => {
+    let state = streaming();
+    for (const phase of ["compiling", "compiled", "awaiting_approval", "approved"]) {
+      const line = parseHelperLine(
+        JSON.stringify({
+          type: "lifecycle",
+          watchId: "watch-1",
+          state: phase,
+          eventId: `event-${phase}`,
+          label: "Planning memo",
+          cursor: `cursor-${phase}`,
+        }),
+      );
+      state = applyHelperLine(state, line, NOW);
+      expect(state.pending).toEqual([]);
+      expect(state.statuses["watch-1"].state).toBe(phase);
+    }
+    const denied = parseHelperLine(
+      JSON.stringify({
+        type: "lifecycle",
+        watchId: "watch-1",
+        state: "denied",
+        eventId: "event-denied",
+        label: "Planning memo",
+        reason: "The owner declined this watch.",
+        cursor: "cursor-denied",
+      }),
+    );
+    state = applyHelperLine(state, denied, NOW);
+    state = applyHelperLine(state, denied, NOW);
+    expect(state.pending).toHaveLength(1);
+    expect(promptFor(state.pending)).toContain("was denied");
+    expect(promptFor(state.pending)).not.toContain("ask_omnesis firingId");
+    const resumed = parseSessionDelivery(JSON.parse(JSON.stringify(state)), NOW);
+    expect(resumed.pending[0].state).toBe("denied");
+    expect(resumed.statuses["watch-1"].state).toBe("denied");
   });
 });

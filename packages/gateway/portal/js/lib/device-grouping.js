@@ -7,18 +7,18 @@
 // grouping. Kept free of Preact / DOM so they can be unit-tested directly
 // and so the same grouping rules are easy to mirror on iOS / Android.
 
+import { formatElapsed } from "./locale-format.js";
+import { t } from "./i18n.js";
+
 /**
  * Human relative time, e.g. "just now", "5m ago", "3h ago", "2d ago", or an
  * ISO date for anything older than a week. Returns "never" for a null /
  * missing timestamp.
  */
 export function relativeTime(ms) {
-  if (!ms) return "never";
+  if (!ms) return t("time.never");
   const diff = Date.now() - ms;
-  if (diff < 45_000) return "just now";
-  if (diff < 3_600_000) return `${Math.max(1, Math.floor(diff / 60_000))}m ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}d ago`;
+  if (diff < 7 * 86_400_000) return formatElapsed(diff, { justNowMs: 45_000 });
   return new Date(ms).toISOString().slice(0, 10);
 }
 

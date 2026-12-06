@@ -185,3 +185,64 @@ describe("a completed page's assertion", () => {
     expect(assertsPresence(pageSnapshot("apple-notes", { hasMore: false }, log()))).toBe(false);
   });
 });
+
+describe("staged inventory page authority", () => {
+  const inventoryPage = {
+    id: "11111111-1111-4111-8111-111111111111",
+    generation: "scope-generation",
+    sequence: 0,
+    additions: ["one-item"],
+    removals: [],
+  };
+  test("bounded partial appends are transport, not absence observations", () => {
+    const assessment = vi.fn();
+    const snapshot = pageSnapshot(
+      "example:inventory",
+      { hasMore: true, inventoryPage },
+      log(),
+      assessment,
+      true,
+    );
+    expect(snapshot).toEqual({ inventoryPage });
+    expect(assertsPresence(snapshot)).toBe(false);
+    expect(assessment).not.toHaveBeenCalled();
+  });
+  test("only negotiated terminal seals become absence assertions", () => {
+    const sealed = { ...inventoryPage, seal: true as const };
+    expect(
+      pageSnapshot("example:inventory", { hasMore: false, inventoryPage: sealed }, log()),
+    ).toEqual({});
+    expect(
+      pageSnapshot(
+        "example:inventory",
+        { hasMore: true, inventoryPage: sealed },
+        log(),
+        undefined,
+        true,
+      ),
+    ).toEqual({});
+    const snapshot = pageSnapshot(
+      "example:inventory",
+      { hasMore: false, inventoryPage: sealed },
+      log(),
+      undefined,
+      true,
+    );
+    expect(assertsPresence(snapshot)).toBe(true);
+    for (const mixed of [
+      { presentExternalIds: [] },
+      { presentClaims: [] },
+      { membershipCoverage: "all-history" as const },
+    ]) {
+      expect(
+        pageSnapshot(
+          "example:inventory",
+          { hasMore: false, inventoryPage: sealed, ...mixed },
+          log(),
+          undefined,
+          true,
+        ),
+      ).toEqual({});
+    }
+  });
+});

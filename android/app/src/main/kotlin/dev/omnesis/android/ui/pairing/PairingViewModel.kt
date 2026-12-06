@@ -4,6 +4,9 @@
 package dev.omnesis.android.ui.pairing
 
 import android.content.Context
+import android.util.Log
+import dev.omnesis.android.BuildConfig
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -211,9 +214,12 @@ class PairingViewModel internal constructor(
     private fun exchange(pending: Pending) {
         viewModelScope.launch {
             // On success SessionManager flips to Paired and RootScreen swaps this screen out.
-            runCatching {
+            try {
                 pending.confirm(session())
-            }.onFailure { e ->
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Log.w("Omnesis:Pairing", "Pairing failed: ${pairingDiagnosticLog(e)} sdk=${android.os.Build.VERSION.SDK_INT} app=${BuildConfig.VERSION_NAME}")
                 val retrying = _state.value.tailnetUnreachable != null
                 _state.update {
                     when (val failure = pairingFailure(e, gatewayHost = pending.hostAndPort, tailnet = pending.tailnet)) {
@@ -234,6 +240,8 @@ class PairingViewModel internal constructor(
                         )
                     }
                 }
+            } finally {
+                _state.update { it.copy(isPairing = false) }
             }
         }
     }

@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+// Dates, times, numbers and elapsed time in the portal's active language.
+// Free of Preact and the DOM so pure helpers (device grouping, tests) can use
+// it. Never pass a fixed locale such as "en-US" to Intl elsewhere: go
+// through these, so the portal reads in one language.
+
+import { getLocale, t } from "./i18n.js";
+
+/**
+ * A compact past interval in the active language: "just now", "5m ago",
+ * "3h ago", "2d ago" in English. Used by every relative timestamp so they
+ * read alike.
+ */
+export function formatElapsed(diffMs, { justNowMs = 60_000 } = {}) {
+  if (diffMs < justNowMs) return t("time.justNow");
+  const minutes = Math.max(1, Math.floor(diffMs / 60_000));
+  const rtf = new Intl.RelativeTimeFormat(getLocale(), { style: "narrow", numeric: "always" });
+  if (minutes < 60) return rtf.format(-minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return rtf.format(-hours, "hour");
+  return rtf.format(-Math.floor(hours / 24), "day");
+}
+
+/** A date in the active language, e.g. "Mar 5" or "Mar 5, 2024" in English. */
+export function formatDate(value, options = { month: "short", day: "numeric" }) {
+  return new Date(value).toLocaleDateString(getLocale(), options);
+}
+
+/** A time of day in the active language, e.g. "14:05" or "2:05 PM". */
+export function formatTime(value, options = { hour: "2-digit", minute: "2-digit" }) {
+  return new Date(value).toLocaleTimeString(getLocale(), options);
+}
+
+/** A number in the active language's grouping and decimal marks. */
+export function formatNumber(value, options) {
+  return new Intl.NumberFormat(getLocale(), options).format(value);
+}

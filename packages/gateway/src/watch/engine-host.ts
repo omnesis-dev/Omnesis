@@ -48,6 +48,7 @@ import {
   validateWatch,
   watchDslSchema,
   type AnalyticsPort,
+  type DocumentTextReader,
   type JudgeProvider,
   type RecallScorer,
   type WatchFailure,
@@ -170,6 +171,7 @@ export interface EngineHostDeps {
    */
   readonly idleEvaluateIntervalMs?: number;
   readonly analytics: AnalyticsPort;
+  readonly documentText?: DocumentTextReader;
   readonly judge: JudgeProvider;
   readonly recall: RecallScorer;
   readonly ontology: OntologyDeps;
@@ -1155,6 +1157,7 @@ export class WatchEngineHost {
       analytics: this.deps.analytics,
       lookupDocument: (docId, atSeq) => documents.lookup(docId, atSeq),
       store: this.state,
+      ...(this.deps.documentText ? { documentText: this.deps.documentText } : {}),
       judge: this.deps.judge,
       recall: this.deps.recall,
       // The materializer writes this file from its own task on the same thread.

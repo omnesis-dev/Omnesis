@@ -930,11 +930,13 @@ ensure_node() {
       info "Using Homebrew's node@24 at $NODE_PREFIX"
     elif [ -x "$NODE_PREFIX/bin/node" ]; then
       info "Upgrading Node 24 via Homebrew..."
-      "$BREW" upgrade node@24
+      "$BREW" upgrade node@24 || \
+        fail "Homebrew could not upgrade Node 24 on this Mac. Install Node $NODE_INSTALL_RANGE from https://nodejs.org, ensure node and npm select it on PATH, and re-run. Homebrew may not provide a compatible bottle for this Mac."
       NODE_PREFIX="$("$BREW" --prefix node@24)"
     else
       info "Installing Node 24 via Homebrew..."
-      "$BREW" install node@24
+      "$BREW" install node@24 || \
+        fail "Homebrew could not install Node 24 on this Mac. Install Node $NODE_INSTALL_RANGE from https://nodejs.org, ensure node and npm select it on PATH, and re-run. Homebrew may not provide a compatible bottle for this Mac."
       NODE_PREFIX="$("$BREW" --prefix node@24)"
     fi
     # node@24 is keg-only. This script puts it on PATH for itself; the omnesis

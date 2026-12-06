@@ -11,6 +11,7 @@
  * `MAX_TRANSCRIPTION_MS`, the bound a client waiting on the gateway relies on.
  */
 
+import { performance } from "node:perf_hooks";
 import { MAX_TRANSCRIPTION_MS, type TranscriptSegment } from "@omnesis/core";
 import { PCM_SAMPLE_RATE } from "./audio-decode.js";
 import { computeTranscriptionTimeoutMs } from "./deadline.js";
@@ -84,35 +85,55 @@ export interface ChunkTranscript {
  * recording's timeline, only when every chunk reported them.
  */
 export async function transcribeInChunks(
-  pcm: Float32Array,
-  opts: { maxChunkSamples?: number; minTimeoutMs?: number },
+  pcm: Float32Array | AsyncIterable<Float32Array>,
+  opts: { maxChunkSamples?: number; minTimeoutMs?: number; deadlineMs?: number },
   transcribeChunk: (chunk: Float32Array, timeoutMs: number) => Promise<ChunkTranscript>,
 ): Promise<ChunkTranscript> {
-  const giveUpAt = Date.now() + MAX_TRANSCRIPTION_MS;
+  const giveUpAt = opts.deadlineMs ?? performance.now() + MAX_TRANSCRIPTION_MS;
   const texts: string[] = [];
   let language: string | undefined;
   let segments: TranscriptSegment[] | undefined = [];
   let offsetSamples = 0;
-  for (const chunk of splitPcm(pcm, opts.maxChunkSamples)) {
-    const timeoutMs = Math.min(
-      computeTranscriptionTimeoutMs(chunk.length / PCM_SAMPLE_RATE, opts.minTimeoutMs),
-      giveUpAt - Date.now(),
-    );
-    if (timeoutMs <= 0) {
-      throw new Error(`Transcription ran out of time after ${MAX_TRANSCRIPTION_MS}ms`);
-    }
-    const part = await transcribeChunk(chunk, timeoutMs);
-    if (part.text) texts.push(part.text);
-    language ??= part.language;
-    if (segments && part.segments) {
-      const offsetMs = Math.round((offsetSamples / PCM_SAMPLE_RATE) * 1000);
-      for (const s of part.segments) {
-        segments.push({ startMs: s.startMs + offsetMs, endMs: s.endMs + offsetMs, text: s.text });
+  const iterator =
+    pcm instanceof Float32Array
+      ? splitPcm(pcm, opts.maxChunkSamples)[Symbol.iterator]()
+      : pcm[Symbol.asyncIterator]();
+  let complete = false;
+  try {
+    while (true) {
+      const next = await iterator.next();
+      if (next.done) {
+        complete = true;
+        break;
       }
-    } else {
-      segments = undefined;
+      const chunk = next.value;
+      if (chunk.length === 0) continue;
+      const timeoutMs = Math.floor(
+        Math.min(
+          computeTranscriptionTimeoutMs(chunk.length / PCM_SAMPLE_RATE, opts.minTimeoutMs),
+          giveUpAt - performance.now(),
+        ),
+      );
+      if (timeoutMs <= 0) {
+        throw new Error(`Transcription ran out of time after ${MAX_TRANSCRIPTION_MS}ms`);
+      }
+      const part = await transcribeChunk(chunk, timeoutMs);
+      if (part.text) texts.push(part.text);
+      language ??= part.language;
+      if (segments && part.segments) {
+        const offsetMs = Math.round((offsetSamples / PCM_SAMPLE_RATE) * 1000);
+        for (const s of part.segments) {
+          segments.push({ startMs: s.startMs + offsetMs, endMs: s.endMs + offsetMs, text: s.text });
+        }
+      } else {
+        segments = undefined;
+      }
+      offsetSamples += chunk.length;
     }
-    offsetSamples += chunk.length;
+  } finally {
+    // Explicit close lets an unconfirmed decoder join take precedence over
+    // a model error; for-await's implicit IteratorClose preserves the body error.
+    if (!complete) await iterator.return?.();
   }
   return {
     text: texts.join(" "),

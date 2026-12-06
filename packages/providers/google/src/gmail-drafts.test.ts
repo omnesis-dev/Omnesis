@@ -159,6 +159,32 @@ describe("Gmail drafts", () => {
     expect(settled.deletedExternalIds).toEqual(["gmail-draft:r-1"]);
   });
 
+  test("a stale listing and historic canonical map cannot retire an already-sent raw message", async () => {
+    serveDrafts(gmail, { "r-1": draftMessage("m-1") });
+    gmail.users.drafts.get = vi.fn(() =>
+      Promise.resolve({ data: { message: { ...draftMessage("m-1"), labelIds: ["SENT"] } } }),
+    );
+    gmail.users.history.list = vi.fn(() =>
+      Promise.resolve({ data: { historyId: "h-new", history: [] } }),
+    );
+    const present = new Set(["m-1", "gmail-draft:r-1"]);
+    const result = await createGmailSource(gmail, {
+      importPolicy: { maxAge: null },
+      checkExistingExternalIds: async (ids) => ids.filter((id) => present.has(id)),
+      checkExistingDocumentVersions: async () => ["gmail-draft:r-1"],
+    }).sync({
+      phase: "incremental",
+      historyId: "h-old",
+      drafts: { "r-1": "m-1" },
+      draftDates: { "r-1": { messageId: "m-1", contentHash: "known-canonical-hash" } },
+    } as GmailSyncCursor);
+    expect(result.deletedExternalIds).not.toContain("m-1");
+    expect(gmail.users.drafts.get).toHaveBeenCalledWith(
+      expect.objectContaining({ format: "metadata" }),
+      expect.objectContaining({ timeout: 30_000, retry: false }),
+    );
+  });
+
   test("a stale draft reply cannot tombstone ordinary mail emitted by the same history page", async () => {
     serveDrafts(gmail, { "r-1": draftMessage("m-1") });
     gmail.users.history.list = vi.fn(() =>
@@ -255,7 +281,7 @@ describe("Gmail drafts", () => {
     expect(edited[0]!.externalId).toBe("m-1");
     expect(edited[0]!.content).toContain("Friday at noon works.");
     expect(edited[0]!.contentHash).not.toBe(first.documents[0]!.contentHash);
-    expect(third.deletedExternalIds).toEqual(["m-2"]);
+    expect(third.deletedExternalIds).toEqual([]);
     expect((third.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-2" });
   });
 
@@ -495,7 +521,7 @@ describe("Gmail drafts", () => {
     );
     const second = await source.sync(first.cursor);
     expect(second.documents.map((d) => d.externalId)).toEqual(["m-2"]);
-    expect(second.deletedExternalIds).toEqual(["m-4"]);
+    expect(second.deletedExternalIds).toEqual([]); // A distinct raw copy waits for stored-anchor proof.
     expect((second.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1", "r-2": "m-4" });
   });
 
@@ -559,7 +585,7 @@ describe("Gmail drafts", () => {
     );
     const second = await source.sync(first.cursor);
     expect(second.documents.map((d) => d.externalId)).toEqual(["m-2"]);
-    expect(second.deletedExternalIds).toEqual(["m-4"]);
+    expect(second.deletedExternalIds).toEqual([]); // A distinct raw copy waits for stored-anchor proof.
     expect((second.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1", "r-2": "m-4" });
   });
 
@@ -591,7 +617,7 @@ describe("Gmail drafts", () => {
     );
     const second = await source.sync(first.cursor);
     expect(second.documents.map((d) => d.externalId)).toEqual(["m-1"]);
-    expect(second.deletedExternalIds).toEqual(["m-2"]);
+    expect(second.deletedExternalIds).toEqual([]); // A distinct raw copy waits for stored-anchor proof.
   });
 
   test("lists at most 500 drafts and deletes nothing it did not get to see", async () => {
@@ -648,7 +674,7 @@ describe("Gmail drafts", () => {
       serveDrafts(gmail, { "r-1": draftMessage("m-1"), "r-3": draftMessage("m-3") });
       const result = await createGmailSource(gmail).sync(cursor);
       expect(gmail.users.drafts.list).toHaveBeenCalledTimes(1);
-      expect(result.documents.map((d) => d.externalId)).toEqual(["a", "m-3"]);
+      expect(result.documents.map((d) => d.externalId)).toEqual(["a", "gmail-draft:r-1", "m-3"]);
       expect(result.deletedExternalIds).toEqual(["gmail-draft:r-2"]);
     });
 
@@ -666,8 +692,20 @@ describe("Gmail drafts", () => {
       const next = result.cursor as GmailSyncCursor;
       expect(next.drafts).toBeUndefined();
       // The mail cursor is exactly what the same page reaches with drafts on.
-      const { drafts: _off, lastSyncAt: _a, ...mailOff } = next;
-      const { drafts: _on, lastSyncAt: _b, ...mailOn } = on.cursor as GmailSyncCursor;
+      const {
+        drafts: _off,
+        draftDates: _datesOff,
+        draftsRetired: _retiredOff,
+        lastSyncAt: _a,
+        ...mailOff
+      } = next;
+      const {
+        drafts: _on,
+        draftDates: _datesOn,
+        draftsRetired: _retiredOn,
+        lastSyncAt: _b,
+        ...mailOn
+      } = on.cursor as GmailSyncCursor;
       expect(mailOff).toEqual(mailOn);
       expect(next.phase).toBe("incremental");
       expect(next.historyId).toBe("h-2");
@@ -703,7 +741,7 @@ describe("Gmail drafts", () => {
         "gmail-draft:r-1",
         "gmail-draft:r-2",
       ]);
-      expect(on.deletedExternalIds).toEqual(["m-1", "m-2"]);
+      expect(on.deletedExternalIds).toEqual([]);
       expect((on.cursor as GmailSyncCursor).drafts).toEqual({ "r-1": "m-1", "r-2": "m-2" });
     });
   });

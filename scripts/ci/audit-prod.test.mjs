@@ -9,7 +9,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const script = fileURLToPath(new URL("../audit-prod.mjs", import.meta.url));
-const reviewedMemoryAdvisories = ["GHSA-xm6h-2993-3ch9", "GHSA-9hmx-4f52-v64x"];
+const reviewedMemoryAdvisories = [
+  "GHSA-xm6h-2993-3ch9",
+  "GHSA-9hmx-4f52-v64x",
+  "GHSA-9239-v992-p74f",
+];
 const unknownAdvisory = "GHSA-0000-0000-0000";
 
 /** Exercise the actual audit gate; replace only npm's external advisory report. */

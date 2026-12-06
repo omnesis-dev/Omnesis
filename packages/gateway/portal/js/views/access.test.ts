@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   deleteAccessLevel: vi.fn(),
   getAccessAuthorization: vi.fn(),
   getAccessOverview: vi.fn(),
+  getApprovalHook: vi.fn(),
   getHostIdentity: vi.fn(),
   bindHostIdentity: vi.fn(),
   unbindHostIdentity: vi.fn(),
@@ -368,6 +369,30 @@ describe("AccessView", () => {
     return [...host.querySelectorAll<HTMLButtonElement>(".access-actions button")]
       .find((button) => button.textContent?.trim() === "Connect an agent");
   }
+
+  test("Configure hook is only a header action and does not load hook settings", async () => {
+    await mount();
+    const link = host.querySelector<HTMLAnchorElement>('.access-header .access-actions a[href="/portal/settings/access/approval-hook"]')!;
+    expect(link?.textContent?.trim()).toBe("Configure hook");
+    expect(host.querySelectorAll('a[href="/portal/settings/access/approval-hook"]')).toHaveLength(1);
+    expect(host.querySelector(".access-approval-hook, #access-hook-title")).toBeNull();
+    expect(api.getApprovalHook).not.toHaveBeenCalled();
+    await act(() => { link.click(); });
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/access/approval-hook");
+    await remount({ levelId: "missing-level" });
+    expect(host.querySelector('a[href="/portal/settings/access/approval-hook"]')).toBeNull();
+    expect(api.getApprovalHook).not.toHaveBeenCalled();
+  });
+
+  test("Configure hook stays available if the independent agent inventory cannot load", async () => {
+    api.getAccessOverview.mockRejectedValueOnce(new Error("Fictional inventory failure."));
+    await mount();
+    const link = host.querySelector<HTMLAnchorElement>('.access-header .access-actions a[href="/portal/settings/access/approval-hook"]')!;
+    expect(link?.textContent?.trim()).toBe("Configure hook");
+    expect(api.getApprovalHook).not.toHaveBeenCalled();
+    await act(() => { link.click(); });
+    expect(router.navigate).toHaveBeenCalledWith("/portal/settings/access/approval-hook");
+  });
 
   const OAUTH = { resource: "https://gateway.example.org/mcp" };
 

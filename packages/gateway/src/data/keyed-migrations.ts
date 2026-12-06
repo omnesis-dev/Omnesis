@@ -24,7 +24,11 @@
 
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
-import { createReplicaSnapshotObservationsTable } from "./repositories/ReplicaDeletionClaimRepository.js";
+import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
+import { addWatchApprovalNotificationReadiness } from "./migration-watch-approval-notifications.js";
+import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
+import { createReplicaSnapshotObservationsTable } from "./migration-replica-snapshot-observations.js";
+import { addApprovalHookAttribution } from "./migration-approval-hook.js";
 import { migrateMcpWatchEvents } from "./migration-mcp-watch-events.js";
 import { migrateWatchFiringDelivery } from "./migration-watch-firing-delivery.js";
 import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
@@ -202,6 +206,31 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
           WHERE namespace = NEW.namespace AND source_id = NEW.source_id
             AND external_id = NEW.external_id AND device_id = NEW.device_id; END;`);
     },
+  },
+  {
+    key: "2026-12-03-staged-membership-inventories",
+    description: "stage bounded whole-source membership with replay-safe scope generations",
+    invalidatesSourceCursors: false,
+    up: createMembershipInventoryTables,
+  },
+  {
+    key: "2026-12-03-approval-hook-attribution",
+    description: "attribute watch privacy decisions to the configured approval service",
+    invalidatesSourceCursors: false,
+    up: addApprovalHookAttribution,
+  },
+  {
+    key: "2026-12-04-watch-lifecycle-events",
+    description: "keep watch lifecycle receipts in the connection event log",
+    ownTransaction: true,
+    invalidatesSourceCursors: false,
+    up: migrateWatchLifecycle,
+  },
+  {
+    key: "2026-12-04-watch-approval-notification-readiness",
+    description: "publish watch owner prompts only after privacy policy settlement",
+    invalidatesSourceCursors: false,
+    up: addWatchApprovalNotificationReadiness,
   },
 ];
 

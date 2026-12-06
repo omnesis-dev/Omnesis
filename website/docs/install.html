@@ -228,8 +228,11 @@
           <li>
             <strong>Node.js 24.22.1 or newer within Node 24, or Node.js 26.12.1 or newer</strong>,
             for source and package installations. Node 25 and Node 24.0 to 24.22.0 are not
-            supported. When no supported Node is on your PATH, the installer installs Node 24. A
-            Docker host does not need Node.
+            supported. When no supported Node is on your PATH, the installer tries to install Node
+            24. On macOS this requires a compatible Homebrew package; Intel Macs may need Node
+            installed from <a href="https://nodejs.org">nodejs.org</a> first. Ensure both
+            <code>node</code> and <code>npm</code> select the supported runtime on
+            <code>PATH</code>, then rerun the installer. A Docker host does not need Node.
           </li>
           <li><strong>git</strong>, for a source install only.</li>
           <li>
@@ -334,9 +337,9 @@ Help me install Omnesis across the devices I choose. Read https://omnesis.dev/in
         <ol>
           <li>Checks the platform: macOS or Linux, amd64 or arm64. Anything else is refused.</li>
           <li>
-            Installs Node 24 when no supported Node is on your PATH: Homebrew on macOS, NodeSource
-            through apt or dnf on Linux, and the distribution's own Node 24 LTS package through
-            pacman on Arch Linux.
+            Tries to install Node 24 when no supported Node is on your PATH: Homebrew on macOS,
+            NodeSource through apt or dnf on Linux, and the distribution's own Node 24 LTS package
+            through pacman on Arch Linux.
           </li>
           <li>
             For a Linux source install, installs make, C/C++ compilers and Python 3 if they are

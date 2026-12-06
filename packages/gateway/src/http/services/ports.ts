@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { DOCUMENT_VERSION_READS } from "../../data/document-version-reads.js";
 import type { ReadPort } from "../../scheduler/read-port.js";
 import type { RESTORER_SNAPSHOT_READS } from "../../absence/restorer-snapshot.js";
 
@@ -67,6 +68,7 @@ import type {
 } from "../../domain/SourceUrlRecanonicalization.js";
 
 export interface IComputeScheduler {
+  documentVersions?: ReadPort<typeof DOCUMENT_VERSION_READS>["documentVersions"];
   restorerSnapshot?: ReadPort<typeof RESTORER_SNAPSHOT_READS>["restorerSnapshot"];
   planSourceUrlRecanonicalization(
     specs: readonly UrlCanonicalizerSpec[],

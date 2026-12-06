@@ -21,6 +21,12 @@ import {
   type MultiDeviceMode,
   type SyncRemediation,
 } from "@omnesis/types";
+import { markWatchApprovalNotificationReady } from "../push/watch-approval-delivery.js";
+import {
+  membershipInventoryContext,
+  pruneMembershipInventories,
+  type InventoryScope,
+} from "../data/repositories/MembershipInventoryRepository.js";
 import {
   reconcileStorageRetentionBindings,
   bindStorageRetentionPolicy,
@@ -227,6 +233,7 @@ import {
   requestWatchInstructionsChange,
   saveWatchInstructions,
 } from "../subscriptions/watch-instructions.js";
+import { removeWatchCompileEstimate, recordWatchLifecycle } from "../mcp/events/lifecycle.js";
 import {
   claimWebhookDeliveries,
   pruneMcpEvents,
@@ -933,6 +940,9 @@ export const writerHandlers = {
     sourceId: string,
     externalId: string,
   ) => completeDocumentRetention(db, providerId, sourceId, externalId),
+  "db.membershipInventoryContext": (db: Db, args: InventoryScope) =>
+    db.transaction(() => membershipInventoryContext(db, args))(),
+  "db.pruneMembershipInventories": (db: Db) => pruneMembershipInventories(db),
   "db.applySnapshotAbsencePlan": (
     db: Db,
     plan: SnapshotAbsencePlan,
@@ -1897,7 +1907,8 @@ export const writerHandlers = {
     failure?: AnswerFailureSummary,
   ): boolean => failAnswerTask(db, taskId, ownerId, now, failure),
   "privacy.approvalResolve": (db: Db, input: ResolveApprovalInput) =>
-    resolvePrivacyApproval(db, input),
+    // A decision may wait in the writer queue past the presented deadline.
+    resolvePrivacyApproval(db, { ...input, now: Date.now() }),
   "privacy.approvalsExpire": (db: Db, now: number): number => expirePrivacyApprovals(db, now),
   "privacy.answersRecover": (db: Db, now: number): number => recoverInterruptedAnswerTasks(db, now),
   "privacy.auditAppend": (db: Db, inputs: ReadonlyArray<AppendAnswerAuditEventInput>): void =>
@@ -1934,7 +1945,7 @@ export const writerHandlers = {
   "subscriptions.setStatus": (db: Db, input: SetSubscriptionStatusMutation) =>
     setSubscriptionStatus(db, input),
   "subscriptions.resolveApproval": (db: Db, input: ResolveSubscriptionApprovalMutation) =>
-    resolveSubscriptionApproval(db, input),
+    resolveSubscriptionApproval(db, { ...input, resolvedAt: Date.now() }),
   "subscriptions.privacyReviewRecord": (db: Db, input: RecordSubscriptionPrivacyReviewMutation) =>
     recordSubscriptionPrivacyReview(db, input),
   "subscriptions.revoke": (db: Db, input: RevokeSubscriptionMutation) =>
@@ -2003,7 +2014,7 @@ export const writerHandlers = {
   "watchInstructions.decide": (
     db: Db,
     input: Parameters<typeof decideWatchInstructionsChange>[1],
-  ) => decideWatchInstructionsChange(db, input),
+  ) => decideWatchInstructionsChange(db, { ...input, now: Date.now() }),
   "watchInstructions.remove": (db: Db, input: Parameters<typeof removeWatchInstructions>[1]) =>
     removeWatchInstructions(db, input),
   "mcpEvents.claim": (db: Db, input: { now: number; limit: number }): ClaimedWebhookDelivery[] =>
@@ -2011,6 +2022,14 @@ export const writerHandlers = {
   "mcpEvents.settle": (db: Db, input: Parameters<typeof settleWebhookDelivery>[1]) =>
     settleWebhookDelivery(db, input),
   "mcpEvents.prune": (db: Db, input: { now: number; limit: number }) => pruneMcpEvents(db, input),
+  "subscriptions.markApprovalNotificationReady": (
+    db: Db,
+    input: Parameters<typeof markWatchApprovalNotificationReady>[1],
+  ) => markWatchApprovalNotificationReady(db, input),
+  "mcpEvents.removeCompileEstimate": (db: Db, input: { watchId: string }) =>
+    removeWatchCompileEstimate(db, input),
+  "mcpEvents.watchLifecycle": (db: Db, input: Parameters<typeof recordWatchLifecycle>[1]) =>
+    recordWatchLifecycle(db, input),
   "mcpEvents.issueTicket": (db: Db, input: Parameters<typeof issueEventTicket>[1]) =>
     issueEventTicket(db, input),
   "mcpEvents.revokeTickets": (db: Db, input: Parameters<typeof revokeEventTickets>[1]) =>

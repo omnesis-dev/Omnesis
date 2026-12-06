@@ -27,6 +27,7 @@ import {
 } from "@omnesis/types/temporal-vocabulary";
 import type { SyncCursor, SyncProgress, SourceWatermark } from "./source.js";
 import type { SnapshotClaim } from "./snapshot.js";
+import type { MembershipInventoryPage } from "./membership-inventory.js";
 import type { PageTableWrites } from "./table-write.js";
 import type { EdgeDeclaration } from "@omnesis/core";
 
@@ -1829,6 +1830,10 @@ export function deriveRecordCitationFields(
 export interface StructuredSyncResult<TCursor extends SyncCursor = SyncCursor> {
   /** Actual read access refusal, distinct from incomplete/corrupt enumeration. */
   permissionDenied?: true;
+  /** Bounded page of a negotiated, staged whole-source membership inventory. */
+  inventoryPage?: MembershipInventoryPage;
+  /** Immutable factory parameter binding stamped by the collector for snapshots and explicit deletions. */
+  snapshotParamsFingerprint?: string;
   /**
    * The analytics tables this page writes: one, several, or none.
    *

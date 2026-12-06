@@ -150,6 +150,7 @@ export const DERIVED_INDEX_FILE_PATTERN = /^index(?:-\d+)?\.usearch(?:\..+)?$/;
  */
 const CONFIG_COPY_NAMES = [
   "omnesis.json",
+  "privacy-approval-hook.json",
   OPERATOR_INSTRUCTIONS_FILENAME,
   ".env",
   "token",

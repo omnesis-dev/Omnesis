@@ -485,7 +485,7 @@ export class TranscribeService {
           log.warn(`Transcription failed: the audio could not be decoded (${err.message})`);
           return { kind: "unreadable" };
         }
-        if (err instanceof AudioDecodeError) {
+        if (err instanceof AudioDecodeError && err.runtimeFailure) {
           // The actual decoder contradicted the startup evidence. Keep the
           // capability, but verify its runtime before serving another recording.
           this.runtime = null;

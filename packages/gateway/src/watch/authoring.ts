@@ -63,6 +63,7 @@ export type CompileRequest = (input: {
   authoredBy: WatchV2Author;
   /** Which agent asked, when one did. Recorded on the run, never shown to the compiler. */
   requester?: WatchCompileRequester;
+  conversationKey?: string;
   replaces?: string;
   /** Whether the caller wants the document rather than a running watch. */
   compileOnly?: boolean;
@@ -338,7 +339,14 @@ export interface AuthorWatchRequest {
    * carrying the first's instruction to it. Whoever supplies this namespaces
    * it, the way the subscription store scopes its own idempotency by owner.
    */
+  readonly onFiringEstimate?: (
+    watchId: string,
+    estimate: NonNullable<LoopBacktest["firingEstimate"]> | null,
+  ) => Promise<void>;
+  readonly conversationKey?: string;
   readonly requestKey?: string;
+  /** Identity reserved by a connection before its asynchronous compile starts. */
+  readonly watchId?: string;
 }
 
 export type AuthorWatchResult =
@@ -352,6 +360,7 @@ export type AuthorWatchResult =
        * is whether anything will hear it fire.
        */
       readonly anchorSubscriptionId: string | null;
+      readonly firingEstimate?: NonNullable<LoopBacktest["firingEstimate"]>;
     }
   | {
       readonly status: "refused";
@@ -630,6 +639,7 @@ async function authorOneWatch(
     ontology: await deps.ontology(),
     authoredBy: input.authoredBy,
     ...requesterOf(input.delivery),
+    ...(input.conversationKey ? { conversationKey: input.conversationKey } : {}),
     ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
   });
   if (result.status === "timed-out") return { status: "timed-out" };
@@ -650,7 +660,7 @@ async function authorOneWatch(
   const parsed = watchDslSchema.parse(document);
   const fromSeq = deps.journal.head();
   const stored: StoredWatch = {
-    id: input.replaces ?? randomUUID(),
+    id: input.replaces ?? input.watchId ?? randomUUID(),
     name: parsed.watch.name,
     status: "active",
     dsl: document,
@@ -661,6 +671,7 @@ async function authorOneWatch(
     compileRunId: result.compileRunId,
     requestKey: input.requestKey ?? null,
   };
+  await input.onFiringEstimate?.(stored.id, result.backtest?.firingEstimate ?? null);
   // Before the write, and it has to be: a rewrite reuses the watch's id, so
   // forgetting after would drop the runtime state of the watch just stored
   // rather than of the one it replaced.
@@ -700,7 +711,10 @@ async function authorOneWatch(
   log.info(
     `watch ${stored.name} ${input.replaces === undefined ? "compiled" : "recompiled"} from a request by the ${input.authoredBy}, watching from seq ${fromSeq}`,
   );
-  return armInstalled(deps, stored, input);
+  const armed = await armInstalled(deps, stored, input);
+  return armed.status === "installed" && result.backtest?.firingEstimate
+    ? { ...armed, firingEstimate: result.backtest.firingEstimate }
+    : armed;
 }
 
 /**

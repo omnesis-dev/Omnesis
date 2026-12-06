@@ -60,6 +60,8 @@ data class DeviceCapabilities(
      * Every build can; a gateway that never produces them ignores it.
      */
     val tailscaleJoinNotifications: Boolean = false,
+    /** This app routes Watch approvals through the shared private notification claim flow. */
+    val watchApprovalNotifications: Boolean = false,
 ) {
     @Serializable
     data class TlsCapability(val mode: String)
@@ -100,6 +102,7 @@ data class DeviceCapabilities(
                 platform = "android",
                 pairingNotifications = true,
                 tailscaleJoinNotifications = true,
+                watchApprovalNotifications = true,
                 version = version,
                 pushAppId = pushAppId,
                 hostableSourceTypes = ordered.map(HostedSourceContract::sourceType),

@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { markWatchApprovalNotificationReady } from "./push/watch-approval-delivery.js";
+import {
+  membershipInventoryContext,
+  pruneMembershipInventories,
+  type InventoryScope,
+} from "./data/repositories/MembershipInventoryRepository.js";
+import type {
+  MembershipInventoryContext,
+  AccountDescriptor,
+  SourceSyncMeta,
+  SyncCursor,
+} from "@omnesis/source-sdk";
 import type { AbsenceImportWindow } from "./absence/import-window.js";
 import {
   reconcileStorageRetentionBindings,
@@ -481,6 +493,7 @@ import {
   type DecideWatchInstructionsChangeResult,
   type RequestWatchInstructionsChangeResult,
 } from "./subscriptions/watch-instructions.js";
+import { removeWatchCompileEstimate, recordWatchLifecycle } from "./mcp/events/lifecycle.js";
 import {
   claimWebhookDeliveries,
   pruneMcpEvents,
@@ -956,6 +969,8 @@ export interface WriteGate extends KnowledgeWriteGate {
    * nothing until the sweep finds its deadline spent. `expectedWipeEpoch`
    * fences the plan against a wipe that landed after the diff was taken.
    */
+  membershipInventoryContext(args: InventoryScope): Promise<MembershipInventoryContext>;
+  pruneMembershipInventories(): Promise<number>;
   applySnapshotAbsencePlan(
     plan: SnapshotAbsencePlan,
     expectedWipeEpoch?: number,
@@ -2238,6 +2253,11 @@ export interface WriteGate extends KnowledgeWriteGate {
   /** Bounded retention for the MCP event log and webhook outbox. */
   pruneMcpEvents(input: { now: number; limit: number }): Promise<number>;
   /** A delivery ticket for one watch; the bearer is returned once and never stored. */
+  markWatchApprovalNotificationReady(
+    input: Parameters<typeof markWatchApprovalNotificationReady>[1],
+  ): Promise<void>;
+  removeWatchCompileEstimate(input: { watchId: string }): Promise<void>;
+  recordWatchLifecycle(input: Parameters<typeof recordWatchLifecycle>[1]): Promise<void>;
   issueMcpEventTicket(input: Parameters<typeof issueEventTicket>[1]): Promise<IssuedEventTicket>;
   revokeMcpEventTickets(input: Parameters<typeof revokeEventTickets>[1]): Promise<number>;
   /** Record a push stream a client opened, closed, or every stream closed at start. */
@@ -2698,7 +2718,6 @@ import type {
 } from "./brain/storage/types.js";
 import type { StoredHistoryCleanupJob } from "./storage/history-cleanup-types.js";
 import type { KnowledgeCanonicalFence } from "./brain/knowledge/canonical-fence.js";
-import type { AccountDescriptor, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
 /**
  * Dispatch function signature — takes an op name + positional args and
@@ -2828,6 +2847,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("db.deleteDocumentForRetention", [providerId, sourceId, externalId]),
     completeDocumentRetention: (providerId, sourceId, externalId) =>
       call("db.completeDocumentRetention", [providerId, sourceId, externalId]),
+    membershipInventoryContext: (args) => call("db.membershipInventoryContext", [args]),
+    pruneMembershipInventories: () => call("db.pruneMembershipInventories", []),
     applySnapshotAbsencePlan: (plan, expectedWipeEpoch, cursorRow) =>
       call("db.applySnapshotAbsencePlan", [plan, expectedWipeEpoch, cursorRow]),
     applyReplicaOmissions: (args) => call("db.applyReplicaOmissions", [args]),
@@ -3280,6 +3301,10 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     claimWebhookDeliveries: (input) => call("mcpEvents.claim", [input]),
     settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
     pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
+    markWatchApprovalNotificationReady: (input) =>
+      call("subscriptions.markApprovalNotificationReady", [input]),
+    removeWatchCompileEstimate: (input) => call("mcpEvents.removeCompileEstimate", [input]),
+    recordWatchLifecycle: (input) => call("mcpEvents.watchLifecycle", [input]),
     issueMcpEventTicket: (input) => call("mcpEvents.issueTicket", [input]),
     revokeMcpEventTickets: (input) => call("mcpEvents.revokeTickets", [input]),
     openMcpEventStream: (input) => call("mcpEvents.openStream", [input]),
@@ -3495,6 +3520,9 @@ export function directWriteGate(db: Db): WriteGate {
       deleteDocumentForRetention(db, providerId, sourceId, externalId),
     completeDocumentRetention: async (providerId, sourceId, externalId) =>
       completeDocumentRetention(db, providerId, sourceId, externalId),
+    membershipInventoryContext: async (args) =>
+      db.transaction(() => membershipInventoryContext(db, args))(),
+    pruneMembershipInventories: async () => pruneMembershipInventories(db),
     applySnapshotAbsencePlan: async (plan, expectedWipeEpoch, cursorRow) =>
       applySnapshotAbsencePlan(db, plan, expectedWipeEpoch, cursorRow ?? ""),
     applyReplicaOmissions: async (args) => applyReplicaOmissions(db, args),
@@ -4101,6 +4129,10 @@ export function directWriteGate(db: Db): WriteGate {
     claimWebhookDeliveries: async (input) => claimWebhookDeliveries(db, input),
     settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
     pruneMcpEvents: async (input) => pruneMcpEvents(db, input),
+    markWatchApprovalNotificationReady: async (input) =>
+      markWatchApprovalNotificationReady(db, input),
+    removeWatchCompileEstimate: async (input) => removeWatchCompileEstimate(db, input),
+    recordWatchLifecycle: async (input) => recordWatchLifecycle(db, input),
     issueMcpEventTicket: async (input) => issueEventTicket(db, input),
     revokeMcpEventTickets: async (input) => revokeEventTickets(db, input),
     openMcpEventStream: async (input) => openEventStream(db, input),

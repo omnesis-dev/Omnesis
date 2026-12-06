@@ -13,6 +13,7 @@ import { tryDeviceId, type DeviceId } from "@omnesis/types";
 import { bodyLimit } from "hono/body-limit";
 import { resolveRequestOAuthUrls } from "../oauth-request.js";
 
+import { watchRefusalAnswerProjection } from "../watch-refusal-answer.js";
 import { registerNotesMcpTool, NOTES_MCP_INSTRUCTIONS } from "../../mcp/notes-server.js";
 import { notesRateLimiter } from "../../rate-limit.js";
 import {
@@ -309,6 +310,23 @@ export function mountMcpStreamableRoutes(
       }
       const eventsDialect = await declaredEventsDialectOf(c.req.raw);
       const deliveryTickets = requestReceivesDeliveryTickets(c.req.header("User-Agent"));
+      let ticketResource: string | undefined;
+      if (deliveryTickets) {
+        // OAuth's resolver validates configured/local authority and maps
+        // reverse-proxy paths; a bare Host header cannot choose an issuer.
+        const urls = resolveRequestOAuthUrls(
+          c,
+          deps.publicAddress?.baseUrl(),
+          deps.publicAddress?.mcpResourceUrls(),
+          deps.additionalOAuthIssuerUrls,
+        );
+        const approved = urls && resolveMcpRequestResource(c.req.url, urls.supportedResources);
+        if (approved) {
+          const resource = new URL(approved);
+          resource.search = new URL(c.req.url).search;
+          ticketResource = resource.href;
+        }
+      }
       const response = await handler.fetch(c.req.raw, {
         authInfo: authInfo(
           auth,
@@ -317,6 +335,7 @@ export function mountMcpStreamableRoutes(
           host,
           eventsDialect,
           deliveryTickets,
+          ticketResource,
         ),
       });
       return privateResponse(response);
@@ -362,7 +381,10 @@ function streamAccess(
   if (!eventTicketUnrevoked(events.db, scope.ticket.id)) return "held";
   const watches = deps.connectionWatches?.();
   if (!watches) return "held";
-  return watches.keepsStandingWatch(scope, scope.ticket.watchId) ? "receive" : "ended";
+  return (watches.keepsLifecycleWatch?.(scope, scope.ticket.watchId) ??
+    watches.keepsStandingWatch(scope, scope.ticket.watchId))
+    ? "receive"
+    : "ended";
 }
 
 /**
@@ -396,7 +418,11 @@ function createTicketStreamHandler(
         writer: events.writer,
         scope,
         access: () => streamAccess(deps, events, scope),
-        keepsWatch: (watchId) => watchId === ticket.watchId,
+        keepsWatch: (watchId) =>
+          deps
+            .connectionWatches?.()
+            ?.keepsStandingWatch({ grantId: ticket.grantId, agent: ticket.agent }, watchId) ??
+          false,
         shutdown,
         ...(events.streamTiming ? { timing: events.streamTiming } : {}),
       });
@@ -907,6 +933,13 @@ function createUnifiedHandler(
               "create_watch",
               () =>
                 watchService.start(connectionCaller, {
+                  ...(answerService && answerAuthorization
+                    ? (watchRefusalAnswerProjection({
+                        service: answerService,
+                        ownerId,
+                        authorization: answerAuthorization,
+                      }) ?? {})
+                    : {}),
                   condition: input.condition,
                   ...(input.label ? { label: input.label } : {}),
                   ...(input.purpose ? { purpose: input.purpose } : {}),
@@ -957,12 +990,16 @@ function createUnifiedHandler(
             ),
           ...(deliveryTickets
             ? {
-                issueTicket: (watchId: string) =>
-                  watchCall(
+                issueTicket: async (watchId: string) => {
+                  const resource = optionalStringExtra(auth, "ticketResource");
+                  if (!resource) throw new Error("The ticket's MCP resource is not configured.");
+                  const ticket = await watchCall(
                     "get_watch_ticket",
                     () => watchService.issueTicket(connectionCaller, watchId),
                     () => ({ watchId }),
-                  ),
+                  );
+                  return { ...ticket, resource };
+                },
               }
             : {}),
         });
@@ -1107,6 +1144,7 @@ function authInfo(
   host: HostCallAuthority = { kind: "unbound" },
   eventsDialect: EventsDialect | null = null,
   deliveryTickets = false,
+  ticketResource?: string,
 ): AuthInfo {
   if (auth.authMethod === "principal-oauth") {
     const identity = {
@@ -1142,6 +1180,7 @@ function authInfo(
         watches: String(hasWatches),
         ...(eventsDialect ? { eventsDialect } : {}),
         ...(deliveryTickets ? { deliveryTickets: "true" } : {}),
+        ...(ticketResource ? { ticketResource } : {}),
         answer: String(answerAuthorization !== null),
         direct: String(directAuthorization !== null),
         ...(answerAuthorization
@@ -1489,11 +1528,17 @@ function asWatchToolError(error: unknown): unknown {
   switch (error.code) {
     case "unsupported_condition":
       return new McpWatchToolError(
-        ["That condition could not be turned into a watch.", ...error.reasons].join(" "),
+        [
+          "That condition could not be turned into a watch.",
+          ...error.reasons,
+          ...(error.refusalAnswerTaskId
+            ? [`Read its explanation with get_answer_status taskId=${error.refusalAnswerTaskId}.`]
+            : []),
+        ].join(" "),
       );
     case "no_compiler":
       return new McpWatchToolError(
-        "Omnesis has no model assigned to compile watches. Ask the user to assign a model to the background agent in Omnesis (Settings, Models), then try again. Retrying before that will not help.",
+        "Omnesis has no model assigned to compile watches. Ask the user to assign a model to Watch compiler or the interactive Agent in Omnesis (Settings, Models), then try again. Retrying before that will not help.",
       );
     case "busy":
       return new McpWatchToolError(

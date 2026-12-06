@@ -127,6 +127,7 @@ export const bundles = {
     kind: "e2e",
     tests: [
       "answer-boundary.e2e.test.ts",
+      "approval-hook.e2e.test.ts",
       "notification-queue.e2e.test.ts",
       "push-transport-selection.e2e.test.ts",
       "relay-push.e2e.test.ts",
@@ -419,7 +420,9 @@ const areas = [
   {
     test: (p) =>
       p.startsWith("packages/") &&
-      /(?:notification|push|privacy|permission|auth|security|secret|encrypt|tofu)/.test(p),
+      /(?:notification|push|privacy|permission|auth|security|secret|encrypt|tofu|approval-hook)/.test(
+        p,
+      ),
     bundles: ["security-notifications"],
   },
   {

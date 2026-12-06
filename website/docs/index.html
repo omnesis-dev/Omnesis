@@ -325,6 +325,12 @@
             questions and data you send it; local models send nothing. See
             <a href="operating#models">Models</a>.
           </li>
+          <li>
+            <strong>A privacy approval service, if you configure one.</strong> The gateway sends
+            proposed disclosures to your HTTPS service before you decide whether to release them to
+            the requesting agent. The service can submit decisions on every pending privacy
+            approval. See <a href="connect#approval-hook">External privacy approval service</a>.
+          </li>
         </ul>
 
         <h2 id="the-collector">The collector</h2>
@@ -640,6 +646,11 @@
                 <td><code>omnesis.json</code></td>
                 <td>Configuration, owned by the gateway; collectors fetch it.</td>
                 <td>No; secrets it names live in <code>config-secrets/</code>.</td>
+              </tr>
+              <tr>
+                <td><code>privacy-approval-hook.json</code></td>
+                <td>Optional approval service URL, public key and callback credential hash.</td>
+                <td>No; the hash authenticates webhooks. Protect this file as secret material.</td>
               </tr>
               <tr>
                 <td><code>.env</code></td>

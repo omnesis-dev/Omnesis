@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { sourceTypeOf, trySourceId } from "@omnesis/types";
 import { storageRetentionPolicySchema } from "./storage-retention-config.js";
+import { LOCALE_SETTINGS } from "./locale.js";
 
 /**
  * Generation number of the persisted config shape (`omnesis.json`).
@@ -1647,6 +1648,14 @@ const gatewayWatch = z
       .positive()
       .describe(
         "Trace records kept per watch. The trace is how a firing is reviewed, so a shadow period on a chatty watch may want more than the default. Default 2000.",
+      )
+      .optional(),
+    maxAutoApprovedFiringsPerDay: z
+      .number()
+      .finite()
+      .nonnegative()
+      .describe(
+        "Maximum estimated daily firing rate an agent watch may start without owner confirmation. Based on compile replay; higher-rate watches require approval even when the connection privacy policy allows them. Default 10.",
       )
       .optional(),
     compileTimeoutMs: z
@@ -3819,6 +3828,7 @@ const inferenceModelSettingsObject = z
     transcriber: modelSettingsEntry.optional(),
     ocr: modelSettingsEntry.optional(),
     "background-agent": modelSettingsEntry.optional(),
+    "watch-compiler": modelSettingsEntry.optional(),
     "watch-judge": modelSettingsEntry.optional(),
     "entailment-verifier": modelSettingsEntry.optional(),
     decision: modelSettingsEntry.optional(),
@@ -3849,6 +3859,9 @@ const inferenceAssignmentsObject = z
     // treat every role generically. Never assigned by default: unset means
     // no proactive intelligence.
     "background-agent": assignmentValue.optional(),
+    // Natural-language Watch compilation. Unset uses the interactive Agent model,
+    // independently of the Brain assignment and Lab opt-in.
+    "watch-compiler": assignmentValue.optional(),
     // Semantic Watch precision pass (experimental). Independent from Brain's
     // background agent so Watch evaluation cannot silently inherit its model
     // or cost attribution. Must serve a single-shot completion: local GGUF,
@@ -4377,6 +4390,12 @@ export const omnesisConfigSchema = z
       .strict()
       .describe(
         "Privacy-preserving installation census; identifiers rotate every UTC calendar month.",
+      )
+      .optional(),
+    locale: z
+      .enum(LOCALE_SETTINGS)
+      .describe(
+        "Interface language for text the gateway writes itself (system notifications, its own pages) and the default for apps that have no language of their own. Default auto: each app follows its device's language.",
       )
       .optional(),
     releaseCheck: z

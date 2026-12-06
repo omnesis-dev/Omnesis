@@ -32,7 +32,7 @@ import { ChatAudioTranscriber } from "./chat-audio-transcriber.js";
 import {
   audioDecoderAvailable,
   AUDIO_DECODER_UNAVAILABLE,
-  isUnreadableAudio,
+  isAudioInputFailure,
   type AudioDecoder,
 } from "./audio-decode.js";
 import type { ResolvedAssignment, TranscribeCapability } from "@omnesis/core";
@@ -114,7 +114,7 @@ export async function loadTranscriberWithReadiness(
   // A recording that does not decode says nothing about the model.
   const capability =
     provider && deps.health
-      ? deps.health.observe(resolved, provider, ["transcribe"], beginModelCall, isUnreadableAudio)
+      ? deps.health.observe(resolved, provider, ["transcribe"], beginModelCall, isAudioInputFailure)
       : provider;
   return { capability, runtime };
 }

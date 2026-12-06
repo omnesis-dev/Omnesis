@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runSchemaSetup } from "../../data/schema.js";
 import {
   claimWebhookDeliveries,
+  keeperEventsAfter,
   DELIVERY_RETRY_WINDOW_MS,
   DROP_SUSPENDED_AFTER_MS,
   MAX_WEBHOOKS_PER_CONNECTION,
@@ -24,6 +25,7 @@ import {
   type WebhookSubscribeInput,
 } from "./store.js";
 import { WATCH_FIRED_EVENT } from "./protocol.js";
+import { recordWatchLifecycle, watchFiringEstimate, WATCH_LIFECYCLE_EVENT } from "./lifecycle.js";
 import type { Db } from "../../data/types.js";
 
 const NOW = 1_800_000_000_000;
@@ -42,6 +44,11 @@ function grant(id: string, revoked = false): void {
   db.prepare(
     "INSERT INTO access_grants (id, principal_id, name, created_at, updated_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(id, `principal-${id}`, "Northstar", NOW, NOW, revoked ? NOW : null);
+  db.prepare(
+    `INSERT INTO access_grant_capabilities
+    (grant_id, capability, source_mode, source_ids, release_mode, watches)
+    VALUES (?, 'answer', 'all', '[]', 'unreviewed', 'policy')`,
+  ).run(id);
 }
 
 let firingCounter = 0;
@@ -52,6 +59,19 @@ function logEvent(
   blocked = false,
   subscriptionId = "sub-anchor",
 ): number {
+  db.prepare(
+    `INSERT OR IGNORE INTO subscriptions
+    (id, access_grant_id, owner_id, workflow_id, client_request_id, request_fingerprint, status, created_at, updated_at)
+    VALUES (?, ?, ?, 'workflow-1', ?, ?, 'active', ?, ?)`,
+  ).run(
+    subscriptionId,
+    grantId,
+    `access-grant:${grantId}`,
+    subscriptionId,
+    subscriptionId,
+    NOW,
+    NOW,
+  );
   firingCounter += 1;
   const firingId = `firing-${firingCounter}`;
   db.prepare(
@@ -465,5 +485,81 @@ describe("the webhook outbox", () => {
       )
       .get();
     expect(queued).toEqual({ first: sequences[2], count: 500 });
+  });
+});
+
+describe("lifecycle replay evidence boundary", () => {
+  const estimate = {
+    perDay: 37.625,
+    basis: "nominations" as const,
+    samples: [{ seq: 724 }],
+    unavailableRevisions: 2,
+    shortWindowDays: 0.25,
+  };
+  it("persists owner evidence without putting it in a lifecycle event", () => {
+    recordWatchLifecycle(db, {
+      grantId: "grant-a",
+      agent: null,
+      watchId: "watch-private",
+      state: "compiled",
+      label: "Planning memos",
+      firingEstimate: estimate,
+      now: NOW,
+    });
+    expect(watchFiringEstimate(db, "watch-private")).toEqual(estimate);
+    const [raw] = db
+      .prepare("SELECT data_json FROM mcp_events WHERE watch_id = ?")
+      .all("watch-private") as { data_json: string }[];
+    expect(JSON.parse(raw!.data_json)).toEqual({
+      watchId: "watch-private",
+      state: "compiled",
+      label: "Planning memos",
+    });
+  });
+  it("projects legacy lifecycle rows before they reach a connection's replay", () => {
+    for (const state of ["compiled", "awaiting_approval", "denied", "approved"] as const) {
+      const data = {
+        watchId: "watch-private",
+        state,
+        label: "Planning memos",
+        approvalId: "approval-private",
+        firingEstimate: estimate,
+        corpusPayload: "Fictional replay evidence",
+      };
+      db.prepare(
+        `INSERT INTO mcp_events (access_grant_id, event_name, event_id, watch_id, data_json, occurred_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        "grant-a",
+        WATCH_LIFECYCLE_EVENT,
+        `event-${state}`,
+        "watch-private",
+        JSON.stringify(data),
+        NOW,
+        NOW,
+      );
+    }
+    const replayed = keeperEventsAfter(db, {
+      grantId: "grant-a",
+      agent: null,
+      watchId: "watch-private",
+      after: 0,
+      limit: 10,
+      includeLifecycle: true,
+    });
+    expect(replayed.map(({ data }) => data)).toEqual(
+      ["compiled", "awaiting_approval", "denied", "approved"].map((state) => ({
+        watchId: "watch-private",
+        state,
+        label: "Planning memos",
+        approvalId: "approval-private",
+      })),
+    );
+    expect(JSON.stringify(replayed)).not.toMatch(
+      /"firingEstimate"|"perDay"|"samples"|"corpusPayload"|Fictional replay evidence/,
+    );
+    const raw = db
+      .prepare("SELECT data_json FROM mcp_events WHERE watch_id = ? LIMIT 1")
+      .get("watch-private") as { data_json: string };
+    expect(JSON.parse(raw.data_json).firingEstimate).toEqual(estimate);
   });
 });

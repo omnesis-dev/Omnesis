@@ -4,7 +4,9 @@
 package dev.omnesis.android.transport.dto
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -50,6 +52,26 @@ class PrivacySubscriptionApprovalDetailTest {
         val detail = approval("")
         assertNull(detail.privacyReview)
         assertNull(detail.resolvedBy)
+        assertNull(detail.firingEstimate)
+    }
+
+    @Test fun replay_rate_and_private_samples_reach_owner_approval() {
+        val detail = approval(""","firingEstimate":{"watchId":"watch-example","perDay":24,"basis":"firings","samples":[{"seq":7,"docId":"doc-example","title":"Fictional depot update"}],"requiresOwnerApproval":true}""")
+        val estimate = requireNotNull(detail.firingEstimate)
+        assertEquals(24.0, estimate.perDay)
+        assertEquals("Fictional depot update", estimate.samples.single().title)
+        assertTrue(estimate.explanation.contains("24.0 firings per day"))
+        assertTrue(estimate.explanation.contains("Your confirmation is required"))
+    }
+
+    @Test fun incomplete_replay_does_not_read_as_zero_firings() {
+        val detail = approval(""","firingEstimate":{"watchId":"watch-example","perDay":null,"basis":"nominations","samples":[],"unavailableRevisions":2,"shortWindowDays":0.2,"requiresOwnerApproval":true}""")
+        val estimate = requireNotNull(detail.firingEstimate)
+        assertNull(estimate.perDay)
+        assertTrue(estimate.explanation.contains("could not be estimated"))
+        assertTrue(estimate.explanation.contains("2 historical document revisions"))
+        assertTrue(estimate.explanation.contains("too short"))
+        assertFalse(estimate.explanation.contains("0.0"))
     }
 
     @Test fun a_list_row_carries_the_decider_and_whether_it_was_reviewed() {

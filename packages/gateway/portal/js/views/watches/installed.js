@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-/**
- * A watch installed in the runtime: the grouped list on the dashboard, one
- * watch's detail with its firings, and the one way it ends — removal.
- *
- * These watches are compiled from a request the operator made — in conversation
- * with their own agent, or from the CLI — and evaluated directly by Omnesis.
- * Nothing about one crosses an egress boundary, so there is no approval to
- * grant and no subscriber to revoke: the screen says what the watch was asked
- * to catch, what it does when it catches it, and what it has caught.
- */
+/** A watch's activity and delivery configuration, with one ledger per firing. */
 
 import { html } from "htm/preact";
-import { JsonCode } from "../../components/json-code.js";
+import { t } from "../../lib/i18n.js";
+import { TabBar } from "../../components/tab-bar.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import {
@@ -24,9 +16,9 @@ import {
   restampWatchV2Watch,
   testWatchV2Route,
 } from "../../api.js";
-import { WatchDeliverySection } from "./delivery.js";
+import { WatchDeliverySection, firingStateChip, firingStateDetail, watchRouteSummary } from "./delivery.js";
+import { CallerMark } from "../audit/shared.js";
 import { purgePrivacySubscription, revokePrivacySubscriptionRequest } from "./revoke.js";
-import { CopyIconButton } from "../../components/copy-button.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { DocChip } from "../../components/doc-chip.js";
 import { Loading } from "../../components/loading.js";
@@ -37,7 +29,7 @@ import {
   formatPrivacyDate,
   formatPrivacyRelativeDate,
   privacyCollection,
-  shortId,
+  privacyDateTimeAttribute,
 } from "../shared/privacy-vocabulary.js";
 import {
   canPurgePrivacySubscription,
@@ -45,7 +37,6 @@ import {
   firingDeliveryStatusLabel,
   installedWatchDelivery,
   installedWatchDocument,
-  installedWatchRequest,
   installedWatchStatusLabel,
   installedWatchSummary,
   isDriftedWatch,
@@ -70,31 +61,20 @@ function installedWatchHref(watchId) {
   return `/portal/watches/${encodeURIComponent(watchId)}`;
 }
 
-/**
- * Running first, finished last.
- *
- * Which of these is still doing something is the question a reader brings to
- * the list, and each row states its own status — so order is enough to answer
- * it, and no heading has to.
- *
- * Stable within a rank, so the runtime's own order — newest first — survives
- * inside each band, and a status this build has not heard of sorts with the
- * finished rather than vanishing.
- */
-const WATCH_STATUS_RANK = { active: 0, paused: 1, retired: 2 };
+/** Needs attention first; within each state show the newest watch first. */
+const WATCH_STATUS_RANK = { paused: 0, active: 1, retired: 2 };
 
 export function orderedInstalledWatches(watches) {
-  return [...watches]
-    .map((watch, index) => ({ watch, index }))
-    .sort((left, right) => {
-      const rank = (entry) => WATCH_STATUS_RANK[entry.watch.status] ?? WATCH_STATUS_RANK.retired;
-      return rank(left) - rank(right) || left.index - right.index;
-    })
-    .map((entry) => entry.watch);
+  return [...watches].sort((left, right) => {
+    const rank = (watch) => WATCH_STATUS_RANK[watch.status] ?? WATCH_STATUS_RANK.retired;
+    return rank(left) - rank(right)
+      || (watchInstant(right.addedAt) ?? 0) - (watchInstant(left.addedAt) ?? 0);
+  });
 }
 
-export function InstalledWatchList({ watches }) {
+export function InstalledWatchList({ watches, showEmpty = true }) {
   if (watches.length === 0) {
+    if (!showEmpty) return null;
     return html`<div class="privacy-empty-state">
       <strong>No watches yet</strong>
       <span>Ask your agent to keep an eye on something and the watch it writes appears here.</span>
@@ -118,7 +98,10 @@ export function InstalledWatchList({ watches }) {
             <strong>${installedWatchSummary(watch)}</strong>
             <span>${watch.name} · ${firings} firing${firings === 1 ? "" : "s"}</span>
             <span class="watch-row-indicators">
-              <span class="watch-indicator">${watchAskedBy(watch)}</span>
+              <span class="watch-indicator"><${CallerMark}
+                caller=${{ externalAgent: watchDisclosure(watch)?.externalAgent ?? {} }}
+                size=${14} class="privacy-feed-device"
+              />${watchAskedBy(watch)}</span>
               <span class="watch-indicator">${watchDeliveryLabel(watch)}</span>
               ${verdictMark
                 ? // Only a verdict there is something to do about, and
@@ -185,7 +168,7 @@ function firingEvidence(firing) {
  */
 function firingDeliveryLabel(firing) {
   const delivery = firing.delivery;
-  if (!delivery) return null;
+  if (!delivery || delivery.kind === "none") return null;
   if (delivery.delivered > 0) {
     const where = delivery.kind === "agent-wake"
       ? "Woke an agent"
@@ -199,45 +182,8 @@ function firingDeliveryLabel(firing) {
   </span>`;
 }
 
-/**
- * The glyph that opens a firing's path across the watch's graph — Lucide's
- * "search", inlined as the rest of the portal inlines its icons. It strokes in
- * `currentColor`, so the link and its dimmed absent form colour it alike.
- */
-const SEARCH_SVG = html`<svg
-  width="14"
-  height="14"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
-  aria-hidden="true"
->
-  <circle cx="11" cy="11" r="8" />
-  <path d="m21 21-4.3-4.3" />
-</svg>`;
-
-/**
- * One of a firing row's two records, whether or not this install holds it.
- *
- * A firing is assembled from two ledgers and a row can hold either half alone,
- * so every row of a watch carries the same pair of words: the one whose record
- * exists opens it, and the one whose record is missing stays as dim text saying
- * so. The shape of the list is then a property of the page, not of which
- * records happen to exist — and a reader who came looking for one of them
- * learns that it is not there rather than that the page has an unstated rule.
- *
- * A null `href` is what "this install does not hold it" means, so the caller
- * passes the address it has and the word decides its own form.
- */
-function FiringRecordLink({ label, href, presentTitle, absentTitle }) {
-  if (href === null) {
-    return html`<span class="watch-link watch-firing-record watch-link--absent" title=${absentTitle}>
-      ${label}<span class="sr-only"> — ${absentTitle}</span>
-    </span>`;
-  }
+/** A readable link to one recorded explanation or delivery. */
+function FiringRecordLink({ label, href, presentTitle }) {
   return html`<a
     class="watch-link watch-firing-record"
     href=${href}
@@ -291,11 +237,11 @@ function WatchWakeBindings({ bindings }) {
  * is nothing to disclose — an empty section would report that as something
  * missing.
  */
-function WatchDisclosureSection({ disclosure, bindings = [], onRevoke = null, onPurge = null }) {
+function WatchDisclosureSection({ disclosure, bindings = [] }) {
   if (!disclosure) return null;
   return html`<section class="privacy-section watch-disclosure">
     <header class="privacy-section-head"><h2>What it tells an integration</h2></header>
-    <p class="privacy-subscription-exact">
+    <p class="watch-settings-description">
       Wakes ${disclosure.integrationName ?? "an integration"}: ${disclosure.instruction
         || "No instruction was recorded."}
     </p>
@@ -304,20 +250,6 @@ function WatchDisclosureSection({ disclosure, bindings = [], onRevoke = null, on
       The wake itself carries no corpus content — only what is shown above. What the firing
       recorded reaches the agent only as an answer that passed the privacy boundary.
     </p>
-    ${onRevoke && canRevokePrivacySubscription(disclosure.status)
-      ? html`<div class="privacy-delete-row">
-          <button type="button" class="privacy-deny-button" onClick=${onRevoke}>
-            Revoke this watch's access
-          </button>
-        </div>`
-      : null}
-    ${onPurge && canPurgePrivacySubscription(disclosure.status)
-      ? html`<div class="privacy-delete-row">
-          <button type="button" class="privacy-deny-button" onClick=${onPurge}>
-            Delete this record permanently
-          </button>
-        </div>`
-      : null}
   </section>`;
 }
 
@@ -406,82 +338,43 @@ function firingRowInstant(row) {
   return Number.isFinite(sent) ? sent : null;
 }
 
-/**
- * One firing, however much of it this install holds.
- *
- * The first cell is when the watch spoke, because that is what a ledger is
- * read to answer. A firing is stamped with the subject's time — the date on
- * the document, the moment the meeting starts — and the two can be far apart,
- * so the second cell carries that instant whenever they disagree.
- *
- * Two trailing controls, and neither is decoration: the glyph lights this
- * moment's path across the watch's graph, which is the only way to see *why*
- * it fired, and `audit` opens the trusted record of what left the machine,
- * which is the only way to see what the integration was actually told. Both
- * are drawn on every row; the one whose record this install does not hold is
- * dimmed and says why, so a reader learns something about the firing rather
- * than wondering what the rule is. A watch that wakes nobody has no egress
- * ledger at all, and its rows carry the glyph alone rather than a word for a
- * record that cannot exist — as do the rows of a watch whose egress ledger
- * could not be read, since "this firing sent nothing" and "the ledger did not
- * answer" are different claims and only the first is one this row is entitled
- * to make.
- */
-function WatchFiringRow({ watchId, row, subscriptionId, egressKnown = true }) {
+/** Recorded evidence, delivery facts and the records available for one match. */
+function WatchFiringRow({ watchId, row, subscriptionId, egressKnown = true, deliveryState = null, delivers = false, onOpenDelivery = null }) {
   const { firing, sent } = row;
   const at = firingRowInstant(row);
   const dated = firing?.noticedAt && !watchInstantsAgree(firing.noticedAt, firing.firedAt)
-    ? formatPrivacyDate(watchInstant(firing.firedAt))
-    : null;
-  // A subscription's firings carry no journal sequence, so a
-  // sent-only row cannot address the canvas at all.
-  const debugHref = Number.isFinite(firing?.seq)
-    ? watchDebugHref(watchId, firing.seq)
-    : null;
-  const auditHref = sent && subscriptionId
-    ? subscriptionFiringHref(subscriptionId, sent.id)
-    : null;
+    ? formatPrivacyDate(watchInstant(firing.firedAt)) : null;
+  const debugHref = Number.isFinite(firing?.seq) ? watchDebugHref(watchId, firing.seq) : null;
+  const auditHref = sent && subscriptionId ? subscriptionFiringHref(subscriptionId, sent.id) : null;
   const evidence = firing ? firingEvidence(firing) : null;
-  const none = html`<span class="watch-firing-none">—</span>`;
-  return html`<tr class="privacy-subscription-firing-row">
-    <td class="watch-firing-when">
-      <strong>${formatPrivacyDate(at)}</strong>
-      ${firing ? html`<code>seq ${firing.seq}</code>` : html`<code>${shortId(sent.id)}</code>`}
-    </td>
-    <td class="watch-firing-about">${dated ?? none}</td>
-    <td class="watch-firing-delivery">
-      ${firing?.forced
-        ? html`<span
-            class="privacy-item-status muted"
-            title="An operator fired this watch by hand. Nothing was evaluated; only the delivery path ran."
-          >By hand</span>`
-        : null}
-      ${firing
-        ? (firingDeliveryLabel(firing) ?? (firing.forced ? null : none))
-        : html`<span class="privacy-item-status muted">
-            ${firingDeliveryStatusLabel(sent.deliveryStatus ?? sent.status)}
-          </span>`}
-    </td>
-    <td class="watch-firing-docs">${evidence ?? none}</td>
-    <td class="watch-firing-records">
-      <${FiringRecordLink}
-        label=${html`${SEARCH_SVG}<span class="sr-only">debug</span>`}
-        href=${debugHref}
-        presentTitle="Light the path this firing took through the watch's graph."
-        absentTitle=${firing
-          ? "No journal sequence on this firing, so it cannot be addressed on the graph."
-          : "No runtime record of this firing — it is known only from what was sent."}
-      />
-      ${subscriptionId && egressKnown
-        ? html`<${FiringRecordLink}
-            label="audit"
-            href=${auditHref}
-            presentTitle="The trusted record of what this firing disclosed."
-            absentTitle="No egress record for this firing — nothing is recorded as having left for it."
-          />`
-        : null}
-    </td>
-  </tr>`;
+  const state = deliveryState ? firingStateChip(deliveryState.state) : null;
+  const missingReceipt = delivers && !state && (!firing?.delivery || firing.delivery.kind === "none") && !sent;
+  const delivery = state
+    ? html`<span class=${`privacy-item-status ${state.tone}`} title=${firingStateDetail(deliveryState)}>${state.label}</span>`
+    : firing?.delivery && firing.delivery.kind !== "none"
+      ? firingDeliveryLabel(firing)
+      : sent
+        ? html`<span class="privacy-item-status muted">${firingDeliveryStatusLabel(sent.deliveryStatus ?? sent.status)}</span>`
+        : html`<span class="watch-match-delivery-note">${delivers ? t("watches.delivery.unconfirmed") : "Recorded only"}</span>`;
+  return html`<li class="privacy-subscription-firing-row watch-match-row">
+    <div class="watch-match-main">
+      ${evidence ?? html`<p class="watch-match-subject">${firing?.forced ? "Test firing" : firing ? "The watch condition was met" : "Firing sent to the integration"}</p>`}
+      <div class="watch-match-meta">
+        <time datetime=${privacyDateTimeAttribute(at)} title=${formatPrivacyDate(at)}>${formatPrivacyDate(at)}</time>
+        ${firing?.forced ? html`<span class="privacy-item-status muted">By hand</span>` : null}
+        ${delivery}
+        ${dated ? html`<span class="watch-firing-about">About ${dated}</span>` : null}
+      </div>
+      ${missingReceipt ? html`<p class="watch-match-delivery-help">${t("watches.delivery.missingReceipt")}</p>` : null}
+    </div>
+    <div class="watch-match-links">
+      ${missingReceipt && onOpenDelivery ? html`<button type="button" class="btn-secondary watch-firing-record" onClick=${onOpenDelivery}>${t("watches.delivery.settings")}</button>` : null}
+      ${debugHref ? html`<${FiringRecordLink} label="Why it matched" href=${debugHref}
+        presentTitle="See why this match met the watch's condition." />` : null}
+      ${subscriptionId && egressKnown && auditHref ? html`<${FiringRecordLink} label="Delivery record" href=${auditHref}
+        presentTitle="See what this firing disclosed to the integration." />` : null}
+    </div>
+  </li>`;
 }
 
 export function InstalledWatchDetail({
@@ -505,11 +398,8 @@ export function InstalledWatchDetail({
   egressError = null,
   onRevoke = null,
   onPurge = null,
-  // The definition loads independently of the firing history.
-  dsl = null,
-  dslLoading = false,
-  dslError = null,
-  onShowDefinition = () => {},
+  tab = "activity",
+  onSelectTab = () => {},
   // A connected app's watch: its route, latest firings and Send test.
   onTestRoute = null,
   routeTesting = false,
@@ -518,7 +408,6 @@ export function InstalledWatchDetail({
   // Re-read the watch once its own hook changes, so the route line follows.
   onHookChanged = () => {},
 }) {
-  const request = installedWatchRequest(watch);
   const pushDelivery = installedWatchDelivery(watch);
   const disclosure = watchDisclosure(watch);
   const addedAt = watchInstant(watch.addedAt);
@@ -542,29 +431,17 @@ export function InstalledWatchDetail({
     ? `/portal/watches/compiles/${encodeURIComponent(watch.compileRunId)}`
     : null;
   const rows = mergeWatchFirings(firings, egress);
+  const route = watch.delivery ? watchRouteSummary(watch.delivery.route) : null;
+  const deliveryStates = new Map((watch.delivery?.firings ?? []).map((firing) => [firing.firingId, firing]));
   return html`<div class="privacy-conversation-detail privacy-subscription-detail">
     <header class="privacy-detail-header">
       <div>
         <h1>${installedWatchSummary(watch)}</h1>
-        <p>
-          ${watch.name} · Added ${formatPrivacyDate(addedAt)}${compileRunHref
-            ? html`${" · "}<a
-                class="watch-link"
-                href=${compileRunHref}
-                onClick=${(event) => {
-                  if (
-                    event.metaKey
-                    || event.ctrlKey
-                    || event.shiftKey
-                    || event.altKey
-                    || event.button !== 0
-                  ) return;
-                  event.preventDefault();
-                  navigate(compileRunHref);
-                }}
-              >View compilation transcript</a>`
-            : null}
-        </p>
+        <div class="watch-detail-meta">
+          <span class="watch-detail-caller"><${CallerMark} caller=${{ externalAgent: disclosure?.externalAgent ?? {} }} size=${14} />${watchAskedBy(watch)}</span>
+          ${route ? html`<span class=${`watch-route-state ${route.tone}`}>${route.label}</span>` : html`<span>${watchDeliveryLabel(watch)}</span>`}
+          <span>Added ${formatPrivacyRelativeDate(addedAt)}</span>
+        </div>
       </div>
       <span class=${`privacy-item-status ${displayedWatchStatus(watch).tone}`}>
         ${displayedWatchStatus(watch).label}
@@ -617,128 +494,47 @@ export function InstalledWatchDetail({
       : restampNotice
         ? html`<div class="privacy-banner success" role="status">${restampNotice}</div>`
         : null}
-    <div class="watch-detail-summary">
-      <section class="privacy-section">
-        <header class="privacy-section-head"><h2>What you asked for</h2></header>
-        <p class="privacy-subscription-exact">
-          ${request ?? "This watch was written as a definition, so it carries no request."}
-        </p>
+    <${TabBar} tabs=${[{ key: "activity", label: "Activity" }, { key: "delivery", label: "Delivery settings" }]}
+      active=${tab} onSelect=${onSelectTab} label="Watch views" />
+    ${tab === "activity" ? html`
+      <section class="privacy-section watch-firings">
+        <header class="privacy-section-head privacy-section-head--count"><h2>Recent matches</h2><span>${rows.length}</span></header>
+        <p class="watch-match-intro">Recorded matches, with their evidence and delivery status.</p>
+        ${firingsError ? html`<div class="privacy-banner error" role="alert">Failed to load firings: ${firingsError}</div>` : null}
+        ${egressError ? html`<div class="privacy-banner error" role="alert">Failed to load what it has sent: ${egressError}</div>` : null}
+        ${firingsLoading || egressLoading ? html`<${Loading} label="Loading firings…" />`
+          : rows.length ? html`<ol class="watch-match-list">${rows.map((row) => html`<${WatchFiringRow}
+              key=${row.key} watchId=${watch.id} row=${row} subscriptionId=${disclosure?.subscriptionId ?? null}
+              egressKnown=${egressError === null} deliveryState=${deliveryStates.get(row.sent?.id) ?? null}
+              delivers=${pushDelivery.delivers || Boolean(watch.delivery)} onOpenDelivery=${() => onSelectTab("delivery")} />`)}</ol>`
+          : firingsError || egressError ? null : html`<div class="watch-matches-empty"><strong>No matches yet</strong><p>This watch has not fired. Matches appear here when its condition is met.</p></div>`}
       </section>
-      ${disclosure
-        ? // A watch that wakes an agent says so once, in the section that says
-          // what it was approved to send. Stating it here as well would print
-          // the same fact twice, under two different names for the same
-          // integration.
-          html`<${WatchDisclosureSection}
-            disclosure=${disclosure}
-            bindings=${pushDelivery.bindings}
-            onRevoke=${onRevoke}
-            onPurge=${onPurge}
-          />`
-        : html`<section class="privacy-section">
-            <header class="privacy-section-head"><h2>When it fires</h2></header>
-            <p class="privacy-subscription-exact">${pushDelivery.text}</p>
+    ` : html`<div class="watch-settings-view">
+      ${watch.delivery ? html`<${WatchDeliverySection} watchId=${watch.id} delivery=${watch.delivery}
+          onHookChanged=${onHookChanged} onTest=${onTestRoute} testing=${routeTesting}
+          test=${routeTest} testError=${routeTestError} />`
+        : html`<section class="privacy-section"><header class="privacy-section-head"><h2>When it fires</h2></header><p class="watch-settings-description">${pushDelivery.text}</p>
             <${WatchWakeBindings} bindings=${pushDelivery.bindings} />
-            ${pushDelivery.delivers
-              ? null
-              : html`<p class="privacy-subscription-note">
-                  Delivery is off by default. Turn it on for this watch with
-                  ${" "}<code>omnesis watch deliver ${watch.name}</code>.
-                </p>`}
+            ${!pushDelivery.delivers ? html`<p class="privacy-subscription-note">Delivery is off. To enable it, run <code>omnesis watch deliver ${watch.name}</code>.</p>` : null}
           </section>`}
-    </div>
-    <${WatchDeliverySection}
-      watchId=${watch.id}
-      delivery=${watch.delivery ?? null}
-      onHookChanged=${onHookChanged}
-      onTest=${onTestRoute}
-      testing=${routeTesting}
-      test=${routeTest}
-      testError=${routeTestError}
-    />
-    <${WatchDefinition}
-      dsl=${dsl}
-      loading=${dslLoading}
-      error=${dslError}
-      onOpen=${onShowDefinition}
-    />
-    <section class="privacy-section watch-firings">
-      <header class="privacy-section-head privacy-section-head--count">
-        <h2>Firings</h2><span>${rows.length}</span>
-      </header>
-      ${/* Both banners stand on their own rather than as a fallback below the
-            list. Either read can fail while the other succeeds, and a half
-            ledger presented as a whole one — with a count that agrees with it
-            — is the one way this screen can lie. */ null}
-      ${firingsError
-        ? html`<div class="privacy-banner error" role="alert">
-            Failed to load firings: ${firingsError}
-          </div>`
-        : null}
-      ${egressError
-        ? html`<div class="privacy-banner error" role="alert">
-            Failed to load what it has sent: ${egressError}
-          </div>`
-        : null}
-      ${firingsLoading || egressLoading
-        ? html`<${Loading} label="Loading firings…" />`
-        : rows.length > 0
-        ? html`<div class="portal-table-wrap">
-            <table class="portal-table watch-firing-table">
-              <thead>
-                <tr>
-                  <th>Fired at</th>
-                  <th title="The subject's own time — the date on the document, the moment the meeting starts — when it differs from when the watch noticed it.">About</th>
-                  <th>Delivery</th>
-                  <th>Evidence</th>
-                  <th class="watch-firing-records"></th>
-                </tr>
-              </thead>
-              <tbody>
-                ${rows.map((row) => html`<${WatchFiringRow}
-                  key=${row.key}
-                  watchId=${watch.id}
-                  row=${row}
-                  subscriptionId=${disclosure?.subscriptionId ?? null}
-                  egressKnown=${egressError === null}
-                />`)}
-              </tbody>
-            </table>
-          </div>`
-        : firingsError || egressError
-        ? null
-        : html`<p class="privacy-empty">This watch has not fired.</p>`}
-    </section>
+      <${WatchDisclosureSection} disclosure=${disclosure} bindings=${pushDelivery.bindings} />
+      <section class="privacy-section watch-settings-records"><header class="privacy-section-head"><h2>Watch details</h2></header>
+        <p class="privacy-subscription-note">${watch.name} · Added ${formatPrivacyDate(addedAt)}</p>
+        <div class="watch-settings-record-links">
+          ${compileRunHref ? html`<a class="watch-link" href=${compileRunHref} onClick=${(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return; event.preventDefault(); navigate(compileRunHref); }}>View compilation transcript</a>` : null}
+          <a class="watch-link" href=${watchDebugHref(watch.id)} onClick=${(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return; event.preventDefault(); navigate(watchDebugHref(watch.id)); }}>View technical definition</a>
+        </div>
+      </section>
+      <section class="privacy-section watch-settings-management"><header class="privacy-section-head"><h2>Manage watch</h2></header>
+        <div class="watch-settings-actions">
+          ${onRevoke && disclosure && canRevokePrivacySubscription(disclosure.status) ? html`<button type="button" class="privacy-deny-button" onClick=${onRevoke}>Revoke this watch's access</button>` : null}
+          ${onPurge && disclosure && canPurgePrivacySubscription(disclosure.status) ? html`<button type="button" class="privacy-deny-button" onClick=${onPurge}>Delete this record permanently</button>` : null}
+          <button type="button" class="privacy-deny-button" onClick=${onRemove}>Remove watch</button>
+        </div>
+      </section>
+    </div>`}
     ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
-    <div class="privacy-delete-row">
-      <button type="button" class="privacy-deny-button" onClick=${onRemove}>Remove watch</button>
-    </div>
   </div>`;
-}
-
-/**
- * The watch itself, as it is actually stored.
- *
- * Everything above this reads the definition and says what it means; this is
- * the definition. It is what you send someone when a watch is not doing what
- * you expected, and the thing you edit and re-add when it is wrong.
- *
- * Open on arrival, with its own scroll area to keep long definitions bounded.
- */
-function WatchDefinition({ dsl, loading, error, onOpen }) {
-  return html`<details class="watch-dsl" open onToggle=${(event) => {
-    if (event.currentTarget.open) onOpen();
-  }}>
-    <summary>Definition</summary>
-    ${loading ? html`<${Loading} label="Loading…" />` : null}
-    ${error ? html`<p class="privacy-error">${error}</p>` : null}
-    ${dsl
-      ? html`<div class="watch-dsl-body">
-          <${CopyIconButton} text=${dsl} class="watch-dsl-copy" title="Copy the definition" />
-          <pre class="watch-dsl-pre"><${JsonCode} text=${dsl} /></pre>
-        </div>`
-      : null}
-  </details>`;
 }
 
 /**
@@ -760,10 +556,7 @@ export function InstalledWatchRoute({ watch }) {
   const [restampError, setRestampError] = useState(null);
   const [restampDiagnostics, setRestampDiagnostics] = useState([]);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const [dsl, setDsl] = useState(null);
-  const [dslLoading, setDslLoading] = useState(false);
-  const [dslError, setDslError] = useState(null);
-  const askedForDsl = useRef(false);
+  const [tab, setTab] = useState("activity");
   const [removing, setRemoving] = useState(false);
   const [egress, setEgress] = useState([]);
   const [egressLoading, setEgressLoading] = useState(false);
@@ -905,28 +698,6 @@ export function InstalledWatchRoute({ watch }) {
     }
   }
 
-  // The polled listing omits the DSL; read it when entering the detail.
-  useEffect(() => { showDefinition(); }, [watchId]);
-
-  // Reopening also allows retry after a failed read.
-  function showDefinition() {
-    if (askedForDsl.current) return;
-    askedForDsl.current = true;
-    setDslLoading(true);
-    setDslError(null);
-    getWatchV2Watch(watchId)
-      .then((payload) => {
-        const full = payload?.watch;
-        if (!full?.dsl) throw new Error("The watch came back without its definition.");
-        setDsl(JSON.stringify(full.dsl, null, 2));
-      })
-      .catch((err) => {
-        askedForDsl.current = false;
-        setDslError(errorMessage(err));
-      })
-      .finally(() => setDslLoading(false));
-  }
-
   async function restamp() {
     if (restamping) return;
     setRestamping(true);
@@ -941,9 +712,6 @@ export function InstalledWatchRoute({ watch }) {
       if (!mounted.current) return;
       if (updated) {
         setCurrentWatch(updated);
-        if (updated.dsl) {
-          setDsl(JSON.stringify(updated.dsl, null, 2));
-        }
       }
       if (payload?.resumed !== false && !updated?.note) {
         setRestampNotice("Re-stamped and resumed against the current ontology.");
@@ -979,10 +747,8 @@ export function InstalledWatchRoute({ watch }) {
       navigate("/portal/watches");
     }}>← Watches</a>
     <${InstalledWatchDetail}
-      dsl=${dsl}
-      dslLoading=${dslLoading}
-      dslError=${dslError}
-      onShowDefinition=${showDefinition}
+      tab=${tab}
+      onSelectTab=${setTab}
       watch=${currentWatch}
       firings=${firings}
       firingsLoading=${firingsLoading}

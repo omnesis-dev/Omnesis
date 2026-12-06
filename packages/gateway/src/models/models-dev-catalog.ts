@@ -614,7 +614,12 @@ export class ModelsDevCatalog {
       // An explicit null disables the role even while the registry still
       // reports its previous HTTP assignment during an asynchronous update.
       const configured = config.inference?.assignments?.[cap];
-      const active = configured === undefined ? assignmentId(resolved) : configured;
+      const active =
+        cap === "watch-compiler" && configured == null
+          ? null
+          : configured === undefined
+            ? assignmentId(resolved)
+            : configured;
       const assignment = typeof active === "string" ? active : null;
       if (assignment && !modelControls[assignment])
         modelControls[assignment] = this.controlsFor(assignment, inference);

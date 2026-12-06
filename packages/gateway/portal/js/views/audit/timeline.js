@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/** A shared chronology, bounded by the earliest instant every ledger has loaded. */
+import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
+import { useState } from "preact/hooks";
+import {
+  listDirectAuditSessions,
+  listPrivacyExchangeFeed,
+  listSubscriptionApprovals,
+  listWatchAgentActivity,
+} from "../../api.js";
+import { Loading } from "../../components/loading.js";
+import { RowActionMenu } from "../../components/row-action-menu.js";
+import { Segmented } from "../../components/segmented.js";
+import { usePortalSignal } from "../../lib/portal-signals.js";
+import { navigate } from "../../lib/router.js";
+import { useCursorPage } from "../../lib/use-cursor-page.js";
+import {
+  errorMessage,
+  formatPrivacyDate,
+  formatPrivacyDayHeading,
+  privacyCollection,
+  privacyDayKey,
+} from "../shared/privacy-vocabulary.js";
+import { PrivacyFeedRow, PrivacyPendingReviews, isPendingReview } from "./activity.js";
+import { DirectSessionRow } from "./direct.js";
+import { externalAgentNarrativeName, PRIVACY_FEED_FILTERS, privacyFeedFilterMatches } from "./shared.js";
+import { ActivityRow } from "./watches.js";
+import { WatchReviewRow, watchReviewAgentName } from "./watch-review.js";
+
+const DIRECT_LIMIT = 100;
+const KINDS = [
+  { value: "all", labelKey: "audit.timeline.all" },
+  { value: "answer", labelKey: "audit.timeline.answers" },
+  { value: "direct", labelKey: "audit.timeline.direct" },
+  { value: "watches", labelKey: "audit.timeline.watches" },
+];
+
+function instant(value) {
+  const result = typeof value === "number" ? value : Date.parse(value);
+  return Number.isFinite(result) ? result : null;
+}
+
+/** Answer and review ledgers paginate by request creation, not by later resolution. */
+export function auditTimelineEntry(source, value) {
+  if (source === "answer") return {
+    id: `answer:${value.taskId}`, source, kind: "answer", value,
+    at: instant(value.createdAt), agent: externalAgentNarrativeName(value),
+  };
+  if (source === "direct") return {
+    id: `direct:${value.id}`, source, kind: "direct", value,
+    at: instant(value.lastEventAt ?? value.createdAt), agent: value.principalName?.trim() || "External agent",
+  };
+  if (source === "reviews") return {
+    id: `review:${value.id}`, source, kind: "watches", value,
+    at: instant(value.createdAt), agent: watchReviewAgentName(value),
+  };
+  return {
+    id: `watch:${value.kind}:${value.id}`, source, kind: "watches", value,
+    at: instant(value.at), agent: externalAgentNarrativeName(value.connection),
+  };
+}
+
+/**
+ * An unrequested page can contain rows newer than another ledger's loaded tail.
+ * Withhold those older tails until every participating ledger has passed them.
+ * Strict comparison also avoids claiming complete ordering across a timestamp tie.
+ */
+export function auditTimelineWindow(streams) {
+  let boundary = -Infinity;
+  for (const stream of streams) {
+    if (!stream.partial) continue;
+    if (stream.entries.length === 0) {
+      boundary = Infinity;
+      continue;
+    }
+    boundary = Math.max(boundary, Math.min(...stream.entries.map((entry) => entry.at)));
+  }
+  const entries = streams.flatMap((stream) => stream.entries)
+    .filter((entry) => entry.at > boundary)
+    .sort((left, right) => right.at - left.at || left.id.localeCompare(right.id));
+  const next = streams.filter((stream) => stream.hasMore && (
+    stream.entries.length === 0
+    || Math.min(...stream.entries.map((entry) => entry.at)) >= boundary
+  ));
+  return { entries, boundary, next };
+}
+
+export function auditTimelineDays(entries) {
+  const days = [];
+  for (const entry of entries) {
+    const key = privacyDayKey(entry.at);
+    let day = days.at(-1);
+    if (!day || day.key !== key) {
+      day = { key, at: entry.at, entries: [] };
+      days.push(day);
+    }
+    day.entries.push(entry);
+  }
+  return days;
+}
+
+export function AuditTimelineRows({ entries }) {
+  return html`<div class="privacy-feed audit-timeline-feed">
+    ${auditTimelineDays(entries).map((day) => html`<section class="privacy-feed-day" key=${day.key}>
+      <h2 class="privacy-feed-day-heading">${formatPrivacyDayHeading(day.at)}</h2>
+      ${day.entries.map((entry) => entry.source === "answer"
+        ? html`<${PrivacyFeedRow} key=${entry.id} exchange=${entry.value} instant=${entry.at} />`
+        : entry.source === "direct"
+          ? html`<${DirectSessionRow} key=${entry.id} session=${entry.value} showKind=${true}
+              onOpen=${(session) => navigate(`/portal/audit/direct/${encodeURIComponent(session.id)}`)} />`
+          : entry.source === "reviews"
+            ? html`<${WatchReviewRow} key=${entry.id} approval=${entry.value} />`
+            : html`<${ActivityRow} key=${entry.id} item=${entry.value} />`)}
+    </section>`)}
+  </div>`;
+}
+
+function useTimelinePages(watchesAvailable) {
+  const answers = useCursorPage({
+    resetKey: "audit-timeline-answers", pageSize: 50,
+    loadPage: async ({ limit, cursor }) => {
+      const payload = await listPrivacyExchangeFeed({ limit, cursor });
+      const items = privacyCollection(payload, "exchanges");
+      if (!items) throw new Error("Answer activity response was incomplete.");
+      return { items, nextCursor: payload.nextCursor ?? null };
+    },
+    itemKey: (item) => item.taskId,
+  });
+  const direct = useCursorPage({
+    resetKey: "audit-timeline-direct", pageSize: DIRECT_LIMIT,
+    loadPage: ({ limit }) => listDirectAuditSessions({ limit }),
+    selectItems: (payload) => payload?.sessions ?? [],
+    selectMeta: (payload) => (payload?.sessions?.length ?? 0) >= DIRECT_LIMIT,
+  });
+  const reviews = useCursorPage({
+    resetKey: "audit-timeline-reviews", enabled: watchesAvailable, pageSize: 50,
+    loadPage: ({ limit, cursor }) => listSubscriptionApprovals({ status: null, limit, cursor }),
+    selectItems: (payload) => payload?.approvals ?? [],
+  });
+  const watches = useCursorPage({
+    resetKey: "audit-timeline-watches", enabled: watchesAvailable, pageSize: 50,
+    loadPage: ({ limit, cursor }) => listWatchAgentActivity({ limit, cursor }),
+    itemKey: (item) => `${item.kind}:${item.id}`,
+  });
+  usePortalSignal("answers", answers.refresh);
+  usePortalSignal("watches", reviews.refresh);
+  usePortalSignal("watches", watches.refresh);
+  const pages = [{ source: "answer", label: "answers", page: answers }, { source: "direct", label: "Direct reads", page: direct }];
+  if (watchesAvailable) pages.push({ source: "reviews", label: "watch reviews", page: reviews }, { source: "watches", label: "watch activity", page: watches });
+  return { answers, reviews, pages };
+}
+
+/** Single-choice filters use the portal's menu shell and explicit checked state. */
+export function AuditFilterMenu({ label, value, options, onChange }) {
+  const selected = options.find((option) => option.value === value)?.label ?? value;
+  return html`<${RowActionMenu}
+    label=${t("audit.timeline.filterLabel", { label: label.toLowerCase(), selected })}
+    className="row-action-menu audit-filter-menu"
+    triggerClass="audit-filter-trigger"
+    popoverClass="row-action-popover audit-filter-popover"
+    itemClass="row-action-item audit-filter-option"
+    triggerContent=${html`<span class="audit-filter-label">${label}</span><span class="audit-filter-value">${selected}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>`}
+    items=${options.map((option) => ({ label: option.label, checked: value === option.value, onSelect: () => onChange(option.value) }))}
+  />`;
+}
+
+export function AuditTimeline({ initialKind = "all", watchesAvailable = false }) {
+  const [kind, setKind] = useState(initialKind);
+  const [agent, setAgent] = useState("all");
+  const [outcome, setOutcome] = useState("all");
+  const [resolution, setResolution] = useState(null);
+  const { answers, reviews, pages } = useTimelinePages(watchesAvailable);
+  const effectiveKind = kind === "watches" && !watchesAvailable ? "all" : kind;
+  const activePages = pages.filter(({ source }) => effectiveKind === "all" || (effectiveKind === "watches" ? source === "reviews" || source === "watches" : source === effectiveKind));
+  const errors = activePages.filter(({ page }) => page.error);
+  const loaded = activePages.every(({ page }) => page.loaded);
+  const pendingAnswers = answers.items.filter(isPendingReview).slice(0, 5);
+  const pendingTasks = new Set(pendingAnswers.map((exchange) => exchange.taskId));
+  const pendingWatches = watchesAvailable ? reviews.items.filter((review) => review.status === "pending") : [];
+  const pendingWatchIds = new Set(pendingWatches.map((review) => review.id));
+  const streams = activePages.map(({ source, page }) => ({
+    source, page, hasMore: page.hasMore,
+    partial: page.isPartial || (source === "direct" && page.meta === true),
+    entries: page.items.map((value) => auditTimelineEntry(source, value)),
+  }));
+  const window = auditTimelineWindow(streams);
+  const agents = [...new Set(pages.flatMap(({ source, page }) => page.items.map((value) => auditTimelineEntry(source, value).agent)))].sort();
+  const feed = window.entries.filter((entry) => (
+    (agent === "all" || entry.agent === agent)
+    && (effectiveKind !== "answer" || privacyFeedFilterMatches(outcome, entry.value))
+    && !(entry.source === "answer" && pendingTasks.has(entry.value.taskId))
+    && !(entry.source === "reviews" && pendingWatchIds.has(entry.value.id))
+  ));
+  const cappedDirect = streams.some((stream) => stream.source === "direct" && stream.page.meta === true);
+  const stalled = activePages.some(({ page }) => page.cursorStalled);
+  const loadingMore = window.next.some((stream) => stream.page.loadingMore);
+
+  return html`<div class="privacy-activity audit-timeline">
+    ${resolution ? html`<div class="privacy-banner success" role="status"><strong>${resolution.title}</strong> ${resolution.message}</div>` : null}
+    <${PrivacyPendingReviews} exchanges=${pendingAnswers} onResolved=${(copy) => { setResolution(copy); answers.reload(); }} />
+    ${pendingWatches.length ? html`<section class="privacy-pending" aria-label=${t("audit.timeline.pendingLabel")}>
+      <header class="privacy-section-head"><h2>${pendingWatches.length === 1 ? t("audit.timeline.pendingOne") : t("audit.timeline.pendingMany", { count: pendingWatches.length })}</h2></header>
+      ${pendingWatches.map((approval) => html`<${WatchReviewRow} key=${approval.id} approval=${approval} />`)}
+    </section>` : null}
+    <section class="privacy-section privacy-pane-section">
+      <header class="privacy-feed-head audit-timeline-controls">
+        <${Segmented} options=${KINDS.filter((option) => option.value !== "watches" || watchesAvailable).map(({ value, labelKey }) => ({ value, label: t(labelKey) }))} value=${effectiveKind} onChange=${setKind} />
+        <${AuditFilterMenu} label=${t("audit.timeline.agent")} value=${agent} onChange=${setAgent}
+          options=${[{ value: "all", label: t("audit.timeline.allAgents") }, ...agents.map((name) => ({ value: name, label: name }))]} />
+        ${effectiveKind === "answer" ? html`<${AuditFilterMenu} label=${t("audit.timeline.outcome")} value=${outcome} options=${PRIVACY_FEED_FILTERS} onChange=${setOutcome} />` : null}
+      </header>
+      ${errors.map(({ source, label, page }) => html`<div class="privacy-banner error" role="alert" key=${source}>${t("audit.timeline.loadError", { label, error: errorMessage(page.error) })} <button class="btn-secondary" onClick=${page.reload}>${t("audit.timeline.retry")}</button></div>`)}
+      ${!loaded && !errors.length ? html`<${Loading} label=${t("audit.timeline.loading")} />` : null}
+      ${loaded && !errors.length ? html`
+        ${feed.length ? html`<${AuditTimelineRows} entries=${feed} />` : html`<div class="privacy-empty-state"><strong>${window.next.length || agent !== "all" || (effectiveKind === "answer" && outcome !== "all") ? t("audit.timeline.emptyMatch") : effectiveKind === "direct" ? t("audit.timeline.emptyDirect") : effectiveKind === "answer" ? t("audit.timeline.emptyAnswer") : t("audit.timeline.empty")}</strong><span>${window.next.length ? t("audit.timeline.lookBack") : t("audit.timeline.emptyHint")}</span></div>`}
+        ${window.next.length ? html`<div class="cursor-page-footer"><button class="btn-secondary" disabled=${loadingMore} onClick=${() => Promise.all(window.next.map((stream) => stream.page.loadMore()))}>${loadingMore ? t("audit.timeline.loadingOlder") : t("audit.timeline.loadOlder")}</button></div>` : null}
+        ${window.next.map((stream) => stream.page.loadMoreError ? html`<p key=${stream.source} class="privacy-banner error" role="alert">${errorMessage(stream.page.loadMoreError)}</p>` : null)}
+        ${cappedDirect ? html`<p class="privacy-feed-foot">${t("audit.timeline.directLimit", { limit: DIRECT_LIMIT, date: formatPrivacyDate(window.boundary) })}</p>` : null}
+        ${stalled ? html`<p class="privacy-feed-foot">${t("audit.timeline.stalled")}</p>` : null}
+      ` : null}
+    </section>
+  </div>`;
+}

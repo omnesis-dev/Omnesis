@@ -181,6 +181,7 @@ export function createAbsenceSweepTask(
     // deleting its whole ledger on the sync writer. Reclaim one bounded tail
     // here so those physical rows disappear even if the source never syncs
     // again; the live-generation due query never walks them in the meantime.
+    await opts.writeGate.pruneMembershipInventories?.();
     const stale = await opts.ioGate.staleAbsences(batchSize);
     if (stale.length > 0) await opts.writeGate.reclaimStaleAbsences(stale);
     const due: DueAbsence[] = await opts.ioGate.dueAbsences({

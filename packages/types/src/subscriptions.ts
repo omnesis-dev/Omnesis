@@ -310,10 +310,11 @@ export interface SubscriptionApprovalSummary {
   reviewed: boolean;
   /**
    * Who decided the request: the privacy `policy`, the `owner` from a paired
-   * device or the portal, or `operator` for a watch the owner wrote. Null while
+   * device or the portal, `hook` for the configured approval service, or
+   * `operator` for a watch the owner wrote. Null while
    * it waits, and once it expired undecided.
    */
-  resolvedBy: "policy" | "owner" | "operator" | null;
+  resolvedBy: "policy" | "owner" | "operator" | "hook" | null;
 }
 
 /**
@@ -346,6 +347,16 @@ export interface SubscriptionApprovalInstructions {
 
 /** Trusted approval detail. It still omits the private compiled plan. */
 export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary {
+  /** Replay forecast shown before deciding; incomplete history requires explicit owner review. */
+  firingEstimate?: {
+    watchId: string;
+    perDay: number | null;
+    basis: "firings" | "nominations";
+    samples: readonly { seq: number; docId?: string; title?: string }[];
+    unavailableRevisions?: number;
+    shortWindowDays?: number;
+    requiresOwnerApproval: boolean;
+  };
   condition: SubscriptionCondition;
   reaction: SubscriptionReaction;
   interpretation: SubscriptionInterpretation;

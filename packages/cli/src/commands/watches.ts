@@ -336,6 +336,100 @@ const purgeCommand = defineCommand({
   },
 });
 
+/** Exit states for a Monitor's bounded wait; no agent inference is involved. */
+export const WATCH_WAIT_EXIT = { refused: 2, denied: 3, ended: 4, timeout: 5 } as const;
+const MAX_WAIT_MS = 30 * 60_000;
+
+export function watchWaitTimeout(value: unknown): number {
+  if (value === undefined) return MAX_WAIT_MS;
+  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(String(value));
+  const unit = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 };
+  const result = match ? Number(match[1]) * unit[match[2] as keyof typeof unit] : NaN;
+  if (!Number.isFinite(result) || result <= 0 || result > MAX_WAIT_MS) {
+    throw new CliError(
+      "--timeout must be a positive duration up to 30m (for example 10s or 30m).",
+      EXIT_USER_ERROR,
+    );
+  }
+  return result;
+}
+
+export async function waitForWatch(
+  id: string,
+  timeout: number,
+  deps: { now: () => number; sleep: (ms: number) => Promise<void> } = {
+    now: Date.now,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  },
+): Promise<void> {
+  const deadline = deps.now() + timeout;
+  for (;;) {
+    const signal = AbortSignal.timeout(Math.max(1, Math.ceil(deadline - deps.now())));
+    let current: { state: string; reason?: string };
+    try {
+      current = await gatewayJson(`/admin/watch/agents/requests/${encodeURIComponent(id)}/status`, {
+        signal,
+      });
+    } catch (error) {
+      if (signal.aborted)
+        throw new CliError(
+          `Timed out waiting for watch ${id} to become live.`,
+          WATCH_WAIT_EXIT.timeout,
+        );
+      throw error;
+    }
+    if (current.state === "approved" || current.state === "active") {
+      console.log(`Watch ${id} is live.`);
+      return;
+    }
+    const exit =
+      current.state === "refused"
+        ? WATCH_WAIT_EXIT.refused
+        : current.state === "denied"
+          ? WATCH_WAIT_EXIT.denied
+          : ["ended", "revoked", "expired", "retired"].includes(current.state)
+            ? WATCH_WAIT_EXIT.ended
+            : null;
+    if (exit !== null)
+      throw new CliError(
+        `Watch ${id}: ${current.state}.${current.reason ? ` ${current.reason}` : ""}`,
+        exit,
+      );
+    const remaining = deadline - deps.now();
+    if (remaining <= 0)
+      throw new CliError(
+        `Timed out waiting for watch ${id} to become live.`,
+        WATCH_WAIT_EXIT.timeout,
+      );
+    await deps.sleep(Math.min(1_000, remaining));
+  }
+}
+
+const waitCommand = defineCommand({
+  meta: {
+    name: "wait",
+    description: "Wait without model tokens for a watch to become live (at most 30 minutes)",
+  },
+  args: {
+    id: {
+      type: "positional",
+      required: true,
+      description: "Watch id returned by create_watch, including while compiling",
+    },
+    until: { type: "string", default: "live", description: "Target state: live" },
+    timeout: {
+      type: "string",
+      default: "30m",
+      description: "Maximum wait, up to 30m; exits 0 live, 2 refused, 3 denied, 4 ended, 5 timeout",
+    },
+  },
+  async run(ctx) {
+    if (ctx.args.until !== undefined && ctx.args.until !== "live")
+      throw new CliError("--until must be live.", EXIT_USER_ERROR);
+    await waitForWatch(requiredString(ctx.args.id, "watch id"), watchWaitTimeout(ctx.args.timeout));
+  },
+});
+
 export const watchesCommand = defineCommand({
   meta: { name: "watches", description: "Manage the watches integrations own" },
   subCommands: {
@@ -345,5 +439,6 @@ export const watchesCommand = defineCommand({
     update: updateCommand,
     revoke: revokeCommand,
     purge: purgeCommand,
+    wait: waitCommand,
   },
 });

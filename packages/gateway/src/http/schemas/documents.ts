@@ -219,10 +219,24 @@ export function refineSnapshotClaims(
     membershipCoverage?: unknown;
     hasMore?: boolean;
     observationId?: string;
+    inventoryPage?: { seal?: true };
   },
   ctx: z.RefinementCtx,
   requireObservationId = true,
 ): void {
+  if (
+    body.inventoryPage &&
+    (body.presentExternalIds !== undefined ||
+      body.presentClaims !== undefined ||
+      body.membershipCoverage !== undefined ||
+      (body.inventoryPage.seal && body.hasMore))
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["inventoryPage"],
+      message: "Staged membership cannot mix snapshot forms, and seal requires a terminal page",
+    });
+  }
   const certified =
     body.membershipCoverage !== undefined ||
     body.presentClaims?.some((claim) => claim.membershipCoverage !== undefined);
@@ -270,6 +284,10 @@ export const reconcileDocumentsBody = z
     /** Everything the source enumerated, when it read the whole source. */
     presentExternalIds: z.array(z.string()).optional(),
     membershipCoverage: z.literal("all-history").optional(),
+    snapshotParamsFingerprint: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     /**
      * The same assertion partition by partition, for a source that read some
      * of its stores and not others. Mutually exclusive with the field above,
@@ -293,11 +311,47 @@ export const reconcileDocumentsBody = z
 export type ReconcileDocumentsBody = z.infer<typeof reconcileDocumentsBody>;
 
 // POST /documents/exists
-export const documentsExistsBody = z.object({
-  providerId: nonEmptyString,
-  sourceId: nonEmptyString,
-  externalIds: z.array(z.string()),
-});
+export const documentsExistsBody = z
+  .object({
+    providerId: nonEmptyString,
+    sourceId: nonEmptyString,
+    externalIds: z.array(z.string()),
+    expectedContentHashes: z
+      .array(
+        z.object({
+          externalId: z.string(),
+          contentHash: nonEmptyString,
+        }),
+      )
+      .max(500)
+      .optional(),
+  })
+  .superRefine((body, ctx) => {
+    if (body.expectedContentHashes === undefined) return;
+    if (body.externalIds.length > 500) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["externalIds"],
+        message: "Version matching is limited to 500 IDs",
+      });
+      return;
+    }
+    if (body.expectedContentHashes.length > 500) return;
+    const ids = new Set(body.externalIds);
+    const hashes = new Map<string, string>();
+    for (const item of body.expectedContentHashes) {
+      if (
+        !ids.has(item.externalId) ||
+        (hashes.has(item.externalId) && hashes.get(item.externalId) !== item.contentHash)
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["expectedContentHashes"],
+          message: "Expected versions must name requested IDs without conflicting hashes",
+        });
+      hashes.set(item.externalId, item.contentHash);
+    }
+  });
 export type DocumentsExistsBody = z.infer<typeof documentsExistsBody>;
 
 // POST /documents/stats — batch variant of /documents/stats/:sourceId.
@@ -411,8 +465,23 @@ const edgeDeclarationShape = z.object({
 // end of a sync page so they either all land or none do, closing the
 // at-least-once gap where the cursor could lag the documents on a
 // partial failure.
+export const membershipInventoryPageShape = z.object({
+  checkpoint: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  paramsFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  id: z.string().uuid(),
+  generation: z.string().min(1).max(256),
+  sequence: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  additions: z.array(z.string().min(1).max(4096)).max(500),
+  removals: z.array(z.string().min(1).max(4096)).max(500),
+  seal: z.literal(true).optional(),
+});
+
 export const upsertWithCursorBody = z
   .object({
+    inventoryPage: membershipInventoryPageShape.optional(),
     initialInventory: z
       .object({ id: z.string().uuid(), startedAt: z.string().datetime() })
       .optional(),
@@ -430,6 +499,10 @@ export const upsertWithCursorBody = z
      */
     presentExternalIds: z.array(z.string()).optional(),
     membershipCoverage: z.literal("all-history").optional(),
+    snapshotParamsFingerprint: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     /**
      * The same assertion made partition by partition, for a source that read
      * some of its stores and not others. Mutually exclusive with the field
@@ -464,6 +537,12 @@ export const upsertWithCursorBody = z
   })
   .superRefine((body, ctx) => {
     refineSnapshotClaims(body, ctx);
+    if (body.inventoryPage && (body.wipeEpoch === undefined || body.pendingPageId === undefined))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["inventoryPage"],
+        message: "Staged membership requires a current write epoch and durable page",
+      });
     if (body.hasMore && body.watermark !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

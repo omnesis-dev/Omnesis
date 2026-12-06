@@ -26,6 +26,8 @@ import dev.omnesis.android.pairing.DeviceTokenRotator
 import dev.omnesis.android.pairing.KeystoreDeviceKeys
 import dev.omnesis.android.pairing.Pairing
 import dev.omnesis.android.pairing.PairingService
+import dev.omnesis.android.pairing.PairingStage
+import dev.omnesis.android.pairing.pairingOperation
 import dev.omnesis.android.pairing.PairingTlsMode
 import dev.omnesis.android.pairing.PairedGatewayRoutes
 import dev.omnesis.android.pairing.GatewayDirectCandidateDiscovery
@@ -458,14 +460,17 @@ class SessionManager @Inject constructor(
      * if the process dies in between — settles the phone's local state for it.
      */
     private suspend fun pairAndBuild(exchange: suspend () -> Pairing): Pairing {
-        phoneSetupRecord.beginPairing()
+        pairingOperation(PairingStage.PREPARE_DEVICE) { phoneSetupRecord.beginPairing() }
         val pairing = try {
             exchange()
         } catch (error: Throwable) {
-            if (pairingService.current() == null) phoneSetupRecord.clearPairingPending()
+            // Cleanup must never replace the failure (including cancellation) we are reporting.
+            runCatching {
+                if (pairingService.current() == null) phoneSetupRecord.clearPairingPending()
+            }
             throw error
         }
-        rebuild()
+        pairingOperation(PairingStage.ACTIVATE_SESSION) { rebuild() }
         return pairing
     }
 
@@ -616,7 +621,7 @@ class SessionManager @Inject constructor(
         // answer: a conversation can be recorded while the gateway is out of reach, and
         // the outbox holds it until the gateway is back. The status probe corrects it.
         // Set once per branch, so the tile and the shortcut never see a passing UNAVAILABLE.
-        _recordingAvailability.value = recordingAvailabilityMemory.lastKnown(pairing.recordingKey())
+        _recordingAvailability.value = recordingAvailabilityForBuild(recordingAvailabilityMemory.lastKnown(pairing.recordingKey()))
         settleLocalState(pairing, atLaunch)
         val upgrade = { onSystemTrustVerified(pairing) }
         val routes = PairedGatewayRoutes(pairing, pairingService, { paired, route -> GatewayDirectCandidateDiscovery.fetch(paired, route) }, ::acceptDirectCandidates)
@@ -1241,8 +1246,19 @@ class SessionManager @Inject constructor(
 internal fun Pairing.recordingKey(): String = pairingGeneration ?: "$url\u001f${deviceId.orEmpty()}"
 
 /** Recordings need experimental mode and the `recordings` capability, and transcription left on. */
-internal fun recordingAvailability(status: StatusSnapshot): RecordingAvailability.Availability = when {
+internal fun recordingAvailability(
+    status: StatusSnapshot,
+    enabled: Boolean = BuildConfig.CONVERSATION_RECORDING_ENABLED,
+): RecordingAvailability.Availability = when {
+    !enabled -> RecordingAvailability.Availability.UNAVAILABLE
     !status.experimental || !status.recordings -> RecordingAvailability.Availability.UNAVAILABLE
     status.dictation?.enabled == false -> RecordingAvailability.Availability.TRANSCRIPTION_OFF
     else -> RecordingAvailability.Availability.AVAILABLE
 }
+
+/** A cached gateway answer cannot enable a feature omitted from this app edition. */
+internal fun recordingAvailabilityForBuild(
+    remembered: RecordingAvailability.Availability,
+    enabled: Boolean = BuildConfig.CONVERSATION_RECORDING_ENABLED,
+): RecordingAvailability.Availability =
+    if (enabled) remembered else RecordingAvailability.Availability.UNAVAILABLE

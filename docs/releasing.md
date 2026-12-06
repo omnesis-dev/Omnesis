@@ -762,6 +762,8 @@ commits on a new branch `sync-main/v<x.y.z>` off `origin/main`:
 
 - the changelog sections the release added, in every changelog that gained
   one, placed in version order; a section `main` already has is skipped;
+  a missing changelog is created only when its adjacent package manifest
+  exists on `main` and names the same package as the release;
 - the product version, when `main` is below it, so that `main`'s next release
   is numbered after the patch. It writes everything `version` writes except the
   CLI surface, which becomes the patch's recorded surface: the CLI the newest
@@ -780,6 +782,29 @@ It never pushes; it prints the push and `gh pr create` commands. It does
 nothing for a release already on `main` or one `main` already carries, and
 `--dry-run` prints the plan alone. Run it from a checkout of `main`, whose
 tooling writes `main`'s files, whatever the release branch carries.
+
+When the version pull request was squash-merged, its original preparation
+history may contain changesets both added and consumed before the squash.
+Fetch that reviewed preparation head, then pass it explicitly:
+
+```sh
+npm run release -- sync-main 0.9.0 --prep-ref <preparation-commit> --dry-run
+npm run release -- sync-main 0.9.0 --prep-ref <preparation-commit>
+```
+
+The preparation commit must have exactly the same Git tree as the published
+tag and contain its base release in its history. The command rejects a missing
+or mismatched ref before creating a branch or writing files. Only changeset
+deletions proved by that history are carried; notes still present in the release,
+notes changed on `main`, and unrelated pending notes stay pending. Without
+`--prep-ref`, the published tag's own history remains the authority. The command
+does not infer consumed notes from changelog wording.
+
+When adopting the released version, all product workspace manifests, including
+private workspaces that drifted, and their workspace lock records converge on it.
+Third-party lock records stay unchanged; this metadata operation does not
+resolve dependencies again. Native marketing versions and the other release
+metadata still use the normal version writers, preserving native build counters.
 
 The installer release-skew lane holds the branch's `install.sh` to the highest
 release, as on `main`; the site never serves a patch branch's installer while a

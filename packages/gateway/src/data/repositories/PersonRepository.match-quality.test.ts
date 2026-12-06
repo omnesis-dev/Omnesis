@@ -518,3 +518,32 @@ describe("behaviour preserved by the ranker", () => {
     expect(ids(searchPeople(db, "rite", 10))).toContain("intended");
   });
 });
+
+describe("complete email identity lookup", () => {
+  test("does not return address fragments or domain-suffix artifacts", () => {
+    insertPerson({
+      id: "owner",
+      name: "Maya Reeves",
+      aliases: ["maya.reeves@example.com"],
+      isSelf: true,
+    });
+    insertPerson({
+      id: "suffix",
+      name: "Parser artifact",
+      aliases: ["maya.reeves@example.com.it"],
+    });
+    insertPerson({
+      id: "prefix",
+      name: "Other correspondent",
+      aliases: ["prefixmaya.reeves@example.com"],
+    });
+    expect(ids(searchPeople(db, "maya.reeves@example.com", 20))).toEqual(["owner"]);
+    expect(searchPeople(db, "unknown@example.com", 20)).toEqual([]);
+  });
+
+  test("still canonicalizes Gmail queries and supports partial address searches", () => {
+    insertPerson({ id: "mail", name: "Jamie Lopez", aliases: ["jamielopez@gmail.com"] });
+    expect(ids(searchPeople(db, "Jamie.Lopez+work@gmail.com", 20))).toEqual(["mail"]);
+    expect(ids(searchPeople(db, "jamielopez@", 20))).toEqual(["mail"]);
+  });
+});

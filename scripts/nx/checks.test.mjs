@@ -156,6 +156,18 @@ describe("Nx change selection", () => {
     );
   });
 
+  test("approval hook changes select the signed disclosure and callback E2E suite", () => {
+    const suite = "packages/collector/src/e2e/approval-hook.e2e.test.ts";
+    for (const file of [
+      suite,
+      "packages/gateway/src/privacy/approval-hook.ts",
+      "packages/gateway/src/http/routes/approval-hook.ts",
+      "packages/gateway/portal/js/views/access/approval-hook-entry.js",
+    ])
+      expect(behavioralBundles([file]), file).toContain("security-notifications");
+    expect(bundleTestArgs("security-notifications", [suite])).toEqual([suite]);
+  });
+
   test("the gateway's audio intake selects the ingestion bundle", () => {
     for (const file of [
       "packages/gateway/src/http/routes/recordings.ts",

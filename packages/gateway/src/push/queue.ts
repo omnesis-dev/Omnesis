@@ -12,6 +12,14 @@ import {
   type NotificationRoute,
 } from "@omnesis/core/push";
 import { DeviceId } from "@omnesis/types";
+import { labFeatureEnabled } from "../lab/store.js";
+import {
+  pendingWatchApprovalSql,
+  suppressUnsupportedWatchApprovalReminders,
+  watchApprovalIsActionable,
+  watchApprovalRecipientAllowed,
+  watchApprovalRecipientSql,
+} from "./watch-approval-delivery.js";
 import { suppressUnsupportedPairingReminders } from "./pairing-delivery.js";
 import { suppressUnsupportedTailscaleJoinReminders } from "./tailscale-join-delivery.js";
 import type { Db } from "../data/types.js";
@@ -124,6 +132,7 @@ export interface ClaimNotificationInput {
   supportsPairingNotifications?: boolean;
   /** Negotiated on this claim, like pairing notifications. */
   supportsTailscaleJoinNotifications?: boolean;
+  supportsWatchApprovalNotifications?: boolean;
 }
 
 export interface ConfirmNotificationInput {
@@ -187,7 +196,15 @@ interface ClaimedRow {
  * collapse id, so the newest prompt supersedes the older ones and stands for
  * every request still waiting, including those whose own prompt it replaced.
  */
-function notificationIsActionable(db: Db, kind: string, targetId: string, now: number): boolean {
+function notificationIsActionable(
+  db: Db,
+  kind: string,
+  targetId: string,
+  now: number,
+  approvalKind?: string,
+): boolean {
+  if (kind === "privacy-approval" && approvalKind === "watch")
+    return watchApprovalIsActionable(db, targetId, now);
   if (kind === "access-authorization") {
     return (
       db
@@ -207,9 +224,17 @@ function notificationIsActionable(db: Db, kind: string, targetId: string, now: n
   );
 }
 
+const WATCH_APPROVAL_ROUTE_SQL =
+  "CASE WHEN json_valid(n.route_data) THEN json_extract(n.route_data, '$.approvalKind') ELSE NULL END";
 const ACTIONABLE_NOTIFICATION_SQL = `((n.kind <> 'privacy-approval' OR EXISTS (
-  SELECT 1 FROM answer_approvals a
-   WHERE a.id = n.target_id AND a.status = 'pending' AND a.expires_at > ?
+  SELECT 1 FROM (SELECT ? AS now, ? AS watches) clock WHERE (
+    (COALESCE(${WATCH_APPROVAL_ROUTE_SQL}, 'answer') <> 'watch' AND EXISTS (
+      SELECT 1 FROM answer_approvals a WHERE a.id = n.target_id AND a.status = 'pending' AND a.expires_at > clock.now
+    )) OR (${WATCH_APPROVAL_ROUTE_SQL} = 'watch' AND clock.watches = 1 AND ${watchApprovalRecipientSql("d.device_id", "clock.now")} AND EXISTS (
+      SELECT 1 FROM subscription_approvals a JOIN subscriptions s ON s.id = a.subscription_id
+       WHERE a.id = n.target_id AND ${pendingWatchApprovalSql("a", "s", "clock.now")}
+    ))
+  )
 )) AND (n.kind <> 'access-authorization' OR EXISTS (
   SELECT 1 FROM oauth_authorization_requests a
    WHERE a.status = 'pending' AND a.expires_at > ?
@@ -300,14 +325,26 @@ export function enqueueNotification(
 
   const transaction = db.transaction((): EnqueueNotificationResult | null => {
     if (
-      !notificationIsActionable(db, message.kind, notificationTargetId(message), input.createdAt)
+      !notificationIsActionable(
+        db,
+        message.kind,
+        notificationTargetId(message),
+        input.createdAt,
+        message.kind === "privacy-approval" ? message.data.approvalKind : undefined,
+      )
     ) {
       return null;
     }
     const hasDevice = db.prepare<[string], { present: number }>(
       "SELECT 1 AS present FROM devices WHERE id = ?",
     );
-    const existingDeviceIds = deviceIds.filter((deviceId) => hasDevice.get(deviceId) !== undefined);
+    const existingDeviceIds = deviceIds.filter(
+      (deviceId) =>
+        hasDevice.get(deviceId) !== undefined &&
+        (message.kind !== "privacy-approval" ||
+          message.data.approvalKind !== "watch" ||
+          watchApprovalRecipientAllowed(db, deviceId, input.createdAt)),
+    );
     if (existingDeviceIds.length === 0) return null;
 
     if (input.idempotencyKey) {
@@ -481,6 +518,7 @@ export function leaseNotificationWakes(
         .all(
           input.now,
           input.now,
+          labFeatureEnabled(db, "watches") ? 1 : 0,
           input.now,
           input.now,
           input.maxAttempts,
@@ -751,11 +789,39 @@ export function claimNotification(
       input.now,
       input.supportsTailscaleJoinNotifications === true,
     );
-    const candidate = db
-      .prepare<[string, number, number, number, number], { delivery_id: string }>(
-        CLAIM_CANDIDATE_SQL,
-      )
-      .get(input.deviceId, input.now, input.now, input.now, input.now);
+    suppressUnsupportedWatchApprovalReminders(
+      db,
+      input.deviceId,
+      input.now,
+      input.supportsWatchApprovalNotifications === true,
+    );
+    let candidate: { delivery_id: string } | undefined;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      candidate = db
+        .prepare<[string, number, number, number, number, number], { delivery_id: string }>(
+          CLAIM_CANDIDATE_SQL,
+        )
+        .get(
+          input.deviceId,
+          input.now,
+          input.now,
+          labFeatureEnabled(db, "watches") ? 1 : 0,
+          input.now,
+          input.now,
+        );
+      if (!candidate) return null;
+      const watch = db
+        .prepare<[string], { target_id: string }>(
+          `SELECT n.target_id FROM notification_deliveries d JOIN notifications n ON n.id = d.notification_id
+        WHERE d.id = ? AND n.kind = 'privacy-approval' AND ${WATCH_APPROVAL_ROUTE_SQL} = 'watch'`,
+        )
+        .get(candidate.delivery_id);
+      if (!watch || watchApprovalIsActionable(db, watch.target_id, input.now)) break;
+      db.prepare(
+        "UPDATE notification_deliveries SET state='superseded', wake_state='terminal', leased_until=NULL, wake_lease_token=NULL, wake_leased_until=NULL, wake_next_attempt_at=NULL WHERE id=?",
+      ).run(candidate.delivery_id);
+      candidate = undefined;
+    }
     if (!candidate) return null;
 
     const leasedUntil = input.now + leaseMs;
@@ -910,6 +976,6 @@ function expireNotificationsInTransaction(
 
 export function pendingNotificationCount(db: Db, deviceId: DeviceId, now: number): number {
   return db
-    .prepare<[string, number, number, number, number], { count: number }>(PENDING_COUNT_SQL)
-    .get(deviceId, now, now, now, now)!.count;
+    .prepare<[string, number, number, number, number, number], { count: number }>(PENDING_COUNT_SQL)
+    .get(deviceId, now, now, labFeatureEnabled(db, "watches") ? 1 : 0, now, now)!.count;
 }

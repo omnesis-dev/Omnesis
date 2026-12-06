@@ -78,7 +78,9 @@ The installer supports **macOS** and **Linux**. The **Windows x64** runtime runs
 curl -fsSL https://omnesis.dev/install.sh | sh
 ```
 
-The installer checks for Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, and installs Node 24 if needed, installs the newest stable release, sets up TLS, registers the gateway and a collector as background services, and downloads an embedding model. It asks at most a few questions, such as which embedding model to use. [Install](https://omnesis.dev/docs/install) covers the requirements and every flag. `omnesis uninstall` removes it again, all of it or the parts you name, and keeps your data unless you add `--purge`.
+The installer requires Node 24.22.1 or newer within Node 24, or Node 26.12.1 or newer, and tries to install Node 24 if needed. Homebrew availability on macOS varies; Intel Macs may need a manual Node installation from [nodejs.org](https://nodejs.org).
+
+It installs the newest stable release, sets up TLS, registers the gateway and a collector as background services, and downloads an embedding model. It asks at most a few questions, such as which embedding model to use. [Install](https://omnesis.dev/docs/install) covers the requirements and every flag. `omnesis uninstall` removes it again, all of it or the parts you name, and keeps your data unless you add `--purge`.
 
 For Docker on a Linux server or NAS, add `--docker --combined` to run the gateway and collector in one container. `--docker --gateway-only` runs a gateway for collectors on other machines. See the [Docker and Unraid guide](https://omnesis.dev/docs/install#docker) for persistent storage, encryption, networking, and the included Compose configuration.
 
@@ -135,7 +137,7 @@ omnesis sql "SELECT * FROM strava_activities LIMIT 5"
 ## Privacy
 
 - **Your data stays on machines you own.** Documents, the search index, analytics and agent conversations live in the gateway's config directory. Encryption at rest uses a root key held in your OS keyring or sealed by a passphrase. See [Security](https://omnesis.dev/docs/security).
-- **What leaves your machines is listed, and each item is your choice:** your sources' own services, a daily release check that carries no identifier (switch it off with `omnesis config set /releaseCheck false`), minimal daily installation telemetry enabled by default, content-free phone wake-ups, and any remote model you choose. Installation telemetry shares only version, public commit, OS, CPU architecture and a monthly rotating identifier; disable it with `omnesis config set /telemetry/enabled false` or `OMNESIS_TELEMETRY=off`. See [Installation telemetry](TELEMETRY.md) and [What leaves your machines](https://omnesis.dev/docs/#outbound-connections).
+- **What leaves your machines is listed, and each item is your choice:** your sources' own services, a daily release check that carries no identifier (switch it off with `omnesis config set /releaseCheck false`), minimal daily installation telemetry enabled by default, content-free phone wake-ups, any remote model you choose, and an optional [privacy approval service](docs/approval-hook.md) you trust with proposed disclosures. Installation telemetry shares only version, public commit, OS, CPU architecture and a monthly rotating identifier; disable it with `omnesis config set /telemetry/enabled false` or `OMNESIS_TELEMETRY=off`. See [Installation telemetry](TELEMETRY.md) and [What leaves your machines](https://omnesis.dev/docs/#outbound-connections).
 - **Every client is a device with its own scoped token**, and every external agent is a connection you approved with an access level you chose. Revoking either takes effect at once.
 
 **Use at your own risk.** You are responsible for securing the environment where you

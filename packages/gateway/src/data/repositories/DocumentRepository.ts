@@ -1,6 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isDeepStrictEqual } from "node:util";
+import {
+  appendMembershipInventory,
+  InventoryParamsChangedError,
+  membershipInventoryContext,
+  type InventoryScope,
+} from "./MembershipInventoryRepository.js";
+import {
+  snapshotParamsMatch,
+  assertSnapshotParamsCurrent,
+  SnapshotParamsChangedError,
+  type SnapshotParamsBinding,
+} from "../../absence/snapshot-binding.js";
+import type {
+  MembershipInventoryPage,
+  MembershipInventoryContext,
+  DocumentTemporalProjectionSpec,
+  SourceWatermark,
+  SyncCursor,
+} from "@omnesis/source-sdk";
 import { assertImportWindowAuthority } from "../../absence/import-window.js";
 import {
   recordSourceInventoryPage,
@@ -59,11 +79,6 @@ import type Database from "better-sqlite3";
 import type { UrlCanonicalizerSpec, EdgeDeclaration } from "@omnesis/core";
 
 const log = createLogger("gateway:documents");
-import type {
-  DocumentTemporalProjectionSpec,
-  SourceWatermark,
-  SyncCursor,
-} from "@omnesis/source-sdk";
 import type { DocumentInput } from "@omnesis/types";
 import type {
   ListDocumentsOptions,
@@ -2014,6 +2029,11 @@ export interface ReplicaVerdictOutcome {
  * same path as a tombstone.
  */
 export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerdictOutcome {
+  if (
+    a.restorerSnapshot &&
+    !snapshotParamsMatch(db, a.sourceId, a.restorerSnapshot.snapshotParamsBinding)
+  )
+    a = { ...a, restorerSnapshot: undefined };
   const matured =
     a.restorerSnapshot !== undefined && a.absencePolicy
       ? recordRestorerOmissions(
@@ -2120,6 +2140,9 @@ export function applyReplicaOmissions(db: Db, a: ReplicaOmissionArgs): ReplicaVe
  * `POST /documents/with-cursor` HTTP route.
  */
 export interface UpsertWithCursorArgs {
+  snapshotParamsBinding?: SnapshotParamsBinding;
+  inventoryPage?: MembershipInventoryPage;
+  inventoryScope?: InventoryScope;
   initialInventory?: { id: string; startedAt: string };
   pendingPageId?: string;
   providerId: string;
@@ -2222,6 +2245,10 @@ export interface UpsertWithCursorArgs {
 }
 
 export interface UpsertWithCursorResult {
+  membershipInventory?: MembershipInventoryContext;
+  inventoryRejected?: true;
+  parametersRejected?: true;
+  snapshotDeferred?: true;
   /** Replicated rows ignored because the gateway already held an equal-or-newer source version. */
   ignoredReplicaDocuments: Array<{ sourceId: string; externalId: string }>;
   /**
@@ -2306,6 +2333,18 @@ function writeEpochIsRejected(
   return (writeEpoch !== undefined || currentWriteEpoch > 0) && writeEpoch !== currentWriteEpoch;
 }
 
+function inventoryFactoryBinding(
+  scope: InventoryScope | undefined,
+): SnapshotParamsBinding | undefined {
+  return scope?.paramsFingerprint === undefined
+    ? undefined
+    : {
+        fingerprint: scope.paramsFingerprint,
+        deviceId: scope.deviceId,
+        importPolicy: scope.importPolicy,
+      };
+}
+
 export function upsertWithCursor(
   db: Db,
   args: UpsertWithCursorArgs,
@@ -2325,6 +2364,7 @@ export function upsertWithCursor(
       };
     }
     const cursorRow = a.cursorDeviceId ?? "";
+    let snapshotRelabelled = false;
     if (a.pendingPageId !== undefined) {
       const pending = getPendingSourcePage(db, a.sourceId, cursorRow);
       if (!pending || pending.id !== a.pendingPageId)
@@ -2333,10 +2373,59 @@ export function upsertWithCursor(
           ignoredReplicaDocuments: [],
           rejected: true,
         };
+      const preparedFingerprint = (
+        pending.payload.result as { snapshotParamsFingerprint?: string } | undefined
+      )?.snapshotParamsFingerprint;
+      snapshotRelabelled = preparedFingerprint !== a.snapshotParamsBinding?.fingerprint;
       if (pending.cursorCommitted)
         return {
           tombstoneDeletedDocumentIds: [],
           ignoredReplicaDocuments: [],
+          ...(a.inventoryScope &&
+          snapshotParamsMatch(db, a.sourceId, inventoryFactoryBinding(a.inventoryScope))
+            ? { membershipInventory: membershipInventoryContext(db, a.inventoryScope) }
+            : {}),
+        };
+    }
+    if (
+      (a.deletedExternalIds?.length ?? 0) > 0 &&
+      (snapshotRelabelled || !snapshotParamsMatch(db, a.sourceId, a.snapshotParamsBinding))
+    )
+      return {
+        tombstoneDeletedDocumentIds: [],
+        ignoredReplicaDocuments: [],
+        rejected: true,
+        parametersRejected: true,
+      };
+    if (!snapshotParamsMatch(db, a.sourceId, inventoryFactoryBinding(a.inventoryScope)))
+      return {
+        tombstoneDeletedDocumentIds: [],
+        ignoredReplicaDocuments: [],
+        rejected: true,
+        parametersRejected: true,
+      };
+    let inventoryContext: MembershipInventoryContext | undefined;
+    if (a.inventoryPage) {
+      if (!a.inventoryScope || !a.pendingPageId)
+        throw new Error("Staged membership requires a durable prepared page");
+      const prepared = getPendingSourcePage(db, a.sourceId, cursorRow);
+      const saved = (
+        prepared?.payload.result as { inventoryPage?: MembershipInventoryPage } | undefined
+      )?.inventoryPage;
+      if (!isDeepStrictEqual(saved, a.inventoryPage))
+        throw new Error("Membership page does not match its durable preparation");
+      inventoryContext =
+        appendMembershipInventory(db, a.inventoryScope, a.inventoryPage) ?? undefined;
+      if (!inventoryContext)
+        return {
+          tombstoneDeletedDocumentIds: [],
+          ignoredReplicaDocuments: [],
+          rejected: true,
+          inventoryRejected: true,
+          membershipInventory: membershipInventoryContext(db, {
+            ...a.inventoryScope,
+            paramsFingerprint: undefined,
+          }),
         };
     }
     const streamId = a.streamId ?? "";
@@ -2367,8 +2456,10 @@ export function upsertWithCursor(
         };
       }
     }
-    let plan = a.hasMore ? undefined : a.absencePlan;
-    let restorerSnapshot = a.hasMore ? undefined : a.restorerSnapshot;
+    const snapshotDeferred =
+      snapshotRelabelled || !snapshotParamsMatch(db, a.sourceId, a.snapshotParamsBinding);
+    let plan = a.hasMore || snapshotDeferred ? undefined : a.absencePlan;
+    let restorerSnapshot = a.hasMore || snapshotDeferred ? undefined : a.restorerSnapshot;
     const expectedScope = restorerSnapshot?.scope ?? plan;
     if (a.documents && a.documents.length > 0) {
       const upserted = upsertDocuments(
@@ -2541,7 +2632,12 @@ export function upsertWithCursor(
         new Date().toISOString(),
       );
     }
+    if ((a.deletedExternalIds?.length ?? 0) > 0)
+      assertSnapshotParamsCurrent(db, a.sourceId, a.snapshotParamsBinding);
+    assertSnapshotParamsCurrent(db, a.sourceId, inventoryFactoryBinding(a.inventoryScope));
     return {
+      ...(inventoryContext ? { membershipInventory: inventoryContext } : {}),
+      ...(snapshotDeferred ? { snapshotDeferred: true as const } : {}),
       tombstoneDeletedDocumentIds: tombstoneDeletedIds,
       ...(tombstoneCascade === undefined ? {} : { tombstoneCascade }),
       ignoredReplicaDocuments,
@@ -2551,7 +2647,18 @@ export function upsertWithCursor(
         : { disputedDeletions, newlyDisputedDeletions: newlyDisputedDeletions ?? 0 }),
     };
   });
-  return txn(args);
+  try {
+    return txn(args);
+  } catch (error) {
+    if (error instanceof SnapshotParamsChangedError || error instanceof InventoryParamsChangedError)
+      return {
+        tombstoneDeletedDocumentIds: [],
+        ignoredReplicaDocuments: [],
+        rejected: true,
+        parametersRejected: true,
+      };
+    throw error;
+  }
 }
 
 /**
@@ -2627,6 +2734,7 @@ export function upsertWithCursorYieldable(
   const chunkSize = opts.chunkSize ?? UPSERT_WITH_CURSOR_CHUNK_SIZE;
   const canonicalizers = opts.canonicalizers;
   const docs = args.documents ?? [];
+  let snapshotRelabelled = false;
   if (args.pendingPageId !== undefined) {
     const pending = getPendingSourcePage(db, args.sourceId, args.cursorDeviceId ?? "");
     if (!pending || pending.id !== args.pendingPageId || pending.cursorCommitted) {
@@ -2639,6 +2747,23 @@ export function upsertWithCursorYieldable(
         },
       };
     }
+    const fingerprint = (
+      pending.payload.result as { snapshotParamsFingerprint?: string } | undefined
+    )?.snapshotParamsFingerprint;
+    snapshotRelabelled = fingerprint !== args.snapshotParamsBinding?.fingerprint;
+  }
+
+  if ((args.deletedExternalIds?.length ?? 0) > 0) {
+    if (snapshotRelabelled || !snapshotParamsMatch(db, args.sourceId, args.snapshotParamsBinding))
+      return {
+        kind: "done",
+        value: {
+          tombstoneDeletedDocumentIds: [],
+          ignoredReplicaDocuments: [],
+          rejected: true,
+          parametersRejected: true,
+        },
+      };
   }
 
   // A resumed yield re-enters this function after other writer ops had a

@@ -9740,6 +9740,29 @@ describe("GET /status", () => {
     expect(await watch.json()).toEqual({ route: "ask" });
   });
 
+  test("advertises effective compiler readiness only while Lab Watches is on", async () => {
+    const { token } = mintToken([SCOPE_READ]);
+    const compilerApp = createServer(db, dbPath, {
+      getWatchCompilerStatus: () => ({ modelAssigned: true }),
+    });
+    const read = async () =>
+      (
+        await compilerApp.request("/status", { headers: { Authorization: `Bearer ${token}` } })
+      ).json();
+    expect((await read()).watchCompiler).toBeUndefined();
+    const original = process.env.OMNESIS_EXPERIMENTAL;
+    process.env.OMNESIS_EXPERIMENTAL = "1";
+    try {
+      setLabFlag(db, "watches", true);
+      expect((await read()).watchCompiler).toEqual({ modelAssigned: true });
+      setLabFlag(db, "watches", false);
+      expect((await read()).watchCompiler).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.OMNESIS_EXPERIMENTAL;
+      else process.env.OMNESIS_EXPERIMENTAL = original;
+    }
+  });
+
   test("advertises phone capture with manual actions when no decision model is assigned", async () => {
     const body = await (await req("/status")).json();
     expect(body.capture).toMatchObject({ supported: true, enabled: true, active: false });
@@ -9839,6 +9862,17 @@ describe("GET /status", () => {
     });
     expect(res.status).toBe(200);
     expect((await res.json()).release).toEqual(release);
+  });
+
+  test("advertises the owner's interface language, auto when unset", async () => {
+    expect((await (await req("/status")).json()).locale).toBe("auto");
+
+    const { token } = mintToken([SCOPE_READ]);
+    const italianApp = createServer(db, dbPath, { config: { locale: "it" } });
+    const res = await italianApp.request("/status", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect((await res.json()).locale).toBe("it");
   });
 
   test("carries the main database size beside a null diskUsage when no monitor is wired", async () => {
