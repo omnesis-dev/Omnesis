@@ -1615,31 +1615,35 @@
         </p>
         <p>
           Debug groups the library, agent runs, maintenance batches, discovery controls, and
-          confidence and feedback diagnostics under <strong>Cognition</strong>. Agent runs includes
+          confidence and feedback diagnostics under <strong>Brain</strong>. Agent runs includes
           current execution health, full transcripts and tool calls, and token spending. Each
           transcript shows its own reported attempt usage; missing usage is unknown, and an attempt
           is not a total across retries. Its <strong>Running</strong> filter shows the live count
-          and active runs. Gateway diagnostics and database tools remain under
-          <strong>System</strong> and <strong>Data tools</strong>. Maintenance supports reason, tier
-          and status filters; each batch shows its tier and all recorded reasons. Filters apply
-          before paging through the history.
+          and active runs. Gateway diagnostics and database tools have their own tabs in Debug.
+          Maintenance supports reason, tier and status filters; each batch shows its tier and all
+          recorded reasons. Filters apply before paging through the history.
         </p>
         <p>
           Open <strong>Debug → Brain → Library</strong> to browse the Brain’s library. Selecting an
-          entry keeps the library’s filters and loaded results in place. On desktop, the list and
-          reading pane scroll independently. More entries load as you approach the end of the list;
-          Refresh includes newly added or updated entries. Person notes identify their subject and
-          link to the current person profile. In Overview, switch between rendered Markdown and Raw
-          to inspect the original claim tags. Hover over or focus the quote indicator at the end of
-          a claim to preview its verification, assessment, supporting references, and which pages
-          use the claim or whole page as support. The claim is underlined while its preview is open;
-          hovering over the text itself does not open a preview. Claim links open the referenced
-          passage in Overview. Connections shows the page’s incoming and outgoing references,
-          including context and organization links. Source documents appear once as an icon and
-          linked title. History shows each saved version’s changes from its predecessor in a
-          collapsed diff; expand a version to inspect its additions and removals. Advanced contains
-          identifiers, metadata, and exact claim mappings. Maintenance status distinguishes pending
-          work from completed work; a current page is not necessarily verified. Maintenance
+          entry opens its reader beside a compact list on desktop. Type and status filters, and
+          search help narrow the compact catalogue; enable <strong>Show summaries</strong> for row
+          previews. Text search and evidence-status filters apply to the entries currently in the
+          catalogue. More entries appear as you approach the end of the list;
+          <strong>Load more entries</strong> is also available. Reload the page to include newly
+          added or updated entries. Use <strong>Close</strong> in the reader to return to the full
+          list. Changing a type or status filter returns to the catalogue so a selected entry cannot
+          contradict the filter. On desktop, the list and reading pane scroll independently. Person
+          notes identify their subject and link to the current person profile. In Overview, switch
+          between rendered Markdown and Raw to inspect the original claim tags. Hover over or focus
+          the quote indicator at the end of a claim to preview its verification, assessment,
+          supporting references, and which pages use the claim or whole page as support. The claim
+          is underlined while its preview is open; hovering over the text itself does not open a
+          preview. Claim links open the referenced passage in Overview. Connections shows the page’s
+          incoming and outgoing references, including context and organization links. Source
+          documents appear once as an icon and linked title. History shows each saved version’s
+          changes from its predecessor, with additions and removals visible directly. Advanced
+          contains identifiers, metadata, and exact claim mappings. Maintenance status distinguishes
+          pending work from completed work; a current page is not necessarily verified. Maintenance
           separates inputs waiting to be grouped, inputs assigned to batches, and recent batch
           history. Historical deferred records are excluded from the waiting count. Select a batch
           to inspect its checks and open the agent transcript.
@@ -2212,14 +2216,19 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
 
         <h3 id="brain-observing">Observing it</h3>
         <p>
-          In the portal, <strong>Debug → Brain</strong> holds the Library (pages, loops, annotations
-          and observations) and the Timeline; Agent runs shows the queue, transcripts, decisions and
-          spend; Observations and Interest follow the morning brief and what Brain learns from your
-          reactions; Maintenance follows repair batches; Discovery shows coverage, the budget and
-          historical admission controls; Confidence &amp; feedback compares stated confidence with
-          observed outcomes; Behavioral notes shows the agent-notes file.
-          <strong>System → Gateway jobs</strong> shows when each scheduled task last ran. The same
-          data is available from the CLI:
+          In the portal, <strong>Debug → Brain</strong> opens an Overview of live activity,
+          scheduled work, recent outcomes, maintenance, discovery, and the shared budget. A status
+          strip remains visible across Brain inspector views; unavailable activity is shown
+          explicitly. The single Debug tab row provides Health, Metrics, Jobs, Watch runtime,
+          Tables, SQL, Graph, and Brain. <strong>Browse Brain</strong> opens a directory grouped
+          into Activity, Knowledge, and Learning; the breadcrumb identifies the current view. The
+          Library holds pages, loops, annotations and observations; the Timeline shows dated
+          understanding. Agent runs shows the queue, transcripts, decisions and spend; Observations
+          and Interest follow the morning brief and what Brain learns from your reactions;
+          Maintenance follows repair batches; Discovery shows coverage, the budget and historical
+          admission controls; Confidence &amp; feedback compares stated confidence with observed
+          outcomes; Behavioral notes shows the agent-notes file. <strong>Debug → Jobs</strong> shows
+          when each scheduled task last ran. The same data is available from the CLI:
         </p>
         <div class="table-wrap">
           <table>
