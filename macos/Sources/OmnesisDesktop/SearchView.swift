@@ -126,7 +126,7 @@ struct DesktopSearchView: View {
             if let completedQuery {
                 DesktopEmptyState(
                     symbol: "text.magnifyingglass",
-                    title: "Nothing matches “\(completedQuery)”",
+                    title: "No results for “\(completedQuery)”",
                     message: selectedTypes.isEmpty
                         ? "Try fewer or different words, or a person’s name."
                         : "Try fewer words, or search every source."
@@ -271,6 +271,7 @@ struct DesktopSearchResultRow: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .accessibilityLabel("Read \(result.title)")
+        .accessibilityValue([DesktopHighlight.snippet(result.chunkText), metadata].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityIdentifier("search-document-" + result.documentId)
     }
 }

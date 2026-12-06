@@ -353,7 +353,8 @@ struct DesktopListRow<Trailing: View>: View {
         .contentShape(Rectangle())
         .onTapGesture { action?() }
         .onHover { hovered = $0 }
-        .accessibilityElement(children: .combine)
+        // Trailing controls stay separate elements so each can be reached and pressed on its own.
+        .accessibilityElement(children: Trailing.self == EmptyView.self ? .combine : .contain)
         .accessibilityAddTraits(action == nil ? [] : .isButton)
         .accessibilityAction { action?() }
     }

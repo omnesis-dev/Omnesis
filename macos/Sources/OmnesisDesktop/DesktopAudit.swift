@@ -112,6 +112,7 @@ struct DesktopAuditView: View {
     @State private var model: DesktopAuditModel
     @State private var filter = DesktopAuditOutcome.Filter.all
     @State private var opened: PrivacyExchangePresentation?
+    @State private var showingPolicies = false
 
     @MainActor init(model: DesktopAuditModel? = nil) {
         _model = State(initialValue: model ?? DesktopAuditModel())
@@ -132,6 +133,9 @@ struct DesktopAuditView: View {
 
     var body: some View {
         DesktopPage(title: "Audit", subtitle: "What assistants asked, and what left your library.") {
+            Button { showingPolicies = true } label: { Label("Privacy policies", systemImage: "hand.raised") }
+                .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("audit-policies")
+        } content: {
             if let failure = model.failure, model.exchanges.isEmpty {
                 DesktopInlineFailure(message: failure)
             } else if !model.loaded {
@@ -147,6 +151,7 @@ struct DesktopAuditView: View {
             }
         }
         .desktopPage(item: $opened) { exchange in DesktopAuditExchangeView(exchange: exchange).environment(store) }
+        .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
         .task(id: store.apiContextEpoch) {
             guard let context = store.apiContext else { return }
             while !Task.isCancelled, context.isCurrent {
