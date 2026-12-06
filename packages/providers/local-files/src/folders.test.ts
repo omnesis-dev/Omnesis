@@ -160,9 +160,14 @@ describe("local-files folders", () => {
     const instance = await create([root], ["skipped"]);
     const result = await instance.sync(null);
 
-    expect(result.documents.map((doc) => doc.title)).toEqual(["zqfilter-kept.md"]);
+    // A working tree is read like any folder; its Git metadata never is.
+    expect(result.documents.map((doc) => doc.title).sort()).toEqual([
+      "zqfilter-kept.md",
+      "zqfilter-readme.md",
+    ]);
     expect(await list(instance)).toEqual({
       [id(root)]: null,
+      [id(join(root, "checkout"))]: id(root),
       [id(join(root, "kept"))]: id(root),
     });
   });
