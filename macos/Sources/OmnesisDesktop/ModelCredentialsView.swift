@@ -4,76 +4,249 @@
 import Omnesis
 import SwiftUI
 
-struct DesktopModelCredentialsView: View {
-    let entries: [ModelCredentialEntry]
-    let context: DesktopAPIContext
-    let saved: () async -> Void
+/// Connects an AI service with an API key: one key field, the model for answers (the service's
+/// recommendation first), and one Connect button. Problems appear under the field in one sentence.
+struct DesktopAIKeyPage: View {
+    enum Target: Equatable {
+        /// An OpenAI-compatible service preset.
+        case preset(String)
+        /// A service whose key Omnesis keeps in its credential store.
+        case credential(String)
+    }
+
+    let provider: DesktopAIProvider
+    let target: Target
+    let model: DesktopAISettingsModel
+    @State private var values: [String: String] = [:]
+    @State private var selectedModel = ""
+    /// Models the service offered after connecting, when it lists none in advance.
+    @State private var offered: [String] = []
+    @State private var working = false
+    @State private var fieldProblem: String?
+    @State private var problem: String?
+    @State private var done: String?
+    @State private var confirmingRemoval = false
+
+    init(
+        provider: DesktopAIProvider,
+        target: Target,
+        model: DesktopAISettingsModel,
+        initialKey: String = "",
+        initialProblem: String? = nil
+    ) {
+        self.provider = provider
+        self.target = target
+        self.model = model
+        _values = State(initialValue: initialKey.isEmpty ? [:] : ["apiKey": initialKey])
+        _fieldProblem = State(initialValue: initialProblem)
+    }
+
+    private var preset: ProviderPreset? {
+        guard case .preset(let id) = target else { return nil }
+        return model.overview?.presets.first { $0.id == id }
+    }
+
+    private var credential: ModelCredentialEntry? {
+        guard case .credential(let key) = target else { return nil }
+        return model.credentials.first { $0.fileKey == key }
+    }
+
+    private var backendKey: String? {
+        guard let preset, let overview = model.overview else { return nil }
+        return DesktopAIProviderCatalog.backendKey(for: preset, in: overview)
+    }
+
+    private var connected: Bool {
+        credential?.configured == true || backendKey != nil
+    }
+
+    /// Fields the person fills in: the credential's own, or one API key.
+    private var fields: [CredentialField] {
+        credential?.spec.fields ?? [CredentialField(name: "apiKey", label: "API key", secret: true)]
+    }
+
+    /// Models for answers, the recommended one first.
+    private var models: [Option] {
+        if credential?.providerType == "anthropic" {
+            return DesktopAIProviderCatalog.claudeModels(model.overview ?? .empty)
+                .map { Option(id: $0.id, name: DesktopAIProviderCatalog.plainModelName($0.name)) }
+        }
+        if !offered.isEmpty { return offered.map { Option(id: $0, name: $0) } }
+        let backend = backendKey.flatMap { model.overview?.inference.backends[$0] }
+        return DesktopAIProviderCatalog.answerModels(backend: backend, preset: preset).map { Option(id: $0, name: $0) }
+    }
+
+    private struct Option: Identifiable, Hashable {
+        let id: String
+        let name: String
+    }
+
+    private var identifierKey: String {
+        switch target {
+        case .preset(let id): id
+        case .credential(let key): key
+        }
+    }
+
     var body: some View {
-        ForEach(entries.filter { !$0.spec.fields.isEmpty }) { entry in
-            Section("\(entry.providerName) API credentials") {
-                DesktopModelCredentialForm(entry: entry, context: context, saved: saved)
+        DesktopSettingsSubpage(
+            title: connected ? provider.name : "Connect \(provider.name)",
+            subtitle: subtitle,
+            icon: AnyView(DesktopProviderMark(brandId: provider.brandId, symbol: provider.symbol, size: 44, context: model.context))
+        ) {
+            if connected { connectedCard }
+            DesktopSection(title: connected ? "Replace the key" : nil) {
+                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+                    ForEach(fields) { field in
+                        DesktopLabeledField(
+                            label: field.label,
+                            text: binding(field.name),
+                            secure: field.secret != false,
+                            placeholder: field.placeholder ?? "Paste your key",
+                            invalid: fieldProblem != nil,
+                            identifier: "model-credential-" + identifierKey + "-" + field.name
+                        )
+                    }
+                    if let fieldProblem { DesktopInlineNotice(tone: .error, text: fieldProblem) }
+                    if !models.isEmpty, credential == nil || credential?.providerType == "anthropic" {
+                        Picker("Model for answers", selection: $selectedModel) {
+                            ForEach(models) { entry in
+                                Text(entry.id == models.first?.id ? "\(entry.name) (recommended)" : entry.name).tag(entry.id)
+                            }
+                        }
+                        .frame(maxWidth: 360, alignment: .leading)
+                        .accessibilityIdentifier("ai-key-model-" + identifierKey)
+                    }
+                    HStack(spacing: DesktopDesignTokens.Space.medium) {
+                        Button(working ? "Connecting…" : connected ? "Save key" : "Connect") {
+                            model.context?.run { _ in await connect() }
+                        }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .disabled(working)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("model-credential-save-" + identifierKey)
+                        if working { ProgressView().controlSize(.small) }
+                    }
+                }
             }
+            if let done { DesktopInlineNotice(tone: .success, text: done) }
+            if let problem { DesktopInlineNotice(tone: .error, text: problem) }
+        }
+        .onAppear { if selectedModel.isEmpty { selectedModel = models.first?.id ?? "" } }
+        .onChange(of: models.map(\.id)) { _, ids in if !ids.contains(selectedModel) { selectedModel = ids.first ?? "" } }
+        .onDisappear { values.removeAll() }
+        .confirmationDialog("Remove \(provider.name)?", isPresented: $confirmingRemoval) {
+            Button("Remove \(provider.name)", role: .destructive) { model.context?.run { _ in await remove() } }
+                .accessibilityIdentifier("ai-remove-confirm-" + identifierKey)
+        } message: {
+            Text("Omnesis forgets the key. Anything that used \(provider.name) stops until you choose another model.")
+        }
+    }
+
+    private var subtitle: String {
+        if preset?.isLocal == true { return "Use models running on your own computer." }
+        return "Answers use your \(provider.name) account. \(provider.name) receives what each answer needs and may charge for use."
+    }
+
+    private var connectedCard: some View {
+        DesktopStatusCard(kind: .ready, title: "\(provider.name) is connected", message: inUse) {
+            Menu {
+                Button("Remove \(provider.name)…", role: .destructive) { confirmingRemoval = true }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.system(size: 16))
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("More actions for \(provider.name)")
+            .accessibilityIdentifier("ai-provider-actions-" + identifierKey)
+        }
+    }
+
+    private var inUse: String {
+        guard let display = model.overview?.assignmentDisplays["agent"], display.configured,
+              display.providerId == provider.brandId || display.providerId == backendKey
+        else { return "Choose it for any kind of AI work in Settings › AI." }
+        return "Answering with \(DesktopAIProviderCatalog.plainModelName(display.modelName))."
+    }
+
+    private func binding(_ name: String) -> Binding<String> {
+        Binding(get: { values[name] ?? "" }, set: {
+            values[name] = $0
+            fieldProblem = nil
+        })
+    }
+
+    /// The first problem with what was typed, before anything is sent.
+    private func validate() -> String? {
+        for field in fields {
+            let value = (values[field.name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if value.isEmpty { return field.secret != false ? "Enter your API key." : "Enter \(field.label.lowercased())." }
+            if value.utf8.count > 16384 { return "That key is too long. Check that you copied only the key." }
+            if let pattern = field.pattern, value.range(of: pattern, options: .regularExpression) == nil {
+                return "That doesn’t look like a \(provider.name) key. Check that you copied all of it."
+            }
+        }
+        return nil
+    }
+
+    private func connect() async {
+        if let invalid = validate() {
+            fieldProblem = invalid
+            return
+        }
+        let typed = values.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        working = true
+        problem = nil
+        done = nil
+        defer { working = false }
+        do {
+            if let credential {
+                try await model.saveCredential(credential, fields: typed)
+                values.removeAll()
+                if credential.providerType == "anthropic", !selectedModel.isEmpty {
+                    let choice = DesktopModelChoice(
+                        id: "anthropic/" + selectedModel, title: selectedModel, onHost: false,
+                        apply: .activate(selectedModel, "agent"), provider: provider.name
+                    )
+                    try await model.apply(choice, for: "agent")
+                    done = "Connected. Omnesis now answers with \(models.first { $0.id == selectedModel }?.name ?? provider.name)."
+                } else {
+                    done = "Key saved. Choose \(provider.name) for any kind of AI work in Settings › AI."
+                }
+            } else if let preset {
+                let available = try await model.connect(preset: preset, apiKey: typed["apiKey"] ?? "")
+                values.removeAll()
+                let chosen = available.contains(selectedModel) ? selectedModel : available[0]
+                if !models.contains(where: { $0.id == chosen }) { offered = available }
+                try await model.useForAnswers(preset: preset, model: chosen)
+                selectedModel = chosen
+                done = "Connected. Omnesis now answers with \(chosen)."
+            }
+        } catch DesktopAISettingsModel.ConnectFailure.keyRefused {
+            fieldProblem = "\(provider.name) didn’t accept that key. Check it and try again."
+        } catch DesktopAISettingsModel.ConnectFailure.noModels {
+            problem = "That key works, but \(provider.name) offers no model for answers on this account."
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t connect \(provider.name). Try again.")
+        }
+    }
+
+    private func remove() async {
+        working = true
+        defer { working = false }
+        do {
+            if let credential { try await model.removeCredential(credential) }
+            else if let backendKey { try await model.removeBackend(key: backendKey) }
+            done = "\(provider.name) was removed."
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t remove \(provider.name). Try again.")
         }
     }
 }
 
-private struct DesktopModelCredentialForm: View {
-    let entry: ModelCredentialEntry
-    let context: DesktopAPIContext
-    let saved: () async -> Void
-    @State private var values: [String: String] = [:]
-    @State private var loading = false
-    @State private var error: String?
-    @State private var savedKey = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            if entry.configured { Label("API credentials saved", systemImage: "key") }
-            Text(
-                "Saving a key keeps the provider connection available. Choose a model for each task separately; saving does not enable a task."
-            )
-            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            ForEach(entry.spec.fields) { field in
-                let binding = Binding(get: { values[field.name] ?? "" }, set: { values[field.name] = $0 })
-                if field
-                    .secret ==
-                    true {
-                    SecureField(field.label, text: binding).privacySensitive()
-                        .accessibilityIdentifier("model-credential-" + entry.fileKey + "-" + field.name)
-                } else {
-                    TextField(field.label, text: binding).privacySensitive()
-                        .accessibilityIdentifier("model-credential-" + entry.fileKey + "-" + field.name)
-                }
-                if let hint = field
-                    .patternHint { Text(hint).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary) }
-            }
-            Button(entry.configured ? "Replace API credentials" : "Save API credentials") { context.run { _ in await save() } }
-                .accessibilityIdentifier("model-credential-save-" + entry.fileKey)
-                .disabled(loading || entry.spec.fields
-                    .contains { (values[$0.name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } || values.values
-                    .contains { $0.utf8.count > 16384 })
-            if loading { ProgressView("Saving credentials…") }
-            if savedKey {
-                Text("Credentials saved. Select the tasks you want this provider to serve.").font(DesktopDesignTokens.Typography.secondary)
-            }
-            if let error { Text(error).foregroundStyle(DesktopTheme.danger) }
-        }.onDisappear { values.removeAll() }
-    }
-
-    private func save() async {
-        loading = true
-        error = nil
-        savedKey = false
-        let fields = values
-        values.removeAll()
-        defer { loading = false }
-        do {
-            try await context.perform { try await $0.admin.setModelCredentials(fileKey: entry.fileKey, fields: fields) }
-            let current = try await context.perform { try await $0.admin.listModelCredentials() }
-            guard current.first(where: { $0.fileKey == entry.fileKey })?.configured == true else {
-                throw DesktopAPIError.message("The provider key could not be verified as saved. Try again.")
-            }
-            savedKey = true
-            await saved()
-        } catch { self.error = error.localizedDescription }
-    }
+extension ModelsOverview {
+    /// An overview with nothing in it, for code that needs one before the library answers.
+    static let empty = ModelsOverview(
+        assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(backends: [:], assignments: [:]),
+        catalog: [], installed: []
+    )
 }

@@ -6,16 +6,17 @@ import DesktopCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Settings › Backups: when the library was last backed up, one button to back up now, the saved
+/// backups and exports, and the pages for exporting, recovery copies and restoring.
 struct DesktopBackupsView: View {
     let context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
     @State private var artifacts: [DesktopArtifact] = []
-    @State private var kind = "backup"
-    @State private var format = "json"
     @State private var backupStatus: GenerationStatus?
     @State private var exportStatus: GenerationStatus?
-    @State private var loading = false
-    @State private var error: String?
+    @State private var loaded = false
+    @State private var creating = false
+    @State private var problem: String?
     @State private var saving: DesktopArtifact?
     @State private var downloadID: UUID?
     @State private var download: Task<Void, Never>?
@@ -23,148 +24,241 @@ struct DesktopBackupsView: View {
     @State private var savedURL: URL?
     @State private var readableConsent: DesktopArtifact?
     @State private var saveReadableExport = false
+    @State private var page: Page?
     private let downloader = DesktopArtifactDownloader()
-    init(context: DesktopAPIContext? = nil) {
+
+    enum Page: String, Identifiable {
+        case export, recoveryCopies, restore
+        var id: String {
+            rawValue
+        }
+    }
+
+    /// `initialArtifacts` shows saved files before the first read; previews and renders use it.
+    init(context: DesktopAPIContext? = nil, initialArtifacts: [DesktopArtifact]? = nil) {
         self.context = context
+        _artifacts = State(initialValue: initialArtifacts ?? [])
+        _loaded = State(initialValue: initialArtifacts != nil)
+    }
+
+    private var running: Bool {
+        backupStatus?.running == true || exportStatus?.running == true
     }
 
     var body: some View {
-        Form {
-            Section("Back up your library") {
-                Text(
-                    "A backup preserves library stores for restoration. An export provides the saved information in JSON or CSV form. Keep a separate recovery file and code for encrypted backups."
-                )
-                .foregroundStyle(DesktopTheme.secondary)
-                Picker("Create", selection: $kind) {
-                    Text("Library backup").tag("backup")
-                    Text("Data export").tag("export")
-                }
-                if kind == "export" {
-                    Picker("Format", selection: $format) {
-                        Text("JSON (full document content)").tag("json")
-                        Text("CSV (document index and analytics)").tag("csv")
+        DesktopSettingsPane {
+            statusCard
+            DesktopSection(title: "Saved backups and exports", footnote: savedFootnote) {
+                if artifacts.isEmpty {
+                    DesktopRowGroup {
+                        DesktopSettingsRow(title: loaded ? "Nothing saved yet" : "Loading…", symbol: "tray")
                     }
-                }
-                Button(kind == "backup" ? "Create backup" : "Create export") { context?.run { _ in await create() } }
-                    .accessibilityIdentifier("backup-create")
-                    .disabled(store
-                        .api == nil || loading || saving != nil || (kind == "backup" ? backupStatus?.running : exportStatus?.running) ==
-                        true)
-                generation(backupStatus, label: "Backup")
-                generation(exportStatus, label: "Export")
-            }
-            Section("Save a completed backup or export") {
-                Text("These files are on your library server. Save downloads a copy to a location you choose on this Mac.")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                ForEach(artifacts) { artifact in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(
-                            "\(artifact.kind == "backup" ? "Backup" : "Export") · \(artifact.createdDate?.formatted(date: .abbreviated, time: .shortened) ?? "Date unavailable")"
-                        )
-                        .font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        Text(ByteCountFormatter.string(fromByteCount: artifact.bytes, countStyle: .file) + " of stored contents")
-                        Text(artifact.protectionLabel).font(DesktopDesignTokens.Typography.secondary)
-                            .foregroundStyle(DesktopTheme.secondary)
-                        Button("Save a copy…") {
-                            saveReadableExport = false
-                            if artifact.requiresReadableContentConsent { readableConsent = artifact }
-                            else { chooseDestination(artifact) }
-                        }.disabled(saving != nil || !artifact.valid)
-                        if artifact.kind == "export", artifact.encrypted {
-                            Button("Save readable export…") {
-                                saveReadableExport = true
-                                readableConsent = artifact
-                            }.disabled(saving != nil || !artifact.valid)
-                            Text(
-                                "Readable exports contain JSON Lines or CSV files inside a TAR archive. Anyone with the saved file can read its contents."
-                            )
-                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                } else {
+                    DesktopRowGroup {
+                        ForEach(Array(artifacts.enumerated()), id: \.element.id) { index, artifact in
+                            if index > 0 { DesktopRowSeparator() }
+                            artifactRow(artifact)
                         }
                     }
                 }
-                if artifacts.isEmpty { Text("No completed backups or exports are available.").foregroundStyle(DesktopTheme.secondary) }
-                Button("Refresh list") { context?.run { _ in await refresh() } }.disabled(loading || saving != nil)
-            }
-            DesktopRecoveryCopiesSection(context: context)
-            if let saving {
-                ProgressView(
-                    "Saving \(saving.kind)… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file)) downloaded"
-                )
-                Button("Cancel download") { download?.cancel() }
-            }
-            if let savedURL {
-                Label("Copy saved on this Mac", systemImage: "checkmark")
-                Button("Show saved copy in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }
-            }
-            if let error { Text(error).foregroundStyle(DesktopTheme.danger) }
-        }.formStyle(.grouped)
-            .frame(maxWidth: DesktopDesignTokens.Layout.formWidth)
-            .frame(maxWidth: .infinity)
-            .task(id: context?.id) { await refresh() }
-            .task(id: backupStatus?.running == true || exportStatus?.running == true) {
-                while backupStatus?.running == true || exportStatus?.running == true {
-                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
-                    if !loading { await refresh() }
-                }
-            }
-            .confirmationDialog(
-                saveReadableExport ? "Save a readable data export?" : "Save a copy with readable contents?",
-                isPresented: Binding(get: { readableConsent != nil }, set: { if !$0 { readableConsent = nil } })
-            ) {
-                if let artifact = readableConsent {
-                    Button("Choose where to save") { readableConsent = nil
-                        chooseDestination(artifact, readableExport: saveReadableExport)
+                if let saving { downloadProgress(saving) }
+                if let savedURL {
+                    HStack {
+                        DesktopInlineNotice(tone: .success, text: "Copy saved on this Mac.")
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }.buttonStyle(.link)
                     }
                 }
-            } message: {
-                Text(
-                    saveReadableExport ?
-                        "This creates a readable copy of private information in JSON Lines or CSV files. Anyone with the saved archive can read it without a recovery code. Choose a safe location. The library keeps its stored files encrypted." :
-                        "Some stored contents are not encrypted. Anyone with this downloaded file may be able to read them. Choose a safe location. Saving does not change their protection."
-                )
             }
-            .onDisappear { download?.cancel() }
+            DesktopSection(title: "More") {
+                DesktopRowGroup {
+                    DesktopSettingsRow(
+                        title: "Export your information",
+                        detail: "Save your library as readable files to use elsewhere.",
+                        symbol: "square.and.arrow.up",
+                        open: { page = .export }
+                    )
+                    DesktopRowSeparator()
+                    DesktopSettingsRow(
+                        title: "Recovery copies",
+                        detail: "Copies Omnesis keeps on this Mac before updates and restores.",
+                        symbol: "clock.arrow.circlepath",
+                        open: { page = .recoveryCopies }
+                    )
+                    if store.state.mode == "home" {
+                        DesktopRowSeparator()
+                        DesktopSettingsRow(
+                            title: "Restore from a backup",
+                            detail: "Replace this library with one you saved earlier.",
+                            symbol: "arrow.uturn.backward.circle",
+                            open: { page = .restore }
+                        )
+                    }
+                }
+            }
+            if let problem { DesktopInlineNotice(tone: .error, text: problem) }
+        }
+        .desktopSettingsKeepsCurrent(every: { running ? .seconds(3) : .seconds(60) }, id: context?.id) {
+            if !creating { await refresh() }
+        }
+        .desktopPage(item: $page) { destination($0) }
+        .confirmationDialog(
+            saveReadableExport ? "Save a readable copy?" : "Save a copy that isn’t fully encrypted?",
+            isPresented: Binding(get: { readableConsent != nil }, set: { if !$0 { readableConsent = nil } })
+        ) {
+            if let artifact = readableConsent {
+                Button("Choose where to save") {
+                    readableConsent = nil
+                    chooseDestination(artifact, readableExport: saveReadableExport)
+                }
+            }
+        } message: {
+            Text(saveReadableExport
+                ? "Anyone with the saved file can read your information without a recovery code. Save it somewhere safe. Your library stays encrypted."
+                : "Parts of this file aren’t encrypted, so anyone with it may read them. Save it somewhere safe.")
+        }
+        .onDisappear { download?.cancel() }
     }
 
-    @ViewBuilder private func generation(_ status: GenerationStatus?, label: String) -> some View {
-        if status?.running == true { ProgressView("\(label) is being created on your library server…") }
-        else if let result = status?.lastResult,
-                !result.ok { Text(result.error ?? "\(label) could not finish.").foregroundStyle(DesktopTheme.danger) }
+    private var savedFootnote: String? {
+        store.state.mode == "home" ? "These stay on this Mac until you save a copy elsewhere."
+            : "These are kept on \(store.state.homeName ?? "your library computer"). Save a copy to keep one on this Mac."
     }
+
+    // MARK: Status
+
+    @ViewBuilder
+    private var statusCard: some View {
+        let latest = artifacts.filter { $0.kind == "backup" }.max { ($0.createdDate ?? .distantPast) < ($1.createdDate ?? .distantPast) }
+        if backupStatus?.running == true {
+            DesktopStatusCard(kind: .working, title: "Backing up your library…", message: "You can keep using Omnesis.")
+                .accessibilityIdentifier("backup-status")
+        } else if let result = backupStatus?.lastResult, !result.ok {
+            DesktopStatusCard(kind: .failed, title: "The last backup didn’t finish", message: "Check the free space on your library’s computer, then try again.") {
+                backUpButton("Try again")
+            }
+            .accessibilityIdentifier("backup-status")
+        } else if let latest {
+            DesktopStatusCard(
+                kind: .ready,
+                title: "Backed up \(latest.createdDate.map { $0.formatted(.relative(presentation: .named)) } ?? "")",
+                message: "\(ByteCountFormatter.string(fromByteCount: latest.bytes, countStyle: .file)) · \(latest.encrypted ? "Encrypted" : "Not fully encrypted")"
+            ) { backUpButton("Back up now") }
+                .accessibilityIdentifier("backup-status")
+        } else if loaded {
+            DesktopStatusCard(kind: .attention, title: "No backup yet", message: "Back up so you can restore your library if this computer fails.") {
+                backUpButton("Back up now")
+            }
+            .accessibilityIdentifier("backup-status")
+        } else {
+            DesktopStatusCard(kind: .working, title: "Checking your backups…") { backUpButton("Back up now") }
+                .accessibilityIdentifier("backup-status")
+        }
+    }
+
+    private func backUpButton(_ title: String) -> some View {
+        Button(creating ? "Starting…" : title) { context?.run { _ in await create(kind: "backup", format: nil) } }
+            .buttonStyle(DesktopButtonStyle(primary: true))
+            .disabled(store.api == nil || creating || saving != nil || running)
+            .accessibilityIdentifier("backup-create")
+    }
+
+    // MARK: Saved files
+
+    private func artifactRow(_ artifact: DesktopArtifact) -> some View {
+        let date = artifact.createdDate?.formatted(date: .abbreviated, time: .shortened) ?? "Date unknown"
+        let name = artifact.kind == "backup" ? "Backup" : "Export" + (artifact.format.map { " · \($0.uppercased())" } ?? "")
+        return DesktopSettingsRow(
+            title: "\(name) · \(date)",
+            detail: "\(ByteCountFormatter.string(fromByteCount: artifact.bytes, countStyle: .file)) · \(artifact.encrypted ? "Encrypted" : "Not fully encrypted")",
+            symbol: artifact.kind == "backup" ? "externaldrive" : "doc.text"
+        ) {
+            Menu {
+                Button("Save a copy…") {
+                    saveReadableExport = false
+                    if artifact.requiresReadableContentConsent { readableConsent = artifact } else { chooseDestination(artifact) }
+                }
+                if artifact.kind == "export", artifact.encrypted {
+                    Button("Save a readable copy…") {
+                        saveReadableExport = true
+                        readableConsent = artifact
+                    }
+                }
+            } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .disabled(saving != nil || !artifact.valid)
+                .accessibilityLabel("Actions for \(name)")
+                .accessibilityIdentifier("backup-actions-" + artifact.id)
+        }
+    }
+
+    private func downloadProgress(_ artifact: DesktopArtifact) -> some View {
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            ProgressView().controlSize(.small)
+            Text("Saving a copy… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file))")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            Spacer()
+            Button("Cancel") { download?.cancel() }
+        }
+    }
+
+    // MARK: Pages
+
+    @ViewBuilder
+    private func destination(_ page: Page) -> some View {
+        switch page {
+        case .export:
+            DesktopExportPage(running: exportStatus?.running == true, failed: exportStatus?.lastResult?.ok == false) { format in
+                await create(kind: "export", format: format)
+            }
+        case .recoveryCopies:
+            DesktopSettingsSubpage(
+                title: "Recovery copies",
+                subtitle: "Omnesis keeps protected copies on this Mac before updates and restores. They are separate from your backups."
+            ) {
+                DesktopRecoveryCopiesSection(context: context)
+            }
+        case .restore:
+            DesktopRestoreBackupView(flow: DesktopRestoreBackupFlow(request: { [store] name, params in
+                try await store.request(name, params: params)
+            }))
+        }
+    }
+
+    // MARK: Requests
 
     private func refresh() async {
-        guard let context, context.isCurrent else { error = "Connect to your library first."
-            return
-        }
-        loading = true
-        defer { loading = false }
+        guard let context, context.isCurrent else { return }
         do {
             async let catalog: Catalog = context.request("GET", "admin/artifacts")
             async let backup: GenerationStatus = context.request("GET", "admin/backup/status")
             async let exported: GenerationStatus = context.request("GET", "admin/export/status")
             let results = try await (catalog, backup, exported)
-            artifacts = results.0.items
+            guard context.isCurrent else { return }
+            artifacts = results.0.items.sorted { ($0.createdDate ?? .distantPast) > ($1.createdDate ?? .distantPast) }
             backupStatus = results.1
             exportStatus = results.2
-            error = nil
-        } catch { self.error = error.localizedDescription }
+            loaded = true
+            problem = nil
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t read your backups. It will try again shortly.")
+        }
     }
 
-    private func create() async {
+    private func create(kind: String, format: String?) async {
         guard let context, context.isCurrent else { return }
-        loading = true
+        creating = true
         do {
             let _: Started = try await context.request(
                 "POST",
                 kind == "backup" ? "admin/backup" : "admin/export",
-                body: kind == "backup" ? [:] : ["format": format]
+                body: format.map { ["format": $0] } ?? [:]
             )
-            error = nil
-        } catch { self.error = error.localizedDescription }
-        loading = false
-        let operationError = error
+            problem = nil
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, kind == "backup" ? "The backup didn’t start. Try again." : "The export didn’t start. Try again.")
+        }
+        creating = false
         await refresh()
-        if let operationError { error = operationError }
     }
 
     private func chooseDestination(_ artifact: DesktopArtifact, readableExport: Bool = false) {
@@ -179,7 +273,7 @@ struct DesktopBackupsView: View {
         saving = artifact
         downloadedBytes = 0
         savedURL = nil
-        error = nil
+        problem = nil
         let receipt = DesktopArtifactSaveReceipt()
         download = context.run { scope in
             var failure: Error?
@@ -199,11 +293,11 @@ struct DesktopBackupsView: View {
                 if let copy = receipt.committedCopy {
                     savedURL = copy.destination
                     downloadedBytes = copy.bytes
-                    error = nil
+                    problem = nil
                 } else if failure is CancellationError {
-                    error = "Download cancelled. No copy was saved."
+                    problem = "Saving was canceled. No copy was saved."
                 } else if let failure {
-                    error = "The copy was not saved. \(failure.localizedDescription)"
+                    problem = DesktopSettingsError.sentence(failure, "The copy wasn’t saved. Check the free space where you saved it and try again.")
                 }
             }
             saving = nil
@@ -222,6 +316,46 @@ struct DesktopBackupsView: View {
         let lastResult: Result?
         struct Result: Decodable { let ok: Bool
             let error: String?
+        }
+    }
+}
+
+/// Exporting the library as readable files: choose a format, then one button.
+private struct DesktopExportPage: View {
+    let running: Bool
+    let failed: Bool
+    let start: (String) async -> Void
+    @State private var format = "json"
+    @State private var starting = false
+
+    var body: some View {
+        DesktopSettingsSubpage(
+            title: "Export your information",
+            subtitle: "Creates files you can open in other apps. When it’s ready, save a copy from Backups."
+        ) {
+            if running {
+                DesktopStatusCard(kind: .working, title: "Exporting…", message: "It appears under Saved backups and exports when ready.")
+            } else if failed {
+                DesktopStatusCard(kind: .failed, title: "The last export didn’t finish", message: "Check the free space on your library’s computer, then try again.")
+            }
+            DesktopSection(title: "Format") {
+                Picker("Format", selection: $format) {
+                    Text("Everything, as JSON").tag("json")
+                    Text("A list and numbers, as CSV").tag("csv")
+                }
+                .pickerStyle(.radioGroup).labelsHidden()
+                Text(format == "json" ? "Every document with its full content." : "A table of your documents and measurements, for spreadsheets.")
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+            }
+            Button(starting ? "Starting…" : "Create export") {
+                Task {
+                    starting = true
+                    await start(format)
+                    starting = false
+                }
+            }
+            .buttonStyle(DesktopButtonStyle(primary: true)).disabled(starting || running)
+            .accessibilityIdentifier("export-create")
         }
     }
 }

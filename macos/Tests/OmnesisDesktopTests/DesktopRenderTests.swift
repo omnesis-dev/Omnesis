@@ -9,57 +9,32 @@ import XCTest
 
 @MainActor
 final class DesktopRenderTests: XCTestCase {
-    func testSettingsPrerequisiteOrderKeepsUnknownBeforeHealthyChecks() {
-        let entryOrder = DesktopSettingsView.orderedPrerequisites(startupReady: true, powerReady: true, servicesReady: false, home: true)
-        XCTAssertEqual(entryOrder, [.services, .startup, .power])
-        XCTAssertEqual(
-            DesktopSettingsView.orderedPrerequisites(startupReady: true, powerReady: false, servicesReady: false, home: true),
-            [.power, .services, .startup]
-        )
-        XCTAssertEqual(
-            DesktopSettingsView.orderedPrerequisites(startupReady: false, powerReady: false, servicesReady: false, home: false),
-            [.startup]
-        )
+    func testSettingsTabsHaveUniqueIdentitiesAndUnknownIdsOpenGeneral() {
+        let tabs = DesktopSettingsTab.allCases
+        XCTAssertEqual(Set(tabs.map(\.rawValue)).count, tabs.count)
+        XCTAssertEqual(Set(tabs.map(\.title)).count, tabs.count, "Two tabs must never show the same title")
+        XCTAssertEqual(Set(tabs.map(\.symbol)).count, tabs.count)
+        XCTAssertEqual(DesktopSettingsTab(storedId: "backups"), .backups)
+        XCTAssertEqual(DesktopSettingsTab(storedId: "storage"), .storage)
+        XCTAssertEqual(DesktopSettingsTab(storedId: "no-such-tab"), .general)
+        XCTAssertFalse(DesktopSettingsTab.shown(labAvailable: false).contains(.lab))
+        XCTAssertTrue(DesktopSettingsTab.shown(labAvailable: true).contains(.lab))
     }
 
-    func testSettingsStorageRepairPrecedesCompletedPrerequisites() async throws {
-        let power = DesktopMacServerPowerFlow(probe: { DesktopMacServerPowerObservation(status: .ready) })
-        let startup = DesktopAutomaticStartup(read: { .enabled }, register: {})
-        let store = DesktopStore(startRuntime: false, automaticStartup: startup, serverPower: power, nativeOwnerVerified: true)
-        let expiry = floor(Date().timeIntervalSince1970 * 1000) + 60000
-        store.state = try DesktopState(
-            phase: .ready,
-            mode: "home",
-            connection: JSONDecoder().decode(
-                DesktopConnection.self,
-                from: Data(#"{"url":"https://gateway.example.com","token":"fixture-only"}"#.utf8)
-            ),
-            encrypted: true,
-            installationId: "desktop-0000000000000001",
-            storageAdmission: .init(state: "blocked", validUntil: expiry),
-            remoteRoute: .init(state: "ready", validUntil: expiry)
-        )
-        store.homeServices.receive(store.state)
-        startup.refresh()
-        await power.refresh()
+    func testSettingsGeneralShowsFullStorageAndOpensStorage() async throws {
+        let store = try await minimumWindowStore()
         try await DesktopSnapshotRenderer.render(
             DesktopSettingsView().environment(store),
-            name: "settings-storage-required-first",
+            name: "settings-storage-full",
             size: CGSize(width: 720, height: 640)
         ) { hosting in
-            let repairElement = try DesktopAccessibilityDriver.element("setup-review-storage", in: hosting)
-            let repair = repairElement.accessibilityFrame()
-            XCTAssertEqual(repairElement.accessibilityLabel(), "Review Storage")
-            XCTAssertGreaterThan(repair.width, 0)
-            XCTAssertGreaterThan(repair.height, 0)
-            let header = try DesktopAccessibilityDriver.element("settings-prerequisite-services", in: hosting)
-            XCTAssertNotEqual(header.accessibilityIdentifier(), repairElement.accessibilityIdentifier())
-            XCTAssertEqual(header.accessibilityLabel(), "Library storage and connection · Required")
-            let startupHeader = try DesktopAccessibilityDriver.element("settings-prerequisite-startup", in: hosting)
-            XCTAssertEqual(startupHeader.accessibilityLabel(), "Launch at sign-in · Required")
-            let startupSection = startupHeader.accessibilityFrame()
-            XCTAssertGreaterThan(repair.minY, startupSection.maxY, "The incomplete storage repair must precede healthy startup")
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Stays awake when plugged in", in: hosting))
+            let row = try DesktopAccessibilityDriver.element("settings-storage", in: hosting)
+            XCTAssertGreaterThan(row.accessibilityFrame().width, 0)
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Room for new information", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Full", in: hosting))
+            let startup = try DesktopAccessibilityDriver.element("settings-startup", in: hosting).accessibilityFrame()
+            XCTAssertGreaterThan(startup.minY, row.accessibilityFrame().maxY, "Rows keep one fixed order")
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("startup-check", in: hosting), "Settings has no Check again button")
         }
     }
 
@@ -164,13 +139,12 @@ final class DesktopRenderTests: XCTestCase {
         ) { hosting in
             let window = try XCTUnwrap(hosting.window)
             @MainActor func assertRepairVisible() throws {
-                let repair = try DesktopAccessibilityDriver.element("setup-review-storage", in: hosting)
-                XCTAssertTrue(repair.isAccessibilityEnabled())
-                XCTAssertGreaterThan(repair.accessibilityFrame().width, 0)
-                XCTAssertGreaterThan(repair.accessibilityFrame().height, 0)
+                let storage = try DesktopAccessibilityDriver.element("settings-storage", in: hosting)
+                XCTAssertGreaterThan(storage.accessibilityFrame().width, 0)
+                XCTAssertGreaterThan(storage.accessibilityFrame().height, 0)
                 XCTAssertTrue(
-                    window.convertToScreen(window.contentLayoutRect).contains(repair.accessibilityFrame()),
-                    "The required repair must be visible in the real fitted settings viewport"
+                    window.convertToScreen(window.contentLayoutRect).contains(storage.accessibilityFrame()),
+                    "The full-storage row must be visible in the real fitted settings viewport"
                 )
             }
             try assertRepairVisible()
@@ -263,11 +237,11 @@ final class DesktopRenderTests: XCTestCase {
         hosting.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
         func assertServicesFirst() throws {
-            let services = try DesktopAccessibilityDriver.element("settings-prerequisite-services", in: hosting).accessibilityFrame()
-            let startup = try DesktopAccessibilityDriver.element("settings-prerequisite-startup", in: hosting).accessibilityFrame()
-            XCTAssertGreaterThan(services.minY, startup.maxY, "A mounted poll must not reorder prerequisite sections")
+            let storage = try DesktopAccessibilityDriver.element("settings-storage", in: hosting).accessibilityFrame()
+            let startup = try DesktopAccessibilityDriver.element("settings-startup", in: hosting).accessibilityFrame()
+            XCTAssertGreaterThan(startup.minY, storage.maxY, "A mounted poll must not reorder the rows")
         }
-        XCTAssertTrue(try DesktopAccessibilityDriver.contains("This Mac is almost out of space", in: hosting))
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Full", in: hosting))
         try assertServicesFirst()
         for status in ["checking", "ready"] {
             store.state = state(status)
@@ -276,10 +250,10 @@ final class DesktopRenderTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
             if status == "checking" {
                 XCTAssertEqual(store.homeServices.storage, .checking)
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Checking free space…", in: hosting))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Checking", in: hosting))
             } else {
                 XCTAssertEqual(store.homeServices.storage, .ready)
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Enough free space", in: hosting))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Full", in: hosting))
             }
             try assertServicesFirst()
         }
@@ -314,11 +288,11 @@ final class DesktopRenderTests: XCTestCase {
         ) { hosting in
             try DesktopSnapshotRenderer.assertOwnedWindowChrome(XCTUnwrap(hosting.window))
             XCTAssertTrue(
-                try DesktopAccessibilityDriver.contains("Example library", in: hosting),
-                "Settings must render the actual selected library"
+                try DesktopAccessibilityDriver.contains("Your library is connected", in: hosting),
+                "Settings must say whether the library is connected"
             )
             XCTAssertTrue(
-                try DesktopAccessibilityDriver.contains("Recovery protection", in: hosting),
+                try DesktopAccessibilityDriver.contains("Recovery key", in: hosting),
                 "Settings must retain its recovery action"
             )
         }

@@ -4,12 +4,18 @@
 import Foundation
 import Omnesis
 
+/// One model a capability can use, with what the person sees and how it is applied.
 struct DesktopModelChoice: Identifiable, Equatable {
     enum Apply: Equatable { case assign(String), activate(String, String) }
     let id: String
     let title: String
     let onHost: Bool
     let apply: Apply
+    /// The service's name ("OpenAI", "ChatGPT") and the model's display name.
+    var provider = ""
+    var model = ""
+    /// The provider's brand id, for its mark.
+    var brandId = ""
 }
 
 enum DesktopModelSelection {
@@ -29,7 +35,10 @@ enum DesktopModelSelection {
                         id: "local/" + entry.id,
                         title: "\(entry.name) · On your library server",
                         onHost: true,
-                        apply: .activate(entry.id, catalogRole)
+                        apply: .activate(entry.id, catalogRole),
+                        provider: "Private model",
+                        model: entry.name,
+                        brandId: "local"
                     ))
                 } else if entry.kind == "anthropic-api", overview.inference.backends["anthropic"]?.hasApiKey == true,
                           overview.inference.backends["anthropic"]?.status == "ok" {
@@ -37,7 +46,10 @@ enum DesktopModelSelection {
                         id: "anthropic/" + entry.id,
                         title: "\(entry.name) · Anthropic API",
                         onHost: false,
-                        apply: .activate(entry.id, catalogRole)
+                        apply: .activate(entry.id, catalogRole),
+                        provider: "Claude",
+                        model: DesktopAIProviderCatalog.plainModelName(entry.name),
+                        brandId: "anthropic"
                     ))
                 }
             }
@@ -46,18 +58,263 @@ enum DesktopModelSelection {
             where backend.type == "http" && backend.status == "ok" {
             let host = backend.url.flatMap(URL.init(string:))?.host?.lowercased()
             let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? "")
-            let name = overview.presets.first(where: { $0.id == backend.preset })?.name ?? key
+            let preset = overview.presets.first(where: { $0.id == backend.preset })
+            let name = preset?.name ?? key
             for model in backend.models ?? [] where backend.modelRoles?[model]?.contains(role) == true {
-                choices.append(.init(id: key + "/" + model, title: "\(name) · \(model)", onHost: local, apply: .assign(key + "/" + model)))
+                choices.append(.init(
+                    id: key + "/" + model,
+                    title: "\(name) · \(model)",
+                    onHost: local,
+                    apply: .assign(key + "/" + model),
+                    provider: DesktopAIProviderCatalog.plainProviderName(name),
+                    model: model,
+                    brandId: preset?.brandId ?? key
+                ))
             }
         }
         if let codex = overview.inference.codex, codex.status == "ok", codex.configured, codex.loggedIn, codex.runtime?.supported == true {
             for model in codex.models where codex.modelRoles?[model]?.contains(role) == true {
                 let label = codex.modelDetails?.first(where: { $0.id == model })?.name ?? model
-                choices.append(.init(id: "codex/" + model, title: "ChatGPT · \(label)", onHost: false, apply: .assign("codex/" + model)))
+                choices.append(.init(
+                    id: "codex/" + model,
+                    title: "ChatGPT · \(label)",
+                    onHost: false,
+                    apply: .assign("codex/" + model),
+                    provider: "ChatGPT",
+                    model: label,
+                    brandId: "openai"
+                ))
             }
         }
         var seen = Set<String>()
         return choices.filter { seen.insert($0.id).inserted }
+    }
+
+    /// The model ChatGPT recommends for answers, else its first one.
+    static func recommendedChatGPTModel(_ codex: CodexBackendStatus) -> String? {
+        codex.modelDetails?.first(where: { $0.recommended == true })?.id ?? codex.models.first
+    }
+}
+
+/// Whether Omnesis can answer questions, and with what.
+struct DesktopAIReadiness: Equatable {
+    enum State: Equatable {
+        /// A model is chosen for answers and is available.
+        case ready
+        /// A model is chosen but cannot be used right now.
+        case unavailable
+        /// Signed in to ChatGPT, but nothing is chosen for answers yet.
+        case chooseChatGPTModel
+        /// Nothing is chosen for answers.
+        case notSet
+    }
+
+    let state: State
+    var provider = ""
+    var model = ""
+    var brandId = ""
+
+    static func resolve(_ overview: ModelsOverview) -> Self {
+        if let display = overview.assignmentDisplays["agent"], display.configured {
+            return .init(
+                state: display.available ? .ready : .unavailable,
+                provider: DesktopAIProviderCatalog.plainProviderName(display.providerLabel),
+                model: DesktopAIProviderCatalog.plainModelName(display.modelName),
+                brandId: display.providerId
+            )
+        }
+        if let codex = overview.inference.codex, codex.loggedIn, codex.status == "ok", codex.runtime?.supported == true,
+           DesktopModelSelection.recommendedChatGPTModel(codex) != nil {
+            return .init(state: .chooseChatGPTModel, provider: "ChatGPT", brandId: "openai")
+        }
+        return .init(state: .notSet)
+    }
+}
+
+/// Plain names and symbols for what each AI model does. The gateway's capability ids are generic,
+/// not source-specific; titles the gateway sends are used for roles this table does not name.
+enum DesktopAIRolePresentation {
+    struct Presentation: Equatable {
+        let title: String
+        let detail: String
+        let symbol: String
+    }
+
+    static func presentation(for capability: CapabilityMeta) -> Presentation {
+        switch capability.role {
+        case "agent": .init(
+                title: "Answers questions",
+                detail: "Writes answers from your library when you ask.",
+                symbol: "bubble.left.and.text.bubble.right"
+            )
+        case "embedder": .init(
+                title: "Understands meaning",
+                detail: "Finds things by what they mean, not only exact words.",
+                symbol: "text.magnifyingglass"
+            )
+        case "ocr": .init(title: "Reads images", detail: "Reads the text in photos and scanned documents.", symbol: "doc.text.viewfinder")
+        case "transcriber": .init(title: "Transcribes voice", detail: "Turns voice notes and recordings into text.", symbol: "waveform")
+        case "privacy-reviewer": .init(
+                title: "Reviews privacy",
+                detail: "Checks answers before other apps receive them.",
+                symbol: "checkmark.shield"
+            )
+        default: .init(title: capability.title, detail: capability.description, symbol: "sparkles")
+        }
+    }
+
+    /// Capabilities a person can set from the Mac, answers first, in the gateway's order otherwise.
+    static func visible(_ overview: ModelsOverview) -> [CapabilityMeta] {
+        let shown = overview.capabilities.filter { !$0.experimental && $0.configurableOnDevice }
+        return shown.filter { $0.role == "agent" } + shown.filter { $0.role != "agent" }
+    }
+}
+
+/// An AI service a person can connect.
+struct DesktopAIProvider: Identifiable, Equatable, Hashable {
+    enum Kind: Hashable {
+        /// Sign in with a ChatGPT plan.
+        case chatGPT
+        /// A provider whose key Omnesis keeps in its credential store, with catalog models.
+        case credential(fileKey: String)
+        /// An OpenAI-compatible provider preset, connected as a backend with a key.
+        case preset(id: String)
+        /// Models that run on the computer that keeps the library.
+        case local
+        /// The searchable list of every other provider.
+        case more
+    }
+
+    let kind: Kind
+    let name: String
+    let detail: String
+    let brandId: String
+    let symbol: String
+    var connected = false
+
+    var id: String {
+        switch kind {
+        case .chatGPT: "chatgpt"
+        case .credential(let key): "credential-" + key
+        case .preset(let id): "preset-" + id
+        case .local: "local"
+        case .more: "more"
+        }
+    }
+}
+
+enum DesktopAIProviderCatalog {
+    /// The few services most people already have, then "More AI services".
+    static func featured(
+        _ overview: ModelsOverview,
+        credentials: [ModelCredentialEntry],
+        libraryOnThisMac: Bool
+    )
+        -> [DesktopAIProvider] {
+        var tiles: [DesktopAIProvider] = []
+        if let codex = overview.inference.codex, codex.runtime?.supported == true {
+            tiles.append(.init(
+                kind: .chatGPT, name: "ChatGPT", detail: "Sign in with your plan", brandId: "openai",
+                symbol: "bubble.left.fill", connected: codex.loggedIn
+            ))
+        }
+        if let claude = claudeCredential(credentials), !claudeModels(overview).isEmpty {
+            tiles.append(.init(
+                kind: .credential(fileKey: claude.fileKey), name: "Claude", detail: "Anthropic API key", brandId: "anthropic",
+                symbol: "asterisk", connected: claude.configured
+            ))
+        }
+        for (presetId, name, symbol) in [("openai", "OpenAI", "key.fill"), ("google", "Gemini", "sparkles")] {
+            guard let preset = overview.presets.first(where: { $0.id == presetId && $0.defaultUrl != nil }) else { continue }
+            tiles.append(.init(
+                kind: .preset(id: preset.id), name: name, detail: "\(plainProviderName(preset.name)) API key", brandId: preset.brandId,
+                symbol: symbol, connected: backendKey(for: preset, in: overview) != nil
+            ))
+        }
+        let localModels = overview.catalog.filter { $0.kind == "gguf" && $0.roles.contains("agent") }
+        if !localModels.isEmpty {
+            let installed = Set(overview.installed.map(\.id))
+            tiles.append(.init(
+                kind: .local,
+                name: libraryOnThisMac ? "On this Mac" : "On your library computer",
+                detail: "Private, no account needed",
+                brandId: "local",
+                symbol: "desktopcomputer",
+                connected: localModels.contains { installed.contains($0.id) }
+            ))
+        }
+        let others = more(overview, credentials: credentials)
+        if !others.isEmpty {
+            let names = others.prefix(3).map(\.name).joined(separator: ", ")
+            tiles.append(.init(kind: .more, name: "More AI services", detail: names, brandId: "", symbol: "square.grid.2x2"))
+        }
+        return tiles
+    }
+
+    /// Every other service Omnesis can connect, by name: OpenAI-compatible services, then services
+    /// whose key Omnesis keeps itself.
+    static func more(_ overview: ModelsOverview, credentials: [ModelCredentialEntry] = []) -> [DesktopAIProvider] {
+        let keyed = credentials
+            .filter { !$0.spec.fields.isEmpty && $0.providerType != "anthropic" }
+            .map { entry in
+                DesktopAIProvider(
+                    kind: .credential(fileKey: entry.fileKey), name: plainProviderName(entry.providerName), detail: "API key",
+                    brandId: entry.providerType, symbol: "key.fill", connected: entry.configured
+                )
+            }
+        return presetServices(overview) + keyed
+    }
+
+    private static func presetServices(_ overview: ModelsOverview) -> [DesktopAIProvider] {
+        overview.presets
+            .filter { $0.defaultUrl != nil && $0.builtIn == nil && !["openai", "google"].contains($0.id) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { preset in
+                DesktopAIProvider(
+                    kind: .preset(id: preset.id),
+                    name: plainProviderName(preset.name),
+                    detail: preset.isLocal ? "Runs on your own computer" : "API key",
+                    brandId: preset.brandId,
+                    symbol: preset.isLocal ? "desktopcomputer" : "key.fill",
+                    connected: backendKey(for: preset, in: overview) != nil
+                )
+            }
+    }
+
+    static func claudeCredential(_ credentials: [ModelCredentialEntry]) -> ModelCredentialEntry? {
+        credentials.first { $0.providerType == "anthropic" && !$0.spec.fields.isEmpty }
+    }
+
+    /// Claude models that answer questions, the catalog's recommendation first.
+    static func claudeModels(_ overview: ModelsOverview) -> [CatalogEntry] {
+        let models = overview.catalog.filter { $0.kind == "anthropic-api" && $0.roles.contains("agent") }
+        return models.filter { $0.recommended == true } + models.filter { $0.recommended != true }
+    }
+
+    /// The backend made from `preset`, if one is configured.
+    static func backendKey(for preset: ProviderPreset, in overview: ModelsOverview) -> String? {
+        if overview.inference.backends[preset.id]?.type == "http" { return preset.id }
+        return overview.inference.backends.first { $0.value.type == "http" && $0.value.preset == preset.id }?.key
+    }
+
+    /// "Google AI (Gemini)" reads as "Google AI"; a name without a parenthesis is unchanged.
+    static func plainProviderName(_ name: String) -> String {
+        guard let open = name.firstIndex(of: "(") else { return name }
+        let base = name[..<open].trimmingCharacters(in: .whitespaces)
+        return base.isEmpty ? name : base
+    }
+
+    /// "Claude Sonnet 4.6 (Anthropic API)" reads as "Claude Sonnet 4.6".
+    static func plainModelName(_ name: String) -> String {
+        plainProviderName(name)
+    }
+
+    /// Chat models a connected backend offers, the preset's suggestions first.
+    static func answerModels(backend: BackendStatus?, preset: ProviderPreset?) -> [String] {
+        let known = preset?.knownModels ?? []
+        guard let backend else { return known }
+        let served = (backend.models ?? []).filter { backend.modelRoles?[$0]?.contains("agent") ?? true }
+        guard !served.isEmpty else { return known }
+        return known.filter(served.contains) + served.filter { !known.contains($0) }.sorted()
     }
 }

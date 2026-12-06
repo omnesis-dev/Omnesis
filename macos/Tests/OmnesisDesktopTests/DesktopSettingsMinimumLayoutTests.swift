@@ -149,26 +149,21 @@ final class DesktopSettingsMinimumLayoutTests: XCTestCase {
                     XCTAssertEqual(tabs.count, 1)
                     let button = try XCTUnwrap(tabs.first)
                     XCTAssertTrue(button.isAccessibilityEnabled())
-                    // Native Settings tabs live in window chrome, outside the form content rectangle.
-                    self.contains(button.accessibilityFrame(), in: window.frame, pixel: pixel)
+                    self.contains(button.accessibilityFrame(), in: windowViewport, pixel: pixel)
                     XCTAssertTrue(button.accessibilityPerformPress())
                     try await self.wait {
                         guard store.settingsTab == tab else { return false }
                         switch tab {
-                        case "general": return (try? DesktopAccessibilityDriver.element("settings-prerequisite-startup", in: hosting)) !=
-                            nil
-                        case "privacy": return try DesktopAccessibilityDriver.contains(
-                                "The connection service carries encrypted traffic",
-                                in: hosting
-                            )
-                        default: return try DesktopAccessibilityDriver.contains("Fictional answer role", in: hosting)
+                        case "general": return (try? DesktopAccessibilityDriver.element("settings-startup", in: hosting)) != nil
+                        case "privacy": return (try? DesktopAccessibilityDriver.element("privacy-summary", in: hosting)) != nil
+                        default: return (try? DesktopAccessibilityDriver.element("model-capability-agent", in: hosting)) != nil
                         }
                     }
                     let scroll = try self.visibleScroll(in: hosting, window: window)
                     try await self.settle(scroll)
                     try await self.scroll(scroll, toEnd: false, pixel: pixel)
                     if tab == "general" {
-                        let startup = try DesktopAccessibilityDriver.element("settings-prerequisite-startup", in: hosting)
+                        let startup = try DesktopAccessibilityDriver.element("settings-startup", in: hosting)
                         self.contains(startup.accessibilityFrame(), in: windowViewport, pixel: pixel)
                     }
                     try await DesktopSnapshotRenderer.captureOwnedWindow(
@@ -183,36 +178,19 @@ final class DesktopSettingsMinimumLayoutTests: XCTestCase {
                     if overflow > pixel { XCTAssertNotEqual(scroll.contentView.bounds.origin.y, origin) }
                     let viewport = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
                     if tab == "general" {
-                        let remove = try self.control("Remove Omnesis from this Mac…", role: .button, in: hosting)
+                        let remove = try DesktopAccessibilityDriver.element("settings-remove", in: hosting)
                         XCTAssertTrue(remove.isAccessibilityEnabled())
                         self.contains(remove.accessibilityFrame(), in: viewport, pixel: pixel)
                     } else if tab == "privacy" {
-                        let portal = try self.control("Open the web portal", role: .button, in: hosting)
-                        XCTAssertTrue(portal.isAccessibilityEnabled())
-                        self.contains(portal.accessibilityFrame(), in: viewport, pixel: pixel)
-                        let explanation = "When you choose a cloud AI provider, information needed for your question is sent to that provider. You can use search without a cloud model."
-                        let texts = try DesktopAccessibilityDriver.elements(in: hosting).filter {
-                            $0.accessibilityLabel() == explanation || $0.accessibilityTextValue() == explanation
-                        }
-                        XCTAssertEqual(texts.count, 1)
-                        try self.contains(XCTUnwrap(texts.first).accessibilityFrame(), in: viewport, pixel: pixel)
+                        let audit = try self.control("Audit", role: .button, in: hosting)
+                        XCTAssertTrue(audit.isAccessibilityEnabled())
+                        self.contains(audit.accessibilityFrame(), in: viewport, pixel: pixel)
                     } else {
-                        let fields = self.descendants(hosting).compactMap { $0 as? NSSecureTextField }.filter {
-                            $0.window === window && !$0.isHiddenOrHasHiddenAncestor
-                        }
-                        XCTAssertEqual(fields.count, 1)
-                        let field = try XCTUnwrap(fields.first)
-                        self.contains(window.convertToScreen(field.convert(field.bounds, to: nil)), in: viewport, pixel: pixel)
-                        for title in ["Provider", "Model"] {
-                            try self.contains(
-                                self.control(title, role: .popUpButton, in: hosting).accessibilityFrame(),
-                                in: viewport,
-                                pixel: pixel
-                            )
-                        }
-                        let connect = try self.control("Connect provider", role: .button, in: hosting)
-                        XCTAssertFalse(connect.isAccessibilityEnabled(), "Navigation cannot authorize an empty provider/key/model")
-                        self.contains(connect.accessibilityFrame(), in: viewport, pixel: pixel)
+                        // The restored library explains that its services were kept and offers every way to connect one.
+                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("kept after restoring", in: hosting))
+                        let instructions = try DesktopAccessibilityDriver.element("ai-instructions", in: hosting)
+                        XCTAssertTrue(instructions.isAccessibilityEnabled())
+                        self.contains(instructions.accessibilityFrame(), in: viewport, pixel: pixel)
                         XCTAssertTrue(store.reviewModelsAfterRestore)
                     }
                     XCTAssertTrue(store.apiContext === context && context.isCurrent)
