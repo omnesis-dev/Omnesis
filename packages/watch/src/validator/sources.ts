@@ -139,6 +139,32 @@ export class SourceChecker {
         );
       });
     }
+    // Lexical terms match a document's title and body, but a deleted document
+    // has only its title left. An exact arm is the whole condition, so with
+    // the body gone it would claim a document contained a term after looking
+    // at the title alone: refused. A nominating arm still works on the title,
+    // so it is allowed with a warning that names what it can no longer see.
+    const lexical = node.recall?.lexical;
+    if (lexical !== undefined) {
+      node.filter.event.forEach((op, i) => {
+        if (op !== "deleted") return;
+        if (lexical.exact === true) {
+          this.ctx.diag.error(
+            "EVENT_OP_UNSUPPORTED",
+            `${path}/filter/event/${i}`,
+            `A deleted document has only its title left, so an exact lexical recall cannot prove it contained a term. Match the deletion by its title with a judge, or structurally by source, type or metadata.`,
+            { op },
+          );
+          return;
+        }
+        this.ctx.diag.warn(
+          "LEXICAL_DELETED_TITLE_ONLY",
+          `${path}/filter/event/${i}`,
+          `A deleted document has only its title left, so on a deletion the lexical terms match the title alone, never the body.`,
+          { op },
+        );
+      });
+    }
 
     const declaredTypes = this.declaredAcrossSources(sourceIds, (s) => s.profile.documentTypes);
     if (node.filter.documentType !== undefined && declaredTypes !== null) {

@@ -269,7 +269,8 @@ predicates. The ops are \`created\`, \`updated\` and \`deleted\`. A \`deleted\` 
 source reporting an item gone — a cancelled appointment, a withdrawn message — and it
 describes the document as it last stood: its title, metadata and people are still there to
 filter on, its body and its index are not, so match a deletion structurally and never
-with a semantic recall. There is no
+with a semantic recall. A lexical term meets only a deletion's title, and an exact lexical
+recall cannot prove a deletion at all. There is no
 direction field on a document: *inbound* is a \`sender\` mention with \`isSelf: false\`,
 *outbound* is \`sender\` with \`isSelf: true\`. A person role the source does not declare
 is an error. The roles each source declares are listed under "The world you are compiling

@@ -142,4 +142,30 @@ describe("a deleted document", () => {
     expect(result.valid).toBe(false);
     expect(result.diagnostics.map((d) => d.code)).toContain("EVENT_OP_UNSUPPORTED");
   });
+
+  it("cannot prove an exact lexical term, because only its title is left", () => {
+    const definition = watching(["deleted"]);
+    const node = definition.watch.nodes[0] as Record<string, unknown>;
+    node["recall"] = { lexical: { terms: ["ZX-5042"], match: "token", exact: true } };
+    const result = validateWatch(definition, ontology);
+    expect(result.valid).toBe(false);
+    const refusal = result.diagnostics.find((d) => d.code === "EVENT_OP_UNSUPPORTED");
+    expect(refusal?.message).toContain("only its title left");
+  });
+
+  it("lets lexical terms nominate it by title, with a warning that the body is gone", () => {
+    const definition = watching(["created", "deleted"]);
+    const node = definition.watch.nodes[0] as Record<string, unknown>;
+    node["recall"] = { lexical: { terms: ["ZX-5042"], match: "token" } };
+    node["judge"] = { proposition: "The message was about order ZX-5042.", output_schema: {} };
+    const result = validateWatch(definition, ontology);
+    expect(result.valid).toBe(true);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        code: "LEXICAL_DELETED_TITLE_ONLY",
+        severity: "warning",
+        path: "/watch/nodes/0/filter/event/1",
+      }),
+    ]);
+  });
 });

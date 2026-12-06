@@ -2686,7 +2686,8 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           a document created, updated or deleted by its source, a row landing in an analytics table,
           an open loop changing state, or a point in time. A deleted document is described as it
           last stood, so a watch can match it by source, type, title, metadata and people but not by
-          meaning. Other nodes combine what the sources emit: wait for something unless something
+          meaning. Literal terms meet only its title, so an exact literal match cannot fire on a
+          deletion. Other nodes combine what the sources emit: wait for something unless something
           else cancels it, require two things for the same key, count to a threshold, hold a
           cooldown. The last node feeds the <em>sink</em>, and each time the sink receives something
           the watch <em>fires</em>.

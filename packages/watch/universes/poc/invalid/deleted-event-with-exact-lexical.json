@@ -1,0 +1,28 @@
+{
+  "watch": {
+    "name": "deleted-event-with-exact-lexical",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "literal",
+        "type": "source.document_event",
+        "filter": {
+          "source": "gmail",
+          "event": ["deleted"],
+          "documentType": "email"
+        },
+        "recall": {
+          "lexical": {
+            "terms": ["ZX-5042"],
+            "match": "token",
+            "exact": true
+          }
+        }
+      }
+    ],
+    "sink": {
+      "input": "literal"
+    }
+  }
+}
