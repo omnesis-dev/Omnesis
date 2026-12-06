@@ -78,6 +78,8 @@ export class ManagedGoogleBrowser implements GoogleBrowserPort {
   constructor(
     private readonly options: {
       env(): NodeJS.ProcessEnv;
+      /** Decrypts the public TLS key when the gateway keeps it encrypted at rest. */
+      configDir?: string;
       callbackOrigins?(): GoogleBrowserCallbackOrigins;
       fetch?: typeof fetch;
       register?: typeof registerGatewayKey;
@@ -159,6 +161,7 @@ export class ManagedGoogleBrowser implements GoogleBrowserPort {
   private async session(signal?: AbortSignal) {
     const e = this.options.env();
     return (this.options.register ?? registerGatewayKey)({
+      configDir: this.options.configDir,
       relayUrl: e.OMNESIS_CLOUD_RELAY_URL!,
       gatewayId: e.OMNESIS_CLOUD_RELAY_GATEWAY_ID!,
       sessionFile: e.OMNESIS_CLOUD_RELAY_SESSION_FILE!,

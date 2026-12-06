@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createLogger } from "@omnesis/core";
 import { defaultScopesForDeviceKind } from "@omnesis/types";
 import {
   gatewayPasskeyOptionsSchema,
@@ -25,6 +26,8 @@ import { clientIp } from "./admin/internals.js";
 import type { RouteApp } from "./types.js";
 import type { WriteGate } from "../../write-gate.js";
 import type { CloudPairingIdentity } from "../services/CloudPairingConfiguration.js";
+
+const log = createLogger("gateway:http").child("routes:cloud-pairing");
 
 /** Optional identity discovery never replaces the gateway's device/grant approval. */
 export function mountCloudPairingRoutes(
@@ -156,6 +159,9 @@ export function mountCloudPairingRoutes(
         );
       const status =
         typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+      // The response stays generic; the log names the cause so a refusal can be diagnosed.
+      const cause = error instanceof Error ? error.message : String(error);
+      log.warn(`Cloud pairing refused: ${cause.slice(0, 200)}`);
       throw new HttpError(
         typeof status === "number" && [403, 404, 409, 429].includes(status) ? status : 401,
         "CLOUD_PAIRING_REFUSED",
