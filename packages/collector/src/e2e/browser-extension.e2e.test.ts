@@ -190,6 +190,36 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
       .toBeGreaterThanOrEqual(expected);
   }
 
+  /**
+   * Undo an exclusion on the gateway and wait until the browser's copy of the
+   * settings no longer names it. The browser did not make this edit, so it
+   * would keep serving its stale copy; opening the popup is what makes it read
+   * the gateway again. Deleting an exclusion that is not there is a no-op, so
+   * a test calls this from its cleanup whether or not it got as far as adding
+   * one.
+   */
+  async function clearExclusion(host: string): Promise<void> {
+    await harness.gatewayJson(`/web-capture-policy/excluded-domains/${encodeURIComponent(host)}`, {
+      method: "DELETE",
+    });
+    const refresher = await openPage(popupUrl);
+    try {
+      await expect
+        .poll(
+          async () => {
+            const raw = (await extensionStorage())["omnesis.capture.policy.v1"];
+            if (typeof raw !== "string" || !raw) return [];
+            return (JSON.parse(raw) as { policy: { excludedDomains: string[] } }).policy
+              .excludedDomains;
+          },
+          { timeout: 20_000 },
+        )
+        .not.toContain(host);
+    } finally {
+      await refresher.close();
+    }
+  }
+
   function waitForVisitRows(url: string): Promise<unknown[][]> {
     return untilPageVisits(
       harness,
@@ -547,10 +577,6 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
         // are undone through the gateway rather than the options page, so the
         // cleanup cannot fail for a reason of its own — the page as a copy
         // only, so it names no page in the settings either.
-        await harness.gatewayJson(
-          `/web-capture-policy/excluded-domains/${encodeURIComponent(fixtureHost)}`,
-          { method: "DELETE" },
-        );
         const listed = (await harness.gatewayJson("/documents/recent/web?limit=50")) as {
           documents?: Array<{ id: string; title: string }>;
         };
@@ -559,22 +585,7 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
             await harness.gatewayJson(`/documents/${doc.id}?tombstone=0`, { method: "DELETE" });
           }
         }
-        // The browser holds its own copy of the settings and did not make these
-        // edits, so it would keep serving the stale list to the options page.
-        // Opening the popup is what makes it read the gateway again.
-        const refresher = await openPage(popupUrl);
-        await expect
-          .poll(
-            async () => {
-              const raw = (await extensionStorage())["omnesis.capture.policy.v1"];
-              if (typeof raw !== "string" || !raw) return [];
-              return (JSON.parse(raw) as { policy: { excludedDomains: string[] } }).policy
-                .excludedDomains;
-            },
-            { timeout: 20_000 },
-          )
-          .not.toContain(fixtureHost);
-        await refresher.close();
+        await clearExclusion(fixtureHost);
       }
     },
     CAPTURE_WAIT_MS + 60_000,
@@ -584,47 +595,56 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
     "an exclusion made on the options page lands on the gateway and blocks capture",
     async () => {
       const fixtureHost = new URL(FIXTURE_ORIGIN).hostname;
-      const options = await openPage(optionsUrl);
-      await options.locator("#exclusion-form").waitFor({ state: "visible", timeout: 20_000 });
-      await options.fill("#exclusion-input", fixtureHost);
-      await options.check("#exclusion-purge");
-      await options.click("#exclusion-form button[type=submit]");
-      await expect
-        .poll(() => options.locator("#exclusions").textContent(), { timeout: 20_000 })
-        .toContain(fixtureHost);
-      expect(await options.locator("#status").textContent()).toMatch(/2 captured pages deleted/);
-      await options.close();
+      try {
+        const options = await openPage(optionsUrl);
+        await options.locator("#exclusion-form").waitFor({ state: "visible", timeout: 20_000 });
+        await options.fill("#exclusion-input", fixtureHost);
+        await options.check("#exclusion-purge");
+        await options.click("#exclusion-form button[type=submit]");
+        await expect
+          .poll(() => options.locator("#exclusions").textContent(), { timeout: 20_000 })
+          .toContain(fixtureHost);
+        expect(await options.locator("#status").textContent()).toMatch(/2 captured pages deleted/);
+        await options.close();
 
-      // The gateway holds the setting, and the purge removed both captured pages.
-      const policy = (await harness.gatewayJson("/web-capture-policy")) as {
-        excludedDomains: string[];
-        removedPages: string[];
-      };
-      expect(policy.excludedDomains).toEqual([fixtureHost]);
-      expect(policy.removedPages).toHaveLength(2);
-      expect(await webDocCount()).toBe(baselineDocs);
+        // The gateway holds the setting, and the purge removed both captured pages.
+        const policy = (await harness.gatewayJson("/web-capture-policy")) as {
+          excludedDomains: string[];
+          removedPages: string[];
+        };
+        expect(policy.excludedDomains).toEqual([fixtureHost]);
+        expect(policy.removedPages).toHaveLength(2);
+        expect(await webDocCount()).toBe(baselineDocs);
 
-      // A page on the excluded domain read for a full dwell window never leaves
-      // the browser: nothing lands, and nothing is even queued.
-      const article = await openPage(`${FIXTURE_ORIGIN}/notes-three`);
-      await article.bringToFront();
-      await new Promise((resolve) => setTimeout(resolve, DWELL_MS + MUTATION_DEBOUNCE_MS + 2_000));
-      expect(await webDocCount(), "an excluded domain must capture nothing").toBe(baselineDocs);
-      const storage = await extensionStorage();
-      expect(JSON.parse(String(storage["omnesis.push.queue.v1"] ?? "[]"))).toEqual([]);
-      await article.close();
+        // A page on the excluded domain read for a full dwell window never leaves
+        // the browser: nothing lands, and nothing is even queued.
+        const article = await openPage(`${FIXTURE_ORIGIN}/notes-three`);
+        await article.bringToFront();
+        await new Promise((resolve) =>
+          setTimeout(resolve, DWELL_MS + MUTATION_DEBOUNCE_MS + 2_000),
+        );
+        expect(await webDocCount(), "an excluded domain must capture nothing").toBe(baselineDocs);
+        const storage = await extensionStorage();
+        expect(JSON.parse(String(storage["omnesis.push.queue.v1"] ?? "[]"))).toEqual([]);
+        await article.close();
 
-      // Removing the exclusion is a gateway edit too.
-      const again = await openPage(optionsUrl);
-      await again.locator("#exclusions button").first().click();
-      await expect
-        .poll(() => again.locator("#exclusions").textContent(), { timeout: 20_000 })
-        .not.toContain(fixtureHost);
-      await again.close();
-      const cleared = (await harness.gatewayJson("/web-capture-policy")) as {
-        excludedDomains: string[];
-      };
-      expect(cleared.excludedDomains).toEqual([]);
+        // Removing the exclusion is a gateway edit too.
+        const again = await openPage(optionsUrl);
+        await again.locator("#exclusions button").first().click();
+        await expect
+          .poll(() => again.locator("#exclusions").textContent(), { timeout: 20_000 })
+          .not.toContain(fixtureHost);
+        await again.close();
+        const cleared = (await harness.gatewayJson("/web-capture-policy")) as {
+          excludedDomains: string[];
+        };
+        expect(cleared.excludedDomains).toEqual([]);
+      } finally {
+        // The exclusion is shared state the next tests capture under; undo it
+        // through the gateway even when an assertion above failed, so one
+        // failure here cannot also fail every later capture on this domain.
+        await clearExclusion(fixtureHost);
+      }
     },
     CAPTURE_WAIT_MS + 60_000,
   );

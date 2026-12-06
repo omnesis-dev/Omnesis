@@ -215,6 +215,14 @@ async function buildClient(): Promise<PushClient | null> {
  */
 let policyRefresh: { pairing: string; promise: Promise<WebCapturePolicy | null> } | null = null;
 
+/**
+ * How many policies this worker has adopted from its own edits. A refresh
+ * whose read was sent before an edit can answer after it with the settings
+ * the edit replaced; comparing this count before and after the read keeps
+ * such an answer from overwriting the newer copy the edit adopted.
+ */
+let adoptedEdits = 0;
+
 /** Keys holding a browser-local exclusion list and pause from builds that kept them locally. */
 const LEGACY_DENYLIST_KEY = "omnesis.capture.denylist.v1";
 const LEGACY_PAUSE_KEY = "omnesis.capture.pause.v1";
@@ -274,9 +282,14 @@ function refreshPolicy(
   if (policyRefresh?.pairing === pairing) return policyRefresh.promise;
   const promise = (async () => {
     try {
+      const editsBefore = adoptedEdits;
       const policy = await policyClient(config).read();
       const current = await loadConfig();
       if (!current || `${current.gatewayUrl}\0${current.deviceId}` !== pairing) return fallback;
+      // An edit adopted while this read was out holds settings at least as new.
+      if (adoptedEdits !== editsBefore) {
+        return (await readCachedPolicy(chromeLocalStore))?.policy ?? policy;
+      }
       await writeCachedPolicy(chromeLocalStore, policy, Date.now());
       return policy;
     } catch {
@@ -291,6 +304,7 @@ function refreshPolicy(
 
 /** Replace the copy with the policy a gateway edit just returned. */
 function adoptPolicy(policy: WebCapturePolicy): Promise<void> {
+  adoptedEdits += 1;
   return writeCachedPolicy(chromeLocalStore, policy, Date.now());
 }
 
