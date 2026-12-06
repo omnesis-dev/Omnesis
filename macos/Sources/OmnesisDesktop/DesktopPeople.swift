@@ -84,7 +84,7 @@ struct DesktopPeopleView: View {
     @State private var reviewing = false
     @FocusState private var searchFocused: Bool
 
-    init(model: DesktopPeopleModel = DesktopPeopleModel()) {
+    @MainActor init(model: DesktopPeopleModel = DesktopPeopleModel()) {
         _model = State(initialValue: model)
     }
 
@@ -302,7 +302,7 @@ struct DesktopPersonView: View {
     @State private var openedDocument: DesktopDocumentSelection?
     @State private var merging = false
 
-    init(selection: DesktopPersonSelection, context: DesktopAPIContext? = nil, model: DesktopPersonModel = DesktopPersonModel()) {
+    @MainActor init(selection: DesktopPersonSelection, context: DesktopAPIContext? = nil, model: DesktopPersonModel = DesktopPersonModel()) {
         self.selection = selection
         self.context = context
         _model = State(initialValue: model)
@@ -566,7 +566,7 @@ struct DesktopMergeCandidatesView: View {
     var context: DesktopAPIContext?
     @State private var model: DesktopMergeCandidatesModel
 
-    init(context: DesktopAPIContext? = nil, model: DesktopMergeCandidatesModel = DesktopMergeCandidatesModel()) {
+    @MainActor init(context: DesktopAPIContext? = nil, model: DesktopMergeCandidatesModel = DesktopMergeCandidatesModel()) {
         self.context = context
         _model = State(initialValue: model)
     }

@@ -198,7 +198,7 @@ struct DesktopDevicesView: View {
     @State private var removing: DesktopDeviceRow?
     @State private var forgetting: DesktopDeviceRow?
 
-    init(model: DesktopDevicesModel = DesktopDevicesModel()) {
+    @MainActor init(model: DesktopDevicesModel = DesktopDevicesModel()) {
         _model = State(initialValue: model)
     }
 

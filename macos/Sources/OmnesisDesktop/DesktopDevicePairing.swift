@@ -127,7 +127,7 @@ struct DesktopCodePairingView: View {
     @State private var pairing: DesktopCodePairing
     @State private var connections = DesktopConnections()
 
-    init(kind: DesktopDeviceKind, repairing: DesktopDeviceRow? = nil, pairing: DesktopCodePairing = DesktopCodePairing()) {
+    @MainActor init(kind: DesktopDeviceKind, repairing: DesktopDeviceRow? = nil, pairing: DesktopCodePairing = DesktopCodePairing()) {
         self.kind = kind
         self.repairing = repairing
         _pairing = State(initialValue: pairing)

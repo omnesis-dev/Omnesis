@@ -113,7 +113,7 @@ struct DesktopAuditView: View {
     @State private var filter = DesktopAuditOutcome.Filter.all
     @State private var opened: PrivacyExchangePresentation?
 
-    init(model: DesktopAuditModel = DesktopAuditModel()) {
+    @MainActor init(model: DesktopAuditModel = DesktopAuditModel()) {
         _model = State(initialValue: model)
     }
 

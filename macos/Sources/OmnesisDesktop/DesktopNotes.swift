@@ -134,7 +134,7 @@ struct DesktopNotesView: View {
     @State private var deleting: NoteEntry?
     @FocusState private var composerFocused: Bool
 
-    init(model: DesktopNotesModel = DesktopNotesModel()) {
+    @MainActor init(model: DesktopNotesModel = DesktopNotesModel()) {
         _model = State(initialValue: model)
     }
 
