@@ -16,7 +16,10 @@
 //      configure, a stored source whose descriptor mode can be enabled, or a
 //      source another device hosts — joined from a device of the operator's
 //      choosing when the type allows several hosts, moved when it allows one
-//   2. Fill any required params (validated via /validate-param)
+//   2. Fill any required params (validated via /validate-param), and,
+//      optionally, the settings the form does not ask for — the source's
+//      advanced ones and Omnesis's own — when the chosen collector applies
+//      them before the first sync
 //   3. For local sources with hasDiscover: auto-discover + multi-select accounts
 //   4. For sources with hasAuthFlow: POST /admin/auth-flows, then consume SSE
 //      events (/admin/auth-flows/:id/events) rendering URL / device code / QR
@@ -64,6 +67,7 @@ import { ConfirmModal } from "../components/confirm-modal.js";
 import { CopyBlock } from "../components/copy-button.js";
 import { ExtensionPromoCard } from "../components/extension-promo.js";
 import { SetupMarkdown } from "../components/setup-markdown.js";
+import { SettingInput, isThreeWaySwitch } from "../components/setting-field.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
 
 const SOURCES_PATH = "/portal/sources";
@@ -556,6 +560,7 @@ export function AddSourceFlow({
   // Every paired device — names the host of a configured source, and lists
   // the candidates a join or a move may pick from.
   const [devices, setDevices] = useState([]);
+  const deviceById = (id) => devices.find((device) => device.id === id);
   /**
    * A configured source the picker is acting on instead of adding: the join
    * step's candidates, or the exclusive step's host and move targets.
@@ -574,6 +579,11 @@ export function AddSourceFlow({
   // Selected descriptor + collected state
   const [descriptor, setDescriptor] = useState(null);
   const [params, setParams] = useState({});
+  // Settings chosen beyond the form, by name; see addTimeSettingFields.
+  const [addSettings, setAddSettings] = useState({});
+  // What the add sends as Omnesis's settings, once the form is through. A
+  // ref, because the add runs from sign-in callbacks after a render.
+  const addSettingsRef = useRef({});
   const [paramErrors, setParamErrors] = useState({});
   const [discoveredAccounts, setDiscoveredAccounts] = useState(null); // array or null
   const [selectedAccounts, setSelectedAccounts] = useState([]);
@@ -697,7 +707,7 @@ export function AddSourceFlow({
       setStep(pendingDevices.length > 1 ? "devicePick" : "error");
       return;
     }
-    if (d.params && d.params.length > 0) {
+    if ((d.params && d.params.length > 0) || addTimeSettingFields(d, deviceById(picked.id)).length > 0) {
       setStep("params");
     } else {
       advanceFromParams(d, {});
@@ -771,6 +781,8 @@ export function AddSourceFlow({
   function selectDescriptor(d, state) {
     setDescriptor(d);
     setParams({});
+    setAddSettings({});
+    addSettingsRef.current = {};
     setParamErrors({});
     setDiscoveredAccounts(null);
     setSelectedAccounts([]);
@@ -1025,13 +1037,33 @@ export function AddSourceFlow({
         }
       }
     }
+    const settingFields = memberAction ? [] : addTimeSettingFields(descriptor, deviceById(deviceId));
+    const chosen = splitAddTimeSettings(settingFields, addSettings);
+    if (Object.keys(errors).length === 0) {
+      for (const field of settingFields) {
+        const value = chosen.params[field.name];
+        if (!field.hostCheck || value === undefined) continue;
+        try {
+          const r = await validateSourceParam({
+            deviceId,
+            descriptorId: descriptor.id,
+            paramName: field.name,
+            value,
+          });
+          if (!r.valid) errors[field.name] = r.error || "Invalid value";
+        } catch (e) {
+          errors[field.name] = errorText(e);
+        }
+      }
+    }
     setParamErrors(errors);
     if (Object.keys(errors).length > 0) return;
     if (memberAction) {
       await applyMemberAction(memberAction, params);
       return;
     }
-    advanceFromParams(descriptor, params);
+    addSettingsRef.current = chosen.settings;
+    advanceFromParams(descriptor, { ...params, ...chosen.params });
   }
 
   // After params (or if no params), decide the next step: discover / auth / add
@@ -1237,6 +1269,8 @@ export function AddSourceFlow({
           accountIds: fresh,
           params:
             collectedParams && Object.keys(collectedParams).length ? collectedParams : undefined,
+          settings:
+            Object.keys(addSettingsRef.current).length > 0 ? addSettingsRef.current : undefined,
         });
         sourceIds = result.sourceIds || [];
       } catch (e) {
@@ -1325,6 +1359,9 @@ export function AddSourceFlow({
       params=${params}
       errors=${paramErrors}
       onChange=${setParams}
+      settingFields=${memberAction ? [] : addTimeSettingFields(descriptor, deviceById(deviceId))}
+      settings=${addSettings}
+      onSettingsChange=${setAddSettings}
       onBack=${() => showStep(memberAction ? tileState?.kind ?? "picker" : "picker")}
       onContinue=${validateAndContinue}
     />`,
@@ -1747,11 +1784,87 @@ export function paramHint(p) {
   return null;
 }
 
-export function ParamsForm({ descriptor, params, errors, onChange, onBack, onContinue }) {
+/**
+ * The settings an add can choose besides its form: the source's own that the
+ * form leaves out, then Omnesis's. Only when the device the source is added
+ * on applies them before its first sync and its descriptor declares them;
+ * otherwise none, and they are changed after the add.
+ */
+export function addTimeSettingFields(descriptor, device) {
+  if (device?.capabilities?.sourceSettings !== true) return [];
+  if (!Array.isArray(descriptor?.settings)) return [];
+  const onForm = new Set((descriptor.params ?? []).map((p) => p.name));
+  const own = descriptor.settings.filter((field) => !onForm.has(field.name));
+  const ownNames = new Set(own.map((field) => field.name));
+  const omnesis = (descriptor.frameworkSettings ?? []).filter((field) => !ownNames.has(field.name));
+  return [
+    ...own.map((field) => ({ ...field, owner: "source" })),
+    ...omnesis.map((field) => ({ ...field, owner: "omnesis" })),
+  ];
+}
+
+/**
+ * Split the chosen settings by where they go: the source's own travel with
+ * its params, as text; Omnesis's travel as the add's `settings`. A blank
+ * entry was not chosen.
+ */
+export function splitAddTimeSettings(fields, values) {
+  const params = {};
+  const settings = {};
+  for (const field of fields) {
+    const value = values?.[field.name];
+    if (value === undefined || value === "") continue;
+    if (field.owner === "omnesis") settings[field.name] = value;
+    else params[field.name] = String(value);
+  }
+  return { params, settings };
+}
+
+function AddTimeSettings({ fields, values, errors, onChange }) {
+  const [open, setOpen] = useState(Object.keys(values ?? {}).length > 0);
+  return html`
+    <details class="add-source-settings" open=${open} onToggle=${(e) => setOpen(e.currentTarget.open)}>
+      <summary>${t("sources.add.moreSettings")}</summary>
+      <p class="form-hint">${t("sources.add.moreSettingsHint")}</p>
+      ${fields.map(
+        (field) => html`
+          <div class="form-group" key=${field.name}>
+            <label for=${`add-setting-${field.name}`}>${field.label}</label>
+            <${SettingInput}
+              id=${`add-setting-${field.name}`}
+              field=${field}
+              value=${values?.[field.name] ??
+              (field.kind === "boolean" && !isThreeWaySwitch(field) ? field.default === true : "")}
+              placeholder=${field.placeholder ??
+              (field.default !== undefined && field.kind !== "boolean"
+                ? String(field.default)
+                : t("sources.settings.unsetPlaceholder"))}
+              onValue=${(value) => onChange({ ...values, [field.name]: value })}
+            />
+            ${field.help && html`<p class="form-hint">${field.help}</p>`}
+            ${errors?.[field.name] && html`<span class="add-source-field-error">${errors[field.name]}</span>`}
+          </div>
+        `,
+      )}
+    </details>
+  `;
+}
+
+export function ParamsForm({
+  descriptor,
+  params,
+  errors,
+  onChange,
+  onBack,
+  onContinue,
+  settingFields = [],
+  settings = {},
+  onSettingsChange,
+}) {
   return html`
     <div class="add-source-form">
       <${SetupMarkdown} className="add-source-step-hint" text=${descriptor.description} />
-      ${descriptor.params.map((p) => html`
+      ${(descriptor.params ?? []).map((p) => html`
         <div class="form-group" key=${p.name}>
           <label>${p.label}${p.required ? html`<span class="add-source-req"> *</span>` : null}</label>
           ${p.type === "select" && p.options
@@ -1772,6 +1885,8 @@ export function ParamsForm({ descriptor, params, errors, onChange, onBack, onCon
           ${errors[p.name] && html`<span class="add-source-field-error">${errors[p.name]}</span>`}
         </div>
       `)}
+      ${settingFields.length > 0 &&
+      html`<${AddTimeSettings} fields=${settingFields} values=${settings} errors=${errors} onChange=${onSettingsChange} />`}
       <div class="add-source-actions">
         <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
         <button class="btn-primary" onClick=${onContinue}>${t("sources.add.continue")}</button>

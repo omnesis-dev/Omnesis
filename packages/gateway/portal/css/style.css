@@ -21358,3 +21358,68 @@ div.privacy-watch-audit-row:hover {
   .watch-compile-pulse, .watch-compiling .watch-detail-status.is-compiling .watch-setting-dot { animation: none; }
   .watch-compile-transcript { scroll-behavior: auto; }
 }
+
+/* Sources → a source's settings dialog: grouped fields with their origin and effect. */
+.source-setting-group { display: flex; flex-direction: column; gap: 10px; }
+.source-setting-group-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.source-setting-group .source-setting-hint { margin: 0; }
+.source-setting-field { margin: 0; }
+.source-setting-field textarea { width: 100%; resize: vertical; font: inherit; }
+.source-setting-field.changed label::after { content: " •"; color: var(--accent); }
+.source-setting-readonly {
+  padding: 6px 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.source-setting-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 4px;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.source-setting-meta .btn-ghost { margin-left: auto; padding: 0 4px; font-size: 12px; }
+.source-setting-banner.info {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  color: var(--text-primary);
+}
+.source-settings-advanced { align-self: flex-start; }
+.source-settings-actions { display: flex; flex-direction: column; gap: 8px; }
+.source-settings-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* Sources → Add: the optional settings beyond the form. */
+.add-source-settings { margin: 4px 0 12px; }
+.add-source-settings summary { cursor: pointer; font-weight: 500; color: var(--text-primary); }
+.add-source-settings[open] summary { margin-bottom: 8px; }
+.add-source-settings textarea { width: 100%; resize: vertical; font: inherit; }
+.source-setting-field input[type="checkbox"],
+.add-source-settings input[type="checkbox"] {
+  width: auto;
+  align-self: flex-start;
+  margin: 4px 0;
+  transform: scale(1.2);
+  transform-origin: left center;
+}
+.source-setting-field textarea,
+.add-source-settings textarea {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  outline: none;
+  box-sizing: border-box;
+}
+.source-setting-field textarea:focus,
+.add-source-settings textarea:focus { border-color: var(--accent); }
+.add-source-settings .form-group { margin-bottom: 14px; }

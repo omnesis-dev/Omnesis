@@ -578,6 +578,7 @@ export function toSourceParams(
   label: string;
   type: "string" | "path" | "select" | "secret";
   scope?: ConfigScope;
+  change?: SettingChange;
   required?: boolean;
   placeholder?: string;
   help?: string;
@@ -596,6 +597,7 @@ export function toSourceParams(
         name,
         label: field.label,
         scope: field.scope,
+        ...(field.change ? { change: field.change } : {}),
         required: field.required,
         placeholder: field.placeholder ?? hintFor(field),
         help: field.help,

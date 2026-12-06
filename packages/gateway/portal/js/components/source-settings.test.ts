@@ -9,22 +9,24 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("../api.js", () => ({
   getWebCapturePolicy: vi.fn(),
   setWebCaptureScreenshots: vi.fn(),
-  getAdminConfig: vi.fn(),
-  patchAdminConfig: vi.fn(),
+  getSourceSettings: vi.fn(),
+  patchSourceSettings: vi.fn(),
 }));
 
 import {
   SourceSettingsModal,
-  effectiveDocumentPreviews,
+  resyncSettingLabels,
+  settingChanges,
+  settingGroups,
   sourceSettingsSections,
   // @ts-expect-error — portal is plain JS without sibling declarations.
 } from "./source-settings.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { BrowserCaptureSettings, isWebCaptureSource } from "./browser-capture-settings.js";
 import {
-  getAdminConfig,
+  getSourceSettings,
   getWebCapturePolicy,
-  patchAdminConfig,
+  patchSourceSettings,
   setWebCaptureScreenshots,
   // @ts-expect-error — portal is plain JS without sibling declarations.
 } from "../api.js";
@@ -32,54 +34,66 @@ import {
 const PHOTOS = { id: "acme-photos:maya@example.com", type: "acme-photos" };
 const mocked = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 
+const VIEW = {
+  sourceId: PHOTOS.id,
+  type: PHOTOS.type,
+  accountId: "maya@example.com",
+  revision: "r1",
+  providerSettings: "declared",
+  fields: [
+    { name: "album", label: "Album", kind: "string", change: "resync", owner: "source" },
+    { name: "account", label: "Account", kind: "string", change: "fixed", owner: "source", readOnly: "fixed" },
+    { name: "cacheDir", label: "Cache folder", kind: "path", scope: "member", change: "next-sync", owner: "source" },
+    { name: "syncInterval", label: "Sync every", kind: "string", change: "next-sync", owner: "omnesis" },
+    { name: "documentPreviews", label: "Save previews", kind: "boolean", default: true, change: "resync", owner: "omnesis" },
+    { name: "attachmentMaxSizeBytes", label: "Largest attachment", kind: "number", advanced: true, change: "resync", owner: "omnesis" },
+  ],
+  shared: {
+    album: { value: "Holidays", origin: "source" },
+    account: { value: "maya", origin: "source" },
+    syncInterval: { value: "30m", origin: "type" },
+    documentPreviews: { value: true, origin: "default" },
+  },
+  members: [
+    { deviceId: "dev-1", name: "desk-2", online: true, values: { cacheDir: { value: "/cache", origin: "device" } } },
+  ],
+};
+
 describe("which settings a source has", () => {
-  test("the web capture source has the browser capture settings", () => {
+  test("every source has its settings; the web capture source also has the browser's", () => {
     expect(isWebCaptureSource({ id: "web", type: "web" })).toBe(true);
     expect(isWebCaptureSource({ id: "omnesis-notes" })).toBe(false);
-    expect(sourceSettingsSections({ id: "web", type: "web" }, new Set())).toEqual([
+    expect(sourceSettingsSections({ id: "web", type: "web" })).toEqual([
       "browser-capture",
+      "settings",
     ]);
+    expect(sourceSettingsSections(PHOTOS)).toEqual(["settings"]);
   });
 
-  test("a source whose type declares previews has the previews switch, and others have none", () => {
-    expect(sourceSettingsSections(PHOTOS, new Set(["acme-photos"]))).toEqual(["document-previews"]);
-    expect(sourceSettingsSections(PHOTOS, new Set(["acme-mail"]))).toEqual([]);
-    expect(sourceSettingsSections(PHOTOS, undefined)).toEqual([]);
+  test("groups the source's own, Omnesis's and each device's, advanced ones on request", () => {
+    const { groups, hidden } = settingGroups(VIEW, false);
+    expect(groups.map((g: { key: string; fields: { name: string }[] }) => [g.key, g.fields.map((f) => f.name)])).toEqual([
+      ["shared:source", ["album", "account"]],
+      ["shared:omnesis", ["syncInterval", "documentPreviews"]],
+      ["device:dev-1", ["cacheDir"]],
+    ]);
+    expect(hidden).toBe(1);
+    expect(settingGroups(VIEW, true).groups[1].fields.map((f: { name: string }) => f.name)).toContain(
+      "attachmentMaxSizeBytes",
+    );
   });
-});
 
-describe("effectiveDocumentPreviews", () => {
-  test("is on when nothing is set", () => {
-    expect(effectiveDocumentPreviews({}, PHOTOS.id, PHOTOS.type)).toBe(true);
-    expect(effectiveDocumentPreviews(undefined, PHOTOS.id, PHOTOS.type)).toBe(true);
-  });
-
-  test("follows the most specific setting: the source, then its type, then the default", () => {
-    const sources = (s: Record<string, unknown>) => ({ sources: s });
-    expect(
-      effectiveDocumentPreviews(
-        sources({ default: { documentPreviews: false } }),
-        PHOTOS.id,
-        PHOTOS.type,
-      ),
-    ).toBe(false);
-    expect(
-      effectiveDocumentPreviews(
-        sources({ default: { documentPreviews: false }, "acme-photos": { documentPreviews: true } }),
-        PHOTOS.id,
-        PHOTOS.type,
-      ),
-    ).toBe(true);
-    expect(
-      effectiveDocumentPreviews(
-        sources({
-          "acme-photos": { documentPreviews: true },
-          [PHOTOS.id]: { documentPreviews: false },
-        }),
-        PHOTOS.id,
-        PHOTOS.type,
-      ),
-    ).toBe(false);
+  test("turns edits into one change per scope, shared first, and names what needs a resync", () => {
+    const drafts = {
+      "dev-1": { cacheDir: { value: "/other" } },
+      shared: { album: { value: "Trips" }, syncInterval: { unset: true } },
+    };
+    expect(settingChanges(drafts)).toEqual([
+      { set: { album: "Trips" }, unset: ["syncInterval"] },
+      { deviceId: "dev-1", set: { cacheDir: "/other" } },
+    ]);
+    expect(settingChanges({ shared: {} })).toEqual([]);
+    expect(resyncSettingLabels(VIEW, drafts)).toEqual(["Album"]);
   });
 });
 
@@ -160,59 +174,80 @@ describe("rendered", () => {
     );
   });
 
-  test("the previews switch reads the effective setting and writes the source's own", async () => {
-    mocked(getAdminConfig).mockResolvedValue({ config: { sources: {} }, version: 1 });
-    mocked(patchAdminConfig).mockResolvedValue({
-      ok: true,
-      status: 200,
-      body: { config: { sources: { [PHOTOS.id]: { documentPreviews: false } } }, version: 2 },
-    });
+  test("shows each setting with where its value comes from, and a fixed one read-only", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
     await act(async () => {
-      render(
-        h(SourceSettingsModal, {
-          source: PHOTOS,
-          label: "Photos",
-          sections: ["document-previews"],
-          onClose: () => {},
-        }),
-        host,
-      );
+      render(h(SourceSettingsModal, { source: PHOTOS, label: "Photos", sections: ["settings"], onClose: () => {} }), host);
     });
-    await ready();
+    await vi.waitFor(() => expect(host.textContent).toContain("Source settings"));
     expect(host.textContent).toContain("Photos settings");
-    expect(host.textContent).toContain("Save previews");
-    expect(host.textContent).not.toContain("Save a screenshot of each page");
-    // linkedom keeps Preact's `checked` as an attribute, not a property.
-    expect(checkbox().hasAttribute("checked")).toBe(true);
-
-    await change(checkbox(), false);
-    expect(patchAdminConfig).toHaveBeenCalledWith({
-      sources: { [PHOTOS.id]: { documentPreviews: false } },
-    });
-    expect(Boolean(checkbox().disabled)).toBe(false);
-    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(host.textContent).toContain("Inherited from all sources of this type");
+    expect(host.textContent).toContain("Defines this source.");
+    expect(host.textContent).toContain("On desk-2");
+    expect(host.querySelector(".source-setting-readonly")?.textContent).toBe("maya");
+    expect(host.textContent).toContain("Show advanced settings (1)");
+    // Nothing is offered to save before anything changes.
+    expect(host.textContent).not.toContain("Save and resync");
   });
 
-  test("a refused previews edit is shown", async () => {
-    mocked(getAdminConfig).mockResolvedValue({ config: {}, version: 1 });
-    mocked(patchAdminConfig).mockResolvedValue({
-      ok: false,
-      status: 400,
-      body: { error: "Validation failed" },
+  const typeInto = async (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    await act(async () => {
+      input.dispatchEvent(new (globalThis.window as unknown as typeof globalThis).Event("input"));
+    });
+  };
+  const click = async (label: string) => {
+    const button = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+    if (!button) throw new Error(`no button ${label}`);
+    await act(async () => {
+      button.dispatchEvent(new (globalThis.window as unknown as typeof globalThis).Event("click"));
+    });
+  };
+
+  test("a change that needs a resync offers to save with one, and sends the revision it read", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    mocked(patchSourceSettings).mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: {
+        settings: { ...VIEW, revision: "r2", shared: { ...VIEW.shared, album: { value: "Trips", origin: "source" } } },
+        resyncSuggested: [],
+        resyncStarted: true,
+      },
     });
     await act(async () => {
-      render(
-        h(SourceSettingsModal, {
-          source: PHOTOS,
-          label: "Photos",
-          sections: ["document-previews"],
-          onClose: () => {},
-        }),
-        host,
-      );
+      render(h(SourceSettingsModal, { source: PHOTOS, label: "Photos", sections: ["settings"], onClose: () => {} }), host);
     });
-    await ready();
-    await change(checkbox(), false);
-    expect(host.querySelector("[role=alert]")?.textContent).toBe("Validation failed");
+    await vi.waitFor(() => expect(host.querySelector("input[type=text]")).not.toBeNull());
+    await typeInto(host.querySelector("input[type=text]") as HTMLInputElement, "Trips");
+    expect(host.textContent).toContain("Changed, not saved yet");
+    await click("Save and resync");
+    expect(patchSourceSettings).toHaveBeenCalledWith(PHOTOS.id, {
+      revision: "r1",
+      set: { album: "Trips" },
+      resync: true,
+    });
+    await vi.waitFor(() =>
+      expect(host.querySelector("[role=status]")?.textContent).toContain("read again in place"),
+    );
+  });
+
+  test("a refused change is shown and kept to try again", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    mocked(patchSourceSettings).mockResolvedValue({
+      ok: false,
+      status: 400,
+      body: { error: "album: Album must be shorter", code: "VALIDATION_ERROR" },
+    });
+    await act(async () => {
+      render(h(SourceSettingsModal, { source: PHOTOS, label: "Photos", sections: ["settings"], onClose: () => {} }), host);
+    });
+    await vi.waitFor(() => expect(host.querySelector("input[type=text]")).not.toBeNull());
+    await typeInto(host.querySelector("input[type=text]") as HTMLInputElement, "Trips");
+    await click("Save");
+    await vi.waitFor(() =>
+      expect(host.querySelector("[role=alert]")?.textContent).toContain("Album must be shorter"),
+    );
+    expect(host.textContent).toContain("Changed, not saved yet");
   });
 });

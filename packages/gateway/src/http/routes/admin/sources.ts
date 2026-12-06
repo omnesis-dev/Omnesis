@@ -11,6 +11,7 @@ import {
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { frameworkSettingsFor, type FrameworkSettingsSubject } from "@omnesis/source-sdk";
 import { enforceWriteScopeForSourceType, scope } from "../../scope.js";
 import { validateJson } from "../../validate.js";
 import { PairingService } from "../../services/PairingService.js";
@@ -229,7 +230,17 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     // url inside normalizeIcon, so re-rasterising across collectors that
     // advertise the same icon is free).
     const items = await Promise.all(
-      Array.from(byDescriptorId.values()).map(async ({ descriptor, devices }) => {
+      Array.from(byDescriptorId.values()).map(async ({ descriptor: declared, devices }) => {
+        // Omnesis's own settings for the source, beside the ones it declares,
+        // so an add form can offer both without knowing either. Only for a
+        // collector that declares its settings: that one applies them before
+        // the first sync.
+        const descriptor = Array.isArray(declared.settings)
+          ? {
+              ...declared,
+              frameworkSettings: frameworkSettingsFor(declared as FrameworkSettingsSubject),
+            }
+          : declared;
         const icon = (descriptor.icon ?? {}) as Record<string, unknown>;
         const url = typeof icon.url === "string" ? icon.url : undefined;
         const embedded = typeof icon.imageDataUri === "string" ? icon.imageDataUri : undefined;
