@@ -63,7 +63,7 @@ vi.mock("./utils.js", () => ({
 }));
 
 import { EXIT_USER_ERROR } from "@omnesis/cli-shared";
-import { describeWait, runAuthFlowDetailed } from "./auth-flow.js";
+import { completedAccountIds, describeWait, runAuthFlowDetailed } from "./auth-flow.js";
 
 /** Hand-driven SSE channel masquerading as the events fetch Response. */
 function sseChannel(): {
@@ -135,7 +135,10 @@ describe("runAuthFlowDetailed — paste prompt gating + code delivery", () => {
 
     sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
     sse.close();
-    await expect(run).resolves.toEqual({ accountId: "maya@example.com" });
+    await expect(run).resolves.toEqual({
+      accountId: "maya@example.com",
+      accountIds: ["maya@example.com"],
+    });
     expect(rlHolder.createCount).toBe(0);
   });
 
@@ -174,7 +177,10 @@ describe("runAuthFlowDetailed — paste prompt gating + code delivery", () => {
     // The flow still completes via SSE afterwards.
     sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
     sse.close();
-    await expect(run).resolves.toEqual({ accountId: "maya@example.com" });
+    await expect(run).resolves.toEqual({
+      accountId: "maya@example.com",
+      accountIds: ["maya@example.com"],
+    });
   });
 
   test("a successful paste POST reports delivery and leaves completion to the SSE stream", async () => {
@@ -206,7 +212,10 @@ describe("runAuthFlowDetailed — paste prompt gating + code delivery", () => {
 
     sse.push("auth", { type: "complete", ok: true, accountId: "maya@example.com" });
     sse.close();
-    await expect(run).resolves.toEqual({ accountId: "maya@example.com" });
+    await expect(run).resolves.toEqual({
+      accountId: "maya@example.com",
+      accountIds: ["maya@example.com"],
+    });
   });
 
   test("re-auth accountId rides on the POST /admin/auth-flows body", async () => {
@@ -318,7 +327,10 @@ describe("typed challenge rendering through the live event loop", () => {
     for (const echo of echoes) sse.push("auth", echo);
     sse.push("auth", { type: "complete", ok: true, accountId: "owner@example.com" });
     sse.close();
-    await expect(run).resolves.toEqual({ accountId: "owner@example.com" });
+    await expect(run).resolves.toEqual({
+      accountId: "owner@example.com",
+      accountIds: ["owner@example.com"],
+    });
   }
 
   test("an asked code posts its challenge identity, not the legacy paste channel", async () => {
@@ -442,7 +454,10 @@ describe("a typed answer with no terminal to type it on", () => {
     });
     sse.push("auth", { type: "complete", ok: true, accountId: "owner@example.com" });
     sse.close();
-    await expect(run).resolves.toEqual({ accountId: "owner@example.com" });
+    await expect(run).resolves.toEqual({
+      accountId: "owner@example.com",
+      accountIds: ["owner@example.com"],
+    });
   });
 });
 
@@ -538,7 +553,7 @@ describe("a dropped event stream is not a failed flow", () => {
     const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "quo-messages", {});
     await waitFor(() => utilsMocks.gatewayFetch.mock.calls.length >= 1);
     sse.fail(new TypeError("terminated"));
-    expect(await run).toEqual({ accountId: "ORexample01" });
+    expect(await run).toEqual({ accountId: "ORexample01", accountIds: ["ORexample01"] });
     const logged = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
     expect(logged).toContain("Lost the gateway's event stream");
     expect(utilsMocks.gatewayFetch).toHaveBeenCalledWith("/admin/auth-flows/flow-dropped");
@@ -632,10 +647,74 @@ describe("a dropped event stream is not a failed flow", () => {
       await vi.advanceTimersByTimeAsync(2_000);
       await waitFor(() => record.mock.calls.length >= 2);
       await vi.advanceTimersByTimeAsync(2_000);
-      expect(await run).toEqual({ accountId: "ORexample02" });
+      expect(await run).toEqual({ accountId: "ORexample02", accountIds: ["ORexample02"] });
       expect(record).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("runAuthFlowDetailed — a sign-in that resolves several accounts", () => {
+  test("the complete event's full list is the outcome, first account first", async () => {
+    const sse = sseChannel();
+    utilsMocks.gatewayJson.mockResolvedValue({ flowId: "flow-many" });
+    utilsMocks.gatewayFetch.mockResolvedValue(sse.response);
+
+    const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "chat-source", {});
+    sse.push("auth", {
+      type: "complete",
+      ok: true,
+      accountId: "team-north",
+      accountIds: ["team-north", "team-south", "team-east"],
+    });
+    sse.close();
+    await expect(run).resolves.toEqual({
+      accountId: "team-north",
+      accountIds: ["team-north", "team-south", "team-east"],
+    });
+  });
+
+  test("a stream cut before the terminal event takes the full list from the flow record", async () => {
+    const sse = sseChannel();
+    utilsMocks.gatewayJson.mockResolvedValue({ flowId: "flow-many-dropped" });
+    utilsMocks.gatewayFetch.mockImplementation(async (path: string) =>
+      path.endsWith("/events")
+        ? sse.response
+        : new Response(
+            JSON.stringify({
+              state: "completed",
+              resolvedAccountId: "team-north",
+              resolvedAccountIds: ["team-north", "team-south"],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+    );
+    const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "chat-source", {});
+    await waitFor(() => utilsMocks.gatewayFetch.mock.calls.length >= 1);
+    sse.fail(new TypeError("terminated"));
+    expect(await run).toEqual({
+      accountId: "team-north",
+      accountIds: ["team-north", "team-south"],
+    });
+  });
+});
+
+describe("completedAccountIds", () => {
+  test("prefers the full list, without duplicates or blanks", () => {
+    expect(completedAccountIds({ accountId: "a", accountIds: ["a", "b", "a", "", 3] })).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
+  test("falls back to the single account when the list is absent or empty", () => {
+    expect(completedAccountIds({ accountId: "a" })).toEqual(["a"]);
+    expect(completedAccountIds({ accountId: "a", accountIds: [] })).toEqual(["a"]);
+  });
+
+  test("names no account when neither field does", () => {
+    expect(completedAccountIds({})).toBeUndefined();
+    expect(completedAccountIds({ accountId: "" })).toBeUndefined();
   });
 });

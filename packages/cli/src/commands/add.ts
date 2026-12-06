@@ -474,6 +474,43 @@ async function chooseAccounts(
 }
 
 /**
+ * Which of the accounts one sign-in resolved to add. A sign-in can cover
+ * several accounts (several workspaces, every network one app connects). The
+ * ones the gateway already lists stay as they are and the rest are offered:
+ * on a terminal as a choice with every one ticked, and without a terminal all
+ * of them, since the sign-in itself already chose them. `--account` narrows
+ * them to the ones it names. A sign-in that resolved one account, or nothing
+ * new, goes on with its first account, which the add settles like any other.
+ */
+export async function accountsFromSignIn(
+  descriptorId: string,
+  signedIn: readonly string[],
+  sources: readonly AdminSourceEntry[],
+  deps: Pick<AddDeps, "prompts" | "interactive" | "accounts">,
+): Promise<string[]> {
+  const [first] = signedIn;
+  if (first === undefined) return [];
+  if (signedIn.length === 1) return [first];
+  let { fresh } = splitConfiguredAccounts(descriptorId, signedIn, sources);
+  if (deps.accounts) {
+    const requested = deps.accounts;
+    fresh = fresh.filter((a) => requested.includes(a));
+  }
+  if (fresh.length <= 1) return fresh.length === 1 ? fresh : [first];
+  if (deps.interactive && !deps.accounts) {
+    return pickMany(deps.prompts, {
+      message: `This sign-in covers ${fresh.length} ${descriptorId} accounts not added yet. Which would you like to add?`,
+      options: fresh.map((a) => ({ value: a, label: a })),
+      initialValues: fresh,
+    });
+  }
+  console.log(
+    `${c.dim}This sign-in covers ${fresh.length} ${descriptorId} accounts not added yet: ${fresh.join(", ")}. Adding them.${c.reset}`,
+  );
+  return fresh;
+}
+
+/**
  * What authorises joining the target device to a source another device hosts.
  * A terminal is asked; `--yes` answers for it; a run with neither has nobody
  * to ask, and making a machine a member of another one's source unasked is
@@ -1716,7 +1753,7 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
         if (!recovered) throw new CliError("", EXIT_USER_ERROR);
         outcome = await runAuthFlowDetailed(ctx, descriptor.id, params, flowOptions);
       }
-      if (!outcome.accountId && flowOptions.credentials) {
+      if (!outcome.accountIds && flowOptions.credentials) {
         // Keep what the user typed. A credential a platform shows once at
         // creation cannot be re-read, so sending them back for a fresh one is
         // not a recovery.
@@ -1726,8 +1763,8 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
         );
       }
       // The flow has already said why it ended without an account.
-      if (!outcome.accountId) throw new CliError("", EXIT_FAILURE);
-      accountIds = [outcome.accountId];
+      if (!outcome.accountIds) throw new CliError("", EXIT_FAILURE);
+      accountIds = await accountsFromSignIn(descriptor.id, outcome.accountIds, ctx.sources, deps);
     }
   } else if (descriptor.authType === "local") {
     if (descriptor.hasResolveAccountId) {

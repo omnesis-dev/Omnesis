@@ -169,11 +169,15 @@
         <p>
           A <strong>source</strong> is one account's data from one platform, such as a Gmail mailbox
           or your Apple Notes. A <strong>provider</strong> is one sign-in that serves several source
-          types: signing in to Google once covers Gmail, Calendar, Drive, and Contacts. Most sources
-          run on a collector — some on any machine, some only on macOS because they read local Apple
-          databases. A few run inside the <a href="apps">phone apps</a> and push straight to the
-          gateway. A handful live on the gateway itself: Web Pages (type <code>web</code>), fed by
-          the browser extension and by Safari on iPhone, and the Omnesis-native sources listed under
+          types: signing in to Google once covers Gmail, Calendar, Drive, and Contacts. One sign-in
+          can also cover several accounts, such as several Slack workspaces. Adding the source then
+          offers each account that is not a source yet, all selected, and adds the ones you keep;
+          without a terminal, <code>omnesis sources add</code> adds them all, and
+          <code>--account</code> names the ones to add. Most sources run on a collector — some on
+          any machine, some only on macOS because they read local Apple databases. A few run inside
+          the <a href="apps">phone apps</a> and push straight to the gateway. A handful live on the
+          gateway itself: Web Pages (type <code>web</code>), fed by the browser extension and by
+          Safari on iPhone, and the Omnesis-native sources listed under
           <a href="#omnesis-itself">Omnesis itself</a>.
         </p>
         <p>

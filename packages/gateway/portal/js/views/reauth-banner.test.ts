@@ -90,3 +90,19 @@ describe("ReauthBanner", () => {
   });
 
 });
+
+describe("renewsAccount", () => {
+  it("accepts a sign-in that renewed the account among several", async () => {
+    // @ts-expect-error — portal modules are intentionally plain JavaScript.
+    const { renewsAccount } = await import("./reauth-banner.js");
+    expect(renewsAccount("team-north", ["team-north", "team-south"], "team-south")).toBe(true);
+    expect(renewsAccount("team-north", undefined, "team-north")).toBe(true);
+  });
+
+  it("refuses a sign-in that renewed only other accounts", async () => {
+    // @ts-expect-error — portal modules are intentionally plain JavaScript.
+    const { renewsAccount } = await import("./reauth-banner.js");
+    expect(renewsAccount("team-north", ["team-north", "team-east"], "team-south")).toBe(false);
+    expect(renewsAccount("team-north", undefined, "team-south")).toBe(false);
+  });
+});
