@@ -420,6 +420,10 @@ run_android() {
       -Pandroid.testInstrumentationRunnerArguments.journeyFingerprint="$FINGERPRINT"
     )
     [[ -n "$filter" ]] && args+=(-Pandroid.testInstrumentationRunnerArguments.class="$filter")
+    # CI sets this when it restored the exact Gradle cache entry for these
+    # build inputs, which holds everything this run resolves (see the Android
+    # job in .github/workflows/mobile-journeys.yml).
+    [[ "${OMNESIS_GRADLE_OFFLINE:-}" == true ]] && args+=(--offline)
     status=0
     (
       cd "$ROOT/android"
