@@ -61,6 +61,8 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
   ],
   "date-trunc-nonsense-arguments": ["EXPRESSION_DATE_TRUNC_UNIT", "EXPRESSION_DATE_TRUNC_VALUE"],
   "deleted-event-op": ["EVENT_OP_UNSUPPORTED"],
+  "deleted-event-with-exact-lexical": ["EVENT_OP_UNSUPPORTED"],
+  "deleted-event-with-lexical-recall": ["LEXICAL_DELETED_TITLE_ONLY"],
   "document-filter-vocabulary-errors": [
     "DOCUMENT_TYPE_UNDECLARED",
     "LINT_METADATA_VALUE_NONCANONICAL",

@@ -386,6 +386,7 @@ const SAFE_TABLES = new Set([
   "sources",
   "snapshot_absence_cascade_outbox",
   "snapshot_absence_deletions",
+  "document_deletions",
   "sync_state",
   "temporal_annotation_documents",
   "temporal_annotation_evidence",
@@ -447,6 +448,9 @@ const SAFE_ROW_FILTERS = new Map([
   ["live_voice_usage", "0"],
   ["snapshot_absence_cascade_outbox", "0"],
   ["snapshot_absence_deletions", "0"],
+  // What each deleted document last looked like, kept for this installation's
+  // watches to hear of the deletion afterwards; a clone starts with none.
+  ["document_deletions", "0"],
   // Replica deletion verdicts describe one installation's members disagreeing
   // about items; a clone starts with no dispute to inherit.
   ["replica_deletion_claims", "0"],

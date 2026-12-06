@@ -5,7 +5,7 @@
       "code": "EVENT_OP_UNSUPPORTED",
       "severity": "error",
       "path": "/watch/nodes/0/filter/event/1",
-      "message": "Nothing in the substrate emits a document deletion, so a 'deleted' filter can never fire. The spelling is reserved for when it does.",
+      "message": "A deleted document has no index left to match against, so a 'deleted' filter cannot be combined with a semantic recall. Match the deletion structurally, by source, type, metadata or title.",
       "details": {
         "op": "deleted"
       }

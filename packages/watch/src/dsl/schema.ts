@@ -94,10 +94,9 @@ const constantSchema = z
 const stringOrArray = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 
 /**
- * `deleted` is accepted by the schema and rejected by the validator. Nothing in
- * the substrate emits a document deletion today, so the spelling is reserved
- * rather than absent: a compiler that reaches for it gets a diagnostic naming
- * the reason instead of a shape error naming nothing.
+ * `deleted` is a document its source removed. The event describes the document
+ * as it last stood; the validator refuses it on a node with a semantic recall,
+ * because nothing is left to match against.
  */
 const documentEventOpSchema = z.enum(["created", "updated", "deleted"]);
 
