@@ -36,6 +36,7 @@ import {
 } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { untilCompiled, type WatchToolAnswer } from "./watch-create-helpers.js";
 
 const EVENT = "omnesis.watch.fired";
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
@@ -319,6 +320,20 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     bearer = accessToken(),
   ): Promise<{ status: number; reply: RpcMessage }> {
     return rpc("tools/call", { name, arguments: args }, { bearer });
+  }
+
+  /**
+   * A new watch's id, once its compile has finished: the watch is followed
+   * with get_watch while it compiles, as the tools tell an agent to.
+   */
+  async function compiledWatchId(created: { reply: RpcMessage }): Promise<string> {
+    expect(created.reply.error, JSON.stringify(created.reply)).toBeUndefined();
+    const answer = await untilCompiled(
+      created.reply.result as WatchToolAnswer,
+      async (id) => (await callTool("get_watch", { watchId: id })).reply.result as WatchToolAnswer,
+    );
+    expect(answer.isError, JSON.stringify(answer)).not.toBe(true);
+    return (answer.structuredContent as WatchView).watchId;
   }
 
   /** A watch's delivery ticket, asked for as the plugin asks: get_watch_ticket. */
@@ -613,8 +628,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     expect(created.reply.result?.["isError"], JSON.stringify(created.reply)).not.toBe(true);
     // The answer carries no ticket for a plugin to read.
     expect(JSON.stringify(created.reply)).not.toContain("omtk_");
-    const view = created.reply.result?.["structuredContent"] as WatchView;
-    watchId = view.watchId;
+    watchId = await compiledWatchId(created);
 
     const issued = await ticketFor(watchId);
     expect(issued).toMatchObject({
@@ -773,8 +787,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       condition: OTHER,
       requestId: `fictional-other-${randomUUID()}`,
     });
-    expect(other.reply.error, JSON.stringify(other.reply)).toBeUndefined();
-    const otherId = (other.reply.result?.["structuredContent"] as WatchView).watchId;
+    const otherId = await compiledWatchId(other);
     const otherTicket = await ticketFor(otherId);
     expect(otherTicket.watchId).toBe(otherId);
 
@@ -806,8 +819,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       condition: THIRD,
       requestId: `fictional-third-${randomUUID()}`,
     });
-    expect(third.reply.error, JSON.stringify(third.reply)).toBeUndefined();
-    const thirdId = (third.reply.result?.["structuredContent"] as WatchView).watchId;
+    const thirdId = await compiledWatchId(third);
     const thirdTicket = await ticketFor(thirdId);
     expect(thirdTicket.watchId).toBe(thirdId);
     await harness.gatewayJson(`/admin/watch/watches/${encodeURIComponent(thirdId)}`, {
