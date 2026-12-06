@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 //
-// An Answer exchange about a watch firing, on its Audit row and its page. All
+// The answer exchange about a watch firing, on its Audit row and its page. All
 // fixture data is invented.
 
 import { h, render } from "preact";
