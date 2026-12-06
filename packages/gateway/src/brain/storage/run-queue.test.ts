@@ -29,6 +29,8 @@ import {
   listCognitionRunsByDedupePrefix,
   pullForwardReadyCognitionRun,
   recordSettledCognitionRun,
+  RECENT_SETTLED_COGNITION_RUNS_SQL,
+  listRecentSettledCognitionRuns,
 } from "./run-queue.js";
 import { getCognitionSpendDayTotal, listCognitionSpend } from "./spend.js";
 
@@ -65,6 +67,34 @@ describe("Brain run queue", () => {
   afterEach(() => {
     db.close();
     cleanupDb(path);
+  });
+
+  test("recent outcomes use the global settlement index without sorting run history", () => {
+    for (const [id, settledAt, status] of [
+      ["earlier", 10, "completed"],
+      ["later-a", 20, "failed"],
+      ["later-b", 20, "completed"],
+    ] as const) {
+      enqueueCognitionRun(db, { id, kind: "synthesis", payload: {} }, 1);
+      db.prepare("UPDATE cognition_runs SET status=?,completed_at=? WHERE id=?").run(
+        status,
+        settledAt,
+        id,
+      );
+    }
+    expect(listRecentSettledCognitionRuns(db, 2).map((row) => row.id)).toEqual([
+      "later-b",
+      "later-a",
+    ]);
+    const plan = db
+      .prepare<[number], { detail: string }>(
+        `EXPLAIN QUERY PLAN ${RECENT_SETTLED_COGNITION_RUNS_SQL}`,
+      )
+      .all(2)
+      .map((row) => row.detail)
+      .join("\n");
+    expect(plan).toContain("idx_cognition_runs_retention");
+    expect(plan).not.toContain("TEMP B-TREE");
   });
 
   function maintenanceRun(id: string) {

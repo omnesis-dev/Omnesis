@@ -432,6 +432,14 @@ class SessionManager @Inject constructor(
     val pushPlan: StateFlow<PushPlanState> = _pushPlan.asStateFlow()
     private val _pushRegistrationFailed = MutableStateFlow(false)
     val pushRegistrationFailed: StateFlow<Boolean> = _pushRegistrationFailed.asStateFlow()
+
+    /** Set when a re-pair lands on a new session, until the shell shows it or setup confirms instead. */
+    private val _reconnectedNotice = MutableStateFlow<ReconnectedNotice?>(null)
+    val reconnectedNotice: StateFlow<ReconnectedNotice?> = _reconnectedNotice.asStateFlow()
+
+    fun dismissReconnectedNotice() {
+        _reconnectedNotice.value = null
+    }
     private val relayConsentDeferral = RelayConsentDeferral()
     private val pushRegistrationMutex = Mutex()
     private val notificationDrainMutex = Mutex()
@@ -467,6 +475,8 @@ class SessionManager @Inject constructor(
      * if the process dies in between — settles the phone's local state for it.
      */
     private suspend fun pairAndBuild(exchange: suspend () -> Pairing): Pairing {
+        // Read before the session is built: settling the new pairing clears the repair mark.
+        val repairing = phoneSetupRecord.repairing
         pairingOperation(PairingStage.PREPARE_DEVICE) { phoneSetupRecord.beginPairing() }
         val pairing = try {
             exchange()
@@ -478,6 +488,7 @@ class SessionManager @Inject constructor(
             throw error
         }
         pairingOperation(PairingStage.ACTIVATE_SESSION) { rebuild() }
+        _reconnectedNotice.value = reconnectedNoticeAfterPairing(repairing, pairing)
         return pairing
     }
 
@@ -494,6 +505,7 @@ class SessionManager @Inject constructor(
     }
 
     fun unpair() {
+        _reconnectedNotice.value = null
         pairingService.stageUnpair()
         // The session goes first, so nothing it started — a first sync phone setup launched — outlives the pairing.
         rebuild()
@@ -549,6 +561,7 @@ class SessionManager @Inject constructor(
     fun beginRepair() {
         // The pairing that follows is this phone's own again: it keeps what the user turned on.
         phoneSetupRecord.beginRepair()
+        _reconnectedNotice.value = null
         pairingService.unpair()
         rebuild()
         resetPhoneSetupSteps()

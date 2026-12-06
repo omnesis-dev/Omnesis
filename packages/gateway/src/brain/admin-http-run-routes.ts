@@ -25,9 +25,9 @@ const RUN_STATUSES: readonly CognitionRunStatus[] = ["pending", "completed", "fa
 export function mountCognitionRunAdminRoutes(ctx: CognitionAdminRouteContext): void {
   const { app, query, requireVisible } = ctx;
 
-  app.get("/admin/brain/pulse", scope.admin(), (c) => {
+  app.get("/admin/brain/pulse", scope.admin(), async (c) => {
     requireVisible();
-    const pulse = query.pulse(ctx.now());
+    const pulse = await query.pulse(ctx.now());
     const activity = query.activityReader();
     return c.json({
       counts: pulse.counts,

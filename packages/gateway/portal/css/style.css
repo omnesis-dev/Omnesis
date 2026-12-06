@@ -10,6 +10,10 @@
 @import url("tasks.css");
 @import url("brief-thread.css");
 @import url("../js/shared/agent-ui/styles.css");
+@import url("cognition-workbench.css");
+@import url("cognition-diagnostics.css");
+@import url("cognition-library.css");
+@import url("cognition-activity.css");
 
 /* Omnesis portal — shared component styles. Theme roles live in tokens.css. */
 

@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.ws.DeviceSocket
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.devices.DevicesContent
@@ -112,7 +113,7 @@ class SettingsNavigationTest {
                         url = "https://public-gateway.example.com",
                         deviceId = "dev-public",
                         scopes = listOf("read", "admin"),
-                        tlsMode = PairingTlsMode.SYSTEM,
+                        tlsMode = PairingTlsMode.PINNED_LEAF,
                     ),
                     connection = ConnectionState.Disconnected,
                     mode = AppearanceMode.SYSTEM,
@@ -163,6 +164,114 @@ class SettingsNavigationTest {
         compose.onNodeWithText(original).performTextReplacement(updated)
         compose.onNodeWithText("Save").performClick()
         compose.onNodeWithText(updated).assertIsDisplayed()
+    }
+
+    private fun recoveryGateway(tlsMode: PairingTlsMode) = SettingsViewModel.GatewayInfo(
+        name = "Studio Northstar",
+        url = "https://gateway.example.com:7600",
+        deviceId = "dev-example",
+        scopes = listOf("read", "admin"),
+        tlsMode = tlsMode,
+    )
+
+    @Test
+    fun systemTrustedAddressOffersChangeThatReachesRepairWithoutAnEditor() {
+        var repairs = 0
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                SettingsContent(
+                    gateway = recoveryGateway(PairingTlsMode.SYSTEM),
+                    connection = ConnectionState.Disconnected,
+                    mode = AppearanceMode.SYSTEM,
+                    appVersion = sampleAppVersion(),
+                    onClose = {},
+                    onSetAppearance = {},
+                    onSaveUrl = { error("a system-trusted address is never saved from Settings") },
+                    onUnpair = {},
+                    onRepair = { repairs += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Edit").assertDoesNotExist()
+        compose.onNodeWithText("Change address").performClick()
+        compose.onNodeWithText("Gateway address changed?").assertIsDisplayed()
+        compose.onNodeWithText("Edit address").assertDoesNotExist()
+        compose.onNodeWithText("Re-pair").performClick()
+        // Re-pair from the recovery dialog starts at once: no second confirmation.
+        compose.onNodeWithText("Re-pair with gateway?").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, repairs) }
+    }
+
+    @Test
+    fun fixConnectionOnAPinnedPairingOffersTheAddressEditor() {
+        var repairs = 0
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                SettingsContent(
+                    gateway = recoveryGateway(PairingTlsMode.PINNED_LEAF),
+                    connection = ConnectionState.Failed(DeviceSocket.FailureKind.CERTIFICATE, "pin mismatch"),
+                    mode = AppearanceMode.SYSTEM,
+                    appVersion = sampleAppVersion(),
+                    onClose = {},
+                    onSetAppearance = {},
+                    onSaveUrl = { null },
+                    onUnpair = {},
+                    onRepair = { repairs += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Fix connection").performClick()
+        compose.onNodeWithText("Edit address").performClick()
+        compose.onNodeWithText("Gateway address changed?").assertDoesNotExist()
+        compose.onNodeWithText("Save").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, repairs) }
+    }
+
+    @Test
+    fun healthyConnectionOffersNoFix() {
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                SettingsContent(
+                    gateway = recoveryGateway(PairingTlsMode.SYSTEM),
+                    connection = ConnectionState.Connected("dev-example", "Studio Northstar", listOf("read")),
+                    mode = AppearanceMode.SYSTEM,
+                    appVersion = sampleAppVersion(),
+                    onClose = {},
+                    onSetAppearance = {},
+                    onSaveUrl = { null },
+                    onUnpair = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Fix connection").assertDoesNotExist()
+    }
+
+    @Test
+    fun repairConfirmationStatesWhatThePhoneKeeps() {
+        var repairs = 0
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                SettingsContent(
+                    gateway = recoveryGateway(PairingTlsMode.SYSTEM),
+                    connection = ConnectionState.Disconnected,
+                    mode = AppearanceMode.SYSTEM,
+                    appVersion = sampleAppVersion(),
+                    onClose = {},
+                    onSetAppearance = {},
+                    onSaveUrl = { null },
+                    onUnpair = {},
+                    onRepair = { repairs += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Re-pair with gateway").performScrollTo().performClick()
+        compose.onNodeWithText(REPAIR_CONFIRM_BODY).assertIsDisplayed()
+        compose.onNodeWithText("Re-pair").performClick()
+        compose.runOnIdle { assertEquals(1, repairs) }
     }
 
     @Test

@@ -5,6 +5,7 @@ import { html } from "htm/preact";
 import { useRef, useState } from "preact/hooks";
 import { startStorageCleanup } from "../api.js";
 import { Modal } from "../components/modal.js";
+import { t } from "../lib/i18n.js";
 import { storageCleanupCutoff, storageCleanupTarget } from "./storage-cleanup-data.js";
 
 export function StorageHistoryCleanupDialog(props) {
@@ -38,7 +39,7 @@ function CleanupDialog({ target, onClose, onSaved }) {
       const { job } = await startStorageCleanup({ target, before: cutoff, ...(target === "backups" ? { keepNewest } : {}) });
       // A successful schedule must never be repeated because a page update failed.
       accepted.current = true; setStarted(true);
-      await onSaved("Cleanup scheduled. All eligible items before this date will be removed in the background.", job);
+      await onSaved(t("settings.storage.cleanup.scheduledMsg"), job);
     } catch (err) {
       setError(err.serverMessage || err.message);
     } finally {
@@ -49,27 +50,27 @@ function CleanupDialog({ target, onClose, onSaved }) {
   return html`<${Modal} open title=${details.action} subtitle=${details.label} onClose=${() => { if (!lock.current) onClose(); }}>
     <div class="storage-dialog">
       <p>${details.explanation}</p>
-      <p>This is a one-off cleanup. Existing retention settings stay the same.</p>
+      <p>${t("settings.storage.cleanup.oneOff")}</p>
       <form onSubmit=${submit}>
         <div class="storage-dialog-fields">
-          <label for="storage-cleanup-before">Remove before (UTC)</label>
+          <label for="storage-cleanup-before">${t("settings.storage.cleanup.removeBefore")}</label>
           <input id="storage-cleanup-before" type="date" required value=${before} disabled=${busy || started}
             onInput=${(event) => changeDate(event.currentTarget.value)} />
         </div>
         ${target === "backups" && html`<label class="storage-consent"><input id="storage-cleanup-keep-newest" type="checkbox" checked=${keepNewest} disabled=${busy || started}
           onChange=${(event) => { if (lock.current || accepted.current) return; setKeepNewest(event.currentTarget.checked); setConfirmed(false); setError(null); }} />
-          Keep the newest completed backup.
+          ${t("settings.storage.cleanup.keepNewest")}
         </label>`}
-        ${target === "backups" && !keepNewest && html`<p class="storage-alert">This can remove every completed backup before the cutoff, including your newest backup. You may have no backup left to restore.</p>`}
-        ${cutoff && html`<p>All eligible ${details.label.toLowerCase()} before ${before} at 00:00 UTC will be removed. Removed and protected counts appear as cleanup runs.</p>`}
-        <p>Deletion is permanent. Removed file bytes do not guarantee an immediate increase in free disk space.</p>
+        ${target === "backups" && !keepNewest && html`<p class="storage-alert">${t("settings.storage.cleanup.noBackupWarn")}</p>`}
+        ${cutoff && html`<p>${t("settings.storage.cleanup.eligibleInfo", { label: details.label.toLowerCase(), before })}</p>`}
+        <p>${t("settings.storage.cleanup.permanent")}</p>
         <label class="storage-consent"><input id="storage-cleanup-confirm" type="checkbox" checked=${confirmed} disabled=${busy || started}
           onChange=${(event) => setConfirmed(event.currentTarget.checked)} />
-          Permanently remove all eligible ${details.label.toLowerCase()} before this date.
+          ${t("settings.storage.cleanup.confirmCheckbox", { label: details.label.toLowerCase() })}
         </label>
-        <button class="btn-primary danger" disabled=${busy || started || !cutoff || !confirmed}>${busy ? "Scheduling…" : details.action}</button>
+        <button class="btn-primary danger" disabled=${busy || started || !cutoff || !confirmed}>${busy ? t("settings.storage.cleanup.scheduling") : details.action}</button>
       </form>
-      ${started && html`<p role="status">Cleanup is scheduled. Close this dialog to follow its progress.</p>`}
+      ${started && html`<p role="status">${t("settings.storage.cleanup.started")}</p>`}
       ${error && html`<p class="storage-alert" role="alert">${error}</p>`}
     </div>
   <//>`;

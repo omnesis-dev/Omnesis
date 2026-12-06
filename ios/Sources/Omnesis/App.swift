@@ -744,6 +744,10 @@ public final class AppStore {
         pairingCoord.isRepairing
     }
 
+    /// "Connected to …" after "Re-pair" succeeds, until home shows and
+    /// dismisses it. See ``ReconnectConfirmation``.
+    var reconnectConfirmation: ReconnectConfirmation?
+
     public var pairingRecovery: PairingRecovery? {
         pairingCoord.recovery
     }
@@ -1833,7 +1837,9 @@ public final class AppStore {
     /// Synchronous pair entrypoint. Only supports V1 payloads; V2 needs
     /// `pairAsync(raw:)`.
     public func pair(raw: String) {
+        let wasRepairing = pairingCoord.isRepairing
         if let pairing = pairingCoord.pair(raw: raw) {
+            reconnectConfirmation = ReconnectConfirmation.after(pairing: pairing, wasRepairing: wasRepairing)
             TranscriptionVocabularyCache.shared.configure(pairing: pairing, enabled: false)
             pushRegistrationAttempts.invalidate()
             pushCallbackRequests.invalidate()
@@ -1852,7 +1858,9 @@ public final class AppStore {
     /// Async pair entrypoint. Handles the V2 exchange-code handshake
     /// (POST /devices/pair). Also falls back to V1 for legacy QR payloads.
     public func pairAsync(raw: String) async {
+        let wasRepairing = pairingCoord.isRepairing
         if let pairing = await pairingCoord.pairAsync(raw: raw) {
+            reconnectConfirmation = ReconnectConfirmation.after(pairing: pairing, wasRepairing: wasRepairing)
             TranscriptionVocabularyCache.shared.configure(pairing: pairing, enabled: false)
             pushRegistrationAttempts.invalidate()
             pushCallbackRequests.invalidate()
@@ -3437,6 +3445,7 @@ extension AppStore {
         internalSources: [InternalSource] = [],
         statusesBySource: [String: SourceSyncStatus] = [:],
         pairedDeviceId: String? = nil,
+        pairingTlsMode: PairingTlsMode? = nil,
         deviceNames: [String: String] = [:],
         statusSnapshot: StatusSnapshot? = nil,
         indexStats: IndexStats? = nil,
@@ -3533,7 +3542,8 @@ extension AppStore {
                 token: "omn_preview",
                 accountId: "preview-account",
                 deviceId: deviceId,
-                gatewayName: "Preview Gateway"
+                gatewayName: "Preview Gateway",
+                tlsMode: pairingTlsMode
             )
         }
         store.pairingCoord.installPreviewState(pairing: previewPairing, recovery: pairingRecovery)

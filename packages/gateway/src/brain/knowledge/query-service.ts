@@ -2,15 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { NotFoundError } from "../../http/errors.js";
-import { readLegacyConversionStatus } from "./owner-conversion.js";
-import { readRetrievalReconsiderationStatus } from "./retrieval-reconsideration.js";
+import { brainAdminReads, type BrainAdminReads } from "../admin-reads.js";
 import {
-  readParkedKnowledgeWorkSummary,
   readPendingKnowledgeWork,
   type PendingKnowledgeWorkOptions,
 } from "./pending-work-query.js";
 import { readKnowledgeSubjectRef } from "./subject-ref.js";
-import { readOrganizationCohortSummary } from "./organization-cohorts.js";
 import {
   readKnowledgeBatch,
   readKnowledgeBatches,
@@ -40,11 +37,18 @@ import { listKnowledgeNodeRevisions } from "./storage-history.js";
 import { listKnowledgeFrontier } from "./work.js";
 import { listKnowledgeLinks } from "./links.js";
 import { readKnowledgeStaleCauses } from "./stale-causes.js";
+import { readKnowledgeStatus } from "./status-snapshot.js";
 import type Database from "better-sqlite3";
 
 /** Operator diagnostics use canonical fenced reads, never the search projection. */
 export class KnowledgeQueryService {
-  constructor(private readonly db: Database.Database) {}
+  private readonly adminReads: BrainAdminReads;
+  constructor(
+    private readonly db: Database.Database,
+    reads?: Partial<BrainAdminReads>,
+  ) {
+    this.adminReads = brainAdminReads(db, reads);
+  }
   list(options: Parameters<typeof listKnowledgeNodes>[1]) {
     return listKnowledgeNodes(this.db, options).map((node) => ({
       ...node,
@@ -85,35 +89,13 @@ export class KnowledgeQueryService {
     return readPendingKnowledgeWork(this.db, options);
   }
   status() {
-    return {
-      retrieval: readRetrievalReconsiderationStatus(this.db),
-      nodes: this.db
-        .prepare(
-          "SELECT kind,validity,COUNT(*) AS count FROM knowledge_nodes GROUP BY kind,validity",
-        )
-        .all(),
-      work: this.db
-        .prepare(
-          "SELECT status,tier,reason,last_error AS readiness,COUNT(*) AS count,MIN(due_at) AS nextDueAt FROM knowledge_work GROUP BY status,tier,reason,last_error",
-        )
-        .all(),
-      // Work a failed batch could not finish within its retry cap; it waits
-      // for a new input revision. List it with pending-work readiness=parked.
-      parked: readParkedKnowledgeWorkSummary(this.db),
-      coverage: this.db
-        .prepare(
-          "SELECT phase,policy_version AS policyVersion,status,COUNT(*) AS count FROM knowledge_discovery_coverage GROUP BY phase,policy_version,status",
-        )
-        .all(),
-      cascades: this.db
-        .prepare("SELECT COUNT(*) AS pending FROM knowledge_cascade_frontier WHERE done=0")
-        .get(),
-      // Legacy owners converted, and those the sweep set aside by reason.
-      conversion: readLegacyConversionStatus(this.db),
-      // Joint organization cohorts by kind (subject or chronological), status and outcome.
-      organization: readOrganizationCohortSummary(this.db),
-    };
+    return readKnowledgeStatus(this.db);
   }
+
+  statusSnapshot() {
+    return this.adminReads.brainKnowledgeStatus();
+  }
+
   nodeDecisions(id: string) {
     return listKnowledgeDecisionsForNode(this.db, id);
   }

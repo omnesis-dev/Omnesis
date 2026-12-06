@@ -1970,14 +1970,6 @@
   function isScreenshotInViewMessage(value) {
     return typeof value === "object" && value !== null && value.type === SCREENSHOT_IN_VIEW_TYPE;
   }
-  var SENSITIVE_FIELDS = [
-    'input[type="password"]',
-    '[autocomplete~="one-time-code"]',
-    '[autocomplete*="cc-"]',
-    'input[name*="card" i][name*="number" i]',
-    'input[name*="cvc" i]',
-    'input[name*="cvv" i]'
-  ].join(",");
 
   // src/chrome/screenshot-scheduler.ts
   var PENDING_SCREENSHOTS_KEY = "omnesis.screenshots.pending.v1";

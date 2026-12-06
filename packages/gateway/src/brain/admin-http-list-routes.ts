@@ -208,16 +208,16 @@ export function mountCognitionListAdminRoutes(
     return c.json(timelineDto(await probe.get()));
   });
 
-  // The retrospective lane's own state. Everything here is a key read, an
-  // indexed count, or a grouped count over the bootstrap runs — cheap enough
-  // for a surface to poll. The backlog deliberately is NOT here; see below.
-  app.get("/admin/brain/bootstrap", scope.admin(), (c) => {
+  // Coverage and inventory summaries scan durable ledgers on the read worker.
+  app.get("/admin/brain/bootstrap", scope.admin(), async (c) => {
     requireVisible();
     const settings = options.getBootstrapSettings?.();
     if (!settings) throw new NotFoundError("Not found");
     if (settings.knowledge)
-      return c.json(query.knowledgeBootstrapStatus(settings, now(), options.getBudgetSettings?.()));
-    return c.json(bootstrapStatusDto(query.bootstrapStatus(settings, now())));
+      return c.json(
+        await query.knowledgeBootstrapStatus(settings, now(), options.getBudgetSettings?.()),
+      );
+    return c.json(bootstrapStatusDto(await query.bootstrapStatus(settings, now())));
   });
 
   // The backlog, served from a cache and dated.

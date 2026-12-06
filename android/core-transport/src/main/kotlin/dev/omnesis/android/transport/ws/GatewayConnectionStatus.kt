@@ -15,6 +15,13 @@ data class GatewayConnectionStatus(
     val tone: Tone,
     val explanation: String? = null,
     val diagnostic: String? = null,
+    /**
+     * Pairing again is a plausible way out, so the screen offers its recovery action: a credential
+     * or certificate refusal, or a usable network that has not reached the gateway for
+     * [SUSTAINED_FAILURE_ATTEMPTS] attempts. Never offline, while connecting, once connected, or for
+     * a protocol mismatch that only an update fixes.
+     */
+    val offersRecovery: Boolean = false,
 ) {
     enum class Tone { SUCCESS, PROGRESS, WAITING, WARNING }
 
@@ -45,14 +52,20 @@ data class GatewayConnectionStatus(
                     diagnostic = state.lastError,
                 )
             }
-            val base = "The gateway can't be reached right now. Omnesis keeps trying automatically."
-            val advice = " Check that the gateway is running. Away from home, connect Tailscale on this phone and " +
-                "the gateway. If this pairing uses a home-network address, re-pair using the gateway's Tailscale hostname."
+            val sustained = state.failedAttemptsOnNetwork >= SUSTAINED_FAILURE_ATTEMPTS
+            val explanation = if (sustained) {
+                "Omnesis keeps trying, but the gateway hasn't answered for a while. Check that it's running and, " +
+                    "away from home, that Tailscale is on for this phone and the gateway. If this phone was paired with " +
+                    "a home-network address or the gateway's address changed, use Fix connection."
+            } else {
+                "The gateway can't be reached right now. Omnesis keeps trying automatically."
+            }
             return GatewayConnectionStatus(
                 title = "Reconnecting to gateway",
                 tone = Tone.PROGRESS,
-                explanation = if (state.failedAttemptsOnNetwork >= SUSTAINED_FAILURE_ATTEMPTS) base + advice else base,
+                explanation = explanation,
                 diagnostic = state.lastError,
+                offersRecovery = sustained,
             )
         }
 
@@ -60,8 +73,9 @@ data class GatewayConnectionStatus(
             DeviceSocket.FailureKind.AUTHENTICATION -> GatewayConnectionStatus(
                 title = "Authentication failed",
                 tone = Tone.WARNING,
-                explanation = "The gateway rejected this device's pairing. Re-pair from Settings to continue.",
+                explanation = "The gateway rejected this device's pairing. Re-pair to continue.",
                 diagnostic = state.message,
+                offersRecovery = true,
             )
 
             DeviceSocket.FailureKind.CERTIFICATE -> GatewayConnectionStatus(
@@ -69,8 +83,9 @@ data class GatewayConnectionStatus(
                 tone = Tone.WARNING,
                 explanation = "This phone refused the connection because the gateway's certificate didn't verify. " +
                     "A Wi-Fi sign-in page can cause this until you finish signing in. If the gateway's address or " +
-                    "certificate changed, re-pair using a new QR code.",
+                    "certificate changed, re-pair with a new code.",
                 diagnostic = state.message,
+                offersRecovery = true,
             )
 
             DeviceSocket.FailureKind.INCOMPATIBLE -> GatewayConnectionStatus(

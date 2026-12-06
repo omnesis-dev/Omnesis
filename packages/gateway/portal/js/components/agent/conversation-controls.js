@@ -4,6 +4,7 @@
 import { html } from "htm/preact";
 import { useRef, useState } from "preact/hooks";
 import { MessageActions } from "./message-actions.js";
+import { t } from "../../lib/i18n.js";
 
 function Clarification({ question, onAnswer }) {
   const [sending, setSending] = useState(false);
@@ -16,7 +17,7 @@ function Clarification({ question, onAnswer }) {
       setSending(false);
     }
   }
-  return html`<section class="agent-clarification" aria-label="Clarification question">
+  return html`<section class="agent-clarification" aria-label=${t("agent.controls.clarificationAria")}>
     <p>${question.question}</p>
     <div class="agent-clarification-choices">
       ${question.choices.map(
@@ -54,11 +55,11 @@ export function ConversationControls({ controls, unconfirmed, onAnswer, onSendNo
   if (!controls && !unconfirmed) return null;
   return html`<div class="agent-conversation-controls">
     ${unconfirmed
-      ? html`<${MessageActions} text=${unconfirmed.text}><section class="agent-message-queue" aria-label="Unconfirmed message">
-          <small>Not yet confirmed</small>
+      ? html`<${MessageActions} text=${unconfirmed.text}><section class="agent-message-queue" aria-label=${t("agent.controls.unconfirmedAria")}>
+          <small>${t("agent.controls.notYetConfirmed")}</small>
           <p>${unconfirmed.text}</p>
           <button type="button" onClick=${() => onAnswer(unconfirmed.text, unconfirmed)}>
-            Retry original message
+            ${t("agent.controls.retryOriginal")}
           </button>
         </section></${MessageActions}>`
       : null}
@@ -73,19 +74,19 @@ export function ConversationControls({ controls, unconfirmed, onAnswer, onSendNo
       const queuedText = group.map((message) => message.text).join("\n\n");
       const canSendNow = controls?.capabilities?.queueSendNow && onSendNow;
       return html`<${MessageActions} text=${queuedText} action=${canSendNow
-        ? { label: "Send now", disabled: sendingNow, onSelect: () => sendNow(group) }
+        ? { label: t("agent.controls.sendNow"), disabled: sendingNow, onSelect: () => sendNow(group) }
         : null}>
-      <div class="agent-msg agent-msg-user agent-queued-message" aria-label="Queued messages">
+      <div class="agent-msg agent-msg-user agent-queued-message" aria-label=${t("agent.controls.queuedAria")}>
         <div class="agent-msg-body">${queuedText}</div>
-        <small>Queued${canSendNow ? html` – <button class="agent-queued-send-now" type="button" disabled=${sendingNow} onClick=${() => sendNow(group)}>send now</button>` : null}</small>
+        <small>${t("agent.controls.queued")}${canSendNow ? html` – <button class="agent-queued-send-now" type="button" disabled=${sendingNow} onClick=${() => sendNow(group)}>${t("agent.controls.sendNowLower")}</button>` : null}</small>
       </div>
     </${MessageActions}>`;
     })}
     ${failed.map(
       (message) =>
-        html`<${MessageActions} text=${message.text} key=${message.id}><section class="agent-message-queue" aria-label="Failed message">
+        html`<${MessageActions} text=${message.text} key=${message.id}><section class="agent-message-queue" aria-label=${t("agent.controls.failedAria")}>
           <p>${message.text}</p>
-          <small>${message.error || "Failed"}</small>
+          <small>${message.error || t("agent.controls.failed")}</small>
           <button
             type="button"
             onClick=${() =>
@@ -94,7 +95,7 @@ export function ConversationControls({ controls, unconfirmed, onAnswer, onSendNo
                 ...(message.deepResearch === true ? { deepResearch: true } : {}),
               })}
           >
-            Retry
+            ${t("agent.controls.retry")}
           </button>
         </section></${MessageActions}>`,
     )}

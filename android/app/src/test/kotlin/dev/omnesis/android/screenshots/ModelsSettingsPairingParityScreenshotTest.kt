@@ -49,7 +49,12 @@ import dev.omnesis.android.ui.onboarding.OnboardingScreen
 import dev.omnesis.android.ui.pairing.PairingConfirmationSheet
 import dev.omnesis.android.ui.pairing.PairingContent
 import dev.omnesis.android.ui.pairing.PairingViewModel
+import dev.omnesis.android.pairing.PairingTlsMode
+import dev.omnesis.android.session.ReconnectedNotice
+import dev.omnesis.android.ui.home.ReconnectedBanner
 import dev.omnesis.android.ui.settings.AppearanceMode
+import dev.omnesis.android.ui.settings.GatewayRecoveryDialog
+import dev.omnesis.android.ui.settings.gatewayRecoveryCopy
 import dev.omnesis.android.ui.settings.SettingsContent
 import dev.omnesis.android.ui.settings.SettingsViewModel
 import dev.omnesis.android.ui.settings.sampleAppVersion
@@ -631,6 +636,77 @@ class ModelsSettingsPairingParityScreenshotTest {
             onClose = {}, onSetAppearance = {}, onSaveUrl = { null }, onUnpair = {},
         )
     }
+
+    // --- Gateway address recovery ---
+
+    private val sustainedFailure = ConnectionState.Reconnecting(
+        DeviceSocket.NetworkAvailability.AVAILABLE,
+        lastError = "Failed to connect to gateway.tailnet.ts.net",
+        failedAttemptsOnNetwork = GatewayConnectionStatus.SUSTAINED_FAILURE_ATTEMPTS,
+    )
+
+    private fun systemTrustGateway() = sampleGateway().copy(
+        url = "https://gateway.tailnet.ts.net:7600",
+        tlsMode = PairingTlsMode.SYSTEM,
+    )
+
+    @Test
+    fun settings_fix_connection_system_light() = capture("settings_fix_connection_system_light", dark = false) {
+        SettingsContent(
+            gateway = systemTrustGateway(),
+            connection = sustainedFailure,
+            mode = AppearanceMode.SYSTEM,
+            appVersion = sampleAppVersion(),
+            onClose = {}, onSetAppearance = {}, onSaveUrl = { null }, onUnpair = {},
+        )
+    }
+
+    @Test
+    fun settings_fix_connection_system_dark() = capture("settings_fix_connection_system_dark", dark = true) {
+        SettingsContent(
+            gateway = systemTrustGateway(),
+            connection = sustainedFailure,
+            mode = AppearanceMode.SYSTEM,
+            appVersion = sampleAppVersion(),
+            onClose = {}, onSetAppearance = {}, onSaveUrl = { null }, onUnpair = {},
+        )
+    }
+
+    @Test
+    fun gateway_recovery_system_dark() = capture("gateway_recovery_system_dark", dark = true) {
+        GatewayRecoveryDialog(gatewayRecoveryCopy(PairingTlsMode.SYSTEM), onEditAddress = {}, onRepair = {}, onDismiss = {})
+    }
+
+    @Test
+    fun gateway_recovery_system_light() = capture("gateway_recovery_system_light", dark = false) {
+        GatewayRecoveryDialog(gatewayRecoveryCopy(PairingTlsMode.SYSTEM), onEditAddress = {}, onRepair = {}, onDismiss = {})
+    }
+
+    @Test
+    fun gateway_recovery_pinned_dark() = capture("gateway_recovery_pinned_dark", dark = true) {
+        GatewayRecoveryDialog(gatewayRecoveryCopy(PairingTlsMode.PINNED_LEAF), onEditAddress = {}, onRepair = {}, onDismiss = {})
+    }
+
+    @Test
+    fun gateway_recovery_pinned_light() = capture("gateway_recovery_pinned_light", dark = false) {
+        GatewayRecoveryDialog(gatewayRecoveryCopy(PairingTlsMode.PINNED_LEAF), onEditAddress = {}, onRepair = {}, onDismiss = {})
+    }
+
+    @Composable
+    private fun ReconnectedBannerSample() {
+        Box(Modifier.fillMaxWidth().background(OmTheme.colors.bgPrimary).padding(OmSpacing.md)) {
+            ReconnectedBanner(
+                ReconnectedNotice(gatewayName = "Studio Northstar", gatewayUrl = "https://gateway.tailnet.ts.net"),
+                onDismiss = {},
+            )
+        }
+    }
+
+    @Test
+    fun home_reconnected_banner_light() = capture("home_reconnected_banner_light", dark = false) { ReconnectedBannerSample() }
+
+    @Test
+    fun home_reconnected_banner_dark() = capture("home_reconnected_banner_dark", dark = true) { ReconnectedBannerSample() }
 
     // --- Onboarding (refs 06 / 06-light) ---
 

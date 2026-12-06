@@ -571,8 +571,8 @@ export function parseRoute() {
     };
   }
   if (cognitionMatch && (!cognitionMatch[1] || cognitionMatch[1] === "overview")) {
-    return { view: "debug", tab: "brain", cognitionTab: "runs", cognitionId: null,
-      redirectTo: "/portal/debug/brain/runs" };
+    return { view: "debug", tab: "brain", cognitionTab: "overview", cognitionId: null,
+      ...(path !== "/portal/debug/brain/overview" ? { redirectTo: "/portal/debug/brain/overview" } : {}) };
   }
   if (cognitionMatch?.[1] === "loops") {
     const id = cognitionMatch[2] ? decodePathSegment(cognitionMatch[2]) : null;

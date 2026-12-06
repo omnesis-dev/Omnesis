@@ -280,6 +280,15 @@ export function applyCaTrustInProcess(certPath: string): void {
 }
 
 /**
+ * Bound on the `/health` probe that tells whether the served certificate is
+ * already trusted. A connection the gateway accepted but never answered would
+ * otherwise hold the caller's start-up forever; an abandoned probe is not a
+ * certificate error, so it reads as nothing to trust and the caller's own
+ * connection attempts take over.
+ */
+const TRUST_PROBE_TIMEOUT_MS = 10_000;
+
+/**
  * Ensure the process trusts the gateway's TLS certificate before any
  * network calls. On first remote connect this fetches the cert, prompts
  * the user to verify the SHA-256 fingerprint (like SSH's TOFU), saves
@@ -348,7 +357,7 @@ export async function ensureGatewayTrust(opts: {
       return { action: viaNodeExtra ? "already-trusted" : "trusted-in-process" };
     let failure: unknown;
     try {
-      await fetch(`${gatewayUrl}/health`);
+      await fetch(`${gatewayUrl}/health`, { signal: AbortSignal.timeout(TRUST_PROBE_TIMEOUT_MS) });
       return { action: viaNodeExtra ? "already-trusted" : "trusted-in-process" };
     } catch (err) {
       if (!isTlsCertError(err)) {
@@ -362,7 +371,7 @@ export async function ensureGatewayTrust(opts: {
   // Probe the gateway — if TLS succeeds, we're already trusted (e.g.
   // same-machine setup where NODE_EXTRA_CA_CERTS was set by npm script).
   try {
-    await fetch(`${gatewayUrl}/health`);
+    await fetch(`${gatewayUrl}/health`, { signal: AbortSignal.timeout(TRUST_PROBE_TIMEOUT_MS) });
     return { action: "already-trusted" };
   } catch (err) {
     if (!isTlsCertError(err)) {

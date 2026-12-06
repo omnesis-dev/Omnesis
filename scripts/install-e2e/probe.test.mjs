@@ -3,7 +3,14 @@
 
 import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
-import { compareSnapshots, mintPairingCode, takeSnapshot, waitHealthy } from "./probe.mjs";
+import {
+  compareSnapshots,
+  mintPairingCode,
+  readTelemetry,
+  takeSnapshot,
+  telemetryProblem,
+  waitHealthy,
+} from "./probe.mjs";
 
 function snap(overrides = {}) {
   return {
@@ -314,6 +321,63 @@ describe("gateway reads", () => {
           ],
         },
       });
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("installation telemetry on an installed test gateway", () => {
+  const report = (overrides = {}) => ({
+    enabled: false,
+    configuredEnabled: true,
+    acknowledged: false,
+    noticeShown: false,
+    forcedDisabled: true,
+    runtimeAllowed: false,
+    ...overrides,
+  });
+
+  it("passes a gateway whose service runs with OMNESIS_TELEMETRY=off", async () => {
+    const { server, url } = await fakeGateway({
+      "GET /admin/telemetry": { auth: true, body: report() },
+    });
+    try {
+      const read = await readTelemetry(url, "t0k");
+      expect(read).toEqual(report());
+      expect(telemetryProblem(read)).toBeNull();
+    } finally {
+      server.close();
+    }
+  });
+
+  it("passes a release from before telemetry", async () => {
+    const { server, url } = await fakeGateway({});
+    try {
+      const read = await readTelemetry(url, "t0k");
+      expect(read).toBeNull();
+      expect(telemetryProblem(read)).toBeNull();
+    } finally {
+      server.close();
+    }
+  });
+
+  it("fails a service that never saw the opt-out, even when its runtime disables reporting", () => {
+    // A test runtime alone hides the opt-out; the lane requires the opt-out.
+    expect(telemetryProblem(report({ forcedDisabled: false }))).toMatch(
+      /does not see OMNESIS_TELEMETRY=off/,
+    );
+    expect(
+      telemetryProblem(report({ forcedDisabled: false, enabled: true, runtimeAllowed: true })),
+    ).toMatch(/does not see OMNESIS_TELEMETRY=off/);
+  });
+
+  it("refuses an unauthorized read rather than passing it", async () => {
+    const { server, url } = await fakeGateway({
+      "GET /admin/telemetry": { auth: true, body: report() },
+    });
+    try {
+      await expect(readTelemetry(url, "wrong")).rejects.toThrow(/HTTP 401/);
     } finally {
       server.close();
     }

@@ -211,9 +211,9 @@ describe("Cognition sub-routes", () => {
     expect(route("/portal/debug/brain")).toEqual({
       view: "debug",
       tab: "brain",
-      cognitionTab: "runs",
+      cognitionTab: "overview",
       cognitionId: null,
-      redirectTo: "/portal/debug/brain/runs",
+      redirectTo: "/portal/debug/brain/overview",
     });
     expect(route("/portal/debug/brain/runs/run-42")).toEqual({
       view: "debug",
@@ -276,4 +276,10 @@ test("legacy cognition links redirect to the matching Brain view", () => {
     view: "debug", tab: "brain", cognitionTab: "runs", cognitionId: "run-42",
     redirectTo: "/portal/debug/brain/runs/run-42?kind=chat",
   });
+});
+
+
+test("Brain overview is canonical and legacy root opens it", () => {
+  expect(route("/portal/debug/brain/overview")).toEqual({ view: "debug", tab: "brain", cognitionTab: "overview", cognitionId: null });
+  expect(route("/portal/debug/cognition").redirectTo).toBe("/portal/debug/brain/overview");
 });

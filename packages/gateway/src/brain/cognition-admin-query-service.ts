@@ -24,17 +24,12 @@ import {
 import { readDecisionPayload } from "./decision-payload.js";
 import { areDecisionSourcesReadable, readRetainedDecisionInput } from "./decision-read-privacy.js";
 import { listKnowledgeDecisionsForRun } from "./knowledge/decision-query.js";
-import { readKnowledgeBootstrapStatus } from "./knowledge/bootstrap-status.js";
 import { historyHorizonFloor } from "./knowledge/history-horizon.js";
 import { summarizeCognitionTranscript } from "./decision-view.js";
 import { artifactProvenance } from "./artifact-provenance.js";
 import { displayPersonRefs } from "./person-refs.js";
 import { countBootstrapProcessed } from "./storage/bootstrap.js";
-import {
-  readBootstrapStatus,
-  readBootstrapBacklog,
-  readBootstrapTimeline,
-} from "./bootstrap-status.js";
+import { readBootstrapBacklog, readBootstrapTimeline } from "./bootstrap-status.js";
 import {
   getObservation,
   listObservationOutcomes,
@@ -58,13 +53,7 @@ import {
   type CognitionDecisionRecord,
   type DecisionVerdict,
 } from "./storage/decisions.js";
-import {
-  getCognitionRun,
-  getCognitionRunsByIds,
-  listCognitionRuns,
-  listRecentSettledCognitionRuns,
-  listUpcomingCognitionRuns,
-} from "./storage/run-queue.js";
+import { getCognitionRun, getCognitionRunsByIds, listCognitionRuns } from "./storage/run-queue.js";
 import {
   listCognitionSpendDayTotals,
   cognitionSpendDay,
@@ -80,13 +69,13 @@ import {
   type CognitionBudgetSettings,
   type CognitionBudgetVerdict,
 } from "./cognition/budget.js";
+import { brainAdminReads, type BrainAdminReads } from "./admin-reads.js";
 import type {
   BootstrapTimeline,
   BootstrapTimelineReader,
   BootstrapBacklog,
   BootstrapBacklogReader,
   BootstrapSettingsView,
-  BootstrapStatus,
 } from "./bootstrap-status.js";
 import type Database from "better-sqlite3";
 
@@ -148,6 +137,7 @@ function sourceType(sourceId: string): string | null {
 }
 
 export class CognitionAdminQueryService {
+  private readonly adminReads: BrainAdminReads;
   private readonly transcripts: FsCognitionTranscriptStore | null;
 
   /**
@@ -175,7 +165,9 @@ export class CognitionAdminQueryService {
     transcriptsDir: string | undefined,
     private readonly activity: RunActivityReader | undefined,
     startedAt?: number,
+    reads?: Partial<BrainAdminReads>,
   ) {
+    this.adminReads = brainAdminReads(db, reads);
     this.transcripts = transcriptsDir ? new FsCognitionTranscriptStore(transcriptsDir) : null;
     // Zero, not a wall-clock reading: the brain reads time only through its
     // injected clock, so that a virtual-clock run stays authoritative. A
@@ -194,50 +186,25 @@ export class CognitionAdminQueryService {
     return readListPage(this.db, read);
   }
 
-  pulse(now: number) {
-    const counts = this.db
-      .prepare<
-        [number, number, number],
-        {
-          queuedRuns: number;
-          upcomingRuns: number;
-          totalRuns: number;
-          openLoops: number;
-          snoozedLoops: number;
-          totalLoops: number;
-          openObservations: number;
-          totalObservations: number;
-          failedRuns24h: number;
-        }
-      >(
-        `SELECT
-           (SELECT COUNT(*) FROM cognition_runs
-             WHERE status = 'pending' AND next_attempt_at <= ?) AS queuedRuns,
-           (SELECT COUNT(*) FROM cognition_runs
-             WHERE status = 'pending' AND next_attempt_at > ?) AS upcomingRuns,
-           (SELECT COUNT(*) FROM cognition_runs) AS totalRuns,
-           (SELECT COUNT(*) FROM open_loops WHERE state = 'open') AS openLoops,
-           (SELECT COUNT(*) FROM open_loops WHERE state = 'snoozed') AS snoozedLoops,
-           (SELECT COUNT(*) FROM open_loops) AS totalLoops,
-           (SELECT COUNT(*) FROM observations WHERE state IN ('live','held')) AS openObservations,
-           (SELECT COUNT(*) FROM observations) AS totalObservations,
-           (SELECT COUNT(*) FROM cognition_runs
-             WHERE status = 'failed' AND completed_at >= ?) AS failedRuns24h`,
-      )
-      .get(now, now, now - 24 * 60 * 60 * 1000)!;
-    const runningRows = getCognitionRunsByIds(this.db, this.activity?.runningIds?.() ?? []);
-    const runningDuePending = runningRows.filter(
-      (run) => run.status === "pending" && run.nextAttemptAt <= now,
-    ).length;
-    counts.queuedRuns = Math.max(0, counts.queuedRuns - runningDuePending);
+  async pulse(now: number) {
+    const pulse = await this.adminReads.brainPulse(now);
+    // Only the bounded active slots need a main-handle read. Sample them after
+    // the worker returns so a run starting or stopping while it queues cannot
+    // disappear from both live and queued work. The actor cannot change its
+    // active set during this synchronous primary-key lookup.
+    const runningRows = getCognitionRunsByIds(this.db, this.activity?.runningIds?.() ?? []).filter(
+      (run) => run.status === "pending",
+    );
+    const runningDuePending = runningRows.filter((run) => run.nextAttemptAt <= now).length;
     return {
-      // A wake the waker has accepted but not yet enqueued is pending work the
-      // queue rows cannot show; without it a just-ingested document reads as
-      // an idle engine until the next waker tick.
-      counts: { ...counts, bufferedWakes: this.activity?.bufferedWakes?.() ?? 0 },
+      ...pulse,
+      counts: {
+        ...pulse.counts,
+        queuedRuns: Math.max(0, pulse.counts.queuedRuns - runningDuePending),
+        // Accepted wakes have not reached the database yet.
+        bufferedWakes: this.activity?.bufferedWakes?.() ?? 0,
+      },
       runningRows,
-      upcomingRuns: listUpcomingCognitionRuns(this.db, now, 10),
-      recentSettledRuns: listRecentSettledCognitionRuns(this.db, 10),
     };
   }
 
@@ -354,11 +321,11 @@ export class CognitionAdminQueryService {
     now: number,
     budget?: CognitionBudgetSettings,
   ) {
-    return readKnowledgeBootstrapStatus(this.db, settings, now, budget);
+    return this.adminReads.brainKnowledgeBootstrap(settings, now, budget);
   }
 
-  bootstrapStatus(settings: BootstrapSettingsView, now: number): BootstrapStatus {
-    return readBootstrapStatus(this.db, settings, { now, startedAt: this.startedAt });
+  bootstrapStatus(settings: BootstrapSettingsView, now: number) {
+    return this.adminReads.brainBootstrap(settings, { now, startedAt: this.startedAt });
   }
 
   /**

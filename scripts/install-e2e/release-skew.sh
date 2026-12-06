@@ -94,6 +94,8 @@ native)
   export NODE_EXTRA_CA_CERTS="$CONFIG_DIR/tls/cert.pem"
   probe health --url "$GATEWAY_URL" --expect-version "${RELEASE#v}" --timeout 120 >/dev/null
   FINGERPRINT="$(skew fingerprint "$CONFIG_DIR/tls/cert.pem")"
+  mint_probe_token
+  assert_gateway_telemetry_off "$GATEWAY_URL"
   endgroup
 
   # Each collector is another machine: its own HOME, and its own host name,
@@ -155,6 +157,8 @@ native)
   status=${PIPESTATUS[0]}
   set -e
   [ "$status" -eq 0 ] || die "re-running install.sh on the gateway host failed (exit $status)"
+  probe health --url "$GATEWAY_URL" --timeout 120 >/dev/null
+  assert_gateway_telemetry_off "$GATEWAY_URL"
   endgroup
 
   group "Every CLI call the installer made, against $RELEASE's own command tree"
@@ -186,6 +190,7 @@ docker)
     # complete image release, which is what this lane then tests.
     printf '::notice::the newest complete image release is %s; the newest tag is %s\n' "$IMAGE_VERSION" "$RELEASE"
   fi
+  assert_container_telemetry_off "$CONFIG_DIR" "$IMAGE_VERSION"
   endgroup
 
   group "The launcher, against the v$IMAGE_VERSION images"
@@ -211,6 +216,7 @@ docker)
   [ "$status" -eq 0 ] || die "re-running install.sh --docker on a terminal failed (exit $status)"
   [ "$("$OMNESIS" --version </dev/null | tr -d '\r')" = "$IMAGE_VERSION" ] ||
     die "the launcher no longer reports v$IMAGE_VERSION after the re-run"
+  assert_container_telemetry_off "$CONFIG_DIR" "$IMAGE_VERSION"
   endgroup
 
   group "No refused CLI call in any output"
