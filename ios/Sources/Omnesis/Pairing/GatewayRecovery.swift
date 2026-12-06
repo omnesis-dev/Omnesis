@@ -55,7 +55,9 @@ struct ReconnectConfirmation: Equatable, Identifiable {
     let gatewayName: String
     let address: String
 
-    var title: String { "Connected to \(gatewayName)" }
+    var title: String {
+        "Connected to \(gatewayName)"
+    }
 
     /// A confirmation for a pairing that replaced one from "Re-pair", and
     /// none for a first pairing, whose phone setup opens on its own
@@ -71,7 +73,8 @@ struct ReconnectConfirmation: Equatable, Identifiable {
         _ confirmation: ReconnectConfirmation?,
         on screen: RootScreen,
         setupGateActive: Bool
-    ) -> ReconnectConfirmation? {
+    )
+        -> ReconnectConfirmation? {
         screen == .home && !setupGateActive ? confirmation : nil
     }
 

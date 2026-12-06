@@ -552,9 +552,9 @@ private actor RecordingNotificationPermissionCenter: NotificationPermissionCente
 
 // MARK: - Re-pairing confirms the connection
 
-/// Re-pairing is how a phone reaches its gateway at a new address. Once the
-/// new pairing lands, home says the phone is connected, from the pairing
-/// result alone; a re-pair that opens phone setup lets setup's own page say it.
+// Re-pairing is how a phone reaches its gateway at a new address. Once the
+// new pairing lands, home says the phone is connected, from the pairing
+// result alone; a re-pair that opens phone setup lets setup's own page say it.
 #if canImport(UIKit)
 @MainActor
 extension PhoneSetupAppStoreTests {

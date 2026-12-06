@@ -100,8 +100,8 @@ final class GatewayConnectionStatusTests: XCTestCase {
     }
 
     func testReconnectConfirmationFollowsARepairAndShowsOnlyOnASettledHome() throws {
-        let pairing = Pairing(
-            url: try XCTUnwrap(URL(string: "https://gateway.example.com")),
+        let pairing = try Pairing(
+            url: XCTUnwrap(URL(string: "https://gateway.example.com")),
             token: "t",
             accountId: "local",
             deviceId: "device",

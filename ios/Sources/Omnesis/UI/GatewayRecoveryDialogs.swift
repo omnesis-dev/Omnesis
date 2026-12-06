@@ -49,7 +49,8 @@ extension View {
         tlsMode: PairingTlsMode?,
         onEditAddress: @escaping () -> Void,
         onRepair: @escaping () -> Void
-    ) -> some View {
+    )
+        -> some View {
         modifier(GatewayRecoveryDialogs(
             confirmingRepair: confirmingRepair,
             recovering: recovering,
