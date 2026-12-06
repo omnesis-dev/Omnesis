@@ -152,8 +152,9 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         try await settlePresentation(.document, in: hosting, window: window, name: "hosted-chat-cited-document")
         let readStatus = try await fixture.status()
         XCTAssertEqual(readStatus.documentReads, 1)
-        try DesktopAccessibilityDriver.press("chat-document-done", in: hosting)
-        stage = "detaching the cited sheet before touching the underlying window"
+        stage = "going back from the document page with the keyboard"
+        try goBack(in: window)
+        stage = "returning to the Ask transcript with its sources still open"
         try await settlePresentation(.documentDismissed, in: hosting, window: window, name: "hosted-chat-cited-document-dismissed")
         stage = "closing the actual sources panel and settling its natural window"
         try DesktopAccessibilityDriver.press("chat-sources-close", in: hosting)
@@ -283,35 +284,24 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         }
         var controls: [String: Any] = [:]
         let sources = ["chat-sources-title", "chat-sources-close", "chat-document-fictional-document"]
+        valid = valid && window.attachedSheet == nil
+        func requireInWindow(_ id: String) {
+            let element = elements.first { $0.accessibilityIdentifier() == id }
+            let frame = element?.accessibilityFrame() ?? .zero
+            controls[id] = ["present": element != nil, "frame": rectFacts(frame), "enabled": element?.isAccessibilityEnabled() ?? false]
+            frames.append(frame)
+            valid = valid && finitePositive(frame) && usable.insetBy(dx: -pixel, dy: -pixel).intersects(frame)
+                && screen.insetBy(dx: -pixel, dy: -pixel).intersects(frame)
+        }
         if phase == .document {
-            let sheet = window.attachedSheet
-            valid = valid && sheet?.sheetParent === window && sheet?.isVisible == true
-            if let sheet, let root = sheet.contentView {
-                let sheetUsable = sheet.convertToScreen(sheet.contentLayoutRect)
-                let sheetScreen = sheet.screen?.visibleFrame ?? .zero
-                facts["sheetWindow"] = rectFacts(sheet.frame)
-                facts["sheetUsable"] = rectFacts(sheetUsable)
-                facts["sheetScreen"] = rectFacts(sheetScreen)
-                frames += [sheet.frame, sheetUsable, sheetScreen]
-                valid = valid && finitePositive(sheet.frame) && finitePositive(sheetScreen) && finitePositive(sheetUsable)
-                    && sheetScreen.insetBy(dx: -pixel, dy: -pixel).contains(sheet.frame)
-                let children = try DesktopAccessibilityDriver.elements(in: root)
-                for id in ["chat-document-content", "chat-document-done"] {
-                    let element = children.first { $0.accessibilityIdentifier() == id }
-                    let frame = element?.accessibilityFrame() ?? .zero
-                    controls[id] = [
-                        "present": element != nil,
-                        "frame": rectFacts(frame),
-                        "enabled": element?.isAccessibilityEnabled() ?? false,
-                    ]
-                    frames.append(frame)
-                    valid = valid && finitePositive(frame) && sheetUsable.insetBy(dx: -pixel, dy: -pixel).contains(frame)
-                        && sheetScreen.insetBy(dx: -pixel, dy: -pixel).contains(frame)
-                    if id == "chat-document-done" { valid = valid && element?.isAccessibilityEnabled() == true }
-                }
-            } else { valid = false }
+            // The reader is a page pushed inside the window, not a sheet over it.
+            requireInWindow("chat-document-content")
+            if let content = elements.first(where: { $0.accessibilityIdentifier() == "chat-document-content" }) {
+                let frame = content.accessibilityFrame()
+                valid = valid && usable.insetBy(dx: -pixel, dy: -pixel).contains(NSPoint(x: frame.minX, y: frame.maxY))
+                    && frame.minX >= usable.minX - pixel && frame.maxX <= usable.maxX + pixel
+            }
         } else {
-            valid = valid && window.attachedSheet == nil
             for id in sources {
                 let element = elements.first { $0.accessibilityIdentifier() == id }
                 let frame = element?.accessibilityFrame() ?? .zero
@@ -324,7 +314,8 @@ final class DesktopHostedChatFlowTests: XCTestCase {
                     if id != "chat-sources-title" { valid = valid && element?.isAccessibilityEnabled() == true }
                 }
             }
-            valid = valid && !elements.contains { $0.accessibilityIdentifier() == "chat-document-done" }
+            if phase == .documentDismissed { requireInWindow("chat-transcript") }
+            valid = valid && !elements.contains { $0.accessibilityIdentifier() == "chat-document-content" }
         }
         facts["controls"] = controls
         facts["valid"] = valid
@@ -337,6 +328,16 @@ final class DesktopHostedChatFlowTests: XCTestCase {
             )
         } : []
         return PresentationObservation(valid: valid, frames: normalized, facts: facts)
+    }
+
+    /// Goes back from a page the way a person does from the keyboard: Command-[ sent to the window.
+    private func goBack(in window: NSWindow) throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "[", charactersIgnoringModifiers: "[",
+            isARepeat: false, keyCode: 33
+        ))
+        XCTAssertTrue(window.performKeyEquivalent(with: event), "Command-[ must go back from the document page")
     }
 
     private func finitePositive(_ rect: NSRect) -> Bool {

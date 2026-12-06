@@ -473,6 +473,12 @@ extension View {
     ) -> some View {
         navigationDestination(isPresented: isPresented) {
             content().omnesisTheme().buttonStyle(DesktopButtonStyle())
+                // Escape and Command-[ go back, beside the window's own back button.
+                .onExitCommand { isPresented.wrappedValue = false }
+                .background {
+                    Button("Back") { isPresented.wrappedValue = false }.keyboardShortcut("[", modifiers: .command)
+                        .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
+                }
         }
         .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
             if wasShown, !isShown { onDismiss?() }
