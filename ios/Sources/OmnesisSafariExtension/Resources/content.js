@@ -10708,14 +10708,6 @@ ${code}
     const message = value;
     return message.type === SCREENSHOT_CHECK_TYPE && typeof message.url === "string" && typeof message.contentHash === "string";
   }
-  var SENSITIVE_FIELDS = [
-    'input[type="password"]',
-    '[autocomplete~="one-time-code"]',
-    '[autocomplete*="cc-"]',
-    'input[name*="card" i][name*="number" i]',
-    'input[name*="cvc" i]',
-    'input[name*="cvv" i]'
-  ].join(",");
   var UNTYPED_INPUTS = /* @__PURE__ */ new Set([
     "button",
     "submit",
@@ -10735,11 +10727,21 @@ ${code}
     if (tag === "input") {
       return !UNTYPED_INPUTS.has((element.type || "text").toLowerCase());
     }
-    const editable = element.getAttribute("contenteditable");
-    return editable !== null && editable.toLowerCase() !== "false";
+    for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+      const editable = ancestor.getAttribute("contenteditable")?.toLowerCase();
+      if (editable === "false") return false;
+      if (editable === "" || editable === "true" || editable === "plaintext-only") return true;
+    }
+    return element.isContentEditable === true;
   }
-  function holdsTypedValue(document2) {
-    for (const element of document2.querySelectorAll("input, textarea")) {
+  function* openRoots(root2) {
+    yield root2;
+    for (const element of root2.querySelectorAll("*")) {
+      if (element.shadowRoot) yield* openRoots(element.shadowRoot);
+    }
+  }
+  function holdsTypedValue(root2) {
+    for (const element of root2.querySelectorAll("input, textarea")) {
       const control = element;
       if (element.tagName.toLowerCase() === "input" && UNTYPED_INPUTS.has(control.type)) continue;
       if ((control.value ?? "") !== (control.defaultValue ?? "")) return true;
@@ -10753,12 +10755,16 @@ ${code}
     if (document2.visibilityState !== "visible" || !document2.hasFocus()) {
       return { ok: false, reason: "not-focused" };
     }
-    if (document2.querySelector(SENSITIVE_FIELDS) !== null) {
+    if (hasSensitiveField(document2)) {
       return { ok: false, reason: "sensitive-field" };
     }
-    const active = document2.activeElement;
-    if (active && active !== document2.body && isEditable(active) || holdsTypedValue(document2)) {
-      return { ok: false, reason: "typing" };
+    for (const root2 of openRoots(document2)) {
+      for (const control of root2.querySelectorAll("select, textarea")) {
+        if (isSensitiveInput(control)) return { ok: false, reason: "sensitive-field" };
+      }
+      if (isEditable(root2.activeElement) || holdsTypedValue(root2)) {
+        return { ok: false, reason: "typing" };
+      }
     }
     return { ok: true };
   }
