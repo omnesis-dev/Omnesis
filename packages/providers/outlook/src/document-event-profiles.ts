@@ -15,6 +15,16 @@
 
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
+/**
+ * The Outlook Calendar output revision. Every stored event already carries
+ * the id of its calendar, so the calendar filter reads records of any
+ * revision.
+ */
+export const OUTLOOK_CALENDAR_OUTPUT_REVISION = 2;
+
+/** Profile path of the calendar an Outlook event belongs to. */
+export const OUTLOOK_CALENDAR_FIELD = "extra.calendarId";
+
 export const outlookCalendarDocumentEventProfile: DocumentEventProfile = {
   documentTypes: ["event"],
   // The organizer is recorded as the event's author, invitees as attendees,
@@ -52,6 +62,19 @@ export const outlookCalendarDocumentEventProfile: DocumentEventProfile = {
       type: "string",
       description:
         "RFC 5545 identifier for the event — the same value every system that exposes it uses, including ICS invitations delivered by email. Stable across edits: moving an event changes its time, not this. It is what a condition about one particular event has to be written against, since a title can be shared and a time is the thing being watched for. Opaque: never shown to a person and never parsed for meaning.",
+    },
+    {
+      path: OUTLOOK_CALENDAR_FIELD,
+      type: "string",
+      description:
+        "Graph's own id for the calendar the event lives on. An id stays the same when its calendar is renamed. Opaque: the name is in `calendarName`.",
+      filter: {
+        capability: "membership",
+        minVersion: 0,
+        scope: "global",
+        noun: { one: "calendar", many: "calendars" },
+        picker: "search",
+      },
     },
     {
       path: "extra.calendarName",

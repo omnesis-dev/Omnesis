@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import realOutlook, {
+  OUTLOOK_CALENDAR_FIELD,
   OneDriveSource,
   OutlookCalendarSource,
   validateOneDriveCursor,
 } from "@omnesis/provider-outlook";
-import { defineProvider } from "@omnesis/source-sdk";
+import { defineProvider, withFilterLists } from "@omnesis/source-sdk";
 import { resolveAttachmentConfig } from "@omnesis/core";
 import {
   fakeOAuthFlow,
@@ -96,8 +97,8 @@ export default defineProvider<Record<string, never>>({
       return {
         ...s,
         // The double drives its own cursor; the real source's decoder does not
-        // know it. Inheriting the declaration refuses that cursor on the next tick.
-        contract: undefined,
+        // know it, so only the output revision is inherited.
+        contract: { outputRevision: s.contract?.outputRevision },
         async create({ sourceId, providerId, dataCutoff }) {
           const source = new OutlookCalendarSource(
             async () => "synthetic-token",
@@ -106,11 +107,14 @@ export default defineProvider<Record<string, never>>({
             dataCutoff,
             { graph: syntheticCalendarGraph(loadCalendarEvents()) },
           );
-          return {
-            sync: (cursor) => source.sync(cursor),
-            syncStructured: (cursor) => source.syncStructured(cursor),
-            analyticsSchemas: source.analyticsSchemas,
-          };
+          return withFilterLists(
+            {
+              sync: (cursor) => source.sync(cursor),
+              syncStructured: (cursor) => source.syncStructured(cursor),
+              analyticsSchemas: source.analyticsSchemas,
+            },
+            { [OUTLOOK_CALENDAR_FIELD]: () => source.listCalendarItems() },
+          );
         },
       };
     }

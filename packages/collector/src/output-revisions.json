@@ -164,8 +164,10 @@
     "filters": {}
   },
   "outlook-calendar": {
-    "revision": 1,
-    "filters": {}
+    "revision": 2,
+    "filters": {
+      "extra.calendarId": 0
+    }
   },
   "outlook-email": {
     "revision": 1,

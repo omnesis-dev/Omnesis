@@ -11,7 +11,7 @@ import {
   resolveAttachmentConfig,
   type BrokerCredentialResult,
 } from "@omnesis/core";
-import { defineProvider } from "@omnesis/source-sdk";
+import { defineProvider, withFilterLists } from "@omnesis/source-sdk";
 import {
   MicrosoftProvider,
   discoverAccounts,
@@ -23,7 +23,11 @@ import {
 import { OutlookEmailSource } from "./outlook-email.js";
 import { OneDriveSource } from "./onedrive.js";
 import { OutlookCalendarSource } from "./outlook-calendar.js";
-import { outlookCalendarDocumentEventProfile } from "./document-event-profiles.js";
+import {
+  OUTLOOK_CALENDAR_FIELD,
+  OUTLOOK_CALENDAR_OUTPUT_REVISION,
+  outlookCalendarDocumentEventProfile,
+} from "./document-event-profiles.js";
 import { validateOutlookEmailCursor } from "./outlook-types.js";
 import { validateOneDriveCursor } from "./onedrive-types.js";
 import { outlookIconUrl, oneDriveIconUrl, outlookCalendarIconDataUri } from "./icons.js";
@@ -38,6 +42,7 @@ export {
 export { OutlookEmailSource } from "./outlook-email.js";
 export { OneDriveSource } from "./onedrive.js";
 export { OutlookCalendarSource } from "./outlook-calendar.js";
+export { OUTLOOK_CALENDAR_FIELD } from "./document-event-profiles.js";
 export { OUTLOOK_CALENDAR_EVENTS_TABLE } from "./outlook-calendar-schema.js";
 export { outlookCredentialsSpec } from "./credentials-spec.js";
 export {
@@ -324,7 +329,7 @@ export default defineProvider<MicrosoftContext>({
         imageDataUri: outlookCalendarIconDataUri,
       },
       contract: {
-        outputRevision: 1,
+        outputRevision: OUTLOOK_CALENDAR_OUTPUT_REVISION,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
@@ -341,11 +346,14 @@ export default defineProvider<MicrosoftContext>({
         );
         // Event documents sync alongside the analytics dual-push: an
         // `outlook_calendar_events` table and the synthesized doc↔row edge.
-        return {
-          sync: (cursor) => source.sync(cursor),
-          syncStructured: (cursor) => source.syncStructured(cursor),
-          analyticsSchemas: source.analyticsSchemas,
-        };
+        return withFilterLists(
+          {
+            sync: (cursor) => source.sync(cursor),
+            syncStructured: (cursor) => source.syncStructured(cursor),
+            analyticsSchemas: source.analyticsSchemas,
+          },
+          { [OUTLOOK_CALENDAR_FIELD]: () => source.listCalendarItems() },
+        );
       },
     },
   ],
