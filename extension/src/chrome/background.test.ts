@@ -116,7 +116,7 @@ async function startBackground(
   fetchImpl: typeof fetch,
   initialStorage: Record<string, unknown> = {},
   extraChrome: Record<string, unknown> = {},
-  grants: { screenshots?: boolean } = {},
+  grants: { screenshots?: boolean; permissionReadFailure?: boolean } = {},
 ): Promise<BackgroundHarness> {
   vi.resetModules();
   const storage: Record<string, unknown> = {
@@ -141,7 +141,7 @@ async function startBackground(
   let permissionRemovedListener: ((permissions: { origins?: string[] }) => void) | undefined;
   let hostPermissionGranted = true;
   let permissionRemovalBlocked = false;
-  let permissionReadFails = false;
+  let permissionReadFails = grants.permissionReadFailure ?? false;
   let captureScriptRegistered = false;
   const setBadgeText = vi.fn(async () => undefined);
   const createAlarm = vi.fn();
@@ -248,6 +248,7 @@ async function startBackground(
       },
     },
     scripting: {
+      executeScript: vi.fn(async () => []),
       getRegisteredContentScripts: vi.fn(() =>
         Promise.resolve(
           captureScriptRegistered
@@ -312,6 +313,31 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("MV3 update recovery wiring", () => {
+  it("uses the update event to reattach an existing paired document", async () => {
+    const { storage } = await startBackground(
+      vi.fn(async () => jsonResponse(200, {})) as unknown as typeof fetch,
+      {},
+      { tabs: { query: vi.fn(async () => []) } },
+    );
+    const query = chrome.tabs.query as Mock;
+    query.mockResolvedValue([{ id: 72, url: "https://article.example.org/open" }]);
+    const listeners = (chrome.runtime.onInstalled.addListener as Mock).mock.calls.map(
+      ([callback]) => callback as (details: { reason: string }) => void,
+    );
+    const before = { ...storage };
+    for (const callback of listeners) callback({ reason: "update" });
+    await vi.waitFor(() =>
+      expect(chrome.scripting.executeScript).toHaveBeenCalledWith({
+        target: { tabId: 72, frameIds: [0] },
+        files: ["content.js"],
+      }),
+    );
+    expect(storage[PAIRING_KEY]).toEqual(before[PAIRING_KEY]);
+    expect(storage["omnesis.token.v1"]).toEqual(before["omnesis.token.v1"]);
+  });
 });
 
 describe("MV3 background handoff", () => {
@@ -1976,44 +2002,52 @@ describe("MV3 background restart", () => {
     };
   }
 
-  it("delivers a capture queued before eviction from the next generation's startup drain", async () => {
-    let now = 10_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
-    const outage = vi.fn(async () =>
-      jsonResponse(503, { error: "temporarily unavailable" }),
-    ) as unknown as typeof fetch;
-    const first = await startBackground(outage);
-    const emission = restartEmission("survives-eviction");
-    expect(
-      await sendMessage(first.listener, await boundCapture(emission), {
-        id: "extension-test",
-        tab: { id: 7, url: emission.normalizedUrl },
-      }),
-    ).toEqual({ ok: true, accepted: true });
-    // The gateway refused the delivery, so the item stays queued with a backoff
-    // deadline the first generation asked an alarm to honour.
-    await vi.waitFor(() =>
-      expect(first.createAlarm).toHaveBeenCalledWith(RETRY_DRAIN_ALARM, { when: 11_000 }),
-    );
-    const queued = JSON.parse(String(first.storage[QUEUE_STORAGE_KEY])) as Array<{
-      notBefore: number;
-    }>;
-    expect(queued).toHaveLength(1);
-    expect(queued[0]!.notBefore).toBe(11_000);
+  it.each([false, true])(
+    "delivers a queued capture despite startup permission failure: %s",
+    async (permissionReadFailure) => {
+      let now = 10_000;
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+      const outage = vi.fn(async () =>
+        jsonResponse(503, { error: "temporarily unavailable" }),
+      ) as unknown as typeof fetch;
+      const first = await startBackground(outage);
+      const emission = restartEmission("survives-eviction");
+      expect(
+        await sendMessage(first.listener, await boundCapture(emission), {
+          id: "extension-test",
+          tab: { id: 7, url: emission.normalizedUrl },
+        }),
+      ).toEqual({ ok: true, accepted: true });
+      // The gateway refused the delivery, so the item stays queued with a backoff
+      // deadline the first generation asked an alarm to honour.
+      await vi.waitFor(() =>
+        expect(first.createAlarm).toHaveBeenCalledWith(RETRY_DRAIN_ALARM, { when: 11_000 }),
+      );
+      const queued = JSON.parse(String(first.storage[QUEUE_STORAGE_KEY])) as Array<{
+        notBefore: number;
+      }>;
+      expect(queued).toHaveLength(1);
+      expect(queued[0]!.notBefore).toBe(11_000);
 
-    // The worker is evicted; by the time it is re-spawned the backoff has lapsed.
-    now = 11_000;
-    const healthy = vi.fn(async () =>
-      jsonResponse(200, { ingested: 1, deleted: 0 }),
-    ) as unknown as typeof fetch;
-    const second = await restartBackground(first, healthy);
-    await vi.waitFor(() =>
-      expect(JSON.parse(String(second.storage[QUEUE_STORAGE_KEY])) as unknown[]).toHaveLength(0),
-    );
-    const delivered = documentBodies(healthy as unknown as Mock);
-    expect(delivered.some((body) => body.includes("Restart survives-eviction"))).toBe(true);
-    expect(outage).toHaveBeenCalled();
-  });
+      // The worker is evicted; by the time it is re-spawned the backoff has lapsed.
+      now = 11_000;
+      const healthy = vi.fn(async () =>
+        jsonResponse(200, { ingested: 1, deleted: 0 }),
+      ) as unknown as typeof fetch;
+      const second = await startBackground(healthy, first.storage, {}, { permissionReadFailure });
+      for (const [callback] of (chrome.runtime.onInstalled.addListener as Mock).mock.calls) {
+        callback({ reason: "install" });
+        callback({ reason: "chrome_update" });
+      }
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+      await vi.waitFor(() =>
+        expect(JSON.parse(String(second.storage[QUEUE_STORAGE_KEY])) as unknown[]).toHaveLength(0),
+      );
+      const delivered = documentBodies(healthy as unknown as Mock);
+      expect(delivered.some((body) => body.includes("Restart survives-eviction"))).toBe(true);
+      expect(outage).toHaveBeenCalled();
+    },
+  );
 
   it("keeps a pause set before eviction in force without asking the gateway again", async () => {
     let policy = policyBody();

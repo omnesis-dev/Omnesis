@@ -74,6 +74,7 @@ import {
   readPendingHandoffs,
 } from "./handoff-storage.js";
 import { CapturePermissionCoordinator } from "./permission-coordinator.js";
+import { recoverUpdatedTabs } from "./update-recovery.js";
 import { hasCaptureAccess, syncCaptureContentScript } from "./content-registration.js";
 import { BadgeRefreshCoordinator } from "./badge-refresh.js";
 import {
@@ -1036,13 +1037,15 @@ chrome.runtime.onMessage.addListener(
 // immediate drain so a backlog left by a previous (evicted) generation starts
 // flowing without waiting for the first periodic tick.
 ensureDrainAlarm();
-runEvent(reconcilePermissionWork(permissionCoordinator.reconcile()));
+const permissionReady = reconcilePermissionWork(permissionCoordinator.reconcile());
+runEvent(permissionReady);
+const pairingReady = serializePairingWork(() => migrateLegacyConfig());
 runEvent(
   (async () => {
     try {
       // An install still holding the combined pairing record splits it into
       // the current keys before anything reads the pairing.
-      await serializePairingWork(() => migrateLegacyConfig());
+      await pairingReady;
       await recoverPendingHandoffs();
     } catch {
       // A storage failure in the handoff outbox must not block normal draining.
@@ -1056,6 +1059,21 @@ runEvent(
     }
   })(),
 );
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason !== "update") return;
+  runEvent(
+    recoverUpdatedTabs(reason, {
+      ready: Promise.all([permissionReady, pairingReady]).then(() => undefined),
+      allowed: async () => {
+        const config = await loadConfig();
+        return config !== null && hasExactWebScope(config) && (await hasCaptureAccess());
+      },
+      tabs: () => chrome.tabs.query({}),
+      inject: (tabId) =>
+        chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ["content.js"] }),
+    }),
+  );
+});
 runEvent(refreshBadge());
 
 const notesBackground = installNotesBackground();

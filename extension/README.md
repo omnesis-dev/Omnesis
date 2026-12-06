@@ -159,6 +159,12 @@ certificate.
 `src/storage-keys.test.ts` pins every literal. Renaming one needs a worker-start
 migration in the same commit.
 
+On an extension update, capture recovery waits for pairing migration and verification of the
+existing HTTPS grant before reattaching capture to already-open eligible main frames. Pairing,
+settings and queued uploads remain in place. Incognito, discarded and non-HTTPS tabs are skipped;
+one tab refusing injection does not prevent recovery in the others. An isolated-world bootstrap
+marker keeps one live capture controller when registration and recovery inject the same document.
+
 The Notes and Find workers require `GET /health` reporting both a compatible feature capability and
 `experimental: true`. They persist this verification
 separately from older capability caches. Previously verified notes may still be
