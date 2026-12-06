@@ -116,17 +116,32 @@ struct DesktopModelCapabilityPage: View {
 
     private func row(_ choice: DesktopModelChoice) -> some View {
         let selected = isCurrent(choice)
-        return DesktopListRow(
-            title: choice.model.isEmpty ? choice.title : choice.model,
-            detail: choice.onHost ? "\(choice.provider) · Stays on your library’s computer" : "\(choice.provider) · Sends information to \(choice.provider)",
-            action: selected || applying != nil ? nil : { choose(choice) }
-        ) {
-            if applying == choice.id { ProgressView().controlSize(.small) }
-            else if selected {
-                Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(DesktopTheme.accent)
-                    .accessibilityLabel("In use")
+        return Button { choose(choice) } label: {
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                DesktopProviderMark(
+                    brandId: choice.brandId, symbol: choice.onHost ? "desktopcomputer" : "sparkles", size: 28, context: model.context
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(choice.model.isEmpty ? choice.title : choice.model)
+                        .font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
+                    Text(choice.onHost ? "\(choice.provider) · Stays on your library’s computer" : "\(choice.provider) · Sends information to \(choice.provider)")
+                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                }
+                Spacer(minLength: DesktopDesignTokens.Space.medium)
+                if applying == choice.id { ProgressView().controlSize(.small) }
+                else if selected {
+                    Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(DesktopTheme.accent)
+                        .accessibilityLabel("In use")
+                } else {
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
+                        .accessibilityHidden(true)
+                }
             }
+            .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .disabled(selected || applying != nil)
         .accessibilityIdentifier("model-choice-\(role)-\(choice.id)")
     }
 

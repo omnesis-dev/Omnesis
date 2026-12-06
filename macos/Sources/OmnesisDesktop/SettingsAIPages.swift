@@ -92,7 +92,8 @@ struct DesktopChatGPTSignInPage: View {
                 }
             }
             if let link = flow.verificationUri, let url = URL(string: link) {
-                Button("Open the ChatGPT page again") { store.openBrowser(url) }.buttonStyle(.link)
+                Button("Open the ChatGPT page again", systemImage: "arrow.up.forward.square") { store.openBrowser(url) }
+                    .accessibilityIdentifier("chatgpt-open-page")
             }
         }
     }

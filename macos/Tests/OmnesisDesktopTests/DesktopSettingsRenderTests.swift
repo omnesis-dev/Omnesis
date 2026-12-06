@@ -15,6 +15,33 @@ import XCTest
 final class DesktopSettingsRenderTests: XCTestCase {
     private let size = CGSize(width: 860, height: 900)
 
+    /// Invented logo shapes, one per catalog id, standing in for what `/model-logos/<id>.svg` serves.
+    private static let logos: [String: String] = [
+        "openai": #"<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3"/>"#,
+        "anthropic": #"<path d="M12 3 L21 21 H3 Z" fill="currentColor"/>"#,
+        "google": #"<rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor"/>"#,
+        "groq": #"<path d="M4 12 H20 M12 4 V20" stroke="currentColor" stroke-width="4"/>"#,
+        "mistral": #"<path d="M3 5 H21 V9 H3 Z M3 15 H21 V19 H3 Z" fill="currentColor"/>"#,
+    ]
+
+    override func setUp() async throws {
+        try await super.setUp()
+        for (id, shape) in Self.logos {
+            let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">"# + shape + "</svg>"
+            XCTAssertNotNil(DesktopProviderMarkCache.store(id, svg: Data(svg.utf8)), "The \(id) logo must decode as SVG")
+        }
+    }
+
+    func testLogoIdsFollowTheCatalogAndBuiltInRuntimesKeepTheirSymbol() {
+        XCTAssertEqual(DesktopProviderMark.logoId("codex"), "openai", "A ChatGPT plan carries OpenAI's logo")
+        XCTAssertEqual(DesktopProviderMark.logoId("claude-code"), "anthropic")
+        XCTAssertEqual(DesktopProviderMark.logoId("google"), "google")
+        for runtime in ["", "local", "replay", "typesafe", "http", "none"] {
+            XCTAssertNil(DesktopProviderMark.logoId(runtime), runtime)
+        }
+        XCTAssertTrue(DesktopProviderMarkCache.cached("openai")?.isTemplate == true, "Logos are drawn in the page's ink colour")
+    }
+
     // MARK: Fixtures
 
     private static func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
@@ -186,6 +213,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertTrue(try self.text("Waiting for you to sign in", in: view))
             XCTAssertTrue(try self.text("ABCD-1234", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-cancel", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-open-page", in: view))
             XCTAssertFalse(try self.text("Check again", in: view))
         }
     }
