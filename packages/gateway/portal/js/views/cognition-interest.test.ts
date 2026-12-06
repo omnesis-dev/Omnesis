@@ -235,7 +235,7 @@ describe("InterestTab", () => {
     expect(text()).toContain("Interest ledger on");
     expect(text()).toContain("0 live · 0 superseded · 0 wanted · 0 not wanted · 0 statements");
     expect(text()).not.toContain("waiting for a vector");
-    expect(host.querySelector(".debug-empty").textContent).toBe(interest.EMPTY_LEDGER_TEXT);
+    expect(host.querySelector(".debug-empty").textContent).toBe(interest.emptyLedgerText());
     expect(host.querySelector("table")).toBeNull();
     expect(host.querySelector(".decision-list").textContent).toContain("No suggestion has been judged yet");
     expect(text()).toContain("Withheld suggestions (0)");

@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
+import { formatDate, formatTime, formatNumber } from "../lib/locale-format.js";
 import { annotationLifecycle } from "./knowledge-annotation-state.js";
 import { KnowledgeSubjectContext } from "./knowledge-subject-context.js";
 import { useEffect, useState } from "preact/hooks";
@@ -20,43 +22,47 @@ import { knowledgeHistoryComparisons, KnowledgeHistoryRevision } from "./knowled
 
 export const knowledgePath = (id) => `/portal/debug/brain/knowledge/${encodeURIComponent(id)}`;
 export const knowledgeKinds = [
-  ["", "All knowledge"],
-  ["root", "Life overview"],
-  ["wiki", "Wiki pages"],
-  ["loop", "Loops"],
-  ["doc_annotation", "Document notes"],
-  ["person_annotation", "People notes"],
-  ["observation", "Observations"],
+  ["", "brain.library.allKnowledge"],
+  ["root", "brain.library.lifeOverview"],
+  ["wiki", "brain.library.wikiPages"],
+  ["loop", "brain.library.loops"],
+  ["doc_annotation", "brain.library.documentNotes"],
+  ["person_annotation", "brain.library.peopleNotes"],
+  ["observation", "brain.library.observations"],
 ];
 export const kindLabel = (kind) =>
   ({
-    root: "Life overview",
-    wiki: "Wiki page",
-    loop: "Loop",
-    doc_annotation: "Document note",
-    person_annotation: "Person note",
-    observation: "Observation",
-  })[kind] ?? "Page";
+    root: t("brain.library.lifeOverview"),
+    wiki: t("brain.library.wikiPage"),
+    loop: t("brain.library.loop"),
+    doc_annotation: t("brain.library.documentNote"),
+    person_annotation: t("brain.library.personNote"),
+    observation: t("brain.library.observation"),
+  })[kind] ?? t("brain.library.page");
 export const readable = (value) => String(value ?? "").replaceAll("_", " ");
 export const dateLabel = (value) =>
   value == null
-    ? "Date unavailable"
-    : new Date(value).toLocaleDateString(undefined, {
+    ? t("brain.library.dateUnavailable")
+    : formatDate(value, {
         month: "short",
         day: "numeric",
         year: "numeric",
       });
 export const knowledgeReferenceHref = internalKnowledgeHref;
+export function annotationLifecycleLabels(node) {
+  const keys = {"Superseded": "brain.library.annotation.superseded", "Invalidated": "brain.library.annotation.invalidated", "Withdrawn": "brain.library.annotation.withdrawn"};
+  return annotationLifecycle(node).map((label) => keys[label] ? t(keys[label]) : label);
+}
 export function KnowledgeBadge({ value }) {
   const label =
     {
-      current: "Up to date with linked evidence",
-      stale: "Needs review",
-      verified: "Verified",
-      unverified: "Not verified",
-      rejected: "Not supported",
-      disputed: "Disputed",
-      unsupported: "Unsupported",
+      current: t("brain.library.currentEvidence"),
+      stale: t("brain.library.needsReview"),
+      verified: t("brain.library.verified"),
+      unverified: t("brain.library.notVerified"),
+      rejected: t("brain.library.notSupported"),
+      disputed: t("brain.library.disputed"),
+      unsupported: t("brain.library.unsupported"),
     }[value] ?? readable(value);
   return html`<span
     class=${`kn-badge kn-badge--${["verified"].includes(value) ? "good" : ["stale", "rejected", "disputed"].includes(value) ? "review" : "neutral"}`}
@@ -73,16 +79,16 @@ export function KnowledgeProse({ text, references = {} }) {
 export function KnowledgeContent({ node, references, onClaim, selectedClaim }) {
   const [mode, setMode] = useState("markdown");
   const claims = node.claims ?? [];
-  return html`<section class="kn-document" aria-label="Document content"><div class="kn-content-mode brain-inspector-sections" role="group" aria-label="Content display">
+  return html`<section class="kn-document" aria-label=${t("brain.library.documentContent")}><div class="kn-content-mode brain-inspector-sections" role="group" aria-label=${t("brain.library.contentDisplay")}>
       <${Segmented}
-        options=${[{ value: "markdown", label: "Markdown" }, { value: "raw", label: "Raw" }]}
+        options=${[{ value: "markdown", label: t("brain.library.markdown") }, { value: "raw", label: t("brain.library.raw") }]}
         value=${mode}
         onChange=${setMode}
       />
     </div>
-    ${selectedClaim && !claims.some((claim) => claim.id === selectedClaim) && html`<p class="kn-claim-missing" role="status">The referenced claim is not present in this version of the page.</p>`}
+    ${selectedClaim && !claims.some((claim) => claim.id === selectedClaim) && html`<p class="kn-claim-missing" role="status">${t("brain.library.missingClaim")}</p>`}
     ${mode === "raw"
-      ? html`<pre class="kn-code kn-raw-content" aria-label="Raw Markdown"><code>${node.markdown ?? ""}</code></pre>`
+      ? html`<pre class="kn-code kn-raw-content" aria-label=${t("brain.library.rawMarkdown")}><code>${node.markdown ?? ""}</code></pre>`
       : node.plainText
         ? claimMarkupRanges(node.markdown ?? "", claims).length
           ? html`<${KnowledgeClaimReader}
@@ -93,8 +99,8 @@ export function KnowledgeContent({ node, references, onClaim, selectedClaim }) {
             />`
           : html`<${KnowledgeProse} text=${node.plainText} references=${references} />`
         : html`<div class="kn-empty">
-            <h3>This page is taking shape</h3>
-            <p>Its first synthesis has not been written yet.</p>
+            <h3>${t("brain.library.pageTakingShape")}</h3>
+            <p>${t("brain.library.noFirstSynthesis")}</p>
           </div>`}</section>`;
 }
 export function KnowledgeReviewDecisions({ node }) {
@@ -109,10 +115,10 @@ export function KnowledgeReviewDecisions({ node }) {
     );
     return () => { alive = false; };
   }, [node.id, node.revision, node.metadata?.nextReviewAt, refresh]);
-  return html`<section class="kn-review-decisions" aria-label="Review decisions">
-    <h3>Review decisions</h3>
-    <p class="kn-caption">Historical judgements for this page. Later scheduling changes may determine its next review date.</p>
-    ${state.loading ? html`<p role="status">Loading review decisions…</p>` : state.error ? html`<p role="alert">Review decisions could not be loaded. ${state.error}<button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>Retry review decisions</button></p>` : html`<${DecisionList} decisions=${state.data?.items ?? []} layout="full" showSubject=${false} emptyText="No review judgements recorded." />${state.data?.truncated && html`<p class="kn-caption">Additional recorded checks are not shown.</p>`}`}
+  return html`<section class="kn-review-decisions" aria-label=${t("brain.library.reviewDecisions")}>
+    <h3>${t("brain.library.reviewDecisions")}</h3>
+    <p class="kn-caption">${t("brain.library.historicalJudgements")}</p>
+    ${state.loading ? html`<p role="status">${t("brain.library.loadingReviewDecisions")}</p>` : state.error ? html`<p role="alert">${t("brain.library.reviewDecisionsError", { error: state.error })}<button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.library.retryReviewDecisions")}</button></p>` : html`<${DecisionList} decisions=${state.data?.items ?? []} layout="full" showSubject=${false} emptyText=${t("brain.library.noReviewJudgements")} />${state.data?.truncated && html`<p class="kn-caption">${t("brain.library.additionalChecks")}</p>`}`}
   </section>`;
 }
 
@@ -131,16 +137,16 @@ export function KnowledgeDetail({
   selectedClaim = null,
   onClaim = () => {},
 }) {
-  const lifecycle = annotationLifecycle(node);
+  const lifecycle = annotationLifecycleLabels(node);
   const claims = node.claims ?? [],
     verified = claims.filter((claim) => claim.verification === "verified").length;
   const selectedField =
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("field");
   const tabs = [
-    ["overview", "Overview"],
-    ["connections", "Connections"],
-    ["history", "History"],
-    ["advanced", "Advanced"],
+    ["overview", t("brain.library.overview")],
+    ["connections", t("brain.library.connections")],
+    ["history", t("brain.library.history")],
+    ["advanced", t("brain.library.advanced")],
   ];
   return html`<article class="kn-reader">
     <header class="kn-reader-header">
@@ -150,14 +156,12 @@ export function KnowledgeDetail({
         <span>${kindLabel(node.kind)}</span> ${lifecycle.length ? lifecycle.map((label) => html`<span class="kn-badge">${label}</span>`) : html`<${KnowledgeBadge} value=${node.validity} />`}
       </div>
       <${KnowledgeSubjectContext} node=${node} />
-      ${["wiki", "root", "loop"].includes(node.kind) && html`<div class="kn-review-context"><span>${node.metadata?.nextReviewAt == null ? "Review timing: Automatic" : `Next review: ${new Date(node.metadata.nextReviewAt).toLocaleString()}`}</span></div>`}
+      ${["wiki", "root", "loop"].includes(node.kind) && html`<div class="kn-review-context"><span>${node.metadata?.nextReviewAt == null ? t("brain.library.reviewAutomatic") : t("brain.library.nextReviewAt", { date: `${formatDate(node.metadata.nextReviewAt, { dateStyle: "medium" })} ${formatTime(node.metadata.nextReviewAt)}` })}</span></div>`}
       <p class="kn-caption">
-        ${`Updated ${dateLabel(node.updatedAt)}`}${claims.length && !lifecycle.length
-          ? ` · ${verified} of ${claims.length} claims verified`
-          : ""}
+        ${claims.length && !lifecycle.length ? t("brain.library.updatedVerified", { date: dateLabel(node.updatedAt), count: claims.length, verified: formatNumber(verified), value: formatNumber(claims.length) }) : t("brain.library.updatedAt", { date: dateLabel(node.updatedAt) })}
       </p>
     </header>
-    <div class="kn-tabs brain-inspector-sections" aria-label="Page sections">
+    <div class="kn-tabs brain-inspector-sections" aria-label=${t("brain.library.pageSections")}>
       ${tabs.map(
         ([value, label]) =>
           html`<button
@@ -175,10 +179,7 @@ export function KnowledgeDetail({
       ${activeTab === "overview" &&
       html`${node.validity === "stale" &&
       html`<${KnowledgeStaleNotice} causes=${node.staleCauses} />`}${node.kind === "root" &&
-      html`<p class="kn-root-note">
-        The compact overview your agents use to stay oriented. Details live in the pages it connects
-        to.
-      </p>`}${overviewRenderer ? overviewRenderer(html`<${KnowledgeContent}
+      html`<p class="kn-root-note">${t("brain.library.rootPurpose")}</p>`}${overviewRenderer ? overviewRenderer(html`<${KnowledgeContent}
         key=${node.id} node=${node} references=${references} onClaim=${onClaim} selectedClaim=${selectedClaim}
       />`) : html`<${KnowledgeContent}
         key=${node.id} node=${node} references=${references} onClaim=${onClaim} selectedClaim=${selectedClaim}
@@ -190,18 +191,15 @@ export function KnowledgeDetail({
       />`}
       ${activeTab === "history" &&
       html`<div class="kn-section-intro">
-          <h3>How this page evolved</h3>
-          <p>
-            Previous versions preserve context about earlier understanding. Showing changes for the latest 30
-            saved versions; each comparison shows the changes from its predecessor.
-          </p>
+          <h3>${t("brain.library.pageEvolved")}</h3>
+          <p>${t("brain.library.historyPurpose")}</p>
         </div>
         ${!history.length &&
         !historyLoading &&
         !historyError &&
         html`<div class="kn-empty">
-          <h3>No previous versions</h3>
-          <p>Saved revisions will appear here as this page develops.</p>
+          <h3>${t("brain.library.noPreviousVersions")}</h3>
+          <p>${t("brain.library.revisionsWillAppear")}</p>
         </div>`}
         <div class="kn-timeline">
           ${knowledgeHistoryComparisons(history).map(
@@ -214,42 +212,42 @@ export function KnowledgeDetail({
         </div>`}
       ${activeTab === "advanced" &&
       html`<div class="kn-section-intro">
-          <h3>Under the hood</h3>
-          <p>Exact identifiers and metadata for inspecting the maintenance model.</p>
+          <h3>${t("brain.library.underHood")}</h3>
+          <p>${t("brain.library.exactMetadata")}</p>
         </div>
         ${selectedField &&
-        html`<section class="kn-field-target" aria-label="Referenced field">
-          <h4>Referenced field: ${selectedField}</h4>
+        html`<section class="kn-field-target" aria-label=${t("brain.library.referencedField")}>
+          <h4>${t("brain.library.referencedFieldName", { field: selectedField })}</h4>
           <pre class="kn-code">
 ${JSON.stringify(
               node.canonicalFields?.[selectedField] ??
-                "This field is not available on the current record.",
+                t("brain.library.fieldUnavailable"),
               null,
               2,
             )}</pre
           >
         </section>`}
         <dl class="kn-facts">
-          <dt>Identity</dt>
+          <dt>${t("brain.library.identity")}</dt>
           <dd>${node.id}</dd>
-          <dt>Revision</dt>
-          <dd>Edit ${node.revision} · meaning ${node.meaningRevision}</dd>
-          ${!["wiki", "root", "loop"].includes(node.kind) && html`<dt>Next review</dt>
+          <dt>${t("brain.library.revision")}</dt>
+          <dd>${t("brain.library.revisionMeaning", { edit: formatNumber(node.revision), meaning: formatNumber(node.meaningRevision) })}</dd>
+          ${!["wiki", "root", "loop"].includes(node.kind) && html`<dt>${t("brain.library.nextReview")}</dt>
           <dd>
             ${node.metadata?.nextReviewAt == null
-              ? "No explicit review date"
-              : new Date(node.metadata.nextReviewAt).toLocaleString()}
+              ? t("brain.library.noExplicitReview")
+              : `${formatDate(node.metadata.nextReviewAt, { dateStyle: "medium" })} ${formatTime(node.metadata.nextReviewAt)}`}
           </dd>`}
         </dl>
         ${["wiki", "root", "loop"].includes(node.kind) && html`<${KnowledgeReviewDecisions} key=${node.id} node=${node} />`}
         <section>
-          <h4>Canonical fields and review metadata</h4>
+          <h4>${t("brain.library.fieldsReview")}</h4>
           <pre class="kn-code">
 ${JSON.stringify({ fields: node.canonicalFields, review: node.metadata }, null, 2)}</pre
           >
         </section>
         <section>
-          <h4>Exact claim dependencies</h4>
+          <h4>${t("brain.library.claimDependencies")}</h4>
           <pre class="kn-code">
 ${JSON.stringify({ claims, dependencies: node.dependencies ?? [] }, null, 2)}</pre
           >

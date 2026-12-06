@@ -32,6 +32,7 @@ it("shows flat pending checks without an open gesture and retains the exact boun
   expect(api.getKnowledgePendingWork).toHaveBeenCalledWith({reason:"change",tier:"soon",readiness:"pending_content",limit:20,cursor:undefined});
   expect(host.querySelector("details")).toBeNull();
   expect(host.textContent).toContain("Planning notes");
+  expect(host.textContent).toContain("2023");
   expect(host.textContent).toContain("No recorded judgement is associated with this work");
 });
 it("keeps the default pending disclosure lazy for callers that did not request a flat view", async () => {

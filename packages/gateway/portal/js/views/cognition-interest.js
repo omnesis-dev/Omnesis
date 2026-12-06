@@ -13,6 +13,8 @@
 // Self-contained module (own loader, own formatting) so its host,
 // cognition.js, carries only an import and a mount line.
 
+import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 import { html } from "htm/preact";
 import { useState } from "preact/hooks";
 import { getBrainInterest, probeBrainInterest, undoTask } from "../api.js";
@@ -23,69 +25,68 @@ import { LoadState, Pill, cognitionPath, fmtRel, fmtTs, useLoader } from "./cogn
 // ── Pure helpers (exported for tests) ────────────────────────────────
 
 const SOURCE_LABELS = {
-  task_accepted: "accepted a suggestion",
-  task_created: "created a task",
-  task_ignored: "ignored a suggestion",
-  task_adopt_undone: "undid an adopted task",
-  brief_thumbs_up: "brief item thumbs up",
-  brief_not_interested: "brief item not interested",
-  statement: "said so in the brief",
+  task_accepted: "brain.diagnostics.interest.source.task_accepted",
+  task_created: "brain.diagnostics.interest.source.task_created",
+  task_ignored: "brain.diagnostics.interest.source.task_ignored",
+  task_adopt_undone: "brain.diagnostics.interest.source.task_adopt_undone",
+  brief_thumbs_up: "brain.diagnostics.interest.source.brief_thumbs_up",
+  brief_not_interested: "brain.diagnostics.interest.source.brief_not_interested",
+  statement: "brain.diagnostics.interest.source.statement",
 };
 
 /** What the owner did, in words; an unknown source renders as itself. */
 export function sourceLabel(source) {
-  return SOURCE_LABELS[source] ?? source;
+  return SOURCE_LABELS[source] ? t(SOURCE_LABELS[source]) : source;
+}
+
+function signalKindLabel(kind) {
+  const labels = { task: "brain.diagnostics.interest.kindTask", observation: "brain.diagnostics.interest.kindObservation", statement: "brain.diagnostics.interest.kindStatement" };
+  return labels[kind] ? t(labels[kind]) : kind;
 }
 
 /** The polarity badge: what it says and the colour it wears. */
 export function polarityBadge(signal) {
   if (signal.kind === "statement")
-    return signal.polarity === 1 ? { label: "more", color: "#86efac" } : { label: "less", color: "#fca5a5" };
-  return signal.polarity === 1 ? { label: "wanted", color: "#86efac" } : { label: "not wanted", color: "#fca5a5" };
+    return signal.polarity === 1 ? { label: t("brain.diagnostics.interest.more"), color: "#86efac" } : { label: t("brain.diagnostics.interest.less"), color: "#fca5a5" };
+  return signal.polarity === 1 ? { label: t("brain.diagnostics.interest.wanted"), color: "#86efac" } : { label: t("brain.diagnostics.interest.notWanted"), color: "#fca5a5" };
 }
 
 /** Where a signal's subject lives: its task or its observation, when it has one. */
 export function signalHref(signal) {
-  if (signal.loopId) return { label: "Task", href: internalKnowledgeHref(`loop:${signal.loopId}`) };
+  if (signal.loopId) return { label: t("brain.diagnostics.interest.task"), href: internalKnowledgeHref(`loop:${signal.loopId}`) };
   if (signal.observationId)
-    return { label: "Observation", href: cognitionPath("observations", signal.observationId) };
+    return { label: t("brain.diagnostics.interest.observation"), href: cognitionPath("observations", signal.observationId) };
   return null;
 }
 
 /** "3 signals waiting for a vector", or null when nothing waits. */
 export function backlogLabel(backlog) {
   if (!Number.isInteger(backlog) || backlog <= 0) return null;
-  return `${backlog} ${backlog === 1 ? "signal" : "signals"} waiting for a vector`;
+  return t("brain.diagnostics.interest.backlog", { count: backlog, value: formatNumber(backlog) });
 }
 
 /** "12 live · 3 superseded · 8 wanted · 3 not wanted · 1 statement". */
 export function countsLine(counts) {
   const c = counts ?? {};
   const n = (value) => (Number.isInteger(value) ? value : 0);
-  return [
-    `${n(c.live)} live`,
-    `${n(c.superseded)} superseded`,
-    `${n(c.positive)} wanted`,
-    `${n(c.negative)} not wanted`,
-    `${n(c.statements)} ${n(c.statements) === 1 ? "statement" : "statements"}`,
-  ].join(" · ");
+  return t("brain.diagnostics.interest.counts", { count: n(c.statements), live: formatNumber(n(c.live)), superseded: formatNumber(n(c.superseded)), positive: formatNumber(n(c.positive)), negative: formatNumber(n(c.negative)), statements: formatNumber(n(c.statements)) });
 }
 
 /** "3d" / "today" from an example's age in days. */
 export function ageDaysLabel(ageDays) {
   if (!Number.isInteger(ageDays) || ageDays < 0) return "—";
-  return ageDays === 0 ? "today" : `${ageDays}d ago`;
+  return ageDays === 0 ? t("brain.diagnostics.interest.today") : t("brain.diagnostics.interest.ageDays", { value: formatNumber(ageDays) });
 }
 
 /** Two-decimal similarity, or an em dash. */
 export function similarityLabel(similarity) {
-  return typeof similarity === "number" && Number.isFinite(similarity) ? similarity.toFixed(2) : "—";
+  return typeof similarity === "number" && Number.isFinite(similarity) ? formatNumber(similarity, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
 }
 
 /** "similarity 0.71 by vector" — how the example was matched, when the gateway says. */
 export function similarityText(example) {
-  const basis = example?.basis === "vector" || example?.basis === "words" ? ` by ${example.basis}` : "";
-  return `similarity ${similarityLabel(example?.similarity)}${basis}`;
+  const key = example?.basis === "vector" ? "brain.diagnostics.interest.similarityVector" : example?.basis === "words" ? "brain.diagnostics.interest.similarityWords" : "brain.diagnostics.interest.similarity";
+  return t(key, { value: similarityLabel(example?.similarity) });
 }
 
 /**
@@ -95,14 +96,13 @@ export function similarityText(example) {
  */
 export function probeSections(result) {
   return [
-    { key: "positive", title: "Wanted things like it", items: result?.positive ?? [] },
-    { key: "negative", title: "Did not want things like it", items: result?.negative ?? [] },
-    { key: "statements", title: "Said about things like it", items: result?.statements ?? [] },
+    { key: "positive", title: t("brain.diagnostics.interest.positiveExamples"), items: result?.positive ?? [] },
+    { key: "negative", title: t("brain.diagnostics.interest.negativeExamples"), items: result?.negative ?? [] },
+    { key: "statements", title: t("brain.diagnostics.interest.statementExamples"), items: result?.statements ?? [] },
   ];
 }
 
-export const EMPTY_LEDGER_TEXT =
-  "Accept or ignore a suggestion, or give a brief item a thumbs, to teach Omnesis what you care about.";
+export function emptyLedgerText() { return t("brain.diagnostics.interest.emptyLedger"); }
 
 /** Filters only the loaded ledger; server totals remain separate from this local result. */
 export function filterInterestSignals(signals, query = "", direction = "all") {
@@ -129,36 +129,34 @@ function LookupProbe() {
     );
   };
   return html`<section class="cognition-interest-probe">
-    <h3 class="cognition-section">Try a lookup</h3>
-    <p class="debug-sub" style="margin:0 0 8px;">
-      Type something a gate might judge — a suggested task, a brief item — and see which past reactions it would be shown.
-    </p>
+    <h3 class="cognition-section">${t("brain.diagnostics.interest.lookup")}</h3>
+    <p class="debug-sub" style="margin:0 0 8px;">${t("brain.diagnostics.interest.lookupHelp")}</p>
     <form class="cognition-filters" onSubmit=${run}>
       <input
         class="cognition-interest-probe-input"
         type="text"
-        aria-label="Text to look up"
-        placeholder="e.g. Renew the parking permit before the end of the month"
+        aria-label=${t("brain.diagnostics.interest.lookupText")}
+        placeholder=${t("brain.diagnostics.interest.lookupPlaceholder")}
         value=${text}
         onInput=${(e) => setText(e.currentTarget.value)}
       />
       <button type="submit" class="btn-secondary" disabled=${!text.trim() || probe?.status === "loading"}>
-        ${probe?.status === "loading" ? "Looking…" : "Look up"}
+        ${probe?.status === "loading" ? t("brain.diagnostics.interest.looking") : t("brain.diagnostics.interest.lookUp")}
       </button>
     </form>
     ${probe?.status === "error" && html`<div class="debug-error">⚠️ ${probe.error}</div>`}
     ${probe?.status === "ok" && html`<div class="cognition-interest-probe-result">
       ${probe.result === null
-        ? html`<div class="debug-empty">Nothing in the ledger resembles “${probe.text}”. A gate would judge it without owner interest.</div>`
+        ? html`<div class="debug-empty">${t("brain.diagnostics.interest.emptyLookup", { text: probe.text })}</div>`
         : probeSections(probe.result).map((section) => html`<div key=${section.key}>
-            <h4 class="cognition-interest-probe-title">${section.title} (${section.items.length})</h4>
+            <h4 class="cognition-interest-probe-title">${section.title} (${formatNumber(section.items.length)})</h4>
             ${section.items.length === 0
-              ? html`<p class="cognition-dim">None.</p>`
+              ? html`<p class="cognition-dim">${t("brain.diagnostics.interest.none")}</p>`
               : html`<ul class="cognition-interest-examples">
                   ${section.items.map((example, index) => html`<li key=${index}>
                     <span class="cognition-interest-example-text">${example.text}</span>
                     ${example.note && html`<span class="cognition-dim"> — “${example.note}”</span>`}
-                    <span class="cognition-dim"> · ${example.direction ?? sourceLabel(example.source)} · ${ageDaysLabel(example.ageDays)} · ${similarityText(example)}</span>
+                    <span class="cognition-dim"> · ${example.direction === "more" ? t("brain.diagnostics.interest.more") : example.direction === "less" ? t("brain.diagnostics.interest.less") : example.direction ?? sourceLabel(example.source)} · ${ageDaysLabel(example.ageDays)} · ${similarityText(example)}</span>
                   </li>`)}
                 </ul>`}
           </div>`)}
@@ -171,24 +169,24 @@ function SignalRow({ signal, nowMs }) {
   const link = signalHref(signal);
   return html`<tr class=${signal.supersededAt ? "cognition-interest-superseded" : ""}>
     <td><${Pill} color=${badge.color}>${badge.label}</${Pill}></td>
-    <td>${signal.kind}</td>
+    <td>${signalKindLabel(signal.kind)}</td>
     <td>${sourceLabel(signal.source)}</td>
     <td class="cognition-interest-text">
       <span>${signal.text}</span>
-      <span class="brain-signal-mobile-origin">${signal.kind} · ${sourceLabel(signal.source)} · ${fmtRel(signal.createdAt, nowMs)} · ${signal.embedded ? "vector match available" : "word matching"}</span>
+      <span class="brain-signal-mobile-origin">${signalKindLabel(signal.kind)} · ${sourceLabel(signal.source)} · ${fmtRel(signal.createdAt, nowMs)} · ${signal.embedded ? t("brain.diagnostics.interest.vectorAvailable") : t("brain.diagnostics.interest.wordMatching")}</span>
       ${signal.note && html`<div class="cognition-dim">“${signal.note}”</div>`}
     </td>
     <td title=${fmtTs(signal.createdAt)}>${fmtRel(signal.createdAt, nowMs)}</td>
-    <td class="num" title=${signal.embedded ? "Has its vector" : "No vector yet; matched by words"}>${signal.embedded ? "✓" : "—"}</td>
+    <td class="num" title=${signal.embedded ? t("brain.diagnostics.interest.hasVector") : t("brain.diagnostics.interest.noVector")}>${signal.embedded ? "✓" : "—"}</td>
     <td>
       ${link?.href && html`<a href=${link.href}>${link.label}</a>`}
-      ${signal.supersededAt && html`<div class="cognition-dim" title=${fmtTs(signal.supersededAt)}>superseded ${fmtRel(signal.supersededAt, nowMs)}</div>`}
+      ${signal.supersededAt && html`<div class="cognition-dim" title=${fmtTs(signal.supersededAt)}>${t("brain.diagnostics.interest.supersededAt", { time: fmtRel(signal.supersededAt, nowMs) })}</div>`}
     </td>
   </tr>`;
 }
 
 /**
- * Brain suggestions the gate kept out of Tasks. "Offer again" undoes the
+ * Brain suggestions the gate kept out of Tasks. t("brain.diagnostics.interest.offerAgain") undoes the
  * withholding through the task ledger, so the suggestion appears in Tasks as
  * if the gate had let it through; the list is read again once it lands.
  */
@@ -210,13 +208,11 @@ function WithheldSection({ withheld, nowMs, onChanged }) {
     );
   };
   return html`<section class="cognition-interest-withheld">
-    <h3 class="cognition-section">Withheld suggestions (${withheld.length})</h3>
-    <p class="debug-sub" style="margin:0 0 8px;">
-      Suggestions the gate kept out of Tasks because they resembled things the owner did not want. Offer again puts one in Tasks as a suggestion.
-    </p>
+    <h3 class="cognition-section">${t("brain.diagnostics.interest.withheldCount", { value: formatNumber(withheld.length) })}</h3>
+    <p class="debug-sub" style="margin:0 0 8px;">${t("brain.diagnostics.interest.withheldHelp")}</p>
     ${error && html`<div class="debug-error">⚠️ ${error}</div>`}
     ${withheld.length === 0
-      ? html`<p class="cognition-dim cognition-interest-withheld-empty">Nothing withheld.</p>`
+      ? html`<p class="cognition-dim cognition-interest-withheld-empty">${t("brain.diagnostics.interest.nothingWithheld")}</p>`
       : html`<ul class="cognition-interest-withheld-list">
           ${withheld.map((entry) => html`<li key=${entry.seq} class="cognition-interest-withheld-row">
             <div class="cognition-interest-withheld-body">
@@ -229,7 +225,7 @@ function WithheldSection({ withheld, nowMs, onChanged }) {
               class="btn-secondary cognition-interest-offer"
               disabled=${busySeq !== null}
               onClick=${() => offer(entry)}
-            >${busySeq === entry.seq ? "Offering…" : "Offer again"}</button>
+            >${busySeq === entry.seq ? t("brain.diagnostics.interest.offering") : t("brain.diagnostics.interest.offerAgain")}</button>
           </li>`)}
         </ul>`}
   </section>`;
@@ -249,31 +245,31 @@ export function InterestTab() {
     <${LoadState} loading=${loading} error=${error} onRetry=${reload} />
     ${data && html`
       <p class="debug-sub cognition-interest-status" style="margin:0 0 12px;">
-        <strong>${data.enabled ? "Interest ledger on" : "Interest ledger off"}</strong>
-        ${!data.enabled && html`<span class="cognition-dim"> — nothing is recorded and gates decide without it (brain.interest.enabled)</span>`}
+        <strong>${data.enabled ? t("brain.diagnostics.interest.ledgerOn") : t("brain.diagnostics.interest.ledgerOff")}</strong>
+        ${!data.enabled && html`<span class="cognition-dim">${t("brain.diagnostics.interest.disabledHelp")}</span>`}
         <span class="cognition-dim"> · ${countsLine(data.counts)}</span>
         ${backlog && html`<span class="cognition-interest-backlog"> · ${backlog}</span>`}
-        <button type="button" class="btn-tiny" style="margin-left:8px;" onClick=${reload}>Refresh</button>
+        <button type="button" class="btn-tiny" style="margin-left:8px;" onClick=${reload}>${t("brain.diagnostics.interest.refresh")}</button>
       </p>
-      <nav class="brain-diagnostic-tabs" aria-label="Interest sections">
-        ${[["signals", "Signals", signals.length], ["decisions", "Gate decisions", decisions.length], ["withheld", "Withheld", (data.withheld ?? []).length], ["lookup", "Test a lookup", null]].map(([key, label, count]) => html`<button type="button" aria-pressed=${section === key} onClick=${() => setSection(key)}>${label}${count !== null && html`<span>${count}</span>`}</button>`)}
+      <nav class="brain-diagnostic-tabs" aria-label=${t("brain.diagnostics.interest.sections")}>
+        ${[["signals", t("brain.diagnostics.interest.signalsTab"), signals.length], ["decisions", t("brain.diagnostics.interest.decisionsTab"), decisions.length], ["withheld", t("brain.diagnostics.interest.withheldTab"), (data.withheld ?? []).length], ["lookup", t("brain.diagnostics.interest.lookupTab"), null]].map(([key, label, count]) => html`<button type="button" aria-pressed=${section === key} onClick=${() => setSection(key)}>${label}${count !== null && html`<span>${formatNumber(count)}</span>`}</button>`)}
       </nav>
-      <section class="brain-interest-panel" hidden=${section !== "signals"} aria-label="Interest signals">
-      <div class="brain-diagnostic-toolbar"><label class="brain-diagnostic-search">Search loaded signals<input type="search" value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} placeholder="Subject, reaction, or note" /></label><label>Direction<select value=${direction} onChange=${(event) => setDirection(event.currentTarget.value)}><option value="all">All reactions</option><option value="positive">Wanted / more</option><option value="negative">Not wanted / less</option></select></label><span>${filteredSignals.length} of ${signals.length} loaded</span></div>
-      <h3 class="cognition-section">Signals (${signals.length}${data.counts && signals.length < data.counts.live + data.counts.superseded ? " newest" : ""})</h3>
+      <section class="brain-interest-panel" hidden=${section !== "signals"} aria-label=${t("brain.diagnostics.interest.signals")}>
+      <div class="brain-diagnostic-toolbar"><label class="brain-diagnostic-search">${t("brain.diagnostics.interest.search")}<input type="search" value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} placeholder=${t("brain.diagnostics.interest.searchPlaceholder")} /></label><label>${t("brain.diagnostics.interest.direction")}<select value=${direction} onChange=${(event) => setDirection(event.currentTarget.value)}><option value="all">${t("brain.diagnostics.interest.allReactions")}</option><option value="positive">${t("brain.diagnostics.interest.positiveFilter")}</option><option value="negative">${t("brain.diagnostics.interest.negativeFilter")}</option></select></label><span>${t("brain.diagnostics.interest.loaded", { visible: formatNumber(filteredSignals.length), total: formatNumber(signals.length) })}</span></div>
+      <h3 class="cognition-section">${t(data.counts && signals.length < data.counts.live + data.counts.superseded ? "brain.diagnostics.interest.signalsNewest" : "brain.diagnostics.interest.signalsCount", { value: formatNumber(signals.length) })}</h3>
       ${filteredSignals.length === 0
-        ? html`<div class="debug-empty">${signals.length ? "No loaded signals match these filters." : EMPTY_LEDGER_TEXT}${signals.length > 0 && html`<button class="kn-button" onClick=${() => { setQuery(""); setDirection("all"); }}>Clear filters</button>`}</div>`
-        : html`<div class="portal-table-wrap brain-ledger-scroll" role="region" aria-label="Recorded interest signals" tabindex="0">
+        ? html`<div class="debug-empty">${signals.length ? t("brain.diagnostics.interest.noMatches") : emptyLedgerText()}${signals.length > 0 && html`<button class="kn-button" onClick=${() => { setQuery(""); setDirection("all"); }}>${t("brain.diagnostics.interest.clearFilters")}</button>`}</div>`
+        : html`<div class="portal-table-wrap brain-ledger-scroll" role="region" aria-label=${t("brain.diagnostics.interest.recordedSignals")} tabindex="0">
             <table class="debug-table cognition-interest-table">
               <thead>
                 <tr>
-                  <th>Reaction</th>
-                  <th>Kind</th>
-                  <th>How</th>
-                  <th>What it was about</th>
-                  <th>When</th>
-                  <th class="num" title="Has its vector">Vector</th>
-                  <th>Where</th>
+                  <th>${t("brain.diagnostics.interest.reaction")}</th>
+                  <th>${t("brain.diagnostics.interest.kind")}</th>
+                  <th>${t("brain.diagnostics.interest.how")}</th>
+                  <th>${t("brain.diagnostics.interest.subject")}</th>
+                  <th>${t("brain.diagnostics.interest.when")}</th>
+                  <th class="num" title=${t("brain.diagnostics.interest.hasVector")}>${t("brain.diagnostics.interest.vector")}</th>
+                  <th>${t("brain.diagnostics.interest.where")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -282,19 +278,17 @@ export function InterestTab() {
             </table>
           </div>`}
       </section>
-      <section class="brain-interest-panel" hidden=${section !== "decisions"} aria-label="Suggestion gate decisions">
-      <h3 class="cognition-section">Suggestion gate decisions (${decisions.length})</h3>
-      <p class="debug-sub" style="margin:0 0 8px;">
-        How the decision model judged each new Brain suggestion against these reactions: withheld, suggested or adopted.
-      </p>
+      <section class="brain-interest-panel" hidden=${section !== "decisions"} aria-label=${t("brain.diagnostics.interest.gateDecisions")}>
+      <h3 class="cognition-section">${t("brain.diagnostics.interest.decisionsCount", { value: formatNumber(decisions.length) })}</h3>
+      <p class="debug-sub" style="margin:0 0 8px;">${t("brain.diagnostics.interest.decisionsHelp")}</p>
       <${DecisionList}
         decisions=${decisions}
         showSubject=${false}
-        emptyText="No suggestion has been judged yet. The gate asks only when the ledger holds something the suggestion resembles."
+        emptyText=${t("brain.diagnostics.interest.emptyDecisions")}
       />
       </section>
-      <section class="brain-interest-panel" hidden=${section !== "withheld"} aria-label="Withheld suggestions"><${WithheldSection} withheld=${data.withheld ?? []} nowMs=${nowMs} onChanged=${reload} /></section>
-      <section class="brain-interest-panel" hidden=${section !== "lookup"} aria-label="Test an interest lookup"><${LookupProbe} /></section>
+      <section class="brain-interest-panel" hidden=${section !== "withheld"} aria-label=${t("brain.diagnostics.interest.withheld")}><${WithheldSection} withheld=${data.withheld ?? []} nowMs=${nowMs} onChanged=${reload} /></section>
+      <section class="brain-interest-panel" hidden=${section !== "lookup"} aria-label=${t("brain.diagnostics.interest.testLookup")}><${LookupProbe} /></section>
     `}
   </div>`;
 }

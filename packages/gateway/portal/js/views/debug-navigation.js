@@ -2,69 +2,70 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 import { useEffect, useRef } from "preact/hooks";
 import { navigate } from "../lib/router.js";
 
-const brain = (key, label) => ({ key: `brain/${key}`, label, feature: "brain", experimental: true });
+const brain = (key, labelKey) => ({ key: `brain/${key}`, labelKey, feature: "brain", experimental: true });
 const GROUPS = [
   {
     key: "brain",
-    label: "Brain",
+    labelKey: "brain.navigation.brain",
     items: [
-      brain("overview", "Overview"),
-      brain("knowledge", "Library"),
-      { key: "calendar", label: "Timeline" },
-      brain("runs", "Agent runs"),
-      brain("observations", "Observations"),
-      brain("interest", "Interest"),
-      brain("maintenance", "Maintenance"),
-      brain("bootstrap", "Discovery"),
-      brain("calibration", "Confidence & feedback"),
-      brain("notes", "Behavioral notes"),
+      brain("overview", "brain.navigation.overview"),
+      brain("knowledge", "brain.navigation.library"),
+      { key: "calendar", labelKey: "brain.navigation.timeline" },
+      brain("runs", "brain.navigation.runs"),
+      brain("observations", "brain.navigation.observations"),
+      brain("interest", "brain.navigation.interest"),
+      brain("maintenance", "brain.navigation.maintenance"),
+      brain("bootstrap", "brain.navigation.discovery"),
+      brain("calibration", "brain.navigation.confidence"),
+      brain("notes", "brain.navigation.notes"),
     ],
   },
   {
     key: "system",
-    label: "System",
+    labelKey: "brain.navigation.system",
     items: [
-      { key: "doctor", label: "Health" },
-      { key: "metrics", label: "Metrics" },
-      { key: "background-jobs", label: "Gateway jobs" },
-      { key: "watch", label: "Watch runtime", feature: "watches", experimental: true },
+      { key: "doctor", labelKey: "brain.navigation.health" },
+      { key: "metrics", labelKey: "brain.navigation.metrics" },
+      { key: "background-jobs", labelKey: "brain.navigation.gatewayJobs" },
+      { key: "watch", labelKey: "brain.navigation.watch", feature: "watches", experimental: true },
     ],
   },
   {
     key: "data",
-    label: "Data tools",
+    labelKey: "brain.navigation.dataTools",
     items: [
-      { key: "data", label: "Tables" },
-      { key: "sql", label: "SQL" },
-      { key: "graph", label: "Document graph" },
+      { key: "data", labelKey: "brain.navigation.tables" },
+      { key: "sql", labelKey: "brain.navigation.sql" },
+      { key: "graph", labelKey: "brain.navigation.documentGraph" },
     ],
   },
 ];
 
 const TOP_LEVEL_TABS = [
-  { key: "doctor", label: "Health" },
-  { key: "metrics", label: "Metrics" },
-  { key: "background-jobs", label: "Jobs" },
-  { key: "watch", label: "Watch runtime" },
-  { key: "data", label: "Tables" },
-  { key: "sql", label: "SQL" },
-  { key: "graph", label: "Graph" },
+  { key: "doctor", labelKey: "brain.navigation.health" },
+  { key: "metrics", labelKey: "brain.navigation.metrics" },
+  { key: "background-jobs", labelKey: "brain.navigation.jobs" },
+  { key: "watch", labelKey: "brain.navigation.watch" },
+  { key: "data", labelKey: "brain.navigation.tables" },
+  { key: "sql", labelKey: "brain.navigation.sql" },
+  { key: "graph", labelKey: "brain.navigation.graph" },
 ];
 
 const BRAIN_VIEW_GROUPS = [
-  { label: "Activity", keys: ["brain/overview", "brain/runs", "calendar"] },
-  { label: "Knowledge", keys: ["brain/knowledge", "brain/maintenance", "brain/bootstrap"] },
-  { label: "Learning", keys: ["brain/observations", "brain/interest", "brain/calibration", "brain/notes"] },
+  { labelKey: "brain.navigation.activity", keys: ["brain/overview", "brain/runs", "calendar"] },
+  { labelKey: "brain.navigation.knowledge", keys: ["brain/knowledge", "brain/maintenance", "brain/bootstrap"] },
+  { labelKey: "brain.navigation.learning", keys: ["brain/observations", "brain/interest", "brain/calibration", "brain/notes"] },
 ];
 
 export function debugNavigation(experimental, tab, cognitionTab, lab = { brain: experimental, watches: experimental }) {
   const groups = GROUPS.map((group) => ({
     ...group,
-    label: group.key === "brain" && !(experimental && lab.brain) ? "Timeline" : group.label,
-    items: group.items.filter((item) => !item.experimental || (experimental && lab[item.feature] === true)),
+    label: group.key === "brain" && !(experimental && lab.brain) ? t("brain.navigation.timeline") : t(group.labelKey),
+    items: group.items.filter((item) => !item.experimental || (experimental && lab[item.feature] === true)).map((item) => ({ ...item, label: t(item.labelKey) })),
   })).filter((group) => group.items.length);
   const requested = cognitionTab === "memory" ? "notes" : cognitionTab === "loops" ? "knowledge" : cognitionTab === "scheduled" ? "runs" : cognitionTab || "overview";
   const section = GROUPS.some((group) =>
@@ -80,8 +81,8 @@ export function debugNavigation(experimental, tab, cognitionTab, lab = { brain: 
   const brainEnabled = experimental && lab.brain === true;
   const tabs = [
     ...TOP_LEVEL_TABS.filter((item) => available.has(item.key)),
-    brainEnabled ? { key: "brain", label: "Brain", target: "brain/overview" } : { key: "calendar", label: "Timeline" },
-  ];
+    brainEnabled ? { key: "brain", labelKey: "brain.navigation.brain", target: "brain/overview" } : { key: "calendar", labelKey: "brain.navigation.timeline" },
+  ].map((item) => ({ ...item, label: t(item.labelKey) }));
   return { groups, active, key, tabs };
 }
 
@@ -96,7 +97,7 @@ export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTa
   const tabsRef = useRef(null);
   const directoryRef = useRef(null);
   const summaryRef = useRef(null);
-  const label = "Brain";
+  const label = t("brain.navigation.brain");
   const current = active.items.find((item) => item.key === key) ?? active.items[0];
   const brainVisible = active.key === "brain" && experimental && lab.brain === true;
   const activeTabKey = brainVisible ? "brain" : key;
@@ -104,7 +105,7 @@ export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTa
     ? BRAIN_VIEW_GROUPS
     : [{ label: null, keys: active.items.map((item) => item.key) }]
   ).map((group) => ({
-    label: group.label,
+    label: group.labelKey ? t(group.labelKey) : null,
     items: group.keys.map((itemKey) => active.items.find((item) => item.key === itemKey)).filter(Boolean),
   }));
 
@@ -145,7 +146,7 @@ export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTa
   }
 
   return html`<header class="debug-navigation">
-    <nav ref=${tabsRef} aria-label="Debug areas" class="config-tabs debug-area-tabs">
+    <nav ref=${tabsRef} aria-label=${t("brain.navigation.areas")} class="config-tabs debug-area-tabs">
       ${tabs.map((item) => html`<a key=${item.key}
         class=${`config-tab${item.key === activeTabKey ? " active" : ""}`}
         aria-current=${item.key === activeTabKey ? "true" : undefined}
@@ -153,14 +154,14 @@ export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTa
         onClick=${(event) => follow(event, item.target ?? item.key)}>${item.label}</a>`)}
     </nav>
     ${brainVisible && html`<div class="debug-context-bar">
-      <p class="debug-location" aria-label="Current debug location">
+      <p class="debug-location" aria-label=${t("brain.navigation.location")}>
         ${label !== current.label && html`<span>${label}</span><span aria-hidden="true">/</span>`}
         <strong>${current.label}</strong>
       </p>
       ${status}
       <details ref=${directoryRef} class=${`debug-directory${brainVisible ? " debug-directory--brain" : ""}`}>
-        <summary ref=${summaryRef}>Browse ${label}<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></summary>
-        <nav class="debug-directory-panel" aria-label=${`${active.label} views`}>
+        <summary ref=${summaryRef}>${t("brain.navigation.browse", { area: label })}<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></summary>
+        <nav class="debug-directory-panel" aria-label=${t("brain.navigation.views", { area: active.label })}>
           ${viewGroups.map((group) => html`<div key=${group.label ?? active.key} class="debug-directory-group">
             ${group.label && html`<h2>${group.label}</h2>`}
             ${group.items.map((item) => html`<a key=${item.key} class=${key === item.key ? "is-active" : ""}

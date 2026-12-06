@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
+import { formatDate, formatTime, formatNumber } from "../lib/locale-format.js";
 import { useState } from "preact/hooks";
 import { PrivacyPolicyDiff } from "./policies/policy.js";
 
@@ -21,33 +23,33 @@ export function knowledgeRevisionText(revision) {
 export function KnowledgeHistoryRevision({ revision, previous }) {
   const [page, setPage] = useState(0);
   const placementStatus = revision.diff?.placementAssessment?.status;
-  const placementLabel = placementStatus === "integrated" ? "connected"
-    : placementStatus === "standalone" ? "standalone"
-      : placementStatus === "deferred" ? "deferred" : null;
+  const placementLabel = placementStatus === "integrated" ? t("brain.library.connected")
+    : placementStatus === "standalone" ? t("brain.library.standalone")
+      : placementStatus === "deferred" ? t("brain.library.deferred") : null;
   const before = knowledgeRevisionText(previous);
   const after = knowledgeRevisionText(revision);
   return html`<section class="kn-revision">
     <header>
-      <h4>Version ${revision.revision}</h4>
-      <time>${new Date(revision.createdAt).toLocaleString()}</time>
+      <h4>${t("brain.library.versionNumber", { value: formatNumber(revision.revision) })}</h4>
+      <time>${formatDate(revision.createdAt, { dateStyle: "medium" })} ${formatTime(revision.createdAt)}</time>
     </header>
     <p class="kn-caption">
-      ${`${revision.diff?.changedClaimIds?.length ?? 0} claim${revision.diff?.changedClaimIds?.length === 1 ? "" : "s"} changed`}
-      · ${revision.validity === "stale" ? "Needed review" : "Current when saved"}
-      ${placementLabel ? ` · Placement: ${placementLabel}` : null}
+      ${t("brain.library.claimsChanged", { count: revision.diff?.changedClaimIds?.length ?? 0, value: formatNumber(revision.diff?.changedClaimIds?.length ?? 0) })}
+      · ${revision.validity === "stale" ? t("brain.library.neededReview") : t("brain.library.currentWhenSaved")}
+      ${placementLabel ? t("brain.library.placement", { placement: placementLabel }) : null}
     </p>
     <div class="kn-revision-diff">
-      <p class="kn-caption">${previous === null ? "Initial version" : `Changes from version ${revision.previousRevision}`}</p>
+      <p class="kn-caption">${previous === null ? t("brain.library.initialVersion") : t("brain.library.changesFrom", { value: formatNumber(revision.previousRevision) })}</p>
       ${previous === undefined
-        ? html`<p class="kn-caption">The preceding version is no longer available for comparison.</p>`
+        ? html`<p class="kn-caption">${t("brain.library.missingPredecessor")}</p>`
         : before === after
-          ? html`<p class="kn-caption">No title or text changes in this version.</p>`
+          ? html`<p class="kn-caption">${t("brain.library.noTextChanges")}</p>`
           : html`<${PrivacyPolicyDiff}
               before=${before}
               after=${after}
               page=${page}
               onPage=${setPage}
-              label=${`Changes in version ${revision.revision}`}
+              label=${t("brain.library.changesIn", { value: formatNumber(revision.revision) })}
             />`}
     </div>
   </section>`;

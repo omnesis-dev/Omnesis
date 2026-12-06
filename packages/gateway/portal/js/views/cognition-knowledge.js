@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 import { BrainSplitView, InspectorClose } from "./cognition-layout.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 import { KnowledgeInfiniteScroll } from "./knowledge-infinite-scroll.js";
-import { annotationLifecycle } from "./knowledge-annotation-state.js";
 import { useEffect, useState, useRef } from "preact/hooks";
 import {
   getKnowledgeLibrary,
@@ -16,6 +17,7 @@ import {
 } from "../api.js";
 import {
   KnowledgeDetail,
+  annotationLifecycleLabels,
   knowledgePath,
   knowledgeKinds,
   kindLabel,
@@ -68,26 +70,38 @@ export function navigateKnowledgeSelection(event) {
   navigate(event.currentTarget.getAttribute("href"));
 }
 
+const LIBRARY_STATE_LABELS = {"open": "brain.library.status.open", "snoozed": "brain.library.status.snoozed", "done": "brain.library.status.done", "dismissed": "brain.library.status.dismissed", "decayed": "brain.library.status.decayed", "deleted": "brain.library.status.deleted", "live": "brain.library.status.live", "held": "brain.library.status.held", "shipped": "brain.library.status.shipped", "dropped": "brain.library.status.dropped", "active": "brain.library.status.active", "resolved": "brain.library.status.resolved", "retired": "brain.library.status.retired"};
+function localizedLibraryState(node) {
+  const key = LIBRARY_STATE_LABELS[node.canonicalFields?.state];
+  if (!key) return libraryStateLabel(node);
+  const state = t(key);
+  return node.libraryType === "retired-loop" ? t("brain.library.retiredState", { state }) : state;
+}
+function libraryFilterLabel(kind, value, fallback) {
+  if (value === "all") return t(kind === "observation" ? "brain.library.status.allObservations" : "brain.library.status.allOutcomes");
+  return LIBRARY_STATE_LABELS[value] ? t(LIBRARY_STATE_LABELS[value]) : fallback;
+}
+
 /** Compact catalogue row; canonical subject links remain siblings of the selection link. */
 export function PageCard({ node, selectedId, kind, status }) {
-  const lifecycle = annotationLifecycle(node);
+  const lifecycle = annotationLifecycleLabels(node);
   const annotationNote = ["person_annotation", "doc_annotation"].includes(node.kind);
   const canonical = ["loop", "observation"].includes(node.kind);
-  const state = canonical ? libraryStateLabel(node) : lifecycle.join(" · ") || (node.validity === "stale" ? "Needs review" : node.validity === "current" ? "Current" : "");
+  const state = canonical ? localizedLibraryState(node) : lifecycle.join(" · ") || (node.validity === "stale" ? t("brain.library.needsReview") : node.validity === "current" ? t("brain.library.current") : "");
   const summary = preview(node.plainText);
   const classes = `kn-card kn-catalog-row ${selectedId === node.id ? "is-selected" : ""}`;
   const content = html`<span class="kn-row-main">
-      <h3 title=${node.title}><${KnowledgeIcon} kind=${node.kind} />${node.title || "Untitled entry"}</h3>
+      <h3 title=${node.title}><${KnowledgeIcon} kind=${node.kind} />${node.title || t("brain.library.untitledEntry")}</h3>
       ${summary && html`<span class="kn-row-preview" title=${summary}>${summary.slice(0, 160)}</span>`}
     </span>
     <span class="kn-row-kind">${kindLabel(node.kind)}</span>
-    <span class=${`kn-row-state${node.validity === "stale" || lifecycle.length ? " kn-row-state--review" : ""}`}>${state || "—"}${canonical && node.validity === "stale" && html`<span class="kn-row-review">Needs review</span>`}</span>
+    <span class=${`kn-row-state${node.validity === "stale" || lifecycle.length ? " kn-row-state--review" : ""}`}>${state || "—"}${canonical && node.validity === "stale" && html`<span class="kn-row-review">${t("brain.library.needsReview")}</span>`}</span>
     <span class="kn-row-context">
-      ${node.kind === "loop" && html`${node.canonicalFields?.deadline && html`<span>${loopDeadlineLabel(node.canonicalFields.deadline)}</span>`}${typeof node.canonicalFields?.importance === "number" && html`<span>Importance ${Math.round(node.canonicalFields.importance * 100)}%</span>`}`}
+      ${node.kind === "loop" && html`${node.canonicalFields?.deadline && html`<span>${loopDeadlineLabel(node.canonicalFields.deadline)}</span>`}${typeof node.canonicalFields?.importance === "number" && html`<span>${t("brain.library.importance", { value: formatNumber(Math.round(node.canonicalFields.importance * 100)) })}</span>`}`}
       ${node.kind === "observation" && node.canonicalFields?.closeReason && html`<span>${readable(node.canonicalFields.closeReason)}</span>`}
       <${RetirementMetadata} node=${node} />
     </span>
-    <time class="kn-card-date" title=${node.kind === "observation" ? `Created ${dateLabel(node.canonicalFields?.createdAt)}` : `Updated ${dateLabel(node.updatedAt)}`}>
+    <time class="kn-card-date" title=${node.kind === "observation" ? t("brain.library.createdAt", { date: dateLabel(node.canonicalFields?.createdAt) }) : t("brain.library.updatedAt", { date: dateLabel(node.updatedAt) })}>
       ${dateLabel(node.kind === "observation" ? node.canonicalFields?.createdAt : node.updatedAt)}
     </time>`;
   const link = html`<a class=${annotationNote ? "kn-card-link kn-catalog-link" : `${classes} kn-catalog-link`}
@@ -303,67 +317,67 @@ export function KnowledgeTab({ selectedId, developer = false }) {
   return html`<div class=${`knowledge-library kn-library-page ${selectedId ? "has-selection" : ""}${showSummaries ? " kn-show-summaries" : ""}`}>
     <header class="kn-header">
       <div>
-        <h1>Knowledge library</h1>
-        <p>Inspect maintained understanding, claim evidence, and the history behind each entry.</p>
+        <h1>${t("brain.library.title")}</h1>
+        <p>${t("brain.library.description")}</p>
       </div>
     </header>
         <div class="kn-library-tools">
-          <label class="kn-search"><span>Search</span><input
+          <label class="kn-search"><span>${t("brain.library.search")}</span><input
               type="search"
-              aria-label="Search entries"
-              placeholder="Search entries…"
+              aria-label=${t("brain.library.searchEntries")}
+              placeholder=${t("brain.library.searchPlaceholder")}
               aria-describedby=${query && page.hasMore ? "kn-search-scope" : undefined}
               value=${query}
               onInput=${(event) => setQuery(event.target.value)}
           /></label>
           <div class="kn-filters">
-            <label class="kn-filter-control"><span>Type</span><select class="kn-type-select"
-              aria-label="Knowledge type"
+            <label class="kn-filter-control"><span>${t("brain.library.type")}</span><select class="kn-type-select"
+              aria-label=${t("brain.library.knowledgeType")}
               value=${kind}
               onChange=${(event) => selectKind(event.target.value)}
             >
               ${knowledgeKinds.map(
-                ([value, label]) => html`<option value=${value}>${label}</option>`,
+                ([value, label]) => html`<option value=${value}>${t(label)}</option>`,
               )}</select></label>${!["loop", "observation"].includes(kind) &&
-            html`<label class="kn-filter-control"><span>Status</span><select
-              aria-label="Page status"
+            html`<label class="kn-filter-control"><span>${t("brain.library.status")}</span><select
+              aria-label=${t("brain.library.pageStatus")}
               value=${validity}
               onChange=${(event) => selectValidity(event.target.value)}
             >
-              <option value="">Any status</option>
-              <option value="current">Up to date with linked evidence</option>
-              <option value="stale">Needs review</option>
+              <option value="">${t("brain.library.anyStatus")}</option>
+              <option value="current">${t("brain.library.currentEvidence")}</option>
+              <option value="stale">${t("brain.library.needsReview")}</option>
             </select></label>`}
-            ${["loop", "observation"].includes(kind) && html`<label class="kn-filter-control"><span>Status</span><select
-                aria-label=${kind === "observation" ? "Observation status" : "Loop status"}
+            ${["loop", "observation"].includes(kind) && html`<label class="kn-filter-control"><span>${t("brain.library.status")}</span><select
+                aria-label=${kind === "observation" ? t("brain.library.observationStatus") : t("brain.library.loopStatus")}
                 value=${loopState}
                 onChange=${(event) => selectStatus(event.target.value)}
-              >${libraryStatusOptions(kind).map(([value, label]) => html`<option value=${value}>${label}</option>`)}</select></label>`}
-            ${kind === "loop" && html`<label class="kn-filter-control kn-sort-control"><span>Sort</span><select
-                aria-label="Sort loops"
+              >${libraryStatusOptions(kind).map(([value, label]) => html`<option value=${value}>${libraryFilterLabel(kind, value, label)}</option>`)}</select></label>`}
+            ${kind === "loop" && html`<label class="kn-filter-control kn-sort-control"><span>${t("brain.library.sort")}</span><select
+                aria-label=${t("brain.library.sortLoops")}
                 value=${loopSort}
                 onChange=${(event) => setLoopSort(event.target.value)}
               >
-                <option value="updated">Recently updated</option>
-                <option value="deadline">Soonest deadline</option>
-                <option value="importance">Highest importance</option>
+                <option value="updated">${t("brain.library.recentlyUpdated")}</option>
+                <option value="deadline">${t("brain.library.soonestDeadline")}</option>
+                <option value="importance">${t("brain.library.highestImportance")}</option>
               </select></label>`}
           </div>
-          ${!selectedId && html`<button class="kn-button kn-summary-toggle" aria-pressed=${showSummaries} onClick=${() => setShowSummaries((value) => !value)}>Show summaries</button>`}
+          ${!selectedId && html`<button class="kn-button kn-summary-toggle" aria-pressed=${showSummaries} onClick=${() => setShowSummaries((value) => !value)}>${t("brain.library.showSummaries")}</button>`}
         </div>
-    <div class="kn-catalog-status"><p class="kn-caption" role="status">${page.loaded ? html`<strong>${filtered.length}</strong> ${query ? (filtered.length === 1 ? "matching entry" : "matching entries") : (filtered.length === 1 ? "entry" : "entries")}${page.hasMore ? " · more available" : ""}` : error ? "Entries unavailable" : "Loading entries…"}</p>
-      ${query && page.hasMore && html`<p class="kn-caption" id="kn-search-scope">Search covers this part of the library. Continue scrolling to include more entries.</p>`}
+    <div class="kn-catalog-status"><p class="kn-caption" role="status">${page.loaded ? t(query ? (page.hasMore ? "brain.library.matchingCountMore" : "brain.library.matchingCount") : (page.hasMore ? "brain.library.entryCountMore" : "brain.library.entryCount"), { count: filtered.length, value: formatNumber(filtered.length) }) : error ? t("brain.library.entriesUnavailable") : t("brain.library.loadingEntries")}</p>
+      ${query && page.hasMore && html`<p class="kn-caption" id="kn-search-scope">${t("brain.library.searchScope")}</p>`}
     </div>
     <${BrainSplitView} selected=${Boolean(selectedId)} className="kn-workspace" frameRef=${workspaceRef}>
-      <aside class="kn-library" aria-label="Knowledge library">
+      <aside class="kn-library" aria-label=${t("brain.library.title")}>
         ${error &&
         html`<div class="kn-error" role="alert">
-          <strong>Knowledge could not be loaded</strong>
+          <strong>${t("brain.library.libraryError")}</strong>
           <p>${error}</p>
-          <button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>Retry</button>
+          <button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.library.retry")}</button>
         </div>`}
-        <div class="kn-catalog-head" aria-hidden="true"><span>Entry</span><span>Type</span><span>State</span><span>Context</span><span>Updated / created</span></div>
-        <nav class="kn-card-list" aria-label="Knowledge pages" ref=${listRef}>
+        <div class="kn-catalog-head" aria-hidden="true"><span>${t("brain.library.entry")}</span><span>${t("brain.library.type")}</span><span>${t("brain.library.state")}</span><span>${t("brain.library.context")}</span><span>${t("brain.library.updatedCreated")}</span></div>
+        <nav class="kn-card-list" aria-label=${t("brain.library.pages")} ref=${listRef}>
           ${filtered.map(
             (node) =>
               html`<${PageCard}
@@ -376,18 +390,18 @@ export function KnowledgeTab({ selectedId, developer = false }) {
           )}${loading &&
           html`<div class="kn-loading" role="status">
             <span></span><span></span>
-            <p>Loading your knowledge…</p>
+            <p>${t("brain.library.loadingKnowledge")}</p>
           </div>`}${!loading &&
           !error &&
           !filtered.length &&
           html`<div class="kn-empty kn-empty-small">
             <h3>
-              ${query || validity || kind ? "No matching entries" : "Your knowledge starts here"}
+              ${query || validity || kind ? t("brain.library.noMatching") : t("brain.library.startsHere")}
             </h3>
             <p>
               ${query || validity || kind
-                ? "Clear the search and filters, or continue scrolling to include more entries."
-                : "As the Brain learns from your sources, its pages and notes will appear here."}
+                ? t("brain.library.clearAdvice")
+                : t("brain.library.firstEntries")}
             </p>
             ${(query || validity || kind) &&
             html`<button
@@ -405,17 +419,15 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                   `${window.location.pathname}${parameters.size ? `?${parameters}` : ""}${window.location.hash}`,
                 );
               }}
-            >
-              Clear filters
-            </button>`}
+            >${t("brain.library.clearFilters")}</button>`}
           </div>`}
-          ${page.hasMore && !page.loadMoreError && html`<button type="button" class="kn-button kn-load-more" disabled=${page.loading || page.loadingMore} onClick=${page.loadMore}>${page.loadingMore ? "Loading entries…" : "Load more entries"}</button>`}
+          ${page.hasMore && !page.loadMoreError && html`<button type="button" class="kn-button kn-load-more" disabled=${page.loading || page.loadingMore} onClick=${page.loadMore}>${page.loadingMore ? t("brain.library.loadingEntries") : t("brain.library.loadMore")}</button>`}
           <${KnowledgeInfiniteScroll} page=${page} listRef=${listRef} resetKey=${JSON.stringify([kind, loopState, query, validity, refresh])} />
         </nav>
       </aside>
       <main class="kn-reading-pane" ref=${readerRef}>
         ${selectedId
-          ? html`<div class="brain-inspector-toolbar kn-inspector-toolbar"><${InspectorClose} href=${knowledgeSelectionHref(null, kind, loopState)} label="Close document" /></div>${(!detail && detailKind === "loop" && !selectedId.startsWith("retired-loop:")) &&
+          ? html`<div class="brain-inspector-toolbar kn-inspector-toolbar"><${InspectorClose} href=${knowledgeSelectionHref(null, kind, loopState)} label=${t("brain.library.closeDocument")} /></div>${(!detail && detailKind === "loop" && !selectedId.startsWith("retired-loop:")) &&
               html`<${LoopContext}
                 id=${selectedId}
                 refresh=${refresh}
@@ -424,19 +436,14 @@ export function KnowledgeTab({ selectedId, developer = false }) {
               />`}${detailError
                 ? detailKind === "observation" ? html`<${ObservationDetail} id=${selectedId} />` : detailKind === "loop" && detailMissing
                   ? html`<div class="kn-empty">
-                      <h2>No synthesis available</h2>
-                      <p>
-                        Read the canonical outcome and its activity above. This outcome may not have
-                        a synthesis page.
-                      </p>
+                      <h2>${t("brain.library.noSynthesis")}</h2>
+                      <p>${t("brain.library.canonicalAdvice")}</p>
                     </div>`
                   : html`<div class="kn-empty kn-error" role="alert">
-                      <h2>This page could not be opened</h2>
-                      <p>It may have been removed or access may have changed.</p>
+                      <h2>${t("brain.library.pageOpenError")}</h2>
+                      <p>${t("brain.library.pageRemoved")}</p>
                       <p class="kn-caption">${detailError}</p>
-                      <button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>
-                        Retry
-                      </button>
+                      <button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.library.retry")}</button>
                     </div>`
                 : detail
                   ? detail.node.libraryType === "retired-loop" ? html`<${RetiredLoopDetail} node=${detail.node} developer=${developer} />` : html`<${KnowledgeDetail}
@@ -460,19 +467,13 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                         onTab=${selectTab}
                       />${activeTab === "history" &&
                       detail.historyLoading &&
-                      html`<p class="kn-history-status" role="status">
-                        Loading revision history…
-                      </p>`}${activeTab === "history" &&
+                      html`<p class="kn-history-status" role="status">${t("brain.library.loadingHistory")}</p>`}${activeTab === "history" &&
                       detail.historyError &&
-                      html`<p class="kn-history-status" role="alert">
-                        Revision history could not be loaded.
-                        <button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>
-                          Retry
-                        </button>
+                      html`<p class="kn-history-status" role="alert">${t("brain.library.historyError")}<button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.library.retry")}</button>
                       </p>`}`
                   : html`<div class="kn-empty" role="status">
                       <span class="kn-orbit" aria-hidden="true">◌</span>
-                      <h2>Opening your page…</h2>
+                      <h2>${t("brain.library.openingPage")}</h2>
                     </div>`}`
           : null}
       </main>

@@ -8,6 +8,8 @@ const api = vi.hoisted(() => ({ getKnowledgeStatus: vi.fn(), getKnowledgeBatches
 vi.mock("../api.js", async (original) => ({ ...(await original<Record<string, unknown>>()), ...api }));
 // @ts-expect-error — portal modules are plain JavaScript.
 import { KnowledgeMaintenanceTab } from "./cognition-maintenance.js";
+// @ts-expect-error — portal modules are plain JavaScript.
+import { __setLocaleForTest } from "../lib/i18n.js";
 let host: HTMLElement;
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
@@ -81,4 +83,21 @@ it("shows the dedicated decision audit without another disclosure to open", asyn
   expect(host.querySelector('.km-flat-audit')).not.toBeNull();
   expect(host.querySelector('.km-flat-audit details')).toBeNull();
   expect(api.getKnowledgeDecisionAudit).toHaveBeenCalledOnce();
+});
+
+it("uses whole singular and plural queue summaries with locale number grouping", async () => {
+  api.getKnowledgeStatus.mockResolvedValue({work:[{status:"pending",tier:"soon",reason:"review",count:1}],cascades:{pending:1}});
+  await mount();
+  expect(host.querySelector(".km-live-summary")?.textContent).toContain("1 input waiting");
+  expect(host.querySelector(".km-live-summary")?.textContent).toContain("1 dependency update");
+  try {
+    await __setLocaleForTest("it");
+    await act(async () => render(h(KnowledgeMaintenanceTab, {}), host));
+    expect(host.querySelector(".km-live-summary")?.textContent).toContain("1 aggiornamento delle dipendenze");
+    api.getKnowledgeStatus.mockResolvedValue({work:[{status:"pending",tier:"soon",reason:"review",count:10000}],cascades:{pending:2}});
+    await act(async () => render(h(KnowledgeMaintenanceTab, {key:"larger-queue"}), host));
+    for (let step=0;step<3;step++) await act(async () => { await new Promise(resolve=>setTimeout(resolve,0)); });
+    expect(host.querySelector(".km-live-summary")?.textContent).toContain("10.000 input in attesa");
+    expect(host.querySelector(".km-live-summary")?.textContent).toContain("2 aggiornamenti delle dipendenze");
+  } finally { await __setLocaleForTest("en"); }
 });

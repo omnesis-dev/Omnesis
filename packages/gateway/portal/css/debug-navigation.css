@@ -144,3 +144,11 @@
 .debug-directory > summary, .debug-directory-panel, .debug-directory-group a { border-radius: 0; }
 @media (max-width: 900px) { .brain-header-status-description { display: none; } }
 @media (max-width: 450px) { .brain-header-status { gap: 4px; font-size: 11px; } .brain-header-status .brain-state { font-size: 11px; } .debug-context-bar { gap: 5px; } .debug-directory > summary { padding-inline: 4px; } }
+
+@media (max-width: 700px) {
+  .debug-context-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding-top: 8px; }
+  .debug-location { grid-column: 1; grid-row: 1; }
+  .debug-directory { grid-column: 2; grid-row: 1 / span 2; align-self: center; justify-self: end; }
+  .brain-header-status { grid-column: 1; grid-row: 2; margin-left: 0; flex-wrap: wrap; }
+  .brain-header-status .brain-state { white-space: normal; }
+}

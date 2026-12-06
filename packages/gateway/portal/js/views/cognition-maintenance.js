@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 import { PendingWorkDetails } from "./knowledge-pending-details.js";
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
+import { formatDate, formatTime, formatNumber } from "../lib/locale-format.js";
 import { KnowledgeDecisionAudit } from "./knowledge-decision-audit.js";
 import { DecisionContextDetails } from "./knowledge-decision-context.js";
 import { DecisionList } from "../components/decision-card.js";
@@ -17,7 +19,7 @@ import { knowledgeReferenceHref, knowledgePath, readable } from "./knowledge-rea
 import { summarizeMaintenance, batchStatusLabel, maintenanceTierLabel, maintenanceReasonLabel } from "./knowledge-maintenance-model.js";
 
 const maintenancePath = (id) => `/portal/debug/brain/maintenance${id ? `/${encodeURIComponent(id)}` : ""}`;
-const timestamp = (value) => value == null ? "Not scheduled" : new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", year: "numeric" });
+const timestamp = (value) => value == null ? t("brain.activity.maintenance.notScheduled") : t("brain.activity.time.dateTime", {date:formatDate(value,{month:"short",day:"numeric",year:"numeric"}),time:formatTime(value)});
 function follow(event) {
   if (event.defaultPrevented || (event.button != null && event.button !== 0) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
@@ -27,31 +29,33 @@ export function decisionsForFrontierItem(decisions, frontier, item) {
   const repeated = frontier.filter((entry) => entry.nodeId === item.nodeId).length > 1;
   return decisions.filter((decision) => decision.nodeId === item.nodeId && (!repeated || decision.inputFingerprint === item.inputFingerprint));
 }
-const resultLabel = (value) => ({ changed: "Updated", unchanged: "Unchanged", skipped: "Skipped", pending: "Waiting", offered: "Offered to agent", deferred: "Deferred" })[value] ?? readable(value);
+const resultLabel = (value) => ["changed","unchanged","skipped","pending","offered","deferred"].includes(value) ? t(`brain.activity.maintenance.outcome.${value}`) : readable(value);
+const tierLabel = (value) => ["immediate","soon","routine"].includes(value) ? t(`brain.activity.maintenance.tier.${value}`) : maintenanceTierLabel(value);
+const reasonLabel = (value) => ["change","discovery","review","root","upgrade"].includes(value) ? t(`brain.activity.maintenance.reason.${value}`) : maintenanceReasonLabel(value);
 function BatchBadge({ status }) {
-  return html`<span class=${`km-badge km-badge--${["completed", "abandoned", "running"].includes(status) ? status : "pending"}`}>${batchStatusLabel(status)}</span>`;
+  return html`<span class=${`km-badge km-badge--${["completed", "abandoned", "running"].includes(status) ? status : "pending"}`}>${["completed","abandoned","running","pending"].includes(status) ? t(`brain.activity.maintenance.status.${status}`) : batchStatusLabel(status)}</span>`;
 }
 export function MaintenancePills({ tier, reasons = [] }) {
-  return html`<span class="km-pills"><span class="km-badge">${maintenanceTierLabel(tier)}</span>${[...new Set(reasons)].map((reason) => html`<span class="km-badge">${maintenanceReasonLabel(reason)}</span>`)}</span>`;
+  return html`<span class="km-pills"><span class="km-badge">${tierLabel(tier)}</span>${[...new Set(reasons)].map((reason) => html`<span class="km-badge">${reasonLabel(reason)}</span>`)}</span>`;
 }
 export function WaitingWork({ status, reason, tier }) {
   const summary = summarizeMaintenance(status, { reason, tier });
-  return html`<section class="km-queue" aria-label="Pending work">
-    <div class="km-section-heading"><div><h2>Pending work <span class="km-count">${summary.waiting}</span></h2>
-      <p>Inputs waiting to be grouped into a maintenance batch.</p></div></div>
+  return html`<section class="km-queue" aria-label=${t("brain.activity.maintenance.pendingWork")}>
+    <div class="km-section-heading"><div><h2>${t("brain.activity.maintenance.pendingWork")} <span class="km-count">${formatNumber(summary.waiting)}</span></h2>
+      <p>${t("brain.activity.maintenance.pendingHelp")}</p></div></div>
     ${summary.waitingGroups.length ? html`<table class="km-work-table">
-      <thead><tr><th scope="col">Work</th><th scope="col" class="km-input-count">Inputs</th><th scope="col">Readiness</th></tr></thead>
+      <thead><tr><th scope="col">${t("brain.activity.maintenance.work")}</th><th scope="col" class="km-input-count">${t("brain.activity.maintenance.inputs")}</th><th scope="col">${t("brain.activity.maintenance.readiness")}</th></tr></thead>
       <tbody>${summary.waitingGroups.map((row) => html`<tr key=${JSON.stringify([row.reason, row.tier, row.readiness])}>
         <td><${MaintenancePills} tier=${row.tier} reasons=${[row.reason]} /></td>
-        <td class="km-input-count">${row.count}</td>
-        <td class="km-readiness">${row.readiness === "pending_content" ? "Awaiting content" : row.readiness === "derivation" ? "Processing document" : row.readiness === "awaiting_urgency" ? "Awaiting urgency verdict" : row.readiness ? "Awaiting retry" : "Scheduled"}
-          ${row.nextDueAt != null && html`<time datetime=${new Date(row.nextDueAt).toISOString()}>Eligible ${timestamp(row.nextDueAt)}</time>`}
+        <td class="km-input-count">${formatNumber(row.count)}</td>
+        <td class="km-readiness">${row.readiness === "pending_content" ? t("brain.activity.maintenance.awaitingContent") : row.readiness === "derivation" ? t("brain.activity.maintenance.processing") : row.readiness === "awaiting_urgency" ? t("brain.activity.maintenance.awaitingUrgency") : row.readiness ? t("brain.activity.maintenance.awaitingRetry") : t("brain.activity.scheduled")}
+          ${row.nextDueAt != null && html`<time datetime=${new Date(row.nextDueAt).toISOString()}>${t("brain.activity.maintenance.eligible", {date:timestamp(row.nextDueAt)})}</time>`}
         </td>
       </tr><tr class="km-work-explanation"><td colspan="3"><${PendingWorkDetails} flat key=${JSON.stringify([row.reason, row.tier, row.readiness])} group=${row} /></td></tr>`)}</tbody>
-    </table>` : html`<p class="km-clear">No inputs waiting.</p>`}
+    </table>` : html`<p class="km-clear">${t("brain.activity.maintenance.noPending")}</p>`}
     ${(summary.assigned > 0 || summary.cascades > 0) && html`<div class="km-queue-followup">
-      ${summary.assigned > 0 && html`<span>${summary.assigned} ${summary.assigned === 1 ? "input assigned" : "inputs assigned"} to batches</span>`}
-      ${summary.cascades > 0 && html`<span>${summary.cascades} dependency ${summary.cascades === 1 ? "update" : "updates"} awaiting propagation</span>`}
+      ${summary.assigned > 0 && html`<span>${t("brain.activity.maintenance.assignedSentence", {count:summary.assigned,number:formatNumber(summary.assigned)})}</span>`}
+      ${summary.cascades > 0 && html`<span>${t("brain.activity.maintenance.cascadeSentence", {count:summary.cascades,number:formatNumber(summary.cascades)})}</span>`}
     </div>`}
   </section>`;
 }
@@ -90,36 +94,36 @@ export function BatchDetail({ id, summary, closeHref }) {
     }).catch((error) => { if (alive) setState({ error: error.message }); });
     return () => { alive = false; };
   }, [id, retry]);
-  if (state.loading) return html`<div class="km-detail-state" role="status">${closeHref && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${closeHref} /></div>`}Loading batch…</div>`;
-  if (state.error) return html`<div class="km-detail-state" role="alert">${closeHref && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${closeHref} /></div>`}<p>This batch could not be loaded. ${state.error}</p><button class="kn-button" onClick=${() => setRetry((value) => value + 1)}>Retry</button></div>`;
+  if (state.loading) return html`<div class="km-detail-state" role="status">${closeHref && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${closeHref} /></div>`}${t("brain.activity.maintenance.loadingBatch")}</div>`;
+  if (state.error) return html`<div class="km-detail-state" role="alert">${closeHref && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${closeHref} /></div>`}<p>${t("brain.activity.maintenance.batchError", {error:state.error})}</p><button class="kn-button" onClick=${() => setRetry((value) => value + 1)}>${t("brain.activity.retry")}</button></div>`;
   const result = state.data;
   const frontier = result.frontier ?? [];
   const counts = frontier.reduce((all, item) => ({ ...all, [item.status]: (all[item.status] ?? 0) + 1 }), {});
-  return html`<section class="kn-batch-detail km-detail" aria-label="Batch details">
+  return html`<section class="kn-batch-detail km-detail" aria-label=${t("brain.activity.maintenance.details")}>
     <header class="km-detail-header">
-      <div class="cognition-detail-titlebar"><h2>Maintenance batch</h2>${closeHref && html`<${InspectorClose} href=${closeHref} />`}</div>
+      <div class="cognition-detail-titlebar"><h2>${t("brain.activity.maintenance.batchTitle")}</h2>${closeHref && html`<${InspectorClose} href=${closeHref} />`}</div>
       <div class="km-detail-state-line"><${BatchBadge} status=${result.status} /><${MaintenancePills} tier=${result.tier} reasons=${result.reasons ?? []} /></div>
-      ${summary && html`<p class="km-detail-date">Created ${timestamp(summary.createdAt)}${summary.finishedAt ? ` · Finished ${timestamp(summary.finishedAt)}` : ""}</p>`}
-      ${result.runId ? html`<a class="km-transcript" href=${`/portal/debug/brain/runs/${encodeURIComponent(result.runId)}`}>View agent transcript ↗</a>` : html`<p class="kn-caption">No agent run assigned.</p>`}
+      ${summary && html`<p class="km-detail-date">${t("brain.activity.maintenance.createdAt", {date:timestamp(summary.createdAt)})}${summary.finishedAt ? t("brain.activity.maintenance.finishedAt", {date:timestamp(summary.finishedAt)}) : ""}</p>`}
+      ${result.runId ? html`<a class="km-transcript" href=${`/portal/debug/brain/runs/${encodeURIComponent(result.runId)}`}>${t("brain.activity.maintenance.transcript")}</a>` : html`<p class="kn-caption">${t("brain.activity.maintenance.noRun")}</p>`}
     </header>
     <div class="km-detail-body">
-      ${frontier.length > 0 && html`<div class="km-outcomes" aria-label="Check outcomes">${Object.entries(counts).map(([status, count]) => html`<span><strong>${count}</strong> ${resultLabel(status)}</span>`)}</div>`}
-      ${result.decisions?.truncated && html`<p class="cognition-dim">Additional recorded decisions are not shown in this bounded batch view.</p>`}
-      ${result.decisions?.legacyIncomplete && html`<p class="cognition-dim">Historical decision associations are incomplete.</p>`}
-      <h3>Inputs and outcomes</h3>
+      ${frontier.length > 0 && html`<div class="km-outcomes" aria-label=${t("brain.activity.maintenance.outcomes")}>${Object.entries(counts).map(([status, count]) => html`<span><strong>${formatNumber(count)}</strong> ${resultLabel(status)}</span>`)}</div>`}
+      ${result.decisions?.truncated && html`<p class="cognition-dim">${t("brain.activity.maintenance.truncated")}</p>`}
+      ${result.decisions?.legacyIncomplete && html`<p class="cognition-dim">${t("brain.activity.maintenance.incomplete")}</p>`}
+      <h3>${t("brain.activity.maintenance.inputOutcomes")}</h3>
       ${frontier.length > 0 ? html`<ul class="km-node-list">${frontier.map((item) => html`<li key=${`${item.nodeId}:${item.inputFingerprint}`}>
-        <a href=${item.nodeId.startsWith("source:") ? knowledgeReferenceHref(item.nodeId) : knowledgePath(item.nodeId)}><${KnowledgeIcon} ...${references[item.nodeId] ?? {}} />${names[item.nodeId] ?? (item.nodeId.startsWith("source:") ? "Source document" : "Knowledge page")}</a>
-        <${DecisionContextDetails} flat key=${item.inputFingerprint} contextKey=${item.nodeId} title=${names[item.nodeId] ?? "Input checks"} decisions=${decisionsForFrontierItem(result.decisions?.items ?? [], frontier, item)} />
+        <a href=${item.nodeId.startsWith("source:") ? knowledgeReferenceHref(item.nodeId) : knowledgePath(item.nodeId)}><${KnowledgeIcon} ...${references[item.nodeId] ?? {}} />${names[item.nodeId] ?? (item.nodeId.startsWith("source:") ? t("brain.activity.maintenance.sourceDoc") : t("brain.activity.maintenance.knowledgePage"))}</a>
+        <${DecisionContextDetails} flat key=${item.inputFingerprint} contextKey=${item.nodeId} title=${names[item.nodeId] ?? t("brain.activity.maintenance.inputChecks")} decisions=${decisionsForFrontierItem(result.decisions?.items ?? [], frontier, item)} />
         <span class=${`km-node-result ${item.status === "changed" ? "is-changed" : ""}`}>${resultLabel(item.status)}</span>
-      </li>`)}</ul>` : html`<p class="kn-caption">No checks recorded for this batch.</p>`}
-      ${(result.decisions?.items ?? []).some((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length)) && html`<${DecisionList} title="Other batch checks" decisions=${result.decisions.items.filter((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length))} audit=${result.decisions} />`}
+      </li>`)}</ul>` : html`<p class="kn-caption">${t("brain.activity.maintenance.noChecks")}</p>`}
+      ${(result.decisions?.items ?? []).some((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length)) && html`<${DecisionList} title=${t("brain.activity.maintenance.otherChecks")} decisions=${result.decisions.items.filter((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length))} audit=${result.decisions} />`}
     </div>
   </section>`;
 }
 export function MaintenanceBatchRow({ item, selectedId }) {
   return html`<a class=${`km-batch-row ${selectedId === item.id ? "is-selected" : ""}`} key=${item.id}
     href=${maintenancePath(item.id)} onClick=${follow} aria-current=${selectedId === item.id ? "page" : undefined}>
-    <strong class="km-batch-name" title=${item.id}>Batch ${item.id.slice(-8)}</strong>
+    <strong class="km-batch-name" title=${item.id}>${t("brain.activity.maintenance.batchId", {id:item.id.slice(-8)})}</strong>
     <span class="km-batch-state"><${BatchBadge} status=${item.status} /></span>
     <span class="km-batch-reasons"><${MaintenancePills} tier=${item.tier} reasons=${item.reasons ?? []} /></span>
     <time>${timestamp(item.createdAt)}</time>
@@ -158,43 +162,43 @@ export function KnowledgeMaintenanceTab({ selectedId } = {}) {
   const summary = state.status?.status === "fulfilled" ? summarizeMaintenance(state.status.value) : null;
   const selectView = (next) => { setView(next); if (selectedId && next !== "batches") navigate(maintenancePath()); };
   return html`<div class="knowledge-library km-page" ref=${pageRef}>
-    <header class="kn-header"><div><h1>Maintenance</h1><p>Follow pending evidence into batches, outcomes, and the checks behind each change.</p></div>
-      <button class="kn-button" disabled=${state.loading || page.loading} onClick=${() => setRefresh((value) => value + 1)}>Refresh</button>
+    <header class="kn-header"><div><h1>${t("brain.activity.maintenance.title")}</h1><p>${t("brain.activity.maintenance.description")}</p></div>
+      <button class="kn-button" disabled=${state.loading || page.loading} onClick=${() => setRefresh((value) => value + 1)}>${t("brain.activity.refresh")}</button>
     </header>
-    <div class="km-live-summary" aria-label="Maintenance queue summary across all work">
-      <span><strong>${summary ? summary.waiting : "—"}</strong> inputs waiting</span>
-      <span><strong>${summary ? summary.assigned : "—"}</strong> assigned to batches</span>
-      <span><strong>${summary ? summary.cascades : "—"}</strong> dependency updates</span>
-      <button class="kn-button" onClick=${() => selectView("pending")}>Inspect pending inputs</button>
+    <div class="km-live-summary" aria-label=${t("brain.activity.maintenance.summary")}>
+      <span>${t("brain.activity.maintenance.waitingCount", { count: summary?.waiting ?? 0, number: summary ? formatNumber(summary.waiting) : "—" })}</span>
+      <span>${t("brain.activity.maintenance.assignedCount", { count: summary?.assigned ?? 0, number: summary ? formatNumber(summary.assigned) : "—" })}</span>
+      <span>${t("brain.activity.maintenance.updateCount", { count: summary?.cascades ?? 0, number: summary ? formatNumber(summary.cascades) : "—" })}</span>
+      <button class="kn-button" onClick=${() => selectView("pending")}>${t("brain.activity.maintenance.inspectPending")}</button>
     </div>
-    ${state.status?.status === "rejected" && html`<div class="km-queue-error" role="alert"><span>Live queue status is unavailable. Batch history remains readable.</span><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>Retry queue status</button></div>`}
+    ${state.status?.status === "rejected" && html`<div class="km-queue-error" role="alert"><span>${t("brain.activity.maintenance.queueUnavailable")}</span><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.activity.maintenance.retryQueue")}</button></div>`}
     <div class="km-work-area-tabs">
-      <${InspectorSections} options=${[{value:"batches",label:"Batches"},{value:"pending",label:"Pending inputs",count:summary?.waiting},{value:"audit",label:"Decision audit"}]} value=${activeView} onChange=${selectView} />
+      <${InspectorSections} options=${[{value:"batches",label:t("brain.activity.maintenance.batches")},{value:"pending",label:t("brain.activity.maintenance.pendingInputs"),count:summary?.waiting},{value:"audit",label:t("brain.activity.maintenance.audit")}]} value=${activeView} onChange=${selectView} />
     </div>
-    ${activeView !== "audit" && html`<div class="km-filter" aria-label="Maintenance filters">
-      ${activeView === "batches" && html`<${Segmented} options=${[{value:"all",label:"All"},{value:"active",label:"Active"},{value:"history",label:"History"}]} value=${filter} onChange=${(value) => changeFilter(setFilter, value)} />`}
-      <label class="debug-operations-kind">Reason <select aria-label="Maintenance reason" value=${reason} onChange=${(event) => changeFilter(setReason, event.target.value)}><option value="">All reasons</option>${["change", "discovery", "review", "root", "upgrade"].map((value) => html`<option value=${value}>${maintenanceReasonLabel(value)}</option>`)}</select></label>
-      <label class="debug-operations-kind">Tier <select aria-label="Maintenance tier" value=${tier} onChange=${(event) => changeFilter(setTier, event.target.value)}><option value="">All tiers</option>${["immediate", "soon", "routine"].map((value) => html`<option value=${value}>${maintenanceTierLabel(value)}</option>`)}</select></label>
+    ${activeView !== "audit" && html`<div class="km-filter" aria-label=${t("brain.activity.maintenance.filters")}>
+      ${activeView === "batches" && html`<${Segmented} options=${[{value:"all",label:t("brain.activity.all")},{value:"active",label:t("brain.activity.maintenance.active")},{value:"history",label:t("brain.activity.maintenance.history")}]} value=${filter} onChange=${(value) => changeFilter(setFilter, value)} />`}
+      <label class="debug-operations-kind">${t("brain.activity.maintenance.reason")} <select aria-label=${t("brain.activity.maintenance.reasonFilter")} value=${reason} onChange=${(event) => changeFilter(setReason, event.target.value)}><option value="">${t("brain.activity.maintenance.allReasons")}</option>${["change", "discovery", "review", "root", "upgrade"].map((value) => html`<option value=${value}>${reasonLabel(value)}</option>`)}</select></label>
+      <label class="debug-operations-kind">${t("brain.activity.maintenance.tier")} <select aria-label=${t("brain.activity.maintenance.tierFilter")} value=${tier} onChange=${(event) => changeFilter(setTier, event.target.value)}><option value="">${t("brain.activity.maintenance.allTiers")}</option>${["immediate", "soon", "routine"].map((value) => html`<option value=${value}>${tierLabel(value)}</option>`)}</select></label>
     </div>`}
-    ${activeView === "pending" && (state.loading ? html`<p role="status">Loading pending inputs…</p>` : state.status.status === "fulfilled"
+    ${activeView === "pending" && (state.loading ? html`<p role="status">${t("brain.activity.maintenance.loadingPending")}</p>` : state.status.status === "fulfilled"
       ? html`<${WaitingWork} status=${state.status.value} reason=${reason} tier=${tier} />`
-      : html`<div role="alert"><p>Pending work could not be loaded.</p><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>Retry</button></div>`)}
-    ${activeView === "batches" && html`<section class="km-batches" aria-label="Maintenance batches">
-      <p class="km-results-caption">${batches.length} batches${page.isPartial ? " · More available" : ""}. Open a batch to trace its inputs and outcomes.</p>
+      : html`<div role="alert"><p>${t("brain.activity.maintenance.pendingError")}</p><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.activity.retry")}</button></div>`)}
+    ${activeView === "batches" && html`<section class="km-batches" aria-label=${t("brain.activity.maintenance.batchSection")}>
+      <p class="km-results-caption">${t("brain.activity.maintenance.batchCaption", {count:batches.length,number:formatNumber(batches.length),more:page.isPartial ? t("brain.activity.maintenance.more") : ""})}</p>
       <${BrainSplitView} selected=${Boolean(selectedId)} className="km-workspace">
-        <nav class="km-batch-list" aria-label="Maintenance batch list" ref=${listRef} tabindex="-1">
-          <div class="km-batch-columns" aria-hidden="true"><span>Batch</span><span>State</span><span>Priority and reasons</span><span>Created</span></div>
-          ${page.error && html`<div class="km-list-empty" role="alert"><p>Batches could not be loaded.</p><button class="kn-button" onClick=${page.reload}>Retry</button></div>`}
-          ${page.loading && html`<p class="km-list-empty" role="status">Loading batches…</p>`}
+        <nav class="km-batch-list" aria-label=${t("brain.activity.maintenance.batchList")} ref=${listRef} tabindex="-1">
+          <div class="km-batch-columns" aria-hidden="true"><span>${t("brain.activity.maintenance.batch")}</span><span>${t("brain.activity.state")}</span><span>${t("brain.activity.maintenance.priorityReasons")}</span><span>${t("brain.activity.created")}</span></div>
+          ${page.error && html`<div class="km-list-empty" role="alert"><p>${t("brain.activity.maintenance.batchesError")}</p><button class="kn-button" onClick=${page.reload}>${t("brain.activity.retry")}</button></div>`}
+          ${page.loading && html`<p class="km-list-empty" role="status">${t("brain.activity.maintenance.loadingBatches")}</p>`}
           ${batches.map((item) => html`<${MaintenanceBatchRow} key=${item.id} item=${item} selectedId=${selectedId} />`)}
-          ${!batches.length && !page.loading && !page.error && html`<div class="km-list-empty"><p>No batches match these filters.</p>${(filter !== "all" || reason || tier) && html`<button class="kn-button" onClick=${() => { setFilter("all"); setReason(""); setTier(""); if (selectedId) navigate(maintenancePath()); }}>Reset filters</button>`}</div>`}
-          <${LoadMore} hasMore=${page.hasMore} loading=${page.loadingMore} error=${page.loadMoreError} onLoadMore=${page.loadMore} label="Load more batches" />
+          ${!batches.length && !page.loading && !page.error && html`<div class="km-list-empty"><p>${t("brain.activity.maintenance.noMatches")}</p>${(filter !== "all" || reason || tier) && html`<button class="kn-button" onClick=${() => { setFilter("all"); setReason(""); setTier(""); if (selectedId) navigate(maintenancePath()); }}>${t("brain.activity.resetFilters")}</button>`}</div>`}
+          <${LoadMore} hasMore=${page.hasMore} loading=${page.loadingMore} error=${page.loadMoreError} onLoadMore=${page.loadMore} label=${t("brain.activity.maintenance.loadBatches")} />
         </nav>
-        ${selectedId && html`<div class="km-inspector" ref=${inspectorRef} tabindex="-1" aria-label="Selected batch">
+        ${selectedId && html`<div class="km-inspector" ref=${inspectorRef} tabindex="-1" aria-label=${t("brain.activity.maintenance.selected")}>
           <${BatchDetail} closeHref=${maintenancePath()} key=${`${selectedId}:${refresh}`} id=${selectedId} summary=${batches.find((item) => item.id === selectedId)} />
         </div>`}
       </${BrainSplitView}>
     </section>`}
-    ${activeView === "audit" && html`<section aria-label="Maintenance decision audit"><${KnowledgeDecisionAudit} flat /></section>`}
+    ${activeView === "audit" && html`<section aria-label=${t("brain.activity.maintenance.auditSection")}><${KnowledgeDecisionAudit} flat /></section>`}
   </div>`;
 }
