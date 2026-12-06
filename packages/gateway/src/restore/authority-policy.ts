@@ -183,6 +183,8 @@ const groups: Record<
     "document_absence_observations",
     "document_absence_scopes",
     "document_absences",
+    // Travels with the restored Watch cursor that reads it by sequence number.
+    "document_deletions",
     "document_extracted_dates",
     "document_links",
     "document_people",
