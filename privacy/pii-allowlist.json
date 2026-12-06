@@ -14091,6 +14091,14 @@
       "reason": "The name Google Drive gives every account's root folder; a product label, not a person or corpus data."
     },
     {
+      "value": "My Contacts",
+      "paths": [
+        "packages/providers-synth/google/src/fixtures.ts",
+        "packages/providers/google/src/contacts-filter.test.ts"
+      ],
+      "reason": "The name Google Contacts gives every account's system group of saved contacts; a product label, not a person or corpus data."
+    },
+    {
       "value": "Deleted Items",
       "paths": ["packages/providers/outlook/src/mail-filter.test.ts"],
       "reason": "The name Outlook gives every mailbox's deleted-items folder; a product label, not a person or corpus data."

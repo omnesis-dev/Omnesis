@@ -350,6 +350,17 @@ export function loadContacts(): ContactEntry[] {
   );
   return contactsCache;
 }
+/**
+ * Google puts every contact the owner saves in its "My Contacts" group. The
+ * fixture names no other group, so that one holds every contact.
+ */
+const MY_CONTACTS_GROUP = { id: "contactGroups/myContacts", label: "My Contacts" };
+
+/** The contact groups of the fixture account, as the real source lists them. */
+export function contactGroupListItems(): FilterListItem[] {
+  return [MY_CONTACTS_GROUP];
+}
+
 export function mapContact(
   e: ContactEntry,
   ctx: { sourceId: SourceId; providerId: ProviderId },
@@ -377,6 +388,7 @@ export function mapContact(
         company: e.company,
         title: e.title,
         canonicalName: getPerson(e.personRef).name,
+        groupResourceNames: [MY_CONTACTS_GROUP.id],
       },
     },
     sourceCreatedAt: e.createdAt,

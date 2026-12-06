@@ -5,6 +5,7 @@ import realGoogle, {
   DRIVE_FOLDERS_FIELD,
   GMAIL_LABELS_FIELD,
   GOOGLE_CALENDAR_FIELD,
+  GOOGLE_CONTACTS_GROUPS_FIELD,
   GoogleCalendarSource,
 } from "@omnesis/provider-google";
 import { defineProvider, withFilterLists } from "@omnesis/source-sdk";
@@ -26,6 +27,7 @@ import {
   loadFiles,
   loadDriveFolders,
   loadContacts,
+  contactGroupListItems,
   mapEvent,
   mapEventRecord,
   mapDriveFile,
@@ -206,11 +208,16 @@ export default defineProvider<Record<string, never>>({
         const w = wiring[s.id];
         if (!w) throw new Error(`No synth wiring for google source: ${s.id}`);
         const entries = w.load();
-        return {
-          async sync(cursor) {
+        const instance = {
+          async sync(cursor: SynthCursor | null) {
             return syncFromFixture(entries, cursor, (e) => w.map(e, context), { sourceId });
           },
         };
+        return s.id === "google-contacts"
+          ? withFilterLists(instance, {
+              [GOOGLE_CONTACTS_GROUPS_FIELD]: () => contactGroupListItems(),
+            })
+          : instance;
       },
     };
   }),

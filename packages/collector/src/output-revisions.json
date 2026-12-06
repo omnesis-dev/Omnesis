@@ -95,8 +95,10 @@
     }
   },
   "google-contacts": {
-    "revision": 1,
-    "filters": {}
+    "revision": 2,
+    "filters": {
+      "extra.groupResourceNames": 2
+    }
   },
   "google-drive": {
     "revision": 2,

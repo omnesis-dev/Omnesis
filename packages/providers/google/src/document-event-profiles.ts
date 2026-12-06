@@ -37,6 +37,15 @@ export const GOOGLE_CALENDAR_OUTPUT_REVISION = 2;
 /** Profile path of the calendar a Google Calendar event belongs to. */
 export const GOOGLE_CALENDAR_FIELD = "extra.calendarId";
 
+/**
+ * The output revision from which a Google Contacts record lists its contact
+ * groups even when it is in none.
+ */
+export const GOOGLE_CONTACTS_OUTPUT_REVISION = 2;
+
+/** Profile path of the contact groups a contact belongs to. */
+export const GOOGLE_CONTACTS_GROUPS_FIELD = "extra.groupResourceNames";
+
 /** The output revision from which a Drive record carries its folder ids. */
 export const GOOGLE_DRIVE_OUTPUT_REVISION = 2;
 
@@ -476,10 +485,17 @@ export const googleContactsDocumentEventProfile: DocumentEventProfile = {
       description: "Whether the contact is starred, that is a member of Google's starred group.",
     },
     {
-      path: "extra.groupResourceNames",
+      path: GOOGLE_CONTACTS_GROUPS_FIELD,
       type: "string-array",
       description:
-        "Resource names of the contact groups the contact belongs to, such as contactGroups/myContacts or contactGroups/starred, or contactGroups/ followed by an id for a user-created label. Absent when the contact is in none.",
+        "Resource names of the contact groups the contact belongs to, such as contactGroups/myContacts or contactGroups/starred, or contactGroups/ followed by an id for a user-created label. An id stays the same when its label is renamed. Empty when the contact is in none.",
+      filter: {
+        capability: "membership",
+        minVersion: GOOGLE_CONTACTS_OUTPUT_REVISION,
+        scope: "global",
+        noun: { one: "label", many: "labels" },
+        picker: "search",
+      },
     },
   ],
 };

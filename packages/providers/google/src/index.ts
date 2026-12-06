@@ -26,6 +26,8 @@ import {
   GMAIL_OUTPUT_REVISION,
   GOOGLE_CALENDAR_FIELD,
   GOOGLE_CALENDAR_OUTPUT_REVISION,
+  GOOGLE_CONTACTS_GROUPS_FIELD,
+  GOOGLE_CONTACTS_OUTPUT_REVISION,
   GOOGLE_DRIVE_OUTPUT_REVISION,
   gmailDocumentEventProfile,
   googleCalendarDocumentEventProfile,
@@ -53,14 +55,14 @@ export {
 export { GmailSource } from "./gmail.js";
 export { GoogleCalendarSource } from "./calendar.js";
 export { GoogleDriveSource } from "./drive.js";
-export { GoogleContactsSource } from "./contacts.js";
+export { GoogleContactsSource, contactGroupItems } from "./contacts.js";
 export {
   GMAIL_LABELS_FIELD,
   gmailLabelItems,
   gmailListedLabelIds,
   gmailRecordLabelIds,
 } from "./gmail-labels.js";
-export { GOOGLE_CALENDAR_FIELD } from "./document-event-profiles.js";
+export { GOOGLE_CALENDAR_FIELD, GOOGLE_CONTACTS_GROUPS_FIELD } from "./document-event-profiles.js";
 export {
   DRIVE_FOLDERS_FIELD,
   driveFolderItems,
@@ -393,16 +395,20 @@ export default defineProvider<GoogleContext>({
         url: googleContactsIconUrl,
       },
       contract: {
-        outputRevision: 1,
+        outputRevision: GOOGLE_CONTACTS_OUTPUT_REVISION,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
         state: googleContactsStateSpec,
       },
       documentEventProfile: googleContactsDocumentEventProfile,
+      resyncCost: "This reads every contact again from Google, a hundred at a time.",
       async create(_options, ctx) {
         const source = new GoogleContactsSource(authFor(ctx, "contacts"), ctx.accountId);
-        return { sync: (cursor) => source.sync(cursor) };
+        return withFilterLists(
+          { sync: (cursor) => source.sync(cursor) },
+          { [GOOGLE_CONTACTS_GROUPS_FIELD]: () => source.listContactGroups() },
+        );
       },
     },
   ],
