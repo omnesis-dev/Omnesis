@@ -184,6 +184,11 @@ private struct DesktopAskContent: View {
             }
             await art
         }
+        .task(id: chat.model?.providerId) {
+            // Local and custom backends have no brand mark.
+            guard let context, let providerId = chat.model?.providerId, !["local", "none", "http"].contains(providerId) else { return }
+            await artwork.loadProviderMark(providerId, from: context.api)
+        }
         .task(id: engine.sessionId) {
             // Queued follow-ups and the agent's open question come from the conversation's controls.
             guard engine.sessionId != nil else { return }
@@ -426,13 +431,19 @@ private struct AskChooseModelCard: View {
 }
 
 /// Which model answers: provider and model name, and a lock when it runs confidentially.
-private struct AskModelHeader: View {
+struct AskModelHeader: View {
+    @Environment(DesktopSourceArtwork.self) private var artwork
+    @Environment(\.colorScheme) private var colorScheme
     let model: ModelDisplay
     var centered = false
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold))
+            if let mark = artwork.providerMark(model.providerId, dark: colorScheme == .dark) {
+                Image(nsImage: mark).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 12, height: 12)
+            } else {
+                Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold))
+            }
             Text(model.providerLabel.isEmpty ? model.modelName : "\(model.providerLabel) · \(model.modelName)").lineLimit(1)
             if model.confidential {
                 Image(systemName: "lock.shield").font(.system(size: 10, weight: .semibold))

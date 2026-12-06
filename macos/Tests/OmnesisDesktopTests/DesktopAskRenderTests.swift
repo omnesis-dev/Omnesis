@@ -15,20 +15,40 @@ final class DesktopAskRenderTests: XCTestCase {
     private static let session = "fixture-session"
     private static let size = CGSize(width: 1080, height: 740)
 
-    /// Three invented source families, each with its own colours, so rows show distinct icons.
+    /// Three invented source families, each with its own drawn mark in the format descriptors ship: an SVG data URI.
+    private static let marks = [
+        "example-mail": mark("#3467C5", #"<rect x="5" y="7" width="14" height="10" rx="1.5"/><path d="M5 8.5l7 5 7-5"/>"#),
+        "example-chat": mark(
+            "#297D62",
+            #"<path d="M6 7h12a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 18 16h-7l-4 3v-3H6a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 6 7z"/>"#
+        ),
+        "example-notes": mark("#B8860B", #"<rect x="6.5" y="5" width="11" height="14" rx="1.5"/><path d="M9 9h6M9 12h6M9 15h4"/>"#),
+    ]
+
+    private static func mark(_ tint: String, _ glyph: String) -> String {
+        let svg = """
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">\
+        <rect width="24" height="24" rx="6" fill="\(tint)"/>\
+        <g fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">\(glyph)</g></svg>
+        """
+        return "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
+    }
+
     private func store() throws -> DesktopStore {
         let store = DesktopStore.preview()
-        store.descriptors = try JSONDecoder().decode([DesktopDescriptor].self, from: Data(#"""
-        [
-          {"id":"example-mail","name":"Example Mail","description":"Invented mail","hasAuthFlow":false,"hasDiscover":false,
-           "icon":{"color":"#FFFFFF","bgColor":"#3467C5"}},
-          {"id":"example-chat","name":"Example Chat","description":"Invented chat","hasAuthFlow":false,"hasDiscover":false,
-           "icon":{"color":"#FFFFFF","bgColor":"#297D62"}},
-          {"id":"example-notes","name":"Example Notes","description":"Invented notes","hasAuthFlow":false,"hasDiscover":false,
-           "icon":{"color":"#20242B","bgColor":"#E8C66A"}}
-        ]
-        """#.utf8))
+        let descriptors = [("example-mail", "Example Mail"), ("example-chat", "Example Chat"), ("example-notes", "Example Notes")]
+            .map { id, name in
+                #"{"id":"\#(id)","name":"\#(name)","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"icon":{"imageDataUri":"\#(Self.marks[id]!)"}}"#
+            }
+        store.descriptors = try JSONDecoder().decode([DesktopDescriptor].self, from: Data("[\(descriptors.joined(separator: ","))]".utf8))
         return store
+    }
+
+    /// The marks decode, so the renders below show each source's own icon rather than the generic fallback.
+    func testSourceMarksDecode() {
+        for (id, uri) in Self.marks {
+            XCTAssertNotNil(DesktopIdentityImageCache.image(for: uri), id)
+        }
     }
 
     private static let refs = #"""
@@ -78,7 +98,7 @@ final class DesktopAskRenderTests: XCTestCase {
             ("agent.tool.input_start", #"{\#(live),"toolCallId":"search-1","tool":"search_documents"}"#),
             (
                 "agent.tool.start",
-                #"{\#(live),"toolCallId":"search-1","tool":"search_documents","args":{"query":"messages received this week"}}"#
+                #"{\#(live),"toolCallId":"search-1","tool":"search_documents","args":{"query":"messages received this week","filters":{"sourceIds":["example-chat:team"]}}}"#
             ),
             (
                 "agent.tool.result",
@@ -177,6 +197,28 @@ final class DesktopAskRenderTests: XCTestCase {
         try await render(chat, name: "ask-deep-research-working") { view in
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-research", in: view))
         }
+    }
+
+    /// The model header draws the provider's monochrome mark in the text colour of each appearance.
+    func testModelHeaderShowsProviderMark() async throws {
+        let artwork = DesktopSourceArtwork()
+        artwork.setProviderMark(
+            #"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l9 5v10l-9 5-9-5V7z"/></svg>"#,
+            for: "example-ai"
+        )
+        XCTAssertNotNil(artwork.providerMark("example-ai", dark: false))
+        let model = ModelDisplay(
+            providerId: "example-ai",
+            providerLabel: "Example AI",
+            modelName: "Fictional Model",
+            available: true,
+            configured: true
+        )
+        try await DesktopSnapshotRenderer.render(
+            AskModelHeader(model: model, centered: true).padding(12).environment(artwork).omnesisTheme()
+                .background(DesktopTheme.canvas),
+            name: "ask-model-header", size: CGSize(width: 320, height: 48)
+        )
     }
 
     private static func ref(_ index: Int) -> String {

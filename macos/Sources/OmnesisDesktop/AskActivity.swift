@@ -43,6 +43,23 @@ enum AskActivityContent {
         return call.argsSummary
     }
 
+    /// The one source a search was limited to, from its source filter or a `source:` term in its query.
+    static func scopedSource(_ call: AgentToolCall) -> String? {
+        guard let object = call.args.value as? [String: Any] else { return nil }
+        if let filters = object["filters"] as? [String: Any], let ids = filters["sourceIds"] as? [Any] {
+            let named = ids.compactMap { $0 as? String }.filter { !$0.isEmpty }
+            if named.count == 1 { return named[0] }
+            if !named.isEmpty { return nil }
+        }
+        guard let query = object["query"] as? String else { return nil }
+        let scoped = Set(query.split(separator: " ").compactMap { term -> String? in
+            guard term.lowercased().hasPrefix("source:") else { return nil }
+            let value = term.dropFirst("source:".count).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            return value.isEmpty ? nil : value
+        })
+        return scoped.count == 1 ? scoped.first : nil
+    }
+
     static func lines(_ call: AgentToolCall) -> [AskActivityLine] {
         guard let result = call.result else { return [] }
         var lines: [AskActivityLine] = []
@@ -148,6 +165,9 @@ struct AskActivityCard: View {
                     .background(DesktopTheme.accent.opacity(0.12), in: Circle())
                 Text(AgentToolCards.label(for: call.tool)).font(DesktopDesignTokens.Typography.metadata.weight(.semibold))
                     .foregroundStyle(DesktopTheme.secondary)
+                if let scoped = AskActivityContent.scopedSource(call) {
+                    AskSourceIcon(sourceId: scoped, size: 14)
+                }
                 let argument = AskActivityContent.argument(call)
                 if !argument.isEmpty {
                     Text(argument).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)

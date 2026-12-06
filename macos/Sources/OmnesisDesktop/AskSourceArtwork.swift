@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import AppKit
 import Foundation
 import Observation
 import Omnesis
@@ -15,6 +16,9 @@ final class DesktopSourceArtwork {
     private var descriptors: [String: DesktopDescriptor] = [:]
     private var sourceTypes: [String: String] = [:]
     private var loadedFor: ObjectIdentifier?
+    private var providerMarks: [String: String] = [:]
+    /// Decoded marks, filled while views draw, so reading them must not notify observers.
+    @ObservationIgnored private var providerImages: [String: NSImage] = [:]
 
     /// Takes the descriptors and sources the app already holds.
     func update(descriptors: [DesktopDescriptor], sources: [DesktopSource]) {
@@ -51,6 +55,29 @@ final class DesktopSourceArtwork {
             background: given(meta?.bgColor) ?? descriptor?.background,
             symbol: "doc.text"
         )
+    }
+
+    /// Reads the AI provider's mark from the library's cached logo route, once per provider.
+    func loadProviderMark(_ providerId: String, from api: DesktopAPI) async {
+        guard providerMarks[providerId] == nil,
+              let data = try? await api.admin.modelProviderLogo(providerId: providerId),
+              let svg = String(data: data, encoding: .utf8) else { return }
+        setProviderMark(svg, for: providerId)
+    }
+
+    func setProviderMark(_ svg: String, for providerId: String) {
+        providerMarks[providerId] = svg
+    }
+
+    /// The provider's mark drawn in the page's text colour; marks are monochrome and use `currentColor`.
+    func providerMark(_ providerId: String, dark: Bool) -> NSImage? {
+        guard let svg = providerMarks[providerId] else { return nil }
+        let key = "\(providerId)/\(dark)"
+        if let image = providerImages[key] { return image }
+        let tinted = svg.replacingOccurrences(of: "currentColor", with: dark ? "#C9CDD4" : "#5B616B")
+        guard let image = NSImage(data: Data(tinted.utf8)) else { return nil }
+        providerImages[key] = image
+        return image
     }
 
     /// The source's own name, such as the one shown on the Sources page.

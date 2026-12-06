@@ -104,35 +104,47 @@ private struct DesktopAnswerCode: View {
     }
 }
 
-/// A Markdown table: a bold header row over hairline-separated rows, scrolling sideways when wide.
+/// A Markdown table: a bold header row over hairline-separated rows. Its frame hugs the columns, and only a
+/// table wider than the answer scrolls sideways inside a full-width frame.
 private struct DesktopAnswerTable: View {
     let header: [Text]
     let rows: [[Text]]
 
     var body: some View {
-        ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: DesktopDesignTokens.Space.large, verticalSpacing: 0) {
+        ViewThatFits(in: .horizontal) {
+            // Laid out at its natural width, exactly as the sideways scroller lays it out.
+            framed(grid.fixedSize(horizontal: true, vertical: false))
+            framed(ScrollView(.horizontal) { grid })
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func framed(_ content: some View) -> some View {
+        content
+            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
+            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
+    }
+
+    private var grid: some View {
+        Grid(alignment: .leading, horizontalSpacing: DesktopDesignTokens.Space.large, verticalSpacing: 0) {
+            GridRow {
+                ForEach(header.indices, id: \.self) { column in
+                    header[column].font(DesktopDesignTokens.Typography.secondary.weight(.semibold))
+                        .padding(.vertical, DesktopDesignTokens.Space.small)
+                }
+            }
+            ForEach(rows.indices, id: \.self) { row in
+                Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow {
-                    ForEach(header.indices, id: \.self) { column in
-                        header[column].font(DesktopDesignTokens.Typography.secondary.weight(.semibold))
+                    ForEach(rows[row].indices, id: \.self) { column in
+                        rows[row][column].font(DesktopDesignTokens.Typography.secondary)
+                            .frame(maxWidth: 320, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                             .padding(.vertical, DesktopDesignTokens.Space.small)
                     }
                 }
-                ForEach(rows.indices, id: \.self) { row in
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    GridRow {
-                        ForEach(rows[row].indices, id: \.self) { column in
-                            rows[row][column].font(DesktopDesignTokens.Typography.secondary)
-                                .frame(maxWidth: 320, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-                                .padding(.vertical, DesktopDesignTokens.Space.small)
-                        }
-                    }
-                }
             }
-            .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, DesktopDesignTokens.Space.xSmall)
         }
-        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
-        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium).strokeBorder(DesktopTheme.border))
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, DesktopDesignTokens.Space.xSmall)
     }
 }
 
