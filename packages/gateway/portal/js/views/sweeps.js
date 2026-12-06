@@ -22,6 +22,7 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { Modal } from "../components/modal.js";
+import { t, tRich, getLocale } from "../lib/i18n.js";
 import { RowActionMenu } from "../components/row-action-menu.js";
 import { getSweeps, saveSweep, forkSweep, setSweepEnabled, deleteSweepFile } from "../api.js";
 
@@ -48,8 +49,8 @@ export function formatTokens(n) {
 }
 
 function formatDate(iso) {
-  if (!iso) return "never";
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (!iso) return t("settings.sweeps.never");
+  return new Date(iso).toLocaleDateString(getLocale(), { month: "short", day: "numeric" });
 }
 
 /** Whether the operator's file pins this sweep's prose, rather than only its on/off state. */
@@ -61,24 +62,24 @@ export function ownsProse(sweep) {
 // still System: its prose is untouched and a later release still improves it.
 function OriginPill({ sweep }) {
   if (sweep.hasSystemVersion && !sweep.modified) {
-    return html`<span class="portal-pill portal-pill-muted" title="Ships with Omnesis; updates with each release"
-      >System</span
+    return html`<span class="portal-pill portal-pill-muted" title=${t("settings.sweeps.systemTitle")}
+      >${t("settings.sweeps.system")}</span
     >`;
   }
   if (sweep.modified) {
     return html`<span
       class="portal-pill portal-pill-accent"
-      title="Your file overrides the sweep Omnesis ships with this id"
-      >Forked</span
+      title=${t("settings.sweeps.forkedTitle")}
+      >${t("settings.sweeps.forked")}</span
     >`;
   }
-  return html`<span class="portal-pill portal-pill-accent" title="A sweep you wrote">Yours</span>`;
+  return html`<span class="portal-pill portal-pill-accent" title=${t("settings.sweeps.yoursTitle")}>${t("settings.sweeps.yours")}</span>`;
 }
 
 /** The schedule columns' explanations — see `COUNTERS` for the rest. */
-const SCHEDULE_HELP = {
-  every: "How often this sweep runs, counted in whole days.",
-  at: "The time of day it lands on. Sweeps run one at a time, so their times are spread out on purpose.",
+const SCHEDULE_HELP_KEYS = {
+  every: "settings.sweeps.helpEvery",
+  at: "settings.sweeps.helpAt",
 };
 
 /**
@@ -86,25 +87,13 @@ const SCHEDULE_HELP = {
  * "Updated" in particular are not guessable from the label alone.
  */
 const COUNTERS = [
-  { key: "runs", label: "Runs", help: "Scheduled passes that have finished, successful or not." },
-  {
-    key: "observations",
-    label: "Noted",
-    help: "Observations it noted for the morning brief. The morning run decides which ones reach you.",
-  },
-  { key: "loops", label: "Opened", help: "Commitments it started tracking for the first time." },
-  {
-    key: "updated",
-    label: "Updated",
-    help: "Commitments that already existed and which it added to — reconciling with what is tracked rather than opening a duplicate.",
-  },
-  {
-    key: "notes",
-    label: "Notes",
-    help: "Durable observations it recorded about a document, a person, or a date.",
-  },
-  { key: "tokens", label: "Tokens", help: "Everything it has cost, input and output combined." },
-  { key: "last", label: "Last run", help: "When it last finished." },
+  { key: "runs", labelKey: "settings.sweeps.colRuns", helpKey: "settings.sweeps.helpRuns" },
+  { key: "observations", labelKey: "settings.sweeps.colNoted", helpKey: "settings.sweeps.helpNoted" },
+  { key: "loops", labelKey: "settings.sweeps.colOpened", helpKey: "settings.sweeps.helpOpened" },
+  { key: "updated", labelKey: "settings.sweeps.colUpdated", helpKey: "settings.sweeps.helpUpdated" },
+  { key: "notes", labelKey: "settings.sweeps.colNotes", helpKey: "settings.sweeps.helpNotes" },
+  { key: "tokens", labelKey: "settings.sweeps.colTokens", helpKey: "settings.sweeps.helpTokens" },
+  { key: "last", labelKey: "settings.sweeps.colLast", helpKey: "settings.sweeps.helpLast" },
 ];
 
 /** Pull each counter's display value off the DTO's stats block. */
@@ -132,13 +121,13 @@ function counterValue(key, stats) {
 function SweepRow({ sweep, busy, onOpen, onFork, onToggle, onRevert }) {
   const editable = ownsProse(sweep);
   const items = [
-    { label: editable ? "Edit…" : "View…", onSelect: onOpen },
-    ...(editable ? [] : [{ label: "Fork to edit", onSelect: onFork, disabled: busy }]),
-    { label: sweep.enabled ? "Disable" : "Enable", onSelect: onToggle, disabled: busy },
+    { label: t(editable ? "settings.sweeps.edit" : "settings.sweeps.view"), onSelect: onOpen },
+    ...(editable ? [] : [{ label: t("settings.sweeps.forkToEdit"), onSelect: onFork, disabled: busy }]),
+    { label: t(sweep.enabled ? "settings.sweeps.disable" : "settings.sweeps.enable"), onSelect: onToggle, disabled: busy },
     ...(editable
       ? [
           {
-            label: sweep.hasSystemVersion ? "Revert to system" : "Delete",
+            label: t(sweep.hasSystemVersion ? "settings.sweeps.revert" : "settings.sweeps.delete"),
             onSelect: onRevert,
             danger: true,
             disabled: busy,
@@ -150,13 +139,13 @@ function SweepRow({ sweep, busy, onOpen, onFork, onToggle, onRevert }) {
   return html`
     <tr class=${sweep.enabled ? undefined : "sweep-row-off"}>
       <td>
-        <button class="portal-table-name" onClick=${onOpen} title="Open this sweep">
+        <button class="portal-table-name" onClick=${onOpen} title=${t("settings.sweeps.openTitle")}>
           ${sweep.name}
         </button>
         <div class="portal-table-sub">
           <code>${sweep.id}</code>
           <${OriginPill} sweep=${sweep} />
-          ${!sweep.enabled && html`<span class="portal-pill portal-pill-warning">Off</span>`}
+          ${!sweep.enabled && html`<span class="portal-pill portal-pill-warning">${t("settings.sweeps.off")}</span>`}
         </div>
       </td>
       <td class="portal-table-num">${formatCadence(sweep.cadenceHours)}</td>
@@ -164,16 +153,16 @@ function SweepRow({ sweep, busy, onOpen, onFork, onToggle, onRevert }) {
         ${sweep.at}${!sweep.anchorExplicit &&
         html`<span
           class="sweep-auto"
-          title="No time was set, so this slot was picked from the sweep's id and placed clear of the morning digest"
+          title=${t("settings.sweeps.autoTitle")}
         >
-          auto</span
+          ${t("settings.sweeps.auto")}</span
         >`}
       </td>
       ${COUNTERS.map(
         (c) => html`<td class="portal-table-num" key=${c.key}>${counterValue(c.key, sweep.stats)}</td>`,
       )}
       <td class="portal-table-actions-col">
-        <${RowActionMenu} items=${items} label=${`Actions for ${sweep.name}`} />
+        <${RowActionMenu} items=${items} label=${t("settings.sweeps.actionsFor", { name: sweep.name })} />
       </td>
     </tr>
   `;
@@ -201,11 +190,11 @@ function SweepForm({ sweep, readOnly, busy, onSave, onFork, onClose }) {
     e.preventDefault();
     setError(null);
     const d = Number(days);
-    if (!Number.isFinite(d) || d < 1) return setError("Run it at least once a day.");
+    if (!Number.isFinite(d) || d < 1) return setError(t("settings.sweeps.errMinDays"));
     if (isNew && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) {
-      return setError("Id must be lower-case letters, digits and hyphens, e.g. commitments-made.");
+      return setError(t("settings.sweeps.errId"));
     }
-    if (prose.trim() === "") return setError("Say what this sweep should look for.");
+    if (prose.trim() === "") return setError(t("settings.sweeps.errProse"));
     try {
       await onSave(isNew ? id : sweep.id, {
         name: name.trim() === "" ? (isNew ? id : sweep.id) : name.trim(),
@@ -229,28 +218,26 @@ function SweepForm({ sweep, readOnly, busy, onSave, onFork, onClose }) {
     return html`
       <div class="sweep-form">
         <div class="sweep-form-row">
-          <${Field} label="Every"
+          <${Field} label=${t("settings.sweeps.every")}
             ><div class="sweep-readonly">${formatCadence(sweep.cadenceHours)}</div><//
           >
-          <${Field} label="At"
+          <${Field} label=${t("settings.sweeps.at")}
             ><div class="sweep-readonly">
-              ${sweep.at}${sweep.anchorExplicit ? "" : " (auto)"}
+              ${sweep.at}${sweep.anchorExplicit ? "" : t("settings.sweeps.atAuto")}
             </div><//
           >
         </div>
-        <${Field} label="What it looks for">
+        <${Field} label=${t("settings.sweeps.whatLooksFor")}>
           <p class="sweep-readonly-prose">${sweep.steeringPrompt}</p>
         <//>
         <p class="sweep-form-hint">
-          This sweep ships with Omnesis, so its wording improves with each release. Fork it to make
-          it yours — from then on it keeps whatever you write, and a later release will not change
-          it.
+          ${t("settings.sweeps.readOnlyHint")}
         </p>
         <div class="sweep-form-actions">
           <button type="button" class="btn-primary" onClick=${onFork} disabled=${busy}>
-            ${busy ? "Forking…" : "Fork to edit"}
+            ${busy ? t("settings.sweeps.forking") : t("settings.sweeps.forkToEdit")}
           </button>
-          <button type="button" class="btn-secondary" onClick=${onClose}>Close</button>
+          <button type="button" class="btn-secondary" onClick=${onClose}>${t("settings.sweeps.close")}</button>
         </div>
       </div>
     `;
@@ -259,26 +246,26 @@ function SweepForm({ sweep, readOnly, busy, onSave, onFork, onClose }) {
   return html`
     <form class="sweep-form" onSubmit=${submit}>
       <div class="sweep-form-row">
-        <${Field} label="Name">
+        <${Field} label=${t("settings.sweeps.name")}>
           <input
             type="text"
             value=${name}
             onInput=${(e) => setName(e.target.value)}
-            placeholder="Commitments I made"
+            placeholder=${t("settings.sweeps.namePlaceholder")}
           />
         <//>
         ${isNew &&
-        html`<${Field} label="Id">
+        html`<${Field} label=${t("settings.sweeps.id")}>
           <input
             type="text"
             value=${id}
             onInput=${(e) => setId(e.target.value)}
-            placeholder="commitments-made"
+            placeholder=${t("settings.sweeps.idPlaceholder")}
           />
         <//>`}
       </div>
       <div class="sweep-form-row">
-        <${Field} label="Every (days)" narrow>
+        <${Field} label=${t("settings.sweeps.everyDays")} narrow>
           <input
             type="number"
             min="1"
@@ -287,30 +274,29 @@ function SweepForm({ sweep, readOnly, busy, onSave, onFork, onClose }) {
             onInput=${(e) => setDays(e.target.value)}
           />
         <//>
-        <${Field} label="At" narrow>
+        <${Field} label=${t("settings.sweeps.at")} narrow>
           <input type="time" value=${at} onInput=${(e) => setAt(e.target.value)} />
         <//>
         <p class="sweep-field-note">
-          Leave the time blank and Omnesis picks one, spread away from the other sweeps and clear of
-          your morning brief. Sweeps run one at a time, so sharing a time makes them queue.
+          ${t("settings.sweeps.atNote")}
         </p>
       </div>
-      <${Field} label="What to look for">
+      <${Field} label=${t("settings.sweeps.whatToLookFor")}>
         <textarea
           class="sweep-prose"
           rows="10"
           value=${prose}
           onInput=${(e) => setProse(e.target.value)}
-          placeholder="Describe the shape of thing worth surfacing, and when to stay quiet. Name no sources, tools or people — a sweep that does stops being portable."
+          placeholder=${t("settings.sweeps.prosePlaceholder")}
         ></textarea>
       <//>
       ${error && html`<div class="sweep-error">${error}</div>`}
       <div class="sweep-form-actions">
         <button type="submit" class="btn-primary" disabled=${busy}>
-          ${busy ? "Saving…" : "Save"}
+          ${busy ? t("settings.sweeps.saving") : t("settings.sweeps.save")}
         </button>
         <button type="button" class="btn-secondary" onClick=${onClose} disabled=${busy}>
-          Cancel
+          ${t("settings.sweeps.cancel")}
         </button>
       </div>
     </form>
@@ -371,19 +357,16 @@ export function SweepsView() {
     return html`
       <div class="sweeps-view">
         <p class="sweep-intro">
-          Sweeps are scheduled passes the background agent makes over your corpus — each one a
-          rhythm and a paragraph saying what to look for.
+          ${t("settings.sweeps.inactiveIntro")}
         </p>
         <div class="sweep-warning">
-          The background agent is not running on this gateway, so there are no sweeps to show.
-          Assign a model to the <strong>background agent</strong> capability on the Models tab and
-          the lane starts on its own.
+          ${tRich("settings.sweeps.inactiveWarn", { cap: html`<strong>${t("settings.sweeps.inactiveCap")}</strong>` })}
         </div>
       </div>
     `;
   }
-  if (error && !data) return html`<div class="sweep-error">Could not load sweeps: ${error}</div>`;
-  if (!data) return html`<div class="muted">Loading sweeps…</div>`;
+  if (error && !data) return html`<div class="sweep-error">${t("settings.sweeps.loadError", { error })}</div>`;
+  if (!data) return html`<div class="muted">${t("settings.sweeps.loading")}</div>`;
 
   const open = editing?.creating ? null : (data.items.find((s) => s.id === editing?.id) ?? null);
   const modalOpen = editing !== null;
@@ -392,26 +375,19 @@ export function SweepsView() {
   return html`
     <div class="sweeps-view">
       <p class="sweep-intro">
-        Scheduled passes over your corpus. Each one is a rhythm and a paragraph saying what to look
-        for — nothing else. Sweeps that ship with Omnesis can be turned off or forked; your own live
-        as files in <code>${data.directory}</code>, so they can be edited in a text editor, kept in
-        version control, and shared.
+        ${tRich("settings.sweeps.intro", { dir: html`<code>${data.directory}</code>` })}
       </p>
 
       ${error && html`<div class="sweep-error">${error}</div>`}
 
       ${!data.laneEnabled &&
       html`<div class="sweep-warning">
-        Sweeps are switched off on this gateway, so nothing below runs. Set
-        <code>brain.sweepsEnabled</code> on the Config tab to start the schedule.
+        ${tRich("settings.sweeps.laneDisabled", { key: html`<code>brain.sweepsEnabled</code>` })}
       </div>`}
 
       ${data.issues.length > 0 &&
       html`<div class="sweep-issues">
-        <strong
-          >${data.issues.length} sweep file${data.issues.length === 1 ? "" : "s"} could not be
-          loaded — ${data.issues.length === 1 ? "it is" : "they are"} not running:</strong
-        >
+        <strong>${t("settings.sweeps.issuesTitle", { count: data.issues.length })}</strong>
         <ul>
           ${data.issues.map((i) => html`<li key=${i.file}><code>${i.file}</code> — ${i.message}</li>`)}
         </ul>
@@ -419,9 +395,7 @@ export function SweepsView() {
 
       ${data.digestWindowConflicts.length > 0 &&
       html`<div class="sweep-warning">
-        ${data.digestWindowConflicts.map((c) => c.id).join(", ")} run while your morning brief is
-        being written. It waits for the queue to go quiet, so it will arrive later and thinner. Give
-        them a different time.
+        ${t("settings.sweeps.digestConflict", { ids: data.digestWindowConflicts.map((c) => c.id).join(", ") })}
       </div>`}
 
       <div class="sweep-toolbar">
@@ -431,7 +405,7 @@ export function SweepsView() {
           onClick=${() => setEditing({ creating: true })}
           disabled=${busy}
         >
-          + New sweep
+          ${t("settings.sweeps.newSweep")}
         </button>
       </div>
 
@@ -439,11 +413,11 @@ export function SweepsView() {
         <table class="portal-table">
           <thead>
             <tr>
-              <th>Sweep</th>
-              <th class="portal-table-num" title=${SCHEDULE_HELP.every}>Every</th>
-              <th class="portal-table-num" title=${SCHEDULE_HELP.at}>At</th>
+              <th>${t("settings.sweeps.colSweep")}</th>
+              <th class="portal-table-num" title=${t(SCHEDULE_HELP_KEYS.every)}>${t("settings.sweeps.every")}</th>
+              <th class="portal-table-num" title=${t(SCHEDULE_HELP_KEYS.at)}>${t("settings.sweeps.at")}</th>
               ${COUNTERS.map(
-                (c) => html`<th class="portal-table-num" key=${c.key} title=${c.help}>${c.label}</th>`,
+                (c) => html`<th class="portal-table-num" key=${c.key} title=${t(c.helpKey)}>${t(c.labelKey)}</th>`,
               )}
               <th class="portal-table-actions-col"></th>
             </tr>
@@ -481,8 +455,8 @@ export function SweepsView() {
         open=${modalOpen}
         onClose=${() => setEditing(null)}
         size="lg"
-        title=${editing?.creating ? "New sweep" : (open?.name ?? "Sweep")}
-        subtitle=${editing?.creating ? "It starts running as soon as you save." : open?.id}
+        title=${editing?.creating ? t("settings.sweeps.modalNewTitle") : (open?.name ?? t("settings.sweeps.modalSweepFallback"))}
+        subtitle=${editing?.creating ? t("settings.sweeps.modalNewSub") : open?.id}
       >
         ${modalOpen &&
         (editing.creating || open) &&

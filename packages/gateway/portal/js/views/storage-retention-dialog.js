@@ -5,6 +5,8 @@ import { html } from "htm/preact";
 import { useRef, useState } from "preact/hooks";
 import { startStorageTrim, setStorageRetention } from "../api.js";
 import { Modal } from "../components/modal.js";
+import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 import { sourceLabel } from "../lib/format.js";
 import { bytesBeforeMonthCutoff, DAY_MS, MAX_RETENTION_DAYS, storageBytes } from "./storage-data.js";
 import { StorageHistory } from "./storage-history.js";
@@ -64,55 +66,55 @@ export function StorageRetentionDialog({ mode, source, retentionDays, onClose, o
       if (days !== "" && (!cutoff || !confirmed)) return;
       void run(async () => {
         await setStorageRetention(source.sourceId, days === "" ? null : Number(days));
-        await onSaved(days === "" ? "Rolling retention disabled." : "Rolling retention saved. Older documents will be removed automatically. Orange shows the scheduled history in the source chart.");
+        await onSaved(days === "" ? t("settings.storage.retention.disabledMsg") : t("settings.storage.retention.savedMsg"));
       });
     } else if (cutoff && confirmed) {
       void run(async () => {
         const job = await startStorageTrim(source.sourceId, new Date(`${cutoff}T00:00:00Z`).toISOString());
-        await onSaved("Trim scheduled. All eligible documents before this date will be removed in the background.", job);
+        await onSaved(t("settings.storage.retention.trimScheduledMsg"), job);
       });
     }
   }
 
-  return html`<${Modal} open size="lg" title=${rolling ? "Set rolling retention" : "Trim stored history"}
+  return html`<${Modal} open size="lg" title=${rolling ? t("settings.storage.retention.titleRolling") : t("settings.storage.retention.titleTrim")}
     subtitle=${sourceLabel(source.sourceId)} onClose=${() => { if (!lock.current) onClose(); }}>
     <div class="storage-dialog">
-      ${rolling && html`<p>Omnesis will automatically remove older documents now and as they age. Clear the window to turn this off.</p>`}
+      ${rolling && html`<p>${t("settings.storage.retention.rollingIntro")}</p>`}
       <form onSubmit=${submit}>
         <div class="storage-dialog-fields">
           ${rolling ? html`
-            <label for="storage-retention-days">Days to keep</label>
+            <label for="storage-retention-days">${t("settings.storage.retention.daysToKeep")}</label>
             <div class="storage-days-controls">
               <input id="storage-retention-days" type="number" min="1" max=${MAX_RETENTION_DAYS} step="1"
-                value=${days} placeholder="Keep all dates" disabled=${busy}
+                value=${days} placeholder=${t("settings.storage.retention.keepAll")} disabled=${busy}
                 onInput=${(event) => changeDays(event.currentTarget.value)} />
-              <button type="button" class="btn-secondary" aria-label="Decrease days"
+              <button type="button" class="btn-secondary" aria-label=${t("settings.storage.retention.decreaseDays")}
                 disabled=${busy || Number(days) <= 1} onClick=${() => stepDays(-1)}>−</button>
-              <button type="button" class="btn-secondary" aria-label="Increase days"
+              <button type="button" class="btn-secondary" aria-label=${t("settings.storage.retention.increaseDays")}
                 disabled=${busy || Number(days) >= MAX_RETENTION_DAYS} onClick=${() => stepDays(1)}>+</button>
             </div>
           ` : html`
-            <label for="storage-before">Remove before (UTC)</label>
+            <label for="storage-before">${t("settings.storage.cleanup.removeBefore")}</label>
             <input id="storage-before" type="date" required value=${before} disabled=${busy}
               onInput=${(event) => selectDate(event.currentTarget.value)} />
           `}
         </div>
         <${StorageHistory} months=${source.months} selectedCutoff=${cutoff}
           cutoffInstant=${cutoffInstant}  />
-        ${cutoff && html`<p><strong>${storageBytes(bytesBeforeMonthCutoff(source.months, cutoff))}</strong> estimated usage in complete months before this date. Excludes partial months and undated data. Some documents are protected.</p>`}
-        ${rolling && cutoff && html`<p>At the time you opened this dialog, a ${Number(days).toLocaleString()}-day window would keep documents from ${cutoffInstant.slice(0, 16).replace("T", " ")} UTC onward. The cutoff moves continuously with time.</p>`}
+        ${cutoff && html`<p><strong>${storageBytes(bytesBeforeMonthCutoff(source.months, cutoff))}</strong>${t("settings.storage.retention.estimate")}</p>`}
+        ${rolling && cutoff && html`<p>${t("settings.storage.retention.windowNote", { days: formatNumber(Number(days)), instant: cutoffInstant.slice(0, 16).replace("T", " ") })}</p>`}
         ${rolling ? html`
           ${days !== "" && html`<label class="storage-consent"><input id="storage-retention-confirm" type="checkbox"
             checked=${confirmed} disabled=${busy} onChange=${(event) => setConfirmed(event.currentTarget.checked)} />
-            Automatically remove documents older than this window from Omnesis.
+            ${t("settings.storage.retention.confirmRolling")}
           </label>`}
-          <button class="btn-primary" disabled=${busy || (days !== "" && (!cutoff || !confirmed))}>Save rolling retention</button>
+          <button class="btn-primary" disabled=${busy || (days !== "" && (!cutoff || !confirmed))}>${t("settings.storage.retention.saveRolling")}</button>
         ` : html`
           <label class="storage-consent"><input type="checkbox" checked=${confirmed} disabled=${busy}
             onChange=${(event) => setConfirmed(event.currentTarget.checked)} />
-            Remove all eligible documents before this date from Omnesis. Originals stay in the connected source.
+            ${t("settings.storage.retention.confirmTrim")}
           </label>
-          <button class="btn-primary danger" disabled=${busy || !cutoff || !confirmed}>${busy ? "Scheduling…" : "Trim"}</button>
+          <button class="btn-primary danger" disabled=${busy || !cutoff || !confirmed}>${busy ? t("settings.storage.cleanup.scheduling") : t("settings.storage.retention.trim")}</button>
         `}
       </form>
       ${error && html`<p class="storage-alert" role="alert">${error}</p>`}

@@ -1,5 +1,6 @@
 import { shell } from "./en/shell.js";
 import { sources } from "./en/sources.js";
+import { settings } from "./en/settings.js";
 
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
@@ -24,6 +25,7 @@ export const en = {
 
   ...shell,
   ...sources,
+  ...settings,
   "time.justNow": "just now",
   "time.never": "never",
 

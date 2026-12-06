@@ -27,6 +27,7 @@ import { CloudInferenceConsentModal } from "../components/cloud-inference-consen
 import { CopyValue } from "../components/copy-button.js";
 import { endpointConsent } from "../lib/cloud-inference.js";
 import { Modal } from "../components/modal.js";
+import { t, tRich, getLocale } from "../lib/i18n.js";
 import { ProviderIcon } from "../components/provider-icon.js";
 import { BackendOptionCard, Monogram, ProviderLogo, LOCAL_GLYPH, TYPESAFE_GLYPH, ADD_GLYPH } from "../components/backend-option-card.js";
 import { ConfidentialShield } from "../components/confidential-shield.js";
@@ -143,10 +144,10 @@ export function CodexRuntimePanel({ overview, update, loginPending = false, swit
     <section class="codex-runtime-card">
       <div class="codex-runtime-head">
         <div>
-          <div class="codex-runtime-title">Codex runtime</div>
+          <div class="codex-runtime-title">${t("settings.modelCfg.codex.title")}</div>
           <div class="codex-runtime-versions">
-            ${currentVersion ? html`Installed ${currentVersion}` : "Installed version unknown"}
-            ${targetVersion ? html`<span>Tested ${targetVersion}</span>` : null}
+            ${currentVersion ? t("settings.modelCfg.codex.installed", { version: currentVersion }) : t("settings.modelCfg.codex.installedUnknown")}
+            ${targetVersion ? html`<span>${t("settings.modelCfg.codex.tested", { version: targetVersion })}</span>` : null}
           </div>
         </div>
         <span class="codex-runtime-state codex-runtime-state--${presentation.tone}">${presentation.label}</span>
@@ -154,7 +155,7 @@ export function CodexRuntimePanel({ overview, update, loginPending = false, swit
 
       ${plan?.state === "externally-managed"
         ? html`<div class="codex-runtime-note">
-            Runtime managed externally. Update it outside Omnesis, then restart the gateway.
+            ${t("settings.modelCfg.codex.externallyManaged")}
             ${runtime?.command ? html`<code>${runtime.command}</code>` : null}
           </div>`
         : null}
@@ -165,38 +166,38 @@ export function CodexRuntimePanel({ overview, update, loginPending = false, swit
         ? html`<div class="codex-runtime-progress" role="status">
             <span class="codex-runtime-spinner" aria-hidden="true"></span>
             <div>
-              <div>${CODEX_UPDATE_PHASES[operation.state] ?? "Updating Codex…"}</div>
+              <div>${CODEX_UPDATE_PHASES[operation.state] ?? t("settings.modelCfg.codex.updating")}</div>
               ${operation.state === "waiting-for-turns" && operation.activeTurns > 0
-                ? html`<small>${plural(operation.activeTurns, "active turn")} remaining</small>`
+                ? html`<small>${t("settings.modelCfg.codex.activeTurns", { count: operation.activeTurns })}</small>`
                 : null}
             </div>
             ${onCancel && CANCELLABLE_CODEX_UPDATE_STATES.has(operation.state)
-              ? html`<button class="btn-tiny" onClick=${onCancel}>Cancel</button>`
+              ? html`<button class="btn-tiny" onClick=${onCancel}>${t("settings.modelCfg.codex.cancel")}</button>`
               : null}
           </div>`
         : null}
 
       ${finishedSuccessfully
         ? html`<div class="codex-runtime-result codex-runtime-result--good" role="status">
-            <div><strong>Codex updated to ${operation.toVersion ?? targetVersion}.</strong></div>
+            <div><strong>${t("settings.modelCfg.codex.updatedTo", { version: operation.toVersion ?? targetVersion })}</strong></div>
             ${newModels.length
-              ? html`<div>New models available: ${newModels.join(", ")}</div>`
+              ? html`<div>${t("settings.modelCfg.codex.newModels", { models: newModels.join(", ") })}</div>`
               : codex?.loggedIn
-              ? html`<div>The model catalog is current; no new selectable models were added.</div>`
-              : html`<div>Log in to Codex, then refresh the model list.</div>`}
+              ? html`<div>${t("settings.modelCfg.codex.catalogCurrent")}</div>`
+              : html`<div>${t("settings.modelCfg.codex.loginRefresh")}</div>`}
             ${assigned.map((entry) => html`<div class="codex-runtime-assignment" key=${entry.role}>
-              <span>${entry.title} currently uses ${entry.model}.</span>
+              <span>${t("settings.modelCfg.codex.currentlyUses", { title: entry.title, model: entry.model })}</span>
               ${onSwitchRole && newModels.length
-                ? html`<button class="btn-tiny" disabled=${switchPending} aria-label=${`Switch ${entry.title} model`} onClick=${() => onSwitchRole(entry.role)}>Switch model</button>`
+                ? html`<button class="btn-tiny" disabled=${switchPending} aria-label=${t("settings.modelCfg.codex.switchModelAria", { title: entry.title })} onClick=${() => onSwitchRole(entry.role)}>${t("settings.modelCfg.codex.switchModel")}</button>`
                 : null}
             </div>`)}
-            ${onDismissResult ? html`<button class="btn-tiny" onClick=${onDismissResult}>Keep current model</button>` : null}
+            ${onDismissResult ? html`<button class="btn-tiny" onClick=${onDismissResult}>${t("settings.modelCfg.codex.keepCurrent")}</button>` : null}
           </div>`
         : null}
 
       ${failed
         ? html`<div class="codex-runtime-result codex-runtime-result--bad" role="status">
-            <strong>${operation.state === "rolled-back" ? "Update failed; the previous runtime is still active." : operation.state === "canceled" ? "Runtime update canceled." : "Runtime update failed."}</strong>
+            <strong>${t(operation.state === "rolled-back" ? "settings.modelCfg.codex.rolledBack" : operation.state === "canceled" ? "settings.modelCfg.codex.canceled" : "settings.modelCfg.codex.failed")}</strong>
             ${operation.reason ? html`<div>${operation.reason}</div>` : null}
           </div>`
         : null}
@@ -204,9 +205,9 @@ export function CodexRuntimePanel({ overview, update, loginPending = false, swit
       ${presentation.action
         ? html`<div class="codex-runtime-actions">
             <button class="btn-primary" disabled=${loginPending} onClick=${() => onUpdate?.(presentation.action)}>
-              ${presentation.action === "repair" ? "Repair runtime" : "Update runtime"}
+              ${t(presentation.action === "repair" ? "settings.modelCfg.codex.repairRuntime" : "settings.modelCfg.codex.updateRuntime")}
             </button>
-            ${loginPending ? html`<small>Finish or cancel Codex login first.</small>` : null}
+            ${loginPending ? html`<small>${t("settings.modelCfg.codex.finishLogin")}</small>` : null}
           </div>`
         : null}
     </section>
@@ -219,7 +220,7 @@ export function CodexRuntimePanel({ overview, update, loginPending = false, swit
 function decisionPresetSubtitle(preset) {
   const count = preset.decision?.models?.length ?? 0;
   if (count > 0) return plural(count, "model");
-  return preset.kind === "local" ? "Local server" : "Hosted API";
+  return t(preset.kind === "local" ? "settings.modelCfg.grid.localServer" : "settings.modelCfg.grid.hostedApi");
 }
 
 /**
@@ -231,7 +232,7 @@ function renderOption(opt, mode, onSelect, compact = false) {
   const pick = () => onSelect(opt);
   switch (opt.kind) {
     case "local":
-      return html`<${BackendOptionCard} key="local" fallbackGlyph=${LOCAL_GLYPH} title="Local model" subtitle=${`${plural(opt.count, "model")} to run on this machine`} onClick=${pick} />`;
+      return html`<${BackendOptionCard} key="local" fallbackGlyph=${LOCAL_GLYPH} title=${t("settings.modelCfg.grid.localModel")} subtitle=${t("settings.modelCfg.grid.localSub", { models: plural(opt.count, "model") })} onClick=${pick} />`;
     case "preset":
       return html`<${BackendOptionCard}
         key=${`preset-${opt.id}`}
@@ -244,11 +245,11 @@ function renderOption(opt, mode, onSelect, compact = false) {
           ? decisionPresetSubtitle(opt.preset)
           : mode === "configure"
           ? opt.configured
-            ? "Configured"
+            ? t("settings.modelCfg.grid.configured")
             : SERVES_LABEL[presetServes(opt.preset)]
           : opt.configured
           ? httpBackendModelSummary(opt)
-          : "Needs configuration"}
+          : t("settings.modelCfg.grid.needsConfig")}
         muted=${!opt.configured && mode === "pick"}
         onClick=${pick}
       />`;
@@ -259,14 +260,14 @@ function renderOption(opt, mode, onSelect, compact = false) {
         key="anthropic"
         compact=${compact}
         providerId="anthropic"
-        title="Anthropic"
+        title=${t("settings.modelCfg.grid.anthropic")}
         subtitle=${mode === "configure"
           ? opt.configured
-            ? "Configured"
-            : "Set up the API key"
+            ? t("settings.modelCfg.grid.configured")
+            : t("settings.modelCfg.grid.setupApiKey")
           : opt.configured
           ? plural(opt.count, "model")
-          : "Needs configuration"}
+          : t("settings.modelCfg.grid.needsConfig")}
         muted=${!opt.configured && mode === "pick"}
         onClick=${pick}
       />`;
@@ -275,18 +276,18 @@ function renderOption(opt, mode, onSelect, compact = false) {
         key="codex"
         compact=${compact}
         providerId="codex"
-        title="Codex"
+        title=${t("settings.modelCfg.grid.codex")}
         subtitle=${mode === "configure"
           ? opt.configured
             ? plural(opt.fitCount, "model")
             : opt.loggedIn
-            ? "Refresh model catalog"
-            : "Login with ChatGPT"
+            ? t("settings.modelCfg.grid.refreshCatalog")
+            : t("settings.modelCfg.grid.loginChatGpt")
           : opt.configured
           ? plural(opt.fitCount, "model")
           : opt.loggedIn
-          ? "Refresh model catalog"
-          : "Needs login"}
+          ? t("settings.modelCfg.grid.refreshCatalog")
+          : t("settings.modelCfg.grid.needsLogin")}
         muted=${!opt.configured && mode === "pick"}
         onClick=${pick}
       />`;
@@ -295,26 +296,26 @@ function renderOption(opt, mode, onSelect, compact = false) {
         key="claude-code"
         compact=${compact}
         providerId="claude-code"
-        title="Claude Code"
+        title=${t("settings.modelCfg.grid.claudeCode")}
         subtitle=${opt.configured
           ? plural(opt.fitCount, "model")
           : !opt.installed
-          ? "Use your Claude subscription"
+          ? t("settings.modelCfg.grid.useClaudeSub")
           : !opt.loggedIn
-          ? "Sign in on the gateway host"
-          : "Refresh model catalog"}
+          ? t("settings.modelCfg.grid.signInOnHost")
+          : t("settings.modelCfg.grid.refreshCatalog")}
         muted=${!opt.configured && mode === "pick"}
         onClick=${pick}
       />`;
     case "typesafe":
-      return html`<${BackendOptionCard} key="typesafe" fallbackGlyph=${TYPESAFE_GLYPH} title="TypeSafe" subtitle="Judges whether an email is worth recording" onClick=${pick} />`;
+      return html`<${BackendOptionCard} key="typesafe" fallbackGlyph=${TYPESAFE_GLYPH} title=${t("settings.modelCfg.grid.typeSafe")} subtitle=${t("settings.modelCfg.grid.typeSafeSub")} onClick=${pick} />`;
     case "add-custom":
       return html`<${BackendOptionCard}
         key="add-custom"
         compact=${compact}
         fallbackGlyph=${ADD_GLYPH}
-        title="Other server"
-        subtitle=${mode === "pick" ? "Any OpenAI-compatible server" : "Your own URL"}
+        title=${t("settings.modelCfg.grid.otherServer")}
+        subtitle=${t(mode === "pick" ? "settings.modelCfg.grid.anyOpenAi" : "settings.modelCfg.grid.yourOwnUrl")}
         onClick=${pick}
       />`;
     default:
@@ -340,7 +341,7 @@ function ProviderGrid({ options, mode, onSelect }) {
           <div class="backend-opt-grid">${entries.map((opt) => renderOption(opt, mode, onSelect, true))}</div>
         </section>`
       : null;
-  return html`<div class="decision-provider-picker">${group("On this machine", local)}${group("Cloud", cloud)}</div>`;
+  return html`<div class="decision-provider-picker">${group(t("settings.modelCfg.grid.onThisMachine"), local)}${group(t("settings.modelCfg.grid.cloud"), cloud)}</div>`;
 }
 
 /** The Decision model's "Add a provider" options: presets with decisions no backend uses yet, then Other server. */
@@ -495,14 +496,14 @@ function BackendForm({ overview, preset = null, mode = "configure", checks = {},
   return html`
     <form class="backend-form decision-form" onSubmit=${onSubmit}>
       <div class="picker-pane-head">
-        ${onBack ? html`<button type="button" class="btn-back" onClick=${onBack}>← Back</button>` : null}
+        ${onBack ? html`<button type="button" class="btn-back" onClick=${onBack}>${t("settings.modelCfg.form.back")}</button>` : null}
         <div class="picker-pane-title">
           ${preset ? html`<${PresetMark} preset=${preset} />` : LOCAL_GLYPH}
           ${title}
         </div>
       </div>
       ${preset
-        ? html`${preset.defaultUrl && decision ? html`<p class="field-note">Sets up its OpenAI-compatible and decision APIs with one key.</p>` : null}
+        ? html`${preset.defaultUrl && decision ? html`<p class="field-note">${t("settings.modelCfg.form.oneKeyNote")}</p>` : null}
             <${PresetNote} decision=${decision} />`
         : html`<p class="field-note">${OTHER_SERVER_NOTE[mode]}</p>`}
 
@@ -521,30 +522,30 @@ function BackendForm({ overview, preset = null, mode = "configure", checks = {},
       ${urlParams.length && paramsTouched && filled.error ? html`<span class="field-error">${filled.error}</span>` : null}
       ${showBaseUrl
         ? html`<label class="field">
-            <span class="field-label">Base URL ${preset || mode === "pick" ? null : html`<span class="field-opt">(OpenAI-compatible)</span>`}</span>
-            <input class="field-input" type="text" aria-label="Base URL" placeholder="https://api.example.com" value=${url} onInput=${(e) => edit(setUrl)(e.target.value)} />
+            <span class="field-label">${t("settings.modelCfg.form.baseUrl")} ${preset || mode === "pick" ? null : html`<span class="field-opt">${t("settings.modelCfg.form.openAiCompatible")}</span>`}</span>
+            <input class="field-input" type="text" aria-label=${t("settings.modelCfg.form.baseUrl")} placeholder="https://api.example.com" value=${url} onInput=${(e) => edit(setUrl)(e.target.value)} />
             ${baseError ? html`<span class="field-error">${baseError}</span>` : null}
           </label>`
         : null}
       ${showDecisionUrl
         ? html`<label class="field">
-            <span class="field-label">Decision URL ${preset || decisionMode ? null : html`<span class="field-opt">(optional)</span>`}</span>
-            <input class="field-input field-input--mono" type="text" aria-label="Decision URL" placeholder="http://127.0.0.1:8080/v1/systemone" value=${decisionUrl} disabled=${!!savedKey} onInput=${(e) => edit(setDecisionUrl)(e.target.value)} />
+            <span class="field-label">${t("settings.modelCfg.form.decisionUrl")} ${preset || decisionMode ? null : html`<span class="field-opt">${t("settings.modelCfg.form.optional")}</span>`}</span>
+            <input class="field-input field-input--mono" type="text" aria-label=${t("settings.modelCfg.form.decisionUrl")} placeholder="http://127.0.0.1:8080/v1/systemone" value=${decisionUrl} disabled=${!!savedKey} onInput=${(e) => edit(setDecisionUrl)(e.target.value)} />
             ${decisionError ? html`<span class="field-error">${decisionError}</span>` : null}
           </label>`
         : null}
       <label class="field">
         <span class="field-label decision-field-label">
-          <span>API key ${keyRequired ? null : html`<span class="field-opt">(optional)</span>`}</span>
-          ${decision?.keyUrl ? html`<a href=${decision.keyUrl} target="_blank" rel="noreferrer">Get a key</a>` : null}
+          <span>${t("settings.modelCfg.form.apiKey")} ${keyRequired ? null : html`<span class="field-opt">${t("settings.modelCfg.form.optional")}</span>`}</span>
+          ${decision?.keyUrl ? html`<a href=${decision.keyUrl} target="_blank" rel="noreferrer">${t("settings.modelCfg.form.getKey")}</a>` : null}
         </span>
         <input
           class="field-input"
           type="password"
           autocomplete="off"
-          aria-label="API key"
+          aria-label=${t("settings.modelCfg.form.apiKey")}
           disabled=${!!savedKey}
-          placeholder=${keyRequired ? "Paste your key" : "Leave blank for a keyless local server"}
+          placeholder=${t(keyRequired ? "settings.modelCfg.form.pasteKey" : "settings.modelCfg.form.keylessPlaceholder")}
           value=${apiKey}
           onInput=${(e) => edit(setApiKey)(e.target.value)}
         />
@@ -553,11 +554,11 @@ function BackendForm({ overview, preset = null, mode = "configure", checks = {},
         ? html`<${DecisionModelField} preset=${preset} value=${model} probe=${probe} quiet=${check?.state === "fail"} onChange=${edit(setModel)} />`
         : null}
       <label class="field">
-        <span class="field-label">Backend name</span>
-        <input class="field-input" type="text" aria-label="Backend name" placeholder="e.g. vllm" value=${name} disabled=${!!savedKey} onInput=${(e) => edit(setName)(e.target.value)} />
+        <span class="field-label">${t("settings.modelCfg.form.backendName")}</span>
+        <input class="field-input" type="text" aria-label=${t("settings.modelCfg.form.backendName")} placeholder=${t("settings.modelCfg.form.backendPlaceholder")} value=${name} disabled=${!!savedKey} onInput=${(e) => edit(setName)(e.target.value)} />
         ${nameError && name.trim() ? html`<span class="field-error">${nameError}</span>` : null}
       </label>
-      ${consentAsk && !savedKey ? html`<p class="field-note">It runs off this machine: you'll be asked to allow cloud inference before it is saved.</p>` : null}
+      ${consentAsk && !savedKey ? html`<p class="field-note">${t("settings.modelCfg.form.cloudNote")}</p>` : null}
 
       <${DecisionCheckLine} check=${check} model=${trimmedModel} />
       ${error ? html`<div class="modal-error" role="alert">${error}</div>` : null}
@@ -570,10 +571,10 @@ function BackendForm({ overview, preset = null, mode = "configure", checks = {},
       />
       <div class="modal-actions">
         ${decisionMode && savedKey
-          ? html`<button type="button" class="btn-secondary" disabled=${!trimmedModel || check?.state === "checking"} onClick=${() => onVerify?.(savedKey, trimmedModel)}>Verify</button>`
+          ? html`<button type="button" class="btn-secondary" disabled=${!trimmedModel || check?.state === "checking"} onClick=${() => onVerify?.(savedKey, trimmedModel)}>${t("settings.modelCfg.form.verify")}</button>`
           : null}
         <button type="submit" class="btn-primary" disabled=${phase === "saved" ? false : !canSave}>
-          ${phase === "saving" ? "Saving…" : phase === "saved" ? "Done" : decisionMode ? "Save and use" : "Add backend"}
+          ${t(phase === "saving" ? "settings.modelCfg.form.saving" : phase === "saved" ? "settings.modelCfg.form.done" : decisionMode ? "settings.modelCfg.form.saveAndUse" : "settings.modelCfg.form.addBackend")}
         </button>
       </div>
     </form>
@@ -606,58 +607,58 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
   return html`
     <div class="picker-pane">
       <div class="picker-pane-head">
-        <button type="button" class="btn-back" onClick=${onBack}>← Back</button>
+        <button type="button" class="btn-back" onClick=${onBack}>${t("settings.modelCfg.form.back")}</button>
         <div class="picker-pane-title"><${ProviderIcon} providerId=${catalogProviderForBackend(overview, backendKey) ?? (overview.presets?.some((preset) => preset.id === backendKey) ? backendKey : null)} /> ${backendKey}</div>
       </div>
-      <input class="picker-search" type="text" placeholder="Search models…" value=${query} onInput=${(e) => setQuery(e.target.value)} autofocus />
+      <input class="picker-search" type="text" placeholder=${t("settings.modelCfg.select.searchPlaceholder")} value=${query} onInput=${(e) => setQuery(e.target.value)} autofocus />
       <div class="picker-scroll">
         ${role === "transcriber"
-          ? html`<div class="picker-note">A transcriber backend must serve the OpenAI audio transcription API (whisper-server, speaches, vLLM, llama-server, Ollama with a speech model, OpenAI) and the model must be a speech model: a chat or embedding model cannot transcribe. The backend is checked before it is assigned.</div>`
+          ? html`<div class="picker-note">${t("settings.modelCfg.select.transcriberHint")}</div>`
           : null}
-        ${backendRefusesRole ? html`<div class="picker-note picker-note--warn">This backend cannot serve ${role}: ${refusal(curated.suggested[0]).detail}</div>` : null}
-        ${probing && curated.suggested.length === 0 ? html`<div class="picker-note">Probing the backend for its model list…</div>` : null}
-        ${noModelList ? html`<div class="picker-note">This backend didn't return a model list${status?.reason ? html` (${status.reason})` : null} — type the exact model id below.</div>` : null}
+        ${backendRefusesRole ? html`<div class="picker-note picker-note--warn">${t("settings.modelCfg.select.cannotServe", { role, reason: refusal(curated.suggested[0]).detail })}</div>` : null}
+        ${probing && curated.suggested.length === 0 ? html`<div class="picker-note">${t("settings.modelCfg.select.probing")}</div>` : null}
+        ${noModelList ? html`<div class="picker-note">${t("settings.modelCfg.select.noList", { reason: status?.reason ? ` (${status.reason})` : "" })}</div>` : null}
         ${curated.suggested.map(
           (m) => {
             const refused = refusal(m);
             return refused
               ? html`<div class="picker-row picker-row--muted" key=${m}>
-                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>cannot serve ${role}: ${refused.detail}</span></div></div>
-                  <button class="btn-tiny" disabled title=${refused.detail}>Cannot use</button>
+                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>${t("settings.modelCfg.select.cannotUseRole", { role, reason: refused.detail })}</span></div></div>
+                  <button class="btn-tiny" disabled title=${refused.detail}>${t("settings.modelCfg.select.cannotUse")}</button>
                 </div>`
               : html`<div class="picker-row" key=${m}>
                   <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div></div>
-                  <button class="btn-tiny" onClick=${() => onPick(backendKey, m)}>Use</button>
+                  <button class="btn-tiny" onClick=${() => onPick(backendKey, m)}>${t("settings.modelCfg.select.use")}</button>
                 </div>`;
           },
         )}
         ${curated.suggestedTruncated
-          ? html`<div class="picker-note">Showing ${curated.suggested.length} of ${curated.suggestedCount} matching models — refine the search to narrow.</div>`
+          ? html`<div class="picker-note">${t("settings.modelCfg.select.showingMatching", { shown: curated.suggested.length, total: curated.suggestedCount })}</div>`
           : null}
         ${!probing && curated.suggested.length === 0
-          ? html`<div class="picker-note">${q ? "No matching models." : role === "speech-to-speech" ? "No supported speech models are available." : "No suggested models for this capability — search, reveal other models, or type an id below."}</div>`
+          ? html`<div class="picker-note">${t(q ? "settings.modelCfg.select.noMatching" : role === "speech-to-speech" ? "settings.modelCfg.select.noSpeech" : "settings.modelCfg.select.noSuggested")}</div>`
           : null}
 
         ${curated.others.length > 0
           ? html`<div class="picker-others">
               ${curated.others.map(
                 (m) => html`<div class="picker-row picker-row--muted" key=${`other/${m}`}>
-                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>not typically used for ${role}</span></div></div>
-                  <button class="btn-tiny" onClick=${() => onPick(backendKey, m)}>Use anyway</button>
+                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>${t("settings.modelCfg.select.notTypicallyUsed", { role })}</span></div></div>
+                  <button class="btn-tiny" onClick=${() => onPick(backendKey, m)}>${t("settings.modelCfg.select.useAnyway")}</button>
                 </div>`,
               )}
             </div>`
           : null}
         ${curated.othersTruncated
-          ? html`<div class="picker-note">Showing ${curated.others.length} of ${curated.othersCount} other models — refine the search to narrow.</div>`
+          ? html`<div class="picker-note">${t("settings.modelCfg.select.showingOthers", { shown: curated.others.length, total: curated.othersCount })}</div>`
           : null}
         ${!q && !showOthers && curated.totalCandidates > curated.suggestedCount
-          ? html`<button class="picker-link" onClick=${() => setShowOthers(true)}>Show ${curated.totalCandidates - curated.suggestedCount} other model${curated.totalCandidates - curated.suggestedCount !== 1 ? "s" : ""}</button>`
+          ? html`<button class="picker-link" onClick=${() => setShowOthers(true)}>${t("settings.modelCfg.select.showOthers", { count: curated.totalCandidates - curated.suggestedCount })}</button>`
           : null}
 
         ${role === "speech-to-speech" ? null : html`<div class="picker-custom">
-          <input class="picker-custom-input" type="text" placeholder=${`Or type a model id served by ${backendKey}…`} value=${custom} onInput=${(e) => setCustom(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && custom.trim()) onPick(backendKey, custom.trim()); }} />
-          <button class="btn-tiny" disabled=${!custom.trim()} onClick=${() => onPick(backendKey, custom.trim())}>Use</button>
+          <input class="picker-custom-input" type="text" placeholder=${t("settings.modelCfg.select.orTypeId", { key: backendKey })} value=${custom} onInput=${(e) => setCustom(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && custom.trim()) onPick(backendKey, custom.trim()); }} />
+          <button class="btn-tiny" disabled=${!custom.trim()} onClick=${() => onPick(backendKey, custom.trim())}>${t("settings.modelCfg.select.use")}</button>
         </div>`}
       </div>
     </div>
@@ -674,8 +675,8 @@ function LocalModelList({ role, overview, sys, onInstall, onUse, onUninstall, on
   return html`
     <div class="picker-pane">
       <div class="picker-pane-head">
-        <button type="button" class="btn-back" onClick=${onBack}>← Back</button>
-        <div class="picker-pane-title">${LOCAL_GLYPH} Local models</div>
+        <button type="button" class="btn-back" onClick=${onBack}>${t("settings.modelCfg.form.back")}</button>
+        <div class="picker-pane-title">${LOCAL_GLYPH} ${t("settings.modelCfg.local.title")}</div>
       </div>
       <div class="picker-scroll">
         ${entries.map((entry) => {
@@ -687,18 +688,18 @@ function LocalModelList({ role, overview, sys, onInstall, onUse, onUninstall, on
               <div class="picker-row-name">${entry.name}</div>
               <div class="picker-row-meta">
                 <span>${formatBytes(entry.sizeBytes)}${entry.minRamGb ? ` · ${entry.minRamGb} GB RAM` : ""}</span>
-                ${entry.recommended ? html`<span class="picker-tag good">Recommended</span>` : null}
-                ${fits_.badges.some((b) => b.kind === "warn") ? html`<span class="picker-tag warn" title=${fits_.badges.filter((b) => b.kind === "warn").map((b) => b.text).join("\n")}>⚠ fit</span>` : null}
+                ${entry.recommended ? html`<span class="picker-tag good">${t("settings.modelCfg.local.recommended")}</span>` : null}
+                ${fits_.badges.some((b) => b.kind === "warn") ? html`<span class="picker-tag warn" title=${fits_.badges.filter((b) => b.kind === "warn").map((b) => b.text).join("\n")}>${t("settings.modelCfg.local.fitWarn")}</span>` : null}
               </div>
             </div>
             ${downloading
-              ? html`<span class="picker-row-state">${Math.min(100, Math.floor((downloading.progress.downloadedBytes / (downloading.progress.totalBytes || 1)) * 100))}% <button class="btn-tiny danger" onClick=${() => onCancelDownload(entry.id)}>Cancel</button></span>`
+              ? html`<span class="picker-row-state">${Math.min(100, Math.floor((downloading.progress.downloadedBytes / (downloading.progress.totalBytes || 1)) * 100))}% <button class="btn-tiny danger" onClick=${() => onCancelDownload(entry.id)}>${t("settings.modelCfg.codex.cancel")}</button></span>`
               : installed
-              ? html`<span class="picker-row-actions"><button class="btn-tiny" onClick=${() => onUse(entry)}>Use</button><button class="btn-tiny danger" onClick=${() => onUninstall(entry)}>Remove</button></span>`
-              : html`<button class="btn-tiny" onClick=${() => onInstall(entry)}>Install</button>`}
+              ? html`<span class="picker-row-actions"><button class="btn-tiny" onClick=${() => onUse(entry)}>${t("settings.modelCfg.select.use")}</button><button class="btn-tiny danger" onClick=${() => onUninstall(entry)}>${t("settings.modelCfg.local.remove")}</button></span>`
+              : html`<button class="btn-tiny" onClick=${() => onInstall(entry)}>${t("settings.modelCfg.local.install")}</button>`}
           </div>`;
         })}
-        ${entries.length === 0 ? html`<div class="picker-note">No bundled local models for this capability.</div>` : null}
+        ${entries.length === 0 ? html`<div class="picker-note">${t("settings.modelCfg.local.none")}</div>` : null}
       </div>
     </div>
   `;
@@ -712,21 +713,21 @@ function AnthropicModelList({ role, overview, onPick, onBack }) {
   return html`
     <div class="picker-pane">
       <div class="picker-pane-head">
-        <button type="button" class="btn-back" onClick=${onBack}>← Back</button>
+        <button type="button" class="btn-back" onClick=${onBack}>${t("settings.modelCfg.form.back")}</button>
         <div class="picker-pane-title"><${ProviderIcon} providerId="anthropic" /> Anthropic</div>
       </div>
       <div class="picker-scroll">
-        ${configured ? null : html`<div class="picker-note">Pick a model — you'll be asked for your Anthropic API key next.</div>`}
+        ${configured ? null : html`<div class="picker-note">${t("settings.modelCfg.anthropic.pickNote")}</div>`}
         ${entries.map(
           (entry) => html`<div class="picker-row" key=${entry.id}>
             <div class="picker-row-info">
               <div class="picker-row-name">${entry.name}</div>
               <div class="picker-row-meta"><span>Cloud · sends inference content to Anthropic</span></div>
             </div>
-            <button class="btn-tiny" onClick=${() => onPick(entry)}>Use</button>
+            <button class="btn-tiny" onClick=${() => onPick(entry)}>${t("settings.modelCfg.select.use")}</button>
           </div>`,
         )}
-        ${entries.length === 0 ? html`<div class="picker-note">No Anthropic models for this capability.</div>` : null}
+        ${entries.length === 0 ? html`<div class="picker-note">${t("settings.modelCfg.anthropic.none")}</div>` : null}
       </div>
     </div>
   `;
@@ -737,8 +738,8 @@ function AnthropicModelList({ role, overview, onPick, onBack }) {
 /** "Choose a <backend> model for <role>" banner over a role-scoped model list. */
 function CliModelTarget({ backendLabel, roleTitle, currentModel }) {
   return html`<div class="cli-model-target">
-    <strong>Choose a ${backendLabel} model for ${roleTitle}</strong>
-    <span>Only ${roleTitle} will change.${currentModel ? ` Current model: ${currentModel}.` : ""}</span>
+    <strong>${t("settings.modelCfg.cli.chooseFor", { backend: backendLabel, role: roleTitle })}</strong>
+    <span>${t("settings.modelCfg.cli.onlyRoleChanges", { role: roleTitle, current: currentModel ? t("settings.modelCfg.cli.currentModel", { model: currentModel }) : "" })}</span>
   </div>`;
 }
 
@@ -750,26 +751,26 @@ function CliModelRows({ backendLabel, models, currentModel, roleTitle, busy, swi
   const [query, setQuery] = useState("");
   const filtered = models.filter((m) => fuzzyMatchFields([m.id, m.name, m.description, m.resolvedModel], query));
   return html`
-    <input class="picker-search" type="text" placeholder=${`Search ${backendLabel} models…`} value=${query} onInput=${(e) => setQuery(e.target.value)} autofocus />
+    <input class="picker-search" type="text" placeholder=${t("settings.modelCfg.cli.searchPlaceholder", { backend: backendLabel })} value=${query} onInput=${(e) => setQuery(e.target.value)} autofocus />
     ${filtered.map(
       (model) => html`<div class="picker-row" key=${model.id}>
         <div class="picker-row-info">
           <div class="picker-row-name">${model.name ?? model.id}</div>
           <div class="picker-row-meta">
             <span>${model.id}</span>
-            ${model.resolvedModel && model.resolvedModel !== model.id ? html`<span>currently ${model.resolvedModel}</span>` : null}
-            ${model.recommended ? html`<span class="picker-tag good">Recommended</span>` : null}
+            ${model.resolvedModel && model.resolvedModel !== model.id ? html`<span>${t("settings.modelCfg.cli.currently", { model: model.resolvedModel })}</span>` : null}
+            ${model.recommended ? html`<span class="picker-tag good">${t("settings.modelCfg.local.recommended")}</span>` : null}
             ${model.description ? html`<span>${model.description}</span>` : null}
           </div>
         </div>
         ${onPick
           ? model.id === currentModel
-            ? html`<span class="picker-row-state">Current for ${roleTitle}</span>`
-            : html`<button class="btn-tiny" disabled=${busy} onClick=${() => onPick(model.id)}>${switchingModel === model.id ? "Switching…" : `Use for ${roleTitle}`}</button>`
+            ? html`<span class="picker-row-state">${t("settings.modelCfg.cli.currentFor", { role: roleTitle })}</span>`
+            : html`<button class="btn-tiny" disabled=${busy} onClick=${() => onPick(model.id)}>${switchingModel === model.id ? t("settings.modelCfg.cli.switching") : t("settings.modelCfg.cli.useFor", { role: roleTitle })}</button>`
           : null}
       </div>`,
     )}
-    ${filtered.length === 0 ? html`<div class="picker-note">No matching ${backendLabel} models.</div>` : null}
+    ${filtered.length === 0 ? html`<div class="picker-note">${t("settings.modelCfg.cli.noMatch", { backend: backendLabel })}</div>` : null}
   `;
 }
 
@@ -796,9 +797,9 @@ function CodexModelList({ overview, role, loginFlow, refreshing, runtimeUpdate, 
   const runtimeUpdating = codexRuntimeUpdatePresentation(runtimeUpdate).active;
   const busy = refreshing || probing || runtimeUpdating || switchingModel != null;
   const checkedLabel = lastCheckedAt
-    ? "updated just now"
+    ? t("settings.modelCfg.cli.updatedJustNow")
     : codex?.refreshedAt
-    ? `last checked ${new Date(codex.refreshedAt).toLocaleTimeString()}`
+    ? t("settings.modelCfg.cli.lastChecked", { time: new Date(codex.refreshedAt).toLocaleTimeString(getLocale()) })
     : null;
   const roleDetails = cliModelsForRole(codex, role);
   const roleTitle = roleTitleFor(overview, role);
@@ -811,7 +812,7 @@ function CodexModelList({ overview, role, loginFlow, refreshing, runtimeUpdate, 
   return html`
     <div class="picker-pane">
       <div class="picker-pane-head">
-        ${onBack ? html`<button type="button" class="btn-back" onClick=${onBack}>← Back</button>` : null}
+        ${onBack ? html`<button type="button" class="btn-back" onClick=${onBack}>${t("settings.modelCfg.form.back")}</button>` : null}
         <div class="picker-pane-title"><${ProviderIcon} providerId="codex" /> Codex</div>
       </div>
       ${runtimeUpdate
@@ -831,14 +832,14 @@ function CodexModelList({ overview, role, loginFlow, refreshing, runtimeUpdate, 
         ${configured
           ? html`<div class="picker-row">
               <div class="picker-row-info">
-                <div class="picker-row-name">Codex is connected</div>
+                <div class="picker-row-name">${t("settings.modelCfg.codex.connected")}</div>
                 <div class="picker-row-meta">
-                  <span>${plural(roleDetails.length, "model")} available</span>
+                  <span>${t("settings.modelCfg.cli.availableCount", { models: plural(roleDetails.length, "model") })}</span>
                   ${checkedLabel ? html`<span>${checkedLabel}</span>` : null}
                 </div>
               </div>
               <span class="picker-row-actions">
-                <button class="btn-tiny" onClick=${checkCodex} disabled=${busy}>${busy ? "Checking…" : "Refresh model list"}</button>
+                <button class="btn-tiny" onClick=${checkCodex} disabled=${busy}>${busy ? t("settings.modelCfg.claude.checkingBtn") : t("settings.modelCfg.claude.refreshList")}</button>
                 ${onRemove ? html`<button class="btn-tiny danger" onClick=${onRemove} disabled=${busy}>Remove</button>` : null}
               </span>
             </div>`
@@ -847,16 +848,16 @@ function CodexModelList({ overview, role, loginFlow, refreshing, runtimeUpdate, 
         ${!configured && !pendingLogin
           ? html`<div class="picker-row">
               <div class="picker-row-info">
-                <div class="picker-row-name">Codex needs OpenAI login</div>
+                <div class="picker-row-name">${t("settings.modelCfg.codex.needsLogin")}</div>
                 <div class="picker-row-meta">
-                  <span>Login with ChatGPT to use subscription-backed Codex.</span>
-                  ${busy ? html`<span>checking status…</span>` : checkedLabel ? html`<span>${checkedLabel}</span>` : null}
+                  <span>${t("settings.modelCfg.codex.loginPrompt")}</span>
+                  ${busy ? html`<span>${t("settings.modelCfg.codex.checkingStatus")}</span>` : checkedLabel ? html`<span>${checkedLabel}</span>` : null}
                   ${codex?.reason ? html`<span>${codex.reason}</span>` : null}
                 </div>
               </div>
               <span class="picker-row-actions">
-                <button class="btn-tiny" onClick=${checkCodex} disabled=${busy}>${busy ? "Checking…" : "Check status"}</button>
-                <button class="btn-tiny" onClick=${onStartLogin} disabled=${busy}>Login</button>
+                <button class="btn-tiny" onClick=${checkCodex} disabled=${busy}>${busy ? t("settings.modelCfg.claude.checkingBtn") : t("settings.models.backends.checkStatus")}</button>
+                <button class="btn-tiny" onClick=${onStartLogin} disabled=${busy}>${t("settings.modelCfg.codex.loginBtn")}</button>
               </span>
             </div>`
           : null}
@@ -864,21 +865,21 @@ function CodexModelList({ overview, role, loginFlow, refreshing, runtimeUpdate, 
         ${pendingLogin
           ? html`<div class="picker-row">
               <div class="picker-row-info">
-                <div class="picker-row-name">Complete OpenAI login</div>
+                <div class="picker-row-name">${t("settings.modelCfg.codex.completeLogin")}</div>
                 <div class="picker-row-meta">
-                  <span>Open this link to log in to OpenAI, then paste this one-time code.</span>
+                  <span>${t("settings.modelCfg.codex.completeHint")}</span>
                   ${loginFlow.verificationUri
                     ? html`<a href=${loginFlow.verificationUri} target="_blank" rel="noreferrer">${loginFlow.verificationUri}</a>`
-                    : html`<span>Waiting for Codex to return the login link…</span>`}
+                    : html`<span>${t("settings.modelCfg.codex.waitingLink")}</span>`}
                   ${loginFlow.userCode
-                    ? html`<${CopyValue} text=${loginFlow.userCode} title="Copy login code"><strong>${loginFlow.userCode}</strong><//>`
-                    : html`<strong>Code pending…</strong>`}
-                  ${loginFlow.expiresAt ? html`<span>expires ${new Date(loginFlow.expiresAt).toLocaleTimeString()}</span>` : null}
+                    ? html`<${CopyValue} text=${loginFlow.userCode} title=${t("settings.modelCfg.codex.copyCode")}><strong>${loginFlow.userCode}</strong><//>`
+                    : html`<strong>${t("settings.modelCfg.codex.codePending")}</strong>`}
+                  ${loginFlow.expiresAt ? html`<span>${t("settings.modelCfg.codex.expires", { time: new Date(loginFlow.expiresAt).toLocaleTimeString(getLocale()) })}</span>` : null}
                 </div>
               </div>
               <span class="picker-row-actions">
-                <button class="btn-tiny" onClick=${checkCodex} disabled=${busy}>${busy ? "Checking…" : "Check login"}</button>
-                <button class="btn-tiny danger" onClick=${onCancelLogin}>Cancel</button>
+                <button class="btn-tiny" onClick=${checkCodex} disabled=${busy}>${busy ? t("settings.modelCfg.claude.checkingBtn") : t("settings.modelCfg.codex.checkLogin")}</button>
+                <button class="btn-tiny danger" onClick=${onCancelLogin}>${t("settings.modelCfg.codex.cancel")}</button>
               </span>
             </div>`
           : null}
@@ -930,28 +931,28 @@ function ClaudeCodeSetup({ state, claudeCode, busy, onRefresh }) {
   const reason =
     state === "unavailable" || state === "not-installed" ? (claudeCode?.reason ?? claudeCode?.runtime?.reason) : null;
   return html`<div class="claude-code-setup" role="status">
-    ${state === "checking" ? html`<strong>Checking Claude Code on the gateway host…</strong>` : null}
+    ${state === "checking" ? html`<strong>${t("settings.modelCfg.claude.checking")}</strong>` : null}
     ${state === "not-installed"
-      ? html`<strong>Claude Code is not installed on the gateway host</strong>
+      ? html`<strong>${t("settings.modelCfg.claude.notInstalled")}</strong>
           <ol>
-            <li>Install Claude Code on the machine that runs the gateway: <a href=${CLAUDE_CODE_INSTALL_URL} target="_blank" rel="noreferrer">claude.com/claude-code</a>.</li>
-            <li>Sign in there with <${CopyValue} text=${CLAUDE_CODE_LOGIN_COMMAND} title="Copy sign-in command" />.</li>
-            <li>Come back and check again.</li>
+            <li>${tRich("settings.modelCfg.claude.installStep1", { link: html`<a href=${CLAUDE_CODE_INSTALL_URL} target="_blank" rel="noreferrer">claude.com/claude-code</a>` })}</li>
+            <li>${tRich("settings.modelCfg.claude.installStep2", { cmd: html`<${CopyValue} text=${CLAUDE_CODE_LOGIN_COMMAND} title=${t("settings.modelCfg.claude.copySignIn")} />` })}</li>
+            <li>${t("settings.modelCfg.claude.installStep3")}</li>
           </ol>`
       : null}
     ${state === "outdated"
-      ? html`<strong>Claude Code ${claudeCode?.runtime?.version ?? ""} is too old for Omnesis</strong>
-          <p>On the gateway host, run <${CopyValue} text="claude update" title="Copy update command" />, then check again.</p>`
+      ? html`<strong>${t("settings.modelCfg.claude.tooOld", { version: claudeCode?.runtime?.version ?? "" })}</strong>
+          <p>${tRich("settings.modelCfg.claude.updatePrompt", { cmd: html`<${CopyValue} text="claude update" title=${t("settings.modelCfg.claude.copyUpdate")} />` })}</p>`
       : null}
     ${state === "signed-out"
-      ? html`<strong>Claude Code is not signed in</strong>
-          <p>On the gateway host, run <${CopyValue} text=${CLAUDE_CODE_LOGIN_COMMAND} title="Copy sign-in command" /> and complete the sign-in, then check again.</p>`
+      ? html`<strong>${t("settings.modelCfg.claude.notSignedIn")}</strong>
+          <p>${tRich("settings.modelCfg.claude.signInPrompt", { cmd: html`<${CopyValue} text=${CLAUDE_CODE_LOGIN_COMMAND} title=${t("settings.modelCfg.claude.copySignIn")} />` })}</p>`
       : null}
-    ${state === "unavailable" ? html`<strong>Claude Code is signed in but unavailable</strong>` : null}
+    ${state === "unavailable" ? html`<strong>${t("settings.modelCfg.claude.unavailable")}</strong>` : null}
     ${reason ? html`<p class="claude-code-setup-note">${reason}</p>` : null}
-    <p class="claude-code-setup-note">Omnesis runs your installed Claude Code under its own sign-in. It never sees, stores or relays your Claude credentials.</p>
+    <p class="claude-code-setup-note">${t("settings.modelCfg.claude.privacyNote")}</p>
     <div class="claude-code-setup-actions">
-      <button class="btn-tiny" onClick=${onRefresh} disabled=${busy}>${busy ? "Checking…" : "Check again"}</button>
+      <button class="btn-tiny" onClick=${onRefresh} disabled=${busy}>${busy ? t("settings.modelCfg.claude.checkingBtn") : t("settings.modelCfg.claude.checkAgain")}</button>
     </div>
   </div>`;
 }
@@ -966,9 +967,9 @@ function ClaudeCodeModelList({ overview, role, refreshing, switchingModel, onRef
   const currentModel = role ? assignedCliModel(overview.inference?.assignments?.[role], "claude-code") : null;
   const account = claudeCodeAccountLabel(claudeCode?.account);
   const checkedLabel = lastCheckedAt
-    ? "updated just now"
+    ? t("settings.modelCfg.cli.updatedJustNow")
     : claudeCode?.refreshedAt
-    ? `last checked ${new Date(claudeCode.refreshedAt).toLocaleTimeString()}`
+    ? t("settings.modelCfg.cli.lastChecked", { time: new Date(claudeCode.refreshedAt).toLocaleTimeString(getLocale()) })
     : null;
   const check = async () => {
     const ok = await onRefresh?.();
@@ -978,7 +979,7 @@ function ClaudeCodeModelList({ overview, role, refreshing, switchingModel, onRef
   return html`
     <div class="picker-pane">
       <div class="picker-pane-head">
-        ${onBack ? html`<button type="button" class="btn-back" onClick=${onBack}>← Back</button>` : null}
+        ${onBack ? html`<button type="button" class="btn-back" onClick=${onBack}>${t("settings.modelCfg.form.back")}</button>` : null}
         <div class="picker-pane-title"><${ProviderIcon} providerId="claude-code" /> Claude Code</div>
       </div>
       ${roleTitle && state === "ready" ? html`<${CliModelTarget} backendLabel="Claude Code" roleTitle=${roleTitle} currentModel=${currentModel} />` : null}
@@ -986,11 +987,11 @@ function ClaudeCodeModelList({ overview, role, refreshing, switchingModel, onRef
         ${state === "ready"
           ? html`<div class="picker-row">
                 <div class="picker-row-info">
-                  <div class="picker-row-name">Claude Code is connected</div>
+                  <div class="picker-row-name">${t("settings.modelCfg.claude.connected")}</div>
                   <div class="picker-row-meta">
-                    <span>${account ? `Signed in with ${account}` : "Signed in"}</span>
+                    <span>${account ? t("settings.modelCfg.claude.signedInWith", { account }) : t("settings.modelCfg.claude.signedIn")}</span>
                     ${claudeCode.runtime?.version ? html`<span>CLI ${claudeCode.runtime.version}</span>` : null}
-                    <span>${plural(models.length, "model")} available</span>
+                    <span>${t("settings.modelCfg.cli.availableCount", { models: plural(models.length, "model") })}</span>
                     ${checkedLabel ? html`<span>${checkedLabel}</span>` : null}
                   </div>
                 </div>
@@ -1075,40 +1076,40 @@ function TypeSafeModelPane({ role, overview, onPick, onConfigureKey, onBack }) {
   return html`
     <div class="picker-pane">
       <div class="picker-pane-head">
-        <button type="button" class="btn-back" onClick=${onBack}>← Back</button>
+        <button type="button" class="btn-back" onClick=${onBack}>${t("settings.modelCfg.form.back")}</button>
         <div class="picker-pane-title">${TYPESAFE_GLYPH} TypeSafe</div>
       </div>
       <div class="picker-scroll">
         <div class="picker-row">
           <div class="picker-row-info">
-            <div class="picker-row-name">API key</div>
+            <div class="picker-row-name">${t("settings.modelCfg.form.apiKey")}</div>
             <div class="picker-row-meta">
               <span>${credential === undefined
-                ? "Checking…"
+                ? t("settings.modelCfg.typesafe.checking")
                 : keyConfigured
-                ? "Configured"
+                ? t("settings.modelCfg.grid.configured")
                 : endpoint?.selfHosted
-                ? "Not configured — optional for your own endpoint"
-                : "Not configured — you'll be asked for it when you use a model"}</span>
+                ? t("settings.modelCfg.typesafe.selfHostedUnset")
+                : t("settings.modelCfg.typesafe.cloudUnset")}</span>
             </div>
           </div>
           ${credential
-            ? html`<button class="btn-tiny" onClick=${() => onConfigureKey(credential)}>${keyConfigured ? "Replace key" : "Configure key"}</button>`
+            ? html`<button class="btn-tiny" onClick=${() => onConfigureKey(credential)}>${t(keyConfigured ? "settings.modelCfg.typesafe.replaceKey" : "settings.modelCfg.typesafe.configureKey")}</button>`
             : null}
         </div>
         <label class="field">
-          <span class="field-label">Model</span>
+          <span class="field-label">${t("settings.modelCfg.typesafe.modelLabel")}</span>
           <span class="picker-custom">
             <input
               class="picker-custom-input"
               type="text"
-              aria-label="TypeSafe model id"
+              aria-label=${t("settings.modelCfg.typesafe.modelAria")}
               value=${model}
               onInput=${(e) => setModel(e.target.value)}
               onKeyDown=${(e) => { if (e.key === "Enter") use(); }}
             />
             <button class="btn-tiny" disabled=${!trimmed || credential === undefined} onClick=${use}>
-              ${current === trimmed ? "Current" : "Use"}
+              ${t(current === trimmed ? "settings.modelCfg.typesafe.current" : "settings.modelCfg.select.use")}
             </button>
           </span>
         </label>
@@ -1131,13 +1132,13 @@ export function classifyRecentApply(entry, catalog = []) {
   if (apply?.type === "activate") {
     const catalogEntry = (catalog ?? []).find((e) => e.id === apply.catalogId);
     if (!catalogEntry) {
-      return { kind: "error", message: `Model ${apply.catalogId} is no longer in the catalog.` };
+      return { kind: "error", message: t("settings.modelCfg.recent.noLongerCatalog", { id: apply.catalogId }) };
     }
     return { kind: "activate", entry: catalogEntry, catalogRole: apply.catalogRole };
   }
   const value = apply?.type === "assign" ? apply.value : entry?.assignment;
   if (typeof value !== "string" || value.length === 0) {
-    return { kind: "error", message: "That recent model is no longer available." };
+    return { kind: "error", message: t("settings.modelCfg.recent.noLongerAvail") };
   }
   const slash = value.indexOf("/");
   if (slash === -1) return { kind: "assignRaw", value };
@@ -1187,7 +1188,7 @@ function RecentModels({ role, onPick }) {
   if (usable.length === 0) return null;
   return html`
     <div class="recent-models">
-      <h3 class="recent-models-title">Recently used</h3>
+      <h3 class="recent-models-title">${t("settings.modelCfg.recent.title")}</h3>
       <div class="recent-models-list">
         ${usable.map(
           (entry) => html`<div class="picker-row" key=${entry.assignment}>
@@ -1263,7 +1264,7 @@ export function ModelConfigModal({ role, capTitle, overview, sys, codexLoginFlow
   } else if (step.name === "decision-add") {
     body = html`<div class="picker-pane">
       <div class="picker-pane-head">
-        <button type="button" class="btn-back" onClick=${toGrid}>← Back</button>
+        <button type="button" class="btn-back" onClick=${toGrid}>${t("settings.modelCfg.form.back")}</button>
         <div class="picker-pane-title">Add a provider</div>
       </div>
       <${ProviderGrid}
@@ -1329,15 +1330,15 @@ export function ModelConfigModal({ role, capTitle, overview, sys, codexLoginFlow
   }
 
   const size = ["select", "codex", "claude-code"].includes(step.name) ? "lg" : "md";
-  return html`<${Modal} open onClose=${onClose} title=${/\bmodel$/i.test(capTitle) ? `Choose a ${capTitle}` : `Choose a ${capTitle} model`} size=${size}>${body}<//>`;
+  return html`<${Modal} open onClose=${onClose} title=${/\bmodel$/i.test(capTitle) ? t("settings.modelCfg.modal.choose", { capTitle }) : t("settings.modelCfg.modal.chooseModel", { capTitle })} size=${size}>${body}<//>`;
 }
 
 // ── Backend management modals ───────────────────────────────────────────────
 
 function CliSwitchResult({ result }) {
   return html`<div class="cli-switch-result" role="status">
-    <strong>${result.title} now uses ${result.model}.</strong>
-    <div>No other capability was changed.</div>
+    <strong>${t("settings.modelCfg.cli.switchResult", { title: result.title, model: result.model })}</strong>
+    <div>${t("settings.modelCfg.cli.noOtherChanged")}</div>
   </div>`;
 }
 
@@ -1379,17 +1380,17 @@ export function ClaudeCodeConfigModal({ overview, refreshing, onClose, onRefresh
   const assigned = cliBackendAssignments(overview, "claude-code");
   const ready = isClaudeCodeReady(overview.inference?.claudeCode);
   return html`
-    <${Modal} open onClose=${onClose} title=${switchTitle ? `Choose a Claude Code model for ${switchTitle}` : "Claude Code"} size="lg">
+    <${Modal} open onClose=${onClose} title=${switchTitle ? t("settings.modelCfg.cli.chooseFor", { backend: t("settings.modelCfg.grid.claudeCode"), role: switchTitle }) : t("settings.modelCfg.grid.claudeCode")} size="lg">
       ${switchResult ? html`<${CliSwitchResult} result=${switchResult} />` : null}
       ${!switchRole && ready && assigned.length > 0
         ? html`<div class="claude-code-assignments">
             ${assigned.map((entry) => html`<div class="picker-row" key=${entry.role}>
               <div class="picker-row-info">
                 <div class="picker-row-name">${entry.title}</div>
-                <div class="picker-row-meta"><span>uses ${entry.model}</span></div>
+                <div class="picker-row-meta"><span>${t("settings.modelCfg.cli.usesModel", { model: entry.model })}</span></div>
               </div>
               ${onSwitchModel
-                ? html`<button class="btn-tiny" aria-label=${`Switch ${entry.title} model`} onClick=${() => beginSwitch(entry.role)}>Switch model</button>`
+                ? html`<button class="btn-tiny" aria-label=${t("settings.modelCfg.codex.switchModelAria", { title: entry.title })} onClick=${() => beginSwitch(entry.role)}>${t("settings.modelCfg.codex.switchModel")}</button>`
                 : null}
             </div>`)}
           </div>`
@@ -1410,7 +1411,7 @@ export function ClaudeCodeConfigModal({ overview, refreshing, onClose, onRefresh
 export function CodexConfigModal({ overview, loginFlow, refreshing, runtimeUpdate, onClose, onStartLogin, onCancelLogin, onRefresh, onRuntimeUpdate, onCancelRuntimeUpdate, onDismissRuntimeResult, onSwitchModel, onRemove }) {
   const { switchRole, switchTitle, switchingModel, switchResult, beginSwitch, pick } = useCliModelSwitch(overview, onSwitchModel);
   return html`
-    <${Modal} open onClose=${onClose} title=${switchTitle ? `Choose a Codex model for ${switchTitle}` : "Codex"} size="lg">
+    <${Modal} open onClose=${onClose} title=${switchTitle ? t("settings.modelCfg.cli.chooseFor", { backend: t("settings.modelCfg.grid.codex"), role: switchTitle }) : t("settings.modelCfg.grid.codex")} size="lg">
       ${switchResult ? html`<${CliSwitchResult} result=${switchResult} />` : null}
       <${CodexModelList}
         overview=${overview}
@@ -1467,7 +1468,7 @@ export function AddBackendModal({ overview, onClose, onSaveBackend, onConfigureA
         />`;
 
   return html`
-    <${Modal} open onClose=${onClose} title="Add a backend" subtitle=${step.name === "grid" ? "Pick a provider, or point Omnesis at a server of your own." : null} size="md">
+    <${Modal} open onClose=${onClose} title=${t("settings.modelCfg.modal.addBackendTitle")} subtitle=${step.name === "grid" ? t("settings.modelCfg.modal.addBackendSub") : null} size="md">
       ${body}
     <//>
   `;

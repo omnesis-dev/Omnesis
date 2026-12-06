@@ -15,6 +15,7 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { isDirtyPath } from "./config-draft.js";
+import { t } from "../lib/i18n.js";
 import { Segmented } from "../components/segmented.js";
 import {
   Field,
@@ -46,8 +47,8 @@ function renderErrors(errors) {
 }
 
 function OwnedNote({ node }) {
-  const where = node.ownedBy?.page ?? "another screen";
-  return html`<p class="config-owned-note">Configured under ${where} — ${node.ownedBy?.reason ?? ""}</p>`;
+  const where = node.ownedBy?.page ?? t("settings.config.anotherScreen");
+  return html`<p class="config-owned-note">${t("settings.config.ownedBy", { where, reason: node.ownedBy?.reason ?? "" })}</p>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +208,7 @@ function RecordEditor({ node, resolved, config, patch, busy, pushBasedSources, s
   return html`
     <div class="config-record">
       ${keys.length === 0
-        ? html`<p class="config-empty">No entries.</p>`
+        ? html`<p class="config-empty">${t("settings.config.noEntries")}</p>`
         : keys.map((k) => html`
             <${RecordEntry}
               key=${k}
@@ -229,8 +230,8 @@ function RecordEditor({ node, resolved, config, patch, busy, pushBasedSources, s
       ${!overridesOnly ? html`<div class="config-record-add">
         <input
           class="config-input"
-          placeholder="new key"
-          aria-label="New record key"
+          placeholder=${t("settings.config.newKeyPlaceholder")}
+          aria-label=${t("settings.config.newKeyLabel")}
           value=${newKey}
           onInput=${(e) => setNewKey(e.target.value)}
           disabled=${busy}
@@ -238,8 +239,8 @@ function RecordEditor({ node, resolved, config, patch, busy, pushBasedSources, s
         ${valueIsLeaf
           ? html`<input
               class="config-input"
-              placeholder="value"
-              aria-label="New record value"
+              placeholder=${t("settings.config.newValPlaceholder")}
+              aria-label=${t("settings.config.newValLabel")}
               aria-invalid=${newValueError ? "true" : undefined}
               aria-describedby=${newValueError ? newValueErrorId : undefined}
               value=${newVal}
@@ -247,7 +248,7 @@ function RecordEditor({ node, resolved, config, patch, busy, pushBasedSources, s
               disabled=${busy}
             />`
           : null}
-        <button type="button" class="btn-tiny" onClick=${addKey} disabled=${busy || !newKey.trim()}>Add</button>
+        <button type="button" class="btn-tiny" onClick=${addKey} disabled=${busy || !newKey.trim()}>${t("settings.config.add")}</button>
       </div>
       ${newValueError
         ? html`<p class="config-field-error" id=${newValueErrorId} role="alert">${newValueError}</p>`
@@ -274,7 +275,7 @@ function RecordEntry({ k, node, resolved, config, patch, busy, pushBasedSources,
           <${ValueState} node=${node.value} value=${value} onReset=${() => patch(resolved, undefined)} disabled=${busy} id=${stateId} />
           ${error ? html`<p class="config-field-error" id=${`${baseId}-error`} role="alert">${error}</p>` : null}
         </div>
-        <button type="button" class="btn-tiny danger" onClick=${onRemove} disabled=${busy} aria-label=${`Remove ${k}`}>×</button>
+        <button type="button" class="btn-tiny danger" onClick=${onRemove} disabled=${busy} aria-label=${t("settings.config.removeKeyLabel", { key: k })}>×</button>
       </div>
     `;
   }
@@ -298,7 +299,7 @@ function RecordEntry({ k, node, resolved, config, patch, busy, pushBasedSources,
             <div class="config-record-entry-body">
               <${NodeView} node=${node.value} resolved=${resolved} config=${config} patch=${patch} busy=${busy} pushBasedSources=${pushBasedSources} serverErrors=${serverErrors} query=${query} overridesOnly=${overridesOnly} reconcileToken=${reconcileToken} dirtyPaths=${dirtyPaths} />
               <div class="config-record-actions">
-                <button type="button" class="btn-tiny danger" onClick=${onRemove} disabled=${busy} aria-label=${`Remove ${k}`}>Remove entry</button>
+                <button type="button" class="btn-tiny danger" onClick=${onRemove} disabled=${busy} aria-label=${`Remove ${k}`}>${t("settings.config.removeEntry")}</button>
               </div>
             </div>
           `
@@ -337,7 +338,7 @@ export function StructuredForm({ schema, config, onPatch, busy, lastError, pushB
   const [visibility, setVisibility] = useState("all");
 
   if (!schema) {
-    return html`<div class="config-structured"><p class="config-empty">Loading schema…</p></div>`;
+    return html`<div class="config-structured"><p class="config-empty">${t("settings.config.loadingSchema")}</p></div>`;
   }
 
   const query = queryText.trim().toLowerCase();
@@ -354,7 +355,7 @@ export function StructuredForm({ schema, config, onPatch, busy, lastError, pushB
     <div class="config-structured">
       ${lastError ? html`
         <div class="config-banner error">
-          <strong>The file on disk is invalid.</strong> The gateway kept the last good config in memory.
+          <strong>${t("settings.config.diskInvalidTitle")}</strong> ${t("settings.config.diskInvalidBody")}
           <code>${lastError.message}</code>
           ${renderErrors(lastError.errors)}
         </div>
@@ -362,21 +363,21 @@ export function StructuredForm({ schema, config, onPatch, busy, lastError, pushB
 
       <div class="config-filterbar">
         <label class="config-search-label">
-          <span>Find a setting</span>
+          <span>${t("settings.config.findLabel")}</span>
           <input
             type="search"
             class="config-search-input"
             value=${queryText}
-            placeholder="Name, description, or config path"
+            placeholder=${t("settings.config.findPlaceholder")}
             onInput=${(event) => setQueryText(event.target.value)}
           />
         </label>
         <div class="config-visibility-filter">
-          <span class="config-filter-label">Show</span>
+          <span class="config-filter-label">${t("settings.config.showLabel")}</span>
           <${Segmented}
             options=${[
-              { value: "all", label: "All settings" },
-              { value: "overrides", label: `Set in config (${explicitCount})` },
+              { value: "all", label: t("settings.config.allSettings") },
+              { value: "overrides", label: t("settings.config.overridesFilter", { count: explicitCount }) },
             ]}
             value=${visibility}
             onChange=${setVisibility}
@@ -401,7 +402,7 @@ export function StructuredForm({ schema, config, onPatch, busy, lastError, pushB
       `)}
 
       ${visibleNodes.length === 0
-        ? html`<p class="config-no-results">No settings match this view.</p>`
+        ? html`<p class="config-no-results">${t("settings.config.noMatch")}</p>`
         : null}
     </div>
   `;
