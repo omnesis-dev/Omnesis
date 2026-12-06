@@ -212,8 +212,10 @@
     "filters": {}
   },
   "slack": {
-    "revision": 1,
-    "filters": {}
+    "revision": 2,
+    "filters": {
+      "extra.channelId": 0
+    }
   },
   "slack-session": {
     "revision": 1,
