@@ -194,9 +194,9 @@ describe("contextual Debug navigation", () => {
     try {
       await mount({ experimental: true, tab: "brain", cognitionTab: "knowledge" });
       expect(scroll).toHaveBeenLastCalledWith({ block: "nearest", inline: "nearest" });
-      expect(scroll.mock.contexts.at(-1)?.textContent).toBe("Brain");
+      expect((scroll.mock.contexts.at(-1) as HTMLElement | undefined)?.textContent).toBe("Brain");
       await mount({ experimental: true, tab: "graph" });
-      expect(scroll.mock.contexts.at(-1)?.textContent).toBe("Graph");
+      expect((scroll.mock.contexts.at(-1) as HTMLElement | undefined)?.textContent).toBe("Graph");
     } finally {
       if (original) Object.defineProperty(prototype, "scrollIntoView", original);
       else delete (prototype as { scrollIntoView?: unknown }).scrollIntoView;

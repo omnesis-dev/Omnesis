@@ -161,7 +161,7 @@ describe("compact knowledge catalogue", () => {
     const close = host.querySelector<HTMLAnchorElement>('[aria-label="Close document"]')!;
     expect(host.querySelector(".brain-split-view.has-selection")).not.toBeNull();
     const event = new window.Event("click", { bubbles: true, cancelable: true });
-    await act(async () => close.dispatchEvent(event));
+    await act(async () => { close.dispatchEvent(event); });
     expect(routing.navigate).toHaveBeenCalledWith("/portal/debug/brain/knowledge");
     await mount();
     expect(host.querySelector(".brain-split-view.has-selection")).toBeNull();

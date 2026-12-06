@@ -6,7 +6,7 @@
 // renders for a given route, and which clicks are allowed to rewrite the
 // address bar. Both are one-expression behaviours with no other coverage.
 
-import { h, render } from "preact";
+import { h, render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -24,7 +24,7 @@ vi.mock("../api.js", () => ({
 }));
 // The heavy tab bodies are not under test — each is covered by its own view.
 vi.mock("./graph.js", () => ({ GraphView: () => h("div", { class: "stub-graph" }) }));
-vi.mock("./cognition.js", () => ({ CognitionView: ({ navigation }: { navigation: () => unknown }) => h("div", { class: "stub-cognition" }, navigation()) }));
+vi.mock("./cognition.js", () => ({ CognitionView: ({ navigation }: { navigation: () => ComponentChildren }) => h("div", { class: "stub-cognition" }, navigation()) }));
 vi.mock("./doctor.js", () => ({ DoctorTab: () => h("div", { class: "stub-doctor" }) }));
 vi.mock("./data.js", () => ({ DataView: () => h("div", { class: "stub-data" }) }));
 vi.mock("./sql.js", () => ({ SqlView: () => h("div", { class: "stub-sql" }) }));

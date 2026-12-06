@@ -26,7 +26,7 @@ afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
 async function flush() {
   for (let step = 0; step < 3; step++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
-async function mount(view: ReturnType<typeof h>) { await act(async () => render(view,host)); await flush(); }
+async function mount<Props>(view: import("preact").VNode<Props>) { await act(async () => render(view,host)); await flush(); }
 it("shows flat pending checks without an open gesture and retains the exact bounded group query", async () => {
   await mount(h(PendingWorkDetails,{flat:true,group:{reason:"change",tier:"soon",readiness:"pending_content"}}));
   expect(api.getKnowledgePendingWork).toHaveBeenCalledWith({reason:"change",tier:"soon",readiness:"pending_content",limit:20,cursor:undefined});
