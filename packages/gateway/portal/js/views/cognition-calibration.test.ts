@@ -64,3 +64,20 @@ describe("module health", () => {
     expect(typeof calibration.CalibrationTab).toBe("function");
   });
 });
+
+test("reads interface labels and numeric formatting from the current language at call time", async () => {
+  // @ts-expect-error — portal JS module, untyped by design.
+  const { __setLocaleForTest } = await import("../lib/i18n.js");
+  try {
+    await __setLocaleForTest("it");
+    expect(calibration.familyDisplayName("doc-annotation")).toBe("Note sui documenti");
+    expect(calibration.formatBinRange({ lo: 0.6, hi: 0.7 })).toBe("0,6–0,7");
+    expect(calibration.formatGap(-0.3)).toBe("-0,30");
+    expect(calibration.formatClassCounts({ verified: 2 })).toBe("verificati 2");
+    await __setLocaleForTest("en");
+    expect(calibration.familyDisplayName("doc-annotation")).toBe("Document notes");
+    expect(calibration.formatGap(-0.3)).toBe("-0.30");
+  } finally {
+    await __setLocaleForTest("en");
+  }
+});

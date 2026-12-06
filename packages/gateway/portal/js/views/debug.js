@@ -166,7 +166,7 @@ export function DebugView({
 
   return html`
     <div class="debug-view debug-workspace">
-      <${DebugNavigation} tab=${activeTab} routeTab=${tab} cognitionTab=${cognitionTab} experimental=${experimental} lab=${lab} />
+      ${activeTab !== "brain" && html`<${DebugNavigation} tab=${activeTab} routeTab=${tab} cognitionTab=${cognitionTab} experimental=${experimental} lab=${lab} />`}
       ${DEBUG_INTROS[activeTab] && html`<header class="debug-section-heading"><h1>${DEBUG_INTROS[activeTab][0]}</h1><p>${DEBUG_INTROS[activeTab][1]}</p></header>`}
       ${activeTab === "data" && html`<${DataView}
         store=${dataParams?.store ?? null}
@@ -184,6 +184,7 @@ export function DebugView({
         developer=${developer}
       />`}
       ${activeTab === "brain" && lab.brain && html`<${CognitionView}
+        navigation=${(status) => html`<${DebugNavigation} tab=${activeTab} routeTab=${tab} cognitionTab=${cognitionTab} experimental=${experimental} lab=${lab} status=${status} />`}
         subTab=${cognitionTab}
         selectedId=${cognitionId}
         developer=${developer}
