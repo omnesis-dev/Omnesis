@@ -19,9 +19,11 @@ final class DesktopLibraryRenderTests: XCTestCase {
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
-    private func render(_ view: some View, _ name: String, store: DesktopStore = DesktopStore.preview(),
+    private func render(_ view: some View, _ name: String, store: DesktopStore? = nil,
                         validate: ((NSView) throws -> Void)? = nil) async throws {
-        try await DesktopSnapshotRenderer.render(NavigationStack { view }.environment(store), name: name, size: size, validate: validate)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { view }.environment(store ?? DesktopStore.preview()), name: name, size: size, validate: validate
+        )
     }
 
     private func assertNoRawCopy(_ hosting: NSView) throws {
