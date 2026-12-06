@@ -80,6 +80,7 @@ extension AccessGrantRule: Codable {
     private enum CodingKeys: String, CodingKey {
         case capability, sources, scopeSources, release, watches, filterRevision, scopePolicies
     }
+
     private enum Capability: String, Codable { case direct, answer, notes }
 
     /// A filtered rule carries its real boundary in `scopeSources`, and in `sources` the one a client

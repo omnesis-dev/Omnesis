@@ -22,6 +22,7 @@
  */
 
 import "./synth-env.js";
+import { readFileSync } from "node:fs";
 import SqliteDatabase from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { countDocumentsBySourceVersion } from "@omnesis/gateway/src/data/repositories/SourceVersionCountRepository.js";
@@ -249,13 +250,18 @@ describe("source version — one account across builds (default universe)", () =
   }, 120_000);
 
   test("a source that writes rows and documents together sends its version the same way", async () => {
+    // The calendar source's declared revision, as the committed ledger records it.
+    const ledger = JSON.parse(
+      readFileSync(new URL("../output-revisions.json", import.meta.url), "utf8"),
+    ) as Record<string, { revision: number }>;
+    const revision = ledger["google-calendar"]!.revision;
     await harness.triggerSyncAndWait(CALENDAR, 60_000);
 
     const events = counts(CALENDAR);
     expect(events).toHaveLength(1);
-    expect(events[0]?.sourceVersion).toBe(1);
+    expect(events[0]?.sourceVersion).toBe(revision);
     expect(events[0]?.count).toBeGreaterThan(0);
-    expect(lastCommittedVersion(harness, CALENDAR)).toBe(1);
+    expect(lastCommittedVersion(harness, CALENDAR)).toBe(revision);
   }, 120_000);
 
   test("a pushed document has no version", async () => {
