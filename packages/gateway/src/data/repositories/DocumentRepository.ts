@@ -14,10 +14,13 @@ import {
   SnapshotParamsChangedError,
   type SnapshotParamsBinding,
 } from "../../absence/snapshot-binding.js";
-import type { MembershipInventoryPage, MembershipInventoryContext,
+import type {
+  MembershipInventoryPage,
+  MembershipInventoryContext,
   DocumentTemporalProjectionSpec,
   SourceWatermark,
-  SyncCursor } from "@omnesis/source-sdk";
+  SyncCursor,
+} from "@omnesis/source-sdk";
 import { assertImportWindowAuthority } from "../../absence/import-window.js";
 import {
   recordSourceInventoryPage,
