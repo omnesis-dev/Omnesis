@@ -42,6 +42,12 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
         }, "No \(label) button")
     }
 
+    private func hasButton(_ label: String, in view: NSView) throws -> Bool {
+        try DesktopAccessibilityDriver.elements(in: view).contains {
+            $0.accessibilityLabel() == label && $0.accessibilityRole() != .staticText
+        }
+    }
+
     private func has(_ identifier: String, in view: NSView) throws -> Bool {
         try DesktopAccessibilityDriver.elements(in: view).contains { $0.accessibilityIdentifier() == identifier }
     }
@@ -93,7 +99,7 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
                 switch phase {
                 case "joined":
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains("Managed on Maya’s Mac mini", in: hosting))
-                    XCTAssertNil(try? button("Create Recovery Key", in: hosting))
+                    XCTAssertFalse(try hasButton("Create Recovery Key", in: hosting))
                 case "none":
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains("No recovery key yet", in: hosting))
                     XCTAssertTrue(try button("Create Recovery Key", in: hosting).isAccessibilityEnabled())
@@ -135,7 +141,7 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
                 )
                 if phase == "import" {
                     XCTAssertTrue(try button("Back", in: hosting).accessibilityPerformPress())
-                    try await wait { try !self.has("recovery-import-code", in: hosting) }
+                    try await wait { try !self.has("recovery-import-code", in: hosting) && self.has("recovery-restore", in: hosting) }
                     XCTAssertTrue(try DesktopAccessibilityDriver.element("recovery-restore", in: hosting).accessibilityPerformPress())
                     try await wait { try self.has("recovery-import-code", in: hosting) }
                     let fields = descendants(hosting).compactMap { $0 as? NSTextField }.filter(\.isEditable)
