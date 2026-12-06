@@ -59,6 +59,7 @@ import { ConfirmModal } from "../components/confirm-modal.js";
 import { Loading } from "../components/loading.js";
 import { navigate } from "../lib/router.js";
 import { formatPrivacyDate, formatPrivacyRelativeDate } from "./shared/privacy-vocabulary.js";
+import { t } from "../lib/i18n.js";
 
 const LIST_HREF = "/portal/recordings";
 
@@ -183,7 +184,7 @@ function RecordingList({ recordings }) {
           <span class="privacy-conversation-main">
             <strong>${recording.title}</strong>
             <span>${formatRecordedTime(recording.durationMs)} · ${chunkSummary(recording)}</span>
-            ${recording.reviewRequired === true && html`<small class="watch-indicator">Automatic work paused after restore</small>`}
+            ${recording.reviewRequired === true && html`<small class="watch-indicator">${t("recordings.restore.rowPaused")}</small>`}
             ${speakers || conversations > 0
               ? html`<span class="watch-row-indicators">
                   ${conversations > 0
@@ -1357,7 +1358,7 @@ function RecordingDetail({ id }) {
           Started ${formatPrivacyDate(Date.parse(recording.startedAt))} ·
           ${" "}${formatRecordedTime(recording.durationMs)} · ${chunkSummary(recording)}
         </p>
-        ${recording.reviewRequired === true && html`<small class="watch-indicator">Automatic work paused after restore</small>`}
+        ${recording.reviewRequired === true && html`<small class="watch-indicator">${t("recordings.restore.rowPaused")}</small>`}
       </div>
       <span class=${`privacy-item-status ${stateClass(recording.state)}`}>
         ${recordingStateLabel(recording.state)}

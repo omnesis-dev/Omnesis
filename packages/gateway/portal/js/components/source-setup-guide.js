@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
+import { t } from "../lib/i18n.js";
 
 const deviceKinds = new Set([
   "collector",
@@ -82,11 +83,8 @@ export function SourceSetupGuide({ descriptor }) {
   const guide = sourceSetupGuide(descriptor);
   if (!guide)
     return html`<section class="source-setup-guide" data-setup-guide="unavailable">
-      <h3>Companion setup</h3>
-      <p>
-        This gateway does not provide a supported setup guide. Update Omnesis on the gateway before
-        continuing.
-      </p>
+      <h3>${t("sources.setupGuide.title")}</h3>
+      <p>${t("sources.setupGuide.unavailable")}</p>
     </section>`;
   return html`<section class="source-setup-guide" data-setup-guide="available">
     <h3>${guide.title}</h3>

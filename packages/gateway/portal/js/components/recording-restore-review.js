@@ -10,13 +10,12 @@ import {
 } from "../lib/recording-restore-review-api.js";
 import { navigate } from "../lib/router.js";
 import { ConfirmModal } from "./confirm-modal.js";
+import { t } from "../lib/i18n.js";
 
 const CHANGED = "omnesis:recording-restore-reviewed";
 const SETTINGS = "/portal/settings/storage";
 const MODELS = "/portal/settings/models/transcriber";
 const CONFIG = "/portal/settings/config";
-const DELETION =
-  "Saved audio, including failed/old recordings, may be deleted immediately after resuming.";
 
 function link(href, text) {
   return html`<a
@@ -31,18 +30,24 @@ function link(href, text) {
 
 function Choices({ value }) {
   return html`<dl>
-    <dt>Saved audio</dt>
+    <dt>${t("recordings.restore.savedAudio")}</dt>
     <dd>
-      ${value.keepAudioDays === 0 ? DELETION : `Saved audio older than ${value.keepAudioDays} days may be deleted after resuming, including failed or old recordings.`}
+      ${value.keepAudioDays === 0
+        ? t("recordings.restore.deletionNow")
+        : t("recordings.restore.deletionAfter", { days: value.keepAudioDays })}
     </dd>
-    <dt>Transcription model</dt>
+    <dt>${t("recordings.restore.model")}</dt>
     <dd>
-      ${value.transcriberAssignment ?? "No transcription model assigned"}
-      <p>${link(MODELS, "Choose or review transcription model")}</p>
+      ${value.transcriberAssignment ?? t("recordings.restore.noModel")}
+      <p>${link(MODELS, t("recordings.restore.reviewModel"))}</p>
     </dd>
-    <dt>Speaker detection</dt>
+    <dt>${t("recordings.restore.speakers")}</dt>
     <dd>
-      ${value.speakers === "local" ? "Local. Voice models may download if missing." : value.speakers === "off" ? "Off" : "Replay fixture"}
+      ${value.speakers === "local"
+        ? t("recordings.restore.speakersLocal")
+        : value.speakers === "off"
+          ? t("recordings.restore.speakersOff")
+          : t("recordings.restore.speakersReplay")}
     </dd>
   </dl>`;
 }
@@ -107,7 +112,7 @@ export function RecordingRestoreReview({ variant = "notice", refreshKey = "" } =
         setConfirmed(false);
         // No metadata is not proof of an unpaused queue. Do not promote a gated feature on 403/404.
         if (![401, 403, 404].includes(cause?.status))
-          setError("The current restore review could not be checked. Try again.");
+          setError(t("recordings.restore.readFailed"));
       }
       return null;
     } finally {
@@ -192,17 +197,15 @@ export function RecordingRestoreReview({ variant = "notice", refreshKey = "" } =
     if (active()) {
       if (current?.reviewRequired === false) {
         setOpen(false);
-        setMessage(
-          "The restore pause is no longer active. Existing work follows the current settings.",
-        );
+        setMessage(t("recordings.restore.resumed"));
         window.dispatchEvent(new Event(CHANGED));
       } else {
         setError(
           failure?.status === 409
-            ? "Recording choices changed. Review the current choices and confirm again."
+            ? t("recordings.restore.changed")
             : failure?.stepUp
               ? failure.message
-              : "Resuming could not be confirmed. The restore pause has not been shown as removed. Check again before retrying.",
+              : t("recordings.restore.unconfirmed"),
         );
       }
       setBusy(false);
@@ -226,9 +229,7 @@ export function RecordingRestoreReview({ variant = "notice", refreshKey = "" } =
     setConfirmed(false);
     if (wasWaiting) {
       setVerified(false);
-      setError(
-        "Waiting stopped. The current restore pause could not be confirmed. Check again before retrying.",
-      );
+      setError(t("recordings.restore.waitingStopped"));
     }
   }
 
@@ -237,10 +238,10 @@ export function RecordingRestoreReview({ variant = "notice", refreshKey = "" } =
     if (variant !== "settings" || !message) return null;
     if (verified) return html`<p role="status">${message}</p>`;
     return html`<section class="storage-panel" data-recording-restore-unverified>
-      <h3>Recording restore status</h3>
-      <p class="storage-alert" role="status">${error || "Checking the current restore pause…"}</p>
+      <h3>${t("recordings.restore.status")}</h3>
+      <p class="storage-alert" role="status">${error || t("recordings.restore.checking")}</p>
       <button type="button" class="btn-secondary" disabled=${busy} onClick=${read}>
-        Check again
+        ${t("recordings.restore.checkAgain")}
       </button>
     </section>`;
   }
@@ -248,10 +249,10 @@ export function RecordingRestoreReview({ variant = "notice", refreshKey = "" } =
   if (variant === "notice")
     return html`<aside class="privacy-banner warning" role="status" data-recording-restore-notice>
       <span
-        ><strong>Restored recordings are paused.</strong> Automatic processing and audio deletion
-        are paused while you review existing work. ${error && html`<span>${error}</span>`}</span
+        ><strong>${t("recordings.restore.pausedLead")}</strong> ${t("recordings.restore.pausedNotice")}
+        ${error && html`<span>${error}</span>`}</span
       >
-      ${link(SETTINGS, "Review restored recordings")}
+      ${link(SETTINGS, t("recordings.restore.review"))}
     </aside>`;
 
   return html`<section
@@ -259,43 +260,39 @@ export function RecordingRestoreReview({ variant = "notice", refreshKey = "" } =
     aria-labelledby="recording-restore-heading"
     data-recording-restore-review
   >
-    <h3 id="recording-restore-heading">Restored recordings are paused</h3>
-    <p>
-      Existing audio and transcripts are preserved by this restore pause. Review automatic
-      processing and deletion before removing it.
-    </p>
+    <h3 id="recording-restore-heading">${t("recordings.restore.heading")}</h3>
+    <p>${t("recordings.restore.intro")}</p>
     <${Choices} value=${snapshot} />
-    ${needsModel && html`<p role="status">Pending audio needs a transcription model before this work can resume. ${link(MODELS, "Choose transcription model")}</p>`}
-    <p>${link(CONFIG, "Change audio retention or speaker settings")}</p>
+    ${needsModel && html`<p role="status">
+      ${t("recordings.restore.needsModel")} ${link(MODELS, t("recordings.restore.chooseModel"))}
+    </p>`}
+    <p>${link(CONFIG, t("recordings.restore.changeSettings"))}</p>
     ${error && html`<p class="storage-alert" role="alert">${error}</p>`}
     <button type="button" class="btn-secondary" disabled=${busy || checking} onClick=${review}>
-      ${checking ? "Checking choices…" : "Review and resume"}
+      ${checking ? t("recordings.restore.checkingChoices") : t("recordings.restore.reviewResume")}
     </button>
     <p>
       <button type="button" class="btn-secondary" disabled=${busy} onClick=${read}>
-        Check again
+        ${t("recordings.restore.checkAgain")}
       </button>
     </p>
     <${ConfirmModal}
       open=${open}
-      title="Resume restored recording work?"
+      title=${t("recordings.restore.confirmTitle")}
       destructive
-      confirmLabel=${busy ? "Checking…" : "Resume restored work"}
-      cancelLabel=${busy ? "Stop waiting" : "Cancel"}
+      confirmLabel=${busy ? t("recordings.restore.checkingShort") : t("recordings.restore.confirm")}
+      cancelLabel=${busy ? t("recordings.restore.stopWaiting") : t("recordings.restore.cancel")}
       confirmDisabled=${busy || !verified || !confirmed || needsModel}
       onConfirm=${submit}
       onCancel=${cancel}
-      body=${html`<p>
-          Automatic work will use these current choices. Existing transcripts are kept; the
-          saved-audio policy can delete audio.
-        </p>
+      body=${html`<p>${t("recordings.restore.confirmBody")}</p>
         <${Choices} value=${snapshot} />
         <p>
           <button type="button" class="btn-secondary" disabled=${busy} onClick=${read}>
-            Check choices again
+            ${t("recordings.restore.checkChoicesAgain")}
           </button>
         </p>
-        ${needsModel && html`<p role="alert">Choose a transcription model, then check these choices again before resuming.</p>`}
+        ${needsModel && html`<p role="alert">${t("recordings.restore.chooseModelFirst")}</p>`}
         <p>
           <label
             ><input
@@ -304,7 +301,7 @@ export function RecordingRestoreReview({ variant = "notice", refreshKey = "" } =
               disabled=${busy || !verified}
               onChange=${(event) => setConfirmed(event.target.checked)}
             />
-            I reviewed these choices and the saved-audio deletion policy.</label
+            ${t("recordings.restore.acknowledge")}</label
           >
         </p>
         ${error && html`<p class="storage-alert" role="alert">${error}</p>`}`}
