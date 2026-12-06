@@ -86,10 +86,11 @@ final class DocumentReaderLayoutTests: XCTestCase {
             "title": loadedTitle, "content": body, "content_hash": "fictional-content-hash", "metadata": [String: String](),
             "source_created_at": "2026-01-01T12:00:00Z",
         ]
+        let failureBody: [String: Any] = ["error": "internal_error"]
         let route: [String: Any] = [
             "status": scenario == "error" ? 500 : 200,
             "hold": scenario == "loading",
-            "body": scenario == "error" ? ["error": "internal_error"] : response,
+            "body": scenario == "error" ? failureBody : response,
         ]
         _ = try await control(fixture.url, "fixture-config", session: session, body: ["routes": ["GET /documents/" + id: route]])
         let connection = try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
