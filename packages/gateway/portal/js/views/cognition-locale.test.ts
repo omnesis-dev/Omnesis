@@ -22,7 +22,13 @@ beforeEach(async () => {
   host = dom.document.querySelector("main") as unknown as HTMLElement;
   await __setLocaleForTest("en");
 });
-afterEach(async () => { render(null, host); await __setLocaleForTest("en"); vi.unstubAllGlobals(); });
+afterEach(async () => {
+  // Inside act: Preact runs unmount cleanups after paint, so a bare render(null)
+  // leaves them to run after the DOM globals below are gone.
+  await act(async () => render(null, host));
+  await __setLocaleForTest("en");
+  vi.unstubAllGlobals();
+});
 
 it("translates the flat tabs and Brain directory after changing language", async () => {
   const props = { experimental: true, tab: "brain", cognitionTab: "knowledge" };
