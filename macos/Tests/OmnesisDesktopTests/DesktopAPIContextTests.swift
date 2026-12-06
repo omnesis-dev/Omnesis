@@ -687,6 +687,13 @@ final class DesktopAPIContextTests: XCTestCase {
         }
     }
 
+    private func assertNoWrites(_ pair: ContextHTTPPair) async throws {
+        let first = try await pair.writesA(), second = try await pair.writesB()
+        XCTAssertTrue(first.isEmpty)
+        XCTAssertTrue(second.isEmpty)
+    }
+
+
     private enum Screen { case models, storage, search, memory, backups }
     private struct Root: View {
         @Environment(DesktopStore.self) private var store
