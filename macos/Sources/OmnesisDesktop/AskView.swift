@@ -478,7 +478,7 @@ struct AskModelHeader: View {
     var body: some View {
         HStack(spacing: 6) {
             if let mark = artwork.providerMark(model.providerId, dark: colorScheme == .dark) {
-                Image(nsImage: mark).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 12, height: 12)
+                Image(nsImage: mark).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 12, height: 12)
             } else {
                 Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold))
             }

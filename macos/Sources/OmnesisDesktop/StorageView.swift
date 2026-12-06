@@ -163,14 +163,17 @@ struct DesktopStorageView: View {
 
     private func retentionRow(_ source: DesktopSource) -> some View {
         let descriptor = store.descriptors.first { $0.id == source.type }
-        let name = descriptor?.name ?? source.type
+        let name = descriptor?.name ?? "A connected source"
+        let account = DesktopSourceText.account(source, descriptor: descriptor)
         let current = snapshot?.retention.first { $0.sourceId == source.id }?.maxAgeDays
         let choices = Self.retentionChoices.contains(current) ? Self.retentionChoices : Self.retentionChoices + [current]
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
             DesktopIdentityIcon(art: descriptor?.art ?? DesktopIdentityArt(), size: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
-                Text(source.accountId).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                if let account {
+                    Text(account).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                }
             }
             Spacer()
             Picker("Keep history from \(name)", selection: Binding(

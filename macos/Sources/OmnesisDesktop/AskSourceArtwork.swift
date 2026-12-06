@@ -16,9 +16,8 @@ final class DesktopSourceArtwork {
     private var descriptors: [String: DesktopDescriptor] = [:]
     private var sourceTypes: [String: String] = [:]
     private var loadedFor: ObjectIdentifier?
-    private var providerMarks: [String: String] = [:]
-    /// Decoded marks, filled while views draw, so reading them must not notify observers.
-    @ObservationIgnored private var providerImages: [String: NSImage] = [:]
+    /// Providers whose mark is in `DesktopProviderMarkCache`; observed so a loaded mark redraws.
+    private var providerMarks: Set<String> = []
 
     /// Takes the descriptors and sources the app already holds.
     func update(descriptors: [DesktopDescriptor], sources: [DesktopSource]) {
@@ -59,25 +58,21 @@ final class DesktopSourceArtwork {
 
     /// Reads the AI provider's mark from the library's cached logo route, once per provider.
     func loadProviderMark(_ providerId: String, from api: DesktopAPI) async {
-        guard providerMarks[providerId] == nil,
-              let data = try? await api.admin.modelProviderLogo(providerId: providerId),
-              let svg = String(data: data, encoding: .utf8) else { return }
-        setProviderMark(svg, for: providerId)
+        guard !providerMarks.contains(providerId),
+              await DesktopProviderMarkCache.load(providerId, scope: ObjectIdentifier(api), fetch: {
+                  try await api.admin.modelProviderLogo(providerId: providerId)
+              }) != nil else { return }
+        providerMarks.insert(providerId)
     }
 
     func setProviderMark(_ svg: String, for providerId: String) {
-        providerMarks[providerId] = svg
+        if DesktopProviderMarkCache.store(providerId, svg: Data(svg.utf8)) != nil { providerMarks.insert(providerId) }
     }
 
-    /// The provider's mark drawn in the page's text colour; marks are monochrome and use `currentColor`.
-    func providerMark(_ providerId: String, dark: Bool) -> NSImage? {
-        guard let svg = providerMarks[providerId] else { return nil }
-        let key = "\(providerId)/\(dark)"
-        if let image = providerImages[key] { return image }
-        let tinted = svg.replacingOccurrences(of: "currentColor", with: dark ? "#C9CDD4" : "#5B616B")
-        guard let image = NSImage(data: Data(tinted.utf8)) else { return nil }
-        providerImages[key] = image
-        return image
+    /// The provider's mark as a template image, drawn in the surrounding text colour.
+    func providerMark(_ providerId: String, dark _: Bool) -> NSImage? {
+        guard providerMarks.contains(providerId) else { return nil }
+        return DesktopProviderMarkCache.cached(providerId)
     }
 
     /// The source's own name, such as the one shown on the Sources page.

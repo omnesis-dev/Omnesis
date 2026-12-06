@@ -175,6 +175,24 @@ enum DesktopSourceText {
         }
     }
 
+    /// Whether a failed read is worth repeating: the network, a timeout, rate limiting or a server fault.
+    /// A refusal the gateway meant, such as a missing flow or a rejected token, is final.
+    static func isTransient(_ error: Error) -> Bool {
+        switch error {
+        case is URLError:
+            return true
+        case DesktopAPIError.refusal(let status, _, _):
+            return status == 408 || status == 429 || status >= 500
+        default:
+            return false
+        }
+    }
+
+    /// The wait before the next read after `failures` failed in a row: 1, 2, 4 and 8 seconds, then 10.
+    static func backoff(after failures: Int) -> Duration {
+        .seconds(min(10, 1 << min(max(failures - 1, 0), 4)))
+    }
+
     /// Logs a provider's own failure text without showing it.
     static func log(_ message: String) {
         logger.error("Source sign-in failed: \(message, privacy: .private)")

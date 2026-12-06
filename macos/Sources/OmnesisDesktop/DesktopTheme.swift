@@ -72,7 +72,6 @@ enum DesktopTheme {
     static let primaryInk = accentForeground
     static let muted = tertiary
     static let disabled = selected
-    static let teal = success
 
     private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(nsColor: Palette.native(light, dark))

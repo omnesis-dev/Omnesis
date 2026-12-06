@@ -55,7 +55,8 @@ struct DesktopRestoreReviewView: View {
 
     private func sourceName(_ id: String) -> String {
         guard let source = store.sources.first(where: { $0.id == id }) else { return "A source that is no longer connected" }
-        let name = store.descriptors.first(where: { $0.id == source.type })?.name ?? source.type
-        return "\(name) · \(source.accountId)"
+        let descriptor = store.descriptors.first(where: { $0.id == source.type })
+        let name = descriptor?.name ?? "A connected source"
+        return DesktopSourceText.account(source, descriptor: descriptor).map { "\(name) · \($0)" } ?? name
     }
 }

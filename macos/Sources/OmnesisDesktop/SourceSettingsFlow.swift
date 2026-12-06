@@ -82,8 +82,13 @@ final class DesktopSourceSettingsFlow {
     var message: String?
     var removalRequested = false
     var removalComplete = false
+    /// Why the removal's progress can't be shown right now, while Omnesis keeps checking.
+    var removalStatus: String?
+    /// The wait before the next removal read after that many failed in a row.
+    @ObservationIgnored var pollBackoff: (Int) -> Duration = DesktopSourceText.backoff(after:)
     var disconnected = false
     private var generation = 0
+    static let removalRetrying = "Omnesis can’t check on the removal right now. It keeps checking, and removal continues either way."
     static let fallback = "Omnesis couldn’t update this source. Check that the computer collecting it is on, then try again."
 
     init(source: DesktopSource, descriptor: DesktopDescriptor, api: DesktopAPI, focusDeviceId: String? = nil) {
@@ -415,25 +420,40 @@ final class DesktopSourceSettingsFlow {
         }
     }
 
+    /// Follows the gateway's removal until it finishes. A read that fails for a passing reason is
+    /// shown in `removalStatus` and repeated with a growing wait; only a gateway that can't report
+    /// removals ends the watch.
     func observeRemoval() async {
         let current = generation
         error = nil
+        removalStatus = nil
+        var failures = 0
         do {
             while removalRequested, !removalComplete {
-                let page = try await api.sourcePage()
-                try check(current)
-                guard let pending = page.pendingRemovals
-                else {
-                    throw DesktopAPIError.message("Removal started. Its progress appears on the Sources page.")
+                do {
+                    let page = try await api.sourcePage()
+                    try check(current)
+                    failures = 0
+                    removalStatus = nil
+                    guard let pending = page.pendingRemovals
+                    else {
+                        throw DesktopAPIError.message("Removal started. Its progress appears on the Sources page.")
+                    }
+                    if !pending.contains(where: { $0.id == sourceId }), !page.items.contains(where: { $0.id == sourceId }) {
+                        removalComplete = true
+                        return
+                    }
+                    try await Task.sleep(for: .seconds(1))
+                } catch let error where DesktopSourceText.isTransient(error) {
+                    try check(current)
+                    failures += 1
+                    _ = DesktopSourceText.plain(error, fallback: Self.fallback) // logs the cause
+                    removalStatus = Self.removalRetrying
+                    try await Task.sleep(for: pollBackoff(failures))
                 }
-                if !pending.contains(where: { $0.id == sourceId }), !page.items.contains(where: { $0.id == sourceId }) {
-                    removalComplete = true
-                    return
-                }
-                try await Task.sleep(for: .seconds(1))
             }
         } catch is CancellationError { return }
-        catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
+        catch { if current == generation { removalStatus = DesktopSourceText.plain(error, fallback: Self.fallback) } }
     }
 
     func cancelPresentation() {

@@ -204,6 +204,15 @@ struct DesktopAIProvider: Identifiable, Equatable, Hashable {
 }
 
 enum DesktopAIProviderCatalog {
+    /// The services shown as their own tiles rather than under "More AI services". Presets carry no
+    /// "featured" flag, so the choice lives here: the API-key presets by id with their tile name and
+    /// symbol, and the provider type of the Claude key Omnesis keeps itself.
+    static let featuredPresets: [(id: String, name: String, symbol: String)] = [
+        ("openai", "OpenAI", "key.fill"),
+        ("google", "Gemini", "sparkles"),
+    ]
+    static let claudeProviderType = "anthropic"
+
     /// The few services most people already have, then "More AI services".
     static func featured(
         _ overview: ModelsOverview,
@@ -224,7 +233,7 @@ enum DesktopAIProviderCatalog {
                 symbol: "asterisk", connected: claude.configured
             ))
         }
-        for (presetId, name, symbol) in [("openai", "OpenAI", "key.fill"), ("google", "Gemini", "sparkles")] {
+        for (presetId, name, symbol) in featuredPresets {
             guard let preset = overview.presets.first(where: { $0.id == presetId && $0.defaultUrl != nil }) else { continue }
             tiles.append(.init(
                 kind: .preset(id: preset.id), name: name, detail: "\(plainProviderName(preset.name)) API key", brandId: preset.brandId,
@@ -255,7 +264,7 @@ enum DesktopAIProviderCatalog {
     /// whose key Omnesis keeps itself.
     static func more(_ overview: ModelsOverview, credentials: [ModelCredentialEntry] = []) -> [DesktopAIProvider] {
         let keyed = credentials
-            .filter { !$0.spec.fields.isEmpty && $0.providerType != "anthropic" }
+            .filter { !$0.spec.fields.isEmpty && $0.providerType != claudeProviderType }
             .map { entry in
                 DesktopAIProvider(
                     kind: .credential(fileKey: entry.fileKey), name: plainProviderName(entry.providerName), detail: "API key",
@@ -267,7 +276,7 @@ enum DesktopAIProviderCatalog {
 
     private static func presetServices(_ overview: ModelsOverview) -> [DesktopAIProvider] {
         overview.presets
-            .filter { $0.defaultUrl != nil && $0.builtIn == nil && !["openai", "google"].contains($0.id) }
+            .filter { $0.defaultUrl != nil && $0.builtIn == nil && !featuredPresets.contains { featured in featured.id == $0.id } }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { preset in
                 DesktopAIProvider(
@@ -282,7 +291,7 @@ enum DesktopAIProviderCatalog {
     }
 
     static func claudeCredential(_ credentials: [ModelCredentialEntry]) -> ModelCredentialEntry? {
-        credentials.first { $0.providerType == "anthropic" && !$0.spec.fields.isEmpty }
+        credentials.first { $0.providerType == claudeProviderType && !$0.spec.fields.isEmpty }
     }
 
     /// Claude models that answer questions, the catalog's recommendation first.

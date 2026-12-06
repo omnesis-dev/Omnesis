@@ -37,6 +37,10 @@ final class DesktopSourceFlow {
     var auth: AuthSnapshot?
     var answer: [String: String] = [:]
     var error: String?
+    /// Shown while the sign-in can't be checked for a passing reason; the watch keeps trying.
+    var connectionStatus: String?
+    /// The wait before the next sign-in read after that many failed in a row.
+    @ObservationIgnored var pollBackoff: (Int) -> Duration = DesktopSourceText.backoff(after:)
     var busy = false
     var complete = false
     var needsCredentials = false
@@ -542,14 +546,31 @@ final class DesktopSourceFlow {
         }
     }
 
+    /// Follows the sign-in until it completes or fails. A read that fails for a passing reason is
+    /// repeated with a growing wait and shown in `connectionStatus`; only a terminal flow state, or a
+    /// refusal the gateway meant, ends the watch.
     private func watch(_ current: Int) {
         observation?.cancel()
+        connectionStatus = nil
         observation = Task { [weak self] in
             guard let self, let flowId else { return }
+            var failures = 0
             while !Task.isCancelled {
                 do {
-                    let next: AuthSnapshot = try await api.request("GET", "admin/auth-flows/\(pathPart(flowId))")
+                    let next: AuthSnapshot
+                    do {
+                        next = try await api.request("GET", "admin/auth-flows/\(pathPart(flowId))")
+                    } catch let error where DesktopSourceText.isTransient(error) {
+                        try check(current)
+                        failures += 1
+                        _ = DesktopSourceText.plain(error, fallback: Self.fallback) // logs the cause
+                        connectionStatus = Self.reconnecting
+                        try await Task.sleep(for: pollBackoff(failures))
+                        continue
+                    }
                     try check(current)
+                    failures = 0
+                    connectionStatus = nil
                     let changed = next.pendingChallenge?.id != auth?.pendingChallenge?.id
                     auth = next
                     if changed {
@@ -579,7 +600,11 @@ final class DesktopSourceFlow {
                     }
                     try await Task.sleep(for: .seconds(1))
                 } catch is CancellationError { return }
-                catch { if generation == current, !Task.isCancelled { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) }
+                catch {
+                    if generation == current, !Task.isCancelled {
+                        connectionStatus = nil
+                        self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
+                    }
                     return
                 }
             }
@@ -793,6 +818,7 @@ final class DesktopSourceFlow {
 }
 
 extension DesktopSourceFlow {
+    static let reconnecting = "Omnesis can’t check on the sign-in right now. It keeps trying."
     static let fallback = "Omnesis couldn’t finish connecting this source. Check that the computer collecting it is on, then try again."
 }
 

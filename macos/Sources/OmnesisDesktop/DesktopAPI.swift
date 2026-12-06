@@ -198,7 +198,6 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
     let hasResolveAccountId: Bool?
     let acceptsAuthCode: Bool?
     let multiDeviceMode: String?
-    let singleInstance: Bool?
     let authType: String?
     let experimental: Bool?
     let provider: Provider?
@@ -217,7 +216,6 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
         $setupGuide || $setupGuideContent
     }
 
-    let gatewayHosted: Bool?
     let pushBased: Bool?
     /// The source family's own art; the gateway rasterises a hosted URL into `imageDataUri`.
     let icon: Icon?
@@ -280,7 +278,6 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
         let fields: [Field]
         let required: Bool?
         let perAccount: Bool?
-        let publicClient: Bool?
         let wizard: Wizard?
         struct Wizard: Decodable, Equatable {
             let intro: String

@@ -13,9 +13,6 @@ struct DesktopMacServerPrerequisite: View {
     @Environment(\.scenePhase) private var scenePhase
     let flow: DesktopMacServerPowerFlow
     var primaryAction = true
-    /// Accepted for callers that size the row by state; the row is always compact.
-    var compactReady = false
-    var compactChecking = false
     @State private var showSteps = false
 
     var body: some View {

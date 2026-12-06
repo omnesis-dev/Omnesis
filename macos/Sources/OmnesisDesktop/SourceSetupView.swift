@@ -416,7 +416,7 @@ struct SourceSignInStep: View {
     private func waiting(_ text: String) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.small) {
             ProgressView().controlSize(.small)
-            Text(text).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            Text(flow.connectionStatus ?? text).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
         }.accessibilityElement(children: .combine).accessibilityIdentifier("source-auth-waiting")
     }
 

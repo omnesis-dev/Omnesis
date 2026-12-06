@@ -141,14 +141,10 @@ struct DesktopSourceSettingsView: View {
             }.accessibilityIdentifier("source-settings-removed")
         } else if flow.removalRequested {
             DesktopStatusCard(
-                kind: flow.error == nil ? .working : .failed,
+                kind: .working,
                 title: "Removing \(name)…",
-                message: flow.error ?? "Omnesis is deleting what it collected. You can leave this page; removal continues."
-            ) {
-                if flow.error != nil {
-                    Button("Try again") { Task { await flow.observeRemoval() } }.buttonStyle(DesktopButtonStyle(primary: true))
-                }
-            }.accessibilityIdentifier("source-settings-removing")
+                message: flow.removalStatus ?? "Omnesis is deleting what it collected. You can leave this page; removal continues."
+            ).accessibilityIdentifier("source-settings-removing")
         } else if let source {
             hero(source)
             stats(source)
@@ -208,17 +204,13 @@ struct DesktopSourceSettingsView: View {
                     .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-settings-fix")
             }
         case .failed:
+            // Omnesis retries a background failure itself; Collect now under Manage stays available.
             DesktopStatusCard(
                 kind: .failed,
                 title: "\(name) stopped collecting",
                 message: health?.statuses[source.id]?.displayNotices.first?.title ?? "Omnesis keeps trying on its own.",
                 icon: icon
-            ) {
-                if policy(source).canSync {
-                    Button("Try again") { collect(source) }.buttonStyle(DesktopButtonStyle(primary: true))
-                        .accessibilityIdentifier("source-settings-fix")
-                }
-            }
+            )
         case nil:
             if policy(source).historical {
                 DesktopStatusCard(

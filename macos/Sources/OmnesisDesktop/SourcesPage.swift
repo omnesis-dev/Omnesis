@@ -202,19 +202,14 @@ struct DesktopSourcesView: View {
                     .accessibilityIdentifier("source-reauth-\(row.source.id)-\(device)")
             }
         case .failed:
-            let policy = DesktopSourceActionPolicy(source: row.source, devices: store.devices)
+            // Omnesis retries a background failure itself, so the card offers the details, not a retry.
             DesktopStatusCard(
                 kind: .failed,
                 title: "\(name) stopped collecting",
                 message: row.health?.displayNotices.first.map(\.title) ?? "Omnesis will keep trying on its own.",
                 icon: art
             ) {
-                if policy.canSync {
-                    Button("Try again") { perform(.sync, on: row.source) }.buttonStyle(DesktopButtonStyle(primary: true))
-                        .accessibilityIdentifier("source-fix-\(row.source.id)")
-                } else {
-                    Button("Open") { opened = row.source }.buttonStyle(DesktopButtonStyle(primary: true))
-                }
+                Button("Details") { opened = row.source }.accessibilityIdentifier("source-details-\(row.source.id)")
             }
         case nil:
             EmptyView()

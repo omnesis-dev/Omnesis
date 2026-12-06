@@ -8,8 +8,6 @@ import SwiftUI
 struct DesktopHomeServicePrerequisites: View {
     @Environment(DesktopStore.self) private var store
     @State private var showConnection = false
-    /// Accepted for callers that size the rows by state; the rows are always compact.
-    var compactReady = false
     /// Rows are separated when the caller groups them on one surface.
     var separated = false
 

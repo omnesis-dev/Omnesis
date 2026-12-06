@@ -300,6 +300,57 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertTrue(flow.credentials.isEmpty)
     }
 
+    func testSignInWatchRidesOutPassingFailuresAndStopsOnlyAtTheFlowsOwnEnd() async throws {
+        let reads = SourceSetupCounter()
+        let fixture = try fixture { request in
+            switch request.url?.path {
+            case "/admin/credentials": return #"{"items":[{"fileKey":"invented-key","configured":true}]}"#
+            case "/admin/auth-flows": return #"{"flowId":"flow-1"}"#
+            case "/admin/auth-flows/flow-1":
+                if reads.next() <= 2 { throw URLError(.networkConnectionLost) }
+                return #"{"state":"error","errorDetail":{"code":"invented-refusal","remedy":"Sign in with another account."}}"#
+            case "/admin/auth-flows/flow-1/cancel": return "{}"
+            default: XCTFail("Unexpected request: \(request.url?.path ?? "")")
+                return "{}"
+            }
+        }
+        defer { fixture.close() }
+        let descriptor = try basicDescriptor(
+            extra: #", "credentials":{"fileKey":"invented-key","required":true,"perAccount":true,"fields":[{"name":"token","label":"Access key","secret":true}]}"#
+        )
+        let flow = DesktopSourceFlow(descriptor: descriptor, api: fixture.api)
+        var waits: [Int] = []
+        var shown: [String?] = []
+        flow.pollBackoff = { failures in
+            waits.append(failures)
+            shown.append(flow.connectionStatus)
+            return .milliseconds(5)
+        }
+        await flow.begin()
+        flow.credentials = ["token": "fictional-once-visible-key"]
+        await flow.continueCredentials()
+        for _ in 0 ..< 200 where flow.auth?.state != "error" {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(waits, [1, 2], "Each passing failure waits longer before the next read")
+        XCTAssertEqual(shown, [DesktopSourceFlow.reconnecting, DesktopSourceFlow.reconnecting], "The person sees that Omnesis keeps trying")
+        XCTAssertEqual(reads.count, 3)
+        XCTAssertEqual(flow.error, "Sign in with another account.", "The flow's own error is what ends the watch")
+        XCTAssertNil(flow.connectionStatus)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(reads.count, 3, "Nothing is read after the flow ended")
+        await flow.cancel()
+    }
+
+    func testBackoffGrowsAndIsCapped() {
+        XCTAssertEqual((1 ... 7).map(DesktopSourceText.backoff(after:)), [1, 2, 4, 8, 10, 10, 10].map { Duration.seconds($0) })
+        XCTAssertTrue(DesktopSourceText.isTransient(URLError(.timedOut)))
+        XCTAssertTrue(DesktopSourceText.isTransient(DesktopAPIError.refusal(status: 503, code: nil, message: "")))
+        XCTAssertTrue(DesktopSourceText.isTransient(DesktopAPIError.refusal(status: 429, code: nil, message: "")))
+        XCTAssertFalse(DesktopSourceText.isTransient(DesktopAPIError.refusal(status: 404, code: nil, message: "")))
+        XCTAssertFalse(DesktopSourceText.isTransient(DesktopAPIError.message("Invented")))
+    }
+
     func testMemberJoinUsesActualSourceIdAndOnlyMemberParameters() async throws {
         let fixture = try fixture { request in
             switch request.url?.path {
@@ -1037,6 +1088,43 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertEqual(removals, 1)
     }
 
+    func testRemovalWatchKeepsCheckingThroughPassingFailuresAndShowsWhy() async throws {
+        let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":false,"deviceId":"local","config":{}}"#
+        let reads = SourceSetupCounter()
+        let fixture = try fixture { request in
+            if request.httpMethod == "DELETE" { return #"{"ok":true,"state":"removing"}"# }
+            switch reads.next() {
+            case 1: return #"{"items":[],"pendingRemovals":[{"id":"fixture-source","type":"invented","accountId":"example-account","state":"removing"}]}"#
+            case 2, 3: throw URLError(.notConnectedToInternet)
+            default: return #"{"items":[],"pendingRemovals":[]}"#
+            }
+        }
+        defer { fixture.close() }
+        let flow = try DesktopSourceSettingsFlow(
+            source: decode(DesktopSource.self, source),
+            descriptor: basicDescriptor(),
+            api: fixture.api
+        )
+        flow.snapshot = try decode(
+            DesktopSourceSettingsSnapshot.self,
+            #"{"source":\#(source),"revision":"\#(String(repeating: "a", count: 64))"}"#
+        )
+        var waits: [Int] = []
+        var shown: [String?] = []
+        flow.pollBackoff = { failures in
+            waits.append(failures)
+            shown.append(flow.removalStatus)
+            return .milliseconds(5)
+        }
+        await flow.removeSource()
+        XCTAssertTrue(flow.removalComplete, "Passing failures don't end the watch")
+        XCTAssertEqual(waits, [1, 2])
+        XCTAssertEqual(shown, [DesktopSourceSettingsFlow.removalRetrying, DesktopSourceSettingsFlow.removalRetrying])
+        XCTAssertNil(flow.removalStatus, "A good read clears the status")
+        XCTAssertNil(flow.error)
+        XCTAssertEqual(reads.count, 4)
+    }
+
     func testRenderSourceSettingsMoveAndRemovalStates() async throws {
         let prepared = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":false,"deviceId":"local","members":["local","other"],"multiDeviceMode":"replicated","config":{"params":{"shared":"Personal library","path":"/example/library"}}}"#
         let fixture = try fixture { request in
@@ -1692,6 +1780,18 @@ final class DesktopSourceSetupTests: XCTestCase {
     private struct Fixture { let api: DesktopAPI
         let script: SourceSetupScript
         let close: () -> Void
+    }
+}
+
+private final class SourceSetupCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func next() -> Int {
+        lock.withLock {
+            value += 1
+            return value
+        }
     }
 }
 

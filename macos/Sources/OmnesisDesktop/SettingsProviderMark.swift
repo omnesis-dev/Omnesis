@@ -50,17 +50,23 @@ struct DesktopProviderMark: View {
         }
         .accessibilityHidden(true)
         .task(id: "\(context?.id ?? 0)/\(logoId ?? "-")") {
+            // A different service never shows the previous service's logo, even while its own loads.
+            image = nil
             guard let context, let logoId, DesktopProviderMarkCache.cached(logoId) == nil else { return }
             image = await DesktopProviderMarkCache.load(logoId, context: context)
         }
     }
 }
 
-/// Logos by catalog id. A logo is the same on every library, so one cache serves them all.
+/// Logos by catalog id, shared by Settings and Ask. A logo is the same on every library, so one
+/// cache serves them all; only the record of logos a library lacks belongs to that library.
 @MainActor
 enum DesktopProviderMarkCache {
+    /// Larger files are not logos; they are refused before parsing.
+    static let maximumBytes = 256 * 1024
     private static var images: [String: NSImage] = [:]
     private static var missing: Set<String> = []
+    private static var missingScope: AnyHashable?
 
     static func cached(_ id: String) -> NSImage? {
         images[id]
@@ -69,7 +75,7 @@ enum DesktopProviderMarkCache {
     /// Keeps a logo's SVG; the library's logo route and renders both arrive here.
     @discardableResult
     static func store(_ id: String, svg: Data) -> NSImage? {
-        guard let image = template(svg) else { return nil }
+        guard svg.count <= maximumBytes, let image = template(svg) else { return nil }
         if images.count > 64 { images.removeAll() }
         images[id] = image
         missing.remove(id)
@@ -77,17 +83,28 @@ enum DesktopProviderMarkCache {
     }
 
     static func load(_ id: String, context: DesktopAPIContext) async -> NSImage? {
+        await load(id, scope: context.id) { try await context.perform { try await $0.admin.modelProviderLogo(providerId: id) } }
+    }
+
+    /// Loads a logo once. A library that has no logo for `id`, or serves something that isn't one,
+    /// is not asked again until the library (`scope`) changes; a timeout or network error is retried.
+    static func load(_ id: String, scope: AnyHashable, fetch: () async throws -> Data) async -> NSImage? {
+        if missingScope != scope {
+            missing.removeAll()
+            missingScope = scope
+        }
         if let cached = images[id] { return cached }
         guard !missing.contains(id) else { return nil }
         do {
-            let data = try await context.perform { try await $0.admin.modelProviderLogo(providerId: id) }
+            let data = try await fetch()
             if let image = store(id, svg: data) { return image }
+            missing.insert(id)
+        } catch GatewayClient.Error.notFound, GatewayClient.Error.invalidResponse {
+            missing.insert(id)
         } catch is CancellationError {
-            return nil
         } catch {
             DesktopSettingsError.record(error, "Loading the \(id) logo failed")
         }
-        missing.insert(id)
         return nil
     }
 
