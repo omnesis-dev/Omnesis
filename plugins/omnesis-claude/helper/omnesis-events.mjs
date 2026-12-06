@@ -14,6 +14,10 @@
  *
  * - `{"type":"event","watchId","firingId","label","cursor","test"}` for a
  *   firing;
+ * - `{"type":"lifecycle","watchId","state","eventId","label","reason",
+ *   "approvalId","refusalAnswerTaskId","instructions","cursor"}` when the
+ *   watch's lifecycle moved (compiling, approval, pause, an instruction
+ *   change, its end); optional fields are left out when absent;
  * - `{"type":"cursor","watchId","cursor"}` when the position to resume from
  *   moved without a firing (null: start again at the log's head);
  * - `{"type":"stopped","watchId","reason"}` when the gateway refuses the
@@ -227,6 +231,7 @@ function handleMessage({ message, stream, emit, now }) {
           ...(typeof data.refusalAnswerTaskId === "string"
             ? { refusalAnswerTaskId: data.refusalAnswerTaskId }
             : {}),
+          ...(typeof data.instructions === "string" ? { instructions: data.instructions } : {}),
           cursor: params.cursor,
         });
         return ["refused", "denied", "ended"].includes(data.state)

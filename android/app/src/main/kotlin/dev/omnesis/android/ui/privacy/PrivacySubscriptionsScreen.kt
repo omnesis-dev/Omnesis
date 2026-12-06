@@ -46,9 +46,13 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.session.SessionManager.GatewaySession
+import dev.omnesis.android.session.StepUpBrowser
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionDetail
+import dev.omnesis.android.transport.http.GatewayStepUpException
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.StepUpRefusal
+import dev.omnesis.android.ui.common.stepUpRefusal
 import dev.omnesis.android.ui.common.TimeFormat
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -147,6 +151,7 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val session: SessionManager,
     private val resolutionBus: PrivacySubscriptionResolutionBus,
+    private val stepUpBrowser: StepUpBrowser,
 ) : ViewModel() {
     private val approvalId: String = checkNotNull(savedStateHandle["subscriptionApprovalId"])
     private val _state = MutableStateFlow(PrivacySubscriptionApprovalUiState())
@@ -177,7 +182,12 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
         val captured = session.session
         _state.value = _state.value.copy(loading = true, error = null)
         viewModelScope.launch {
-            runCatching { checkNotNull(captured).admin.privacySubscriptionApproval(approvalId) }
+            runCatching {
+                checkNotNull(captured).admin.privacySubscriptionApproval(
+                    approvalId,
+                    appStepUp = session.watchApprovalStepUp.value,
+                )
+            }
                 .fold(
                     onSuccess = {
                         if (requestGate.owns(request) && session.session === captured) {
@@ -207,19 +217,26 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
         val request = requestGate.begin()
         // A request showing a task waiting for the owner approves the watch and the task together.
         val confirmTask = approve && _state.value.detail?.approvesTask() == true
+        // Where the gateway guards watch approvals for apps that can confirm, this app says so and
+        // answers its passkey request on the gateway's page. Elsewhere it sends what an older app
+        // sends, and any refusal reaches the screen, which says where to confirm instead.
+        val confirm = if (approve && session.watchApprovalStepUp.value) stepUpBrowser::confirm else null
         _state.value = _state.value.copy(resolving = true, error = null)
         viewModelScope.launch {
             val outcome = resolveSubscriptionApprovalAndReconcile(
                 resolve = {
                     val admin = captured.admin
                     if (approve) {
-                        admin.approvePrivacySubscription(approvalId, confirmTask = confirmTask)
+                        admin.approvePrivacySubscription(approvalId, confirmTask = confirmTask, confirm = confirm)
                     } else {
                         admin.denyPrivacySubscription(approvalId)
                     }
                 },
                 reload = {
-                    captured.admin.privacySubscriptionApproval(approvalId)
+                    captured.admin.privacySubscriptionApproval(
+                        approvalId,
+                        appStepUp = session.watchApprovalStepUp.value,
+                    )
                 },
             )
             if (!requestGate.owns(request) || session.session !== captured) return@launch
@@ -429,16 +446,25 @@ private fun SubscriptionApprovalBody(
                 ),
             )
         }
-        error?.let {
+        error?.let(::watchApprovalErrorMessage)?.let { message ->
             item {
                 Text(
-                    "The request could not be resolved. Refresh and try again.",
+                    message,
                     color = c.warning,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
         if (detail.status == "pending") {
+            if (detail.stepUpRequired == true) {
+                item {
+                    Text(
+                        "Approving opens your gateway's own page, where your passkey confirms it.",
+                        color = c.textSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             item {
                 Button(
                     onClick = onApprove,
@@ -446,7 +472,7 @@ private fun SubscriptionApprovalBody(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (resolving) OmSpinner()
-                    Text(if (detail.approvesTask()) "Approve watch and task" else "Approve watch")
+                    Text(watchApprovalLabel(detail))
                 }
             }
             item {
@@ -520,4 +546,31 @@ internal fun subscriptionApprovalOwnerRow(detail: PrivacySubscriptionApprovalDet
     detail.integrationDevice?.let { return "Owner device" to it.name }
     detail.connection?.let { return "Connected app" to it.name }
     return null
+}
+
+/** The approve button: a gateway that will ask for a passkey says so before it is pressed. */
+internal fun watchApprovalLabel(detail: PrivacySubscriptionApprovalDetail): String = when {
+    detail.stepUpRequired == true -> "Approve with passkey"
+    detail.approvesTask() -> "Approve watch and task"
+    else -> "Approve watch"
+}
+
+/**
+ * What a failed decision says, or null when there is nothing to say: closing the passkey page is
+ * the owner changing their mind, not an error.
+ */
+internal fun watchApprovalErrorMessage(error: Throwable): String? {
+    if (error is GatewayStepUpException) {
+        return when (error.reason) {
+            GatewayStepUpException.Reason.CANCELLED -> null
+            GatewayStepUpException.Reason.NOT_CONFIRMED ->
+                "Your passkey didn't confirm this change. Try again."
+            GatewayStepUpException.Reason.UNAVAILABLE ->
+                "${StepUpRefusal.UNAVAILABLE.title}. ${StepUpRefusal.UNAVAILABLE.message}"
+            GatewayStepUpException.Reason.UNEXPECTED ->
+                "Your gateway's confirmation page answered unexpectedly. Try again."
+        }
+    }
+    return stepUpRefusal(error)?.let { "${it.title}. ${it.message}" }
+        ?: "The request could not be resolved. Refresh and try again."
 }

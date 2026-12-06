@@ -1570,6 +1570,8 @@ const reportCommand = defineCommand({
       };
       health: {
         active: number;
+        /** Paused on purpose by the owner or the agent; absent from older gateways. */
+        paused?: number;
         stopped: { total: number; failed: number; drifted: number; held: number; retired: number };
         liveness: {
           lastEvaluatedAt: string | null;
@@ -1656,8 +1658,10 @@ const reportCommand = defineCommand({
       );
     } else {
       const { active, stopped, liveness, alarm } = report.health;
+      const paused = report.health.paused ?? 0;
       console.log(
         `${stopped.total > 0 ? c.yellow : c.dim}watches: ${active} evaluating` +
+          (paused > 0 ? `, ${paused} paused` : "") +
           (stopped.total > 0 ? `, ${stopped.total} stopped (${describeStopped(stopped)})` : "") +
           `${c.reset}`,
       );

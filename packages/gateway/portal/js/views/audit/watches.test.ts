@@ -117,37 +117,59 @@ describe("what a call or firing was about", () => {
   });
 });
 
-describe("a firing no webhook covered", () => {
+describe("a firing with no route", () => {
   test("says nothing was sent and why", () => {
     expect(
       watchActivityDisplay({ kind: "unsent", connection, watchId: "w1", firingId: "f1" }),
     ).toMatchObject({
-      sentence: "A watch fired, but Assistant had no webhook for it",
+      sentence: "A watch fired, but nothing could reach Assistant",
       chip: { label: "Not sent" },
     });
   });
 });
 
-describe("what became of a firing", () => {
-  test("an agent asking about it is handled, and links the firing", () => {
-    expect(
-      watchActivityDisplay({
-        kind: "outcome",
-        outcome: "handled",
-        reason: null,
-        connection,
-        watchId: "w1",
-        firingId: "sf_1",
-        subscriptionId: "sub_1",
-        watch: { watchId: "w1", condition: "A parcel ships", label: "Parcel" },
-      }),
-    ).toMatchObject({
-      sentence: "Assistant asked Omnesis about “Parcel” firing",
-      chip: { label: "Handled" },
-      link: { href: "/portal/watches/sub_1/firings/sf_1" },
-    });
-  });
+describe("a firing the agent's session collects", () => {
+  const base = {
+    kind: "delivery",
+    channel: "stream",
+    deliveryKind: "event",
+    connection,
+    webhookHost: null,
+    attempts: 0,
+    subscriptionId: "sub_1",
+    firingId: "sf_1",
+    watch: { watchId: "w1", condition: "A parcel ships", label: "Parcel" },
+  };
 
+  test("is delivered once the session took it, never a missing webhook", () => {
+    expect(watchActivityDisplay({ ...base, status: "delivered", attempts: 1 })).toEqual({
+      sentence: "Omnesis told Assistant that “Parcel” fired",
+      chip: { label: "Delivered", tone: "released" },
+      detail: "to its session",
+      link: { href: "/portal/watches/sub_1/firings/sf_1", label: "Open firing" },
+    });
+    expect(watchActivityDisplay({ ...base, status: "pending" }).chip).toEqual({ label: "Waiting", tone: "waiting" });
+  });
+});
+
+describe("the owner's decision on an instruction change", () => {
+  test("says what the owner decided and links the watch", () => {
+    const watch = { watchId: "w1", condition: "A parcel ships", label: "Parcel" };
+    expect(
+      watchActivityDisplay({ kind: "decision", decision: "instructions_approved", connection, watchId: "w1", watch }),
+    ).toEqual({
+      sentence: "You approved new instructions for “Parcel”, which Assistant asked to change",
+      chip: null,
+      detail: null,
+      link: { href: "/portal/watches/w1", label: "Open watch" },
+    });
+    expect(
+      watchActivityDisplay({ kind: "decision", decision: "instructions_kept", connection, watchId: "w1", watch: null }).sentence,
+    ).toBe("You kept the current instructions for a watch, which Assistant asked to change");
+  });
+});
+
+describe("what became of a firing", () => {
   test("the owner being told says why", () => {
     expect(
       watchActivityDisplay({

@@ -86,6 +86,17 @@ public final class WatchesClient: Sendable {
 
     // MARK: - Internals
 
+    /// `GET /admin/watch/agents/activity` — what connected agents did with
+    /// watches, newest first. A gateway without it answers 404 (`notFound`).
+    public func listAgentActivity(limit: Int = 50, cursor: String? = nil) async throws -> WatchAgentActivityPage {
+        var path = "/admin/watch/agents/activity?limit=\(limit)"
+        if let cursor, let encoded = cursor.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            path += "&cursor=\(encoded)"
+        }
+        let (data, _) = try await dispatch(method: "GET", path: path)
+        return try decodeOrThrow(WatchAgentActivityPage.self, from: data)
+    }
+
     private func dispatch(method: String, path: String) async throws -> (Data, HTTPURLResponse) {
         guard let requestURL = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
             throw GatewayClient.Error.invalidURL

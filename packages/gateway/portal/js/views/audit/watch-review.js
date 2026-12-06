@@ -24,6 +24,7 @@ import {
   formatPrivacyRelativeDate,
   formatPrivacyTimeOfDay,
   privacyDateTimeAttribute,
+  StatusMark,
 } from "../shared/privacy-vocabulary.js";
 import {
   subscriptionGrounding,
@@ -70,7 +71,7 @@ export function watchReviewAgentName(approval) {
  * Who a caller mark is drawn for: the connected app's logo when its identity
  * names a client, else the paired device's kind.
  */
-function watchReviewCaller(approval) {
+export function watchReviewCaller(approval) {
   return {
     externalAgent: {
       clientName: approval?.integration?.clientName ?? null,
@@ -173,7 +174,13 @@ function nonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** The outcome as a chip, for a list row or a page header. */
+/** The outcome as a quiet mark, for a row in the Audit list. */
+function WatchReviewOutcomeMark({ approval }) {
+  const outcome = watchReviewOutcome(approval);
+  return html`<${StatusMark} tone=${outcome.tone} label=${outcome.label} />`;
+}
+
+/** The outcome as a chip, for the decision card on the review page. */
 function WatchReviewOutcomeChip({ approval }) {
   const outcome = watchReviewOutcome(approval);
   return html`<span class=${`privacy-chip privacy-chip--${outcome.tone}`}>${outcome.label}</span>`;
@@ -351,10 +358,10 @@ export function WatchReviewRow({ approval }) {
     <span class="privacy-feed-main">
       <span class="privacy-feed-question">
         <strong class="privacy-feed-asker"
-          ><${CallerMark} caller=${approval.integration} size=${14} class="privacy-feed-device" />${watchReviewRowSentence(approval)}</strong
+          ><${CallerMark} caller=${watchReviewCaller(approval)} size=${14} class="privacy-feed-device" />${watchReviewRowSentence(approval)}</strong
         >${" "}<span class="privacy-feed-quote">“${subscriptionSummary(approval)}”</span>
       </span>
-      <span class="privacy-feed-meta"><${WatchReviewOutcomeChip} approval=${approval} /></span>
+      <span class="privacy-feed-meta"><${WatchReviewOutcomeMark} approval=${approval} /></span>
     </span>
     <time
       class="privacy-feed-time"

@@ -19,6 +19,7 @@
 
 import { html } from "htm/preact";
 import { ThinkingDots } from "../../components/thinking-dots.js";
+import { StatusMark } from "../shared/privacy-vocabulary.js";
 
 import { LoadMore } from "../../components/load-more.js";
 import { KindIcon } from "../../lib/device-kind-icon.js";
@@ -168,17 +169,6 @@ const FEED_OUTCOME_LABELS = {
   shared_with_reductions: "Shared, details removed",
 };
 
-/**
- * Outcomes that have settled the way the operator expects them to.
- *
- * A page where nine rows in ten are a filled chip spends its loudest mark on
- * its most ordinary fact, and the one row that wants a decision has nothing
- * left to be louder than. These render as a mark in the outcome's colour
- * against the row's own text; the tones outside this set — a review still
- * owed, a failure, an outcome this build cannot read — keep the chip.
- */
-const QUIET_OUTCOME_TONES = new Set(["released", "reduced", "kept", "waiting"]);
-
 export function privacyFeedOutcomeDisplay(exchange) {
   const display = privacyExchangeOutcomeDisplay(exchange);
   const label = FEED_OUTCOME_LABELS[exchange?.outcome];
@@ -186,19 +176,18 @@ export function privacyFeedOutcomeDisplay(exchange) {
 }
 
 /**
- * One exchange's outcome, on a row in a list of them.
+ * One exchange's outcome, on a row in a list of them: a mark in the outcome's
+ * colour beside a muted label. A page where every row wears a filled chip
+ * spends its loudest mark on its most ordinary fact; the review a row still
+ * owes stands out by its label's colour and weight rather than by a badge.
  */
 export function PrivacyFeedOutcome({ exchange }) {
   const display = privacyFeedOutcomeDisplay(exchange);
-  if (!QUIET_OUTCOME_TONES.has(display.tone)) {
-    return html`<span class=${`privacy-chip privacy-chip--${display.tone}`}>${display.label}</span>`;
-  }
-  return html`<span class=${`privacy-status privacy-status--${display.tone}`}>
-    ${exchange?.status === "running"
-      ? html`<${ThinkingDots} />`
-      : html`<span class="privacy-status-dot" aria-hidden="true"></span>`}
-    ${display.label}
-  </span>`;
+  return html`<${StatusMark}
+    tone=${display.tone}
+    label=${display.label}
+    marker=${exchange?.status === "running" ? html`<${ThinkingDots} />` : null}
+  />`;
 }
 
 export function PrivacyOutcome({ outcome, exchange }) {

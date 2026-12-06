@@ -19,6 +19,7 @@ export type WatchLifecycleState =
   | "denied"
   | "paused"
   | "ended";
+export type WatchLifecycleInstructions = "pending" | "approved" | "kept";
 export interface WatchLifecycleInput {
   grantId: string;
   agent: HostWatchAgent | null;
@@ -29,6 +30,11 @@ export interface WatchLifecycleInput {
   reason?: string;
   approvalId?: string;
   refusalAnswerTaskId?: string;
+  /**
+   * Where the watch's instructions stand: a change the agent asked for waits
+   * for the owner, or the owner's latest decision on one.
+   */
+  instructions?: WatchLifecycleInstructions;
   /** Stored separately for owner review; never included in an event's public data. */
   firingEstimate?: {
     perDay: number | null;
@@ -45,7 +51,15 @@ export function watchLifecycleEventData(input: unknown): Record<string, unknown>
   const result: Record<string, unknown> = {};
   if (typeof input !== "object" || input === null || Array.isArray(input)) return result;
   const data = input as Record<string, unknown>;
-  for (const key of ["watchId", "state", "label", "reason", "approvalId", "refusalAnswerTaskId"]) {
+  for (const key of [
+    "watchId",
+    "state",
+    "label",
+    "reason",
+    "approvalId",
+    "refusalAnswerTaskId",
+    "instructions",
+  ]) {
     if (!Object.hasOwn(data, key)) continue;
     const value = data[key];
     if (typeof value === "string" || (key === "label" && value === null)) result[key] = value;

@@ -22,10 +22,10 @@
  * decide `invalidatesSourceCursors` explicitly.
  */
 
-import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
-import { addWatchApprovalNotificationReadiness } from "./migration-watch-approval-notifications.js";
 import { createHash } from "node:crypto";
 import { addRealtimeCallingLabFeature } from "../lab/store.js";
+import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
+import { addWatchApprovalNotificationReadiness } from "./migration-watch-approval-notifications.js";
 import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
 import { createReplicaSnapshotObservationsTable } from "./migration-replica-snapshot-observations.js";
 import { addApprovalHookAttribution } from "./migration-approval-hook.js";
@@ -35,6 +35,7 @@ import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
 import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
+import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
 import type { Db } from "./types.js";
@@ -240,6 +241,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     up(db) {
       createDocumentDeletionsTable(db);
     },
+  },
+  {
+    key: "2026-12-06-watch-decision-audit",
+    description: "index owner decisions on watch instruction changes for the Audit page",
+    invalidatesSourceCursors: false,
+    up: createWatchDecisionAuditIndex,
   },
 ];
 

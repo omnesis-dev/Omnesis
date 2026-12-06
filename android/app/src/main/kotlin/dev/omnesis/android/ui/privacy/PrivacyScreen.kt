@@ -32,21 +32,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +65,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -70,68 +78,73 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.designsystem.components.LoadingView
+import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.transport.dto.DirectAuditSession
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.ui.agent.WorkingDots
 import dev.omnesis.android.ui.common.GatewayErrorView
-import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.PullToRefresh
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Locale
 
 /**
- * Privacy is the record of events: what an external agent asked, what was answered, and what
- * is still waiting on a decision. A pending item is pinned at the top as a full review card
- * rather than filed behind a tab of its own — a queue nobody opens is a queue that hides
- * decisions. The rules those events are judged by — who may ask, over what, under which
- * policy — live under Settings, beside the grants they govern.
+ * Audit is the record of events, as one timeline: what external agents asked and what was
+ * answered, what they read directly, the watches they asked for and what those watches did. What
+ * still waits on a decision is pinned at the top as a full card rather than filed behind a tab
+ * of its own — a queue nobody opens is a queue that hides decisions. The rules those events are
+ * judged by — who may ask, over what, under which policy — live under Settings, beside the grants
+ * they govern.
  *
- * A watch that is already running is not here. A watch is a watch however it was asked for, and
- * it lives on the Watches screen with everything else it does, including the record of what it
- * may disclose and to whom. What stays is the queue of watches *requested* and not yet decided:
- * a request to create a watch is not a watch.
+ * Each ledger pages on its own; [auditTimelineView] merges what is loaded so no ledger's loaded
+ * tail claims an order it has not seen, and "Load older activity" asks only the ledgers whose next
+ * page could move that line.
  */
-
-/** The two halves of the audit record: reviewed Answer releases, and raw Direct reads. */
-enum class AuditTab(val label: String) {
-    ANSWER("Answer"),
-    DIRECT("Direct"),
-}
-
 @Composable
 fun PrivacyScreen(
     onOpenMenu: () -> Unit,
     onOpenExchange: (conversationId: String, taskId: String) -> Unit,
     onOpenSubscriptionApproval: (String) -> Unit,
     onOpenDirectSession: (String) -> Unit,
+    onOpenWatch: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
     vm: PrivacyViewModel = hiltViewModel(),
     directVm: DirectAuditViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val directState by directVm.state.collectAsStateWithLifecycle()
-    PrivacyContent(
-        state = state,
-        directState = directState,
-        onOpenMenu = onOpenMenu,
-        onOpenExchange = onOpenExchange,
-        onOpenSubscriptionApproval = onOpenSubscriptionApproval,
-        onOpenDirectSession = onOpenDirectSession,
-        onOpenSettings = onOpenSettings,
-        onRetry = { vm.load() },
-        onPullRefresh = { vm.load(showLoadingIndicator = false) },
-        onApprove = vm::approve,
-        onDeny = vm::deny,
-        onDismissResolution = vm::dismissResolution,
-        onLoadMoreExchanges = vm::loadMoreExchanges,
-        onLoadMoreSubscriptionApprovals = vm::loadMoreSubscriptionApprovals,
-        onDirectRetry = { directVm.load() },
-        onDirectRefresh = { directVm.load(showLoadingIndicator = false) },
-        catalog = vm.catalog,
-    )
+    val logos by vm.logos.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalAgentLogos provides logos) {
+        PrivacyContent(
+            state = state,
+            directState = directState,
+            onOpenMenu = onOpenMenu,
+            onOpenExchange = onOpenExchange,
+            onOpenSubscriptionApproval = onOpenSubscriptionApproval,
+            onOpenDirectSession = onOpenDirectSession,
+            onOpenWatch = onOpenWatch,
+            onOpenSettings = onOpenSettings,
+            onRetry = {
+                vm.load()
+                directVm.load()
+            },
+            onPullRefresh = {
+                vm.load(showLoadingIndicator = false)
+                directVm.load(showLoadingIndicator = false)
+            },
+            onRetrySource = { source -> if (source == AuditSource.DIRECT) directVm.load() else vm.retry(source) },
+            onLoadOlder = vm::loadOlder,
+            onApprove = vm::approve,
+            onDeny = vm::deny,
+            onDismissResolution = vm::dismissResolution,
+            catalog = vm.catalog,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -148,14 +161,13 @@ fun PrivacyContent(
     onApprove: (String) -> Unit = {},
     onDeny: (String) -> Unit = {},
     onDismissResolution: () -> Unit = {},
-    onLoadMoreExchanges: () -> Unit = {},
-    onLoadMoreSubscriptionApprovals: () -> Unit = {},
+    onRetrySource: (AuditSource) -> Unit = {},
+    onLoadOlder: (Collection<AuditSource>) -> Unit = {},
+    initialKind: AuditKind = AuditKind.ALL,
     initialActivityFilter: PrivacyFeedFilter = PrivacyFeedFilter.ALL,
     directState: DirectAuditUiState = DirectAuditUiState(loading = false),
     onOpenDirectSession: (String) -> Unit = {},
-    onDirectRetry: () -> Unit = {},
-    onDirectRefresh: () -> Unit = onDirectRetry,
-    initialTab: AuditTab = AuditTab.ANSWER,
+    onOpenWatch: (String) -> Unit = {},
     catalog: SourceCatalog = SourceCatalog(),
 ) {
     val c = OmTheme.colors
@@ -178,12 +190,12 @@ fun PrivacyContent(
                 .background(c.bgPrimary),
         ) {
             when {
-                state.loading -> LoadingView()
-                // A feed error with nothing already on screen is the whole screen's error;
-                // once rows are showing, the pull-to-refresh footer carries the failure and
-                // replacing the record with an error page would hide what was already read.
+                state.loading && state.exchanges.isEmpty() -> LoadingView()
+                // The answers ledger failing with nothing on screen from any ledger is the whole
+                // screen's error; once rows are showing, each ledger's banner carries its failure.
                 state.error != null && state.exchanges.isEmpty() &&
-                    state.subscriptionApprovals.isEmpty() ->
+                    state.subscriptionApprovals.isEmpty() && state.watchActivity.isEmpty() &&
+                    directState.sessions.isEmpty() ->
                     GatewayErrorView(
                         context = "load privacy activity",
                         error = state.error,
@@ -196,48 +208,17 @@ fun PrivacyContent(
                     onOpenExchange = onOpenExchange,
                     onOpenSubscriptionApproval = onOpenSubscriptionApproval,
                     onOpenDirectSession = onOpenDirectSession,
+                    onOpenWatch = onOpenWatch,
                     onRefresh = onPullRefresh,
                     onApprove = onApprove,
                     onDeny = onDeny,
                     onDismissResolution = onDismissResolution,
-                    onLoadMoreExchanges = onLoadMoreExchanges,
-                    onLoadMoreSubscriptionApprovals = onLoadMoreSubscriptionApprovals,
-                    onDirectRetry = onDirectRetry,
-                    onDirectRefresh = onDirectRefresh,
-                    initialActivityFilter = initialActivityFilter,
+                    onRetrySource = onRetrySource,
+                    onLoadOlder = onLoadOlder,
+                    initialKind = initialKind,
+                    initialOutcome = initialActivityFilter,
                     catalog = catalog,
-                    initialTab = initialTab,
                 )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AuditTabRow(selected: AuditTab, onSelect: (AuditTab) -> Unit) {
-    val c = OmTheme.colors
-    SingleChoiceSegmentedButtonRow(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
-    ) {
-        AuditTab.entries.forEachIndexed { i, tab ->
-            SegmentedButton(
-                selected = tab == selected,
-                onClick = { onSelect(tab) },
-                shape = SegmentedButtonDefaults.itemShape(i, AuditTab.entries.size),
-                icon = {},
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = c.bgSecondary,
-                    activeContentColor = c.textPrimary,
-                    activeBorderColor = c.border,
-                    inactiveContainerColor = Color.Transparent,
-                    inactiveContentColor = c.textSecondary,
-                    inactiveBorderColor = c.border,
-                ),
-            ) {
-                Text(tab.label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -246,24 +227,22 @@ private fun AuditTabRow(selected: AuditTab, onSelect: (AuditTab) -> Unit) {
 @Composable
 private fun PrivacyBody(
     state: PrivacyUiState,
+    directState: DirectAuditUiState,
     onOpenExchange: (String, String) -> Unit,
     onOpenSubscriptionApproval: (String) -> Unit,
+    onOpenDirectSession: (String) -> Unit,
+    onOpenWatch: (String) -> Unit,
     onRefresh: () -> Unit,
     onApprove: (String) -> Unit,
     onDeny: (String) -> Unit,
     onDismissResolution: () -> Unit,
-    onLoadMoreExchanges: () -> Unit,
-    onLoadMoreSubscriptionApprovals: () -> Unit,
-    initialActivityFilter: PrivacyFeedFilter,
-    directState: DirectAuditUiState,
-    onOpenDirectSession: (String) -> Unit,
-    onDirectRetry: () -> Unit,
-    onDirectRefresh: () -> Unit,
+    onRetrySource: (AuditSource) -> Unit,
+    onLoadOlder: (Collection<AuditSource>) -> Unit,
+    initialKind: AuditKind,
+    initialOutcome: PrivacyFeedFilter,
     catalog: SourceCatalog,
-    initialTab: AuditTab,
 ) {
     val c = OmTheme.colors
-    var tab by rememberSaveable { mutableStateOf(initialTab) }
     Column(Modifier.fillMaxSize()) {
         if (state.reviewerHealth?.status == "attention") {
             Row(
@@ -289,60 +268,61 @@ private fun PrivacyBody(
                 )
             }
         }
-        AuditTabRow(selected = tab, onSelect = { tab = it })
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (tab == AuditTab.DIRECT) {
-                DirectAuditPane(
-                    state = directState,
-                    onOpenSession = onOpenDirectSession,
-                    onRetry = onDirectRetry,
-                    onPullRefresh = onDirectRefresh,
+            // Pull to refresh — the same gesture every other list in the app uses.
+            PullToRefresh(refreshing = state.exchangesPaging.isRefreshing, onRefresh = onRefresh) {
+                AuditTimelinePane(
+                    state = state,
+                    directState = directState,
+                    onOpenExchange = onOpenExchange,
+                    onOpenSubscriptionApproval = onOpenSubscriptionApproval,
+                    onOpenDirectSession = onOpenDirectSession,
+                    onOpenWatch = onOpenWatch,
+                    onApprove = onApprove,
+                    onDeny = onDeny,
+                    onDismissResolution = onDismissResolution,
+                    onRetrySource = onRetrySource,
+                    onLoadOlder = onLoadOlder,
+                    initialKind = initialKind,
+                    initialOutcome = initialOutcome,
+                    catalog = catalog,
                 )
-            } else {
-                // Pull to refresh — the same gesture every other list in the app uses.
-                PullToRefresh(refreshing = state.exchangesPaging.isRefreshing, onRefresh = onRefresh) {
-                    PrivacyActivityPane(
-                        state = state,
-                        onOpenExchange = onOpenExchange,
-                        onOpenSubscriptionApproval = onOpenSubscriptionApproval,
-                        onApprove = onApprove,
-                        onDeny = onDeny,
-                        onDismissResolution = onDismissResolution,
-                        onLoadMoreExchanges = onLoadMoreExchanges,
-                        onLoadMoreSubscriptionApprovals = onLoadMoreSubscriptionApprovals,
-                        initialFilter = initialActivityFilter,
-                        catalog = catalog,
-                    )
-                }
             }
         }
     }
 }
 
-/* ── Activity ─────────────────────────────────────────────────────────────── */
+/* ── The timeline ─────────────────────────────────────────────────────────── */
 
 @Composable
-private fun PrivacyActivityPane(
+private fun AuditTimelinePane(
     state: PrivacyUiState,
+    directState: DirectAuditUiState,
     onOpenExchange: (String, String) -> Unit,
     onOpenSubscriptionApproval: (String) -> Unit,
+    onOpenDirectSession: (String) -> Unit,
+    onOpenWatch: (String) -> Unit,
     onApprove: (String) -> Unit,
     onDeny: (String) -> Unit,
     onDismissResolution: () -> Unit,
-    onLoadMoreExchanges: () -> Unit,
-    onLoadMoreSubscriptionApprovals: () -> Unit,
-    initialFilter: PrivacyFeedFilter,
+    onRetrySource: (AuditSource) -> Unit,
+    onLoadOlder: (Collection<AuditSource>) -> Unit,
+    initialKind: AuditKind,
+    initialOutcome: PrivacyFeedFilter,
     catalog: SourceCatalog,
 ) {
     val context = LocalContext.current
     val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
     val use24HourClock = DateFormat.is24HourFormat(context)
+    val zone = remember { ZoneId.systemDefault() }
+    val today = remember(zone) { LocalDate.now(zone) }
     val listState = rememberLazyListState()
-    val pending = state.pendingReviews
-    val listed = state.feed
-    var filter by rememberSaveable { mutableStateOf(initialFilter) }
-    val counts = privacyFeedFilterCounts(listed)
-    val feed = listed.filter { privacyFeedFilterMatches(filter, it) }
+    var kind by rememberSaveable { mutableStateOf(initialKind) }
+    var agent by rememberSaveable { mutableStateOf<String?>(null) }
+    var outcome by rememberSaveable { mutableStateOf(initialOutcome) }
+    val view = auditTimelineView(state, directState, kind, agent, outcome)
+    // An agent no loaded row names any longer (a refresh dropped it) stops narrowing the timeline.
+    LaunchedEffect(view.agents) { if (agent != null && agent !in view.agents) agent = null }
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
@@ -360,17 +340,17 @@ private fun PrivacyActivityPane(
             }
         }
 
-        if (pending.isNotEmpty()) {
+        if (view.pinnedAnswers.isNotEmpty()) {
             item("pending-heading") {
                 PrivacySectionHeading(
-                    if (pending.size == 1) {
+                    if (view.pinnedAnswers.size == 1) {
                         "One answer is waiting for you"
                     } else {
-                        "${pending.size} answers are waiting for you"
+                        "${view.pinnedAnswers.size} answers are waiting for you"
                     },
                 )
             }
-            items(pending, key = { "pending:${it.taskId}" }) { exchange ->
+            items(view.pinnedAnswers, key = { "pending:${it.taskId}" }) { exchange ->
                 val approvalId = exchange.approval?.id.orEmpty()
                 PrivacyReviewCard(
                     exchange = exchange,
@@ -385,63 +365,81 @@ private fun PrivacyActivityPane(
             }
         }
 
-        if (state.subscriptionApprovals.isNotEmpty()) {
+        if (view.pinnedWatches.isNotEmpty()) {
             item("watch-requests-heading") {
-                PrivacySectionHeading("Watch requests")
+                PrivacySectionHeading(
+                    if (view.pinnedWatches.size == 1) {
+                        "One watch is waiting for you"
+                    } else {
+                        "${view.pinnedWatches.size} watches are waiting for you"
+                    },
+                )
             }
-            items(state.subscriptionApprovals, key = { "watch-request:${it.id}" }) { approval ->
-                SubscriptionApprovalRow(approval) { onOpenSubscriptionApproval(approval.id) }
+            items(view.pinnedWatches, key = { "watch-request:${it.id}" }) { approval ->
+                PendingWatchCard(approval) { onOpenSubscriptionApproval(approval.id) }
             }
-            item("watch-requests-paging") {
-                ListPagingFooter(
-                    listState = listState,
-                    boundaryKey = "watch-requests-paging",
-                    paging = state.subscriptionApprovalsPaging,
-                    onLoadMore = onLoadMoreSubscriptionApprovals,
-                    loadAction = "more watch requests",
+        }
+
+        item("controls") {
+            AuditTimelineControls(
+                view = view,
+                agent = agent,
+                outcome = outcome,
+                onKind = { kind = it },
+                onAgent = { agent = it },
+                onOutcome = { outcome = it },
+            )
+        }
+
+        view.errors.forEach { ledger ->
+            val error = ledger.error ?: return@forEach
+            item("error:${ledger.source}") {
+                PrivacyBanner(
+                    message = "Could not load ${auditSourceLabel(ledger.source)}: ${privacyErrorMessage(error)}",
+                    kind = PrivacyBannerKind.ERROR,
+                    action = { PrivacyTextLink("Retry", { onRetrySource(ledger.source) }) },
                 )
             }
         }
 
-        item("feed-heading") {
-            Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-                PrivacySectionHeading("Recent activity", Modifier.semantics { heading() })
-                PrivacyFeedFilterPills(
-                    selected = filter,
-                    counts = counts,
-                    onSelect = { filter = it },
-                )
+        if (!view.loaded && view.errors.isEmpty()) {
+            item("loading") {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = OmSpacing.lg),
+                    horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text("Loading audit activity…", fontSize = 13.sp, color = OmTheme.colors.textSecondary)
+                }
             }
-        }
-
-        if (feed.isEmpty() && filter != PrivacyFeedFilter.ALL) {
+        } else if (view.feed.isEmpty()) {
             item("feed-empty") {
-                PrivacyEmptyState(
-                    title = "No matching activity",
-                    message = "Nothing in the activity loaded so far has this status. " +
-                        "Load older activity to look further back.",
+                val (title, hint) = auditTimelineEmptyCopy(
+                    view.kind,
+                    olderToLoad = view.window.next.isNotEmpty(),
+                    narrowed = agent != null || (view.kind == AuditKind.ANSWERS && outcome != PrivacyFeedFilter.ALL),
                 )
-            }
-        } else if (feed.isEmpty() && state.exchangesPaging.canShowDefinitiveEmpty) {
-            item("feed-empty") {
-                PrivacyEmptyState(
-                    title = "Nothing has left this machine",
-                    message = "Every question an external agent asks Omnesis appears here, " +
-                        "with what was shared.",
-                )
+                PrivacyEmptyState(title = title, message = hint)
             }
         } else {
-            // Day boundaries are part of the chronology, unlike workflow
-            // headings, and make the trailing clock column useful at a glance.
+            // Day boundaries are part of the chronology, unlike workflow headings, and make the
+            // trailing clock column useful at a glance.
             item("feed-rows") {
                 Column {
-                    privacyFeedDays(feed, locale = locale).forEachIndexed { dayIndex, day ->
-                        PrivacyFeedDayHeading(day.heading, first = dayIndex == 0, locale = locale)
-                        day.exchanges.forEachIndexed { index, exchange ->
-                            PrivacyFeedRow(exchange, locale, use24HourClock) {
-                                onOpenExchange(exchange.conversationId, exchange.taskId)
-                            }
-                            if (index < day.exchanges.lastIndex) {
+                    auditTimelineDays(view.feed, zone).forEachIndexed { dayIndex, day ->
+                        PrivacyFeedDayHeading(privacyDayHeading(day.date, today, locale), first = dayIndex == 0, locale = locale)
+                        day.entries.forEachIndexed { index, entry ->
+                            AuditTimelineRow(
+                                entry = entry,
+                                locale = locale,
+                                use24HourClock = use24HourClock,
+                                onOpenExchange = onOpenExchange,
+                                onOpenSubscriptionApproval = onOpenSubscriptionApproval,
+                                onOpenDirectSession = onOpenDirectSession,
+                                onOpenWatch = onOpenWatch,
+                            )
+                            if (index < day.entries.lastIndex) {
                                 HorizontalDivider(thickness = Dp.Hairline, color = OmTheme.colors.borderLight)
                             }
                         }
@@ -450,17 +448,158 @@ private fun PrivacyActivityPane(
             }
         }
 
-        item("feed-paging") {
-            ListPagingFooter(
-                listState = listState,
-                boundaryKey = "feed-paging",
-                paging = state.exchangesPaging,
-                onLoadMore = onLoadMoreExchanges,
-                loadAction = "older activity",
-            )
+        if (view.window.next.isNotEmpty()) {
+            item("load-older") {
+                LoadOlderFooter(
+                    loading = view.loadingOlder,
+                    error = view.olderError,
+                    onLoad = { onLoadOlder(view.window.next) },
+                )
+            }
+        }
+        if (view.cappedDirect && view.window.boundary.isFinite()) {
+            item("direct-limit") {
+                AuditFootnote(
+                    "Direct history is limited to its $DIRECT_AUDIT_SESSION_LIMIT most recent sessions. " +
+                        "The timeline shows activity newer than " +
+                        formatPrivacyFeedDateTime(view.window.boundary.toLong(), locale = locale, use24HourClock = use24HourClock) +
+                        ".",
+                )
+            }
+        }
+        if (view.stalled) {
+            item("stalled") { AuditFootnote("Older activity could not be paged completely. Refresh to try again.") }
         }
         item("tail") { Spacer(Modifier.height(OmSpacing.lg)) }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AuditTimelineControls(
+    view: AuditTimelineView,
+    agent: String?,
+    outcome: PrivacyFeedFilter,
+    onKind: (AuditKind) -> Unit,
+    onAgent: (String?) -> Unit,
+    onOutcome: (PrivacyFeedFilter) -> Unit,
+) {
+    val c = OmTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+        if (view.options.size > 1) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                view.options.forEachIndexed { i, option ->
+                    SegmentedButton(
+                        selected = option == view.kind,
+                        onClick = { onKind(option) },
+                        shape = SegmentedButtonDefaults.itemShape(i, view.options.size),
+                        icon = {},
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = c.bgSecondary,
+                            activeContentColor = c.textPrimary,
+                            activeBorderColor = c.border,
+                            inactiveContainerColor = Color.Transparent,
+                            inactiveContentColor = c.textSecondary,
+                            inactiveBorderColor = c.border,
+                        ),
+                    ) {
+                        Text(
+                            option.label,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+        AgentFilterMenu(agents = view.agents, selected = agent, onSelect = onAgent)
+        if (view.kind == AuditKind.ANSWERS) {
+            PrivacyFeedFilterPills(selected = outcome, counts = view.outcomeCounts, onSelect = onOutcome)
+        }
+    }
+}
+
+/** "Agent: All agents ▾" — every agent named by a loaded row, the way the portal's menu offers them. */
+@Composable
+private fun AgentFilterMenu(agents: List<String>, selected: String?, onSelect: (String?) -> Unit) {
+    val c = OmTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val current = selected?.takeIf { it in agents }
+    Box {
+        Row(
+            Modifier
+                .sizeIn(minHeight = 40.dp)
+                .clip(RoundedCornerShape(OmRadius.medium))
+                .clickable(onClickLabel = "Filter audit by agent") { open = true }
+                .padding(horizontal = OmSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Agent", fontSize = 13.sp, color = c.textMuted)
+            Text(
+                current ?: "All agents",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = c.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 220.dp),
+            )
+            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(16.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            (listOf<String?>(null) + agents).forEach { name ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            name ?: "All agents",
+                            fontWeight = if (name == current) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        onSelect(name)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadOlderFooter(loading: Boolean, error: Throwable?, onLoad: () -> Unit) {
+    val c = OmTheme.colors
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
+    ) {
+        if (error != null) {
+            Text(
+                "Couldn't load older activity: ${privacyErrorMessage(error)}",
+                fontSize = 12.sp,
+                color = c.warning,
+                textAlign = TextAlign.Center,
+            )
+        }
+        OutlinedButton(onClick = onLoad, enabled = !loading) {
+            Text(if (loading) "Loading older activity…" else "Load older activity", fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun AuditFootnote(text: String) {
+    Text(
+        text,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        color = OmTheme.colors.textMuted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = OmSpacing.md),
+    )
 }
 
 @Composable
@@ -528,9 +667,85 @@ private fun PrivacyFeedDayHeading(heading: String, first: Boolean, locale: Local
     }
 }
 
+/* ── Rows ─────────────────────────────────────────────────────────────────── */
+
+@Composable
+private fun AuditTimelineRow(
+    entry: AuditTimelineEntry,
+    locale: Locale,
+    use24HourClock: Boolean,
+    onOpenExchange: (String, String) -> Unit,
+    onOpenSubscriptionApproval: (String) -> Unit,
+    onOpenDirectSession: (String) -> Unit,
+    onOpenWatch: (String) -> Unit,
+) {
+    when (entry) {
+        is AuditTimelineEntry.Answer -> PrivacyFeedRow(entry.exchange, locale, use24HourClock) {
+            onOpenExchange(entry.exchange.conversationId, entry.exchange.taskId)
+        }
+        is AuditTimelineEntry.Direct -> AuditRow(
+            caller = auditCaller(entry),
+            title = actorSentence(entry.agent, entry.agent),
+            status = DirectAuditStatus,
+            detail = directAuditDetail(entry.session),
+            at = entry.at,
+            locale = locale,
+            use24HourClock = use24HourClock,
+            onClick = { onOpenDirectSession(entry.session.id) },
+        )
+        is AuditTimelineEntry.Review -> AuditRow(
+            caller = auditCaller(entry),
+            title = actorSentence(entry.agent, watchReviewSentence(entry.approval), quote = watchReviewQuote(entry.approval)),
+            status = watchReviewStatus(entry.approval),
+            detail = null,
+            at = entry.at,
+            locale = locale,
+            use24HourClock = use24HourClock,
+            onClick = { onOpenSubscriptionApproval(entry.approval.id) },
+        )
+        is AuditTimelineEntry.Activity -> {
+            val display = watchActivityDisplay(entry.item)
+            AuditRow(
+                caller = auditCaller(entry),
+                title = actorSentence(entry.agent, display.sentence),
+                status = display.status,
+                detail = display.detail,
+                at = entry.at,
+                locale = locale,
+                use24HourClock = use24HourClock,
+                onClick = display.watchId?.let { id -> { onOpenWatch(id) } },
+            )
+        }
+    }
+}
+
+/** What a Direct row adds under its agent: how its calls were grouped, and how many there were. */
+private fun directAuditDetail(session: DirectAuditSession): String = listOfNotNull(
+    directAuditSessionLabel(session),
+    if (session.eventCount == 1) "1 call" else "${session.eventCount} calls",
+    if (session.explicitKey == null) "heuristic" else null,
+).joinToString(" · ")
+
 /**
- * One exchange, one row. The question is the row's identity; the outcome and the
- * time say what became of it.
+ * A row's sentence, with the agent in bold where the sentence starts with it, then an optional
+ * quote in the muted tone.
+ */
+@Composable
+private fun actorSentence(agent: String, sentence: String, quote: String? = null): AnnotatedString {
+    val c = OmTheme.colors
+    val actor = if (agent.isNotEmpty() && sentence.startsWith(agent)) agent else ""
+    return buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.textPrimary)) { append(actor) }
+        withStyle(SpanStyle(color = c.textPrimary)) { append(sentence.removePrefix(actor)) }
+        if (quote != null) {
+            withStyle(SpanStyle(color = c.textSecondary)) { append(" “$quote”") }
+        }
+    }
+}
+
+/**
+ * One exchange, one row. The question is the row's identity; the outcome and the time say what
+ * became of it.
  */
 @Composable
 internal fun PrivacyFeedRow(
@@ -540,10 +755,9 @@ internal fun PrivacyFeedRow(
     onClick: () -> Unit,
 ) {
     val c = OmTheme.colors
-    val at = privacyFeedInstant(exchange)
     // Who asked and what they asked are one sentence, not two stacked labels: the emphasis
-    // carries the difference, so two lines preserve more of the question
-    // without letting one row dominate the chronology.
+    // carries the difference, so two lines preserve more of the question without letting one
+    // row dominate the chronology.
     val question = buildAnnotatedString {
         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.textPrimary)) {
             append("${externalAgentNarrativeName(exchange.externalAgent)} asked ")
@@ -552,31 +766,67 @@ internal fun PrivacyFeedRow(
             append("“${exchange.question}”")
         }
     }
+    AuditRow(
+        caller = auditCaller(exchange.externalAgent),
+        title = question,
+        status = answerAuditStatus(exchange),
+        detail = answerAuditDetail(exchange),
+        at = exchange.createdAt,
+        locale = locale,
+        use24HourClock = use24HourClock,
+        onClick = onClick,
+        working = privacyExchangeNeedsPolling(exchange),
+    )
+}
+
+/** The shape every timeline row shares: mark, sentence, quiet status, detail, time, chevron. */
+@Composable
+private fun AuditRow(
+    caller: AuditCaller,
+    title: AnnotatedString,
+    status: AuditStatus?,
+    detail: String?,
+    at: Long,
+    locale: Locale,
+    use24HourClock: Boolean,
+    onClick: (() -> Unit)?,
+    working: Boolean = false,
+) {
+    val c = OmTheme.colors
+    val instant = at.takeIf { it > 0 }
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = OmSpacing.sm),
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        AgentMark(caller, Modifier.align(Alignment.Top).padding(top = 2.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
             Text(
-                question,
+                title,
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PrivacyFeedOutcome(exchange, Modifier.weight(1f, fill = false))
+            if (status != null || working) {
+                AuditStatusLine(status, working)
+            }
+            if (detail != null) {
+                Text(
+                    detail,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = c.textMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         Text(
-            formatPrivacyFeedTime(at, locale = locale, use24HourClock = use24HourClock),
+            formatPrivacyFeedTime(instant, locale = locale, use24HourClock = use24HourClock),
             fontSize = 12.sp,
             color = c.textMuted,
             maxLines = 1,
@@ -585,66 +835,69 @@ internal fun PrivacyFeedRow(
                 .widthIn(min = 48.dp)
                 .semantics {
                     contentDescription = formatPrivacyFeedDateTime(
-                        at,
+                        instant,
                         locale = locale,
                         use24HourClock = use24HourClock,
                     )
                 },
         )
-        Icon(
-            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = null,
-            tint = c.textMuted,
-            modifier = Modifier.size(11.dp),
-        )
+        Box(Modifier.size(11.dp)) {
+            if (onClick != null) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = c.textMuted,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        }
     }
 }
 
+/** A quiet dot and a few muted words — never a filled pill, so the rows read as a record. */
 @Composable
-private fun PrivacyFeedOutcome(exchange: PrivacyExchangePresentation, modifier: Modifier = Modifier) {
-    val presentation = privacyFeedOutcomeDisplay(exchange)
-    if (!presentation.quiet) {
-        PrivacyChip(presentation.outcome, modifier)
-        return
-    }
+private fun AuditStatusLine(status: AuditStatus?, working: Boolean) {
     val c = OmTheme.colors
-    val color = privacyChipColors(presentation.outcome.tone).foreground
+    val t = privacyTones()
     Row(
-        modifier,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (privacyExchangeNeedsPolling(exchange)) {
+        if (working) {
             WorkingDots(contentDescription = "Answer in progress")
-        } else {
-            val dot = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
+        } else if (status != null) {
+            val dot = Modifier.size(6.dp).clip(CircleShape)
             Box(
-                if (presentation.outcome.tone == PrivacyTone.WAITING) {
-                    dot.border(1.5.dp, color, CircleShape)
-                } else {
-                    dot.background(color)
+                when (status.tone) {
+                    AuditTone.DONE -> dot.background(t.released)
+                    AuditTone.KEPT -> dot.background(t.review)
+                    AuditTone.FAILED -> dot.background(t.failed)
+                    AuditTone.WAITING -> dot.border(1.5.dp, t.waiting, CircleShape)
+                    AuditTone.NEUTRAL -> dot.background(c.textMuted)
                 },
             )
         }
-        Text(
-            presentation.outcome.label,
-            color = c.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (status != null) {
+            Text(
+                status.label,
+                color = c.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
+/** A watch an agent asked for and nobody has decided yet: a card, pinned above the timeline. */
 @Composable
-private fun SubscriptionApprovalRow(
+private fun PendingWatchCard(
     approval: PrivacySubscriptionApprovalSummary,
     onClick: () -> Unit,
 ) {
     val c = OmTheme.colors
+    val status = watchReviewStatus(approval)
     Row(
         Modifier
             .fillMaxWidth()
@@ -655,28 +908,21 @@ private fun SubscriptionApprovalRow(
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The external-agent mark, not the padlock: a watch request is a caller
-        // asking, and the padlock belongs to the privacy check alone.
-        Icon(
-            imageVector = PrivacyExternalAgentGlyph,
-            contentDescription = null,
-            tint = privacyTones().review,
-            modifier = Modifier.size(18.dp),
-        )
+        AgentMark(auditCaller(approval.integration), size = 18.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
             Text(
-                "${externalAgentNarrativeName(approval.integration)} wants a standing watch",
+                watchReviewSentence(approval),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 color = c.textPrimary,
             )
             Text(
-                approval.interpretedCondition.summary,
+                "“${watchReviewQuote(approval)}”",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            PrivacyChip(privacyWatchDecisionDisplay(privacyWatchDecision(approval)))
+            AuditStatusLine(status, working = false)
         }
         Icon(
             Icons.AutoMirrored.Outlined.KeyboardArrowRight,

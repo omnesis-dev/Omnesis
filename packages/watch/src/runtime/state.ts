@@ -922,6 +922,21 @@ export class WatchStateStore {
   }
 
   /**
+   * When one recorded firing was noticed: its `noticedAt`, or its `firedAt`
+   * for a firing recorded before that was kept. Null for a firing the store
+   * does not hold. See {@link firings} for the two times.
+   */
+  firingNoticedAt(watchId: string, seq: number, nodeId: string, keyHash: string): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(noticed_at, fired_at) AS at FROM watch_firings
+          WHERE watch_id = ? AND seq = ? AND node_id = ? AND key_hash = ?`,
+      )
+      .get(watchId, seq, nodeId, keyHash) as { at: string } | undefined;
+    return row?.at ?? null;
+  }
+
+  /**
    * Every firing recorded for a watch, in order. Survives a restart.
    *
    * Two times, because they answer different questions and can be far apart.

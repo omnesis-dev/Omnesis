@@ -257,7 +257,7 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
   let body;
   if (!hook && !editing) {
     body = html`<p class="watch-hook-note">
-        Send this watch's firings to an address of your own: a signed webhook, or a Claude scheduled task.
+        None. Firings can also go to an address of yours: a signed webhook or a Claude scheduled task.
       </p>
       <div class="watch-hook-actions">
         <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => startEditing(null)}>Deliver to a URL…</button>
@@ -295,15 +295,14 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
   }
 
   return html`<div class="watch-hook" aria-label="Deliver to a URL">
-    <div class="watch-hook-head">
-      <h3>Deliver to a URL</h3>
-      ${hook && !editing
-        ? html`<span class="watch-hook-kind">${hook.format === "claude_task" ? "Claude task" : "Signed webhook"}</span>
-            <code class="watch-hook-url">${hook.format === "claude_task" ? hook.triggerId : hook.url}</code>
-            ${hook.suspended ? html`<span class="access-revoked">Suspended</span>` : null}
-            ${hook.awaitingOwner ? html`<span class="privacy-item-status warning">Waiting for you</span>` : null}`
-        : null}
-    </div>
+    ${hook && !editing
+      ? html`<div class="watch-hook-head">
+          <code class="watch-hook-url">${hook.format === "claude_task" ? hook.triggerId : hook.url}</code>
+          <span class="watch-hook-kind">${hook.format === "claude_task" ? "Claude task" : "Signed webhook"}</span>
+          ${hook.suspended ? html`<span class="access-revoked">Suspended</span>` : null}
+          ${hook.awaitingOwner ? html`<span class="privacy-item-status warning">Waiting for you</span>` : null}
+        </div>`
+      : null}
     ${body}
     ${secret
       ? html`<div class="watch-hook-secret" role="status">

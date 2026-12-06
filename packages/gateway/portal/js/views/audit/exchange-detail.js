@@ -52,6 +52,7 @@ import {
 } from "../shared/privacy-vocabulary.js";
 import { PrivacyAnswerComparison, answerDiffLines } from "./answer-comparison.js";
 import { PrivacyCitationList, sameCitations } from "./citations.js";
+import { ExchangeWatchFiring } from "./watch-firing-link.js";
 import { chatMessagesToTurns } from "../agent-reducer.js";
 import {
   PRIVACY_PROSE_QUOTE_CLASS,
@@ -833,6 +834,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
                   const approvalId = exchange.approval?.id ?? null;
                   return html`<section class="privacy-exchange-block" key=${exchange.taskId}>
                     ${single ? null : html`<${PrivacyOutcome} exchange=${exchange} />`}
+                    <${ExchangeWatchFiring} exchange=${exchange} />
                     <${PrivacyExchangeSpine}
                       exchange=${exchange}
                       events=${recordEvents}

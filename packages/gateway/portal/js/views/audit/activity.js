@@ -21,6 +21,7 @@ import {
   privacyDateTimeAttribute,
 } from "../shared/privacy-vocabulary.js";
 import { PrivacyCitationList } from "./citations.js";
+import { ExchangeWatchFiringNote } from "./watch-firing-link.js";
 import {
   CallerMark,
   PrivacyActor,
@@ -166,6 +167,7 @@ export function PrivacyFeedRow({ exchange, instant = privacyFeedRowInstant(excha
         ${/* The row is itself the link to the exchange, so the policy is
               named here and linked from the detail it opens. */ null}
         <${PrivacyReviewedUnder} review=${exchange.review} link=${false} />
+        <${ExchangeWatchFiringNote} exchange=${exchange} />
       </span>
     </span>
     <time

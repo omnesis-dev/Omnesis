@@ -270,6 +270,8 @@ export interface WatchV2Engine {
   health(): WatchLayerHealth;
   /** Let a watch run again after it was held. */
   reactivate(watchId: string): void;
+  /** Resume from the journal's head, synchronously, inside the caller's write turn. */
+  skipToHead(watchId: string): void;
   /** Why the runtime stopped a watch, or null if it did not. */
   failure(watchId: string): WatchFailure | null;
   /** Today's notification allowance and how much of it has been spent. */
@@ -630,6 +632,7 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     pending: (watchId) => host.pending(watchId),
     forget: (watchId) => host.forget(watchId),
     reactivate: (watchId) => host.reactivate(watchId),
+    skipToHead: (watchId) => host.skipToHead(watchId),
     failure: (watchId) => host.failure(watchId),
     deliveryToday: () => host.deliveryToday(),
     attemptedToday: (watchId) => host.attemptedToday(watchId),

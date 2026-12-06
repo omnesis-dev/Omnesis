@@ -98,11 +98,30 @@ export interface PendingFiring {
   reason?: string;
 }
 
+/** How long an ended watch's status stays on the status line. */
+export const TERMINAL_STATUS_MS = 10 * 60_000;
+
+/** How many watches the status line shows at most, most recently changed first. */
+export const STATUS_LINE_LIMIT = 3;
+
+/** States after which a watch has nothing more to say. */
+const TERMINAL_STATES = new Set(["refused", "denied", "ended"]);
+
+/** Where one of the session's watches stands, as its status line shows it. */
 export interface LifecycleStatus {
   state: string;
   label: string;
   reason?: string;
   approvalId?: string;
+  /** Where its instructions stand: a change waiting for the owner, or the owner's decision. */
+  instructions?: string;
+  /** The state before this one, when it changed; a paused watch approved again was resumed. */
+  previousState?: string;
+  /** How many firings reached this session, and when the latest did. */
+  firings?: number;
+  lastFiredAt?: number;
+  /** When this status last changed; absent in a record an older version wrote. */
+  updatedAt?: number;
 }
 
 export interface SessionDelivery {
@@ -193,6 +212,21 @@ export function parseSessionDelivery(value: unknown, now: number): SessionDelive
                     ...(typeof status["reason"] === "string" ? { reason: status["reason"] } : {}),
                     ...(typeof status["approvalId"] === "string"
                       ? { approvalId: status["approvalId"] }
+                      : {}),
+                    ...(typeof status["instructions"] === "string"
+                      ? { instructions: status["instructions"] }
+                      : {}),
+                    ...(typeof status["previousState"] === "string"
+                      ? { previousState: status["previousState"] }
+                      : {}),
+                    ...(typeof status["firings"] === "number"
+                      ? { firings: status["firings"] }
+                      : {}),
+                    ...(typeof status["lastFiredAt"] === "number"
+                      ? { lastFiredAt: status["lastFiredAt"] }
+                      : {}),
+                    ...(typeof status["updatedAt"] === "number"
+                      ? { updatedAt: status["updatedAt"] }
                       : {}),
                   },
                 ],
@@ -354,6 +388,7 @@ export type HelperLine =
       reason?: string;
       approvalId?: string;
       refusalAnswerTaskId?: string;
+      instructions?: string;
       cursor: string;
     }
   | {
@@ -395,6 +430,9 @@ export function parseHelperLine(line: string): HelperLine | null {
               ? { refusalAnswerTaskId: value["refusalAnswerTaskId"] }
               : {}),
             ...(typeof value["reason"] === "string" ? { reason: value["reason"] } : {}),
+            ...(typeof value["instructions"] === "string"
+              ? { instructions: value["instructions"] }
+              : {}),
           }
         : null;
     case "event":
@@ -458,13 +496,20 @@ export function applyHelperLine(
   switch (line.type) {
     case "lifecycle": {
       const next = withCursor(state, line.watchId, line.cursor);
+      const prior = next.statuses?.[line.watchId];
+      const previousState = prior?.state !== line.state ? prior?.state : prior?.previousState;
       const statuses = {
-        ...next.statuses,
+        ...withoutEndedStatuses(next.statuses, now),
         [line.watchId]: {
           state: line.state,
           label: line.label,
           ...(line.approvalId ? { approvalId: line.approvalId } : {}),
           ...(line.reason ? { reason: line.reason } : {}),
+          ...(line.instructions ? { instructions: line.instructions } : {}),
+          ...(previousState ? { previousState } : {}),
+          ...(prior?.firings ? { firings: prior.firings } : {}),
+          ...(prior?.lastFiredAt ? { lastFiredAt: prior.lastFiredAt } : {}),
+          updatedAt: now,
         },
       };
       const wake = line.state === "refused" || line.state === "denied";
@@ -499,12 +544,23 @@ export function applyHelperLine(
         next.announced.includes(line.firingId) ||
         next.pending.some((firing) => firing.firingId === line.firingId);
       if (!line.test && !known) {
+        const prior = next.statuses?.[line.watchId];
         next = {
           ...next,
           pending: [
             ...next.pending,
             { firingId: line.firingId, watchId: line.watchId, label: line.label },
           ].slice(-PENDING_LIMIT),
+          statuses: {
+            ...withoutEndedStatuses(next.statuses, now),
+            [line.watchId]: {
+              ...(prior ?? { state: "approved" }),
+              label: line.label || prior?.label || "",
+              firings: (prior?.firings ?? 0) + 1,
+              lastFiredAt: now,
+              updatedAt: now,
+            },
+          },
         };
       }
       return next === state ? state : { ...next, updatedAt: now };
@@ -525,6 +581,71 @@ export function applyHelperLine(
     case "log":
       return state;
   }
+}
+
+/** Whether a status is of a watch that ended long enough ago to leave the status line. */
+function endedLongAgo(status: LifecycleStatus, now: number): boolean {
+  return TERMINAL_STATES.has(status.state) && (status.updatedAt ?? 0) <= now - TERMINAL_STATUS_MS;
+}
+
+/** The statuses without those of watches that ended long ago, which the session forgets. */
+function withoutEndedStatuses(
+  statuses: Record<string, LifecycleStatus> | undefined,
+  now: number,
+): Record<string, LifecycleStatus> {
+  return Object.fromEntries(
+    Object.entries(statuses ?? {}).filter(([, status]) => !endedLongAgo(status, now)),
+  );
+}
+
+/**
+ * The watches the status line shows: most recently changed first, at most
+ * {@link STATUS_LINE_LIMIT}. A watch that ended — refused, denied or removed —
+ * stays for {@link TERMINAL_STATUS_MS}, long enough to be seen.
+ */
+export function visibleStatuses(
+  state: SessionDelivery,
+  now: number,
+): Array<[string, LifecycleStatus]> {
+  return Object.entries(state.statuses ?? {})
+    .filter(([, status]) => !endedLongAgo(status, now))
+    .sort(([, a], [, b]) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    .slice(0, STATUS_LINE_LIMIT);
+}
+
+/** The words for a watch's state; a paused watch approved again was resumed. */
+export function stateText(status: LifecycleStatus): string {
+  if (status.state === "approved" && status.previousState === "paused") return "resumed";
+  if (status.state === "ended") return "removed";
+  return status.state.replaceAll("_", " ");
+}
+
+function oneLine(text: string, max: number): string {
+  return text.replace(/[\x00-\x1f]/g, " ").slice(0, max);
+}
+
+/**
+ * One watch's status line: its label, state, firings so far, the reason the
+ * gateway gave and, while it waits for approval, where the owner approves it.
+ * `timeOf` formats the latest firing's time.
+ */
+export function statusLine(
+  watchId: string,
+  status: LifecycleStatus,
+  portalOrigin: string | null,
+  timeOf: (at: number) => string,
+): string {
+  const label = oneLine(status.label || watchId, 120);
+  const firings =
+    status.firings && status.lastFiredAt
+      ? ` · fired ${status.firings === 1 ? "once" : `${status.firings} times`}, last at ${timeOf(status.lastFiredAt)}`
+      : "";
+  const reason = status.reason ? ` — ${oneLine(status.reason, 200)}` : "";
+  const link =
+    status.state === "awaiting_approval" && portalOrigin
+      ? ` — Open ${portalOrigin}/portal/watches${status.approvalId ? `/approvals/${encodeURIComponent(status.approvalId)}` : ""}`
+      : "";
+  return `Omnesis: ${label} · ${stateText(status)}${firings}${reason}${link}`;
 }
 
 /** Record firings as put to the session: out of the queue, into the announced ids. */

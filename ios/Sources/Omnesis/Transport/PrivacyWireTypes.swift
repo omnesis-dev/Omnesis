@@ -98,23 +98,33 @@ public struct PrivacyExternalAgent: Decodable, Equatable, Sendable {
     public let integrationSlug: String?
     public let connectionName: String?
     public let source: PrivacyExternalAgentSource
+    /// The app an OAuth caller signed in from, as its client registered
+    /// itself. The only name an agent's logo is drawn from; nil from a gateway
+    /// that predates it and for token or integration callers.
+    public let clientName: String?
+    /// The kind of the paired device that asked, when a device did.
+    public let deviceKind: String?
 
     public init(
         displayName: String,
         narrativeName: String? = nil,
         integrationSlug: String? = nil,
         connectionName: String? = nil,
-        source: PrivacyExternalAgentSource
+        source: PrivacyExternalAgentSource,
+        clientName: String? = nil,
+        deviceKind: String? = nil
     ) {
         self.displayName = displayName
         self.narrativeName = narrativeName
         self.integrationSlug = integrationSlug
         self.connectionName = connectionName
         self.source = source
+        self.clientName = clientName
+        self.deviceKind = deviceKind
     }
 
     private enum CodingKeys: String, CodingKey {
-        case displayName, narrativeName, integrationSlug, connectionName, source
+        case displayName, narrativeName, integrationSlug, connectionName, source, clientName, deviceKind
     }
 
     public init(from decoder: Decoder) throws {
@@ -125,6 +135,8 @@ public struct PrivacyExternalAgent: Decodable, Equatable, Sendable {
         connectionName = try? container.decode(String.self, forKey: .connectionName)
         source = (try? container.decode(PrivacyExternalAgentSource.self, forKey: .source))
             ?? .unknown
+        clientName = try? container.decode(String.self, forKey: .clientName)
+        deviceKind = try? container.decode(String.self, forKey: .deviceKind)
     }
 }
 

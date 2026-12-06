@@ -14,7 +14,13 @@ import {
   SnapshotParamsChangedError,
   type SnapshotParamsBinding,
 } from "../../absence/snapshot-binding.js";
-import type { MembershipInventoryPage, MembershipInventoryContext } from "@omnesis/source-sdk";
+import type {
+  MembershipInventoryPage,
+  MembershipInventoryContext,
+  DocumentTemporalProjectionSpec,
+  SourceWatermark,
+  SyncCursor,
+} from "@omnesis/source-sdk";
 import { assertImportWindowAuthority } from "../../absence/import-window.js";
 import {
   recordSourceInventoryPage,
@@ -74,11 +80,6 @@ import type Database from "better-sqlite3";
 import type { UrlCanonicalizerSpec, EdgeDeclaration } from "@omnesis/core";
 
 const log = createLogger("gateway:documents");
-import type {
-  DocumentTemporalProjectionSpec,
-  SourceWatermark,
-  SyncCursor,
-} from "@omnesis/source-sdk";
 import type { DocumentInput } from "@omnesis/types";
 import type {
   ListDocumentsOptions,

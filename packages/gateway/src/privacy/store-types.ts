@@ -268,6 +268,8 @@ export interface RecordAnswerEgressInput {
 export interface RecordedAnswerEgress {
   response: AnswerResponse;
   responseJson: string;
+  /** This call recorded the response's first disclosure, rather than a repeat of it. */
+  firstEgress?: true;
 }
 
 export interface DeletePrivacyConversationInput {

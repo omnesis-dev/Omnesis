@@ -3179,8 +3179,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           that changed on its surface, and shows validation diagnostics inline if it no longer
           holds), use <strong>Re-stamp all</strong> on the Watches list, or run
           <code>omnesis watch restamp</code> to re-validate every watch and resume the ones that
-          still hold. This happens when the new data arrives, which can be hours or days after an
-          update.
+          still hold; a watch you or its agent paused on purpose stays paused. This happens when the
+          new data arrives, which can be hours or days after an update.
         </p>
         <p>
           A gateway that is stopping refuses new compiles with a 503 and gives running ones a short
@@ -3367,13 +3367,27 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           the agent-wake daily limits.
         </p>
         <p>
+          Anything waiting for your decision, a new watch or a change to one, is listed first on the
+          Watches page and marked <strong>Needs approval</strong>, and the Watches entry in the
+          portal's sidebar shows that a decision is waiting. Opening the watch puts the decision at
+          the top of its page, above its activity.
+        </p>
+        <p>
+          On a gateway that asks for your passkey before administrative changes (see
+          <a href="security#account-passkeys">Account passkeys</a>), approving a new watch in the
+          portal asks for that passkey on the gateway's page, as approving an instruction change
+          does, and the button reads <strong>Approve with passkey</strong>. Declining a watch, and
+          keeping the current instructions, never ask for it.
+        </p>
+        <p>
           Approving a connected app's watch requires the portal or an updated mobile app. Older
           mobile apps can still show device-owned watches, but cannot open the approval details for
           a connected app's watch. Updated iOS and Android apps can receive a content-free approval
           notification, open the watch's review, and approve or deny it. The review shows the
           estimated activity and any incomplete replay coverage. Returning to the app refreshes the
           decision; a decision made elsewhere or a changed gateway session cannot be overwritten by
-          a stale review.
+          a stale review. Updated apps show Audit as the same single timeline as the portal, with
+          watch requests and watch activity beside Answer requests and Direct sessions.
         </p>
         <p>
           Turning off a connection's Watches access, or holding its agent's access, holds queued
@@ -3726,9 +3740,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           (<code>traceRetained</code>), while firings are kept for the life of the watch.
         </p>
         <p>
-          In the portal, <strong>Watches</strong> lists every watch with pending agent requests at
-          the top; a watch's page shows its definition, its firings and the compile that produced
-          it. <strong>Debug → Watch runtime</strong> draws one watch as a graph, shows what each
+          In the portal, <strong>Watches</strong> lists what waits for your decision first, then
+          every watch, newest first; a watch's page shows its firings, its delivery settings and the
+          compile that produced it. Each firing names the document it matched, when Omnesis saw the
+          change that matched, and what the watch looks for, with a
+          <strong>Technical trace</strong> link into Debug for the full path.
+          <strong>Debug → Watch runtime</strong> draws one watch as a graph, shows what each
           stateful node is holding per key and every armed timer, and lights up the path an event
           took, including the times the watch looked and did not fire. It is read-only; actions stay
           in the CLI. The iOS and Android apps show watches read-only when Watches is enabled in
@@ -3738,13 +3755,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <code>omnesis watch report</code> puts every stopped watch in one bucket:
           <code>drifted</code> (your sources changed under it: rewrite it, or
           <code>restamp</code> after review), <code>failed</code> (a node threw),
-          <code>held</code> (someone paused it) or <code>retired</code> (it finished, by its horizon
-          or a <code>once_ever</code> firing). A failed watch names the failure class:
-          <code>query</code> (its own SQL), <code>provider</code> (the judge or recall backend),
-          <code>budget</code> (one event needed more off-host rounds than allowed) or
-          <code>internal</code> (a defect). The failing event is retried on every pass, so the watch
-          stays stopped until you act; the message itself is in the trace, not in the status note,
-          because it can quote corpus content.
+          <code>held</code> (stopped and waiting for you) or <code>retired</code> (it finished, by
+          its horizon or a <code>once_ever</code> firing). A watch you or its agent paused on
+          purpose is not stopped: the report counts it separately as <code>paused</code> and raises
+          no alarm. A failed watch names the failure class: <code>query</code> (its own SQL),
+          <code>provider</code> (the judge or recall backend), <code>budget</code> (one event needed
+          more off-host rounds than allowed) or <code>internal</code> (a defect). The failing event
+          is retried on every pass, so the watch stays stopped until you act; the message itself is
+          in the trace, not in the status note, because it can quote corpus content.
         </p>
 
         <h3 id="watch-stopping">Pausing, resuming and removing</h3>
@@ -3778,6 +3796,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           traces and its firings, so a new watch with the same name starts fresh. For a watch that
           woke an agent, the record of what was sent to that agent is kept, marked revoked, because
           the Answer audit log points at it.
+        </p>
+        <p>
+          On a watch's portal page, <strong>Pause</strong> and <strong>Resume</strong> sit beside
+          its status, which says who paused it: you or the agent. Pausing stops watching; what
+          arrives while a watch is paused is not evaluated when it resumes. You can resume a watch
+          its agent paused, but the agent cannot resume one you paused. A watch Omnesis stopped
+          itself (drifted, failed or retired) is resumed from the CLI as above. Revoking and
+          removing are in the page's <strong>More actions</strong> menu.
         </p>
         <p>
           An agent's watch has a second record, the approved request behind it. Revoking it from the

@@ -18,6 +18,10 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Confirming a refused request with the owner's passkey on the gateway's page
     /// (`POST /admin/step-up/page`, see `GatewayStepUp`).
     public let appStepUp: GatewayCapabilityRange?
+    /// Approving a watch request asks this app for the passkey when the app
+    /// says it can run the step-up (`X-Omnesis-App-Step-Up`). Present while
+    /// Watches is on.
+    public let watchApprovalStepUp: GatewayCapabilityRange?
 
     /// The `taskConversations` version this app speaks.
     static let taskConversationsVersion = 1
@@ -27,17 +31,19 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         taskNoteCapture: GatewayCapabilityRange? = nil,
         phoneWebCapture: GatewayCapabilityRange? = nil,
         deviceKeyBinding: GatewayCapabilityRange? = nil,
-        appStepUp: GatewayCapabilityRange? = nil
+        appStepUp: GatewayCapabilityRange? = nil,
+        watchApprovalStepUp: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
         self.taskNoteCapture = taskNoteCapture
         self.phoneWebCapture = phoneWebCapture
         self.deviceKeyBinding = deviceKeyBinding
         self.appStepUp = appStepUp
+        self.watchApprovalStepUp = watchApprovalStepUp
     }
 
     private enum CodingKeys: String, CodingKey {
-        case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp
+        case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
     }
 
     public init(from decoder: Decoder) throws {
@@ -48,6 +54,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         phoneWebCapture = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .phoneWebCapture)
         deviceKeyBinding = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .deviceKeyBinding)
         appStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .appStepUp)
+        watchApprovalStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchApprovalStepUp)
     }
 
     /// Whether the Safari extension may be given its web-only token here.
@@ -62,6 +69,13 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Whether this gateway accepts this app's device-key binding.
     public var supportsDeviceKeyBinding: Bool {
         deviceKeyBinding?.contains(1) ?? false
+    }
+
+    /// Whether approving a watch request here should ask this app for the
+    /// owner's passkey: the gateway guards it, and this app can confirm on
+    /// the gateway's page.
+    public var supportsWatchApprovalStepUp: Bool {
+        (watchApprovalStepUp?.contains(1) ?? false) && supportsAppStepUp
     }
 
     /// Whether this app can confirm a step-up on the gateway's own page.

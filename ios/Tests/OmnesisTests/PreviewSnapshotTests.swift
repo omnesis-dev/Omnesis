@@ -8134,6 +8134,23 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    /// A gateway that will ask for the passkey: the button says so before the
+    /// tap, with one line on where the confirmation happens.
+    func testPrivacySubscriptionApprovalWithPasskey() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalDetail,
+                previewStepUpRequired: true
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111ts-privacy-subscription-approval-passkey",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
     func testPrivacySubscriptionApprovalRevision() {
         let view = NavigationStack {
             PrivacySubscriptionApprovalDetailView(
@@ -8266,10 +8283,12 @@ final class PreviewSnapshotTests: XCTestCase {
     func testPrivacyActivityWithPinnedReview() {
         let view = PrivacyView(
             menuOpen: .constant(false),
-            previewExchanges: PreviewMocks.privacyExchangeFeed,
-            previewNextCursor: "activity-next",
-            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval, PreviewMocks.subscriptionApprovalReviewed],
-            previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention
+            previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention,
+            previewPane: PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed,
+                previewNextCursor: "activity-next",
+                previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval, PreviewMocks.subscriptionApprovalReviewed]
+            )
         )
         .environment(AppStore.preview())
         .environment(NotificationRouter())
@@ -8277,10 +8296,56 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     func testPrivacyActivityEmpty() {
-        let view = PrivacyView(menuOpen: .constant(false), previewExchanges: [])
+        let view = PrivacyView(menuOpen: .constant(false), previewPane: PrivacyActivityPane(previewExchanges: []))
             .environment(AppStore.preview())
             .environment(NotificationRouter())
         snapshot(view, name: "111q-privacy-activity-empty", size: CGSize(width: 393, height: 900))
+    }
+
+    // MARK: - Audit — one timeline across every ledger
+
+    /// Answers, Direct sessions, a watch review and every kind of watch
+    /// activity in one chronology, each row with its agent's mark and a quiet
+    /// status. The plugin's ticket call is not a row.
+    func testAuditTimelineAllActivity() {
+        let view = NavigationStack {
+            PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed.filter { !privacyExchangeIsPendingReview($0) },
+                previewDirectSessions: PreviewMocks.directAuditSessions,
+                previewWatchActivity: PreviewMocks.auditWatchActivity,
+                previewWatchReviews: [PreviewMocks.subscriptionApprovalDeclined]
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "112a-audit-timeline-all", size: CGSize(width: 393, height: 2600))
+    }
+
+    /// Narrowed to Watches: the review and the activity, nothing else.
+    func testAuditTimelineWatchesKind() {
+        let view = NavigationStack {
+            PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed.filter { !privacyExchangeIsPendingReview($0) },
+                previewKind: .watches,
+                previewDirectSessions: PreviewMocks.directAuditSessions,
+                previewWatchActivity: PreviewMocks.auditWatchActivity,
+                previewWatchReviews: [PreviewMocks.subscriptionApprovalDeclined]
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "112b-audit-timeline-watches", size: CGSize(width: 393, height: 1500))
+    }
+
+    /// A gateway from before Direct transcripts and Watches: no selector for
+    /// kinds it cannot show, and the answers render as they always did.
+    func testAuditTimelineOldGateway() {
+        let view = NavigationStack {
+            PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed.filter { !privacyExchangeIsPendingReview($0) },
+                previewDirectUnavailable: true
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "112c-audit-timeline-old-gateway", size: CGSize(width: 393, height: 1200))
     }
 
     /// The review card on its own, so the held answer, the reason and both
@@ -10776,12 +10841,16 @@ final class PreviewSnapshotTests: XCTestCase {
 
     // MARK: - Audit — the Direct transcript sessions
 
-    /// The Direct session list: a named agent on a conversation key, an
-    /// unnamed workflow session, a heuristic grouping marker, and a
+    /// The timeline narrowed to Direct: a named agent on a conversation key,
+    /// an unnamed workflow session, a heuristic grouping marker, and a
     /// newer-gateway key shown verbatim — each with its call count.
     func testDirectAuditSessions() {
         let view = NavigationStack {
-            DirectAuditPane(previewSessions: PreviewMocks.directAuditSessions)
+            PrivacyActivityPane(
+                previewExchanges: [],
+                previewKind: .direct,
+                previewDirectSessions: PreviewMocks.directAuditSessions
+            )
         }
         .environment(AppStore.preview())
         snapshot(view, name: "112i-direct-audit-sessions", size: CGSize(width: 393, height: 900))
@@ -10789,43 +10858,27 @@ final class PreviewSnapshotTests: XCTestCase {
 
     func testDirectAuditSessionsEmpty() {
         let view = NavigationStack {
-            DirectAuditPane(previewSessions: [])
+            PrivacyActivityPane(previewExchanges: [], previewKind: .direct)
         }
         .environment(AppStore.preview())
         snapshot(view, name: "112j-direct-audit-empty", size: CGSize(width: 393, height: 600))
     }
 
-    func testDirectAuditSessionsLoading() {
-        let view = NavigationStack {
-            DirectAuditPane(previewSessions: [], previewLoading: true)
-        }
-        .environment(AppStore.preview())
-        snapshot(view, name: "112k-direct-audit-loading", size: CGSize(width: 393, height: 400))
-    }
-
+    /// The Direct ledger failed: its banner and retry, while the answers it
+    /// shares the timeline with still render.
     func testDirectAuditSessionsError() {
         let view = NavigationStack {
-            DirectAuditPane(
-                previewSessions: [],
-                previewLoadError: URLError(.cannotConnectToHost)
+            PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed.filter { !privacyExchangeIsPendingReview($0) },
+                previewDirectError: URLError(.cannotConnectToHost)
             )
         }
         .environment(AppStore.preview())
         snapshot(
             view,
             name: "112l-direct-audit-error",
-            size: CGSize(width: 393, height: 700)
+            size: CGSize(width: 393, height: 1300)
         )
-    }
-
-    /// A gateway from before the Direct boundary: the tab names the remedy
-    /// instead of failing, and the Answer tab is unaffected.
-    func testDirectAuditSessionsUnsupportedGateway() {
-        let view = NavigationStack {
-            DirectAuditPane(previewSessions: [], previewUnsupported: true)
-        }
-        .environment(AppStore.preview())
-        snapshot(view, name: "112m-direct-audit-unsupported", size: CGSize(width: 393, height: 600))
     }
 
     /// The transcript as flat cards: a settled search batch with a failed

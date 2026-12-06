@@ -243,6 +243,7 @@ import { omnesisNotifyDelivery } from "./watch/delivery.js";
 import { agentWakeDelivery } from "./watch/wake.js";
 import { createWakeAnchors, watchAnchorBreaches, wakesAnAgent } from "./watch/anchors.js";
 import { readWatchOwnerSample } from "./watch/owner-sample.js";
+import { watchPauses } from "./watch/pause.js";
 import { ConnectionWatchService } from "./subscriptions/connection-watches.js";
 import { watchDisclosure, watchDisclosureSummaries } from "./watch/disclosure.js";
 import { LiveRecall } from "./watch/recall.js";
@@ -1629,6 +1630,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
     notifyPrivacyApproval: (approvalId) => privacyApprovalNotifier.notify(approvalId),
     onPrivacyApprovalHeld: () => portalSignals.publish("answers"),
+    onPrivacyEgressRecorded: () => portalSignals.publish("answers"),
     // Slow-answer push: an agent turn requested with `notifyAfterMs` that
     // outlives its budget delivers the finished answer over APNs.
     notifyAgentAnswer: (notification) =>
@@ -2768,6 +2770,14 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       setWakeAnchor,
     };
     watchAuthoring = authoring;
+    // The owner's and the agents' pauses, both held on the definition the
+    // runtime reads, through the runtime's own write turn.
+    const pauses = watchPauses({
+      definitions: watchV2Engine.definitions,
+      writes: watchV2.writes,
+      reactivate: (id) => watchV2Engine.reactivate(id),
+      skipToHead: (id) => watchV2Engine.skipToHead(id),
+    });
     // Compiled, installed and removed through the same authoring path every
     // other asker uses; only the delivery block and the owner differ.
     connectionWatches = new ConnectionWatchService({
@@ -2806,6 +2816,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       onCreatedWithoutRoute: (watchId) => notifyWatchWithoutRoute(pushBroadcaster, watchId),
       onInstructionsChangeRequested: (change) =>
         notifyWatchInstructionsChange(pushBroadcaster, change),
+      onOwnerDecisionsChanged: () => portalSignals.publish("watches"),
+      pauses,
       enabled: () => labFeatureEnabled(db, "watches"),
       compiles: compilesInFlight,
       claudeTaskOrigin: claudeTaskTriggerOrigin(),
@@ -2907,6 +2919,19 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       delivery: (id) => connectionWatches?.ownerDelivery(id) ?? null,
       testRoute: async (id) => (connectionWatches ? connectionWatches.ownerTestRoute(id) : null),
       reactivate: (id) => watchV2Engine.reactivate(id),
+      pauses,
+      ownerChanged: async (id, change) => {
+        portalSignals.publish("watches");
+        await connectionWatches?.ownerChanged(id, change);
+      },
+      instructionChanges: () => connectionWatches?.ownerInstructionChanges() ?? new Map(),
+      pendingDecisions: () =>
+        connectionWatches?.ownerPendingDecisions() ?? {
+          total: 0,
+          newWatches: 0,
+          instructionChanges: 0,
+          watchIds: [],
+        },
       failure: (id) => watchV2Engine.failure(id),
       setWakeAnchor: setWakeAnchor,
       deliveryToday: () => watchV2Engine.deliveryToday(),

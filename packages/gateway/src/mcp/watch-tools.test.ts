@@ -227,6 +227,34 @@ describe("get_watch_ticket", () => {
     expect(text).not.toContain("events/subscribe");
   });
 
+  it("tells such a client, while the watch waits for approval, that its firings will come to this session", async () => {
+    const { handlers } = tools({
+      create: async () => ({
+        status: "ready",
+        watch: { ...view, status: "pending_approval", approvalId: "approval-1" },
+      }),
+      issueTicket: async () => TICKET,
+    });
+    const answer = await handlers.get("create_watch")!(base);
+    // The push stream the plugin opens next is its route, not "none".
+    expect(answer["structuredContent"]).toMatchObject({
+      status: "pending_approval",
+      route: { kind: "stream", open: false },
+    });
+    const text = JSON.stringify(answer["content"]);
+    expect(text).toContain("Once the user approves it, its firings are delivered to this session");
+  });
+
+  it("says who declined a watch", async () => {
+    const { handlers } = tools({
+      get: async () => ({ ...view, status: "denied", deniedBy: "user" }),
+    });
+    const text = JSON.stringify(
+      (await handlers.get("get_watch")!({ watchId: "watch-1" }))["content"],
+    );
+    expect(text).toContain("is declined by the user.");
+  });
+
   it("leaves another client's create_watch answer telling it to subscribe", async () => {
     const { handlers } = tools({ create: async () => ({ status: "ready", watch: view }) });
     const text = JSON.stringify((await handlers.get("create_watch")!(base))["content"]);

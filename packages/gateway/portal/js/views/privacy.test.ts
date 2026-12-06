@@ -770,7 +770,7 @@ describe("the activity feed", () => {
     expect(new Set(days.map((day: { key: string }) => day.key)).size).toBe(2);
   });
 
-  test("a settled outcome is a mark on the row; one that is not settled keeps the chip", () => {
+  test("every outcome on a row is a quiet mark, never a chip", () => {
     const settled = expandToHostNodes(PrivacyFeedOutcome({ exchange: SHARED_EXCHANGE }));
     expect(settled.some((node) => String(node.class).includes("privacy-status--reduced"))).toBe(true);
     expect(settled.some((node) => String(node.class).includes("privacy-chip"))).toBe(false);
@@ -778,7 +778,9 @@ describe("the activity feed", () => {
     const failed = expandToHostNodes(
       PrivacyFeedOutcome({ exchange: { ...SHARED_EXCHANGE, outcome: "failed", sharedAt: null } }),
     );
-    expect(failed.some((node) => String(node.class).includes("privacy-chip--failed"))).toBe(true);
+    expect(failed.some((node) => String(node.class).includes("privacy-status--failed"))).toBe(true);
+    expect(failed.some((node) => String(node.class).includes("privacy-status-dot"))).toBe(true);
+    expect(failed.some((node) => String(node.class).includes("privacy-chip"))).toBe(false);
   });
 
   test("the short outcome never drops a word an unrecognised outcome needs", () => {

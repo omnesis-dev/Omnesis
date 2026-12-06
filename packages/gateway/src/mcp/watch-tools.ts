@@ -179,6 +179,10 @@ const watchViewSchema = z.object({
   lastFiredAt: z.string().nullable(),
   firingCount: z.number().int().nonnegative(),
   heldReason: z.string().optional(),
+  deniedBy: z
+    .enum(["user", "privacy_policy"])
+    .optional()
+    .describe("Who declined the watch, when status is denied."),
   thread: z.string().nullable().describe("The thread named when the watch was created."),
   instructions: z
     .string()
@@ -269,7 +273,14 @@ function describe(view: ConnectionWatchView): string {
   const change = view.instructionsChange
     ? " A change of its instructions waits for the user's approval; firings keep the approved instructions until then."
     : "";
-  return `Watch ${view.watchId} (${name}) is ${STATUS_TEXT[view.status]}. ${describeWatchRoute(view.route)}${task}${change}`;
+  return `Watch ${view.watchId} (${name}) is ${statusText(view)}. ${describeWatchRoute(view.route)}${task}${change}`;
+}
+
+function statusText(view: ConnectionWatchView): string {
+  if (view.status === "denied" && view.deniedBy === "user") return "declined by the user";
+  if (view.status === "denied" && view.deniedBy === "privacy_policy")
+    return "declined by the user's privacy policy";
+  return STATUS_TEXT[view.status];
 }
 
 /**
@@ -277,7 +288,9 @@ function describe(view: ConnectionWatchView): string {
  * next: the push stream that ticket opens is its route.
  */
 function describeForPlugin(view: ConnectionWatchView): string {
-  return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${STATUS_TEXT[view.status]}. The Omnesis plugin opens its push stream and wakes this session when it fires.`;
+  const when =
+    view.status === "pending_approval" ? "Once the user approves it, its firings" : "Its firings";
+  return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${statusText(view)}. ${when} are delivered to this session: the Omnesis plugin opens its push stream and wakes this session when it fires.`;
 }
 
 /** One line per receiver a route test reached, or why it reached none. */
@@ -406,17 +419,23 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
             },
           };
         }
-        const watch = watchViewSchema.parse(started.watch);
+        const parsed = watchViewSchema.parse(started.watch);
+        // The plugin asks for the delivery ticket next, and the push stream
+        // that ticket opens is the route; say so now rather than "none".
+        const forPlugin =
+          parsed.route.kind === "none" && parsed.deliverTo === null && client.issueTicket;
+        const watch = forPlugin
+          ? { ...parsed, route: { kind: "stream" as const, open: false } }
+          : parsed;
         return {
           content: [
             {
               type: "text" as const,
-              text:
-                watch.route.kind !== "none" || watch.deliverTo !== null
+              text: forPlugin
+                ? describeForPlugin(watch)
+                : watch.route.kind !== "none" || watch.deliverTo !== null
                   ? describe(watch)
-                  : client.issueTicket
-                    ? describeForPlugin(watch)
-                    : `${describe(watch)} ${subscribeReminder(watch.watchId)}`,
+                  : `${describe(watch)} ${subscribeReminder(watch.watchId)}`,
             },
           ],
           structuredContent: watch,

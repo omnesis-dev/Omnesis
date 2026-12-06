@@ -16,7 +16,11 @@ import {
   promptFor,
   splitLines,
   staleSessionKeys,
+  stateText,
+  statusLine,
+  TERMINAL_STATUS_MS,
   ticketFromResult,
+  visibleStatuses,
   watchIdFromCreateResult,
   withTicket,
 } from "../../../plugins/omnesis-claude/hooks/watch-delivery.ts";
@@ -356,5 +360,109 @@ describe("watch lifecycle delivery", () => {
     const resumed = parseSessionDelivery(JSON.parse(JSON.stringify(state)), NOW);
     expect(resumed.pending[0].state).toBe("denied");
     expect(resumed.statuses["watch-1"].state).toBe("denied");
+  });
+});
+
+describe("watch status line", () => {
+  const lifecycle = (watchId, state, extra = {}) =>
+    parseHelperLine(
+      JSON.stringify({
+        type: "lifecycle",
+        watchId,
+        state,
+        eventId: `event-${watchId}-${state}`,
+        label: `Watch ${watchId}`,
+        cursor: `cursor-${watchId}-${state}`,
+        ...extra,
+      }),
+    );
+  const fired = (watchId, firingId) =>
+    parseHelperLine(
+      JSON.stringify({
+        type: "event",
+        watchId,
+        firingId,
+        label: `Watch ${watchId}`,
+        cursor: `cursor-${firingId}`,
+        test: false,
+      }),
+    );
+  const at = () => "10:42";
+
+  it("orders watches by their latest change, not by when the session first saw them", () => {
+    let state = emptyDelivery(NOW);
+    state = applyHelperLine(state, lifecycle("a", "approved"), NOW);
+    state = applyHelperLine(state, lifecycle("b", "approved"), NOW + 1);
+    state = applyHelperLine(state, lifecycle("c", "approved"), NOW + 2);
+    state = applyHelperLine(state, lifecycle("d", "approved"), NOW + 3);
+    state = applyHelperLine(state, lifecycle("a", "paused"), NOW + 4);
+    expect(visibleStatuses(state, NOW + 5).map(([id]) => id)).toEqual(["a", "d", "c"]);
+  });
+
+  it("shows an ended watch for a while, then forgets it", () => {
+    let state = applyHelperLine(
+      emptyDelivery(NOW),
+      lifecycle("a", "denied", { reason: "The owner declined this watch." }),
+      NOW,
+    );
+    state = applyHelperLine(state, lifecycle("b", "approved"), NOW);
+    expect(visibleStatuses(state, NOW + 1).map(([id]) => id)).toContain("a");
+    expect(visibleStatuses(state, NOW + TERMINAL_STATUS_MS).map(([id]) => id)).toEqual(["b"]);
+    state = applyHelperLine(state, lifecycle("b", "paused"), NOW + TERMINAL_STATUS_MS + 1);
+    expect(Object.keys(state.statuses)).toEqual(["b"]);
+  });
+
+  it("drops a legacy ended status that has no time of its own", () => {
+    const state = parseSessionDelivery(
+      { statuses: { old: { state: "refused", label: "Old" } }, pending: [], announced: [] },
+      NOW,
+    );
+    expect(visibleStatuses(state, NOW)).toEqual([]);
+  });
+
+  it("says a paused watch approved again was resumed, and counts its firings", () => {
+    let state = applyHelperLine(emptyDelivery(NOW), lifecycle("a", "approved"), NOW);
+    state = applyHelperLine(state, fired("a", "firing-1"), NOW + 1);
+    state = applyHelperLine(state, fired("a", "firing-2"), NOW + 2);
+    state = applyHelperLine(state, fired("a", "firing-2"), NOW + 3);
+    state = applyHelperLine(
+      state,
+      lifecycle("a", "paused", { reason: "Paused at the agent's request." }),
+      NOW + 4,
+    );
+    const [[, paused]] = visibleStatuses(state, NOW + 5);
+    expect(statusLine("a", paused, null, at)).toBe(
+      "Omnesis: Watch a · paused · fired 2 times, last at 10:42 — Paused at the agent's request.",
+    );
+    state = applyHelperLine(state, lifecycle("a", "approved"), NOW + 6);
+    const [[, resumed]] = visibleStatuses(state, NOW + 7);
+    expect(stateText(resumed)).toBe("resumed");
+    expect(resumed.firings).toBe(2);
+    const reread = parseSessionDelivery(JSON.parse(JSON.stringify(state)), NOW + 8);
+    expect(reread.statuses.a).toEqual(resumed);
+  });
+
+  it("carries where the instructions stand and says so through the reason", () => {
+    const line = lifecycle("a", "approved", {
+      instructions: "pending",
+      reason: "A change of its instructions waits for the owner's approval.",
+    });
+    expect(line.instructions).toBe("pending");
+    const state = applyHelperLine(emptyDelivery(NOW), line, NOW);
+    expect(state.statuses.a.instructions).toBe("pending");
+    expect(statusLine("a", state.statuses.a, null, at)).toBe(
+      "Omnesis: Watch a · approved — A change of its instructions waits for the owner's approval.",
+    );
+  });
+
+  it("links an approval waiting for the owner to its page", () => {
+    const state = applyHelperLine(
+      emptyDelivery(NOW),
+      lifecycle("a", "awaiting_approval", { approvalId: "approval 1" }),
+      NOW,
+    );
+    expect(statusLine("a", state.statuses.a, "https://gateway.example.com", at)).toBe(
+      "Omnesis: Watch a · awaiting approval — Open https://gateway.example.com/portal/watches/approvals/approval%201",
+    );
   });
 });

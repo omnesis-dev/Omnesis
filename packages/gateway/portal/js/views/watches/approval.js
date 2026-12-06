@@ -14,7 +14,9 @@ import {
   denySubscriptionApproval,
   getSubscriptionApproval,
   getWatchHook,
+  listSubscriptionApprovals,
 } from "../../api.js";
+import { t } from "../../lib/i18n.js";
 import { Loading } from "../../components/loading.js";
 import { navigate } from "../../lib/router.js";
 import {
@@ -27,8 +29,11 @@ import {
 import {
   WatchReviewSpine,
   watchReviewAgentName,
+  watchReviewCaller,
   watchReviewOutcome,
 } from "../audit/watch-review.js";
+import { CallerMark } from "../audit/shared.js";
+import { WatchNeedsApprovalMark } from "./needs-approval.js";
 import {
   subscriptionApprovalDocument,
   subscriptionIntegrationName,
@@ -42,11 +47,11 @@ import { WatchFiringEstimate } from "./firing-estimate.js";
  * authoritative read proves otherwise: a decision that may have committed is
  * worse to misreport than a decision that plainly failed.
  */
-export async function resolveSubscriptionApprovalRequest(approvalId, action, confirmTask) {
+export async function resolveSubscriptionApprovalRequest(approvalId, action, confirmTask, { stepUpAnnounced = false } = {}) {
   let actionError;
   try {
     const payload = action === "approve"
-      ? await approveSubscriptionApproval(approvalId, confirmTask)
+      ? await approveSubscriptionApproval(approvalId, confirmTask, { stepUpAnnounced })
       : await denySubscriptionApproval(approvalId);
     const approval = subscriptionApprovalDocument(payload);
     if (!approval) throw new Error("Subscription approval response was incomplete.");
@@ -62,6 +67,37 @@ export async function resolveSubscriptionApprovalRequest(approvalId, action, con
     // Preserve the action failure if current state cannot prove that it committed.
   }
   throw actionError;
+}
+
+/**
+ * Whether approving a watch here asks for the owner's passkey, as the gateway
+ * says on its list of watch requests (`stepUpRequired`). False until read, on a
+ * gateway that does not say, and when the read fails: the approval still runs
+ * the passkey step if the gateway asks for it, only without the button
+ * announcing it.
+ */
+export function useWatchApprovalStepUp(active) {
+  const [required, setRequired] = useState(false);
+  useEffect(() => {
+    if (!active) return undefined;
+    let live = true;
+    listSubscriptionApprovals({ status: "pending", limit: 1 })
+      .then((payload) => {
+        if (live) setRequired(payload?.stepUpRequired === true);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [active]);
+  return required;
+}
+
+/** The approve button's words, saying so when the passkey comes next. */
+export function watchApproveLabel({ busy = false, stepUp = false, task = false } = {}) {
+  if (busy) return t("watches.decision.approving");
+  if (stepUp) return task ? t("watches.decision.approveTaskWithPasskey") : t("watches.decision.approveWithPasskey");
+  return task ? "Approve watch and task" : t("watches.decision.approve");
 }
 
 /** The Claude task an agent supplied with the watch, or null. */
@@ -112,11 +148,15 @@ export function SubscriptionApprovalList({ approvals }) {
         }}
       >
         <span class="privacy-approval-main">
-          <strong>${subscriptionIntegrationName(approval)} wants a new watch</strong>
+          <strong class="watch-request-title"
+            ><${CallerMark} caller=${watchReviewCaller(approval)} size=${16} class="privacy-feed-device"
+            />${subscriptionIntegrationName(approval)} wants a new watch</strong>
           <span>${subscriptionSummary(approval)}</span>
         </span>
         <span class="privacy-conversation-meta">${formatPrivacyRelativeDate(approval.createdAt)}</span>
-        <${PrivacyStatus} status=${approval.status} />
+        ${approval.status === "pending"
+          ? html`<${WatchNeedsApprovalMark} />`
+          : html`<${PrivacyStatus} status=${approval.status} quiet />`}
       </a>
     </li>`)}
   </ul>`;
@@ -136,13 +176,14 @@ export function SubscriptionApprovalDetail({
   askConnections = [],
   askGrantId = "",
   onAskGrantId = null,
+  stepUp = false,
 }) {
   const pending = approval.status === "pending";
   const task = approvalClaudeTask(approval);
   const actions = pending
     ? html`<div class="privacy-approval-actions" role="group" aria-label="Approval actions">
         <button type="button" class="btn-primary" disabled=${!!busy} onClick=${onApprove}>
-          ${busy === "approve" ? "Approving…" : task?.awaitingOwner ? "Approve watch and task" : "Approve watch"}
+          ${watchApproveLabel({ busy: busy === "approve", stepUp, task: Boolean(task?.awaitingOwner) })}
         </button>
         <button type="button" class="privacy-deny-button" disabled=${!!busy} onClick=${onDeny}>
           ${busy === "deny" ? "Declining…" : "Don’t allow"}
@@ -214,6 +255,7 @@ export function SubscriptionApprovalRoute({
   const [askConnections, setAskConnections] = useState([]);
   const [askGrantId, setAskGrantId] = useState("");
   const generation = useRef(0);
+  const stepUp = useWatchApprovalStepUp(approval?.status === "pending");
 
   useEffect(() => {
     const current = ++generation.current;
@@ -258,7 +300,9 @@ export function SubscriptionApprovalRoute({
       const confirmTask = action === "approve" && task?.awaitingOwner
         ? (askGrantId ? { askGrantId } : {})
         : undefined;
-      const resolvedApproval = await resolveSubscriptionApprovalRequest(approvalId, action, confirmTask);
+      const resolvedApproval = await resolveSubscriptionApprovalRequest(approvalId, action, confirmTask, {
+        stepUpAnnounced: action === "approve" && stepUp,
+      });
       if (generation.current !== current) return;
       const confirmed = approvalClaudeTask(resolvedApproval);
       if (confirmTask && resolvedApproval.status === "approved" && confirmed?.awaitingOwner) {
@@ -292,6 +336,7 @@ export function SubscriptionApprovalRoute({
           askConnections=${askConnections}
           askGrantId=${askGrantId}
           onAskGrantId=${setAskGrantId}
+          stepUp=${stepUp}
         />`
       : null}
     ${!loading && !approval && error

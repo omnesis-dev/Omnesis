@@ -47,6 +47,7 @@ import {
   InstalledWatchList,
   mergeWatchFirings,
   orderedInstalledWatches,
+  watchMatchReason,
 } from "./watches/installed.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { revokePrivacySubscriptionRequest } from "./watches/revoke.js";
@@ -281,7 +282,7 @@ describe("subscription privacy surfaces", () => {
     });
     expect(approveSubscriptionApproval).toHaveBeenCalledWith(SUBSCRIPTION_APPROVAL.id, {
       askGrantId: "grant-research",
-    });
+    }, { stepUpAnnounced: false });
   });
 
   test("accepts an approval a connected app owns, and no owner that is half of each", () => {
@@ -476,6 +477,20 @@ describe("subscription privacy surfaces", () => {
     expect(text).toContain("Document identifiers, titles, content, people, source metadata");
     expect(text).not.toContain("document-example-private");
     expect(nodes.some((node) => node.tag === "button" && node.text === "Approve watch")).toBe(true);
+  });
+
+  test("the request page says the passkey comes next when the gateway asks for it; Don't allow never does", () => {
+    const nodes = expandToHostNodes(SubscriptionApprovalDetail({
+      approval: SUBSCRIPTION_APPROVAL,
+      busy: null,
+      error: null,
+      onApprove: vi.fn(),
+      onDeny: vi.fn(),
+      stepUp: true,
+    }));
+    const buttons = nodes.filter((node) => node.tag === "button").map((node) => node.text.trim());
+    expect(buttons).toContain("Approve with passkey");
+    expect(buttons).toContain("Don’t allow");
   });
 
   test("shows a Claude task the agent supplied by its trigger id and offers the connection that may ask", () => {
@@ -772,7 +787,6 @@ describe("one watch, one page", () => {
       .join(" ");
     expect(text).toContain("Fictional OpenClaw integration");
     expect(text).toContain("Draft a reply asking for a revised date");
-    expect(text).toContain("Revoke this watch's access");
 
     // The record's identity, its revision and the policy revision that judged
     // it are all readable from the address bar or the definition. Restating the
@@ -782,6 +796,118 @@ describe("one watch, one page", () => {
     expect(text).not.toContain("Approved as");
     expect(text).not.toContain("Policy revision");
     expect(text).not.toContain("A supplier says a shipment will be late");
+  });
+
+  test("manages the watch from its header on either tab, never from Delivery settings", () => {
+    for (const tab of ["activity", "delivery"]) {
+      const nodes = detail({ tab });
+      const menu = nodes.find((node) => node.tag === "<RowActionMenu>");
+      expect(menu?.props.items.map((item: any) => item.label)).toEqual([
+        "Revoke this watch’s access",
+        "Remove watch",
+      ]);
+      const text = nodes.map((node) => node.text).join(" ");
+      expect(text).not.toContain("Manage watch");
+    }
+  });
+
+  test("offers Pause or Resume where the page is handed the control and the watch can take it", () => {
+    const button = (nodes: any[]) => nodes.find((node) => node.tag === "button" && String(node.class).includes("watch-pause-button"));
+    const onTogglePause = vi.fn();
+    // The route hands no control on a gateway without owner pause.
+    expect(button(detail({ watch: { ...INSTALLED_WATCH, pausedBy: null, disclosure: WAKE_DISCLOSURE } }))).toBeUndefined();
+    const active = detail({ onTogglePause, watch: { ...INSTALLED_WATCH, pausedBy: null, disclosure: WAKE_DISCLOSURE } });
+    expect(button(active)?.text.trim()).toBe("Pause");
+    button(active).props.onClick();
+    expect(onTogglePause).toHaveBeenCalledTimes(1);
+    const paused = detail({ onTogglePause, watch: { ...INSTALLED_WATCH, status: "paused", pausedBy: "agent", disclosure: WAKE_DISCLOSURE } });
+    expect(button(paused)?.text.trim()).toBe("Resume");
+    const text = paused.map((node) => node.text).join(" ");
+    expect(text).toContain("Paused");
+    // The header says who paused it.
+    expect(text).toContain("Paused by Fictional OpenClaw integration");
+    const ownPause = detail({ onTogglePause, watch: { ...INSTALLED_WATCH, status: "paused", pausedBy: "owner" } });
+    expect(ownPause.map((node) => node.text).join(" ")).toContain("Paused by you");
+    // A finished watch cannot be paused.
+    expect(button(detail({ onTogglePause, watch: { ...INSTALLED_WATCH, status: "retired", pausedBy: null } }))).toBeUndefined();
+  });
+
+  test("a watch waiting for approval asks for the decision at the top of its page", () => {
+    const onDecideWatch = vi.fn();
+    const nodes = detail({
+      onDecideWatch,
+      watch: {
+        ...INSTALLED_WATCH,
+        disclosure: { ...WAKE_DISCLOSURE, status: "pending_approval", approval: { id: "approval-example", status: "pending" } },
+      },
+    });
+    const text = nodes.map((node) => node.text).join(" ");
+    expect(text).toContain("wants this watch");
+    const approve = nodes.find((node) => node.tag === "button" && node.text.trim() === "Approve watch");
+    approve.props.onClick();
+    expect(onDecideWatch).toHaveBeenCalledWith("approval-example", "approve");
+    nodes.find((node) => node.tag === "button" && node.text.trim() === "Don’t allow").props.onClick();
+    expect(onDecideWatch).toHaveBeenCalledWith("approval-example", "deny");
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "See the full request")?.props.href)
+      .toBe("/portal/watches/approvals/approval-example");
+    // Undecided, it does not run, so there is nothing to pause yet.
+    expect(nodes.some((node) => String(node.class).includes("watch-pause-button"))).toBe(false);
+  });
+
+  test("an instruction change waits at the top of the page with both versions, on any tab", () => {
+    const decide = vi.fn();
+    const instructions = {
+      loaded: true,
+      available: true,
+      busy: null,
+      error: "",
+      decide,
+      value: {
+        instructions: "Post a two-line summary.",
+        prefer: "same_conversation",
+        change: { id: "change-1", requestedAt: 1_700_000_000_000, instructions: "Draft a reply and wait.", prefer: "fresh_run" },
+      },
+    };
+    for (const tab of ["activity", "delivery"]) {
+      const nodes = detail({ tab, instructions });
+      const text = nodes.map((node) => node.text).join(" ");
+      expect(text).toContain("wants to change what happens when this watch fires");
+      expect(text).toContain("Post a two-line summary.");
+      expect(text).toContain("Draft a reply and wait.");
+      nodes.find((node) => node.tag === "button" && node.text.trim() === "Keep current").props.onClick();
+      expect(decide).toHaveBeenLastCalledWith("keep");
+      nodes.find((node) => node.tag === "button" && node.text.trim() === "Approve change").props.onClick();
+      expect(decide).toHaveBeenLastCalledWith("approve");
+    }
+    const settled = detail({ instructions: { ...instructions, value: { ...instructions.value, change: null } } });
+    expect(settled.map((node) => node.text).join(" ")).not.toContain("wants to change");
+  });
+
+  test("a firing says what it matched, when, and what the watch looks for, beside the technical trace", () => {
+    const nodes = detail({
+      watch: { ...INSTALLED_WATCH, disclosure: WAKE_DISCLOSURE },
+      firings: [{
+        seq: 52,
+        firedAt: "2026-05-04T09:00:00.000Z",
+        noticedAt: "2026-05-04T10:42:00.000Z",
+        documents: [{ id: "doc-a", title: "Supplier update", sourceId: "files:example" }, { id: "doc-b", title: "Second read", sourceId: "files:example" }],
+      }],
+    });
+    const reason = nodes.filter((node) => String(node.class).includes("watch-match-reason")).map((node) => node.text).join(" ");
+    expect(reason).toContain("Matched");
+    expect(nodes.find((node) => node.tag === "q" && String(node.class).includes("watch-match-document"))?.text).toBe("Supplier update");
+    // Dated by the change that matched, not by the document's own time.
+    expect(reason).toContain(`at ${new Date("2026-05-04T10:42:00.000Z").toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`);
+    expect(reason).toContain(`This watch looks for: ${WAKE_DISCLOSURE.interpretation}`);
+    expect(reason).not.toContain("Second read");
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Technical trace")).toBeTruthy();
+  });
+
+  test("the match reason claims no document it did not read, and needs no matched phrase", () => {
+    expect(watchMatchReason({ seq: 1, firedAt: "2026-05-04T09:15:00.000Z", documents: [] }, "a supplier is late"))
+      .toEqual({ document: null, at: Date.parse("2026-05-04T09:15:00.000Z"), condition: "a supplier is late" });
+    expect(watchMatchReason({ seq: 1, documents: [] }, null)).toBeNull();
+    expect(watchMatchReason({ seq: 1, documents: [{ id: "d", title: "  " }] }, "")).toBeNull();
   });
 
   test("a sent firing with no caught half still gets a row, and links to its audit", () => {
@@ -809,7 +935,7 @@ describe("one watch, one page", () => {
     const rows = nodes.filter((node) => String(node.props?.class).includes("privacy-subscription-firing-row"));
     expect(rows).toHaveLength(1);
     const links = nodes.filter((node) => node.tag === "a").map((node) => node.text.trim());
-    expect(links).toContain("Why it matched");
+    expect(links).toContain("Technical trace");
     expect(links).toContain("Delivery record");
     // Both records exist, so neither word is dimmed.
     expect(nodes.filter((node) => String(node.class).includes("watch-link--absent"))).toEqual([]);
@@ -819,7 +945,7 @@ describe("one watch, one page", () => {
 
   test("a firing without its sent record retains the explanation without a dead audit control", () => {
     const nodes = detail({ firings: [{ seq: 41, firedAt: 1_700_000_500_000, delivery: { kind: "agent-wake", delivered: 1 } }] });
-    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Why it matched")).toBeTruthy();
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Technical trace")).toBeTruthy();
     expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Delivery record")).toBeUndefined();
     expect(dimmed(nodes)).toHaveLength(0);
   });
@@ -827,7 +953,7 @@ describe("one watch, one page", () => {
   test("a sent-only firing retains its delivery record without guessing a matching explanation", () => {
     const nodes = detail({ egress: [{ id: "firing-example", createdAt: 1_700_000_500_000, deliveryStatus: "delivered" }] });
     expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Delivery record")).toBeTruthy();
-    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Why it matched")).toBeUndefined();
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Technical trace")).toBeUndefined();
     expect(dimmed(nodes)).toHaveLength(0);
   });
 
@@ -854,14 +980,14 @@ describe("one watch, one page", () => {
         onRemove: () => {},
       }),
     );
-    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Why it matched")).toBeTruthy();
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Technical trace")).toBeTruthy();
     expect(dimmed(nodes)).toEqual([]);
     expect(nodes.map((node) => node.text?.trim()).filter(Boolean)).not.toContain("Delivery record");
   });
 
   test("a firing with no sequence remains readable without a broken explanation link", () => {
     const nodes = detail({ firings: [{ firedAt: 1_700_000_500_000, delivery: { kind: "agent-wake", delivered: 1 } }] });
-    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Why it matched")).toBeUndefined();
+    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "Technical trace")).toBeUndefined();
     expect(nodes.map((node) => node.text).join(" ")).toContain("The watch condition was met");
   });
 
@@ -1032,6 +1158,43 @@ describe("watches the runtime is running", () => {
     expect(hrefs).toContain("/portal/watches/watch%2Fother%20example");
   });
 
+  test("puts what waits for the owner first, then the newest, whether paused or active", () => {
+    const at = (day: number) => `2026-05-${String(day).padStart(2, "0")}T09:00:00.000Z`;
+    const watches = [
+      { ...INSTALLED_WATCH_ENTRY, id: "watch-paused-old", status: "paused", addedAt: at(1) },
+      { ...INSTALLED_WATCH_ENTRY, id: "watch-active-new", status: "active", addedAt: at(20) },
+      { ...INSTALLED_WATCH_ENTRY, id: "watch-paused-mid", status: "paused", addedAt: at(10) },
+      { ...INSTALLED_WATCH_ENTRY, id: "watch-done", status: "retired", addedAt: at(25) },
+      {
+        ...INSTALLED_WATCH_ENTRY,
+        id: "watch-change",
+        status: "active",
+        addedAt: at(2),
+        instructionsChange: { id: "change-1", requestedAt: at(21) },
+      },
+    ];
+    expect(orderedInstalledWatches(watches).map((watch) => watch.id)).toEqual([
+      "watch-change",
+      "watch-active-new",
+      "watch-paused-mid",
+      "watch-paused-old",
+      "watch-done",
+    ]);
+    // The row that waits wears the attention mark instead of its status.
+    const nodes = expandToHostNodes(InstalledWatchList({ watches }));
+    const waiting = nodes.filter((node) => String(node.class).includes("watch-row-needs-decision"));
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0].props.href).toBe("/portal/watches/watch-change");
+    expect(nodes.filter((node) => node.class === "watch-needs-approval")).toHaveLength(1);
+  });
+
+  test("an announcement this build cannot read is no decision", () => {
+    expect(orderedInstalledWatches([
+      { ...INSTALLED_WATCH_ENTRY, id: "a", addedAt: "2026-05-02T09:00:00.000Z", instructionsChange: {} },
+      { ...INSTALLED_WATCH_ENTRY, id: "b", addedAt: "2026-05-01T09:00:00.000Z", instructionsChange: null },
+    ]).map((watch) => watch.id)).toEqual(["a", "b"]);
+  });
+
   test("orders needs-action watches first and finished watches last", () => {
     const watches = [
       { ...INSTALLED_WATCH_ENTRY, id: "watch-done", status: "retired" },
@@ -1110,7 +1273,7 @@ describe("watches the runtime is running", () => {
       firings: [],
       onRemove: vi.fn(),
     }));
-    const link = nodes.find((node) => node.text?.trim() === "View compilation transcript");
+    const link = nodes.find((node) => node.text?.trim() === "How it was compiled");
     expect(link?.props.href).toBe("/portal/watches/compiles/run-example");
     expect(link).toBeTruthy();
     expect(nodes.some((node) => node.class.includes("watch-settings-records"))).toBe(true);
@@ -1141,7 +1304,7 @@ describe("watches the runtime is running", () => {
   test("opens technical detail on its own debug screen without hiding activity in disclosures", () => {
     const nodes = expandToHostNodes(InstalledWatchDetail({watch: INSTALLED_WATCH, tab: "delivery", firings: [], onRemove: vi.fn()}));
     expect(nodes.some((node) => node.tag === "details")).toBe(false);
-    expect(nodes.find((node) => node.tag === "a" && node.text === "View technical definition")?.props.href)
+    expect(nodes.find((node) => node.tag === "a" && node.text === "Technical definition")?.props.href)
       .toContain(encodeURIComponent(INSTALLED_WATCH.id));
   });
 
@@ -1184,12 +1347,10 @@ describe("watches the runtime is running", () => {
     const text = nodes.map((node) => node.text).join(" ");
     expect(text).not.toContain("seq 87");
     expect(text).not.toContain("seq 91");
-    // The subject's own time is a column of its own, filled only on the row
-    // whose subject was dated somewhere else than when the watch noticed it.
-    const about = nodes
-      .filter((node) => node.class.includes("watch-firing-about"))
-      .map((node) => node.text.trim());
-    expect(about).toEqual([`About ${new Date("2026-03-01T12:00:00.000Z").toLocaleString()}`]);
+    // A row is dated once, by when the watch noticed the match; the subject's
+    // own older time is not offered as a second date that reads as the firing's.
+    expect(text).not.toContain(new Date("2026-03-01T12:00:00.000Z").toLocaleString());
+    expect(nodes.some((node) => String(node.class).includes("watch-firing-about"))).toBe(false);
   });
 
   test("a firing links out to what the watch read to decide it", () => {
