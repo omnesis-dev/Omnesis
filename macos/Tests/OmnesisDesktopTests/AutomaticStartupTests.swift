@@ -240,18 +240,112 @@ final class AutomaticStartupTests: XCTestCase {
         XCTAssertFalse(store.requiredSetupReady, "The remaining library prerequisites still need their own evidence")
     }
 
-    func testMountedStartupRowFollowsTheSystemSettingWithoutACheckButton() async throws {
-        var status = DesktopAutomaticStartup.Status.approvalRequired
-        var settingsOpened = 0
-        let flow = DesktopAutomaticStartup(read: { status }, register: {})
-        let store = DesktopStore(startRuntime: false, automaticStartup: flow, nativeOwnerVerified: true)
-        let hosting = NSHostingView(rootView: DesktopStartupPrerequisiteView(openLoginItems: { settingsOpened += 1 })
-            .environment(store).padding(24).omnesisTheme())
-        hosting.frame = NSRect(x: 0, y: 0, width: 600, height: 200)
+    private func host(_ view: some View, size: CGSize) -> (NSWindow, NSView) {
+        let hosting = NSHostingView(rootView: view.padding(24).omnesisTheme())
+        hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         window.makeKeyAndOrderFront(nil)
+        return (window, hosting)
+    }
+
+    private func wait(_ reason: String, _ condition: @MainActor () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { return XCTFail("Timed out waiting: \(reason)") }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
+    /// A store whose runtime never starts, so a retry fails fast, and whose foreground refresh comes from
+    /// `center` instead of the real application activation.
+    private func makeStore(_ flow: DesktopAutomaticStartup, center: NotificationCenter) -> DesktopStore {
+        DesktopStore(
+            startRuntime: false,
+            runtimeBridge: RuntimeBridge(preparation: { _ in throw URLError(.cannotConnectToHost) }),
+            automaticStartup: flow,
+            nativeOwnerVerified: true,
+            monitorPrerequisites: true,
+            monitoringIntervals: .init(collection: .seconds(3600), system: .seconds(3600)),
+            monitoringNotifications: center
+        )
+    }
+
+    func testSetupChecklistRegistersStartupOnlyFromTurnOnAndRechecksOnForeground() async throws {
+        var status = DesktopAutomaticStartup.Status.disabled
+        var registrations = 0
+        let flow = DesktopAutomaticStartup(read: { status }, register: { registrations += 1 })
+        let center = NotificationCenter()
+        let store = makeStore(flow, center: center)
+        store.backgroundStartupBlock = .helperUnavailable
+        let (window, hosting) = host(DesktopSetupReadinessView().environment(store), size: CGSize(width: 720, height: 560))
+        defer { window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait("the startup row reads the system setting") { flow.status == .disabled }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(registrations, 0, "Opening Setup never registers startup")
+
+        try DesktopAccessibilityDriver.press("background-retry-connection", in: hosting)
+        try await wait("the retry finishes") { !store.launchingRuntime }
+        XCTAssertEqual(registrations, 0, "A retry never registers startup")
+        XCTAssertFalse(flow.ready, "A retry is not evidence that startup changed")
+
+        try DesktopAccessibilityDriver.press("startup-enable", in: hosting)
+        try await wait("Turn On registers startup") { registrations == 1 }
+        XCTAssertFalse(flow.ready, "Registering is not approval: the row follows the system setting")
+
+        status = .enabled
+        center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await wait("a foreground refresh sees the approval") { flow.ready }
+        status = .disabled
+        center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await wait("a foreground refresh sees it turned off") { flow.status == .disabled }
+        XCTAssertEqual(registrations, 1, "Refreshing never registers startup")
+    }
+
+    func testSettingsStartupRowRegistersOnlyFromTurnOnAndApproveOnlyOpensLoginItems() async throws {
+        var status = DesktopAutomaticStartup.Status.approvalRequired
+        var registrations = 0
+        var loginItemsOpened = 0
+        let flow = DesktopAutomaticStartup(read: { status }, register: { registrations += 1 })
+        let center = NotificationCenter()
+        let store = makeStore(flow, center: center)
+        let (window, hosting) = host(
+            NavigationStack { DesktopGeneralSettingsView(openLoginItems: { loginItemsOpened += 1 }) }.environment(store),
+            size: CGSize(width: 760, height: 900)
+        )
+        defer { window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait("the startup row reads the system setting") { flow.status == .approvalRequired }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(registrations, 0, "Opening Settings never registers startup")
+
+        try DesktopAccessibilityDriver.press("startup-approve", in: hosting)
+        XCTAssertEqual(loginItemsOpened, 1)
+        XCTAssertEqual(registrations, 0, "Approve opens Login Items; only macOS grants the approval")
+        XCTAssertFalse(flow.ready, "Opening Login Items is not approval")
+
+        status = .disabled
+        center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await wait("a foreground refresh sees the new status") { flow.status == .disabled }
+        try await wait("the row offers Turn on") { (try? DesktopAccessibilityDriver.element("startup-enable", in: hosting)) != nil }
+        XCTAssertEqual(registrations, 0)
+        try DesktopAccessibilityDriver.press("startup-enable", in: hosting)
+        try await wait("Turn on registers startup") { registrations == 1 }
+        XCTAssertEqual(loginItemsOpened, 1)
+    }
+
+    func testStartupCardFollowsTheSystemSettingAndOpeningLoginItemsNeverRegisters() async throws {
+        var status = DesktopAutomaticStartup.Status.approvalRequired
+        var registrations = 0
+        var settingsOpened = 0
+        let flow = DesktopAutomaticStartup(read: { status }, register: { registrations += 1 })
+        let store = DesktopStore(startRuntime: false, automaticStartup: flow, nativeOwnerVerified: true)
+        let (window, hosting) = host(
+            DesktopStartupPrerequisiteView(openLoginItems: { settingsOpened += 1 }).environment(store),
+            size: CGSize(width: 600, height: 200)
+        )
         defer { window.close() }
         flow.refresh()
         try await Task.sleep(for: .milliseconds(100))
@@ -262,7 +356,8 @@ final class AutomaticStartupTests: XCTestCase {
         XCTAssertFalse(flow.ready, "Opening Login Items is not approval")
         status = .enabled
         try await Task.sleep(for: .seconds(4))
-        XCTAssertTrue(flow.ready, "The mounted row re-reads the system setting by itself")
+        XCTAssertTrue(flow.ready, "The mounted card re-reads the system setting by itself")
+        XCTAssertEqual(registrations, 0, "Mounting, re-reading and opening Login Items never register startup")
     }
 
     func testStartupRowRendersEachRequiredState() async throws {
