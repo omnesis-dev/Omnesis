@@ -137,10 +137,14 @@ struct DesktopRecordingReviewScope<Content: View>: View {
     var body: some View {
         content(DesktopRecordingReviewContent(
             state: flow.displayedState(api: store.api, afterRestore: afterRestore),
-            openPortal: { store.openPortal() },
-            check: { Task { await refresh() } }
+            openPortal: { store.openPortal() }
         ))
-        .task(id: store.apiContextEpoch) { await refresh() }
+        .task(id: store.apiContextEpoch) {
+            while !Task.isCancelled {
+                await refresh()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification, object: NSApp)) { _ in
             Task { await refresh() }
         }
@@ -160,35 +164,21 @@ struct DesktopRecordingReviewScope<Content: View>: View {
 struct DesktopRecordingReviewContent: View {
     let state: DesktopRecordingReviewFlow.State
     let openPortal: () -> Void
-    let check: () -> Void
     var body: some View {
         switch state {
-        case .hidden: EmptyView()
-        case .checking:
-            Label("Checking restored recording choices…", systemImage: "clock")
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+        case .hidden, .checking: EmptyView()
         case .required, .requiredUnverified, .unverified:
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                Text(state == .unverified ? "Recording review could not be checked" : "Restored recordings are paused")
-                    .font(DesktopDesignTokens.Typography.body.weight(.medium)).accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("recording-review-notice")
-                if state != .unverified {
-                    Text(
-                        "Review audio retention, transcription, and speaker processing in the web portal before resuming. Completed recordings remain available."
-                    )
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
-                if state == .unverified || state == .requiredUnverified {
-                    Text("Omnesis could not verify the current recording choices. Check again or review them in the web portal.")
-                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
-                HStack {
-                    Button("Open review in web portal", action: openPortal)
-                        .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("recording-review-portal")
-                    Button("Check again", action: check)
-                        .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("recording-review-check")
-                }
+            DesktopStatusCard(
+                kind: .attention,
+                title: state == .unverified ? "Omnesis couldn’t check your restored recordings" : "Restored recordings are paused",
+                message: state == .unverified
+                    ? "It tries again by itself. You can also review them in the web portal."
+                    : "Choose how recordings are kept and transcribed in the web portal before they resume. Finished recordings stay available."
+            ) {
+                Button("Review in web portal", action: openPortal)
+                    .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("recording-review-portal")
             }
+            .accessibilityIdentifier("recording-review-notice")
         }
     }
 }

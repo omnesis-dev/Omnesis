@@ -4,26 +4,39 @@
 import DesktopCore
 import SwiftUI
 
+/// Settings › Storage: how much room the library has, its size limit, how long each source's
+/// history is kept, and removing older history. The measurement stays current while shown.
 struct DesktopStorageView: View {
     let context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
     @State private var snapshot: DesktopStorageSnapshot?
     @State private var quota = ""
     @State private var noQuota = true
-    @State private var sourceId = ""
-    @State private var keepAllSourceHistory = true
-    @State private var retentionDays = "90"
-    @State private var confirmingRetention = false
+    @State private var retentionChange: RetentionChange?
     @State private var target = "backups"
     @State private var before = Calendar.current.date(byAdding: .month, value: -3, to: Date()) ?? Date()
     @State private var confirmingCleanup = false
     @State private var working = false
-    @State private var error: String?
+    @State private var problem: String?
+    @State private var notice: String?
+
+    /// A source's history choice waiting for confirmation.
+    struct RetentionChange: Identifiable, Equatable {
+        let sourceId: String
+        let name: String
+        let days: Int?
+        var id: String {
+            sourceId
+        }
+    }
+
+    static let retentionChoices: [Int?] = [nil, 30, 90, 180, 365]
+
     init(snapshot: DesktopStorageSnapshot? = nil, context: DesktopAPIContext? = nil) {
         self.context = context
         _snapshot = State(initialValue: snapshot)
         _noQuota = State(initialValue: snapshot?.policy.maxBytes == nil)
-        _quota = State(initialValue: snapshot?.policy.maxBytes.map { String(Double($0) / 1_073_741_824) } ?? "")
+        _quota = State(initialValue: snapshot?.policy.maxBytes.map { Self.gibibytes($0) } ?? "")
     }
 
     var body: some View {
@@ -33,147 +46,220 @@ struct DesktopStorageView: View {
     }
 
     private func content(recordingReview: DesktopRecordingReviewContent) -> some View {
-        Form {
+        DesktopSettingsPane {
             recordingReview
-
-            Section("Library storage") {
-                if let snapshot {
-                    Text(snapshot.pressure.message)
-                    if let bytes = snapshot.pressure.usageBytes {
-                        LabeledContent("Used", value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
-                    } else { LabeledContent("Used", value: "Not measured") }
-                    if let measured = snapshot.pressure.measuredAt {
-                        LabeledContent("Measured", value: Date(timeIntervalSince1970: measured / 1000).formatted())
+            usageCard
+            DesktopSection(title: "Size limit", footnote: "Omnesis always keeps some free space on the disk, with or without a limit.") {
+                DesktopRowGroup {
+                    DesktopSettingsRow(title: "Library size", detail: noQuota ? "Uses free disk space as needed." : "Pauses collection at this size.") {
+                        HStack(spacing: DesktopDesignTokens.Space.small) {
+                            if !noQuota {
+                                TextField("Library limit (GiB)", text: $quota)
+                                    .textFieldStyle(.roundedBorder).frame(width: 70).multilineTextAlignment(.trailing)
+                                Text("GB").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                            }
+                            Picker("Library size", selection: $noQuota) {
+                                Text("No limit").tag(true)
+                                Text("Limit").tag(false)
+                            }
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+                        }
                     }
-                    Toggle("Use available disk space without a library size limit", isOn: $noQuota)
-                    if !noQuota { TextField("Library limit (GiB)", text: $quota) }
-                    Button("Save storage limit") { context?.run { _ in await saveQuota() } }.accessibilityIdentifier("storage-save-limit")
-                        .disabled(working || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
-                } else { Text("Storage has not been measured.") }
-                Text("Disk safety reserves still apply. Removing original source files is never part of this cleanup.")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                Button("Refresh measurement") { context?.run { _ in await refresh(measure: true) } }.disabled(working)
+                }
+                if !noQuota, DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil {
+                    DesktopInlineNotice(tone: .error, text: "Enter a size in GB, for example 50.")
+                }
+                Button("Save limit") { context?.run { _ in await saveQuota() } }
+                    .buttonStyle(DesktopButtonStyle(primary: quotaChanged))
+                    .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
+                    .accessibilityIdentifier("storage-save-limit")
             }
             sourceRetention
-            Section("Remove older history") {
-                Picker("History", selection: $target) {
-                    Text("Backups").tag("backups")
-                    Text("Conversations").tag("conversations")
-                    Text("Background processing transcripts").tag("brain-transcripts")
-                }
-                DatePicker("Before", selection: $before, in: ...Date(), displayedComponents: .date)
-                Text(target == "backups" ? "The newest backup is always kept. Save a separate backup before removing older ones." :
-                    "This permanently removes older history. It cannot be undone.")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                Button("Review cleanup…", role: .destructive) { confirmingCleanup = true }.accessibilityIdentifier("storage-review-cleanup")
-                    .disabled(working || snapshot == nil)
-                ForEach(snapshot?.cleanupJobs ?? []) { job in
-                    VStack(alignment: .leading) {
-                        Text(job.outcome)
-                        if let message = job.error { Text(message).foregroundStyle(DesktopTheme.danger) }
-                        if job.active { Button("Cancel cleanup") { context?.run { _ in await cancel(job.id) } }.disabled(working) }
+            cleanupSection
+            if let notice { DesktopInlineNotice(tone: .success, text: notice) }
+            if let problem { DesktopInlineNotice(tone: .error, text: problem) }
+        }
+        .desktopSettingsKeepsCurrent(
+            every: { snapshot?.cleanupJobs.contains(where: \.active) == true ? .seconds(3) : .seconds(60) },
+            id: context?.id
+        ) { if !working { await refresh() } }
+        .confirmationDialog(
+            retentionChange?.days == nil ? "Keep all history from \(retentionChange?.name ?? "this source")?"
+                : "Remove history older than \(retentionChange.map { Self.label(days: $0.days) } ?? "")?",
+            isPresented: Binding(get: { retentionChange != nil }, set: { if !$0 { retentionChange = nil } }),
+            presenting: retentionChange
+        ) { change in
+            Button(change.days == nil ? "Keep everything" : "Remove older history", role: change.days == nil ? nil : .destructive) {
+                retentionChange = nil
+                context?.run { _ in await saveRetention(change) }
+            }
+            .accessibilityIdentifier("storage-confirm-retention")
+        } message: { change in
+            Text(change.days == nil
+                ? "Omnesis stops removing history from \(change.name). History already removed doesn’t come back."
+                : "Omnesis removes what it saved from \(change.name) older than \(Self.label(days: change.days)), now and from then on. The original app keeps its own copy. This can’t be undone.")
+        }
+        .confirmationDialog("Permanently remove older history?", isPresented: $confirmingCleanup) {
+            Button("Remove older history", role: .destructive) { context?.run { _ in await cleanup() } }
+                .accessibilityIdentifier("storage-confirm-cleanup")
+        } message: {
+            Text("Removes \(targetName) from before \(before.formatted(date: .abbreviated, time: .omitted)). The original apps keep their own copies. This can’t be undone.")
+        }
+    }
+
+    // MARK: Usage
+
+    @ViewBuilder
+    private var usageCard: some View {
+        if let snapshot {
+            let used = snapshot.pressure.usageBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+            let measured = snapshot.pressure.measuredAt.map {
+                Date(timeIntervalSince1970: $0 / 1000).formatted(.relative(presentation: .named))
+            }
+            let detail = [used.map { "Using \($0)" }, measured.map { "measured \($0)" }].compactMap(\.self).joined(separator: " · ")
+            switch snapshot.pressure.state {
+            case "normal":
+                DesktopStatusCard(kind: .ready, title: "There’s room for new information", message: detail.isEmpty ? nil : detail)
+                    .accessibilityIdentifier("storage-status")
+            case "warning":
+                DesktopStatusCard(kind: .attention, title: "Storage is running low", message: "Raise the limit or remove older history below.")
+                    .accessibilityIdentifier("storage-status")
+            case "blocked":
+                DesktopStatusCard(kind: .failed, title: "Collection is paused to protect storage", message: "Search still works. Raise the limit or remove older history below.")
+                    .accessibilityIdentifier("storage-status")
+            default:
+                DesktopStatusCard(kind: .working, title: "Measuring storage…", message: "This happens by itself in the background.")
+                    .accessibilityIdentifier("storage-status")
+            }
+        } else if problem == nil {
+            DesktopStatusCard(kind: .working, title: "Measuring storage…").accessibilityIdentifier("storage-status")
+        }
+    }
+
+    private var quotaChanged: Bool {
+        guard let snapshot else { return false }
+        if noQuota { return snapshot.policy.maxBytes != nil }
+        guard let bytes = DesktopStorageSnapshot.quotaBytes(gibibytes: quota) else { return true }
+        return bytes != snapshot.policy.maxBytes
+    }
+
+    // MARK: Source history
+
+    @ViewBuilder
+    private var sourceRetention: some View {
+        if !store.sources.isEmpty {
+            DesktopSection(title: "History from each source", footnote: "This changes only what Omnesis keeps. The original app or service is not touched.") {
+                DesktopRowGroup {
+                    ForEach(Array(store.sources.enumerated()), id: \.element.id) { index, source in
+                        if index > 0 { DesktopRowSeparator() }
+                        retentionRow(source)
                     }
                 }
             }
-            if let error { Text(error).foregroundStyle(DesktopTheme.danger) }
-            if working { ProgressView("Updating storage…") }
-        }.formStyle(.grouped)
-            .frame(maxWidth: DesktopDesignTokens.Layout.formWidth)
-            .frame(maxWidth: .infinity)
-            .task(id: context?.id) { if snapshot == nil { await refresh() } }
-            .onChange(of: sourceId) { _, _ in loadRetention() }
-            .confirmationDialog("Change saved source history?", isPresented: $confirmingRetention) {
-                Button(
-                    keepAllSourceHistory ? "Keep all new history" : "Remove older source history",
-                    role: keepAllSourceHistory ? nil : .destructive
-                ) {
-                    context?.run { _ in await saveRetention() }
-                }
-            } message: {
-                Text(keepAllSourceHistory ?
-                    "Future cleanup will keep all history from this source. Previously removed information is not restored." :
-                    "Omnesis will automatically remove information from this source older than \(retentionDays) days, including information already saved. Original source files stay in place. This cannot be undone.")
-            }
-            .task(id: snapshot?.cleanupJobs.contains(where: \.active) == true) {
-                while snapshot?.cleanupJobs.contains(where: \.active) == true {
-                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
-                    if !working { await refresh() }
-                }
-            }
-            .confirmationDialog("Permanently remove older history?", isPresented: $confirmingCleanup) {
-                Button("Remove older history", role: .destructive) { context?.run { _ in await cleanup() } }
-                    .accessibilityIdentifier("storage-confirm-cleanup")
-            } message: {
-                Text(
-                    "Remove \(target == "backups" ? "backups (keeping the newest)" : target == "conversations" ? "conversations" : "background processing transcripts") before \(before.formatted(date: .abbreviated, time: .omitted)). Your original source files stay in place."
-                )
-            }
-    }
-
-    private var sourceRetention: some View {
-        Section("Source history") {
-            Picker("Source", selection: $sourceId) {
-                Text("Choose a source").tag("")
-                ForEach(store.sources) { source in
-                    Text("\(store.descriptors.first(where: { $0.id == source.type })?.name ?? source.type) · \(source.accountId)")
-                        .tag(source.id)
-                }
-            }
-            if !sourceId.isEmpty {
-                Toggle("Keep all history from this source", isOn: $keepAllSourceHistory)
-                if !keepAllSourceHistory { TextField("Keep the latest number of days", text: $retentionDays) }
-                Text("Changing this applies to information saved in your library. It does not change the original service or its files.")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                Button("Review source history change…") { confirmingRetention = true }
-                    .disabled(working || snapshot == nil ||
-                        (!keepAllSourceHistory && DesktopStorageSnapshot.retentionDays(retentionDays) == nil))
-            }
         }
     }
 
-    private func loadRetention() {
-        let days = snapshot?.retention.first(where: { $0.sourceId == sourceId })?.maxAgeDays
-        keepAllSourceHistory = days == nil
-        retentionDays = String(days ?? 90)
+    private func retentionRow(_ source: DesktopSource) -> some View {
+        let descriptor = store.descriptors.first { $0.id == source.type }
+        let name = descriptor?.name ?? source.type
+        let current = snapshot?.retention.first { $0.sourceId == source.id }?.maxAgeDays
+        let choices = Self.retentionChoices.contains(current) ? Self.retentionChoices : Self.retentionChoices + [current]
+        return HStack(spacing: DesktopDesignTokens.Space.medium) {
+            DesktopIdentityIcon(art: descriptor?.art ?? DesktopIdentityArt(), size: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
+                Text(source.accountId).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+            }
+            Spacer()
+            Picker("Keep history from \(name)", selection: Binding(
+                get: { current },
+                set: { days in if days != current { retentionChange = RetentionChange(sourceId: source.id, name: name, days: days) } }
+            )) {
+                ForEach(choices, id: \.self) { days in Text(Self.label(days: days)).tag(days) }
+            }
+            .labelsHidden().frame(width: 150)
+            .disabled(working || snapshot == nil)
+            .accessibilityIdentifier("storage-retention-" + source.id)
+        }
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
     }
 
-    private func saveRetention() async {
-        guard let context, context.isCurrent, !sourceId.isEmpty else { return }
-        let days: Any
-        if keepAllSourceHistory { days = NSNull() }
-        else {
-            guard let value = DesktopStorageSnapshot.retentionDays(retentionDays) else { return }
-            days = value
+    static func label(days: Int?) -> String {
+        switch days {
+        case nil: "Keep everything"
+        case 30: "30 days"
+        case 90: "3 months"
+        case 180: "6 months"
+        case 365: "1 year"
+        case let value?: "\(value) days"
         }
-        working = true
+    }
+
+    // MARK: Cleanup
+
+    private var targetName: String {
+        switch target {
+        case "backups": "backups (the newest one stays)"
+        case "conversations": "conversations"
+        default: "background notes"
+        }
+    }
+
+    private var cleanupSection: some View {
+        DesktopSection(title: "Remove older history") {
+            DesktopRowGroup {
+                DesktopSettingsRow(title: "What to remove") {
+                    Picker("History", selection: $target) {
+                        Text("Backups").tag("backups")
+                        Text("Conversations").tag("conversations")
+                        Text("Background notes").tag("brain-transcripts")
+                    }
+                    .labelsHidden().frame(width: 180)
+                }
+                DesktopRowSeparator()
+                DesktopSettingsRow(title: "Older than") {
+                    DatePicker("Before", selection: $before, in: ...Date(), displayedComponents: .date).labelsHidden()
+                }
+                ForEach(snapshot?.cleanupJobs ?? []) { job in
+                    DesktopRowSeparator()
+                    DesktopSettingsRow(
+                        title: job.active ? "Removing history…" : job.error == nil && !job.hasPendingRemoval && job.state == "completed" ? "Cleanup finished" : "Cleanup stopped",
+                        detail: job.outcome,
+                        status: job.active ? (.working, "Running") : job.state == "completed" && !job.hasPendingRemoval ? (.ready, "Done") : (.attention, "Stopped")
+                    ) {
+                        if job.active {
+                            Button("Stop") { context?.run { _ in await cancel(job.id) } }.disabled(working)
+                        }
+                    }
+                }
+            }
+            Button("Review cleanup…", role: .destructive) { confirmingCleanup = true }
+                .disabled(working || snapshot == nil)
+                .accessibilityIdentifier("storage-review-cleanup")
+        }
+    }
+
+    // MARK: Requests
+
+    private static func gibibytes(_ bytes: Int64) -> String {
+        let value = Double(bytes) / 1_073_741_824
+        return value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
+    }
+
+    private func refresh() async {
+        guard let context, context.isCurrent else { return }
         do {
-            snapshot = try await context.request("PATCH", "admin/storage/retention", body: ["sourceId": sourceId, "maxAgeDays": days])
-            error = nil
-        } catch { self.error = error.localizedDescription }
-        working = false
-    }
-
-    private func refresh(measure: Bool = false) async {
-        guard let context, context.isCurrent else { error = "Connect to your library first."
-            return
-        }
-        working = true
-        defer { working = false }
-        do {
-            let result: DesktopStorageSnapshot = try await context.request(
-                measure ? "POST" : "GET",
-                measure ? "admin/storage/refresh" : "admin/storage",
-                body: measure ? [:] : nil
-            )
-            let initial = snapshot == nil
-            if initial || measure {
+            let result: DesktopStorageSnapshot = try await context.request("GET", "admin/storage")
+            guard context.isCurrent else { return }
+            if snapshot == nil || !quotaChanged {
                 noQuota = result.policy.maxBytes == nil
-                if let bytes = result.policy.maxBytes { quota = String(Double(bytes) / 1_073_741_824) }
+                if let bytes = result.policy.maxBytes { quota = Self.gibibytes(bytes) }
             }
             snapshot = result
-            if initial, !sourceId.isEmpty { loadRetention() }
-            error = nil
-        } catch { self.error = error.localizedDescription }
+            problem = nil
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t measure storage. It will try again shortly.")
+        }
     }
 
     private func saveQuota() async {
@@ -185,11 +271,30 @@ struct DesktopStorageView: View {
             value = bytes
         }
         working = true
+        defer { working = false }
         do {
             snapshot = try await context.request("PATCH", "admin/storage/policy", body: ["maxBytes": value])
-            error = nil
-        } catch { self.error = error.localizedDescription }
-        working = false
+            notice = noQuota ? "The library can use free disk space as needed." : "Limit saved."
+            problem = nil
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t save the limit. Try again.")
+        }
+    }
+
+    private func saveRetention(_ change: RetentionChange) async {
+        guard let context, context.isCurrent else { return }
+        working = true
+        defer { working = false }
+        do {
+            snapshot = try await context.request(
+                "PATCH", "admin/storage/retention",
+                body: ["sourceId": change.sourceId, "maxAgeDays": change.days.map { $0 as Any } ?? NSNull()]
+            )
+            notice = change.days == nil ? "Omnesis keeps everything from \(change.name)." : "Omnesis keeps \(Self.label(days: change.days)) from \(change.name)."
+            problem = nil
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t change how long \(change.name) history is kept. Try again.")
+        }
     }
 
     private func cleanup() async {
@@ -199,24 +304,24 @@ struct DesktopStorageView: View {
             var body: [String: Any] = ["target": target, "before": DesktopStorageSnapshot.cutoff(before)]
             if target == "backups" { body["keepNewest"] = true }
             let _: JobReply = try await context.request("POST", "admin/storage/cleanup/jobs", body: body)
-            error = nil
-        } catch { self.error = error.localizedDescription }
+            problem = nil
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "The cleanup didn’t start. Try again.")
+        }
         working = false
-        let operationError = error
         await refresh()
-        if let operationError { error = operationError }
     }
 
     private func cancel(_ id: String) async {
         guard let context, context.isCurrent else { return }
         working = true
-        do { let _: JobReply = try await context.request("POST", "admin/storage/cleanup/jobs/\(id)/cancel", body: [:])
-            error = nil
-        } catch { self.error = error.localizedDescription }
+        do {
+            let _: JobReply = try await context.request("POST", "admin/storage/cleanup/jobs/\(id)/cancel", body: [:])
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t stop the cleanup. Try again.")
+        }
         working = false
-        let operationError = error
         await refresh()
-        if let operationError { error = operationError }
     }
 
     private struct JobReply: Decodable { let job: DesktopStorageSnapshot.CleanupJob }

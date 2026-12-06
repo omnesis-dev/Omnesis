@@ -100,15 +100,6 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    private func text(_ expected: String, in root: NSView) throws -> DesktopAccessibilityDriver.Element {
-        let matches = try DesktopAccessibilityDriver.elements(in: root).filter {
-            $0.accessibilityRole() == .staticText &&
-                ($0.accessibilityTextValue() == expected || $0.accessibilityLabel() == expected)
-        }
-        XCTAssertEqual(matches.count, 1, "The complete expected message must have one native text element")
-        return try XCTUnwrap(matches.first)
-    }
-
     private func reveal(
         _ element: DesktopAccessibilityDriver.Element, in scroll: NSScrollView, window: NSWindow, pixel: CGFloat
     ) async throws {
@@ -128,14 +119,13 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
         )
     }
 
-    func testBackupsMemoryAndStorageKeepReadOnlyContentReachableAtDeclaredMinimumInBothAppearances() async throws {
+    func testBackupsPerformanceAndStorageKeepReadOnlyContentReachableAtDeclaredMinimumInBothAppearances() async throws {
         let fixture = try await ScriptedAgentFixture.start(scriptName: "api-context-fixture.mjs")
         defer { fixture.stop() }
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
         let exportError = "An invented export could not finish. The existing completed copies are still available."
         let cleanupError = "An invented cleanup could not finish. Your original source files remain unchanged."
-        let recoveryError = try XCTUnwrap(BridgeLaunchError.notRunning.errorDescription)
         let artifacts: [[String: Any]] = [
             [
                 "id": String(repeating: "a", count: 64),
@@ -190,6 +180,7 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
             "GET /admin/config": ["body": ["config": ["gateway": ["memoryLimitMb": 2048, "analyticsMemoryLimitMb": 512]]]],
             "GET /admin/process-vitals": ["body": ["memory": ["current": ["rssBytes": 314_572_800]]]],
             "GET /admin/storage": ["body": storage],
+            "GET /admin/lab": ["status": 404, "body": ["error": "Not found"]],
             "GET /admin/recordings/restore-review": ["body": [
                 "reviewRequired": false,
                 "hasPendingChunks": false,
@@ -226,7 +217,7 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                 let appearance = try XCTUnwrap(window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]))
                 let pixel = 1 / window.backingScaleFactor
                 XCTAssertEqual(hosting.bounds.size, NSSize(width: 640, height: 500))
-                for (title, tab) in [("Backups", "backups"), ("Memory", "memory"), ("Storage", "storage")] {
+                for (title, tab) in [("Backups", "backups"), ("Performance", "memory"), ("Storage", "storage")] {
                     let tabs = try DesktopAccessibilityDriver.elements(in: hosting).filter {
                         ($0.accessibilityRole() == .button || $0.accessibilityRole() == .radioButton) && $0.hasAccessibleName(title)
                     }
@@ -235,19 +226,21 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                     XCTAssertTrue(button.isAccessibilityEnabled())
                     self.contains(button.accessibilityFrame(), in: window.frame, pixel: pixel)
                     XCTAssertTrue(button.accessibilityPerformPress())
+                    let artifactMenus = artifacts.compactMap { $0["id"] as? String }.map { "backup-actions-" + $0 }
                     try await self.wait {
                         guard store.settingsTab == tab else { return false }
                         switch tab {
                         case "backups":
-                            return (try? DesktopAccessibilityDriver.contains(exportError, in: hosting)) == true &&
-                                (try? DesktopAccessibilityDriver.element("recovery-copy-error", in: hosting)) != nil &&
-                                (try? DesktopAccessibilityDriver.element("backup-create", in: hosting).isAccessibilityEnabled()) == true
+                            return (try? DesktopAccessibilityDriver.element("backup-create", in: hosting).isAccessibilityEnabled()) == true &&
+                                artifactMenus.allSatisfy { (try? DesktopAccessibilityDriver.element($0, in: hosting)) != nil }
                         case "memory":
-                            return (try? DesktopAccessibilityDriver.element("memory-save", in: hosting).isAccessibilityEnabled()) == true
+                            return (try? DesktopAccessibilityDriver.element("memory-save", in: hosting).isAccessibilityEnabled()) == true &&
+                                (try? DesktopAccessibilityDriver.contains(
+                                    ByteCountFormatter.string(fromByteCount: 314_572_800, countStyle: .memory), in: hosting
+                                )) == true
                         default:
-                            return (try? DesktopAccessibilityDriver.contains(cleanupError, in: hosting)) == true &&
-                                (try? DesktopAccessibilityDriver.element("storage-save-limit", in: hosting).isAccessibilityEnabled()) ==
-                                true
+                            return (try? DesktopAccessibilityDriver.contains("Cleanup stopped", in: hosting)) == true &&
+                                (try? DesktopAccessibilityDriver.element("storage-save-limit", in: hosting)) != nil
                         }
                     }
                     let scroll = try self.visibleScroll(in: hosting, window: window)
@@ -258,41 +251,29 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                         let create = try DesktopAccessibilityDriver.element("backup-create", in: hosting)
                         XCTAssertTrue(create.isAccessibilityEnabled())
                         self.contains(create.accessibilityFrame(), in: viewport, pixel: pixel)
-                        try self.contains(self.text(exportError, in: hosting).accessibilityFrame(), in: viewport, pixel: pixel)
+                        // A failed export is explained on the export page, not on the Backups status card.
+                        XCTAssertFalse(try DesktopAccessibilityDriver.contains(exportError, in: hosting))
                     } else if tab == "memory" {
-                        let reading = ByteCountFormatter.string(fromByteCount: 314_572_800, countStyle: .memory)
-                        XCTAssertTrue(try DesktopAccessibilityDriver.contains(reading, in: hosting))
-                        let automatic = try self.control("Choose the library memory budget automatically", role: .checkBox, in: hosting)
-                        self.contains(automatic.accessibilityFrame(), in: viewport, pixel: pixel)
+                        let usage = try DesktopAccessibilityDriver.element("memory-usage", in: hosting)
+                        self.contains(usage.accessibilityFrame(), in: viewport, pixel: pixel)
                     } else {
-                        try self.contains(
-                            self.text(snapshot.pressure.message, in: hosting).accessibilityFrame(),
-                            in: viewport,
-                            pixel: pixel
-                        )
-                        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Recording review could not be checked", in: hosting))
+                        let status = try DesktopAccessibilityDriver.element("storage-status", in: hosting)
+                        self.contains(status.accessibilityFrame(), in: viewport, pixel: pixel)
+                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Collection is paused to protect storage", in: hosting))
+                        XCTAssertFalse(try DesktopAccessibilityDriver.contains("couldn’t check your restored recordings", in: hosting))
                     }
                     try await DesktopSnapshotRenderer.captureOwnedWindow(
                         window, output: output, name: "settings-minimum-remaining-" + tab + "-top", appearance: appearance,
                         requireActive: true
                     )
                     if tab == "backups" {
-                        let copies = try DesktopAccessibilityDriver.elements(in: hosting).filter {
-                            $0.accessibilityRole() == .button && $0.hasAccessibleName("Save a copy…")
+                        for identifier in artifactMenus {
+                            let menu = try DesktopAccessibilityDriver.element(identifier, in: hosting)
+                            XCTAssertTrue(menu.isAccessibilityEnabled())
+                            try await self.reveal(menu, in: scroll, window: window, pixel: pixel)
                         }
-                        XCTAssertEqual(copies.count, 2, "Both real catalog rows must be rendered")
-                        for copy in copies {
-                            XCTAssertTrue(copy.isAccessibilityEnabled())
-                            try await self.reveal(copy, in: scroll, window: window, pixel: pixel)
-                        }
-                        let readable = try self.control("Save readable export…", role: .button, in: hosting)
-                        XCTAssertTrue(readable.isAccessibilityEnabled())
-                        try await self.reveal(readable, in: scroll, window: window, pixel: pixel)
                     } else if tab == "memory" {
-                        for (label, value) in [
-                            ("Library budget (MiB, at least 256)", "2048"),
-                            ("Analytics budget (MiB, at least 256)", "512"),
-                        ] {
+                        for (label, value) in [("Library limit (MiB)", "2048"), ("Charts limit (MiB)", "512")] {
                             let field = try self.control(label, role: .textField, in: hosting)
                             XCTAssertEqual(field.accessibilityTextValue(), value)
                             try await self.reveal(field, in: scroll, window: window, pixel: pixel)
@@ -310,25 +291,17 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                     try await self.scroll(scroll, toEnd: true, pixel: pixel)
                     let endViewport = window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
                     if tab == "backups" {
-                        let unavailable = try DesktopAccessibilityDriver.element("recovery-copy-error", in: hosting)
-                        XCTAssertEqual(unavailable.accessibilityTextValue() ?? unavailable.accessibilityLabel(), recoveryError)
-                        self.contains(unavailable.accessibilityFrame(), in: endViewport, pixel: pixel)
-                        let refresh = try DesktopAccessibilityDriver.element("refresh-recovery-copies", in: hosting)
-                        XCTAssertTrue(refresh.isAccessibilityEnabled())
-                        self.contains(refresh.accessibilityFrame(), in: endViewport, pixel: pixel)
+                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Recovery copies", in: hosting))
+                        XCTAssertNil(try? DesktopAccessibilityDriver.element("refresh-recovery-copies", in: hosting))
+                        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Restore from a backup", in: hosting), "Joined Macs cannot restore")
                     } else if tab == "memory" {
                         let save = try DesktopAccessibilityDriver.element("memory-save", in: hosting)
                         XCTAssertTrue(save.isAccessibilityEnabled())
                         self.contains(save.accessibilityFrame(), in: endViewport, pixel: pixel)
-                        let refresh = try self.control("Refresh memory reading", role: .button, in: hosting)
-                        self.contains(refresh.accessibilityFrame(), in: endViewport, pixel: pixel)
+                        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Refresh memory reading", in: hosting))
                     } else {
-                        try self.contains(self.text(cleanupError, in: hosting).accessibilityFrame(), in: endViewport, pixel: pixel)
-                        XCTAssertTrue(try DesktopAccessibilityDriver.contains(
-                            "Cleanup complete. 2 removed, 1 kept for safety.",
-                            in: hosting
-                        ))
-                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Cleanup failed. 0 removed before it stopped.", in: hosting))
+                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Cleanup finished", in: hosting))
+                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Cleanup stopped", in: hosting))
                         XCTAssertFalse(try DesktopAccessibilityDriver.contains("Removing history…", in: hosting))
                     }
                     self.contains(button.accessibilityFrame(), in: window.frame, pixel: pixel)

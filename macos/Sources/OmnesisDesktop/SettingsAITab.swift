@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Omnesis
+import SwiftUI
+
+/// A page the AI tab opens inside the window.
+enum DesktopAIRoute: Hashable, Identifiable {
+    case capability(String)
+    case provider(DesktopAIProvider)
+    case instructions
+
+    var id: String {
+        switch self {
+        case .capability(let role): "capability-" + role
+        case .provider(let provider): "provider-" + provider.id
+        case .instructions: "instructions"
+        }
+    }
+}
+
+/// Settings › AI: whether Omnesis can answer, what each kind of AI work uses, and the services to
+/// connect.
+struct DesktopModelsView: View {
+    @Environment(DesktopStore.self) private var store
+    @State private var model: DesktopAISettingsModel
+    @State private var route: DesktopAIRoute?
+    @State private var working = false
+    @State private var problem: String?
+    private let loadModels: Bool
+
+    init(
+        initialOverview: ModelsOverview? = nil,
+        initialCredentials: [ModelCredentialEntry] = [],
+        loadModels: Bool = true,
+        context: DesktopAPIContext? = nil
+    ) {
+        _model = State(initialValue: DesktopAISettingsModel(context: context, overview: initialOverview, credentials: initialCredentials))
+        self.loadModels = loadModels
+    }
+
+    var body: some View {
+        DesktopSettingsPane {
+            hero
+            if let overview = model.overview {
+                let ready = model.readiness?.state == .ready
+                if !ready { providers(overview, title: "Connect a service you already use") }
+                capabilities(overview)
+                if ready { providers(overview, title: "AI services") }
+                DesktopSection(title: "Standing instructions") {
+                    DesktopRowGroup {
+                        DesktopListRow(
+                            title: "Instructions for every answer",
+                            detail: "Tell Omnesis about you and how you like answers written.",
+                            art: DesktopIdentityArt(symbol: "text.quote")
+                        ) { route = .instructions }
+                            .accessibilityIdentifier("ai-instructions")
+                    }
+                }
+            } else if model.loadProblem == nil {
+                DesktopLoadingRows(count: 3)
+            }
+        }
+        .desktopPage(item: $route) { destination($0) }
+        .desktopSettingsKeepsCurrent(every: { model.hasDownloads ? .seconds(1) : .seconds(30) }, id: model.context?.id) {
+            if loadModels { await model.load() }
+        }
+        .onAppear { model.observe = { [weak store] in store?.observeModelOverview($0) } }
+    }
+
+    // MARK: Hero
+
+    @ViewBuilder
+    private var hero: some View {
+        let restored = store.reviewModelsAfterRestore
+        if let readiness = model.readiness {
+            switch readiness.state {
+            case .ready:
+                DesktopStatusCard(
+                    kind: .ready,
+                    title: "Omnesis can answer questions",
+                    message: "Using \(readiness.model) via \(readiness.provider)",
+                    icon: AnyView(DesktopProviderMark(brandId: readiness.brandId, size: 40, context: model.context))
+                ) {
+                    Button("Change") { route = .capability("agent") }.accessibilityIdentifier("ai-hero-change")
+                }
+                .accessibilityIdentifier("ai-hero")
+            case .unavailable:
+                DesktopStatusCard(
+                    kind: .attention,
+                    title: "Omnesis can’t answer right now",
+                    message: "\(readiness.model) via \(readiness.provider) isn’t responding. Choose another model or reconnect the service."
+                ) {
+                    Button("Choose another") { route = .capability("agent") }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("ai-hero-change")
+                }
+                .accessibilityIdentifier("ai-hero")
+            case .chooseChatGPTModel:
+                DesktopStatusCard(
+                    kind: .attention,
+                    title: "Finish setting up ChatGPT",
+                    message: problem ?? "You’re signed in. Use ChatGPT to answer your questions."
+                ) {
+                    Button(working ? "Setting up…" : "Use ChatGPT") {
+                        model.context?.run { _ in await useChatGPT() }
+                    }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(working)
+                    .accessibilityIdentifier("ai-hero-use-chatgpt")
+                }
+                .accessibilityIdentifier("ai-hero")
+            case .notSet:
+                DesktopStatusCard(
+                    kind: .attention,
+                    title: "Choose an AI model to get answers",
+                    message: restored
+                        ? "Your services were kept after restoring. Choose which one answers your questions."
+                        : "Search works without one. Connect a service you already use below."
+                )
+                .accessibilityIdentifier("ai-hero")
+            }
+        } else if let problem = model.loadProblem {
+            DesktopStatusCard(kind: .attention, title: "AI settings aren’t available right now", message: problem)
+                .accessibilityIdentifier("ai-hero")
+        } else {
+            DesktopStatusCard(kind: .working, title: "Checking your AI setup…").accessibilityIdentifier("ai-hero")
+        }
+    }
+
+    private func useChatGPT() async {
+        working = true
+        defer { working = false }
+        do {
+            try await model.useChatGPT()
+            problem = nil
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t start using ChatGPT. Try again.")
+        }
+    }
+
+    // MARK: Sections
+
+    private func providers(_ overview: ModelsOverview, title: String) -> some View {
+        DesktopSection(title: title) {
+            DesktopTileGrid(minimum: 150) {
+                ForEach(DesktopAIProviderCatalog.featured(
+                    overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
+                )) { provider in
+                    DesktopAIProviderTile(provider: provider, context: model.context) { route = .provider(provider) }
+                }
+            }
+        }
+    }
+
+    private func capabilities(_ overview: ModelsOverview) -> some View {
+        DesktopSection(title: "What AI does in Omnesis") {
+            DesktopTileGrid(minimum: 220) {
+                ForEach(DesktopAIRolePresentation.visible(overview)) { capability in
+                    DesktopAICapabilityCard(capability: capability, overview: overview, context: model.context) {
+                        route = .capability(capability.role)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Pages
+
+    @ViewBuilder
+    private func destination(_ route: DesktopAIRoute) -> some View {
+        switch route {
+        case .capability(let role): DesktopModelCapabilityPage(role: role, model: model)
+        case .provider(let provider): DesktopAIProviderPage(provider: provider, model: model)
+        case .instructions: DesktopStandingInstructionsPage(context: model.context)
+        }
+    }
+}
+
+/// The page for one AI service, chosen by how it connects.
+struct DesktopAIProviderPage: View {
+    let provider: DesktopAIProvider
+    let model: DesktopAISettingsModel
+
+    var body: some View {
+        switch provider.kind {
+        case .chatGPT: DesktopChatGPTSignInPage(model: model)
+        case .credential(let fileKey): DesktopAIKeyPage(provider: provider, target: .credential(fileKey), model: model)
+        case .preset(let id): DesktopAIKeyPage(provider: provider, target: .preset(id), model: model)
+        case .local: DesktopAILocalModelsPage(model: model, title: provider.name)
+        case .more: DesktopAIMoreServicesPage(model: model)
+        }
+    }
+}
+
+/// A tile for an AI service: its mark, name, how it connects, and a check once connected.
+struct DesktopAIProviderTile: View {
+    let provider: DesktopAIProvider
+    var context: DesktopAPIContext?
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                HStack(alignment: .top) {
+                    DesktopProviderMark(brandId: provider.brandId, symbol: provider.symbol, size: 32, context: context)
+                    Spacer()
+                    if provider.connected {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(DesktopTheme.success)
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                }
+                Text(provider.name).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
+                Text(provider.connected ? "Connected" : provider.detail)
+                    .font(DesktopDesignTokens.Typography.metadata)
+                    .foregroundStyle(provider.connected ? DesktopTheme.success : DesktopTheme.secondary)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+            .padding(DesktopDesignTokens.Space.medium)
+            .background(hovered ? DesktopTheme.hover : DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
+                .strokeBorder(provider.connected ? DesktopTheme.success.opacity(0.45) : DesktopTheme.border))
+            .contentShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityLabel(provider.connected ? "\(provider.name), connected" : provider.name)
+        .accessibilityIdentifier("ai-provider-" + provider.id)
+    }
+}
+
+/// One kind of AI work: what it does, whether it is set up, and the model it uses.
+struct DesktopAICapabilityCard: View {
+    let capability: CapabilityMeta
+    let overview: ModelsOverview
+    var context: DesktopAPIContext?
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let presentation = DesktopAIRolePresentation.presentation(for: capability)
+        let display = overview.assignmentDisplays[capability.role]
+        let configured = display?.configured == true
+        let status: (DesktopStatusKind, String) = !configured ? (.off, "Not set up")
+            : display?.available == true ? (.ready, "Ready") : (.attention, "Not responding")
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                HStack(alignment: .top) {
+                    Image(systemName: presentation.symbol).font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DesktopTheme.accent)
+                        .frame(width: 30, height: 30)
+                        .background(DesktopTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
+                    Spacer()
+                    DesktopStatusBadge(kind: status.0, label: status.1, compact: true)
+                }
+                Text(presentation.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                Text(presentation.detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Rectangle().fill(DesktopTheme.separator).frame(height: 1)
+                HStack(spacing: 6) {
+                    if let display, configured {
+                        DesktopProviderMark(brandId: display.providerId, size: 16, context: context)
+                        Text(DesktopAIProviderCatalog.plainModelName(display.modelName))
+                            .font(DesktopDesignTokens.Typography.metadata.weight(.medium)).lineLimit(1)
+                        Text(DesktopAIProviderCatalog.plainProviderName(display.providerLabel))
+                            .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                    } else {
+                        Text("Choose a model").font(DesktopDesignTokens.Typography.metadata.weight(.medium))
+                            .foregroundStyle(DesktopTheme.accent)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 148, alignment: .topLeading)
+            .padding(DesktopDesignTokens.Space.regular)
+            .background(hovered ? DesktopTheme.hover : DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+            .contentShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(presentation.title), \(status.1)")
+        .accessibilityIdentifier("model-capability-" + capability.role)
+    }
+}
+
+#Preview("AI · Light") {
+    DesktopModelsView(loadModels: false).environment(DesktopStore.preview()).environment(\.desktopAppearanceOverride, .light)
+        .frame(width: 860, height: 700)
+}
+
+#Preview("AI · Dark") {
+    DesktopModelsView(loadModels: false).environment(DesktopStore.preview()).environment(\.desktopAppearanceOverride, .dark)
+        .frame(width: 860, height: 700)
+}

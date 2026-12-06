@@ -157,13 +157,11 @@ final class DesktopOnboardingUXTests: XCTestCase {
                 DesktopModelsView(initialOverview: overview, loadModels: false, context: store.apiContext).environment(store),
                 restored ? "models-restored" : "models-fresh"
             ) { view in
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Choose how Omnesis answers", in: view))
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("usage charges", in: view))
-                XCTAssertEqual(try DesktopAccessibilityDriver.contains("After restoring", in: view), restored)
-                XCTAssertEqual(
-                    try DesktopAccessibilityDriver.contains("Choose which models to use", in: view),
-                    restored,
-                    "A fresh setup with no usable models should lead with connecting one, not an empty model picker"
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Choose an AI model to get answers", in: view))
+                XCTAssertEqual(try DesktopAccessibilityDriver.contains("kept after restoring", in: view), restored)
+                XCTAssertFalse(
+                    try DesktopAccessibilityDriver.contains("Omnesis can answer questions", in: view),
+                    "Neither a fresh nor a restored library turns a model on by itself"
                 )
             }
         }

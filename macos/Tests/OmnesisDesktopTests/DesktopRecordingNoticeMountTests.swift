@@ -122,13 +122,12 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
             try await wait(.notice) {
                 (try? DesktopAccessibilityDriver.element("recording-review-notice", in: hosting)) != nil
             }
-            let notice = try DesktopAccessibilityDriver.element("recording-review-notice", in: hosting)
-            XCTAssertEqual(notice.accessibilityTextValue() ?? notice.accessibilityLabel(), "Restored recordings are paused")
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Restored recordings are paused", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains(
-                "Review audio retention, transcription, and speaker processing in the web portal before resuming. Completed recordings remain available.",
+                "Choose how recordings are kept and transcribed in the web portal before they resume. Finished recordings stay available.",
                 in: hosting
             ))
-            XCTAssertTrue(try DesktopAccessibilityDriver.element("recording-review-check", in: hosting).isAccessibilityEnabled())
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("recording-review-check", in: hosting), "Checking again needs no button")
             XCTAssertTrue(try DesktopAccessibilityDriver.element("recording-review-portal", in: hosting).isAccessibilityEnabled())
             XCTAssertTrue(store.apiContext === context && context.isCurrent)
             XCTAssertEqual(store.apiContextEpoch, epoch)
@@ -299,7 +298,7 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
                     "The library has passed its startup and encryption checks. Review Sources and resume only the connections you want to collect from.",
                     "Your model connections are kept. Choose which models may use your restored information in Settings.",
                     "Restored recordings are paused",
-                    "Review audio retention, transcription, and speaker processing in the web portal before resuming. Completed recordings remain available.",
+                    "Choose how recordings are kept and transcribed in the web portal before they resume. Finished recordings stay available.",
                     "Automatic deletion stays paused until you review storage and retention choices.",
                 ] {
                     let text = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: hosting).first {
@@ -308,7 +307,7 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
                     self.restoreContains(text.accessibilityFrame(), in: clip, pixel: pixel)
                 }
                 var modelsFrame: NSRect?
-                for title in ["Review models", "Review storage and retention", "Open review in web portal", "Check again"] {
+                for title in ["Review models", "Review storage and retention", "Review in web portal"] {
                     let matches = try DesktopAccessibilityDriver.elements(in: hosting).filter {
                         $0.accessibilityRole() == .button && $0.hasAccessibleName(title)
                     }

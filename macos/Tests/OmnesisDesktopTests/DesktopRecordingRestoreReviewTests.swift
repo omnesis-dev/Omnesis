@@ -208,7 +208,7 @@ final class DesktopRecordingRestoreReviewTests: XCTestCase {
         try await check(flow, api: api)
         var opens = 0
         try await DesktopSnapshotRenderer.render(
-            DesktopRecordingReviewContent(state: flow.state, openPortal: { opens += 1 }, check: {}),
+            DesktopRecordingReviewContent(state: flow.state, openPortal: { opens += 1 }),
             name: "restored-recordings-required",
             size: CGSize(width: 620, height: 240)
         ) { view in
@@ -223,12 +223,12 @@ final class DesktopRecordingRestoreReviewTests: XCTestCase {
         let flow = DesktopRecordingReviewFlow(), api = try api()
         try await check(flow, api: api, restore: true, status: 404, json: "{}")
         try await DesktopSnapshotRenderer.render(
-            DesktopRecordingReviewContent(state: flow.state, openPortal: {}, check: {}),
+            DesktopRecordingReviewContent(state: flow.state, openPortal: {}),
             name: "restored-recordings-unverified",
             size: CGSize(width: 620, height: 220)
         ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Recording review could not be checked", in: view))
-            XCTAssertNotNil(try DesktopAccessibilityDriver.element("recording-review-check", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis couldn’t check your restored recordings", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("recording-review-check", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Restored recordings are paused", in: view))
         }
     }

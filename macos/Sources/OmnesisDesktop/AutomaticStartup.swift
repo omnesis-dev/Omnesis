@@ -124,13 +124,14 @@ struct DesktopAutomaticStartupView: View {
                     .accessibilityIdentifier("startup-enable")
             case .needsCheck: Text("Checking automatic startup…").font(DesktopDesignTokens.Typography.secondary)
             case .unavailable:
-                Text("This copy could not verify automatic startup. Reopen the installed Omnesis app, then check again.")
+                Text("This copy of Omnesis can’t turn on automatic startup. Open Omnesis from your Applications folder.")
                     .font(DesktopDesignTokens.Typography.secondary)
             }
             if flow.working { ProgressView("Requesting automatic startup…").controlSize(.small) }
-            if let error = flow.error { Text(error).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.danger) }
-            Button("Check again") { flow.refresh() }.buttonStyle(DesktopButtonStyle()).disabled(flow.working)
-                .accessibilityIdentifier("startup-check")
+            if flow.error != nil {
+                Text("macOS didn’t turn on automatic startup. Try again, or turn on Omnesis in System Settings › Login Items.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.danger)
+            }
         }.disabled(flow.working).onAppear { flow.refresh() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification, object: NSApp)) { _ in
                 flow.refresh()

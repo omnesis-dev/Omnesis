@@ -52,6 +52,8 @@ struct DesktopAppearancePicker: View {
                 Text(appearance.title).tag(appearance.rawValue)
             }
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
         .accessibilityIdentifier("desktop-appearance")
     }
 }

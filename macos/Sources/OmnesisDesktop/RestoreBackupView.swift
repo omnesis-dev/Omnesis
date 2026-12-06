@@ -159,7 +159,14 @@ struct DesktopRestoreBackupView: View {
         if flow.status?.recoveryOperation != nil {
             Button("Return to previous library…") { confirmRecovery = true }.disabled(flow.busy)
         }
-        Button("Refresh recovery status") { flow.refreshRecovery() }.disabled(flow.busy)
+        // The recovery state changes outside this page; it is read again while the page is shown.
+        Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(10))
+                    if !Task.isCancelled, !flow.busy { flow.refreshRecovery() }
+                }
+            }
     }
 
     private var accountParameters: [String: BridgeValue] {

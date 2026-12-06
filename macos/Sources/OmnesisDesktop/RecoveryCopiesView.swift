@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import AppKit
 import DesktopCore
 import SwiftUI
 
@@ -44,15 +45,12 @@ struct DesktopRecoveryCopiesSection: View {
                     }
                 }
                 if !flow.catalogCurrent, !flow.busy, flow.error == nil {
-                    Text("Refresh the list before changing or removing a copy.").foregroundStyle(DesktopTheme.secondary)
+                    Text("Checking the list again…").foregroundStyle(DesktopTheme.secondary)
                 }
                 if let error = flow
                     .error { Text(error).foregroundStyle(DesktopTheme.danger).accessibilityIdentifier("recovery-copy-error") }
                 if let notice = flow
                     .notice { Text(notice).foregroundStyle(DesktopTheme.secondary).accessibilityIdentifier("recovery-copy-notice") }
-                Button("Refresh recovery copies") { Task { await flow.refresh() } }.buttonStyle(DesktopButtonStyle())
-                    .disabled(flow.busy || store.busy)
-                    .accessibilityIdentifier("refresh-recovery-copies")
                 if let catalog = flow.catalog {
                     LabeledContent("Recorded copies", value: "\(catalog.items.count) of \(catalog.limit)")
                     if let pending = catalog.pending { pendingView(pending, catalog: catalog, flow: flow) }
@@ -125,7 +123,15 @@ struct DesktopRecoveryCopiesSection: View {
                 guard let context else { throw CancellationError() }
                 return try await context.perform { _ in try await store.request(name, params: params) }
             } }
-            if loadCatalog { await flow?.refresh() }
+            guard loadCatalog else { return }
+            while !Task.isCancelled {
+                if flow?.busy != true, !store.busy { await flow?.refresh() }
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard loadCatalog, let flow, !flow.busy, !store.busy else { return }
+            Task { await flow.refresh() }
         }
         .onDisappear { flow?.cancelActive() }
     }
@@ -152,7 +158,7 @@ struct DesktopRecoveryCopiesSection: View {
             )
             .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             if !pending.hasCleanupBinding {
-                Text("Omnesis could not identify this pending choice safely. Refresh the list before continuing.")
+                Text("Omnesis couldn’t identify this choice safely. It checks the list again in a moment.")
                     .font(DesktopDesignTokens.Typography.secondary)
                     .foregroundStyle(DesktopTheme.secondary)
             }

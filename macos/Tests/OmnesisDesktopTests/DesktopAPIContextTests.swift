@@ -159,6 +159,16 @@ final class DesktopAPIContextTests: XCTestCase {
         XCTAssertTrue(joined, "Owned diagnostic cleanup is unconfirmed; fixture resources are retained")
     }
 
+    /// Opens the fixture service's key page the way a person does: More AI services, then the service.
+    private func openCredentialPage(_ mounted: Mounted) async throws {
+        try await wait { (try? DesktopAccessibilityDriver.element("ai-provider-more", in: mounted.host)) != nil }
+        try DesktopAccessibilityDriver.press("ai-provider-more", in: mounted.host)
+        let tile = "ai-provider-credential-fixture-key"
+        try await wait { (try? DesktopAccessibilityDriver.element(tile, in: mounted.host)) != nil }
+        try DesktopAccessibilityDriver.press(tile, in: mounted.host)
+        try await wait { (try? DesktopAccessibilityDriver.element("model-credential-fixture-key-apiKey", in: mounted.host)) != nil }
+    }
+
     func testMountedCredentialDraftCannotFollowReplacementApiAndFailedMetadata() async throws {
         let pair = try await ContextHTTPPair.start()
         defer { pair.stop() }
@@ -173,7 +183,7 @@ final class DesktopAPIContextTests: XCTestCase {
         defer { mounted.window.close() }
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
         let field = "model-credential-fixture-key-apiKey"
-        try await wait { (try? DesktopAccessibilityDriver.element(field, in: mounted.host)) != nil }
+        try await openCredentialPage(mounted)
         try type("invented-scope-a-key", into: field, in: mounted.host)
         let old = try DesktopAccessibilityDriver.element("model-credential-save-fixture-key", in: mounted.host)
         XCTAssertTrue(old.isAccessibilityEnabled())
@@ -196,7 +206,7 @@ final class DesktopAPIContextTests: XCTestCase {
         let mounted = mount(.models, store: store)
         defer { mounted.window.close() }
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
-        try await wait { (try? DesktopAccessibilityDriver.element("model-credential-fixture-key-apiKey", in: mounted.host)) != nil }
+        try await openCredentialPage(mounted)
         try type("invented-scoped-key", into: "model-credential-fixture-key-apiKey", in: mounted.host)
         try DesktopAccessibilityDriver.press("model-credential-save-fixture-key", in: mounted.host)
         try await wait { try await (pair.writesA()).count == 1 }
@@ -472,6 +482,38 @@ final class DesktopAPIContextTests: XCTestCase {
         try await assertNoWrites(pair)
     }
 
+    /// The off-host fixture: one answering model on a service outside the library's computer.
+    private static func offHostOverview() -> [String: Any] {
+        var overview = models
+        overview["capabilities"] = [["role": "agent", "title": "Questions", "description": "Fixture answers", "icon": "sparkles"]]
+        overview["inference"] = ["allowRemoteInference": false, "assignments": [:], "backends": [
+            "remote": [
+                "type": "http",
+                "status": "ok",
+                "url": "https://model.example.com",
+                "models": ["fictional-chat"],
+                "modelRoles": ["fictional-chat": ["agent"]],
+            ],
+        ]]
+        return overview
+    }
+
+    /// Opens the answering capability's page and chooses the off-host model, which asks for consent.
+    private func chooseOffHostModel(
+        _ mounted: Mounted, observation: DesktopOwnedUIObservation, starting: DesktopContextStage, returned: DesktopContextStage
+    ) async throws {
+        try await wait { (try? DesktopAccessibilityDriver.element("model-capability-agent", in: mounted.host)) != nil }
+        try DesktopAccessibilityDriver.press("model-capability-agent", in: mounted.host)
+        let choice = "model-choice-agent-remote/fictional-chat"
+        try await wait { (try? DesktopAccessibilityDriver.element(choice, in: mounted.host)) != nil }
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Not set up", in: mounted.host))
+        recordContextStage(starting)
+        let saveObservation = observation.begin(.save)
+        try DesktopAccessibilityDriver.press(choice, in: mounted.host)
+        observation.end(saveObservation)
+        recordContextStage(returned)
+    }
+
     func testOffMacModelConfirmationCannotAuthorizeReplacementContext() async throws {
         try await withOwnedUIObservation(.staleOffMac) { observation, resources in
             recordContextStage(.offMacEntered)
@@ -484,18 +526,7 @@ final class DesktopAPIContextTests: XCTestCase {
                 recordContextStage(.fixtureCleanupReturned)
             }
             var routes = Self.modelRoutes
-            var overview = Self.models
-            overview["capabilities"] = [["role": "agent", "title": "Questions", "description": "Fixture answers", "icon": "sparkles"]]
-            overview["inference"] = ["allowRemoteInference": false, "assignments": [:], "backends": [
-                "remote": [
-                    "type": "http",
-                    "status": "ok",
-                    "url": "https://model.example.com",
-                    "models": ["fictional-chat"],
-                    "modelRoles": ["fictional-chat": ["agent"]],
-                ],
-            ]]
-            routes["GET /admin/models"] = ["body": overview]
+            routes["GET /admin/models"] = ["body": Self.offHostOverview()]
             recordContextStage(.configurationStarting)
             try await pair.configureA(routes)
             try await pair.configureB([:])
@@ -505,7 +536,6 @@ final class DesktopAPIContextTests: XCTestCase {
             recordContextStage(.modelReadReturned)
             let decodedChoices = DesktopModelSelection.choices(for: "agent", overview: decoded)
             XCTAssertEqual(decodedChoices.map(\.id), ["remote/fictional-chat"], "The actual client must decode the off-host fixture choice")
-            XCTAssertEqual(decodedChoices.map(\.title), ["remote · fictional-chat"])
             XCTAssertEqual(decodedChoices.map(\.onHost), [false], "This selection must require the real off-host consent")
             let store = DesktopStore(startRuntime: false)
             store.api = pair.apiA
@@ -520,84 +550,23 @@ final class DesktopAPIContextTests: XCTestCase {
             recordContextStage(.materializeStarting)
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
             recordContextStage(.materializeReturned)
-            try await wait { (try? DesktopAccessibilityDriver.element("model-role-picker-agent", in: mounted.host)) != nil }
-            func popups(_ view: NSView) -> [NSPopUpButton] {
-                (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(popups)
-            }
-            var stage = "identified-role-cell"
-            var tracking: DesktopOwnedPopupTracking?
-            do {
-                let identified = try DesktopAccessibilityDriver.element("model-role-picker-agent", in: mounted.host)
-                let cell = try XCTUnwrap(identified.object as? NSCell, "The identified role must expose its actual native cell")
-                let picker = try XCTUnwrap(cell.controlView as? NSPopUpButton, "The identified cell must belong to its real popup")
-                guard picker.window === mounted.window, picker.isDescendant(of: mounted.host), picker.cell === cell else {
-                    throw DesktopAccessibilityDriver.Failure("The role popup must belong to the exact mounted window and cell")
-                }
-                let menu = try XCTUnwrap(picker.menu, "The exact popup must expose its actual menu")
-                let selection = DesktopOwnedPopupTracking(
-                    picker: picker,
-                    cell: cell,
-                    menu: menu,
-                    root: mounted.host,
-                    window: mounted.window,
-                    title: "remote · fictional-chat"
-                )
-                tracking = selection
-                stage = "native-menu-tracking"
-                recordContextStage(.popupSelectionStarting)
-                try await selection.select()
-                recordContextStage(.popupSelectionReturned)
-                stage = "visible-role-selection"
-                try await wait {
-                    guard let role = try? DesktopAccessibilityDriver.element("model-role-picker-agent", in: mounted.host),
-                          let save = try? DesktopAccessibilityDriver.element("model-role-save-agent", in: mounted.host)
-                    else { return false }
-                    return role.accessibilityTextValue() == "remote · fictional-chat" && save.isAccessibilityEnabled()
-                }
-                XCTAssertEqual(
-                    try DesktopAccessibilityDriver.element("model-role-picker-agent", in: mounted.host).accessibilityTextValue(),
-                    "remote · fictional-chat"
-                )
-                stage = "real-save-control"
-                recordContextStage(.savePressStarting)
-                let saveObservation = observation.begin(.save)
-                try DesktopAccessibilityDriver.press("model-role-save-agent", in: mounted.host)
-                observation.end(saveObservation)
-                recordContextStage(.savePressReturned)
-                stage = "real-consent-control"
-                recordContextStage(.consentWaiting)
-                let consentObservation = observation.begin(.consent)
-                try await wait { (try? self.control("model-role-confirm-agent", mounted: mounted)) != nil }
-                let oldConfirmation = try control("model-role-confirm-agent", mounted: mounted)
-                observation.end(consentObservation)
-                recordContextStage(.consentObserved)
-                recordContextStage(.contextReplacementStarting)
-                store.api = pair.apiB
-                recordContextStage(.contextReplacementReturned)
-                await Task.yield()
-                stage = "retired-consent-control"
-                recordContextStage(.retiredConsentPressStarting)
-                _ = oldConfirmation.accessibilityPerformPress()
-                recordContextStage(.retiredConsentPressReturned)
-                recordContextStage(.writeCheckStarting)
-                try await assertNoWrites(pair)
-                recordContextStage(.writeCheckReturned)
-            } catch {
-                let originalFailure = error
-                recordContextStage(.failureDiagnosticsStarting)
-                observation.record(.failureDiagnostics, .entered)
-                do {
-                    try writeRolePickerDiagnostics(
-                        mounted.host,
-                        nativePopups: popups(mounted.host),
-                        stage: stage,
-                        tracking: tracking?.facts ?? [:]
-                    )
-                    observation.record(.failureDiagnostics, .returned)
-                } catch { observation.record(.failureDiagnostics, .threw) }
-                recordContextStage(.failureDiagnosticsReturned)
-                throw originalFailure
-            }
+            try await chooseOffHostModel(mounted, observation: observation, starting: .savePressStarting, returned: .savePressReturned)
+            recordContextStage(.consentWaiting)
+            let consentObservation = observation.begin(.consent)
+            try await wait { (try? self.control("model-role-confirm-agent", mounted: mounted)) != nil }
+            let oldConfirmation = try control("model-role-confirm-agent", mounted: mounted)
+            observation.end(consentObservation)
+            recordContextStage(.consentObserved)
+            recordContextStage(.contextReplacementStarting)
+            store.api = pair.apiB
+            recordContextStage(.contextReplacementReturned)
+            await Task.yield()
+            recordContextStage(.retiredConsentPressStarting)
+            _ = oldConfirmation.accessibilityPerformPress()
+            recordContextStage(.retiredConsentPressReturned)
+            recordContextStage(.writeCheckStarting)
+            try await assertNoWrites(pair)
+            recordContextStage(.writeCheckReturned)
         }
     }
 
@@ -610,17 +579,7 @@ final class DesktopAPIContextTests: XCTestCase {
                 recordContextStage(.currentFixtureCleanupReturned)
             }
             var routes = Self.modelRoutes
-            var overview = Self.models
-            overview["capabilities"] = [["role": "agent", "title": "Questions", "description": "Fixture answers", "icon": "sparkles"]]
-            overview["inference"] = ["allowRemoteInference": false, "assignments": [:], "backends": [
-                "remote": [
-                    "type": "http",
-                    "status": "ok",
-                    "url": "https://model.example.com",
-                    "models": ["fictional-chat"],
-                    "modelRoles": ["fictional-chat": ["agent"]],
-                ],
-            ]]
+            let overview = Self.offHostOverview()
             routes["GET /admin/models"] = ["body": overview]
             routes["PATCH /admin/config"] = ["hold": true, "body": [:]]
             try await pair.configureA(routes)
@@ -636,202 +595,96 @@ final class DesktopAPIContextTests: XCTestCase {
                 recordContextStage(.currentWindowCleanupReturned)
             }
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
-            try await wait { (try? DesktopAccessibilityDriver.element("model-role-picker-agent", in: mounted.host)) != nil }
-            var stage = "current-role-cell"
-            var tracking: DesktopOwnedPopupTracking?
-            do {
-                let role = try DesktopAccessibilityDriver.element("model-role-picker-agent", in: mounted.host)
-                let cell = try XCTUnwrap(role.object as? NSCell)
-                let popup = try XCTUnwrap(cell.controlView as? NSPopUpButton)
-                let menu = try XCTUnwrap(popup.menu)
-                let selection = DesktopOwnedPopupTracking(
-                    picker: popup,
-                    cell: cell,
-                    menu: menu,
-                    root: mounted.host,
-                    window: mounted.window,
-                    title: "remote · fictional-chat"
-                )
-                tracking = selection
-                stage = "current-public-popup-selection"
-                try await selection.select()
-                recordContextStage(.currentSelectedAXWaiting)
-                try await wait {
-                    guard let selected = try? DesktopAccessibilityDriver.element("model-role-picker-agent", in: mounted.host),
-                          let save = try? DesktopAccessibilityDriver.element("model-role-save-agent", in: mounted.host)
-                    else { return false }
-                    return selected.accessibilityTextValue() == "remote · fictional-chat" && save.isAccessibilityEnabled()
-                }
-                recordContextStage(.currentSelectedAXObserved)
-                stage = "current-real-save"
-                recordContextStage(.currentSaveStarting)
-                let saveObservation = observation.begin(.save)
-                try DesktopAccessibilityDriver.press("model-role-save-agent", in: mounted.host)
-                observation.end(saveObservation)
-                recordContextStage(.currentSaveReturned)
-                recordContextStage(.currentConsentWaiting)
-                let consentObservation = observation.begin(.consent)
-                try await wait { (try? self.control("model-role-confirm-agent", mounted: mounted)) != nil }
-                observation.end(consentObservation)
-                recordContextStage(.currentConsentObserved)
-                recordContextStage(.currentNoWritesStarting)
-                try await assertNoWrites(pair)
-                recordContextStage(.currentNoWritesReturned)
-                XCTAssertTrue(store.api === pair.apiA)
-                XCTAssertTrue(store.apiContext?.isCurrent == true)
-                stage = "current-real-consent"
-                recordContextStage(.currentConsentLookupStarting)
-                let actionObservation = observation.begin(.consentAction)
-                let consent = try control("model-role-confirm-agent", mounted: mounted)
-                XCTAssertTrue(consent.isAccessibilityEnabled())
-                recordContextStage(.currentConsentLookupReturned)
-                recordContextStage(.currentConsentPressStarting)
-                XCTAssertTrue(consent.accessibilityPerformPress())
-                observation.end(actionObservation)
-                recordContextStage(.currentConsentPressReturned)
-                recordContextStage(.currentFirstWriteWaiting)
-                let writeReceiptObservation = observation.begin(.writeReceipt)
-                observation.record(.writeReceipt, .entered)
-                try await wait { try await pair.writesA().count == 1 }
-                observation.record(.writeReceipt, .returned)
-                observation.end(writeReceiptObservation)
-                recordContextStage(.currentFirstWriteObserved)
-                recordContextStage(.currentHeldWriteReadStarting)
-                let heldWrites = try await pair.writesA()
-                let policy = try XCTUnwrap(heldWrites.first)
-                XCTAssertEqual(policy.method, "PATCH")
-                XCTAssertEqual(policy.path, "/admin/config")
-                XCTAssertEqual((policy.body?["inference"] as? [String: Any])?["allowRemoteInference"] as? Bool, true)
-                recordContextStage(.currentHeldWriteReadReturned)
-                recordContextStage(.currentUnacknowledgedAXStarting)
-                XCTAssertFalse(
-                    try DesktopAccessibilityDriver.contains("Selected: Fictional remote · fictional-chat", in: mounted.host),
-                    "An unacknowledged policy write cannot show the role as selected"
-                )
-                recordContextStage(.currentUnacknowledgedAXReturned)
-                var selectedOverview = overview
-                selectedOverview["assignmentDisplays"] = ["agent": [
-                    "providerId": "remote", "providerLabel": "Fictional remote", "modelName": "fictional-chat",
-                    "available": true, "configured": true,
-                ]]
-                var inference = try XCTUnwrap(overview["inference"] as? [String: Any])
-                inference["allowRemoteInference"] = true
-                inference["assignments"] = ["agent": [
-                    "kind": "http",
-                    "available": true,
-                    "model": "fictional-chat",
-                    "backendKey": "remote",
-                    "onHost": false,
-                ]]
-                selectedOverview["inference"] = inference
-                routes["GET /admin/models"] = ["body": selectedOverview]
-                routes["PATCH /admin/config"] = ["body": [:]]
-                recordContextStage(.currentRouteUpdateStarting)
-                try await pair.configureA(routes)
-                recordContextStage(.currentRouteUpdateReturned)
-                stage = "current-write-acknowledgement"
-                recordContextStage(.currentReleaseStarting)
-                let acknowledgementObservation = observation.begin(.acknowledgement)
-                observation.record(.acknowledgement, .entered)
-                try await pair.releaseA()
-                observation.record(.acknowledgement, .returned)
-                observation.end(acknowledgementObservation)
-                recordContextStage(.currentReleaseReturned)
-                recordContextStage(.currentFreshAXWaiting)
-                try await wait {
-                    guard try await pair.writesA().count == 2 else { return false }
-                    return try DesktopAccessibilityDriver.contains("Selected: Fictional remote · fictional-chat", in: mounted.host)
-                        && DesktopAccessibilityDriver.contains("Selection saved. Current availability is shown above.", in: mounted.host)
-                }
-                recordContextStage(.currentFreshAXObserved)
-                recordContextStage(.currentFinalProofStarting)
-                let writes = try await pair.writesA()
-                XCTAssertEqual(writes.map(\.method), ["PATCH", "PATCH"])
-                XCTAssertEqual(writes.map(\.path), ["/admin/config", "/admin/config"])
-                let assignment = try XCTUnwrap(writes.last?.body?["inference"] as? [String: Any])
-                XCTAssertEqual(assignment["assignments"] as? [String: String], ["agent": "remote/fictional-chat"])
-                let replacementWrites = try await pair.writesB()
-                XCTAssertTrue(replacementWrites.isEmpty)
-                let requests = try await pair.requestsA()
-                let lastWrite = try XCTUnwrap(requests.lastIndex { $0.method == "PATCH" && $0.path == "/admin/config" })
-                XCTAssertTrue(
-                    requests.indices.contains { $0 > lastWrite && requests[$0].method == "GET" && requests[$0].path == "/admin/models" },
-                    "The rendered selected role must come from a fresh read after the actual writes"
-                )
-                recordContextStage(.currentFinalProofReturned)
-            } catch {
-                let originalFailure = error
-                recordContextStage(.currentFailureDiagnosticsStarting)
-                observation.record(.failureDiagnostics, .entered)
-                do {
-                    try writeRolePickerDiagnostics(
-                        mounted.host,
-                        nativePopups: Self.nativePopups(mounted.host),
-                        stage: stage,
-                        tracking: tracking?.facts ?? [:],
-                        name: "api-context-current-off-host-picker"
-                    )
-                    observation.record(.failureDiagnostics, .returned)
-                } catch { observation.record(.failureDiagnostics, .threw) }
-                recordContextStage(.currentFailureDiagnosticsReturned)
-                throw originalFailure
+            try await chooseOffHostModel(mounted, observation: observation, starting: .currentSaveStarting, returned: .currentSaveReturned)
+            recordContextStage(.currentConsentWaiting)
+            let consentObservation = observation.begin(.consent)
+            try await wait { (try? self.control("model-role-confirm-agent", mounted: mounted)) != nil }
+            observation.end(consentObservation)
+            recordContextStage(.currentConsentObserved)
+            recordContextStage(.currentNoWritesStarting)
+            try await assertNoWrites(pair)
+            recordContextStage(.currentNoWritesReturned)
+            XCTAssertTrue(store.api === pair.apiA)
+            XCTAssertTrue(store.apiContext?.isCurrent == true)
+            recordContextStage(.currentConsentLookupStarting)
+            let actionObservation = observation.begin(.consentAction)
+            let consent = try control("model-role-confirm-agent", mounted: mounted)
+            XCTAssertTrue(consent.isAccessibilityEnabled())
+            recordContextStage(.currentConsentLookupReturned)
+            recordContextStage(.currentConsentPressStarting)
+            XCTAssertTrue(consent.accessibilityPerformPress())
+            observation.end(actionObservation)
+            recordContextStage(.currentConsentPressReturned)
+            recordContextStage(.currentFirstWriteWaiting)
+            let writeReceiptObservation = observation.begin(.writeReceipt)
+            observation.record(.writeReceipt, .entered)
+            try await wait { try await pair.writesA().count == 1 }
+            observation.record(.writeReceipt, .returned)
+            observation.end(writeReceiptObservation)
+            recordContextStage(.currentFirstWriteObserved)
+            recordContextStage(.currentHeldWriteReadStarting)
+            let heldWrites = try await pair.writesA()
+            let policy = try XCTUnwrap(heldWrites.first)
+            XCTAssertEqual(policy.method, "PATCH")
+            XCTAssertEqual(policy.path, "/admin/config")
+            XCTAssertEqual((policy.body?["inference"] as? [String: Any])?["allowRemoteInference"] as? Bool, true)
+            recordContextStage(.currentHeldWriteReadReturned)
+            recordContextStage(.currentUnacknowledgedAXStarting)
+            XCTAssertFalse(
+                try DesktopAccessibilityDriver.contains("Using fictional-chat", in: mounted.host),
+                "An unacknowledged policy write cannot show the model as in use"
+            )
+            recordContextStage(.currentUnacknowledgedAXReturned)
+            var selectedOverview = overview
+            selectedOverview["assignmentDisplays"] = ["agent": [
+                "providerId": "remote", "providerLabel": "Fictional remote", "modelName": "fictional-chat",
+                "available": true, "configured": true,
+            ]]
+            var inference = try XCTUnwrap(overview["inference"] as? [String: Any])
+            inference["allowRemoteInference"] = true
+            inference["assignments"] = ["agent": [
+                "kind": "http",
+                "available": true,
+                "model": "fictional-chat",
+                "backendKey": "remote",
+                "onHost": false,
+            ]]
+            selectedOverview["inference"] = inference
+            routes["GET /admin/models"] = ["body": selectedOverview]
+            routes["PATCH /admin/config"] = ["body": [:]]
+            recordContextStage(.currentRouteUpdateStarting)
+            try await pair.configureA(routes)
+            recordContextStage(.currentRouteUpdateReturned)
+            recordContextStage(.currentReleaseStarting)
+            let acknowledgementObservation = observation.begin(.acknowledgement)
+            observation.record(.acknowledgement, .entered)
+            try await pair.releaseA()
+            observation.record(.acknowledgement, .returned)
+            observation.end(acknowledgementObservation)
+            recordContextStage(.currentReleaseReturned)
+            recordContextStage(.currentFreshAXWaiting)
+            try await wait {
+                guard try await pair.writesA().count == 2 else { return false }
+                return try DesktopAccessibilityDriver.contains("Using fictional-chat", in: mounted.host)
+                    && DesktopAccessibilityDriver.contains("Now using fictional-chat.", in: mounted.host)
             }
+            recordContextStage(.currentFreshAXObserved)
+            recordContextStage(.currentFinalProofStarting)
+            let writes = try await pair.writesA()
+            XCTAssertEqual(writes.map(\.method), ["PATCH", "PATCH"])
+            XCTAssertEqual(writes.map(\.path), ["/admin/config", "/admin/config"])
+            let assignment = try XCTUnwrap(writes.last?.body?["inference"] as? [String: Any])
+            XCTAssertEqual(assignment["assignments"] as? [String: String], ["agent": "remote/fictional-chat"])
+            let replacementWrites = try await pair.writesB()
+            XCTAssertTrue(replacementWrites.isEmpty)
+            let requests = try await pair.requestsA()
+            let lastWrite = try XCTUnwrap(requests.lastIndex { $0.method == "PATCH" && $0.path == "/admin/config" })
+            XCTAssertTrue(
+                requests.indices.contains { $0 > lastWrite && requests[$0].method == "GET" && requests[$0].path == "/admin/models" },
+                "The model shown in use must come from a fresh read after the actual writes"
+            )
+            recordContextStage(.currentFinalProofReturned)
         }
-    }
-
-    private static func nativePopups(_ root: NSView) -> [NSPopUpButton] {
-        (root as? NSPopUpButton).map { [$0] } ?? root.subviews.flatMap(nativePopups)
-    }
-
-    private func writeRolePickerDiagnostics(
-        _ root: NSView,
-        nativePopups: [NSPopUpButton],
-        stage: String,
-        tracking: [String: Any],
-        name: String = "api-context-off-host-picker"
-    ) throws {
-        let picker = try DesktopAccessibilityDriver.elements(in: root).first { $0.accessibilityIdentifier() == "model-role-picker-agent" }
-        var pending: [AnyObject] = picker.map { [$0.object] } ?? []
-        var seen: Set<ObjectIdentifier> = [], nodes: [[String: Any]] = []
-        while let object = pending.popLast(), nodes.count < 128 {
-            guard seen.insert(ObjectIdentifier(object)).inserted else { continue }
-            let element = DesktopAccessibilityDriver.Element(object: object)
-            nodes.append([
-                "type": String(reflecting: Swift.type(of: object)), "role": element.accessibilityRole()?.rawValue ?? "none",
-                "identifier": String((element.accessibilityIdentifier() ?? "").prefix(160)),
-                "label": String((element.accessibilityLabel() ?? "").prefix(240)),
-                "text": String((element.accessibilityTextValue() ?? "").prefix(240)),
-                "enabled": element.isAccessibilityEnabled(),
-            ])
-            pending.append(contentsOf: element.accessibilityChildren().map { $0 as AnyObject })
-            if let view = object as? NSView { pending.append(contentsOf: view.subviews) }
-        }
-        let identifiedCell = picker?.object as? NSCell
-        let facts: [String: Any] = [
-            "stage": stage, "decodedChoice": "remote/fictional-chat", "tracking": tracking,
-            "rolePickerPresent": picker != nil, "rolePickerNodes": nodes, "subtreeBoundReached": !pending.isEmpty,
-            "nativePopups": nativePopups.prefix(32).map { popup in
-                [
-                    "type": String(reflecting: Swift.type(of: popup)),
-                    "exactWindow": popup.window === root.window, "descendantOfMountedRoot": popup.isDescendant(of: root),
-                    "matchesIdentifiedCell": identifiedCell.map { popup.cell === $0 } ?? false,
-                    "menuPresent": popup.menu != nil,
-                    "delegateType": popup.menu?.delegate.map { String(reflecting: Swift.type(of: $0)) } ?? "none",
-                    "items": popup.itemTitles.prefix(64).map { String($0.prefix(240)) },
-                ] as [String: Any]
-            },
-        ]
-        let directory = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let destination = directory.appendingPathComponent(name + ".txt")
-        try JSONSerialization.data(withJSONObject: facts, options: [.sortedKeys]).write(to: destination, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
-    }
-
-    private func assertNoWrites(_ pair: ContextHTTPPair) async throws {
-        let first = try await pair.writesA(), second = try await pair.writesB()
-        XCTAssertTrue(first.isEmpty)
-        XCTAssertTrue(second.isEmpty)
     }
 
     private enum Screen { case models, storage, search, memory, backups }
@@ -841,11 +694,11 @@ final class DesktopAPIContextTests: XCTestCase {
         var body: some View {
             Group {
                 switch screen {
-                case .models: DesktopModelsView(context: store.apiContext)
+                case .models: NavigationStack { DesktopModelsView(context: store.apiContext) }
                 case .storage: DesktopStorageView(context: store.apiContext)
                 case .search: DesktopSearchView(context: store.apiContext)
                 case .memory: DesktopMemoryView(context: store.apiContext)
-                case .backups: DesktopBackupsView(context: store.apiContext)
+                case .backups: NavigationStack { DesktopBackupsView(context: store.apiContext) }
                 }
             }.id(store.apiContextEpoch).omnesisTheme()
         }
@@ -1263,8 +1116,6 @@ private final class DesktopOwnedPopupTracking {
 /// Fixed stage names only; emit before synchronous AppKit calls rather than
 /// depending on a catch handler or an accessibility traversal after a blockage.
 private enum DesktopContextStage: String {
-    case currentSelectedAXWaiting = "current-selected-axwaiting"
-    case currentSelectedAXObserved = "current-selected-axobserved"
     case currentSaveStarting = "current-save-starting"
     case currentSaveReturned = "current-save-returned"
     case currentConsentWaiting = "current-consent-waiting"
@@ -1289,8 +1140,6 @@ private enum DesktopContextStage: String {
     case currentFreshAXObserved = "current-fresh-axobserved"
     case currentFinalProofStarting = "current-final-proof-starting"
     case currentFinalProofReturned = "current-final-proof-returned"
-    case currentFailureDiagnosticsStarting = "current-failure-diagnostics-starting"
-    case currentFailureDiagnosticsReturned = "current-failure-diagnostics-returned"
     case currentWindowCleanupStarting = "current-window-cleanup-starting"
     case currentWindowCleanupReturned = "current-window-cleanup-returned"
     case currentFixtureCleanupStarting = "current-fixture-cleanup-starting"
@@ -1298,14 +1147,12 @@ private enum DesktopContextStage: String {
 
     case observationJoinStarting = "observation-join-starting", observationJoinReturned = "observation-join-returned"
     case observationCleanupBlocked = "observation-cleanup-blocked"
-    case failureDiagnosticsStarting = "failure-diagnostics-starting", failureDiagnosticsReturned = "failure-diagnostics-returned"
     case offMacEntered = "off-mac-entered"
     case fixturesStarting = "fixtures-starting", fixturesReady = "fixtures-ready"
     case configurationStarting = "configuration-starting", configurationReturned = "configuration-returned"
     case modelReadStarting = "model-read-starting", modelReadReturned = "model-read-returned"
     case mountStarting = "mount-starting", mountReturned = "mount-returned"
     case materializeStarting = "materialize-starting", materializeReturned = "materialize-returned"
-    case popupSelectionStarting = "popup-selection-starting", popupSelectionReturned = "popup-selection-returned"
     case popupPressStarting = "popup-press-starting", popupPressReturned = "popup-press-returned"
     case popupTrackingBegan = "popup-tracking-began", popupDeadline = "popup-deadline"
     case popupItemStarting = "popup-item-starting", popupItemReturned = "popup-item-returned"

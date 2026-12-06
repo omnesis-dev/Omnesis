@@ -79,7 +79,7 @@ final class DesktopOnboardingUITests: XCTestCase {
         guard status.waitForExistence(timeout: 10) else { return XCTFail("The owned status item must remain after closing the library") }
         XCTAssertEqual(status.label, "Omnesis")
         XCTAssertTrue(status.isHittable)
-        let settings = app.windows.containing(.any, identifier: "settings-prerequisite-startup")
+        let settings = app.windows.containing(.any, identifier: "settings-startup")
         for _ in 0 ..< 2 {
             status.click()
             let actions = status.menuItems.matching(identifier: "Settings…")
