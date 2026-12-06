@@ -325,7 +325,7 @@ struct DesktopAccessCoach: View {
         }
         guard context.isCurrent else { return }
         resumed.insert(target.id)
-        await store.refresh(includeHistory: false, reportFailure: false)
+        await store.refresh(reportFailure: false)
     }
 
     private func configure() {

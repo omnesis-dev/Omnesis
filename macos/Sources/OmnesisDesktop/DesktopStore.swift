@@ -152,9 +152,6 @@ final class DesktopStore {
                 sourceRemovals = []
                 devices = []
                 descriptors = []
-                conversations = []
-                conversationHistoryGeneration = UUID()
-                conversationHistoryFailure = nil
                 collectionHealth.invalidate(clear: true)
                 sourcesLoaded = false
                 for draft in sourceDrafts.values {
@@ -248,12 +245,6 @@ final class DesktopStore {
             .failure != nil || sourceMetadataFailure != nil
     }
 
-    var menuStatusLabel: String {
-        guard state.canOpenLibrary else { return state.statusLabel }
-        if requiredSetupReady { return "Ready" }
-        return requiredSetupNeedsAction ? "Setup needs attention" : "Checking required settings"
-    }
-
     var sourceConnectionsReady: Bool {
         guard !localCollectionSources.isEmpty else { return true }
         guard collectionHealth.loaded, collectionHealth.failure == nil, let local = api?.connection.collectorDeviceId else { return false }
@@ -274,12 +265,9 @@ final class DesktopStore {
     var devices: [DesktopDevice] = []
     var descriptors: [DesktopDescriptor] = []
     private(set) var localDescriptors: [DesktopDescriptor] = []
-    var conversations: [ConversationSummary] = []
-    private(set) var conversationHistoryFailure: String?
     private(set) var modelConfigurationRevision = 0
     private var observedAnswerAssignment: ResolvedAssignment?
     private var observedAnswerDisplay: ModelDisplay?
-    private var conversationHistoryGeneration = UUID()
     private let runtime: RuntimeBridge
     private var startupTask: Task<Void, Never>?
     private var startupGeneration = UUID()
@@ -383,7 +371,6 @@ final class DesktopStore {
         sourceRemovals = []
         devices = []
         descriptors = []
-        conversations = []
         state = DesktopState(
             phase: .waiting,
             mode: state.mode,
@@ -516,7 +503,6 @@ final class DesktopStore {
             sourceRemovals = []
             devices = []
             descriptors = []
-            conversations = []
             interaction = nil
             state = DesktopState(phase: .welcome)
             startupCancelled = true
@@ -700,7 +686,6 @@ final class DesktopStore {
             sourceRemovals = []
             devices = []
             descriptors = []
-            conversations = []
             state = DesktopState(phase: .waiting, message: outcome.message, retired: true)
         }
         if let command, command.hasPrefix("update"), envelope.ok == true {
@@ -774,7 +759,6 @@ final class DesktopStore {
                 sourceRemovals = []
                 devices = []
                 descriptors = []
-                conversations = []
             }
             rememberVerifiedReads()
         }
@@ -830,7 +814,6 @@ final class DesktopStore {
             sources = []
             devices = []
             descriptors = []
-            conversations = []
             state = DesktopState(phase: .waiting, mode: state.mode, message: "Restoring your library…", homeName: state.homeName)
         }
         return try await replyWaiter.request(name, params: params)
@@ -911,40 +894,19 @@ final class DesktopStore {
         return draft
     }
 
-    func refreshConversationHistory(in expectedContext: DesktopAPIContext? = nil) async {
-        guard !Task.isCancelled else { return }
-        guard let context = expectedContext ?? apiContext else {
-            if expectedContext == nil { conversationHistoryFailure = nil }
-            return
-        }
-        guard context.isCurrent, apiContext === context else { return }
-        let generation = UUID()
-        conversationHistoryGeneration = generation
-        do {
-            let rows = try await context.perform { try await $0.agent.listConversations() }
-            guard !Task.isCancelled, context.isCurrent, apiContext === context, conversationHistoryGeneration == generation else { return }
-            conversations = rows
-            conversationHistoryFailure = nil
-        } catch is CancellationError {} catch {
-            // Keep the last observed history if a refresh fails; never imply that it was erased.
-            guard !Task.isCancelled, context.isCurrent, apiContext === context, conversationHistoryGeneration == generation else { return }
-            conversationHistoryFailure = "Conversation history could not be refreshed. Your saved conversations are kept."
-        }
-    }
-
     func refreshPrerequisiteMetadata() async {
         if let metadataTask { await metadataTask.value
             return
         }
         let operation = UUID()
         metadataTaskID = operation
-        let task = Task { await refresh(includeHistory: false, reportFailure: false) }
+        let task = Task { await refresh(reportFailure: false) }
         metadataTask = task
         await task.value
         if metadataTaskID == operation { metadataTask = nil }
     }
 
-    func refresh(includeHistory: Bool = true, reportFailure: Bool = true) async {
+    func refresh(reportFailure: Bool = true) async {
         guard let api else { return }
         let operation = UUID()
         metadataGeneration = operation
@@ -978,7 +940,6 @@ final class DesktopStore {
                 sourceContextRevision += 1
             }
             sourceMetadataFailure = nil
-            if includeHistory { await refreshConversationHistory() }
         } catch {
             guard !Task.isCancelled, self.api === api, metadataGeneration == operation else { return }
             sourceMetadataFailure = "The current source and computer settings could not be checked. Check the library connection and try again."

@@ -85,7 +85,7 @@ struct SourceSetupView: View {
             store.openBrowser(url)
             return .handled
         })
-        .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh(includeHistory: false, reportFailure: false) } } }
+        .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh(reportFailure: false) } } }
         .onDisappear { Task { await flow.cancel() } }
         .desktopPage(item: Binding(get: { flow.pendingMove }, set: { flow.pendingMove = $0 })) { pending in
             DesktopSourceMoveConfirmation(flow: flow, pending: pending).environment(store)

@@ -99,7 +99,7 @@ final class DesktopSourcesPageTests: XCTestCase {
     private func store(_ api: DesktopAPI) async -> DesktopStore {
         let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
         store.api = api
-        await store.refresh(includeHistory: false, reportFailure: false)
+        await store.refresh(reportFailure: false)
         return store
     }
 

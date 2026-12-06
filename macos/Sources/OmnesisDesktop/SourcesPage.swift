@@ -379,7 +379,7 @@ struct DesktopSourcesView: View {
                     await flow.removeSource()
                     if let error = flow.error, !flow.removalRequested { throw DesktopAPIError.message(error) }
                 }
-                await store.refresh(includeHistory: false, reportFailure: false)
+                await store.refresh(reportFailure: false)
                 healthRevision += 1
             } catch {
                 guard scope.isCurrent, !(error is CancellationError) else { return }

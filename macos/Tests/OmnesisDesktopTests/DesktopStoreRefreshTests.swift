@@ -77,14 +77,6 @@ final class DesktopStoreRefreshTests: XCTestCase {
         guard StoreRefreshFixtureProtocol.count == count else { throw URLError(.timedOut) }
     }
 
-    private func history(_ title: String) -> String {
-        #"{"conversations":[{"id":"fixture-session","title":"TITLE","model":"fictional","backend":"fixture","createdAt":"2026-01-01T12:00:00Z","updatedAt":"2026-01-01T12:00:00Z","messageCount":2}],"nextCursor":null}"#
-            .replacingOccurrences(
-                of: "TITLE",
-                with: title
-            )
-    }
-
     func testLibraryConnectionUsesExistingHTTPReconnectWithoutCertifyingReadinessAndRejectsOldAPI() async throws {
         _ = StoreRefreshFixtureProtocol.take()
         let flow = DesktopLibraryConnectionFlow()
@@ -145,7 +137,6 @@ final class DesktopStoreRefreshTests: XCTestCase {
         XCTAssertFalse(store.nativeOwnerReady)
         XCTAssertFalse(store.requiredSetupReady)
         XCTAssertTrue(store.requiredSetupNeedsAction)
-        XCTAssertEqual(store.menuStatusLabel, "Setup needs attention")
         XCTAssertTrue(store.api === verifiedAPI, "Losing a background prerequisite must retain already verified reads")
         XCTAssertTrue(store.state.canOpenLibrary)
 
@@ -276,12 +267,10 @@ final class DesktopStoreRefreshTests: XCTestCase {
         startupStatus = .enabled
         startup.refresh()
         XCTAssertTrue(store.requiredSetupReady, "No chosen local sources means no local permission request")
-        XCTAssertEqual(store.menuStatusLabel, "Ready")
         startupStatus = .disabled
         startup.refresh()
         XCTAssertFalse(store.requiredSetupReady)
         XCTAssertTrue(store.requiredSetupNeedsAction)
-        XCTAssertEqual(store.menuStatusLabel, "Setup needs attention")
         XCTAssertTrue(store.state.canOpenLibrary, "Losing a prerequisite must preserve existing reads and chat")
         XCTAssertEqual(StoreRefreshFixtureProtocol.count, 0)
     }
@@ -495,10 +484,10 @@ final class DesktopStoreRefreshTests: XCTestCase {
         _ = StoreRefreshFixtureProtocol.take()
         let store = DesktopStore(startRuntime: false)
         store.api = try api()
-        let old = Task { await store.refresh(includeHistory: false) }
+        let old = Task { await store.refresh() }
         try await waitForRequests(3)
         let older = StoreRefreshFixtureProtocol.take()
-        let fresh = Task { await store.refresh(includeHistory: false) }
+        let fresh = Task { await store.refresh() }
         try await waitForRequests(3)
         for request in StoreRefreshFixtureProtocol.take() {
             request.reply(request.request.url?.path == "/admin/sources" ?
@@ -513,7 +502,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         XCTAssertEqual(store.sources.map(\.id), ["current"])
         XCTAssertTrue(store.sourcesLoaded)
         XCTAssertNil(store.sourceMetadataFailure)
-        XCTAssertEqual(StoreRefreshFixtureProtocol.count, 0, "Recurring metadata must not reload chat history")
+        XCTAssertEqual(StoreRefreshFixtureProtocol.count, 0)
     }
 
     func testConcurrentPrerequisiteRefreshCoalescesAndFailureCannotRetainVerifiedMetadata() async throws {
@@ -534,82 +523,5 @@ final class DesktopStoreRefreshTests: XCTestCase {
         XCTAssertFalse(store.sourceAccessReady)
         XCTAssertNotNil(store.sourceMetadataFailure)
         XCTAssertNil(store.failure, "A recurring check must not replace the current screen with a generic error")
-    }
-
-    func testQueuedHistoryForRetiredContextCannotReadTheReplacementLibrary() async throws {
-        _ = StoreRefreshFixtureProtocol.take()
-        let store = DesktopStore(startRuntime: false)
-        store.api = try api()
-        let old = try XCTUnwrap(store.apiContext)
-        let queued = Task { await store.refreshConversationHistory(in: old) }
-        store.api = try api()
-        await queued.value
-        XCTAssertFalse(old.isCurrent)
-        XCTAssertEqual(StoreRefreshFixtureProtocol.count, 0)
-        XCTAssertTrue(store.conversations.isEmpty)
-        XCTAssertNil(store.conversationHistoryFailure)
-    }
-
-    func testQueuedHistoryCannotReviveWhenTheSameApiObjectReturns() async throws {
-        _ = StoreRefreshFixtureProtocol.take()
-        let store = DesktopStore(startRuntime: false)
-        let originalAPI = try api()
-        store.api = originalAPI
-        let original = try XCTUnwrap(store.apiContext)
-        let queued = Task { await store.refreshConversationHistory(in: original) }
-        store.api = try api()
-        store.api = originalAPI
-        let current = try XCTUnwrap(store.apiContext)
-        await queued.value
-        XCTAssertFalse(current === original)
-        XCTAssertFalse(original.isCurrent)
-        XCTAssertTrue(current.isCurrent)
-        XCTAssertEqual(StoreRefreshFixtureProtocol.count, 0, "API identity reuse must not restore a queued caller's authority")
-        let fresh = Task { await store.refreshConversationHistory(in: current) }
-        defer { fresh.cancel() }
-        try await waitForRequests(1)
-        let request = try XCTUnwrap(StoreRefreshFixtureProtocol.take().first)
-        XCTAssertEqual(request.request.httpMethod, "GET")
-        XCTAssertEqual(request.request.url?.path, "/agent/conversations")
-        request.reply(history("Current incarnation title"))
-        await fresh.value
-        XCTAssertEqual(store.conversations.first?.title, "Current incarnation title")
-        XCTAssertNil(store.conversationHistoryFailure)
-        XCTAssertEqual(StoreRefreshFixtureProtocol.count, 0)
-    }
-
-    func testOlderHistoryReplyCannotReplaceTheNewerObservedList() async throws {
-        _ = StoreRefreshFixtureProtocol.take()
-        let store = DesktopStore(startRuntime: false)
-        store.api = try api()
-        let old = Task { await store.refreshConversationHistory() }
-        defer { old.cancel() }
-        try await waitForRequests(1)
-        let first = try XCTUnwrap(StoreRefreshFixtureProtocol.take().first)
-        let new = Task { await store.refreshConversationHistory() }
-        defer { new.cancel() }
-        try await waitForRequests(1)
-        try XCTUnwrap(StoreRefreshFixtureProtocol.take().first).reply(history("Newer observed title"))
-        await new.value
-        first.reply(history("Obsolete title"))
-        await old.value
-        XCTAssertEqual(store.conversations.first?.title, "Newer observed title")
-    }
-
-    func testLibraryRefreshRetainsSavedHistoryWhenItsHistoryRequestFails() async throws {
-        _ = StoreRefreshFixtureProtocol.take()
-        let store = DesktopStore(startRuntime: false)
-        store.api = try api()
-        let page = try JSONDecoder().decode(ConversationListPage.self, from: Data(history("Saved title").utf8))
-        store.conversations = page.conversations
-        let refresh = Task { await store.refresh() }
-        defer { refresh.cancel() }
-        try await waitForRequests(3)
-        StoreRefreshFixtureProtocol.take().forEach { $0.reply(#"{"items":[]}"#) }
-        try await waitForRequests(1)
-        try XCTUnwrap(StoreRefreshFixtureProtocol.take().first).reply(#"{"error":"Fixture unavailable"}"#, status: 503)
-        await refresh.value
-        XCTAssertEqual(store.conversations.first?.title, "Saved title")
-        XCTAssertNotNil(store.conversationHistoryFailure)
     }
 }

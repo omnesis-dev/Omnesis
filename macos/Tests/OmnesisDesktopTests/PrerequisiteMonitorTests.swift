@@ -239,7 +239,6 @@ final class PrerequisiteMonitorTests: XCTestCase {
                 store.collectionAccess.flows.values.contains { $0.state == .denied } && !store.sourceConnectionsReady
         }
         XCTAssertGreaterThan(PrerequisiteFixtureProtocol.count("/admin/sources/permissions"), checks)
-        XCTAssertEqual(store.menuStatusLabel, "Setup needs attention")
         XCTAssertFalse(store.requiredSetupReady)
         XCTAssertTrue(store.state.canOpenLibrary)
         XCTAssertTrue(store.api === api)

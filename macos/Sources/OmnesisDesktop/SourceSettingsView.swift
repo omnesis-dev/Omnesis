@@ -90,7 +90,7 @@ struct DesktopSourceSettingsView: View {
         .onDisappear { flow.cancelPresentation() }
         .confirmationDialog("Remove \(name)?", isPresented: $confirmRemoval) {
             Button("Remove", role: .destructive) { Task { await flow.removeSource()
-                await store.refresh(includeHistory: false, reportFailure: false)
+                await store.refresh(reportFailure: false)
             } }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -103,7 +103,7 @@ struct DesktopSourceSettingsView: View {
         }
         .confirmationDialog("Stop collecting on \(deviceName(flow.selectedDeviceId))?", isPresented: $confirmDetach) {
             Button("Disconnect", role: .destructive) { Task { await flow.detachSelectedDevice()
-                await store.refresh(includeHistory: false, reportFailure: false)
+                await store.refresh(reportFailure: false)
             } }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -380,7 +380,7 @@ struct DesktopSourceSettingsView: View {
     private func setEnabled(_ enabled: Bool) async {
         actionError = nil
         await flow.setEnabled(enabled)
-        await store.refresh(includeHistory: false, reportFailure: false)
+        await store.refresh(reportFailure: false)
     }
 
     private func collect(_ source: DesktopSource) {
@@ -392,7 +392,7 @@ struct DesktopSourceSettingsView: View {
         store.apiContext?.run { scope in
             do {
                 try await operation(scope)
-                await store.refresh(includeHistory: false, reportFailure: false)
+                await store.refresh(reportFailure: false)
             } catch {
                 guard scope.isCurrent, !(error is CancellationError) else { return }
                 actionError = DesktopSourceText.plain(error, fallback: DesktopSourceSettingsFlow.fallback)
@@ -446,7 +446,7 @@ struct DesktopSourceMoveConfirmation: View {
                 Spacer()
                 if flow.busy { ProgressView().controlSize(.small).accessibilityLabel("Moving") }
                 Button("Move") { Task { await flow.confirmMove()
-                    await store.refresh(includeHistory: false, reportFailure: false)
+                    await store.refresh(reportFailure: false)
                 } }
                 .accessibilityLabel("Move account to \(targetName)")
                 .accessibilityIdentifier("source-move-confirm")

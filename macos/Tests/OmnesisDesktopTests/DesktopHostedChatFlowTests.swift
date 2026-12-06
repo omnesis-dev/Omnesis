@@ -413,8 +413,6 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         guard let store = ownedStore else { return }
         let fields: [String: Any] = [
             "stage": stage,
-            "historyCount": store.conversations.count,
-            "historyFailure": store.conversationHistoryFailure as Any? ?? NSNull(),
             "applicationActive": NSApp.isActive,
             "ownedWindowKey": ownedWindow?.isKeyWindow ?? false,
             "ownedWindowVisible": ownedWindow?.isVisible ?? false,
