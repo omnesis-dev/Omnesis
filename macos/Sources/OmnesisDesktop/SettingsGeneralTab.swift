@@ -63,7 +63,7 @@ struct DesktopGeneralSettingsView: View {
                     }
                     DesktopRowSeparator()
                     DesktopSettingsRow(title: "Appearance", symbol: "circle.lefthalf.filled") {
-                        DesktopAppearancePicker().frame(width: 220)
+                        DesktopAppearancePicker().fixedSize()
                     }
                 }
             }

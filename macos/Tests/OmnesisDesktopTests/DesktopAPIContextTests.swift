@@ -191,7 +191,8 @@ final class DesktopAPIContextTests: XCTestCase {
         try await wait { (try? DesktopAccessibilityDriver.element(field, in: mounted.host)) == nil }
         _ = old.accessibilityPerformPress()
         try await wait { try await !(pair.requestsB()).isEmpty }
-        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Fictional provider A", in: mounted.host))
+        // The retired key page leaves with its navigation transition; nothing of library A may stay after it.
+        try await wait { try !DesktopAccessibilityDriver.contains("Fictional provider A", in: mounted.host) }
         try await assertNoWrites(pair)
     }
 
