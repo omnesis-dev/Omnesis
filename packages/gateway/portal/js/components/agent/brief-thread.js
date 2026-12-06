@@ -34,6 +34,7 @@ import { localDay } from "../../lib/tasks-model.js";
 import { navigate } from "../../lib/router.js";
 import { DocChip } from "../doc-chip.js";
 import { MessageBubble } from "./parts.js";
+import { t } from "../../lib/i18n.js";
 
 // Lucide `sun`, at the size and weight of the portal's other inline icons.
 const SUN = html`<svg class="brief-sun" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
@@ -50,20 +51,20 @@ const THUMB_DOWN = html`<svg aria-hidden="true" viewBox="0 0 24 24" width="13" h
 export const DOWN_CHOICES = [
   {
     value: "not_interested",
-    title: "Not interested in this kind of thing",
-    detail: "Future briefs and task suggestions will follow this.",
+    get title() { return t("agent.brief.notInterestedTitle"); },
+    get detail() { return t("agent.brief.notInterestedDetail"); },
   },
   {
     value: "factual_error",
-    title: "Factual error",
-    detail: "Not about my interests; a correction goes to Omnesis as a note.",
+    get title() { return t("agent.brief.factualErrorTitle"); },
+    get detail() { return t("agent.brief.factualErrorDetail"); },
   },
 ];
 
 /** The small word beside a pressed thumbs-down. */
 export function downLabel(kind) {
-  if (kind === "not_interested") return "not interested";
-  if (kind === "factual_error") return "factual error";
+  if (kind === "not_interested") return t("agent.brief.downNotInterested");
+  if (kind === "factual_error") return t("agent.brief.downFactualError");
   return null;
 }
 
@@ -164,7 +165,7 @@ export function BriefThread({ conversationId, turns, citations, dispatch, onEdit
         : null;
       const label = briefDayLabel(group.day, today);
       const [brief, ...rest] = group.turns;
-      return html`<section class="brief-day" key=${`brief-day-${group.day}`} aria-label=${`Morning brief, ${label}`}>
+      return html`<section class="brief-day" key=${`brief-day-${group.day}`} aria-label=${t("agent.brief.dayAria", { label })}>
         <div class="brief-day-sep" role="separator">
           ${isLatest
             ? html`<span class="brief-day-label">${label}</span>`
@@ -172,7 +173,7 @@ export function BriefThread({ conversationId, turns, citations, dispatch, onEdit
                 type="button"
                 class="brief-day-label brief-day-toggle"
                 aria-expanded=${open}
-                title=${open ? "Fold this day" : "Show this day"}
+                title=${open ? t("agent.brief.foldDay") : t("agent.brief.showDay")}
                 onClick=${() => {
                   if (!open) ensure(group.day);
                   toggle(setOpenDays, group.day);
@@ -218,7 +219,7 @@ function BriefHeader({ sentAt }) {
   const time = briefTimeLabel(sentAt);
   return html`<div class="brief-header">
     ${SUN}
-    <span class="brief-header-title">Morning brief</span>
+    <span class="brief-header-title">${t("agent.brief.headerTitle")}</span>
     ${time && html`<span class="brief-header-time">${time}</span>`}
   </div>`;
 }
@@ -227,8 +228,8 @@ function BriefFooter({ detail, open, onToggle, onRetry, onReact }) {
   if (!detail || detail.status === "loading") return null;
   if (detail.status === "error") {
     return html`<div class="brief-footer brief-footer-error" role="status">
-      <span>Couldn't load what this brief was based on.</span>
-      <button type="button" class="brief-retry" onClick=${onRetry}>Retry</button>
+      <span>${t("agent.brief.footerError")}</span>
+      <button type="button" class="brief-retry" onClick=${onRetry}>${t("agent.brief.retry")}</button>
     </div>`;
   }
   const items = detail.data?.items ?? [];
@@ -288,17 +289,17 @@ function BriefItem({ item, onReact }) {
         <button
           type="button"
           class="brief-thumb brief-thumb-up"
-          aria-label="Useful"
+          aria-label=${t("agent.brief.useful")}
           aria-pressed=${up}
-          title=${up ? "Take back the thumbs up" : "Useful"}
+          title=${up ? t("agent.brief.takeBackThumbUp") : t("agent.brief.useful")}
           onClick=${thumbUp}
         >${THUMB_UP}</button>
         <button
           type="button"
           class="brief-thumb brief-thumb-down"
-          aria-label="Not useful"
+          aria-label=${t("agent.brief.notUseful")}
           aria-pressed=${down}
-          title="Not useful"
+          title=${t("agent.brief.notUseful")}
           onClick=${() => setAsking(true)}
         >${THUMB_DOWN}</button>
         ${down && html`<span class="brief-thumb-label">${downLabel(kind)}</span>`}
@@ -339,7 +340,7 @@ function NotUsefulDialog({ reaction, onClose, onSend }) {
     });
   };
 
-  return html`<${Modal} open=${true} onClose=${onClose} title="Not useful?" size="sm">
+  return html`<${Modal} open=${true} onClose=${onClose} title=${t("agent.brief.notUsefulTitle")} size="sm">
     <form
       class="brief-reaction-form"
       onSubmit=${(e) => {
@@ -349,7 +350,7 @@ function NotUsefulDialog({ reaction, onClose, onSend }) {
       }}
     >
       <fieldset class="brief-reaction-choices" disabled=${busy}>
-        <legend class="sr-only">Why it was not useful</legend>
+        <legend class="sr-only">${t("agent.brief.whyNotUseful")}</legend>
         ${DOWN_CHOICES.map((option) => html`<label class="brief-reaction-option" key=${option.value}>
           <input
             type="radio"
@@ -365,12 +366,12 @@ function NotUsefulDialog({ reaction, onClose, onSend }) {
         </label>`)}
       </fieldset>
       <label class="brief-reaction-note-label">
-        <span>Say more (optional)</span>
+        <span>${t("agent.brief.sayMore")}</span>
         <textarea
           class="brief-reaction-note"
           rows="3"
           maxlength="2000"
-          placeholder="What was off, or what you would rather hear about"
+          placeholder=${t("agent.brief.notePlaceholder")}
           value=${note}
           disabled=${busy}
           onInput=${(e) => setNote(e.currentTarget.value)}
@@ -383,9 +384,9 @@ function NotUsefulDialog({ reaction, onClose, onSend }) {
           class="btn-secondary brief-reaction-remove"
           disabled=${busy}
           onClick=${() => submit({ reaction: null })}
-        >Remove</button>`}
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${onClose}>Cancel</button>
-        <button type="submit" class="btn-primary" disabled=${busy}>${busy ? "Sending…" : "Send"}</button>
+        >${t("agent.brief.remove")}</button>`}
+        <button type="button" class="btn-secondary" disabled=${busy} onClick=${onClose}>${t("agent.brief.cancel")}</button>
+        <button type="submit" class="btn-primary" disabled=${busy}>${busy ? t("agent.brief.sending") : t("agent.brief.send")}</button>
       </div>
     </form>
   </${Modal}>`;
@@ -397,7 +398,7 @@ function TaskChip({ task }) {
   return html`<a
     class=${`brief-chip brief-task-chip${resolved ? " resolved" : ""}`}
     href=${href}
-    title=${`Task · ${task.title}`}
+    title=${t("agent.brief.taskChipTitle", { title: task.title })}
     onClick=${(e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
       e.preventDefault();

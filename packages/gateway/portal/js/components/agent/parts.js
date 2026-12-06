@@ -12,6 +12,7 @@
  */
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { JsonCode } from "../json-code.js";
 import { createAgentToolRenderer, documentRead, flattenTrailDocs, normaliseRow, formatSqlCell } from "../../shared/agent-ui/tools.js";
 import { EphemeralHeader, EPHEMERAL_HOLD_MS, EPHEMERAL_FADE_MS, EPHEMERAL_SEARCH_RESULTS_MAX, EPHEMERAL_SQL_ROWS_MAX } from "../../shared/agent-ui/lifecycle.js";
@@ -100,7 +101,7 @@ export function MessageBubble({ turn, citations, dispatch, header = null, footer
     if (part.kind === "text" && typeof part.text === "string" && part.text.trim()) textFollows = true;
   }
   return html`
-    <${MessageActions} text=${turn.parts.filter(part => part.kind === "text").map(part => part.text).join("\n\n")} action=${turn.role === "user" && onEdit && canEdit ? { label: "Edit and resend", onSelect: () => onEdit(turn.parts.filter(part => part.kind === "text").map(part => part.text).join("\n\n")) } : null}>
+    <${MessageActions} text=${turn.parts.filter(part => part.kind === "text").map(part => part.text).join("\n\n")} action=${turn.role === "user" && onEdit && canEdit ? { label: t("agent.parts.editAndResend"), onSelect: () => onEdit(turn.parts.filter(part => part.kind === "text").map(part => part.text).join("\n\n")) } : null}>
     <div class=${`agent-msg agent-msg-${turn.role}`} data-turn-id=${turn.id}>
       ${header}
       <div class="agent-msg-body">
@@ -354,11 +355,11 @@ function SubagentCard({ card }) {
   const failureDetail = !running && card.status !== "complete" && !hasPartialResult ? card.summary : null;
   return html`
     <div class=${`agent-subagent${running ? " running" : ""}${complete ? " complete" : ""}${unsuccessful ? " unsuccessful" : ""}`}>
-      <div class="agent-subagent-header" role="status" aria-label=${`${card.title || card.specialist}. ${statusLabel}. ${formatTokenCount(tokens)} tokens.`}>
+      <div class="agent-subagent-header" role="status" aria-label=${t("agent.parts.subagentHeaderAria", { name: card.title || card.specialist, status: statusLabel, tokens: formatTokenCount(tokens) })}>
         <span class="agent-subagent-specialist">${card.title || card.specialist}</span>
         <span class="agent-subagent-meta">
           ${running
-            ? html`<span class="agent-subagent-dots" aria-label="Working"><span></span><span></span><span></span></span>`
+            ? html`<span class="agent-subagent-dots" aria-label=${t("agent.parts.working")}><span></span><span></span><span></span></span>`
             : null}
           <span class="agent-subagent-status">${statusLabel}</span>
           <span class="agent-subagent-counter">${formatTokenCount(tokens)} tok</span>
@@ -372,13 +373,13 @@ function SubagentCard({ card }) {
           />`
         : null}
       ${sources.length > 0
-        ? html`<div class="agent-subagent-sources" role="list" aria-label="Sources found">
+        ? html`<div class="agent-subagent-sources" role="list" aria-label=${t("agent.parts.sourcesFoundAria")}>
           ${sources.map(({ sourceId, count }) => html`
             <span
               class="agent-subagent-source"
               role="listitem"
-              aria-label=${`${sourceLabel(sourceId)}: ${count} document${count === 1 ? "" : "s"}`}
-              title=${`${sourceLabel(sourceId)}: ${count} document${count === 1 ? "" : "s"}`}
+              aria-label=${t(count === 1 ? "agent.parts.sourceDocOne" : "agent.parts.sourceDocMany", { source: sourceLabel(sourceId), count })}
+              title=${t(count === 1 ? "agent.parts.sourceDocOne" : "agent.parts.sourceDocMany", { source: sourceLabel(sourceId), count })}
             >
               ${sourceIcon(sourceId, { size: 16 })}<span class="agent-subagent-source-count">${formatSourceCount(count)}</span>
             </span>
@@ -810,7 +811,7 @@ function StaticToolCard({ call }) {
           ? html`<div class="agent-ephemeral-static-list">${items}</div>`
           : null}
       ${extra}
-      ${showEmpty ? html`<div class="agent-ephemeral-empty">No result</div>` : null}
+      ${showEmpty ? html`<div class="agent-ephemeral-empty">${t("agent.parts.noResult")}</div>` : null}
     </div>
   `;
 }
@@ -835,14 +836,14 @@ function StaticToolCard({ call }) {
 // gracefully for any source.
 
 const RESEARCH_STATUS = {
-  complete: { label: "done", cls: "done" },
-  failed: { label: "failed", cls: "failed" },
-  budget_exhausted: { label: "budget", cls: "failed" },
+  complete: { get label() { return t("agent.parts.research.done"); }, cls: "done" },
+  failed: { get label() { return t("agent.parts.research.failed"); }, cls: "failed" },
+  budget_exhausted: { get label() { return t("agent.parts.research.budget"); }, cls: "failed" },
 };
 
 /** Status descriptor for a panel — null status (in flight) reads "searching…". */
 function researchPanelStatus(status) {
-  if (status == null) return { label: "searching…", cls: "running" };
+  if (status == null) return { label: t("agent.parts.research.searching"), cls: "running" };
   return RESEARCH_STATUS[status] ?? { label: status, cls: "running" };
 }
 
@@ -866,7 +867,7 @@ function ResearchPanel({ panel }) {
   const docs = panel.docs ?? [];
   const steps = panel.stepCount ?? 0;
   const tokens = panel.tokens ?? 0;
-  const docNoun = docs.length === 1 ? "document" : "documents";
+  const docNoun = docs.length === 1 ? t("agent.parts.research.docOne") : t("agent.parts.research.docMany");
   return html`
     <div class=${`research-panel research-panel-${status.cls}`}>
       <div class="research-panel-head">
@@ -884,13 +885,13 @@ function ResearchPanel({ panel }) {
       <div class="research-panel-meta">
         <span>${docs.length} ${docNoun}</span>
         <span>·</span>
-        <span>${steps} ${steps === 1 ? "step" : "steps"}</span>
-        ${tokens > 0 ? html`<span>·</span><span>${formatTokenCount(tokens)} tok</span>` : null}
+        <span>${steps} ${steps === 1 ? t("agent.parts.research.stepOne") : t("agent.parts.research.stepMany")}</span>
+        ${tokens > 0 ? html`<span>·</span><span>${formatTokenCount(tokens)} ${t("agent.parts.research.tok")}</span>` : null}
       </div>
       <div class="research-panel-docs">
         ${docs.length === 0
           ? html`<div class="research-panel-empty">
-              ${status.cls === "running" ? "Gathering sources…" : "No documents."}
+              ${status.cls === "running" ? t("agent.parts.research.gathering") : t("agent.parts.research.noDocuments")}
             </div>`
           : docs.map((doc) => html`<${ResearchDocChip} key=${doc.documentId} doc=${doc} />`)}
       </div>
@@ -911,10 +912,10 @@ function ResearchPanel({ panel }) {
 export function ResearchWorkspace({ panels }) {
   if (!panels || panels.length === 0) return null;
   return html`
-    <section class="research-workspace" aria-label="Deep Research working set">
+    <section class="research-workspace" aria-label=${t("agent.parts.research.workspaceAria")}>
       <header class="research-workspace-head">
         <span class="research-workspace-pulse" aria-hidden="true"></span>
-        <span class="research-workspace-title">Deep Research</span>
+        <span class="research-workspace-title">${t("agent.parts.research.workspaceTitle")}</span>
         <span class="research-workspace-sub">
           ${panels.filter((panel) => panel.status === "complete").length} of ${panels.length} complete
         </span>
@@ -1020,7 +1021,7 @@ function ThinkingBlock({ text, active }) {
     <details class=${`agent-part-thinking${dismissing ? " is-dismissed" : ""}`}>
       <summary>
         ${THINKING_CHEVRON}
-        <span class="agent-thinking-label">Thinking</span>
+        <span class="agent-thinking-label">${t("agent.parts.thinking")}</span>
         <span class="agent-thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span>
       </summary>
       <div>${text}</div>
@@ -1053,7 +1054,7 @@ export function WorkingIndicator({ active, rev }) {
   }, [active, rev]);
 
   if (!revealed) return null;
-  return html`<div class="agent-typing" role="status" aria-label="Working"><span></span><span></span><span></span></div>`;
+  return html`<div class="agent-typing" role="status" aria-label=${t("agent.parts.working")}><span></span><span></span><span></span></div>`;
 }
 
 /**
@@ -1073,8 +1074,8 @@ function ToolCardTrailing({ timeText, rawTitle, rawPayload }) {
       ? html`<button
           type="button"
           class="agent-ephemeral-raw"
-          aria-label="Show raw JSON"
-          title="Show raw JSON"
+          aria-label=${t("agent.parts.showRawJson")}
+          title=${t("agent.parts.showRawJson")}
           onClick=${() => setRawOpen(true)}
         ><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor"
              stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1084,7 +1085,7 @@ function ToolCardTrailing({ timeText, rawTitle, rawPayload }) {
         <${Modal}
           open=${rawOpen}
           onClose=${() => setRawOpen(false)}
-          title=${rawTitle ?? "Raw tool payload"}
+          title=${rawTitle ?? t("agent.parts.rawToolPayload")}
           size="lg"
         ><pre class="agent-raw-json"><${JsonCode} text=${JSON.stringify(rawPayload, null, 2) ?? "null"} /></pre><//>`
       : null}
@@ -1109,7 +1110,7 @@ function WatchActionCard({ call }) {
     return html`
       <div class="agent-watch-card agent-watch-card-pending">
         <span class="agent-watch-icon">${BOLT_GLYPH}</span>
-        <span class="agent-watch-title">Setting up watch…</span>
+        <span class="agent-watch-title">${t("agent.parts.settingUpWatch")}</span>
       </div>
     `;
   }
@@ -1121,14 +1122,14 @@ function WatchActionCard({ call }) {
   let summary;
   let watchId;
   if (result.kind === "watch.upserted") {
-    verb = result.action === "created" ? "Created watch" : "Updated watch";
+    verb = result.action === "created" ? t("agent.parts.createdWatch") : t("agent.parts.updatedWatch");
     watchName = result.name;
     summary = result.summary;
     watchId = result.watchId;
   } else if (result.kind === "trigger.toggled") {
     // Cards from conversations stored before the rename. Rendered rather than
     // dropped: a stored transcript is still the user's.
-    verb = result.enabled ? "Enabled watch" : "Disabled watch";
+    verb = result.enabled ? t("agent.parts.enabledWatch") : t("agent.parts.disabledWatch");
     watchName = result.name;
     summary = undefined;
     watchId = result.triggerId;
@@ -1136,7 +1137,7 @@ function WatchActionCard({ call }) {
     // A card from a stored conversation, written before the result was
     // renamed. Rendered rather than dropped: the conversation is still the
     // user's, and it still describes a watch they asked for.
-    verb = result.action === "created" ? "Created watch" : "Updated watch";
+    verb = result.action === "created" ? t("agent.parts.createdWatch") : t("agent.parts.updatedWatch");
     watchName = result.name;
     summary = result.summary;
     watchId = result.triggerId;
@@ -1162,7 +1163,7 @@ function WatchActionCard({ call }) {
     <a class="agent-watch-card agent-watch-card-link"
        href=${href}
        onClick=${onClick}
-       aria-label=${`${verb} ${watchName} — open Watches`}>
+       aria-label=${t("agent.parts.watchOpenAria", { verb, name: watchName })}>
       <span class="agent-watch-icon">${BOLT_GLYPH}</span>
       <div class="agent-watch-body">
         <div class="agent-watch-title">
@@ -1192,7 +1193,7 @@ function CitingPill({ count }) {
   const n = Math.max(1, count ?? 1);
   // "source" covers both citation kinds — a document (`annotate`) and a DuckDB
   // row (`cite_record`) — which coalesce into one pill.
-  const label = `Citing ${n} source${n === 1 ? "" : "s"}`;
+  const label = t(n === 1 ? "agent.parts.citingOne" : "agent.parts.citingMany", { count: n });
   return html`
     <div class="agent-citing-pill" role="status" aria-label=${label}>
       <span class="agent-citing-pill-dot" aria-hidden="true"></span>
@@ -1208,13 +1209,13 @@ function CitationCountChip({ count }) {
   }
   return html`
     <button type="button" class="agent-cite-chip" onClick=${onClick}
-            title="Jump to citations" aria-label=${`${count} citation${count === 1 ? "" : "s"}`}>
+            title=${t("agent.parts.jumpToCitations")} aria-label=${t(count === 1 ? "agent.parts.citationsOne" : "agent.parts.citationsMany", { count })}>
       <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor"
            stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 5h3v3H5z M5 8v2c0 1 .5 2 2 2" />
         <path d="M10 5h3v3h-3z M10 8v2c0 1 .5 2 2 2" />
       </svg>
-      <span>${count} citation${count === 1 ? "" : "s"}</span>
+      <span>${t(count === 1 ? "agent.parts.citationsOne" : "agent.parts.citationsMany", { count })}</span>
     </button>
   `;
 }
@@ -1232,14 +1233,14 @@ function ToolCallChip({ call }) {
   // still streaming) we say "building query…"; once args arrive but
   // the tool is still running we say "running…".
   const argsResolved = call.args != null;
-  const pendingLabel = argsResolved ? "running…" : "building query…";
+  const pendingLabel = argsResolved ? t("agent.parts.running") : t("agent.parts.buildingQuery");
   // As in StaticToolCard: the stateful trailing affordances only enter the
   // tree when set, so existing surfaces render exactly as before.
   const trailing =
     call.timeText != null || call.rawPayload !== undefined
       ? html`<${ToolCardTrailing}
           timeText=${call.timeText ?? null}
-          rawTitle=${`${prettyToolName(call.tool)} — raw JSON`}
+          rawTitle=${t("agent.parts.rawJsonTitle", { tool: prettyToolName(call.tool) })}
           rawPayload=${call.rawPayload}
         />`
       : null;
@@ -1371,12 +1372,12 @@ function loopChip(ref) {
 
 function EventTrailSummary({ result }) {
   const count = Array.isArray(result?.events) ? result.events.length : 0;
-  const noun = count === 1 ? "event" : "events";
+  const noun = count === 1 ? t("agent.parts.eventOne") : t("agent.parts.eventMany");
   return html`
     <div class="agent-event-trail-summary">
       <span class="agent-event-trail-summary-label">trace_connections · ${count} ${noun}</span>
       ${result?.truncated
-        ? html`<span class="agent-event-trail-summary-trunc">(truncated)</span>`
+        ? html`<span class="agent-event-trail-summary-trunc">${t("agent.parts.truncated")}</span>`
         : null}
     </div>
   `;
@@ -1434,7 +1435,7 @@ export function TimelinePanel({ trailAnnotations, records }) {
   if (events.length === 0) {
     return html`
       <aside class="agent-cite agent-cite-empty">
-        <p class="agent-cite-hint">The agent has not referenced any document yet.</p>
+        <p class="agent-cite-hint">${t("agent.parts.noCitedDocYet")}</p>
       </aside>
     `;
   }
@@ -1563,7 +1564,7 @@ export function PlanPanel({ items }) {
 
   if (rendered.length === 0) return null;
   return html`
-    <div class="agent-plan" role="status" aria-label="Agent plan">
+    <div class="agent-plan" role="status" aria-label=${t("agent.parts.agentPlanAria")}>
       <ul class="agent-plan-list">
         ${rendered.map((it) => html`
           <li key=${it.id}
@@ -1736,15 +1737,15 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
                 type="button"
                 class="agent-composer-pill-dismiss"
                 onClick=${disarm}
-                title="Dismiss"
-                aria-label=${`Dismiss ${armed.label}`}>×</button>
+                title=${t("agent.parts.dismiss")}
+                aria-label=${t("agent.parts.dismissArmedAria", { label: armed.label })}>×</button>
             </span>
           </div>
         `
         : null}
       ${menu.open && menu.matches.length > 0
         ? html`
-          <div class="agent-slash-menu" role="listbox" aria-label="Slash commands">
+          <div class="agent-slash-menu" role="listbox" aria-label=${t("agent.parts.slashCommandsAria")}>
             ${menu.matches.map((cmd) => html`
               <button
                 key=${cmd.id}
@@ -1766,7 +1767,7 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
         ref=${taRef}
         name="text"
         class="agent-composer-input"
-        placeholder=${busy ? "Add a follow-up…" : (placeholder ?? (variant === "hero" ? "Ask Omnesis" : "Ask Omnesis…"))}
+        placeholder=${busy ? t("agent.parts.addFollowUp") : (placeholder ?? (variant === "hero" ? t("agent.parts.askOmnesisHero") : t("agent.parts.askOmnesis")))}
         disabled=${disabled || sending}
         value=${text}
         onInput=${(e) => updateDraft(e.target.value)}
@@ -1790,11 +1791,11 @@ export function Composer({ disabled, onSubmit, onCancel, busy, variant = "defaul
         }}
         rows=${variant === "hero" ? 2 : 1}
       />
-      ${storageFailed ? html`<p role="status">Draft could not be saved on this browser.</p>` : null}
+      ${storageFailed ? html`<p role="status">${t("agent.parts.draftStorageFailed")}</p>` : null}
       <div class="agent-composer-actions">
-        ${busy ? html`<button type="button" onClick=${onCancel}>Stop</button>` : null}
-        ${busy && canSend ? html`<button type="button" onClick=${(e) => submit(e, "interrupt")}>Interrupt and send</button>` : null}
-        ${canSend ? html`<button type="submit" class="agent-composer-submit">${busy ? "Send follow-up" : "Send"}</button>` : null}
+        ${busy ? html`<button type="button" onClick=${onCancel}>${t("agent.parts.stop")}</button>` : null}
+        ${busy && canSend ? html`<button type="button" onClick=${(e) => submit(e, "interrupt")}>${t("agent.parts.interruptAndSend")}</button>` : null}
+        ${canSend ? html`<button type="submit" class="agent-composer-submit">${busy ? t("agent.parts.sendFollowUp") : t("agent.parts.send")}</button>` : null}
       </div>
     </form>
   `;

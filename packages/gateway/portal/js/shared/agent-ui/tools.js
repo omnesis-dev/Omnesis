@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { ReplayTool, ToolReplayContext } from "./replay.js";
 import { useState, useRef, useEffect, useContext } from "preact/hooks";
 import {
@@ -344,7 +345,7 @@ export function createAgentToolRenderer({ sourceIcon = () => "📄", renderLoopR
           <span>${loop.title || "Untitled loop"}</span>
         </span>`
       : hasResult
-        ? html`<span class="agent-loops-empty">No such loop</span>`
+        ? html`<span class="agent-loops-empty">${t("agent.tools.noSuchLoop")}</span>`
         : null;
     return html`
     <${EphemeralCard} phase=${phase}>
@@ -616,7 +617,7 @@ export function createAgentToolRenderer({ sourceIcon = () => "📄", renderLoopR
                         >
                       </div>
                     `
-                  : html`<div class="agent-ephemeral-url-nomatch">No match in your corpus</div>`}
+                  : html`<div class="agent-ephemeral-url-nomatch">${t("agent.tools.noMatchInCorpus")}</div>`}
             />`
           : null
       }
