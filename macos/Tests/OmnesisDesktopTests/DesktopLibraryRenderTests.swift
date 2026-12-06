@@ -116,7 +116,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
             NoteEntry(id: "n1", day: day, capturedAt: today, updatedAt: today, text: "Marathon entry confirmed for 12 April.",
                       surface: "macos-app", deviceId: nil, agent: receipt),
             NoteEntry(id: "n2", day: day, capturedAt: today, updatedAt: today, text: "Ask David Lin about the Q4 budget draft.",
-                      surface: "ios", deviceId: nil),
+                      surface: "ios-app", deviceId: nil),
         ]
         try await render(DesktopNotesView(model: DesktopNotesModel(notes: notes, loaded: true)), "library-notes")
         try await render(DesktopNotesView(model: DesktopNotesModel(loaded: true)), "library-notes-empty")
