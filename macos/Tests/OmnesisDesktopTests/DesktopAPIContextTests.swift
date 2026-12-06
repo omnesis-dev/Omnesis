@@ -410,10 +410,10 @@ final class DesktopAPIContextTests: XCTestCase {
         try DesktopAccessibilityDriver.press("library-search-submit", in: mounted.host)
         try await wait { (try? DesktopAccessibilityDriver.element("search-document-fictional-document", in: mounted.host)) != nil }
         try DesktopAccessibilityDriver.press("search-document-fictional-document", in: mounted.host)
-        try await wait { mounted.window.attachedSheet != nil }
+        try await wait { (try? DesktopAccessibilityDriver.element("chat-document-content", in: mounted.host)) != nil }
         store.api = try ContextHTTPPair.api(second.url)
         try await wait {
-            mounted.window.attachedSheet == nil &&
+            (try? DesktopAccessibilityDriver.element("chat-document-content", in: mounted.host)) == nil &&
                 (try? DesktopAccessibilityDriver.element("search-document-fictional-document", in: mounted.host)) == nil
         }
         let status = try await second.status()
@@ -843,7 +843,7 @@ final class DesktopAPIContextTests: XCTestCase {
                 switch screen {
                 case .models: DesktopModelsView(context: store.apiContext)
                 case .storage: DesktopStorageView(context: store.apiContext)
-                case .search: DesktopSearchView(context: store.apiContext)
+                case .search: NavigationStack { DesktopSearchView(context: store.apiContext) }
                 case .memory: DesktopMemoryView(context: store.apiContext)
                 case .backups: DesktopBackupsView(context: store.apiContext)
                 }
