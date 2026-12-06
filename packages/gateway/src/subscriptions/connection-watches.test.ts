@@ -52,6 +52,7 @@ import { CONNECTION_REVOKED_REASON } from "./store-connection-mutations.js";
 import {
   ConnectionWatchError,
   ConnectionWatchService,
+  CREATE_WAIT_MS,
   MAX_CONNECTION_WATCHES,
   connectionFiringAnswerRequestId,
   type ConnectionCaller,
@@ -1202,6 +1203,190 @@ describe("a connected app's watches", () => {
     });
     expect(h.compileCalls).toBe(1);
     expect(h.service.list(maya)).toHaveLength(1);
+  });
+
+  it("answers within a few seconds while a compile runs, which usually takes minutes", () => {
+    expect(CREATE_WAIT_MS).toBeLessThanOrEqual(5_000);
+  });
+
+  it("answers a reworded request with the watch still compiling, and compiles nothing new until it finishes", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    const first = await h.service.start(
+      maya,
+      { condition: "Median nightly fictional readout drops by a fifth.", idempotencyKey: "first" },
+      10,
+    );
+    expect(first).toMatchObject({ status: "compiling", requestId: "first" });
+    if (first.status !== "compiling") throw new Error("expected a slow compile");
+
+    const reworded = await h.service.start(
+      maya,
+      {
+        condition: "Nightly fictional readout median at least twenty percent lower.",
+        idempotencyKey: "second",
+      },
+      10,
+    );
+    expect(reworded).toEqual({
+      status: "compiling",
+      requestId: "first",
+      watchId: first.watchId,
+      alreadyCompiling: true,
+    });
+    // Another connection compiles on its own.
+    const other = await h.service.start(
+      jamie,
+      { condition: "A fictional parcel arrives.", idempotencyKey: "jamie" },
+      10,
+    );
+    expect(other).toMatchObject({ status: "compiling", requestId: "jamie" });
+    expect(other).not.toHaveProperty("alreadyCompiling");
+    expect(h.compileCalls).toBe(2);
+
+    release();
+    await vi.waitFor(() =>
+      expect(h.service.read(maya, first.watchId).status).not.toBe("compiling"),
+    );
+    h.compileGate = null;
+    // Once the first has finished, a different watch is created as usual.
+    const next = await h.service.start(maya, {
+      condition: "A fictional invoice arrives.",
+      idempotencyKey: "third",
+    });
+    expect(next.status).toBe("ready");
+    expect(h.compileCalls).toBe(3);
+    expect(h.service.list(maya)).toHaveLength(2);
+  });
+
+  it("reads a request still compiling, then the watch it became, by the id it answered with", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    const started = await h.service.start(
+      maya,
+      {
+        condition: "A fictional invoice arrives.",
+        label: "Invoices",
+        purpose: "File invoices as they come.",
+        idempotencyKey: "slow",
+      },
+      10,
+    );
+    if (started.status !== "compiling") throw new Error("expected a slow compile");
+    expect(h.service.read(maya, started.watchId)).toMatchObject({
+      watchId: started.watchId,
+      status: "compiling",
+      condition: "A fictional invoice arrives.",
+      label: "Invoices",
+      purpose: "File invoices as they come.",
+      firingCount: 0,
+      route: { kind: "none" },
+    });
+    expect(h.service.listAll(maya)).toEqual([
+      expect.objectContaining({ watchId: started.watchId, status: "compiling" }),
+    ]);
+    // Nobody else reads it.
+    expect(() => h.service.read(jamie, started.watchId)).toThrow(
+      expect.objectContaining({ code: "not_found" }),
+    );
+
+    release();
+    await vi.waitFor(() =>
+      expect(h.service.read(maya, started.watchId).status).toBe("pending_approval"),
+    );
+    expect(h.service.listAll(maya)).toEqual([
+      expect.objectContaining({ watchId: started.watchId, status: "pending_approval" }),
+    ]);
+  });
+
+  it("reads a request refused while compiling as refused, with its reason", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    h.compileRefusal = "A fictional compiler explanation that stays private.";
+    const started = await h.service.start(
+      maya,
+      { condition: "A fictional invoice arrives.", idempotencyKey: "refused" },
+      10,
+    );
+    if (started.status !== "compiling") throw new Error("expected a slow compile");
+    release();
+    await vi.waitFor(() => expect(h.service.read(maya, started.watchId).status).toBe("refused"));
+    const refused = h.service.read(maya, started.watchId);
+    expect(refused).toMatchObject({ status: "refused", refusedReason: expect.any(String) });
+    expect(JSON.stringify(refused)).not.toContain(h.compileRefusal);
+    expect(h.service.listAll(maya)).toEqual([
+      expect.objectContaining({ watchId: started.watchId, status: "refused" }),
+    ]);
+  });
+
+  it("reads a request a restart cut short as refused, saying to create a new one", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    const started = await h.service.start(
+      maya,
+      { condition: "A fictional invoice arrives.", idempotencyKey: "cut-short" },
+      10,
+    );
+    if (started.status !== "compiling") throw new Error("expected a slow compile");
+    // A gateway started afresh over the same database knows no compile.
+    const restarted = new ConnectionWatchService({
+      ...(h.service as unknown as { deps: ConstructorParameters<typeof ConnectionWatchService>[0] })
+        .deps,
+    });
+    expect(restarted.read(maya, started.watchId)).toMatchObject({
+      status: "refused",
+      refusedReason: expect.stringContaining("restarted before this watch finished compiling"),
+    });
+    release();
+  });
+
+  it("deletes a request still compiling: what it makes is removed, and another can start at once", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    const started = await h.service.start(
+      maya,
+      { condition: "A fictional invoice arrives.", idempotencyKey: "unwanted" },
+      10,
+    );
+    if (started.status !== "compiling") throw new Error("expected a slow compile");
+    await h.service.delete(maya, started.watchId);
+    expect(lastLifecycle(h, started.watchId)).toMatchObject({ state: "ended" });
+    expect(() => h.service.read(maya, started.watchId)).toThrow(
+      expect.objectContaining({ code: "not_found" }),
+    );
+
+    const wanted = await h.service.start(
+      maya,
+      { condition: "A fictional parcel arrives.", idempotencyKey: "wanted" },
+      10,
+    );
+    expect(wanted).toMatchObject({ status: "compiling", requestId: "wanted" });
+    expect(wanted).not.toHaveProperty("alreadyCompiling");
+
+    release();
+    await vi.waitFor(() => expect(h.service.list(maya)).toHaveLength(1));
+    expect(h.service.list(maya)[0]!.condition).toBe("A fictional parcel arrives.");
+    expect(h.definitions.store.get(started.watchId)?.status ?? "gone").not.toBe("active");
+  });
+
+  it("answers with the watch it made when a later step of the create fails", async () => {
+    const saveWatchInstructions = vi
+      .spyOn(
+        (h.service as unknown as { deps: { writeGate: { saveWatchInstructions: () => unknown } } })
+          .deps.writeGate,
+        "saveWatchInstructions",
+      )
+      .mockRejectedValue(new Error("Fictional writer failure."));
+    const started = await h.service.start(maya, {
+      condition: "A fictional invoice arrives.",
+      instructions: "File it under Bills.",
+      idempotencyKey: "half-made",
+    });
+    expect(saveWatchInstructions).toHaveBeenCalled();
+    expect(started).toMatchObject({
+      status: "ready",
+      watch: { condition: "A fictional invoice arrives." },
+    });
   });
 
   it("says no model is assigned, which a retry cannot fix", async () => {
