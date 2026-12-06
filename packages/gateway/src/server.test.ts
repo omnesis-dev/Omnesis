@@ -502,6 +502,7 @@ describe("health endpoint", () => {
         phoneWebCapture: { min: 1, max: 1 },
         deviceKeyBinding: { min: 1, max: 1 },
         appStepUp: { min: 1, max: 1 },
+        sourceSettings: { min: 1, max: 1 },
       });
 
       process.env.OMNESIS_SYNTHETIC = "1";
@@ -530,6 +531,7 @@ describe("health endpoint", () => {
         watchInstructionsDecide: { min: 1, max: 1 },
         watchCompileTranscript: { min: 1, max: 1 },
         watchTaskConfirm: { min: 1, max: 1 },
+        sourceSettings: { min: 1, max: 1 },
         browserNotes: { min: 1, max: 1 },
         browserFind: { min: 1, max: 2 },
         browserFindSuggest: { min: 1, max: 1 },
@@ -9788,6 +9790,7 @@ describe("GET /status", () => {
       phoneWebCapture: { min: 1, max: 1 },
       deviceKeyBinding: { min: 1, max: 1 },
       appStepUp: { min: 1, max: 1 },
+      sourceSettings: { min: 1, max: 1 },
     });
   });
 
