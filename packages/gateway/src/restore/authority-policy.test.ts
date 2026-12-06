@@ -83,6 +83,8 @@ test("no copied pending work can deliver private content or delete restored reco
     "knowledge_work",
     "knowledge_cascade_jobs",
     "note_agent_handoffs",
+    "membership_inventory_stages",
+    "watch_compile_estimates",
   ]) {
     expect(desktopRestoreTablePolicy(name)).toBe("discard-work");
   }

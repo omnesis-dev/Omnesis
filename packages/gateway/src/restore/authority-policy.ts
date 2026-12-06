@@ -82,8 +82,8 @@ const groups: Record<
   "discard-work": [
     "answer_completion_deliveries",
     "answer_tasks",
-    "device_pairings",
     "device_doctor_runs",
+    "device_pairings",
     "knowledge_batch_regions",
     "knowledge_batches",
     "knowledge_candidate_decision_work",
@@ -104,6 +104,10 @@ const groups: Record<
     "knowledge_owner_write_guard",
     "knowledge_projection_cleanup",
     "knowledge_work",
+    "membership_inventory_items",
+    "membership_inventory_pages",
+    "membership_inventory_scopes",
+    "membership_inventory_stages",
     "mobile_permission_health",
     "note_agent_handoffs",
     "notification_deliveries",
@@ -123,6 +127,7 @@ const groups: Record<
     "subscription_deliveries",
     "subscription_firing_answer_authorities",
     "subscription_firing_outcome_authorities",
+    "watch_compile_estimates",
   ],
   "rebuild-derived": [
     "canonicalization_state",
