@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import Foundation
+import Omnesis
+@testable import OmnesisDesktop
+import SwiftUI
+import XCTest
+
+/// Renders every library page (Search, the reader, People, Tell Omnesis, Devices, Assistants and
+/// Audit) populated and empty, in Light and Dark, with invented data only.
+@MainActor
+final class DesktopLibraryRenderTests: XCTestCase {
+    private let size = CGSize(width: 1080, height: 740)
+    private let now = Int64(Date().timeIntervalSince1970 * 1000)
+
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    private func render(_ view: some View, _ name: String, store: DesktopStore? = nil,
+                        validate: ((NSView) throws -> Void)? = nil) async throws {
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { view }.environment(store ?? DesktopStore.preview()), name: name, size: size, validate: validate
+        )
+    }
+
+    private func assertNoRawCopy(_ hosting: NSView) throws {
+        for forbidden in ["gateway", "collector", "Check again", "Refresh", "device id"] {
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains(forbidden, in: hosting), "\(forbidden) must not reach the page")
+        }
+    }
+
+    // MARK: Search
+
+    func testSearchPopulated() async throws {
+        let results = try decode([SearchResultItem].self, """
+        [{"documentId":"doc-1","sourceId":"notes-1","documentType":"note","title":"Q4 budget review","sourceCreatedAt":"2026-11-30T09:15:00Z",
+          "chunkText":"Maya Reeves shared the Q4 budget review with the planning group before Friday.","score":0.9},
+         {"documentId":"doc-2","sourceId":"mail-1","documentType":"email","title":"Marathon entry form","sourceCreatedAt":"2026-10-02T18:40:00Z",
+          "author":"jamie@example.com","chunkText":"Your entry for the Riverside half marathon budget is confirmed.","score":0.7}]
+        """)
+        try await render(DesktopSearchView(initialQuery: "budget", initialCompletedQuery: "budget", initialResults: results), "library-search-results") {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Q4 budget review", in: $0))
+            try self.assertNoRawCopy($0)
+        }
+    }
+
+    func testSearchNoResults() async throws {
+        try await render(DesktopSearchView(initialQuery: "zebra", initialCompletedQuery: "zebra"), "library-search-none")
+    }
+
+    // MARK: Reader
+
+    func testDocumentReader() async throws {
+        let document = try decode(DocumentDetail.self, """
+        {"id":"doc-1","provider_id":"example","source_id":"notes-1","external_id":"n1","title":"Q4 budget review",
+         "content":"## Summary\\n\\nThe planning group agreed the Q4 budget. Maya Reeves owns the first draft and David Lin reviews it on Friday.\\n\\n- Travel stays flat\\n- Two new laptops","content_hash":"h","metadata":{},
+         "source_created_at":"2026-11-30T09:15:00Z"}
+        """)
+        let people = try decode([PersonMention].self, """
+        [{"personId":"p1","canonicalName":"Maya Reeves","role":"from","isSelf":false,"aliases":[]},
+         {"personId":"p2","canonicalName":"David Lin","role":"to","isSelf":false,"aliases":[]}]
+        """)
+        let attachment = DocumentAttachment(id: "att-1", externalId: "a1", title: "budget.pdf", attachmentId: "a1", mimeType: "application/pdf",
+                                            sizeBytes: 182_000, pages: 4, truncated: nil, sourceUrl: nil, appUrl: nil)
+        let content = DesktopDocumentContent(document: document, people: people, attachments: [attachment])
+        try await render(DesktopDocumentView(
+            selection: DesktopDocumentSelection(id: "doc-1", title: "Q4 budget review", originalURL: nil),
+            preloaded: content
+        ), "library-reader") {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("budget.pdf", in: $0))
+        }
+    }
+
+    // MARK: People
+
+    func testPeoplePopulatedAndPerson() async throws {
+        let people = try decode([PersonSummary].self, """
+        [{"id":"p0","canonicalName":"Alex Example","source":"auto","isSelf":true,"aliasCount":3,"documentCount":812,"lastSeen":"2026-12-05T10:00:00Z"},
+         {"id":"p1","canonicalName":"Maya Reeves","source":"auto","isSelf":false,"aliasCount":2,"documentCount":148,"lastSeen":"2026-12-04T10:00:00Z"},
+         {"id":"p2","canonicalName":"David Lin","source":"auto","isSelf":false,"aliasCount":1,"documentCount":37,"lastSeen":"2026-11-20T10:00:00Z"},
+         {"id":"p3","canonicalName":"Sarah Mendez","source":"auto","isSelf":false,"aliasCount":4,"documentCount":9}]
+        """)
+        let stats = try decode(PeopleStats.self, """
+        {"totalPeople":4,"totalAliases":10,"totalLinks":20,"selfDetected":true,"pendingMergeCandidates":2,"mergeRules":0}
+        """)
+        try await render(DesktopPeopleView(model: DesktopPeopleModel(people: people, stats: stats, loaded: true)), "library-people")
+        try await render(DesktopPeopleView(model: DesktopPeopleModel(loaded: true)), "library-people-empty")
+        let aliases = try decode([PersonAlias].self, """
+        [{"id":"a1","aliasType":"email","alias":"maya@example.com","sourceId":"mail-1"},
+         {"id":"a2","aliasType":"phone","alias":"+1 (555) 010-0142","sourceId":"messages-1"}]
+        """)
+        let person = PersonDetail(id: "p1", canonicalName: "Maya Reeves", source: "auto", isSelf: false, firstSeen: "2024-02-01T09:00:00Z",
+                                  lastSeen: "2026-12-04T10:00:00Z", aliases: aliases, aliasesOwn: nil, inboundCount: 90, outboundCount: 58,
+                                  interactionScore: nil, interactionScoreRecent: nil, inboundScoreRecent: nil, outboundScoreRecent: nil)
+        let documents = [
+            DesktopPersonDocument(id: "doc-1", title: "Q4 budget review", sourceId: "notes-1", roles: ["from"]),
+            DesktopPersonDocument(id: "doc-3", title: "Studio Northstar invoice", sourceId: "mail-1", roles: ["to"]),
+        ]
+        try await render(DesktopPersonView(selection: DesktopPersonSelection(id: "p1", name: "Maya Reeves"),
+                                           model: DesktopPersonModel(person: person, documents: documents)), "library-person")
+    }
+
+    // MARK: Tell Omnesis
+
+    func testNotesPopulatedAndEmpty() async throws {
+        let iso = ISO8601DateFormatter()
+        let today = iso.string(from: Date().addingTimeInterval(-3600))
+        let day = String(today.prefix(10))
+        let receipt = try decode(NoteAgentResult.self, """
+        {"state":"done","receipt":{"text":"Added the marathon on 12 April to your calendar notes.","changes":[]}}
+        """)
+        let notes = [
+            NoteEntry(id: "n1", day: day, capturedAt: today, updatedAt: today, text: "Marathon entry confirmed for 12 April.",
+                      surface: "macos-app", deviceId: nil, agent: receipt),
+            NoteEntry(id: "n2", day: day, capturedAt: today, updatedAt: today, text: "Ask David Lin about the Q4 budget draft.",
+                      surface: "ios-app", deviceId: nil),
+        ]
+        try await render(DesktopNotesView(model: DesktopNotesModel(notes: notes, loaded: true)), "library-notes")
+        try await render(DesktopNotesView(model: DesktopNotesModel(loaded: true)), "library-notes-empty")
+    }
+
+    // MARK: Devices
+
+    func testDevicesPopulatedAndAddDevice() async throws {
+        let devices = try decode([DesktopDeviceRow].self, """
+        [{"id":"d1","name":"Maya’s iPhone","kind":"ios","online":true,"pairedAt":1700000000000,"lastSeenAt":\(now)},
+         {"id":"d2","name":"Studio laptop","kind":"collector","online":false,"needsPairing":true,"revokedAt":1},
+         {"id":"d3","name":"Chrome extension","kind":"browser","online":false,"lastSeenAt":\(now - 86_400_000 * 3)},
+         {"id":"d4","name":"Old tablet","kind":"android","revokedAt":1}]
+        """)
+        try await render(DesktopDevicesView(model: DesktopDevicesModel(devices: devices, loaded: true)), "library-devices") {
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("d2", in: $0), "Device ids never reach the page")
+            try self.assertNoRawCopy($0)
+        }
+        try await render(DesktopAddDeviceView(), "library-add-device")
+        try await render(DesktopCodePairingView(kind: .collector, pairing: DesktopCodePairing(code: PendingPairing(
+            pairingCode: "K7Q-42M", expiresAt: now + 540_000
+        ))), "library-pair-computer")
+    }
+
+    // MARK: Assistants
+
+    func testAssistantsPopulatedAndEmpty() async throws {
+        let overview = try decode(AccessOverview.self, """
+        {"principals":[
+          {"id":"pr1","name":"ChatGPT","kind":"interactive","revokedAt":null,"grants":[{"id":"g1","name":"ChatGPT","revision":1,"rules":[],
+            "credentials":[{"id":"c1","label":"ChatGPT","status":"active","revokedAt":null,"lastUsedAt":\(now - 7_200_000),"clientName":"ChatGPT"}],
+            "expiresAt":null,"revokedAt":null,"levelId":"l1"}]},
+          {"id":"pr2","name":"Claude on the studio Mac","kind":"interactive","revokedAt":null,"grants":[{"id":"g2","name":"Claude","revision":1,"rules":[],
+            "credentials":[{"id":"c2","label":"Claude","status":"pending","revokedAt":null,"clientName":"Claude"}],
+            "expiresAt":null,"revokedAt":null,"levelId":"l1"}]}],
+         "sources":[],"policyFamilies":[],"levels":[{"id":"l1","name":"Reviewed answers","revision":1,"rules":[],"connectionCount":2,"createdAt":1,"updatedAt":1}]}
+        """)
+        let connections = DesktopConnections()
+        connections.overview = overview
+        let store = DesktopStore.preview()
+        let agent = PrivacyExternalAgent(displayName: "ChatGPT", integrationSlug: "chatgpt", source: .principal)
+        store.approvals.apply(answers: [PrivacyApprovalSummary(
+            id: "ap1", taskId: "t1", workflowId: "w1", conversationId: "c1", workflowName: "Answer", externalAgent: agent,
+            status: .pending, createdAt: now - 120_000, expiresAt: now + 3_000_000, resolvedAt: nil
+        )], connections: [AccessPendingRequest(id: "r1", clientName: "Claude", createdAt: now - 60000, expiresAt: now + 540_000)])
+        try await render(DesktopAssistantsView(context: nil, connections: connections), "library-assistants", store: store) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for you", in: $0))
+            try self.assertNoRawCopy($0)
+        }
+        let empty = DesktopConnections()
+        empty.overview = try decode(AccessOverview.self, #"{"principals":[],"sources":[],"policyFamilies":[]}"#)
+        try await render(DesktopAssistantsView(context: nil, connections: empty), "library-assistants-empty")
+        let detail = PrivacyApprovalDetail(
+            id: "ap1", taskId: "t1", workflowId: "w1", conversationId: "c1", workflowName: "Answer", externalAgent: agent, status: .pending,
+            createdAt: now - 120_000, expiresAt: now + 3_000_000, resolvedAt: nil, workflowPurpose: "Answer",
+            question: "When is my next dentist appointment?", candidateAnswer: "Your next appointment is on 14 January at 9:30 at Riverside Dental.",
+            review: PrivacyReviewRecord(recipeVersion: "1", provider: nil, model: nil, confidence: nil, policyRevision: "1", findings: [],
+                                        rationale: "Mentions a health appointment.")
+        )
+        try await render(DesktopHeldAnswerView(approval: store.approvals.answers[0], model: DesktopHeldAnswerModel(detail: detail)),
+                         "library-held-answer", store: store)
+        try await render(DesktopPrivacyPoliciesView(model: DesktopPrivacyPoliciesModel(loaded: true)), "library-policies-empty")
+    }
+
+    // MARK: Audit
+
+    func testAuditPopulatedAndEmpty() async throws {
+        let agent = PrivacyExternalAgent(displayName: "ChatGPT", integrationSlug: "chatgpt", source: .principal)
+        func exchange(_ id: String, _ question: String, _ outcome: PrivacyExchangeOutcome, answer: String?, reductions: [String] = [],
+                      ago: Int64) -> PrivacyExchangePresentation {
+            PrivacyExchangePresentation(
+                taskId: id, conversationId: "c", workflowId: "w", externalAgent: agent, workflow: PrivacyExchangeWorkflow(name: "Answer", purpose: "Answer"),
+                question: question, status: .released, outcome: outcome, createdAt: now - ago, resolvedAt: nil, sharedAt: answer == nil ? nil : now - ago,
+                sharedAnswer: answer, pendingCandidate: nil, reductions: reductions, approval: nil, userDecision: nil, review: nil
+            )
+        }
+        let exchanges = [
+            exchange("e1", "What did Maya say about the Q4 budget?", .shared, answer: "Maya Reeves said travel stays flat.", ago: 600_000),
+            exchange("e2", "What is my home address?", .notShared, answer: nil, ago: 3_600_000),
+            exchange("e3", "Summarise my week", .sharedWithReductions, answer: "You had four meetings.", reductions: ["A phone number"], ago: 90_000_000),
+        ]
+        try await render(DesktopAuditView(model: DesktopAuditModel(exchanges: exchanges, loaded: true)), "library-audit")
+        try await render(DesktopAuditExchangeView(exchange: exchanges[2]), "library-audit-exchange")
+        try await render(DesktopAuditView(model: DesktopAuditModel(loaded: true)), "library-audit-empty")
+    }
+}

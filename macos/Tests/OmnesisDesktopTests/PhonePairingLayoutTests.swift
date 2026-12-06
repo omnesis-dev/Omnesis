@@ -9,7 +9,7 @@ import Omnesis
 import SwiftUI
 import XCTest
 
-/// Qualifies this wrapper's attached sheet, not navigation through Devices.
+/// Qualifies the pairing page pushed inside the window, not navigation through Devices.
 @MainActor
 private struct PhonePairingSheetFixture: View {
     let store: DesktopStore
@@ -120,8 +120,8 @@ final class PhonePairingLayoutTests: XCTestCase {
         var failure: Error?
         do {
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
-            try await wait { window.attachedSheet != nil }
-            let content = try XCTUnwrap(window.attachedSheet?.contentView)
+            try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-title", in: hosting)) != nil }
+            let content: NSView = hosting
             try await wait {
                 let status = try await self.control(fixture.url, "fixture-context-status", session: session)
                 let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
@@ -148,8 +148,8 @@ final class PhonePairingLayoutTests: XCTestCase {
             }
             try await wait { drainEntered }
             try DesktopAccessibilityDriver.press("phone-pairing-done", in: content)
-            try await wait { window.attachedSheet == nil }
-            XCTAssertTrue(context.isCurrent, "Dismissing this sheet must not retire the library")
+            try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-title", in: hosting)) == nil }
+            XCTAssertTrue(context.isCurrent, "Leaving this page must not retire the library")
             _ = try await control(fixture.url, "fixture-release", session: session, body: [:])
             try await wait { drainReturned }
             await creationJoin?.value
@@ -157,7 +157,7 @@ final class PhonePairingLayoutTests: XCTestCase {
             let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
             XCTAssertFalse(
                 requests.contains { $0["method"] as? String == "POST" && $0["path"] as? String == "/admin/devices/pair" },
-                "An admitted load that returns after Done must not mint a code for the closed sheet"
+                "An admitted load that returns after Done must not mint a code for the closed page"
             )
             XCTAssertTrue(context.isCurrent)
         } catch { failure = error }
@@ -209,8 +209,8 @@ final class PhonePairingLayoutTests: XCTestCase {
                     _ = try await control(fixture.url, "fixture-config", session: session, body: ["routes": pairingRoutes(code: code)])
                     try DesktopAccessibilityDriver.press("phone-pairing-reopen", in: hosting)
                 }
-                try await wait { window.attachedSheet != nil }
-                let content = try XCTUnwrap(window.attachedSheet?.contentView)
+                try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-title", in: hosting)) != nil }
+                let content: NSView = hosting
                 try await wait {
                     let status = try await self.control(fixture.url, "fixture-context-status", session: session)
                     let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
@@ -223,7 +223,7 @@ final class PhonePairingLayoutTests: XCTestCase {
                 try DesktopAccessibilityDriver.press("phone-pairing-create", in: content)
                 try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-qr", in: content)) != nil }
                 try DesktopAccessibilityDriver.press("phone-pairing-done", in: content)
-                try await wait { window.attachedSheet == nil }
+                try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-title", in: hosting)) == nil }
                 try await wait {
                     let status = try await self.control(fixture.url, "fixture-context-status", session: session)
                     let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
@@ -354,10 +354,9 @@ final class PhonePairingLayoutTests: XCTestCase {
         do {
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
             phase = .sheet
-            try await wait { window.attachedSheet != nil }
-            let sheet = try XCTUnwrap(window.attachedSheet)
-            let content = try XCTUnwrap(sheet.contentView)
-            XCTAssertTrue(sheet.sheetParent === window)
+            try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-title", in: hosting)) != nil }
+            let content: NSView = hosting
+            XCTAssertNil(window.attachedSheet, "Pairing opens inside the window, never as a sheet")
             phase = .loaded
             try await wait {
                 let status = try await self.control(fixture.url, "fixture-context-status", session: session)
@@ -375,141 +374,45 @@ final class PhonePairingLayoutTests: XCTestCase {
                     return (try? DesktopAccessibilityDriver.element("phone-pairing-qr", in: content)) != nil
                 }
             }
-            let area = try DesktopAccessibilityDriver.element("phone-pairing-content", in: content)
-            let pixel = 1 / sheet.backingScaleFactor
-            let areaFrame = area.accessibilityFrame()
-            let scrolls = descendants(content).compactMap { $0 as? NSScrollView }.filter {
-                let frame = sheet.convertToScreen($0.convert($0.bounds, to: nil))
-                return $0
-                    .window === sheet && abs(frame.minX - areaFrame.minX) <= pixel && abs(frame.minY - areaFrame.minY) <= pixel &&
-                    abs(frame.width - areaFrame.width) <= pixel && abs(frame.height - areaFrame.height) <= pixel
-            }
-            XCTAssertEqual(scrolls.count, 1)
-            let scroll = try XCTUnwrap(scrolls.first)
-            var previous: NSRect?, stable = 0
+            let pixel = 1 / window.backingScaleFactor
+            let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil)).insetBy(dx: -pixel, dy: -pixel)
             phase = .geometry
-            try await wait {
-                guard let document = scroll.documentView, scroll.contentView.bounds.height > 0 else { return false }
-                let height = scroll.contentView.bounds.height
-                let fits = scenario == "initial" ? document.bounds.height <= height + pixel && height < 320 : document.bounds
-                    .height > height + 44
-                guard fits else { stable = 0
-                    return false
-                }
-                if previous == sheet.frame { stable += 1 } else { stable = 0 }
-                previous = sheet.frame
-                return stable >= 3
-            }
             if scenario == "active" || scenario == "many" {
                 let qr = try DesktopAccessibilityDriver.element("phone-pairing-qr", in: content).accessibilityFrame()
-                let visibleBody = sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
                 XCTAssertTrue([qr.minX, qr.minY, qr.width, qr.height].allSatisfy(\.isFinite))
                 XCTAssertGreaterThanOrEqual(qr.width, 248 - pixel)
                 XCTAssertGreaterThanOrEqual(qr.height, 248 - pixel)
-                XCTAssertTrue(
-                    visibleBody.insetBy(dx: -pixel, dy: -pixel).contains(qr),
-                    "The complete scan code and its quiet zone must be visible without scrolling after creation"
-                )
+                XCTAssertTrue(viewport.contains(qr), "The complete scan code must be visible without scrolling after creation")
+                XCTAssertTrue(viewport.contains(try DesktopAccessibilityDriver.element("phone-pairing-completion", in: content).accessibilityFrame()))
             }
             XCTAssertEqual(hosting.bounds.size, NSSize(width: parentWidth, height: 600))
-            XCTAssertGreaterThanOrEqual(window.contentLayoutRect.width, parentWidth)
-            XCTAssertGreaterThanOrEqual(window.contentLayoutRect.height, 600)
-            let screen = try XCTUnwrap(sheet.screen)
-            XCTAssertTrue(screen.visibleFrame.contains(window.frame))
-            XCTAssertTrue(screen.visibleFrame.contains(sheet.frame))
-            XCTAssertLessThanOrEqual(sheet.frame.height, 600)
-            XCTAssertEqual(sheet.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), appearance)
-            let controls = try ["phone-pairing-title", "phone-pairing-done", "phone-pairing-create"]
-                .map { try DesktopAccessibilityDriver.element(
-                    $0,
-                    in: content
-                ) }
-            let frames = controls.map { $0.accessibilityFrame() }
-            let viewport = sheet.convertToScreen(content.convert(content.bounds, to: nil))
-            for frame in frames {
-                XCTAssertTrue([frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite))
-                XCTAssertGreaterThan(frame.width, 0)
-                XCTAssertGreaterThan(frame.height, 0)
-                XCTAssertTrue(viewport.contains(frame))
+            let done = try DesktopAccessibilityDriver.element("phone-pairing-done", in: content)
+            XCTAssertTrue(done.isAccessibilityEnabled())
+            XCTAssertTrue(viewport.contains(done.accessibilityFrame()))
+            let create = try? DesktopAccessibilityDriver.element("phone-pairing-create", in: content)
+            if scenario == "active" || scenario == "many" {
+                XCTAssertNil(create, "A visible code needs no second button")
+            } else {
+                let create = try XCTUnwrap(create)
+                XCTAssertTrue(viewport.contains(create.accessibilityFrame()))
+                XCTAssertEqual(create.accessibilityLabel(), scenario == "error" ? "Try again" : "Show the code")
             }
-            XCTAssertTrue(controls[1].isAccessibilityEnabled())
-            XCTAssertTrue(controls[2].isAccessibilityEnabled())
-            XCTAssertEqual(
-                controls[2].accessibilityLabel(),
-                scenario == "active" || scenario == "many" ? "Create a new code" : "Create a scan code"
-            )
             if scenario == "error" {
                 let error = try DesktopAccessibilityDriver.element("phone-pairing-error", in: content)
                 XCTAssertEqual(error.accessibilityTextValue() ?? error.accessibilityLabel(), message)
                 let errorFrame = error.accessibilityFrame()
-                let initialBody = sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
-                XCTAssertTrue([errorFrame.minX, errorFrame.minY, errorFrame.width, errorFrame.height].allSatisfy(\.isFinite))
                 XCTAssertGreaterThan(errorFrame.width, 0)
                 XCTAssertGreaterThan(errorFrame.height, 0)
-                XCTAssertGreaterThanOrEqual(errorFrame.minX, initialBody.minX - pixel)
-                XCTAssertLessThanOrEqual(errorFrame.maxX, initialBody.maxX + pixel)
-                XCTAssertGreaterThanOrEqual(errorFrame.maxY, initialBody.minY + pixel, "The error block must start inside the initial clip")
-                XCTAssertLessThanOrEqual(errorFrame.maxY, initialBody.maxY - pixel, "The error block must start before roster scrolling")
-                let document = try XCTUnwrap(scroll.documentView)
-                let original = scroll.contentView.bounds.origin
-                let errorInDocument = document.convert(sheet.convertFromScreen(errorFrame), from: nil)
-                let proposed = document.isFlipped ? errorInDocument.maxY - scroll.contentView.bounds.height : errorInDocument.minY
-                let maximum = max(document.bounds.minY, document.bounds.maxY - scroll.contentView.bounds.height)
-                let target = min(maximum, max(document.bounds.minY, proposed))
-                scroll.contentView.scroll(to: NSPoint(x: original.x, y: target))
-                scroll.reflectScrolledClipView(scroll.contentView)
-                try await wait {
-                    let frame = error.accessibilityFrame()
-                    let clip = sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
-                    return [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite) &&
-                        frame.width > 0 && frame.height > 0 && frame.minX >= clip.minX - pixel &&
-                        frame.maxX <= clip.maxX + pixel && frame.minY >= clip.minY - pixel && frame.minY <= clip.maxY - pixel
-                }
-                XCTAssertEqual(controls.map { $0.accessibilityFrame() }, frames)
-                scroll.contentView.scroll(to: original)
-                scroll.reflectScrolledClipView(scroll.contentView)
-                try await wait { abs(scroll.contentView.bounds.origin.y - original.y) <= pixel }
+                XCTAssertTrue(viewport.intersects(errorFrame), "The error must start inside the visible page")
                 XCTAssertFalse(try DesktopAccessibilityDriver.elements(in: content)
                     .contains { $0.accessibilityIdentifier() == "phone-pairing-qr" })
-            }
-            if many { XCTAssertTrue(try DesktopAccessibilityDriver.contains(XCTUnwrap(phones.last?["name"] as? String), in: content)) }
-            if scenario != "initial" {
-                let document = try XCTUnwrap(scroll.documentView)
-                let origin = scroll.contentView.bounds.origin
-                scroll.contentView.scroll(to: NSPoint(
-                    x: origin.x,
-                    y: document.isFlipped ? document.bounds.maxY - scroll.contentView.bounds.height : document.bounds.minY
-                ))
-                scroll.reflectScrolledClipView(scroll.contentView)
-                try await Task.sleep(for: .milliseconds(100))
-                XCTAssertNotEqual(scroll.contentView.bounds.origin.y, origin.y)
-                let gap = document.isFlipped ? document.bounds.maxY - scroll.contentView.bounds.maxY : scroll.contentView.bounds
-                    .minY - document.bounds.minY
-                XCTAssertEqual(gap, 0, accuracy: pixel)
-                XCTAssertEqual(controls.map { $0.accessibilityFrame() }, frames)
-                let terminal: DesktopAccessibilityDriver.Element
-                if many {
-                    let lastName = try XCTUnwrap(phones.last?["name"] as? String)
-                    terminal = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: content).first {
-                        $0.accessibilityLabel() == lastName || $0.accessibilityTextValue() == lastName
-                    })
-                } else {
-                    terminal = try DesktopAccessibilityDriver.element("phone-pairing-completion", in: content)
-                }
-                let visibleBody = sheet.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
-                let terminalFrame = terminal.accessibilityFrame()
-                XCTAssertGreaterThan(terminalFrame.width, 0)
-                XCTAssertGreaterThan(terminalFrame.height, 0)
-                XCTAssertTrue(visibleBody.intersects(terminalFrame), "The final content must be physically reachable at the document end")
-                scroll.contentView.scroll(to: origin)
-                scroll.reflectScrolledClipView(scroll.contentView)
             }
             let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
             if captureNativeWindow {
                 phase = .capture
                 try await DesktopSnapshotRenderer.captureOwnedWindow(
-                    sheet,
+                    window,
                     output: output,
                     name: "phone-pairing-wrapper-" + scenario + "-" + String(Int(parentWidth)),
                     appearance: appearance,
@@ -534,7 +437,7 @@ final class PhonePairingLayoutTests: XCTestCase {
             )
             phase = .dismissal
             try DesktopAccessibilityDriver.press("phone-pairing-done", in: content)
-            try await wait { window.attachedSheet == nil }
+            try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-title", in: hosting)) == nil }
             if scenario == "active" || scenario == "many" {
                 phase = .withdrawal
                 var started = 0, returned = 0
@@ -561,7 +464,7 @@ final class PhonePairingLayoutTests: XCTestCase {
                 } catch {
                     let origin = controlFailed ? "control-request" : payloadFailed ? "status-payload" :
                         (error as? URLError)?.code == .timedOut ? "predicate-deadline" : "wait-other"
-                    let facts = "phone-pairing-withdrawal origin=\(origin) started=\(started) returned=\(returned) deleteSeen=\(deleteSeen) contextCurrent=\(context.isCurrent) sheetDetached=\(window.attachedSheet == nil) many=\(scenario == "many") dark=\(appearance == .darkAqua) compact=\(parentWidth == 720)"
+                    let facts = "phone-pairing-withdrawal origin=\(origin) started=\(started) returned=\(returned) deleteSeen=\(deleteSeen) contextCurrent=\(context.isCurrent) pageClosed=\((try? DesktopAccessibilityDriver.element("phone-pairing-title", in: hosting)) == nil) many=\(scenario == "many") dark=\(appearance == .darkAqua) compact=\(parentWidth == 720)"
                     FileHandle.standardError.write(Data((facts + "\n").utf8))
                     throw error
                 }

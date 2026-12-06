@@ -73,6 +73,8 @@ final class DesktopConnections {
 @MainActor @Observable
 final class DesktopPhonePairing {
     var kind = "ios"
+    /// The device a repair code brings back with its sources and history; nil pairs a new phone.
+    var repairDeviceId: String?
     var pending: PendingPairing?
     var payload: String?
     private(set) var observedPhones: [DesktopDevice] = []
@@ -152,7 +154,7 @@ final class DesktopPhonePairing {
             guard generation == attempt, !Task.isCancelled else { return }
             let code = try await context.perform(discard: { code, issuingAPI in
                 await self.withdraw(code.pairingCode, api: issuingAPI)
-            }) { try await $0.admin.createPairing(kind: self.kind) }
+            }) { try await $0.admin.createPairing(kind: self.kind, repairDeviceId: self.repairDeviceId) }
             minted = code
             guard generation == attempt else {
                 await withdraw(code.pairingCode, api: api)
@@ -317,6 +319,7 @@ final class DesktopAgentAuthorization {
         guard !busy, context.isCurrent else { return nil }
         let expectedGeneration = generation
         let enteredCode = code
+        let typed = enteredCode.trimmingCharacters(in: .whitespacesAndNewlines)
         return context.run { scope in
             await self.lookup(
                 expectedGeneration: expectedGeneration,
@@ -324,7 +327,24 @@ final class DesktopAgentAuthorization {
                 context: scope,
                 overview: overview,
                 expectedResource: expectedResource
-            )
+            ) { try await $0.lookup(code: typed) }
+        }
+    }
+
+    /// Opens a request the overview already lists as waiting, without its code.
+    @discardableResult
+    func requestLookup(id: String, context: DesktopAPIContext, overview: AccessOverview, expectedResource: URL) -> Task<Void, Never>? {
+        guard !busy, context.isCurrent else { return nil }
+        let expectedGeneration = generation
+        let enteredCode = code
+        return context.run { scope in
+            await self.lookup(
+                expectedGeneration: expectedGeneration,
+                enteredCode: enteredCode,
+                context: scope,
+                overview: overview,
+                expectedResource: expectedResource
+            ) { try await $0.lookup(id: id) }
         }
     }
 
@@ -333,7 +353,8 @@ final class DesktopAgentAuthorization {
         enteredCode: String,
         context: DesktopAPIContext,
         overview: AccessOverview,
-        expectedResource: URL
+        expectedResource: URL,
+        find: @escaping @Sendable (AccessClient) async throws -> AccessAuthorizationLookupEnvelope
     ) async {
         // A queued Find action cannot clear consent belonging to a later code or lookup.
         guard !busy, isCurrent(expectedGeneration, code: enteredCode, context: context) else { return }
@@ -345,7 +366,7 @@ final class DesktopAgentAuthorization {
             let found = try await context.perform { api in
                 guard self.isCurrent(identity, code: enteredCode, context: context) else { throw CancellationError() }
                 let client = AccessClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-                return try await client.lookup(code: enteredCode.trimmingCharacters(in: .whitespacesAndNewlines))
+                return try await find(client)
             }
             try context.check()
             guard isCurrent(identity, code: enteredCode, context: context) else { return }
@@ -353,7 +374,7 @@ final class DesktopAgentAuthorization {
                   found.request.expiresAt > Int64(Date().timeIntervalSince1970 * 1000) else {
                 throw DesktopAPIError
                     .message(
-                        "This request does not match your current Omnesis address or has expired. Start again from your assistant using the address above."
+                        "This request has expired or was meant for another address. Start connecting again in your assistant."
                     )
             }
             request = found
@@ -366,7 +387,9 @@ final class DesktopAgentAuthorization {
             allowDirect = false
             personallyStarted = false
         } catch {
-            if isCurrent(identity, code: enteredCode, context: context) { failure = error.localizedDescription }
+            if isCurrent(identity, code: enteredCode, context: context) {
+                failure = connectionFailureMessage(error, fallback: "No connection request matches this code. Check the code and try again.")
+            }
         }
     }
 
@@ -424,7 +447,9 @@ final class DesktopAgentAuthorization {
             clearRequest()
             self.decision = approve ? .approved : .denied
         } catch {
-            if isCurrent(identity, code: enteredCode, context: context) { failure = error.localizedDescription }
+            if isCurrent(identity, code: enteredCode, context: context) {
+                failure = connectionFailureMessage(error, fallback: "This connection could not be saved. Try again.")
+            }
         }
     }
 }

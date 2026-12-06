@@ -5,56 +5,338 @@ import DesktopCore
 import Omnesis
 import SwiftUI
 
+/// One device as the Devices page shows it. Decoded from the device roster, which carries more
+/// than the store's summary: when it was last seen and when it joined.
+struct DesktopDeviceRow: Decodable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    let kind: String
+    let online: Bool?
+    let revokedAt: Double?
+    let needsPairing: Bool?
+    let pairedAt: Double?
+    let lastSeenAt: Double?
+
+    var removed: Bool {
+        revokedAt != nil && needsPairing != true
+    }
+
+    /// The store's summary of a device, until the full roster arrives.
+    init(_ device: DesktopDevice) {
+        self.init(
+            id: device.id, name: device.name, kind: device.kind, online: device.online, revokedAt: device.revokedAt,
+            needsPairing: device.needsPairing, pairedAt: nil, lastSeenAt: nil
+        )
+    }
+
+    init(
+        id: String, name: String, kind: String, online: Bool?, revokedAt: Double?, needsPairing: Bool?, pairedAt: Double?,
+        lastSeenAt: Double?
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.online = online
+        self.revokedAt = revokedAt
+        self.needsPairing = needsPairing
+        self.pairedAt = pairedAt
+        self.lastSeenAt = lastSeenAt
+    }
+
+    var status: (DesktopStatusKind, String) {
+        if needsPairing == true { return (.attention, "Needs reconnecting") }
+        if revokedAt != nil { return (.off, "Removed") }
+        if online == true { return (.ready, "Online") }
+        return (.off, "Offline")
+    }
+
+    var kindName: String {
+        DesktopDeviceKind(rawValue: kind)?.title ?? "Device"
+    }
+
+    var art: DesktopIdentityArt {
+        DesktopIdentityArt(symbol: DesktopDeviceKind(rawValue: kind)?.symbol ?? "questionmark.square.dashed")
+    }
+
+    func detail(isThisMac: Bool, now: Date = Date()) -> String {
+        if needsPairing == true { return "Reconnect it to keep its sources updating" }
+        if online == true { return isThisMac ? "This Mac · online now" : "\(kindName) · online now" }
+        let seen = DesktopFriendlyDate.relative(lastSeenAt.map { Date(timeIntervalSince1970: $0 / 1000) }, now: now)
+        return [isThisMac ? "This Mac" : kindName, seen.map { "last seen \($0)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// The kinds of device people connect, with their plain names and icons.
+enum DesktopDeviceKind: String, CaseIterable, Identifiable {
+    case ios, android, collector, browser, portal, cli, integration, agent
+
+    var id: String {
+        rawValue
+    }
+
+    var title: String {
+        switch self {
+        case .ios: "iPhone"
+        case .android: "Android phone"
+        case .collector: "Computer"
+        case .browser: "Browser extension"
+        case .portal: "Web browser"
+        case .cli: "Command line"
+        case .integration: "App integration"
+        case .agent: "Assistant"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .ios: "iphone"
+        case .android: "candybarphone"
+        case .collector: "desktopcomputer"
+        case .browser: "puzzlepiece.extension"
+        case .portal: "safari"
+        case .cli: "terminal"
+        case .integration: "app.connected.to.app.below.fill"
+        case .agent: "sparkles"
+        }
+    }
+
+    var isPhone: Bool {
+        self == .ios || self == .android
+    }
+}
+
+@MainActor @Observable
+final class DesktopDevicesModel {
+    var devices: [DesktopDeviceRow] = []
+    var loaded = false
+    var failure: String?
+    var actionFailure: String?
+
+    init(devices: [DesktopDeviceRow] = [], loaded: Bool = false) {
+        self.devices = devices
+        self.loaded = loaded
+    }
+
+    var active: [DesktopDeviceRow] {
+        devices.filter { !$0.removed }.sorted { lhs, rhs in
+            if (lhs.needsPairing == true) != (rhs.needsPairing == true) { return lhs.needsPairing == true }
+            if (lhs.online == true) != (rhs.online == true) { return lhs.online == true }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    var removed: [DesktopDeviceRow] {
+        devices.filter(\.removed)
+    }
+
+    func load(context: DesktopAPIContext) async {
+        do {
+            let page: DesktopAPI.Rows<DesktopDeviceRow> = try await context.request("GET", "admin/devices")
+            guard !Task.isCancelled else { return }
+            devices = page.items
+            failure = nil
+        } catch {
+            guard !DesktopPlainFailure.isCancellation(error) else { return }
+            if devices.isEmpty { failure = DesktopPlainFailure.message(error, fallback: "Your devices could not be loaded.") }
+        }
+        loaded = true
+    }
+
+    func rename(_ device: DesktopDeviceRow, to name: String, context: DesktopAPIContext) async {
+        do {
+            try await context.mutate("PATCH", "admin/devices/\(Self.pathPart(device.id))", body: ["name": name])
+            actionFailure = nil
+            await load(context: context)
+        } catch {
+            actionFailure = Self.failure(error, fallback: "This device could not be renamed. Try another name.")
+        }
+    }
+
+    func remove(_ device: DesktopDeviceRow, context: DesktopAPIContext) async {
+        do {
+            try await context.perform { try await $0.admin.revokeDevice(id: device.id) }
+            actionFailure = nil
+            await load(context: context)
+        } catch {
+            actionFailure = Self.failure(error, fallback: "\(device.name) could not be removed. Try again.")
+        }
+    }
+
+    func forget(_ device: DesktopDeviceRow, context: DesktopAPIContext) async {
+        do {
+            try await context.perform { try await $0.admin.forgetDevice(id: device.id) }
+            actionFailure = nil
+            await load(context: context)
+        } catch {
+            actionFailure = Self.failure(error, fallback: "\(device.name) could not be forgotten. Try again.")
+        }
+    }
+
+    static func failure(_ error: Error, fallback: String) -> String {
+        if StepUpRefusal(error) == .required { return "Confirm it’s you on your library’s secure page, then try again." }
+        if StepUpRefusal(error) == .unavailable { return "Your library’s security lock is on. Make this change on the Mac that keeps your library." }
+        if case .refusal(409, _, _)? = error as? DesktopAPIError { return "Another device already has that name." }
+        return DesktopPlainFailure.message(error, fallback: fallback)
+    }
+
+    static func pathPart(_ value: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#%")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+}
+
+/// Devices: every phone and computer that uses your library, with what to do when one needs you.
 struct DesktopDevicesView: View {
     @Environment(DesktopStore.self) private var store
-    @State private var pairingPhone = false
-    @State private var repairDevice: DesktopDevice?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var model: DesktopDevicesModel
+    @State private var adding = false
+    @State private var reconnecting: DesktopDeviceRow?
+    @State private var renaming: DesktopDeviceRow?
+    @State private var newName = ""
+    @State private var removing: DesktopDeviceRow?
+    @State private var forgetting: DesktopDeviceRow?
+
+    @MainActor init(model: DesktopDevicesModel? = nil) {
+        _model = State(initialValue: model ?? DesktopDevicesModel())
+    }
+
+    private var context: DesktopAPIContext? {
+        store.apiContext
+    }
+
+    private var thisMac: String? {
+        store.api?.connection.collectorDeviceId
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            Text("Your devices").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
-            Text(
-                "Connect your other computers to the same library. Keep your library server running and awake so your devices can connect."
-            )
-            .foregroundStyle(DesktopTheme.secondary)
-            List(store.devices.filter { $0.revokedAt == nil || $0.needsPairing == true }) { device in
-                HStack(spacing: DesktopDesignTokens.Space.medium) {
-                    Image(systemName: device.kind == "collector" ? "desktopcomputer" : "iphone")
-                    VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-                        Text(device.name).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        if device.needsPairing == true {
-                            Text("Needs pairing").foregroundStyle(DesktopTheme.warning)
-                            Button("Repair instructions") { repairDevice = device }.font(DesktopDesignTokens.Typography.secondary)
-                                .accessibilityLabel("Repair instructions for \(device.name)")
-                        } else { Text(device.online == true ? "Connected" : "Not connected").foregroundStyle(DesktopTheme.secondary) }
-                    }
-                    Spacer()
-                }.padding(.vertical, DesktopDesignTokens.Space.small)
+        DesktopPage(title: "Devices", subtitle: "Phones and computers that use your library.") {
+            Button { adding = true } label: { Label("Connect a device", systemImage: "plus") }
+                .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("devices-connect")
+        } content: {
+            ForEach(store.approvals.deviceRequests) { request in
+                DesktopDeviceJoinCard(request: request)
             }
-            HStack(spacing: DesktopDesignTokens.Space.regular) {
-                Link("Connect another computer", destination: URL(string: "https://omnesis.dev/docs/setup#collector")!).desktopTextLink()
-                Link("Get the iPhone app", destination: URL(string: "https://omnesis.dev/docs/apps")!).desktopTextLink()
-                Link("Get the Android app", destination: URL(string: "https://omnesis.dev/docs/apps")!).desktopTextLink()
-                Spacer()
-                Button("Connect a phone") { pairingPhone = true }
-            }
-        }.padding(DesktopDesignTokens.Space.section).navigationTitle("Devices")
-            .alert(
-                "Repair this device",
-                isPresented: Binding(get: { repairDevice != nil }, set: { if !$0 { repairDevice = nil } }),
-                presenting: repairDevice
-            ) { _ in
-                Button("Open the web portal") { store.openPortal()
-                    repairDevice = nil
+            if let failure = model.actionFailure { DesktopInlineFailure(message: failure) }
+            if let failure = model.failure {
+                DesktopInlineFailure(message: failure)
+            } else if !model.loaded {
+                DesktopLoadingRows(count: 3)
+            } else if model.active.isEmpty {
+                DesktopEmptyState(
+                    symbol: "laptopcomputer.and.iphone",
+                    title: "Use your library everywhere",
+                    message: "Connect your phone or another computer to ask, search and add notes from there."
+                ) {
+                    Button("Connect a device") { adding = true }.buttonStyle(DesktopButtonStyle(primary: true))
                 }
-                Button("Cancel", role: .cancel) { repairDevice = nil }
-            } message: { device in
-                Text(
-                    "In the web portal, choose Settings → Devices. Open the actions for \(device.name) and choose Repair device. Use its repair code on that device to preserve its existing sources."
-                )
+            } else {
+                DesktopRowList(items: model.active) { device in row(device) }
             }
-            .desktopPage(isPresented: $pairingPhone) {
-                DesktopPhonePairingView(context: store.apiContext).environment(store).id(store.apiContextEpoch)
+            if !model.removed.isEmpty {
+                DesktopSection(title: "Removed", footnote: "Removed devices can no longer reach your library.") {
+                    DesktopRowList(items: model.removed) { device in
+                        DesktopListRow(title: device.name, detail: device.kindName, art: device.art) {
+                            DesktopRowMenu(label: "Actions for \(device.name)") {
+                                Button("Forget…", role: .destructive) { forgetting = device }
+                            }
+                        }
+                    }
+                }
             }
-            .toolbar { Button("Refresh", systemImage: "arrow.clockwise") { Task { await store.refresh() } }.help("Refresh devices") }
+        }
+        .desktopPage(isPresented: $adding) { DesktopAddDeviceView().environment(store) }
+        .desktopPage(item: $reconnecting) { device in DesktopReconnectDeviceView(device: device).environment(store) }
+        .alert("Rename \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Rename") {
+                if let device = renaming, let context {
+                    let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    context.run { scope in await model.rename(device, to: name, context: scope) }
+                }
+            }.disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { device in
+            Button("Remove", role: .destructive) { context?.run { scope in await model.remove(device, context: scope) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("It stops reaching your library right away. What it already added stays in your library.")
+        }
+        .confirmationDialog("Forget \(forgetting?.name ?? "")?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+                            titleVisibility: .visible, presenting: forgetting) { device in
+            Button("Forget", role: .destructive) { context?.run { scope in await model.forget(device, context: scope) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("It disappears from this list for good.")
+        }
+        .task(id: store.apiContextEpoch) {
+            if !model.loaded, !store.devices.isEmpty {
+                model.devices = store.devices.map(DesktopDeviceRow.init)
+                model.loaded = true
+            }
+            guard let context else { return }
+            while !Task.isCancelled, context.isCurrent {
+                await model.load(context: context)
+                do { try await Task.sleep(for: .seconds(10)) } catch { break }
+            }
+        }
+        .onChange(of: scenePhase) { if scenePhase == .active { context?.run { scope in await model.load(context: scope) } } }
+        .onChange(of: adding) { if !adding { context?.run { scope in await model.load(context: scope) } } }
+    }
+
+    private func row(_ device: DesktopDeviceRow) -> some View {
+        let isThisMac = device.id == thisMac
+        return DesktopListRow(
+            title: device.name,
+            detail: device.detail(isThisMac: isThisMac),
+            art: device.art,
+            status: device.status
+        ) {
+            if device.needsPairing == true {
+                Button("Reconnect") { reconnecting = device }.buttonStyle(DesktopButtonStyle(primary: true))
+                    .accessibilityLabel("Reconnect \(device.name)")
+            }
+            DesktopRowMenu(label: "Actions for \(device.name)") {
+                Button("Rename…") {
+                    newName = device.name
+                    renaming = device
+                }
+                if !isThisMac, device.kind != "portal" { Button("Reconnect…") { reconnecting = device } }
+                if !isThisMac {
+                    Divider()
+                    Button("Remove…", role: .destructive) { removing = device }
+                }
+            }
+        }
+        .accessibilityIdentifier("device-row-\(device.name)")
+    }
+}
+
+/// A computer or phone asking to join through your Omnesis account, waiting for your answer.
+struct DesktopDeviceJoinCard: View {
+    @Environment(DesktopStore.self) private var store
+    let request: GatewayPairingApprovalRequest
+
+    var body: some View {
+        DesktopStatusCard(
+            kind: .attention,
+            title: "\(request.name) wants to use your library",
+            message: "Approve only if you are setting it up now and it shows \(request.verificationCode).",
+            icon: AnyView(DesktopIdentityIcon(art: DesktopIdentityArt(symbol: DesktopDeviceKind(rawValue: request.kind)?.symbol ?? "desktopcomputer"), size: 26))
+        ) {
+            Button("Deny") { decide(false) }.buttonStyle(DesktopButtonStyle())
+            Button("Approve") { decide(true) }.buttonStyle(DesktopButtonStyle(primary: true))
+        }
+        .disabled(store.approvals.working.contains(request.requestId))
+    }
+
+    private func decide(_ approve: Bool) {
+        Task {
+            // A passkey the library asks for first is confirmed on its secure page.
+            if let page = await store.approvals.decideDevice(request, approve: approve) { store.openBrowser(page) }
+        }
     }
 }
