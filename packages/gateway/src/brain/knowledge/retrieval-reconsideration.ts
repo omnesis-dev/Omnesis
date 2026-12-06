@@ -87,7 +87,9 @@ export function readRetrievalReconsiderationStatus(db: Database.Database) {
     COALESCE(SUM(c.retrieval_reconsidered=1 AND c.reconsider_at IS NOT NULL),0) AS reconsiderationDue
     FROM knowledge_discovery_coverage c JOIN documents d ON d.id=c.subject_id AND ${knowledgeSourceRevisionSql()}=c.input_revision
     LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
-    WHERE COALESCE(r.deleted,0)=0 ${removalFence} AND c.phase='organization' AND c.policy_version=? AND c.status='considered'`,
+    WHERE COALESCE(r.deleted,0)=0 ${removalFence} AND c.phase='organization' AND c.policy_version=? AND c.status='considered'
+      AND ((c.retrieval_boundary IS NOT NULL AND c.retrieval_reconsidered=0)
+        OR (c.retrieval_reconsidered=1 AND c.reconsider_at IS NOT NULL))`,
     )
     .get(KNOWLEDGE_DISCOVERY_POLICY);
 }

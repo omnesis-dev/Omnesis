@@ -379,8 +379,10 @@ export function useLoader(fetcher, deps) {
   const [nonce, setNonce] = useState(0);
   const depsKey = JSON.stringify(deps);
   const lastDepsKey = useRef(depsKey);
+  const inFlight = useRef(false);
   useEffect(() => {
     let cancelled = false;
+    inFlight.current = true;
     const depsChanged = lastDepsKey.current !== depsKey;
     lastDepsKey.current = depsKey;
     if (depsChanged || nonce === 0) {
@@ -388,18 +390,23 @@ export function useLoader(fetcher, deps) {
       setLoading(true);
     }
     setError(null);
-    fetcher()
+    let request;
+    try { request = fetcher(); } catch (err) { request = Promise.reject(err); }
+    Promise.resolve(request)
       .then((d) => { if (!cancelled) { setData(d); setLoading(false); } })
       .catch((err) => {
         if (!cancelled) {
           setError(err?.message ?? String(err));
           setLoading(false);
         }
-      });
-    return () => { cancelled = true; };
+      })
+      // A polling tick must not abandon a request slower than the interval:
+      // otherwise every response can be discarded and the view never loads.
+      .finally(() => { if (!cancelled) inFlight.current = false; });
+    return () => { cancelled = true; inFlight.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depsKey, nonce]);
-  return { data, error, loading, reload: () => setNonce((n) => n + 1) };
+  return { data, error, loading, reload: () => { if (!inFlight.current) setNonce((n) => n + 1); } };
 }
 
 // Re-run `reload` every `ms` while the document is visible. The interval
