@@ -229,6 +229,8 @@ export const sourceAddBody = z.object({
   descriptorId: nonEmptyString,
   accountIds: z.array(z.string()).min(1),
   params: stringParamsSchema.optional(),
+  /** Omnesis's own settings, applied before the first sync. See `FRAMEWORK_SETTINGS`. */
+  settings: z.record(z.string(), z.unknown()).optional(),
 });
 export type SourceAddBody = z.infer<typeof sourceAddBody>;
 
@@ -348,6 +350,19 @@ export const sourceLegacyRowsBody = z.object({
 export type SourceLegacyRowsBody = z.infer<typeof sourceLegacyRowsBody>;
 
 // PATCH /admin/sources/:id
+// PATCH /admin/sources/:id/settings
+export const sourceSettingsChangeBody = z.object({
+  /** The `revision` of the settings this change was made against. */
+  revision: z.string().max(64).optional(),
+  /** The device whose own settings `set`/`unset` address. */
+  deviceId: z.string().min(1).optional(),
+  set: z.record(z.string().min(1).max(128), z.unknown()).optional(),
+  unset: z.array(z.string().min(1).max(128)).max(64).optional(),
+  /** Read the source again, in place, once the change is saved. */
+  resync: z.boolean().optional(),
+});
+export type SourceSettingsChangeBody = z.infer<typeof sourceSettingsChangeBody>;
+
 export const patchSourceBody = z.object({
   config: z.record(z.string(), z.unknown()).optional(),
   enabled: z.boolean().optional(),

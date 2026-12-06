@@ -30,6 +30,7 @@ interface Context {
 }
 const settings = config.object({
   historyDays: config.number({
+    change: "resync",
     label: "Initial history in days",
     help: "Bounds only the first sync. Indexed history does not expire.",
     default: 180,

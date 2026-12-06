@@ -18,9 +18,11 @@ import {
   BadGatewayError,
   BadRequestError,
   ForbiddenError,
+  HttpError,
   NotFoundError,
   ServiceUnavailableError,
 } from "../../errors.js";
+import { getDevice } from "../../../data/repositories/DeviceRepository.js";
 import {
   bulkUpsertSourcesBody,
   bulkUpsertLegacySourcesBody,
@@ -37,6 +39,7 @@ import {
   sourceMemberConfigBody,
   sourceLegacyRowsBody,
   sourceResyncBody,
+  sourceSettingsChangeBody,
   syncNowBody,
 } from "../../schemas/index.js";
 import { normalizeIcon } from "../../../icon-normalizer.js";
@@ -83,6 +86,7 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     deviceService,
     wsServer,
     collectorDescriptors,
+    sourceSettings,
     resolveCollectorDeviceId,
     resolveCollectorDeviceIdForType,
     resolveCollectorDeviceIdForReauth,
@@ -207,6 +211,12 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         const entry = byDescriptorId.get(id);
         if (entry) {
           entry.devices.push({ id: dev.id, name: dev.name });
+          // Collectors on different versions can describe one source
+          // differently. The one that declares its settings says strictly
+          // more, so it is the one clients see.
+          if (!Array.isArray(entry.descriptor.settings) && Array.isArray(raw.settings)) {
+            entry.descriptor = raw;
+          }
         } else {
           byDescriptorId.set(id, {
             descriptor: raw,
@@ -353,17 +363,35 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       body.deviceId,
       (requested) => resolveCollectorDeviceIdForType(requested, body.descriptorId),
       wsServer,
-      (deviceId) =>
-        wsServer!.sendCommand(
+      (deviceId) => {
+        const settings =
+          body.settings && Object.keys(body.settings).length > 0 ? body.settings : undefined;
+        if (settings) {
+          // An older collector drops a field it does not know and adds the
+          // source with its defaults, which is the one thing choosing settings
+          // while adding exists to prevent. Say so instead.
+          const device = getDevice(deps.db, deviceId);
+          if (device?.capabilities?.sourceSettings !== true) {
+            throw new HttpError(
+              409,
+              "COLLECTOR_SETTINGS_UNSUPPORTED",
+              `${device?.name ?? deviceId} runs a collector too old to apply settings before its first sync. Update it, or add the source without them and change its settings afterwards.`,
+              { deviceId },
+            );
+          }
+        }
+        return wsServer!.sendCommand(
           deviceId,
           "source.add",
           {
             descriptorId: body.descriptorId,
             accountIds: body.accountIds,
             params: body.params,
+            ...(settings ? { settings } : {}),
           },
           60_000,
-        ),
+        );
+      },
     );
   });
 
@@ -518,6 +546,37 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (!updated) throw new NotFoundError("source not found");
     return c.json({ source: updated });
   });
+
+  /**
+   * One source's settings: every setting it has — Omnesis's own and the
+   * source's — with its value, where that value comes from, and what changing
+   * it does. See `SourceSettingsService`.
+   */
+  app.get("/admin/sources/:id/settings", scope.admin(), async (c) => {
+    if (!sourceSettings) throw new ServiceUnavailableError("source settings are unavailable");
+    const id = SourceId(c.req.param("id"));
+    assertMutableSource(id);
+    return c.json(await sourceSettings.read(id));
+  });
+
+  /**
+   * Change some of a source's settings. Only the named settings change; a
+   * `fixed` one is refused, a value a device must check is checked on that
+   * device first, and `resync: true` reads the source again in place once the
+   * change is saved.
+   */
+  app.patch(
+    "/admin/sources/:id/settings",
+    scope.admin(),
+    validateJson(sourceSettingsChangeBody),
+    async (c) => {
+      if (!sourceSettings) throw new ServiceUnavailableError("source settings are unavailable");
+      const id = SourceId(c.req.param("id"));
+      assertMutableSource(id);
+      const body = c.req.valid("json");
+      return c.json(await runGenerationFenced(() => sourceSettings.change(id, body)));
+    },
+  );
 
   app.post(
     "/admin/sources/:id/members",

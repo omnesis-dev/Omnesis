@@ -79,6 +79,7 @@ function authFor(ctx: GoogleContext, purpose: GoogleBrokerPurpose) {
  */
 const gmailSettings = config.object({
   indexDrafts: config.boolean({
+    change: "resync",
     label: "Index drafts",
     help: "Makes your unsent drafts searchable, each as its own document. Turn off to stop reading drafts and remove the ones already indexed.",
     default: true,

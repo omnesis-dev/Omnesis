@@ -597,6 +597,7 @@ export default defineSource({
   icon: claudeCodeIcon,
   config: configSchema.object({
     sessionsPath: configSchema.path({
+      change: "next-sync",
       label: "Sessions directory",
       help: "Where Claude Code writes session transcripts. Leave blank to use the location this machine already uses.",
       // Member-scoped: it names a directory on one machine. Two hosts running

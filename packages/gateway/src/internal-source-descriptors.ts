@@ -23,6 +23,7 @@
 import webDefinition from "@omnesis/provider-web";
 import {
   memberScopedParamNames,
+  settingSpecsFor,
   serializeDescriptor,
   type SerializedDescriptor,
   type SourceDescriptor,
@@ -56,6 +57,7 @@ export function gatewayHostedDescriptors(): SerializedDescriptor[] {
     const serialized = serializeDescriptor({
       ...(def as unknown as SourceDescriptor),
       memberScopedParamNames: memberScopedParamNames(def),
+      settings: settingSpecsFor(def),
     });
     if (!serialized.gatewayHosted) {
       log.warn(

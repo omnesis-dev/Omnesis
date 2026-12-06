@@ -153,12 +153,14 @@ describe("checking what was supplied against the descriptor", () => {
     ]);
     expect(sortSuppliedSettings(notes, { vaultPath: "~/notes", layout: "flat", tag: "" })).toEqual({
       params: { vaultPath: "~/notes", layout: "flat", tag: "" },
+      settings: {},
       credentials: {},
     });
     expect(
       sortSuppliedSettings(photos, { base_url: " https://photos.example.com ", api_key: "k-1" }),
     ).toEqual({
       params: {},
+      settings: {},
       credentials: { base_url: "https://photos.example.com", api_key: "k-1" },
     });
   });
@@ -214,5 +216,84 @@ describe("the refusal for what nobody can be asked", () => {
     expect(message).toContain("--set base_url=");
     expect(message).toContain("--set api_key=");
     expect(message).toContain("--config @file");
+  });
+});
+
+describe("settings beyond the add form", () => {
+  const declared = {
+    ...notes,
+    settings: [
+      {
+        name: "vaultPath",
+        label: "Vault path",
+        kind: "path",
+        required: true,
+        scope: "member",
+        change: "next-sync",
+        hostCheck: true,
+      },
+      {
+        name: "layout",
+        label: "Layout",
+        kind: "select",
+        options: [
+          { value: "flat", label: "Flat" },
+          { value: "nested", label: "Nested" },
+        ],
+        change: "resync",
+      },
+      {
+        name: "tag",
+        label: "Tag",
+        kind: "string",
+        pattern: "^[a-z]+$",
+        patternHint: "Lowercase letters only",
+        change: "fixed",
+      },
+      {
+        name: "pageSize",
+        label: "Page size",
+        kind: "number",
+        min: 1,
+        advanced: true,
+        change: "next-sync",
+      },
+    ],
+  } as unknown as SerializedDescriptor;
+
+  test("a collector that declares its settings offers the advanced ones and Omnesis's", () => {
+    const keys = setupKeys(declared);
+    expect(keys.map((k) => [k.key, k.kind, k.change])).toEqual([
+      ["vaultPath", "setting", "next-sync"],
+      ["layout", "setting", "resync"],
+      ["tag", "setting", "fixed"],
+      ["pageSize", "setting", "next-sync"],
+      ["syncInterval", "omnesis-setting", "next-sync"],
+      ["maxAge", "omnesis-setting", "resync"],
+      ["extractAttachments", "omnesis-setting", "resync"],
+      ["attachmentTypes", "omnesis-setting", "resync"],
+      ["attachmentMaxSizeBytes", "omnesis-setting", "resync"],
+      ["attachmentMaxTextLength", "omnesis-setting", "resync"],
+    ]);
+    expect(
+      sortSuppliedSettings(declared, { vaultPath: "/v", pageSize: "20", syncInterval: "2h" }),
+    ).toEqual({
+      params: { vaultPath: "/v", pageSize: "20" },
+      settings: { syncInterval: "2h" },
+      credentials: {},
+    });
+  });
+
+  test("each is checked by its own rules before anything is sent", () => {
+    expect(refusal(() => sortSuppliedSettings(declared, { pageSize: "0" }))).toContain("pageSize");
+    expect(refusal(() => sortSuppliedSettings(declared, { syncInterval: "soon" }))).toContain(
+      "syncInterval",
+    );
+  });
+
+  test("a collector that predates them offers only its form", () => {
+    expect(refusal(() => sortSuppliedSettings(notes, { syncInterval: "2h" }))).toContain(
+      'has no setting named "syncInterval"',
+    );
   });
 });

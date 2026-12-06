@@ -44,6 +44,31 @@
 /** Where a configured value belongs. */
 export type ConfigScope = "source" | "member";
 
+/**
+ * What changing a setting does once the source exists.
+ *
+ * - `"fixed"` — the value is part of what the source *is*: an input to its
+ *   account id, or a choice its stored data cannot be reinterpreted under.
+ *   It is set when the source is added and never edited; a different value is
+ *   a different source, added alongside it.
+ * - `"next-sync"` — the next sync uses the new value and nothing already
+ *   collected depends on the old one: a page size, a rate limit, the path a
+ *   host finds the same store at.
+ * - `"resync"` — the next sync uses the new value for what it reads from then
+ *   on, but what was collected under the old value only reflects the new one
+ *   after the source is read again: an exclude list on a source that syncs
+ *   incrementally, how far back history goes, whether attachments are
+ *   extracted.
+ *
+ * The question this answers is the one an operator has before saving, and
+ * only the source can answer it: the same "exclude" list is `next-sync` on a
+ * source whose every sync re-reads a folder in full, and `resync` on one that
+ * follows a cursor.
+ */
+export type SettingChange = "fixed" | "next-sync" | "resync";
+
+export const SETTING_CHANGES: readonly SettingChange[] = ["fixed", "next-sync", "resync"];
+
 interface FieldCommon {
   /** Human-readable label shown in a form. */
   label: string;
@@ -59,6 +84,15 @@ interface FieldCommon {
    * `"source"`.
    */
   scope?: ConfigScope;
+
+  /**
+   * What changing this setting does once the source exists. See
+   * {@link SettingChange}. Required on every setting a source declares (the
+   * `config` of `defineSource` and its kin enforce it); meaningless on the
+   * element of a list and on the fields of an auth challenge, which are
+   * answered once and never edited.
+   */
+  change?: SettingChange;
 
   /**
    * Declared, but not asked for when a source is added.
@@ -832,4 +866,99 @@ function fieldIssue(field: ConfigField, value: string, probe: PathProbe): string
   }
 
   return field.check ? field.check(value, probe) : null;
+}
+
+// ── Settings on the wire ────────────────────────────────────────────────────
+
+/** A field with everything that cannot cross a wire taken off. */
+type WireField<F> =
+  F extends ListField<infer E> ? Omit<F, "check" | "of"> & { of: WireField<E> } : Omit<F, "check">;
+
+/** A declared field as it reaches the gateway and every client. */
+export type SettingFieldSpec = WireField<ConfigField>;
+
+/**
+ * One setting a source declares, advanced ones included, as data.
+ *
+ * Everything a form, a command line or the gateway needs to show a setting,
+ * check a value's shape and say what changing it does — and nothing that
+ * needs provider code. A check only the host can run travels as `hostCheck`,
+ * so whoever holds the value knows to ask the host before keeping it.
+ */
+export type SettingSpec = SettingFieldSpec & {
+  /** The key the value is stored under. */
+  name: string;
+  /** The host runs a check of its own on this value; ask it before saving. */
+  hostCheck?: boolean;
+};
+
+const SETTING_KINDS: ReadonlySet<string> = new Set([
+  "string",
+  "path",
+  "number",
+  "boolean",
+  "select",
+  "secret",
+  "list",
+]);
+
+/**
+ * Whether this build understands a setting's kind.
+ *
+ * A collector newer than the gateway may declare a kind this build has never
+ * seen. Such a setting is still shown — an operator must be able to see that
+ * it exists — but nothing here can check or edit its value.
+ */
+export function isKnownSettingKind(spec: { kind: string; of?: { kind: string } }): boolean {
+  if (!SETTING_KINDS.has(spec.kind)) return false;
+  return spec.kind !== "list" || (spec.of !== undefined && isKnownSettingKind(spec.of));
+}
+
+function wireField(field: ConfigField): SettingFieldSpec {
+  const { check: _check, ...rest } = field;
+  if (rest.kind === "list") return { ...rest, of: wireField(rest.of) } as SettingFieldSpec;
+  return rest as SettingFieldSpec;
+}
+
+/** Every setting a schema declares, as data. Advanced settings included. */
+export function toSettingSpecs(schema: ConfigSchema): SettingSpec[] {
+  return Object.entries(schema.fields).map(([name, field]) => ({
+    ...wireField(field),
+    name,
+    ...(hasHostCheck(field) ? { hostCheck: true } : {}),
+  }));
+}
+
+/**
+ * A parser for settings that arrived as data.
+ *
+ * The declaration is data all the way down, so the schema a source wrote can
+ * be rebuilt wherever its specs arrive and parse a value exactly as the
+ * source would — less the host checks, which are the host's to run. A spec of
+ * a kind this build does not know is left out: its value passes through
+ * unparsed rather than being judged by rules that are not its own.
+ */
+export function schemaFromSettingSpecs(specs: readonly SettingSpec[]): ConfigSchema {
+  const fields: Record<string, ConfigField> = {};
+  for (const spec of specs) {
+    if (!isKnownSettingKind(spec)) continue;
+    const { name, hostCheck: _hostCheck, ...field } = spec;
+    fields[name] = field as ConfigField;
+  }
+  return object(fields);
+}
+
+/**
+ * A parsed value in the form settings are stored in: text.
+ *
+ * Provider settings are stored as strings — every collector since settings
+ * existed reads them that way, and `parse` accepts each kind's text form — so
+ * a value edited as a number, a switch or a list is written back as the text
+ * an older collector already understands.
+ */
+export function settingValueToText(value: unknown): string {
+  // A newline separates entries of every list kind; a comma would split a
+  // path that contains one.
+  if (Array.isArray(value)) return value.map((entry) => String(entry)).join("\n");
+  return String(value);
 }

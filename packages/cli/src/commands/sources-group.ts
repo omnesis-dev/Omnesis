@@ -20,6 +20,7 @@ import { debugCommand } from "./debug.js";
 import { reindexMissingCommand } from "./reindex-missing.js";
 import { importHistoryCommand } from "./import-history.js";
 import { legacyRowsCommand } from "./legacy-rows.js";
+import { sourceSettingsCommand } from "./source-settings.js";
 
 export const sourcesCommand = defineCommand({
   meta: {
@@ -27,11 +28,11 @@ export const sourcesCommand = defineCommand({
     description: "Manage data sources (admin scope)",
   },
   // Default to the listing when no subcommand is given.
-  // See #99 — planned: a command to change a connected source's settings.
   subCommands: {
     list: sourcesListCommand,
     add: addCommand,
     describe: describeSourceCommand,
+    settings: sourceSettingsCommand,
     remove: removeCommand,
     move: moveSourceCommand,
     members: membersCommand,

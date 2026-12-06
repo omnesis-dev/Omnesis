@@ -22,6 +22,7 @@ import type {
   DocumentTemporalProjectionSpec,
 } from "./structured-source.js";
 import type { SourceIcon, SourceAttribution, HistoryImportSpec } from "./source.js";
+import type { SettingChange, SettingSpec } from "./config-schema.js";
 
 /**
  * Callbacks for streaming auth flow events to a remote CLI.
@@ -148,6 +149,8 @@ export interface SourceParam {
    * Omitted means `"source"` for compatibility with existing descriptors.
    */
   scope?: "source" | "member";
+  /** What changing it does once the source exists. See `SettingChange`. */
+  change?: SettingChange;
   /** Whether this parameter is required */
   required?: boolean;
   /** Placeholder/hint shown in input */
@@ -437,6 +440,19 @@ export interface SourceDescriptor {
   attribution?: SourceAttribution;
   /** Parameters the user must supply (e.g. vault path) */
   params?: SourceParam[];
+
+  /**
+   * Every setting this source declares, advanced ones included, with what
+   * changing each one does. See `settingSpecsFor`.
+   *
+   * Separate from {@link params} because `params` is the add form — the
+   * questions asked to set a source up — while this is the whole contract a
+   * settings editor works from, before and after the source exists. Its
+   * presence on a descriptor is also how a gateway tells a collector that
+   * speaks this contract from one that predates it: a collector that does is
+   * never without it, even when the list is empty.
+   */
+  settings?: SettingSpec[];
 
   /**
    * Every member-scoped setting this source declares, advanced ones included.
@@ -734,12 +750,20 @@ export interface SerializedDescriptor {
    * value to the right place needs the latter, not the former.
    */
   memberScopedParamNames?: string[];
+  /**
+   * See `SourceDescriptor.settings`. Absent on a descriptor from a collector
+   * that predates the settings contract; read it through
+   * `descriptorSettingSpecs`, which derives what an older descriptor can say.
+   */
+  settings?: SettingSpec[];
   params?: Array<{
     name: string;
     label: string;
     type: SourceParam["type"];
     /** Omitted means `"source"`; see `SourceParam.scope`. */
     scope?: SourceParam["scope"];
+    /** See `SourceParam.change`. */
+    change?: SettingChange;
     required?: boolean;
     placeholder?: string;
     /** See `SourceParam.help`. */
@@ -795,11 +819,13 @@ export function serializeDescriptor(d: SourceDescriptor): SerializedDescriptor {
     documentTemporalProjections: d.documentTemporalProjections,
     documentEventProfile: d.documentEventProfile,
     memberScopedParamNames: d.memberScopedParamNames,
+    ...(d.settings ? { settings: d.settings } : {}),
     params: d.params?.map((p) => ({
       name: p.name,
       label: p.label,
       type: p.type,
       scope: p.scope,
+      ...(p.change ? { change: p.change } : {}),
       required: p.required,
       placeholder: p.placeholder,
       help: p.help,
@@ -829,4 +855,96 @@ export function isPushOrAnalyticsOnly(d: {
   analyticsSchemas?: AnalyticsTableSchema[];
 }): boolean {
   return !!d.pushBased || (Array.isArray(d.analyticsSchemas) && d.analyticsSchemas.length > 0);
+}
+
+/**
+ * Hand-written form fields as settings.
+ *
+ * A source that declares `params` rather than a schema says less about each
+ * field — no number or list kinds, no defaults — and its host check is a
+ * function. What it does say carries over unchanged, and a field with a
+ * validator is marked as host-checked so its value is put to the host before
+ * it is kept.
+ */
+export function settingSpecsFromParams(
+  params: ReadonlyArray<
+    Pick<
+      SourceParam,
+      | "name"
+      | "label"
+      | "type"
+      | "scope"
+      | "change"
+      | "required"
+      | "placeholder"
+      | "help"
+      | "pattern"
+      | "patternHint"
+      | "options"
+      | "validateWhenEmpty"
+      | "provesLocalAvailabilityForAccount"
+    > & { validate?: unknown }
+  >,
+): SettingSpec[] {
+  return params.map((p) => {
+    const common = {
+      name: p.name,
+      label: p.label,
+      ...(p.help ? { help: p.help } : {}),
+      ...(p.placeholder ? { placeholder: p.placeholder } : {}),
+      ...(p.required ? { required: true } : {}),
+      ...(p.scope ? { scope: p.scope } : {}),
+      ...(p.change ? { change: p.change } : {}),
+      ...(p.validateWhenEmpty ? { checkWhenEmpty: true } : {}),
+      ...(typeof p.validate === "function" ? { hostCheck: true } : {}),
+    };
+    switch (p.type) {
+      case "select":
+        return { ...common, kind: "select" as const, options: [...(p.options ?? [])] };
+      case "path":
+        return {
+          ...common,
+          kind: "path" as const,
+          ...(p.provesLocalAvailabilityForAccount
+            ? { provesLocalAvailabilityForAccount: p.provesLocalAvailabilityForAccount }
+            : {}),
+        };
+      case "secret":
+      case "string":
+        return {
+          ...common,
+          kind: p.type,
+          ...(p.pattern ? { pattern: p.pattern } : {}),
+          ...(p.patternHint ? { patternHint: p.patternHint } : {}),
+        };
+    }
+  });
+}
+
+/**
+ * The settings a serialized descriptor declares, from whichever collector sent
+ * it.
+ *
+ * A collector that speaks the settings contract sends them whole. One that
+ * predates it sent only the add form and the names of its member-scoped
+ * settings, so that is what can be known: the form's fields as they were
+ * declared, and each member-scoped setting the form left out as plain text
+ * under its own name. Neither says what changing it does; `change` is absent
+ * and a client says so rather than guessing.
+ */
+export function descriptorSettingSpecs(
+  d: Pick<SerializedDescriptor, "settings" | "params" | "memberScopedParamNames">,
+): { specs: SettingSpec[]; declared: boolean } {
+  if (Array.isArray(d.settings)) return { specs: d.settings, declared: true };
+  const specs = settingSpecsFromParams(d.params ?? []).map((spec) =>
+    // An older collector validated a path whether or not it declared a check,
+    // and validating a value it has no check for answers "fine".
+    spec.kind === "path" ? { ...spec, hostCheck: true } : spec,
+  );
+  const known = new Set(specs.map((spec) => spec.name));
+  for (const name of d.memberScopedParamNames ?? []) {
+    if (known.has(name)) continue;
+    specs.push({ name, label: name, kind: "string", scope: "member", advanced: true });
+  }
+  return { specs, declared: false };
 }
