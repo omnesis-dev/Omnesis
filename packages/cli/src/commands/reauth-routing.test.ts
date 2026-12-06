@@ -16,9 +16,9 @@ vi.mock("../utils.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../auth-flow.js", () => ({ runAuthFlow: vi.fn() }));
+vi.mock("../auth-flow.js", () => ({ runAuthFlowDetailed: vi.fn() }));
 
-import { runAuthFlow } from "../auth-flow.js";
+import { runAuthFlowDetailed } from "../auth-flow.js";
 import { fetchDescriptors, fetchSourcesSnapshot, gatewayJson } from "../utils.js";
 import { reauthCommand } from "./reauth.js";
 
@@ -61,7 +61,9 @@ describe("reauth member routing", () => {
         configured: { "mail-synth:maya@example.org": { enabled: true } },
       }),
     );
-    (runAuthFlow as Mock).mockResolvedValue("maya@example.org");
+    (runAuthFlowDetailed as Mock).mockResolvedValue({
+      accountIds: ["maya@example.org"],
+    });
     (gatewayJson as Mock).mockImplementation((path: string) => {
       if (path === "/admin/devices") return Promise.resolve({ items: devices });
       if (path === "/admin/source-descriptors") {
@@ -96,18 +98,18 @@ describe("reauth member routing", () => {
 
   test("the full member union is visible as an ambiguity before auth starts", async () => {
     await expect(run()).rejects.toThrow("Multiple devices host sources");
-    expect(runAuthFlow).not.toHaveBeenCalled();
+    expect(runAuthFlowDetailed).not.toHaveBeenCalled();
   });
 
   test("an explicit non-member is rejected before credentials are written", async () => {
     await expect(run("Gamma")).rejects.toThrow("does not host sources");
-    expect(runAuthFlow).not.toHaveBeenCalled();
+    expect(runAuthFlowDetailed).not.toHaveBeenCalled();
   });
 
   test("an explicit joined member drives both auth and finalize locally", async () => {
     await run("Beta");
 
-    expect(runAuthFlow).toHaveBeenCalledWith(
+    expect(runAuthFlowDetailed).toHaveBeenCalledWith(
       { deviceId: "dev-beta" },
       "mail-synth",
       {},
@@ -122,5 +124,34 @@ describe("reauth member routing", () => {
       accountId: "maya@example.org",
       sourceType: "mail-synth",
     });
+  });
+
+  test("a sign-in that renews several accounts renews the one asked for when it is among them", async () => {
+    (runAuthFlowDetailed as Mock).mockResolvedValue({
+      accountIds: ["sam@example.org", "maya@example.org"],
+    });
+
+    await run("Beta");
+
+    const finalize = (gatewayJson as Mock).mock.calls.find(
+      ([path]) => path === "/admin/sources/reauth-finalize",
+    );
+    expect(JSON.parse(finalize?.[1]?.body as string)).toMatchObject({
+      accountId: "maya@example.org",
+    });
+  });
+
+  test("a sign-in that renews only other accounts is refused before anything is finalized", async () => {
+    (runAuthFlowDetailed as Mock).mockResolvedValue({
+      accountIds: ["sam@example.org", "lee@example.org"],
+    });
+
+    await expect(run("Beta")).rejects.toThrow(
+      "expected maya@example.org, got sam@example.org, lee@example.org",
+    );
+    const finalize = (gatewayJson as Mock).mock.calls.find(
+      ([path]) => path === "/admin/sources/reauth-finalize",
+    );
+    expect(finalize).toBeUndefined();
   });
 });

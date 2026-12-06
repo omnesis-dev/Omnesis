@@ -55,6 +55,15 @@ function daysUntil(iso) {
 }
 
 /**
+ * Whether a completed sign-in renewed the account being reconnected. One
+ * sign-in can renew several accounts (several workspaces, several networks),
+ * so the account only has to be among them.
+ */
+export function renewsAccount(accountId, accountIds, target) {
+  return (accountIds ?? [accountId]).includes(target);
+}
+
+/**
  * Renders one banner per (providerType, accountId, device) with at least
  * one entry in `needs-auth` state. Clicking "Reauthenticate" opens
  * `<ReauthModal>` which drives the OAuth flow on that device.
@@ -258,14 +267,16 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
 
   const { authState, start, cancel, reset } = useAuthFlow({
     deviceId: group.deviceId,
-    onAccount: async (accountId) => {
+    onAccount: async (accountId, accountIds) => {
       // The user might have signed in to a DIFFERENT account in the
       // browser (e.g. another Google account on the same machine). We
       // wrote fresh tokens to *that* account's directory, leaving the
       // original (still-broken) account untouched. Surface it so the
-      // user can retry rather than silently doing the wrong thing.
-      if (accountId !== group.accountId) {
-        setResolvedAccountId(accountId);
+      // user can retry rather than silently doing the wrong thing. One
+      // sign-in can renew several accounts (several workspaces, several
+      // networks), so the one being renewed only has to be among them.
+      if (!renewsAccount(accountId, accountIds, group.accountId)) {
+        setResolvedAccountId((accountIds ?? [accountId]).join(", "));
         setPhase("mismatched");
         return;
       }

@@ -150,6 +150,7 @@ export const bundles = {
       "collector-parent-shutdown.e2e.test.ts",
       "windows-process-snapshot.e2e.test.ts",
       "sources-add-cli.e2e.test.ts",
+      "sign-in-several-accounts.e2e.test.ts",
       "declared-edges.e2e.test.ts",
       "fleet-update.e2e.test.ts",
       "fleet-update-agent-restart.e2e.test.ts",
