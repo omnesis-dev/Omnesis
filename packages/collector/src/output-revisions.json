@@ -228,8 +228,10 @@
     "filters": {}
   },
   "telegram-messages": {
-    "revision": 1,
-    "filters": {}
+    "revision": 2,
+    "filters": {
+      "extra.chatId": 0
+    }
   },
   "things": {
     "revision": 1,
