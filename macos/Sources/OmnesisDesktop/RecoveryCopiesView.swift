@@ -116,7 +116,7 @@ struct DesktopRecoveryCopiesSection: View {
                 }
             }
         }
-        .omnesisSheet(isPresented: Binding(get: { flow?.preview != nil }, set: { if !$0 { flow?.dismissReview() } })) {
+        .desktopPage(isPresented: Binding(get: { flow?.preview != nil }, set: { if !$0 { flow?.dismissReview() } })) {
             if let flow, let preview = flow.preview { DesktopRecoveryCopyConfirmation(flow: flow, preview: preview).omnesisTheme() }
         }
         .task {

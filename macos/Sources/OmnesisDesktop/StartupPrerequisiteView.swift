@@ -5,7 +5,6 @@ import SwiftUI
 
 struct DesktopStartupPrerequisiteView: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         if store.applicationOwnership?.installation == .recoveredVersionInstallNeeded {
@@ -17,7 +16,7 @@ struct DesktopStartupPrerequisiteView: View {
                 )
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 Button("Review installation recovery") { store.settingsTab = "updates"
-                    openSettings()
+                    store.openSettings()
                 }
                 .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .installation))
                 .accessibilityIdentifier("application-installation-recovery")

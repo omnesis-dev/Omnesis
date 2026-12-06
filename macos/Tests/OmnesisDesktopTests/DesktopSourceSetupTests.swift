@@ -2137,10 +2137,12 @@ private struct SourceSettingsKeyboardPresenter: View {
     @ObservedObject var presentation: SourceSettingsKeyboardPresentation
     let flow: DesktopSourceSettingsFlow
 
-    var body: some View {
+    var body: some View { NavigationStack { page } }
+
+    private var page: some View {
         Text("Fictional settings keyboard presenter")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .omnesisSheet(isPresented: $presentation.presented) {
+            .desktopPage(isPresented: $presentation.presented) {
                 DesktopSourceSettingsView(flow: flow)
             }
     }

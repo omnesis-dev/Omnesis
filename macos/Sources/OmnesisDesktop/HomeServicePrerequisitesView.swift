@@ -5,7 +5,6 @@ import SwiftUI
 
 struct DesktopHomeServicePrerequisites: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.openSettings) private var openSettings
     @State private var showConnection = false
     var compactReady = false
 
@@ -28,7 +27,7 @@ struct DesktopHomeServicePrerequisites: View {
                             .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                         HStack {
                             Button("Review storage") { store.settingsTab = "storage"
-                                openSettings()
+                                store.openSettings()
                             }
                             .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .storage))
                             .accessibilityIdentifier("setup-review-storage")
@@ -58,7 +57,7 @@ struct DesktopHomeServicePrerequisites: View {
                     }
                 }
             }
-            .omnesisSheet(isPresented: $showConnection) { DesktopLibraryConnectionView().environment(store) }
+            .desktopPage(isPresented: $showConnection) { DesktopLibraryConnectionView().environment(store) }
         }
     }
 

@@ -8,7 +8,6 @@ import SwiftUI
 struct DesktopRestoreBackupView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openSettings) private var openSettings
     @State var flow: DesktopRestoreBackupFlow
     @State private var confirmedHome = false
     @State private var confirmApply = false
@@ -139,7 +138,7 @@ struct DesktopRestoreBackupView: View {
             .onDisappear { invitation = ""
                 Task { await flow.cancel() }
             }
-            .omnesisSheet(item: $store.interaction) { RuntimeInteractionView(interaction: $0).environment(store) }
+            .desktopPage(item: $store.interaction) { RuntimeInteractionView(interaction: $0).environment(store) }
             .confirmationDialog("Replace this Mac’s library?", isPresented: $confirmApply) {
                 Button("Apply the reviewed backup", role: .destructive) { flow.apply() }
             } message: {
@@ -184,7 +183,7 @@ struct DesktopRestoreBackupView: View {
                 Button("Review models") { store.reviewModelsAfterRestore = true
                     store.settingsTab = "ai"
                     dismiss()
-                    openSettings()
+                    store.openSettings()
                 }
             }
             if let review = flow.status?.review { DesktopRestoreReviewView(review: review) }
@@ -195,7 +194,7 @@ struct DesktopRestoreBackupView: View {
                 }
                 Button("Review storage and retention") { store.settingsTab = "storage"
                     dismiss()
-                    openSettings()
+                    store.openSettings()
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)

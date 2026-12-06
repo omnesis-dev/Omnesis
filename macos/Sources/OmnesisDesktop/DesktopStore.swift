@@ -10,7 +10,8 @@ import SwiftUI
 @MainActor @Observable
 final class DesktopStore {
     enum Destination: String, CaseIterable, Identifiable {
-        case ask = "Ask", search = "Search", sources = "Sources", devices = "Devices", assistants = "Assistants", setup = "Setup"
+        case ask = "Ask", search = "Search", sources = "Sources", people = "People", notes = "Tell Omnesis",
+             devices = "Devices", assistants = "Assistants", audit = "Audit", setup = "Setup", settings = "Settings"
         var id: Self {
             self
         }
@@ -22,7 +23,11 @@ final class DesktopStore {
             case .sources: "square.stack.3d.up"
             case .devices: "laptopcomputer.and.iphone"
             case .assistants: "link"
+            case .people: "person.2"
+            case .notes: "mic"
+            case .audit: "checkmark.shield"
             case .setup: "checklist"
+            case .settings: "gearshape"
             }
         }
     }
@@ -44,6 +49,8 @@ final class DesktopStore {
     let homeServices = DesktopHomeServiceReadiness()
     var destination: Destination? = .ask
     var settingsTab = "general"
+    /// Settings shown over setup, before the library opens and the sidebar exists.
+    var presentSettings = false
     private(set) var nativeOwnerReady = false
     private(set) var applicationOwnership: DesktopBackgroundApplicationOrigin.Evidence?
     private(set) var applicationInstallationCurrent = false
@@ -969,6 +976,12 @@ final class DesktopStore {
             sourceMetadataFailure = "The current source and computer settings could not be checked. Check the library connection and try again."
             if reportFailure { failure = error.localizedDescription }
         }
+    }
+
+    /// Shows Settings inside the one window, on `tab` when given.
+    func openSettings(_ tab: String? = nil) {
+        if let tab { settingsTab = tab }
+        if state.canOpenLibrary { destination = .settings } else { presentSettings = true }
     }
 
     func openPortal() {

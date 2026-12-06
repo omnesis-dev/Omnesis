@@ -10,10 +10,12 @@ import XCTest
 @MainActor
 private struct RemovalLoginItemFixture: View {
     let store: DesktopStore
-    var body: some View {
+    var body: some View { NavigationStack { page } }
+
+    private var page: some View {
         Text("Fictional removal settings")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .omnesisSheet(isPresented: .constant(true)) { DesktopRemovalView().environment(store) }
+            .desktopPage(isPresented: .constant(true)) { DesktopRemovalView().environment(store) }
     }
 }
 

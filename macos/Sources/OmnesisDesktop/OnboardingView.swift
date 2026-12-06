@@ -8,7 +8,6 @@ import SwiftUI
 
 struct DesktopOnboardingView: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.openSettings) private var openSettings
     @State private var showNewLibrary = false
     @State private var accountIntent = DesktopAccountIntent.existing
     @State private var invitation = ""
@@ -34,7 +33,7 @@ struct DesktopOnboardingView: View {
                                 )
                                 .foregroundStyle(DesktopTheme.secondary)
                                 Button("Review recovery") { store.settingsTab = "updates"
-                                    openSettings()
+                                    store.openSettings()
                                 }
                                 .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("background-review-recovery")
                                 Button("Retry background connection") { store.start() }.buttonStyle(DesktopButtonStyle())
@@ -497,7 +496,6 @@ private struct RuntimePromptHeight: PreferenceKey {
 
 struct DesktopSetupChecklist: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.openSettings) private var openSettings
     @State private var health = DesktopSourceHealthMonitor()
     @State private var model: ModelDisplay?
     @State private var assistantStatus = DesktopAssistantConnections()
@@ -556,7 +554,7 @@ struct DesktopSetupChecklist: View {
                     Text("More ways to use your library").font(DesktopDesignTokens.Typography.section).accessibilityAddTraits(.isHeader)
                     optionalStep("Answers in this app", detail: modelSummary, symbol: "sparkles", action: "Set up answers") {
                         store.settingsTab = "ai"
-                        if let presentSettings { presentSettings() } else { openSettings() }
+                        if let presentSettings { presentSettings() } else { store.openSettings() }
                     }
                     Divider()
                     optionalStep("Your phone", detail: phoneSummary, symbol: "iphone", action: "Connect a phone") {

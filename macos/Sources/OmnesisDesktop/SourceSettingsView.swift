@@ -12,7 +12,7 @@ struct DesktopSourceSettingsView: View {
     @State private var movingHost: DesktopDescriptor.Host?
 
     var body: some View {
-        NavigationStack {
+        Group {
             ScrollView {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                     if flow.removalComplete {
@@ -162,7 +162,7 @@ struct DesktopSourceSettingsView: View {
                 .accessibilityIdentifier("source-settings-done")
             }
         }
-        .omnesisSheetSize(width: 660, height: 650)
+        
         .interactiveDismissDisabled(flow.busy)
         .disabled(store.api !== flow.api)
         .task {
@@ -202,11 +202,11 @@ struct DesktopSourceSettingsView: View {
                 :
                 "This computer stops contributing to this source. Information already indexed stays in the library, and the other connected computers continue.")
         }
-        .omnesisSheet(item: $movingHost, onDismiss: { Task { await flow.load()
+        .desktopPage(item: $movingHost, onDismiss: { Task { await flow.load()
             await store.refresh()
         } }) { host in
             if let source = flow.snapshot?.source {
-                NavigationStack {
+                Group {
                     SourceSetupView(flow: DesktopSourceFlow(
                         descriptor: flow.descriptor,
                         api: flow.api,
@@ -215,7 +215,7 @@ struct DesktopSourceSettingsView: View {
                     ))
                     .environment(store)
                     .toolbar { Button("Done") { movingHost = nil } }
-                }.omnesisSheetSize(width: 680, height: 620)
+                }
             }
         }
     }

@@ -13,9 +13,11 @@ import XCTest
 private struct RecoveryProtectionSheetFixture: View {
     let store: DesktopStore
     @State private var presented = true
-    var body: some View {
+    var body: some View { NavigationStack { page } }
+
+    private var page: some View {
         Text("Fictional recovery settings")
-            .omnesisSheet(isPresented: $presented) { DesktopRecoveryView(loadStatus: false).environment(store) }
+            .desktopPage(isPresented: $presented) { DesktopRecoveryView(loadStatus: false).environment(store) }
     }
 }
 

@@ -10,7 +10,6 @@ enum DesktopSettingsPrerequisite: Hashable { case startup, power, services }
 
 struct DesktopSettingsView: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.openWindow) private var openWindow
     @State private var showStopConfirmation = false
     @State private var prerequisiteOrder: [DesktopSettingsPrerequisite] = []
 
@@ -69,14 +68,12 @@ struct DesktopSettingsView: View {
                     Section("Protection and collection access") {
                         Button("Access on this Mac…") { store.accessFocus = nil
                             store.presentAccess = true
-                            openWindow(id: "main", value: DesktopWindowIdentity.main)
                         }
                         Button("Recovery protection…") {
                             store.recoveryStatus = nil
                             store.recoveryDraft = nil
                             store.recoverySaved = false
                             store.presentRecovery = true
-                            openWindow(id: "main", value: DesktopWindowIdentity.main)
                         }.disabled(store.busy)
                     }
                     Section("Maintenance") {
@@ -87,7 +84,6 @@ struct DesktopSettingsView: View {
                             store.removalPlan = nil
                             store.removalOutcome = nil
                             store.presentRemoval = true
-                            openWindow(id: "main", value: DesktopWindowIdentity.main)
                         }.disabled(store.busy)
                     }
                 }.formStyle(.grouped).frame(maxWidth: DesktopDesignTokens.Layout.formWidth).frame(maxWidth: .infinity)
@@ -121,7 +117,7 @@ struct DesktopSettingsView: View {
                 }.formStyle(.grouped).frame(maxWidth: DesktopDesignTokens.Layout.formWidth).frame(maxWidth: .infinity)
                     .omnesisTheme().tabItem { Label("Privacy", systemImage: "hand.raised") }.tag("privacy")
             }.padding(DesktopDesignTokens.Space.small)
-        }.frame(minWidth: 640, minHeight: 500).omnesisTheme().omnesisWindowChrome()
+        }.omnesisTheme().navigationTitle("Settings")
             .onChange(of: store.settingsTab) { if store.settingsTab == "general" { prerequisiteOrder = currentPrerequisiteOrder } }
             .confirmationDialog("Stop Omnesis on this Mac?", isPresented: $showStopConfirmation) {
                 Button("Stop Omnesis", role: .destructive) { store.command("stop") }

@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import SwiftUI
+
+// The shared building blocks every page uses. `macos/DESIGN.md` describes when to use each.
+
+// MARK: - Page
+
+/// A page in the content area: a title, an optional one-line subtitle, one trailing action, then content.
+struct DesktopPage<Accessory: View, Content: View>: View {
+    let title: String
+    var subtitle: String?
+    var width: CGFloat = DesktopDesignTokens.Layout.generalWidth
+    var scrolls = true
+    @ViewBuilder var accessory: () -> Accessory
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let stack = VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopPageHeader(title: title, subtitle: subtitle, accessory: accessory)
+            content()
+        }
+        .frame(maxWidth: width, alignment: .leading)
+        .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+        .padding(.top, DesktopDesignTokens.Space.section)
+        .padding(.bottom, DesktopDesignTokens.Layout.wideMargin)
+        .frame(maxWidth: .infinity, alignment: .top)
+        Group {
+            if scrolls { ScrollView { stack } } else { stack.frame(maxHeight: .infinity, alignment: .top) }
+        }
+        .background(DesktopTheme.canvas)
+        .navigationTitle(title)
+    }
+}
+
+extension DesktopPage where Accessory == EmptyView {
+    init(
+        title: String,
+        subtitle: String? = nil,
+        width: CGFloat = DesktopDesignTokens.Layout.generalWidth,
+        scrolls: Bool = true,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(title: title, subtitle: subtitle, width: width, scrolls: scrolls, accessory: { EmptyView() }, content: content)
+    }
+}
+
+struct DesktopPageHeader<Accessory: View>: View {
+    let title: String
+    var subtitle: String?
+    var icon: AnyView?
+    @ViewBuilder var accessory: () -> Accessory
+
+    var body: some View {
+        HStack(alignment: .center, spacing: DesktopDesignTokens.Space.regular) {
+            if let icon { icon }
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                Text(title).font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
+                if let subtitle {
+                    Text(subtitle).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: DesktopDesignTokens.Space.regular)
+            accessory()
+        }
+    }
+}
+
+/// A titled group of content inside a page. The title is optional; the content is never collapsible.
+struct DesktopSection<Content: View>: View {
+    var title: String?
+    var footnote: String?
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            if let title {
+                Text(title).font(DesktopDesignTokens.Typography.section).accessibilityAddTraits(.isHeader)
+            }
+            content()
+            if let footnote {
+                Text(footnote).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Status
+
+enum DesktopStatusKind: Equatable {
+    case ready, working, attention, failed, paused, off
+
+    var symbol: String {
+        switch self {
+        case .ready: "checkmark.circle.fill"
+        case .working: "arrow.triangle.2.circlepath"
+        case .attention: "exclamationmark.circle.fill"
+        case .failed: "xmark.octagon.fill"
+        case .paused: "pause.circle.fill"
+        case .off: "minus.circle"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .ready: DesktopTheme.success
+        case .working: DesktopTheme.accent
+        case .attention: DesktopTheme.warning
+        case .failed: DesktopTheme.danger
+        case .paused, .off: DesktopTheme.tertiary
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .ready: DesktopTheme.success.opacity(0.12)
+        case .working: DesktopTheme.accent.opacity(0.12)
+        case .attention: DesktopTheme.warning.opacity(0.14)
+        case .failed: DesktopTheme.dangerSurface
+        case .paused, .off: DesktopTheme.selected
+        }
+    }
+}
+
+/// Icon and colour together, never colour alone.
+struct DesktopStatusBadge: View {
+    let kind: DesktopStatusKind
+    let label: String
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: kind.symbol).font(.system(size: compact ? 11 : 12, weight: .semibold))
+                .symbolEffect(.pulse, isActive: kind == .working)
+            Text(label).font(compact ? DesktopDesignTokens.Typography.caption.weight(.medium) : DesktopDesignTokens.Typography.metadata.weight(.medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(kind.color)
+        .padding(.horizontal, compact ? 6 : 8).padding(.vertical, compact ? 2 : 4)
+        .background(kind.tint, in: Capsule())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A problem or state that needs the person: icon, plain title, at most one sentence, one action.
+struct DesktopStatusCard<Actions: View>: View {
+    let kind: DesktopStatusKind
+    let title: String
+    var message: String?
+    var icon: AnyView?
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        HStack(alignment: .center, spacing: DesktopDesignTokens.Space.regular) {
+            Group {
+                if let icon { icon } else {
+                    Image(systemName: kind.symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(kind.color)
+                }
+            }.frame(width: 40, height: 40).background(kind.tint, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let message {
+                    Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: DesktopDesignTokens.Space.regular)
+            HStack(spacing: DesktopDesignTokens.Space.small) { actions() }
+        }
+        .padding(DesktopDesignTokens.Space.regular)
+        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(
+            kind == .ready || kind == .off || kind == .paused ? DesktopTheme.border : kind.color.opacity(0.45)
+        ))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension DesktopStatusCard where Actions == EmptyView {
+    init(kind: DesktopStatusKind, title: String, message: String? = nil, icon: AnyView? = nil) {
+        self.init(kind: kind, title: title, message: message, icon: icon, actions: { EmptyView() })
+    }
+}
+
+// MARK: - Identity icons
+
+/// The art a source or provider declares: a data URI or URL, a colour pair, or an SF Symbol fallback.
+struct DesktopIdentityArt: Equatable {
+    var image: String?
+    var color: String?
+    var background: String?
+    var symbol: String = "square.stack.3d.up"
+}
+
+/// Decodes descriptor art once per string; descriptors repeat across rows.
+@MainActor
+enum DesktopIdentityImageCache {
+    private static var images: [String: NSImage] = [:]
+
+    static func image(for source: String) -> NSImage? {
+        if let cached = images[source] { return cached }
+        guard source.hasPrefix("data:"), let comma = source.firstIndex(of: ","),
+              source[source.startIndex ..< comma].contains(";base64"),
+              let data = Data(base64Encoded: String(source[source.index(after: comma)...])),
+              let image = NSImage(data: data) else { return nil }
+        if images.count > 256 { images.removeAll() }
+        images[source] = image
+        return image
+    }
+}
+
+struct DesktopIdentityIcon: View {
+    let art: DesktopIdentityArt
+    var size: CGFloat = 20
+
+    var body: some View {
+        Group {
+            if let source = art.image, let image = DesktopIdentityImageCache.image(for: source) {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+            } else if let source = art.image, source.hasPrefix("https:"), let url = URL(string: source) {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image { image.resizable().aspectRatio(contentMode: .fit) } else { fallback }
+                }
+            } else {
+                fallback
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    private var fallback: some View {
+        Image(systemName: art.symbol)
+            .font(.system(size: size * 0.55, weight: .semibold))
+            .foregroundStyle(art.color.flatMap(Color.init(desktopHex:)) ?? DesktopTheme.accent)
+            .frame(width: size, height: size)
+            .background(
+                (art.background.flatMap(Color.init(desktopHex:)) ?? DesktopTheme.accent.opacity(0.12)),
+                in: RoundedRectangle(cornerRadius: size * 0.24)
+            )
+    }
+}
+
+extension Color {
+    /// `#RRGGBB` or `RRGGBB`; nil for anything else.
+    init?(desktopHex value: String) {
+        var hex = value.trimmingCharacters(in: .whitespaces)
+        if hex.hasPrefix("#") { hex.removeFirst() }
+        guard hex.count == 6, let number = UInt32(hex, radix: 16) else { return nil }
+        self.init(
+            .sRGB,
+            red: Double((number >> 16) & 255) / 255,
+            green: Double((number >> 8) & 255) / 255,
+            blue: Double(number & 255) / 255
+        )
+    }
+}
+
+// MARK: - Choice grid
+
+/// One tile in a grid people choose from: icon, name, optional detail, and a check when already set up.
+struct DesktopIconTile: View {
+    let title: String
+    var detail: String?
+    let art: DesktopIdentityArt
+    var selected = false
+    var badge: String?
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                HStack(alignment: .top) {
+                    DesktopIdentityIcon(art: art, size: 32)
+                    Spacer()
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(DesktopTheme.success)
+                            .font(.system(size: 16, weight: .semibold)).accessibilityLabel("Already added")
+                    }
+                }
+                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if let detail {
+                    Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                }
+                if let badge {
+                    Text(badge).font(DesktopDesignTokens.Typography.caption.weight(.semibold)).foregroundStyle(DesktopTheme.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(DesktopTheme.selected, in: Capsule())
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .padding(DesktopDesignTokens.Space.medium)
+            .background(hovered ? DesktopTheme.hover : DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
+                .strokeBorder(selected ? DesktopTheme.success.opacity(0.5) : DesktopTheme.border))
+            .contentShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityLabel(title)
+    }
+}
+
+struct DesktopTileGrid<Content: View>: View {
+    var minimum: CGFloat = 168
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: DesktopDesignTokens.Space.medium)],
+                  alignment: .leading, spacing: DesktopDesignTokens.Space.medium, content: content)
+    }
+}
+
+// MARK: - Rows
+
+/// A row in a monitored collection: icon, name, one quiet detail line, a status badge, trailing actions.
+struct DesktopListRow<Trailing: View>: View {
+    let title: String
+    var detail: String?
+    var art: DesktopIdentityArt?
+    var status: (DesktopStatusKind, String)?
+    var action: (() -> Void)?
+    @ViewBuilder var trailing: () -> Trailing
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            if let art { DesktopIdentityIcon(art: art, size: 24) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
+                if let detail {
+                    Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: DesktopDesignTokens.Space.medium)
+            if let status { DesktopStatusBadge(kind: status.0, label: status.1, compact: true) }
+            trailing()
+            if action != nil {
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+        .background(hovered && action != nil ? DesktopTheme.hover : Color.clear, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
+        .contentShape(Rectangle())
+        .onTapGesture { action?() }
+        .onHover { hovered = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(action == nil ? [] : .isButton)
+        .accessibilityAction { action?() }
+    }
+}
+
+extension DesktopListRow where Trailing == EmptyView {
+    init(
+        title: String,
+        detail: String? = nil,
+        art: DesktopIdentityArt? = nil,
+        status: (DesktopStatusKind, String)? = nil,
+        action: (() -> Void)? = nil
+    ) {
+        self.init(title: title, detail: detail, art: art, status: status, action: action, trailing: { EmptyView() })
+    }
+}
+
+/// Rows grouped on one surface. Put `DesktopRowSeparator()` between rows, or use the item form,
+/// which separates them itself.
+struct DesktopRowGroup<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) { content() }
+            .padding(DesktopDesignTokens.Space.xSmall)
+            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+    }
+}
+
+/// A `DesktopRowGroup` built from items, with a separator between consecutive rows.
+struct DesktopRowList<Data: RandomAccessCollection, Row: View>: View where Data.Element: Identifiable {
+    let items: Data
+    @ViewBuilder var row: (Data.Element) -> Row
+
+    var body: some View {
+        let last = items.last?.id
+        DesktopRowGroup {
+            ForEach(items) { item in
+                row(item)
+                if item.id != last { DesktopRowSeparator() }
+            }
+        }
+    }
+}
+
+struct DesktopRowSeparator: View {
+    var body: some View {
+        Rectangle().fill(DesktopTheme.separator).frame(height: 1).padding(.horizontal, DesktopDesignTokens.Space.medium)
+    }
+}
+
+// MARK: - Empty and loading
+
+struct DesktopEmptyState<Actions: View>: View {
+    let symbol: String
+    let title: String
+    var message: String?
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: DesktopDesignTokens.Space.medium) {
+            Image(systemName: symbol).font(.system(size: 34, weight: .regular)).foregroundStyle(DesktopTheme.accent)
+                .frame(width: 64, height: 64).background(DesktopTheme.accent.opacity(0.1), in: Circle())
+                .accessibilityHidden(true)
+            Text(title).font(DesktopDesignTokens.Typography.section).multilineTextAlignment(.center)
+            if let message {
+                Text(message).font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
+                    .multilineTextAlignment(.center).frame(maxWidth: 420).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: DesktopDesignTokens.Space.small) { actions() }.padding(.top, DesktopDesignTokens.Space.xSmall)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, DesktopDesignTokens.Layout.wideMargin)
+    }
+}
+
+extension DesktopEmptyState where Actions == EmptyView {
+    init(symbol: String, title: String, message: String? = nil) {
+        self.init(symbol: symbol, title: title, message: message, actions: { EmptyView() })
+    }
+}
+
+/// Placeholder rows in the shape of the content while it loads.
+struct DesktopLoadingRows: View {
+    var count = 4
+    var body: some View {
+        DesktopRowGroup {
+            ForEach(0 ..< count, id: \.self) { index in
+                if index > 0 { DesktopRowSeparator() }
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
+                    RoundedRectangle(cornerRadius: 6).fill(DesktopTheme.selected).frame(width: 24, height: 24)
+                    VStack(alignment: .leading, spacing: 6) {
+                        RoundedRectangle(cornerRadius: 3).fill(DesktopTheme.selected).frame(width: 180, height: 10)
+                        RoundedRectangle(cornerRadius: 3).fill(DesktopTheme.hover).frame(width: 120, height: 8)
+                    }
+                    Spacer()
+                }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 12)
+            }
+        }
+        .accessibilityLabel("Loading")
+    }
+}
+
+// MARK: - In-window pages
+
+extension View {
+    /// Pushes a page onto the content area's navigation stack. The app has one window; detail and
+    /// task pages open inside it, never as a sheet or a second window.
+    func desktopPage(
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> some View
+    ) -> some View {
+        navigationDestination(isPresented: isPresented) {
+            content().omnesisTheme().buttonStyle(DesktopButtonStyle())
+        }
+        .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
+            if wasShown, !isShown { onDismiss?() }
+        }
+    }
+
+    func desktopPage<Item: Identifiable>(
+        item: Binding<Item?>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> some View
+    ) -> some View {
+        desktopPage(
+            isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }),
+            onDismiss: onDismiss
+        ) {
+            if let value = item.wrappedValue { content(value).id(value.id) }
+        }
+    }
+}

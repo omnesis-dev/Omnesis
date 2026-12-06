@@ -5,7 +5,6 @@ import SwiftUI
 
 struct DesktopSetupReadinessView: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.openSettings) private var openSettings
     @State private var showPowerSteps = false
     @State private var powerWasReady = false
     var body: some View {
@@ -42,7 +41,7 @@ struct DesktopSetupReadinessView: View {
                             .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                         if block == .ownerMismatch || block == .originRequired {
                             Button("Review recovery") { store.settingsTab = "updates"
-                                openSettings()
+                                store.openSettings()
                             }
                             .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .background))
                             .accessibilityIdentifier("background-review-recovery")
@@ -121,7 +120,7 @@ struct DesktopSetupReadinessView: View {
             if store.serverPower.ready { powerWasReady = true }
             else if store.serverPower.status != .checking { powerWasReady = false }
         }
-        .omnesisSheet(isPresented: $showPowerSteps) { DesktopMacServerGuidanceView() }
+        .desktopPage(isPresented: $showPowerSteps) { DesktopMacServerGuidanceView() }
     }
 
     private func ready(_ title: String) -> some View {

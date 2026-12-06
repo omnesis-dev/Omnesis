@@ -76,7 +76,7 @@ struct DesktopSourceHealthView: View {
                 }
             }
         }.font(DesktopDesignTokens.Typography.secondary).frame(maxWidth: 290, alignment: .leading)
-            .omnesisSheet(isPresented: $showDetails) {
+            .desktopPage(isPresented: $showDetails) {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
                     Text("Collection details").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
                     ScrollView {

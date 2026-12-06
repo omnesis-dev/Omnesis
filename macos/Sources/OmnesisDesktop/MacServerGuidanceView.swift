@@ -19,7 +19,7 @@ struct DesktopMacServerTip: View {
             Button("Show sleep settings steps") { showSteps = true }
                 .buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier("mac-server-steps")
-        }.omnesisSheet(isPresented: $showSteps) { DesktopMacServerGuidanceView() }
+        }.desktopPage(isPresented: $showSteps) { DesktopMacServerGuidanceView() }
     }
 }
 
@@ -87,7 +87,7 @@ struct DesktopMacServerPrerequisite: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification, object: NSApp)) { _ in
             Task { await flow.refresh() }
         }
-        .omnesisSheet(isPresented: $showSteps) { DesktopMacServerGuidanceView() }
+        .desktopPage(isPresented: $showSteps) { DesktopMacServerGuidanceView() }
     }
 
     private var statusText: String {

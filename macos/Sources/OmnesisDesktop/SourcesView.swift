@@ -149,7 +149,7 @@ struct DesktopSourcesView: View {
                     }
                 }.accessibilityLabel("Add a source").accessibilityIdentifier("add-source")
             }
-            .omnesisSheet(isPresented: $showPicker) { SourcePickerView().environment(store) }
+            .desktopPage(isPresented: $showPicker) { SourcePickerView().environment(store) }
             .onChange(of: store.api.map(ObjectIdentifier.init)) {
                 managing = nil
                 managingDeviceId = nil
@@ -169,7 +169,7 @@ struct DesktopSourcesView: View {
                 managingDeviceId = focus.deviceId
                 managing = source
             }
-            .omnesisSheet(item: $managing, onDismiss: { managingDeviceId = nil
+            .desktopPage(item: $managing, onDismiss: { managingDeviceId = nil
                 Task { await store.refresh() }
             }) { source in
                 if let api = store.api, let descriptor = store.descriptors.first(where: { $0.id == source.type }) {
@@ -189,10 +189,10 @@ struct DesktopSourcesView: View {
                     .frame(width: 520, height: 300)
                 }
             }
-            .omnesisSheet(item: $repairing) { repair in
+            .desktopPage(item: $repairing) { repair in
                 let source = repair.source
                 if let api = store.api, let descriptor = store.descriptors.first(where: { $0.id == source.type }) {
-                    NavigationStack {
+                    Group {
                         SourceSetupView(flow: DesktopSourceFlow(
                             descriptor: descriptor,
                             api: api,
@@ -201,7 +201,7 @@ struct DesktopSourcesView: View {
                             repairSourceId: source.id
                         )).environment(store)
                             .toolbar { Button("Done") { repairing = nil }.keyboardShortcut(.cancelAction) }
-                    }.omnesisSheetSize(width: 680, height: 620)
+                    }
                 }
             }
             .task(id: SourceHealthRequest(api: store.api.map(ObjectIdentifier.init), revision: healthRevision)) {
@@ -221,7 +221,7 @@ struct SourcePickerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected: String?
     var body: some View {
-        NavigationStack {
+        Group {
             List(store.descriptors.filter { $0.hasCompanionGuide || $0.pushBased != true }) { descriptor in
                 NavigationLink {
                     if let api = store
@@ -241,7 +241,7 @@ struct SourcePickerView: View {
             }
             .navigationTitle("Add a source")
             .toolbar { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
-        }.omnesisSheetSize(width: 680, height: 620)
+        }
     }
 }
 
@@ -400,7 +400,7 @@ struct SourceSetupView: View {
             })
             .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh() } } }
             .onDisappear { Task { await flow.cancel() } }
-            .omnesisSheet(item: Binding(get: { flow.pendingMove }, set: { flow.pendingMove = $0 })) { pending in
+            .desktopPage(item: Binding(get: { flow.pendingMove }, set: { flow.pendingMove = $0 })) { pending in
                 DesktopSourceMoveConfirmation(flow: flow, pending: pending).environment(store)
             }
     }

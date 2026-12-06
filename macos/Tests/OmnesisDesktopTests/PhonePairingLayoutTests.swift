@@ -16,7 +16,9 @@ private struct PhonePairingSheetFixture: View {
     let context: DesktopAPIContext
     @State private var presented = true
     var allowsReopen = false
-    var body: some View {
+    var body: some View { NavigationStack { page } }
+
+    private var page: some View {
         VStack {
             Text("Fictional device settings")
             if allowsReopen {
@@ -24,7 +26,7 @@ private struct PhonePairingSheetFixture: View {
                     .accessibilityIdentifier("phone-pairing-reopen")
             }
         }
-        .omnesisSheet(isPresented: $presented) { DesktopPhonePairingView(context: context).environment(store) }
+        .desktopPage(isPresented: $presented) { DesktopPhonePairingView(context: context).environment(store) }
     }
 }
 

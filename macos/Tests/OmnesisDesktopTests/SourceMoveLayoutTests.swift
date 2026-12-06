@@ -12,9 +12,11 @@ import XCTest
 @MainActor
 private struct SourceMoveSheetFixture: View {
     let flow: DesktopSourceFlow
-    var body: some View {
+    var body: some View { NavigationStack { page } }
+
+    private var page: some View {
         Text("Fictional source settings")
-            .omnesisSheet(isPresented: Binding(get: { flow.pendingMove != nil }, set: { if !$0 { flow.pendingMove = nil } })) {
+            .desktopPage(isPresented: Binding(get: { flow.pendingMove != nil }, set: { if !$0 { flow.pendingMove = nil } })) {
                 if let pending = flow.pendingMove { DesktopSourceMoveConfirmation(flow: flow, pending: pending) }
             }
     }

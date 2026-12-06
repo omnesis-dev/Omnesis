@@ -53,8 +53,8 @@ final class RuntimePromptLayoutTests: XCTestCase {
                     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
                     defer { defaults.removePersistentDomain(forName: suite) }
                     // Setup shows prompts on its page; an open library presents them in this sheet.
-                    let hosting = NSHostingView(rootView: Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .omnesisSheet(item: Bindable(store).interaction) { RuntimeInteractionView(interaction: $0).environment(store) }
+                    let hosting = NSHostingView(rootView: NavigationStack { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .desktopPage(item: Bindable(store).interaction) { RuntimeInteractionView(interaction: $0).environment(store) } }
                         .omnesisTheme().defaultAppStorage(defaults)
                         .environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark))
                     hosting.sizingOptions = []

@@ -12,9 +12,11 @@ import XCTest
 private struct RemovalSheetFixture: View {
     let store: DesktopStore
     @State private var presented = true
-    var body: some View {
+    var body: some View { NavigationStack { page } }
+
+    private var page: some View {
         Text("Fictional removal settings")
-            .omnesisSheet(isPresented: $presented) { DesktopRemovalView().environment(store) }
+            .desktopPage(isPresented: $presented) { DesktopRemovalView().environment(store) }
     }
 }
 

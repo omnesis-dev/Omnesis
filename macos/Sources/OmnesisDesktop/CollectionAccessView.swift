@@ -328,10 +328,10 @@ struct DesktopAccessCoach: View {
             .onDisappear { for key in ownedFlows {
                 flows[key]?.cancel()
             } }
-            .omnesisSheet(isPresented: Binding(get: { draft != nil }, set: { if !$0 { draft = nil } })) {
-                if let draft { NavigationStack { SourceSetupView(flow: draft).environment(store).toolbar {
+            .desktopPage(isPresented: Binding(get: { draft != nil }, set: { if !$0 { draft = nil } })) {
+                if let draft { Group { SourceSetupView(flow: draft).environment(store).toolbar {
                     Button("Not now") { self.draft = nil }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
-                } }.omnesisSheetSize(width: 680, height: 620) }
+                } } }
             }
     }
 

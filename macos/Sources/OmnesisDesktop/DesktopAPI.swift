@@ -217,6 +217,21 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
 
     let gatewayHosted: Bool?
     let pushBased: Bool?
+    /// The source family's own art; the gateway rasterises a hosted URL into `imageDataUri`.
+    let icon: Icon?
+    /// The provider's noun for one item ("emails", "messages").
+    let unitName: String?
+
+    struct Icon: Decodable, Equatable {
+        let imageDataUri: String?
+        let url: String?
+        let color: String?
+        let bgColor: String?
+    }
+
+    var art: DesktopIdentityArt {
+        DesktopIdentityArt(image: icon?.imageDataUri ?? icon?.url, color: icon?.color, background: icon?.bgColor)
+    }
     let widgetOrigins: WidgetOrigins?
     let permissionRequirements: [DesktopPermissionRequirement]?
 

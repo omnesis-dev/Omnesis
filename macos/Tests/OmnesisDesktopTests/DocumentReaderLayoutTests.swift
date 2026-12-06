@@ -15,9 +15,11 @@ private struct DocumentReaderSheetFixture: View {
     let context: DesktopAPIContext
     let selection: DesktopDocumentSelection
     @State private var presented = true
-    var body: some View {
+    var body: some View { NavigationStack { page } }
+
+    private var page: some View {
         Text("Fictional document library")
-            .omnesisSheet(isPresented: $presented) {
+            .desktopPage(isPresented: $presented) {
                 DesktopDocumentView(selection: selection, context: context).environment(store)
             }
     }

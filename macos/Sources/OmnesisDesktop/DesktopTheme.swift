@@ -182,38 +182,6 @@ struct DesktopOwnedWindowChrome: NSViewRepresentable {
 }
 
 extension View {
-    /// Present a native sheet with an explicit opaque content background.
-    /// Inherited theme values alone do not paint a separate presentation window.
-    func omnesisSheet(
-        isPresented: Binding<Bool>,
-        onDismiss: (() -> Void)? = nil,
-        @ViewBuilder content: @escaping () -> some View
-    )
-        -> some View {
-        sheet(isPresented: isPresented, onDismiss: onDismiss) {
-            content().buttonStyle(DesktopButtonStyle()).omnesisTheme().environment(\.desktopThemeApplied, false)
-                .presentationBackground(DesktopTheme.canvas)
-        }
-    }
-
-    func omnesisSheet<Item: Identifiable>(
-        item: Binding<Item?>,
-        onDismiss: (() -> Void)? = nil,
-        @ViewBuilder content: @escaping (Item) -> some View
-    )
-        -> some View {
-        sheet(item: item, onDismiss: onDismiss) { item in
-            content(item).buttonStyle(DesktopButtonStyle()).omnesisTheme().environment(\.desktopThemeApplied, false)
-                .presentationBackground(DesktopTheme.canvas)
-        }
-    }
-
-    /// Sizes a sheet that carries native toolbars. The height is the ideal, not a fixed size, so on
-    /// a short screen the sheet's scrolling content gives way instead of its title and toolbar bars.
-    func omnesisSheetSize(width: CGFloat, height: CGFloat) -> some View {
-        frame(width: width).frame(minHeight: min(height, 360), idealHeight: height, maxHeight: height)
-    }
-
     /// Explicit preferences for the owning window toolbar; supported since macOS 13.
     func omnesisWindowChrome() -> some View {
         background(GeometryReader { geometry in

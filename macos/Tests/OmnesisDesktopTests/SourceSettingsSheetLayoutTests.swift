@@ -10,10 +10,12 @@ import XCTest
 @MainActor
 private struct SourceSettingsSheetFixture: View {
     let flow: DesktopSourceSettingsFlow
-    var body: some View {
+    var body: some View { NavigationStack { page } }
+
+    private var page: some View {
         Text("Fictional sources page")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .omnesisSheet(isPresented: .constant(true)) { DesktopSourceSettingsView(flow: flow) }
+            .desktopPage(isPresented: .constant(true)) { DesktopSourceSettingsView(flow: flow) }
     }
 }
 

@@ -60,7 +60,6 @@ private struct DesktopAskContent: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.desktopContrast) private var contrast
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.scenePhase) private var scenePhase
     @State private var chat: DesktopChat
     @State private var chosenConversation: String?
@@ -163,7 +162,7 @@ private struct DesktopAskContent: View {
                                 .foregroundStyle(DesktopTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
                             if chat.needsModel {
                                 Button("Set up answers") { store.settingsTab = "ai"
-                                    openSettings()
+                                    store.openSettings()
                                 }
                                 .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("chat-setup-model")
                                 Button("Check model connection") { chat.requestModelCheck(in: context) }
@@ -261,7 +260,7 @@ private struct DesktopAskContent: View {
                             Text("Choose an available model before asking another question.").font(DesktopDesignTokens.Typography.secondary)
                                 .foregroundStyle(DesktopTheme.secondary)
                             Button("Set up answers") { store.settingsTab = "ai"
-                                openSettings()
+                                store.openSettings()
                             }
                             .buttonStyle(DesktopButtonStyle())
                             Button("Check again") { chat.requestModelCheck(in: context) }

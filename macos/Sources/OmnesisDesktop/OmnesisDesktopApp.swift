@@ -4,49 +4,54 @@
 import AppKit
 import SwiftUI
 
-enum DesktopWindowIdentity: String, Codable, Hashable {
-    case main
-}
-
 @main
 struct OmnesisDesktopApp: App {
     @NSApplicationDelegateAdaptor(DesktopApplicationDelegate.self) private var applicationDelegate
     @State private var store = DesktopStore()
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
 
     var body: some Scene {
         let mainAction = openWindow
-        let settingsAction = openSettings
+        let model = store
         let _ = applicationDelegate.configure(store: store, actions: DesktopStatusMenu.Actions(
-            openMain: { mainAction(id: "main", value: DesktopWindowIdentity.main)
+            openMain: { mainAction(id: "main")
                 NSApp.activate()
             },
-            openSettings: { settingsAction() },
+            openSettings: { model.openSettings()
+                mainAction(id: "main")
+                NSApp.activate()
+            },
             quit: { NSApp.terminate(nil) }
         ))
-        WindowGroup("Omnesis", id: "main", for: DesktopWindowIdentity.self) { _ in
+        // One window: everything, Settings included, opens inside it.
+        Window("Omnesis", id: "main") {
             DesktopRootView().environment(store).id(store.apiContextEpoch).frame(minWidth: 860, minHeight: 600)
-        } defaultValue: { .main }
+        }
             .defaultSize(width: 1080, height: 740)
             .commands {
+                CommandGroup(replacing: .appSettings) {
+                    Button("Settings…") {
+                        store.openSettings()
+                        openWindow(id: "main")
+                        NSApp.activate()
+                    }.keyboardShortcut(",")
+                }
                 CommandGroup(after: .appSettings) {
                     Button("Remove Omnesis from This Mac…") {
                         store.removalPlan = nil
                         store.removalOutcome = nil
                         store.presentRemoval = true
-                        openWindow(id: "main", value: DesktopWindowIdentity.main)
+                        openWindow(id: "main")
                         NSApp.activate(ignoringOtherApps: true)
                     }.disabled(store.busy)
                 }
                 CommandGroup(replacing: .newItem) {
                     Button("New Conversation") {
                         DesktopActionRouter.shared.enqueue(question: nil)
-                        openWindow(id: "main", value: DesktopWindowIdentity.main)
+                        openWindow(id: "main")
                     }.keyboardShortcut("n")
                 }
             }
-        Settings { DesktopSettingsView().environment(store).id(store.apiContextEpoch).frame(width: 720, height: 640) }
     }
 }
 
@@ -67,24 +72,25 @@ struct DesktopRootView: View {
         Group {
             if store.state.canOpenLibrary { libraryNavigation }
             else {
-                VStack(spacing: 0) {
-                    prerequisiteBanners
-                    failureBanner
-                    DesktopOnboardingView()
+                NavigationStack {
+                    VStack(spacing: 0) {
+                        prerequisiteBanners
+                        failureBanner
+                        DesktopOnboardingView()
+                    }
+                    .modifier(DesktopRootPages())
+                    .desktopPage(isPresented: $store.presentSettings) { DesktopSettingsView() }
                 }
             }
-        }
-        .omnesisSheet(isPresented: $store.presentAccess, onDismiss: { store.accessFocus = nil }) { DesktopAccessCoach().environment(store) }
-        .omnesisSheet(isPresented: $store.presentRecovery) { DesktopRecoveryView().environment(store) }
-        .omnesisSheet(isPresented: $store.presentRemoval) { DesktopRemovalView().environment(store) }
-        // Setup shows its questions on the page; only an open library asks in a sheet.
-        .omnesisSheet(item: store.state.canOpenLibrary ? $store.interaction : .constant(nil)) { interaction in
-            RuntimeInteractionView(interaction: interaction).environment(store)
         }
         .onChange(of: DesktopActionRouter.shared.pending?.id, initial: true) {
             if DesktopActionRouter.shared.pending != nil { store.destination = .ask }
         }
         .onChange(of: store.requiredSetupReady) { if store.requiredSetupReady { hadVerifiedSetup = true } }
+        .onChange(of: store.state.canOpenLibrary) { if store.state.canOpenLibrary, store.presentSettings {
+            store.presentSettings = false
+            store.destination = .settings
+        } }
         .omnesisTheme().omnesisWindowChrome()
     }
 
@@ -138,39 +144,55 @@ struct DesktopRootView: View {
                     Spacer()
                 }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.top, DesktopDesignTokens.Space.regular)
                 List(selection: $store.destination) {
-                    ForEach(DesktopStore.Destination.allCases) { item in
-                        Label(item.rawValue, systemImage: item.symbol)
-                            .font(DesktopDesignTokens.Typography.navigation)
-                            .foregroundStyle(store.destination == item ? DesktopTheme.ink : DesktopTheme.secondary)
-                            .frame(minHeight: 34).tag(item)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium)
-                                .fill(store.destination == item ? DesktopTheme.selected : .clear))
-                    }
+                    ForEach(DesktopStore.Destination.allCases.filter { $0 != .settings }) { item in sidebarRow(item) }
+                    Section { sidebarRow(.settings) }
                 }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                Label(store.state.statusLabel, systemImage: "checkmark.shield")
-                    .font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
-                    .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, DesktopDesignTokens.Space.medium)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    Circle().fill(store.state.canOpenLibrary ? DesktopTheme.success : DesktopTheme.warning)
+                        .frame(width: 7, height: 7).accessibilityHidden(true)
+                    Text(store.state.statusLabel)
+                }
+                .font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
+                .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, DesktopDesignTokens.Space.medium)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: .infinity)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 216, max: 276)
                 .background(DesktopTheme.sidebar)
         } detail: {
-            VStack(spacing: 0) {
-                prerequisiteBanners
-                failureBanner
-                switch store.destination ?? .ask {
-                case .ask: DesktopAskView()
-                case .search: DesktopSearchView(context: store.apiContext).id(store.apiContextEpoch)
-                case .sources: DesktopSourcesView(context: store.apiContext).id(store.apiContextEpoch)
-                case .devices: DesktopDevicesView()
-                case .assistants: DesktopAssistantsView(context: store.apiContext).id(store.apiContextEpoch)
-                case .setup: DesktopSetupChecklist()
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(DesktopTheme.canvas)
+            NavigationStack {
+                VStack(spacing: 0) {
+                    prerequisiteBanners
+                    failureBanner
+                    switch store.destination ?? .ask {
+                    case .ask: DesktopAskView()
+                    case .search: DesktopSearchView(context: store.apiContext).id(store.apiContextEpoch)
+                    case .sources: DesktopSourcesView(context: store.apiContext).id(store.apiContextEpoch)
+                    case .devices: DesktopDevicesView()
+                    case .assistants: DesktopAssistantsView(context: store.apiContext).id(store.apiContextEpoch)
+                    case .people: DesktopPeopleView()
+                    case .notes: DesktopNotesView()
+                    case .audit: DesktopAuditView()
+                    case .setup: DesktopSetupChecklist()
+                    case .settings: DesktopSettingsView()
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(DesktopTheme.canvas)
+                    .modifier(DesktopRootPages())
+            }
+            // Choosing another sidebar place starts that place fresh instead of under a pushed page.
+            .id(store.destination ?? .ask)
         }.navigationSplitViewStyle(.balanced).navigationTitle("Omnesis")
+    }
+
+    private func sidebarRow(_ item: DesktopStore.Destination) -> some View {
+        Label(item.rawValue, systemImage: item.symbol)
+            .font(DesktopDesignTokens.Typography.navigation)
+            .foregroundStyle(store.destination == item ? DesktopTheme.ink : DesktopTheme.secondary)
+            .frame(minHeight: 34).tag(item)
+            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .listRowSeparator(.hidden)
+            .listRowBackground(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium)
+                .fill(store.destination == item ? DesktopTheme.selected : .clear))
     }
 
     @ViewBuilder
@@ -185,6 +207,25 @@ struct DesktopRootView: View {
                 .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin).padding(.vertical, DesktopDesignTokens.Space.medium)
                 .background(DesktopTheme.surface)
         }
+    }
+}
+
+/// Pages any place in the app can open: access, recovery protection, removal and runtime questions.
+private struct DesktopRootPages: ViewModifier {
+    @Environment(DesktopStore.self) private var store
+
+    func body(content: Content) -> some View {
+        @Bindable var store = store
+        content
+            .desktopPage(isPresented: $store.presentAccess, onDismiss: { store.accessFocus = nil }) {
+                DesktopAccessCoach().environment(store)
+            }
+            .desktopPage(isPresented: $store.presentRecovery) { DesktopRecoveryView().environment(store) }
+            .desktopPage(isPresented: $store.presentRemoval) { DesktopRemovalView().environment(store) }
+            // Setup shows its questions on the page; only an open library asks on a page of its own.
+            .desktopPage(item: store.state.canOpenLibrary ? $store.interaction : .constant(nil)) { interaction in
+                RuntimeInteractionView(interaction: interaction).environment(store)
+            }
     }
 }
 
