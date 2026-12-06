@@ -7,6 +7,7 @@ import {
   formatSettingValue,
   renderSettingsSaved,
   renderSourceSettings,
+  settingsRequests,
   speaksSourceSettings,
 } from "./source-settings.js";
 import type { SourceSettingsView } from "@omnesis/source-sdk";
@@ -129,5 +130,22 @@ describe("omnesis sources settings", () => {
     expect(formatSettingValue({ origin: "default" })).toBe("—");
     expect(formatSettingValue({ value: [], origin: "source" })).toBe("—");
     expect(formatSettingValue({ value: false, origin: "source" })).toBe("false");
+  });
+
+  test("a change to shared and device settings is sent as two requests, shared first, resync on the last", () => {
+    expect(
+      settingsRequests(view, {
+        set: { syncInterval: "1h", vaultPath: "/elsewhere" },
+        unset: ["token"],
+        deviceId: "d1",
+        resync: true,
+      }),
+    ).toEqual([
+      { set: { syncInterval: "1h" }, unset: ["token"] },
+      { set: { vaultPath: "/elsewhere" }, deviceId: "d1", resync: true },
+    ]);
+    expect(settingsRequests(view, { set: { nope: "x" }, unset: [], resync: false })).toEqual([
+      { set: { nope: "x" } },
+    ]);
   });
 });

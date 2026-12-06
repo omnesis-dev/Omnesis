@@ -2250,8 +2250,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           items. In the portal, open <strong>Settings…</strong> in the source's menu on the Sources
           page; on a phone, open the source and tap <strong>Settings</strong>; on a terminal, run
           <code>omnesis sources settings &lt;source&gt;</code>. Each setting shows its value, where
-          that value comes from (this source, every source of its type, every source, or a default),
-          and what changing it does:
+          that value comes from (this source, a device's own value, every source of its type, every
+          source, the data retention window, or a default), and what changing it does:
         </p>
         <ul>
           <li>
@@ -2271,11 +2271,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         </ul>
         <p>
           A setting a source keeps per device, such as a folder path when several machines host it,
-          is listed under each device and changed for that device alone, which needs it connected.
-          <strong>Use inherited value</strong> clears the source's own value so the broader one
-          applies again. A value is checked before it is saved, the same way as when the source was
-          added, and a change made elsewhere in the meantime is not overwritten: the editor shows
-          the current values and asks to save again.
+          is listed under each device and changed for that device alone; one that is checked on its
+          machine, such as a folder that must exist, needs that device connected.
+          <strong>Use inherited value</strong>, or emptying the field, clears the source's own value
+          so the broader one applies again. A value is checked before it is saved, the same way as
+          when the source was added, and a change made elsewhere in the meantime is not overwritten:
+          the editor shows the current values and asks to save again.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -2304,12 +2305,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         </div>
         <p>
           The same settings can be given while adding a source: under
-          <strong>More settings</strong> on the portal's add form, or with <code>--set</code> on
-          <code>omnesis sources add</code>. A collector older than its gateway cannot take them when
-          a source is added; the add is refused with a request to update the collector, and the
-          source can be added without them and changed afterwards. Such a collector's own settings
-          are listed without saying what changing them does. The values are the
-          <code>sources</code> entries of the configuration (see
+          <strong>More settings (optional)</strong> on the portal's add form, or with
+          <code>--set</code> on <code>omnesis sources add</code>. A collector older than its gateway
+          cannot take them when a source is added; the add is refused with a request to update the
+          collector, and the source can be added without them and changed afterwards. Such a
+          collector's own settings are listed without saying what changing them does. The values are
+          the <code>sources</code> entries of the configuration (see
           <a href="operating#configuration">Operating → Configuration</a>), so
           <code>omnesis config</code> edits the same values.
         </p>

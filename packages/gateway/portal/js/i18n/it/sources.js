@@ -22,7 +22,6 @@ export const sources = {
   "sources.notices.forDevice": "{list} per {deviceName}",
   "sources.notices.since": "Dal {since}",
 
-
   "sources.settings.modalTitle": "Impostazioni di {label}",
   "sources.settings.loading": "Caricamento delle impostazioni…",
   "sources.settings.loadFailed": "Impossibile leggere le impostazioni: {error}",
@@ -54,6 +53,13 @@ export const sources = {
   "sources.settings.secretStored": "Salvato",
   "sources.settings.unsetPlaceholder": "Non impostato: vale il valore predefinito della fonte",
   "sources.settings.sourceDefault": "Predefinito della fonte",
+  "sources.settings.inheritedChoice": "Ereditato ({value})",
+  "sources.settings.problem.number": "{label} deve essere un numero",
+  "sources.settings.problem.integer": "{label} deve essere un numero intero",
+  "sources.settings.problem.min": "{label} deve essere almeno {min}",
+  "sources.settings.problem.max": "{label} deve essere al massimo {max}",
+  "sources.settings.problem.option": "Scegli una delle opzioni per {label}",
+  "sources.settings.problem.pattern": "{label} non è nella forma prevista",
   "sources.settings.unsaved": "Modificato, non ancora salvato",
   "sources.settings.willInherit": "Userà il valore ereditato",
   "sources.settings.undo": "Annulla",

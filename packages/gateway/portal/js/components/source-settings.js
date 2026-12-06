@@ -130,7 +130,13 @@ function SourceSettingsEditor({ sourceId }) {
   }
   if (!view) return html`<p class="source-setting-hint">${t("sources.settings.loading")}</p>`;
 
-  const { groups, hidden } = settingGroups(view, showAdvanced);
+  // An advanced setting with an unsaved edit stays in view, so nothing is
+  // saved that the owner cannot see.
+  const advancedNames = new Set(view.fields.filter((field) => field.advanced).map((field) => field.name));
+  const advancedDrafted = Object.values(drafts).some((entries) =>
+    Object.keys(entries).some((name) => advancedNames.has(name)),
+  );
+  const { groups, hidden } = settingGroups(view, showAdvanced || advancedDrafted);
   const changes = settingChanges(drafts);
   const resyncLabels = resyncSettingLabels(view, drafts);
 
@@ -148,7 +154,8 @@ function SourceSettingsEditor({ sourceId }) {
     setSaving(true);
     setBanner(null);
     let current = view;
-    let suggested = [];
+    const suggested = new Set();
+    let resyncStarted = false;
     try {
       for (let i = 0; i < changes.length; i += 1) {
         const last = i === changes.length - 1;
@@ -168,7 +175,8 @@ function SourceSettingsEditor({ sourceId }) {
           return;
         }
         current = res.body.settings;
-        suggested = res.body.resyncSuggested ?? [];
+        for (const name of res.body.resyncSuggested ?? []) suggested.add(name);
+        resyncStarted = resyncStarted || res.body.resyncStarted === true;
         // What is saved leaves the drafts, so a refusal further on only
         // keeps the edits that did not go through.
         const saved = changes[i].deviceId ?? "shared";
@@ -178,11 +186,11 @@ function SourceSettingsEditor({ sourceId }) {
       const byName = new Map(current.fields.map((field) => [field.name, field.label]));
       setBanner({
         kind: "info",
-        text: resync
+        text: resyncStarted
           ? t("sources.settings.savedResyncStarted")
-          : suggested.length > 0
+          : suggested.size > 0
             ? t("sources.settings.savedResyncSuggested", {
-                names: suggested.map((name) => byName.get(name) ?? name).join(", "),
+                names: [...suggested].map((name) => byName.get(name) ?? name).join(", "),
               })
             : t("sources.settings.saved"),
       });
@@ -219,6 +227,7 @@ function SourceSettingsEditor({ sourceId }) {
         `,
       )}
       ${(hidden > 0 || showAdvanced) &&
+      !advancedDrafted &&
       html`<button class="btn-tiny source-settings-advanced" onClick=${() => setShowAdvanced(!showAdvanced)}>
         ${showAdvanced
           ? t("sources.settings.hideAdvanced")

@@ -55,11 +55,50 @@ export function speaksSourceSettings(health: unknown): boolean {
   );
 }
 
-/** Ask the gateway whether it serves the settings contract. */
+/**
+ * Ask the gateway whether it serves the settings contract. A gateway that
+ * does not answer is an error of its own, not an old gateway.
+ */
 export async function gatewaySpeaksSourceSettings(): Promise<boolean> {
   const res = await gatewayFetch("/health");
-  if (!res.ok) return false;
+  if (!res.ok) {
+    throw new CliError(
+      `${c.red}The gateway did not answer its health check (HTTP ${res.status}). Try again once it is running.${c.reset}`,
+      pickGatewayExitCode(res.status),
+    );
+  }
   return speaksSourceSettings(await res.json().catch(() => null));
+}
+
+/**
+ * The requests a change takes: one for the source's shared settings, then one
+ * for the device's own, since the gateway changes one scope per request. A
+ * name the view does not list goes with the shared ones, for the gateway to
+ * refuse by name.
+ */
+export function settingsRequests(
+  view: Pick<SourceSettingsView, "fields">,
+  change: { set: Record<string, string>; unset: string[]; deviceId?: string; resync: boolean },
+): SourceSettingsChange[] {
+  const member = new Set(
+    view.fields.filter((field) => field.scope === "member").map((field) => field.name),
+  );
+  const pick = (own: boolean): SourceSettingsChange | null => {
+    const set = Object.fromEntries(
+      Object.entries(change.set).filter(([name]) => member.has(name) === own),
+    );
+    const unset = change.unset.filter((name) => member.has(name) === own);
+    return Object.keys(set).length + unset.length === 0
+      ? null
+      : {
+          ...(Object.keys(set).length > 0 ? { set } : {}),
+          ...(unset.length > 0 ? { unset } : {}),
+          ...(own && change.deviceId ? { deviceId: change.deviceId } : {}),
+        };
+  };
+  const requests = [pick(false), pick(true)].filter((r): r is SourceSettingsChange => r !== null);
+  if (change.resync && requests.length > 0) requests[requests.length - 1]!.resync = true;
+  return requests;
 }
 
 /** The refusal for a gateway that predates the settings contract. */
@@ -248,18 +287,37 @@ export const sourceSettingsCommand = defineCommand({
     let device: AdminDeviceEntry | undefined;
     if (ctx.args.device !== undefined)
       device = requireMemberDevice(devices, ctx.args.device, USAGE);
-    const change: SourceSettingsChange = {
-      ...(Object.keys(set).length > 0 ? { set } : {}),
-      ...(unset.length > 0 ? { unset } : {}),
+    const current = await gatewayFetch(path);
+    if (!current.ok) await fail(current, `Could not read the settings of ${sourceId}`);
+    const view = (await current.json()) as SourceSettingsView;
+    let revision = view.revision;
+    const requests = settingsRequests(view, {
+      set,
+      unset,
       ...(device ? { deviceId: device.id } : {}),
-      ...(ctx.args.resync === true ? { resync: true } : {}),
-    };
-    const res = await withSpinner(`Saving the settings of ${sourceId}`, () =>
-      gatewayFetch(path, { method: "PATCH", body: JSON.stringify(change) }),
-    );
-    if (!res.ok) await fail(res, `${sourceId} was not changed`);
-    const result = (await res.json()) as SourceSettingsChangeResult;
-    if (json) console.log(JSON.stringify(result, null, 2));
-    else for (const line of renderSettingsSaved(sourceId, result)) console.log(line);
+      resync: ctx.args.resync === true,
+    });
+    const suggested = new Set<string>();
+    let result: SourceSettingsChangeResult | undefined;
+    for (const [index, request] of requests.entries()) {
+      const res = await withSpinner(`Saving the settings of ${sourceId}`, () =>
+        gatewayFetch(path, { method: "PATCH", body: JSON.stringify({ revision, ...request }) }),
+      );
+      if (!res.ok) {
+        await fail(
+          res,
+          index === 0
+            ? `${sourceId} was not changed`
+            : `${sourceId}'s shared settings were saved, but not the device's own`,
+        );
+      }
+      result = (await res.json()) as SourceSettingsChangeResult;
+      revision = result.settings.revision;
+      for (const name of result.resyncSuggested) suggested.add(name);
+    }
+    if (!result) return;
+    const summary = { ...result, resyncSuggested: [...suggested] };
+    if (json) console.log(JSON.stringify(summary, null, 2));
+    else for (const line of renderSettingsSaved(sourceId, summary)) console.log(line);
   },
 });

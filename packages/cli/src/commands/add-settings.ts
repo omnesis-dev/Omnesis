@@ -125,7 +125,13 @@ export function setupKeys(descriptor: DescriptorSetup): SetupKey[] {
       keys.push(keyFromSpec(setting, "setting"));
       taken.add(setting.name);
     }
-    for (const setting of frameworkSettingsFor(descriptor)) {
+    // The gateway lists Omnesis's settings with the descriptor; the CLI's own
+    // list stands in for a gateway that does not.
+    const served = (descriptor as { frameworkSettings?: unknown }).frameworkSettings;
+    const framework = Array.isArray(served)
+      ? (served as SettingSpec[])
+      : frameworkSettingsFor(descriptor);
+    for (const setting of framework) {
       if (taken.has(setting.name)) continue;
       keys.push(keyFromSpec(setting, "omnesis-setting"));
       taken.add(setting.name);
@@ -319,7 +325,8 @@ export function sortSuppliedSettings(
       if (!parsed.ok) refuse(formatConfigIssues(parsed.issues));
     }
     if (key.kind === "omnesis-setting") {
-      sorted.settings[name] = value;
+      // Left blank, the source starts with the broader value, as if not given.
+      if (value.trim() !== "") sorted.settings[name] = value;
       continue;
     }
     if (key.options && value !== "" && !key.options.some((o) => o.value === value)) {

@@ -194,3 +194,27 @@ describe("Omnesis's own settings", () => {
     expect(parser.parse({ maxAge: "forever" }).ok).toBe(false);
   });
 });
+
+describe("settings as a collector sends them", () => {
+  test("an entry that is not a setting is dropped, and an unknown change is not taken on trust", () => {
+    const { specs } = descriptorSettingSpecs({
+      settings: [
+        { name: "folder", kind: "path", label: "Folder", change: "next-sync" },
+        { kind: "string", label: "No name" },
+        "not a setting",
+        { name: "mode", kind: "string", label: "Mode", change: "whenever" },
+      ] as never,
+    });
+    expect(specs.map((spec) => [spec.name, spec.change])).toEqual([
+      ["folder", "next-sync"],
+      ["mode", undefined],
+    ]);
+  });
+
+  test("a form field of a kind this side does not know keeps its name and kind", () => {
+    const [spec] = settingSpecsFromParams([
+      { name: "tint", label: "Tint", type: "colour" as never },
+    ]);
+    expect(spec).toMatchObject({ name: "tint", kind: "colour" });
+  });
+});

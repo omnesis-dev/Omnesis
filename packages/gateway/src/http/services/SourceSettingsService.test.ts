@@ -113,6 +113,7 @@ function fixture(
       config = transform(config) as OmnesisConfig;
       return { ok: true as const, version: 2, changedPaths: [], config };
     }),
+    settled: vi.fn(async () => {}),
   };
   const updateMemberConfig = vi.fn(
     async (sourceId: string, deviceId: string, override: Record<string, unknown>) => {
@@ -120,7 +121,9 @@ function fixture(
       return source;
     },
   );
-  const resync = vi.fn(async () => ({}) as never);
+  const resync = vi.fn(
+    async () => ({ deviceIds: ["dev-host"], restarting: [], skipped: [], disabled: [] }) as never,
+  );
   const sendCommand = vi.fn(
     async (_deviceId: string, _command: string, body: { paramName: string; value?: string }) =>
       opts.validate?.(body.paramName, body.value) ?? { valid: true },
@@ -329,6 +332,76 @@ describe("SourceSettingsService.change", () => {
     expect(f.config().sources?.[f.source.id]).not.toHaveProperty("syncInterval");
   });
 
+  test("an emptied value clears the source's own one instead of saving the default", async () => {
+    const f = fixture();
+    await f.service.change(f.source.id, {
+      set: { attachmentMaxSizeBytes: "1000", syncInterval: "1h" },
+    });
+    await f.service.change(f.source.id, {
+      set: { attachmentMaxSizeBytes: "", syncInterval: " " },
+    });
+    expect(f.config().sources?.[f.source.id]).not.toHaveProperty("syncInterval");
+    expect(f.config().sources?.[f.source.id]).not.toHaveProperty("attachmentMaxSizeBytes");
+    const required = await refusal(f.service.change(f.source.id, { set: { vaultPath: "" } }));
+    expect(required.status).toBe(400);
+  });
+
+  test("unsetting a value the source inherits keeps it from inheriting it again", async () => {
+    const f = fixture({
+      config: { sources: { [TYPE]: { params: { pageSize: "20" } } } } as OmnesisConfig,
+    });
+    await f.service.change(f.source.id, { unset: ["pageSize"] });
+    expect(f.config().sources?.[f.source.id]?.params).toEqual({});
+  });
+
+  test("a list is checked as it is stored, so an entry that would split is refused", async () => {
+    const f = fixture();
+    const err = await refusal(f.service.change(f.source.id, { set: { exclude: ["{a,b}/**"] } }));
+    expect(err.status).toBe(400);
+    expect(err.message).toContain("comma");
+    await f.service.change(f.source.id, { set: { exclude: ["drafts/**", "tmp/**"] } });
+    expect(f.config().sources?.[f.source.id]?.params).toMatchObject({
+      exclude: "drafts/**\ntmp/**",
+    });
+  });
+
+  test("one request changes one scope, and a device is named only for its own settings", async () => {
+    const f = fixture();
+    const mixed = await refusal(
+      f.service.change(f.source.id, { set: { pageSize: "30", vaultPath: "/v2" } }),
+    );
+    expect(mixed.code).toBe("SETTINGS_SCOPES_MIXED");
+    const device = await refusal(
+      f.service.change(f.source.id, { deviceId: f.alpha.id, set: { pageSize: "30" } }),
+    );
+    expect(device.code).toBe("DEVICE_NOT_APPLICABLE");
+    expect(f.configStore.update).not.toHaveBeenCalled();
+  });
+
+  test("values nothing connected describes are shown only as set", async () => {
+    const f = fixture({
+      descriptor: null,
+      config: {
+        sources: { [`${TYPE}:main`]: { params: { apiKey: "s3cret" } } },
+      } as OmnesisConfig,
+    });
+    const view = await f.service.read(f.source.id);
+    expect(view.providerSettings).toBe("unavailable");
+    expect(view.shared.apiKey).toEqual({ origin: "source", secretSet: true });
+    expect(JSON.stringify(view)).not.toContain("s3cret");
+  });
+
+  test("changes to one source run one at a time, each against the revision before it", async () => {
+    const f = fixture();
+    const { revision } = await f.service.read(f.source.id);
+    const results = await Promise.allSettled([
+      f.service.change(f.source.id, { revision, set: { pageSize: "30" } }),
+      f.service.change(f.source.id, { revision, set: { pageSize: "40" } }),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect(f.config().sources?.[f.source.id]?.params).toMatchObject({ pageSize: "30" });
+  });
+
   test("refuses a value its declaration rejects, naming the setting", async () => {
     const f = fixture();
     const err = await refusal(f.service.change(f.source.id, { set: { pageSize: 0 } }));
@@ -422,6 +495,7 @@ describe("SourceSettingsService.change", () => {
   test("reads the source again in place only when asked", async () => {
     const f = fixture();
     const result = await f.service.change(f.source.id, { set: { exclude: ["x"] }, resync: true });
+    expect(f.configStore.settled).toHaveBeenCalled();
     expect(f.resync).toHaveBeenCalledWith(f.source.id, undefined, "in-place");
     expect(result).toMatchObject({ resyncStarted: true, resyncSuggested: [] });
   });

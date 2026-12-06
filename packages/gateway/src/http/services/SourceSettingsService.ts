@@ -63,7 +63,7 @@ const log = createLogger("gateway:http").child("source-settings");
 
 export interface SourceSettingsServiceDeps {
   db: Db;
-  configStore: Pick<ConfigStore, "get" | "update">;
+  configStore: Pick<ConfigStore, "get" | "update" | "settled">;
   sourceService: Pick<SourceService, "updateMemberConfig" | "resync">;
   collectorDescriptors: Pick<CollectorDescriptorCache, "descriptorsFor">;
   wsServer?: Pick<DeviceWsServer, "isConnected" | "sendCommand">;
@@ -80,28 +80,57 @@ interface Resolved {
 const VALIDATE_TIMEOUT_MS = 10_000;
 
 export class SourceSettingsService {
+  /** The change in progress per source; the next one waits for it. */
+  private readonly changing = new Map<string, Promise<unknown>>();
+
   constructor(private readonly deps: SourceSettingsServiceDeps) {}
 
   async read(sourceId: string): Promise<SourceSettingsView> {
     return this.view(await this.resolve(sourceId));
   }
 
+  /**
+   * Change some of a source's settings. Changes to one source run one at a
+   * time, so the revision a change is checked against still holds when it is
+   * written, however long a device takes to check a value.
+   */
   async change(
+    sourceId: string,
+    change: SourceSettingsChange,
+  ): Promise<SourceSettingsChangeResult> {
+    const previous = this.changing.get(sourceId) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(() => this.applyChange(sourceId, change));
+    this.changing.set(sourceId, run);
+    try {
+      return await run;
+    } finally {
+      if (this.changing.get(sourceId) === run) this.changing.delete(sourceId);
+    }
+  }
+
+  private async applyChange(
     sourceId: string,
     change: SourceSettingsChange,
   ): Promise<SourceSettingsChangeResult> {
     const resolved = await this.resolve(sourceId);
     const { source, byName } = resolved;
-    const set = change.set ?? {};
-    const unset = change.unset ?? [];
+    for (const name of change.unset ?? []) {
+      if (change.set && name in change.set) {
+        throw new HttpError(400, "SETTING_SET_AND_UNSET", `${name} is both set and unset`);
+      }
+    }
+    // An emptied field clears the source's own value, so the broader one
+    // applies again. Parsed as a value, blank text would read as "not given"
+    // and save nothing, or save the default as if the owner had chosen it.
+    const set: Record<string, unknown> = {};
+    const unset = [...(change.unset ?? [])];
+    for (const [name, value] of Object.entries(change.set ?? {})) {
+      if (value === null || (typeof value === "string" && value.trim() === "")) unset.push(name);
+      else set[name] = value;
+    }
     const touched = [...Object.keys(set), ...unset];
     if (touched.length === 0 && !change.resync) {
       throw new HttpError(400, "NO_SETTINGS_CHANGE", "name at least one setting to set or unset");
-    }
-    for (const name of unset) {
-      if (name in set) {
-        throw new HttpError(400, "SETTING_SET_AND_UNSET", `${name} is both set and unset`);
-      }
     }
 
     // Every named setting must be one this source has and one that can change.
@@ -144,6 +173,22 @@ export class SourceSettingsService {
     }
 
     const memberNames = touched.filter((name) => byName.get(name)!.scope === "member");
+    // One request changes one scope: the source's shared settings or one
+    // device's own. Both together could save one and refuse the other.
+    if (memberNames.length > 0 && memberNames.length < touched.length) {
+      throw new HttpError(
+        400,
+        "SETTINGS_SCOPES_MIXED",
+        `${memberNames.join(", ")} ${memberNames.length === 1 ? "is a device's own setting" : "are a device's own settings"}; change ${memberNames.length === 1 ? "it" : "them"} in a request of ${memberNames.length === 1 ? "its" : "their"} own`,
+      );
+    }
+    if (change.deviceId !== undefined && touched.length > 0 && memberNames.length === 0) {
+      throw new HttpError(
+        400,
+        "DEVICE_NOT_APPLICABLE",
+        "these settings are shared by every device hosting the source; leave out the device",
+      );
+    }
     const target = memberNames.length > 0 ? this.targetMember(source, change.deviceId) : null;
 
     const config = this.deps.configStore.get();
@@ -170,8 +215,16 @@ export class SourceSettingsService {
     const resyncSuggested = touched.filter((name) => byName.get(name)!.change === "resync");
     let resyncStarted = false;
     if (change.resync) {
-      await this.deps.sourceService.resync(source.id, undefined, "in-place");
-      resyncStarted = true;
+      // Read again with the new values: the change reaches the collectors
+      // through the configuration's listeners, so they run first. A change
+      // to one device's own settings reads that device's copy again.
+      await this.deps.configStore.settled();
+      const dispatch = await this.deps.sourceService.resync(
+        source.id,
+        sharedNames.length === 0 && target ? target : undefined,
+        "in-place",
+      );
+      resyncStarted = dispatch.deviceIds.length + dispatch.restarting.length > 0;
     }
     if (touched.length > 0) {
       log.info(
@@ -491,7 +544,19 @@ export class SourceSettingsService {
       );
       for (const name of unset) delete candidate[name];
       for (const [name, value] of Object.entries(set)) {
-        if (byName.get(name)?.owner === "source") candidate[name] = value;
+        const field = byName.get(name);
+        if (field?.owner !== "source") continue;
+        // Checked as it is stored: as text, which a list of anything but
+        // paths reads again split on commas as well as newlines.
+        if (Array.isArray(value) && field.kind === "list" && listSplitsOnCommas(field)) {
+          if (value.some((entry) => String(entry).includes(","))) {
+            issues.push({
+              field: name,
+              message: `an entry of ${field.label} cannot contain a comma; put each entry on its own line`,
+            });
+          }
+        }
+        candidate[name] = settingValueToText(value);
       }
       check(provider, candidate);
     }
@@ -586,6 +651,7 @@ export class SourceSettingsService {
           409,
           "SETTINGS_CHANGED",
           "These settings changed since they were read. Read them again and reapply the change.",
+          { settings: this.view({ ...resolved }) },
         );
       }
       const sources = { ...(current.sources ?? {}) } as Record<string, Record<string, unknown>>;
@@ -610,11 +676,15 @@ export class SourceSettingsService {
       for (const [name, value] of Object.entries(set)) {
         const field = byName.get(name)!;
         if (field.scope === "member") continue;
-        if (field.owner === "omnesis") own[name] = typed[name] ?? value;
+        if (field.owner === "omnesis") own[name] = value;
         else touchParams()[name] = text[name]!;
       }
       if (params !== undefined) {
-        if (Object.keys(params).length > 0) own.params = params;
+        // An empty block of its own still stops the source inheriting a
+        // broader one; dropping it would bring back what was just unset.
+        const { [source.id]: _own, ...broader } = current.sources ?? {};
+        const inherits = this.sharedParams({ ...current, sources: broader }, source).origin;
+        if (Object.keys(params).length > 0 || inherits !== "default") own.params = params;
         else delete own.params;
       }
       if (Object.keys(own).length > 0) sources[source.id] = own;
@@ -651,8 +721,20 @@ export class SourceSettingsService {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-function present(value: unknown, origin: SettingOrigin, field?: SettingSpec): SettingValue {
-  if (field?.kind === "secret") return { origin, secretSet: value !== undefined && value !== "" };
+function present(
+  value: unknown,
+  origin: SettingOrigin,
+  field?: SourceSettingField | SettingSpec,
+): SettingValue {
+  // A secret's value never leaves the gateway, and neither does one nothing
+  // connected describes: without a declaration there is no telling a key
+  // from a folder name.
+  if (
+    field?.kind === "secret" ||
+    (field && "readOnly" in field && field.readOnly === "unavailable" && field.owner === "source")
+  ) {
+    return { origin, secretSet: value !== undefined && value !== "" };
+  }
   return value === undefined ? { origin } : { value, origin };
 }
 
@@ -698,4 +780,12 @@ function safeSchema(specs: readonly SettingSpec[]): ConfigSchema | null {
     );
     return null;
   }
+}
+
+/** Whether a list setting's stored text is split on commas as well as newlines. */
+function listSplitsOnCommas(field: SourceSettingField): boolean {
+  const list = field as SourceSettingField & { separator?: string; of?: { kind?: string } };
+  return (
+    (list.separator ?? (list.of?.kind === "path" ? "newline" : "comma-or-newline")) !== "newline"
+  );
 }

@@ -22,7 +22,6 @@ export const sources = {
   "sources.notices.forDevice": "{list} for {deviceName}",
   "sources.notices.since": "Since {since}",
 
-
   "sources.settings.modalTitle": "{label} settings",
   "sources.settings.loading": "Loading settings…",
   "sources.settings.loadFailed": "Could not read the settings: {error}",
@@ -54,6 +53,13 @@ export const sources = {
   "sources.settings.secretStored": "Stored",
   "sources.settings.unsetPlaceholder": "Not set: the source's own default applies",
   "sources.settings.sourceDefault": "Source default",
+  "sources.settings.inheritedChoice": "Inherited ({value})",
+  "sources.settings.problem.number": "{label} must be a number",
+  "sources.settings.problem.integer": "{label} must be a whole number",
+  "sources.settings.problem.min": "{label} must be at least {min}",
+  "sources.settings.problem.max": "{label} must be at most {max}",
+  "sources.settings.problem.option": "Choose one of the options for {label}",
+  "sources.settings.problem.pattern": "{label} is not in the expected form",
   "sources.settings.unsaved": "Changed, not saved yet",
   "sources.settings.willInherit": "Will use the inherited value",
   "sources.settings.undo": "Undo",

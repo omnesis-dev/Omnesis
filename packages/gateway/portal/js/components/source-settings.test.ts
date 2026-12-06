@@ -22,6 +22,8 @@ import {
   // @ts-expect-error — portal is plain JS without sibling declarations.
 } from "./source-settings.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
+import { settingValueProblem } from "./setting-field.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
 import { BrowserCaptureSettings, isWebCaptureSource } from "./browser-capture-settings.js";
 import {
   getSourceSettings,
@@ -232,6 +234,53 @@ describe("rendered", () => {
     );
   });
 
+  test("emptying the source's own value saves it as cleared, not as an empty value", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    mocked(patchSourceSettings).mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: { settings: { ...VIEW, revision: "r2" }, resyncSuggested: ["album"], resyncStarted: false },
+    });
+    await act(async () => {
+      render(h(SourceSettingsModal, { source: PHOTOS, label: "Photos", sections: ["settings"], onClose: () => {} }), host);
+    });
+    await vi.waitFor(() => expect(host.querySelector("input[type=text]")).not.toBeNull());
+    await typeInto(host.querySelector("input[type=text]") as HTMLInputElement, "");
+    expect(host.textContent).toContain("inherited");
+    await click("Save");
+    expect(patchSourceSettings).toHaveBeenCalledWith(PHOTOS.id, { revision: "r1", unset: ["album"] });
+  });
+
+  test("a save across the source and a device keeps every resync suggestion", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    mocked(patchSourceSettings)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        body: { settings: { ...VIEW, revision: "r2" }, resyncSuggested: ["album"], resyncStarted: false },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        body: { settings: { ...VIEW, revision: "r3" }, resyncSuggested: [], resyncStarted: false },
+      });
+    await act(async () => {
+      render(h(SourceSettingsModal, { source: PHOTOS, label: "Photos", sections: ["settings"], onClose: () => {} }), host);
+    });
+    await vi.waitFor(() => expect(host.querySelectorAll("input[type=text]").length).toBeGreaterThan(2));
+    const inputs = [...host.querySelectorAll("input[type=text]")] as HTMLInputElement[];
+    await typeInto(inputs[0]!, "Trips");
+    await typeInto(inputs.at(-1)!, "/elsewhere");
+    await click("Save");
+    expect(patchSourceSettings).toHaveBeenNthCalledWith(1, PHOTOS.id, { revision: "r1", set: { album: "Trips" } });
+    expect(patchSourceSettings).toHaveBeenNthCalledWith(2, PHOTOS.id, {
+      revision: "r2",
+      deviceId: "dev-1",
+      set: { cacheDir: "/elsewhere" },
+    });
+    await vi.waitFor(() => expect(host.querySelector("[role=status]")?.textContent).toContain("Album"));
+  });
+
   test("a refused change is shown and kept to try again", async () => {
     mocked(getSourceSettings).mockResolvedValue(VIEW);
     mocked(patchSourceSettings).mockResolvedValue({
@@ -249,5 +298,21 @@ describe("rendered", () => {
       expect(host.querySelector("[role=alert]")?.textContent).toContain("Album must be shorter"),
     );
     expect(host.textContent).toContain("Changed, not saved yet");
+  });
+});
+
+describe("checking a value before it is sent", () => {
+  test("a number's range, a choice's options and a pattern, with the declared hint", () => {
+    const pages = { name: "pages", label: "Pages", kind: "number", integer: true, min: 1, max: 50 };
+    expect(settingValueProblem(pages, "20")).toBeNull();
+    expect(settingValueProblem(pages, "many")).toContain("number");
+    expect(settingValueProblem(pages, "2.5")).toContain("whole");
+    expect(settingValueProblem(pages, "0")).toContain("at least 1");
+    const mode = { name: "mode", label: "Mode", kind: "select", options: [{ value: "a", label: "A" }] };
+    expect(settingValueProblem(mode, "b")).toContain("Mode");
+    const every = { name: "every", label: "Sync every", kind: "string", pattern: "^\\d+[mhd]$", patternHint: "Use a duration" };
+    expect(settingValueProblem(every, "2h")).toBeNull();
+    expect(settingValueProblem(every, "soon")).toBe("Use a duration");
+    expect(settingValueProblem(every, "")).toBeNull();
   });
 });

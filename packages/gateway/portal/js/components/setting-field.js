@@ -56,10 +56,6 @@ function readOnlyText(field, current) {
 }
 
 /**
- * The input for a setting's kind. `value` is the text (or, for a switch, the
- * boolean) to show; `onValue` receives the same.
- */
-/**
  * Whether a switch has three positions: on, off, and unset — which leaves the
  * choice to the source. A switch with a declared default has only two.
  */
@@ -67,14 +63,52 @@ export function isThreeWaySwitch(field) {
   return field.kind === "boolean" && field.default === undefined;
 }
 
-export function SettingInput({ id, field, value, placeholder, disabled, onValue }) {
+/**
+ * What is wrong with `text` as a value of `field`, or null when nothing is:
+ * its pattern, its number range and its options. A list is checked entry by
+ * entry where it is saved; a device's folder, on that device.
+ */
+export function settingValueProblem(field, text) {
+  if (text === undefined || text === null || text === "" || typeof text === "boolean") return null;
+  const value = String(text).trim();
+  if (field.kind === "number") {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return t("sources.settings.problem.number", { label: field.label });
+    if (field.integer && !Number.isInteger(n))
+      return t("sources.settings.problem.integer", { label: field.label });
+    if (field.min !== undefined && n < field.min)
+      return t("sources.settings.problem.min", { label: field.label, min: field.min });
+    if (field.max !== undefined && n > field.max)
+      return t("sources.settings.problem.max", { label: field.label, max: field.max });
+  }
+  if (field.kind === "select" && !(field.options ?? []).some((o) => o.value === value)) {
+    return t("sources.settings.problem.option", { label: field.label });
+  }
+  if (field.pattern && field.kind !== "list") {
+    let re = null;
+    try {
+      re = new RegExp(field.pattern);
+    } catch {
+      // A pattern this browser cannot compile is left to the gateway.
+    }
+    if (re && !re.test(value)) return field.patternHint ?? t("sources.settings.problem.pattern", { label: field.label });
+  }
+  return null;
+}
+
+/**
+ * The input for a setting's kind. `value` is the text (or, for a switch, the
+ * boolean) to show; `onValue` receives the same. `emptyLabel` names the
+ * empty choice of a three-way switch.
+ */
+export function SettingInput({ id, field, value, placeholder, disabled, onValue, emptyLabel }) {
   if (isThreeWaySwitch(field)) {
     return html`<select id=${id} value=${value === true ? "true" : value === false ? "false" : ""} disabled=${disabled}
       onChange=${(e) => {
         const v = e.currentTarget.value;
         onValue(v === "" ? "" : v === "true");
       }}>
-      <option value="">${t("sources.settings.sourceDefault")}</option>
+      <option value="">${emptyLabel ?? t("sources.settings.sourceDefault")}</option>
       <option value="true">${t("sources.settings.on")}</option>
       <option value="false">${t("sources.settings.off")}</option>
     </select>`;
@@ -123,8 +157,12 @@ export function SettingField({ field, current, draft, disabled, onDraft }) {
   const id = useId();
   const editable = !field.readOnly;
   const own = current?.origin === "source" || current?.origin === "device";
+  // A three-way switch shows a value of the source's own as its position and
+  // an inherited one in the label of its empty choice, which is what
+  // clearing the own value goes back to.
+  const inherited = !own && typeof current?.value === "boolean" ? current.value : undefined;
   const saved = isThreeWaySwitch(field)
-    ? typeof current?.value === "boolean"
+    ? own && typeof current?.value === "boolean"
       ? current.value
       : ""
     : field.kind === "boolean"
@@ -134,7 +172,7 @@ export function SettingField({ field, current, draft, disabled, onDraft }) {
         : settingText(current?.value ?? field.default);
   const shown = draft?.unset
     ? field.kind === "boolean" && !isThreeWaySwitch(field)
-      ? false
+      ? field.default === true
       : ""
     : draft
       ? draft.value
@@ -145,10 +183,12 @@ export function SettingField({ field, current, draft, disabled, onDraft }) {
       : (field.placeholder ?? (saved === "" ? t("sources.settings.unsetPlaceholder") : ""));
 
   function change(next) {
-    // Typing the saved value back is no change; choosing "source default" on
-    // a three-way switch clears the source's own value.
+    // Typing the saved value back is no change. Emptying a field clears the
+    // source's own value, so the broader one applies; with no own value
+    // there is nothing to clear. A required field keeps the empty draft,
+    // which the gateway refuses with the reason.
     if (next === saved && !draft?.unset) onDraft(undefined);
-    else if (next === "" && isThreeWaySwitch(field)) onDraft({ unset: true });
+    else if (next === "" && !field.required) onDraft(own ? { unset: true } : undefined);
     else onDraft({ value: next });
   }
 
@@ -156,7 +196,19 @@ export function SettingField({ field, current, draft, disabled, onDraft }) {
     <div class=${`form-group source-setting-field${draft ? " changed" : ""}`}>
       <label for=${id}>${field.label}</label>
       ${editable
-        ? html`<${SettingInput} id=${id} field=${field} value=${shown} placeholder=${placeholder} disabled=${disabled} onValue=${change} />`
+        ? html`<${SettingInput}
+            id=${id}
+            field=${field}
+            value=${shown}
+            placeholder=${placeholder}
+            disabled=${disabled}
+            onValue=${change}
+            emptyLabel=${inherited === undefined
+              ? undefined
+              : t("sources.settings.inheritedChoice", {
+                  value: inherited ? t("sources.settings.on") : t("sources.settings.off"),
+                })}
+          />`
         : html`<div id=${id} class="source-setting-readonly">${readOnlyText(field, current)}</div>`}
       ${field.help && html`<p class="form-hint">${field.help}</p>`}
       <p class="source-setting-meta">

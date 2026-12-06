@@ -10,6 +10,7 @@ import {
   resolveProvider,
   memberScopedParamNames,
   settingSpecsFor,
+  settingValidatorFor,
 } from "@omnesis/source-sdk";
 import { SourceType, ProviderType, AccountId } from "@omnesis/types";
 import { brandDiscoveredAccounts } from "./discovered-accounts.js";
@@ -61,6 +62,7 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
     attribution: def.attribution,
     params: def.params,
     settings: settingSpecsFor(def),
+    validateSetting: settingValidatorFor(def),
     memberScopedParamNames: memberScopedParamNames(def),
     execution: executionModeOf(def),
     pushBased: !isDrivenByHost(def),
@@ -155,6 +157,7 @@ function providerSourceToDescriptor(
     attribution: sourceDef.attribution,
     params: sourceDef.params,
     settings: settingSpecsFor(sourceDef),
+    validateSetting: settingValidatorFor(sourceDef),
     memberScopedParamNames: memberScopedParamNames(sourceDef),
     execution: executionModeOf(sourceDef),
     pushBased: !isDrivenByHost(sourceDef),

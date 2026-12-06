@@ -331,7 +331,7 @@ describe("a source's settings across the add flow, the editor and collector vers
     const before = await view();
     const saved = await change({ revision: before.revision, set: { exclude: "" } });
     expect(saved.resyncStarted).toBe(false);
-    expect(saved.settings.shared.exclude?.value).toEqual([]);
+    expect(saved.settings.shared.exclude?.origin).not.toBe("source");
     expect(saved.settings.revision).not.toBe(before.revision);
 
     deliverMessage(join(root, "Archive"), "1772443800.3.host", mail("new", "Archived receipt"), {
@@ -353,16 +353,24 @@ describe("a source's settings across the add flow, the editor and collector vers
   }, 90_000);
 
   test("a setting that changes what a read produces suggests a resync, and starts one only when asked", async () => {
+    // A shared change reaches the collector, which takes the source up again
+    // with it and reads it once; each step waits for that read, so the
+    // resync asked for below is the only read in flight.
+    let before = lastSynced();
     const suggested = await change({ set: { maxAge: "5y" } });
     expect(suggested.resyncSuggested).toEqual(["maxAge"]);
     expect(suggested.resyncStarted).toBe(false);
     expect(configFile().sources?.[sourceId]?.maxAge).toBe("5y");
+    await waitForSync(before);
 
-    await waitForCondition(() => Promise.resolve(idle()), 30_000, "the source is idle");
-    const before = lastSynced();
-    const resynced = await change({ unset: ["maxAge"], resync: true });
+    before = lastSynced();
+    const cleared = await change({ unset: ["maxAge"] });
+    expect(cleared.settings.shared.maxAge?.origin).not.toBe("source");
+    await waitForSync(before);
+
+    before = lastSynced();
+    const resynced = await change({ resync: true });
     expect(resynced.resyncStarted).toBe(true);
-    expect(resynced.settings.shared.maxAge?.origin).not.toBe("source");
     await waitForSync(before);
   }, 60_000);
 

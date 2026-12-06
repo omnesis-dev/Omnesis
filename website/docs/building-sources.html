@@ -283,8 +283,8 @@
         </p>
         <p>
           Every setting declares <code>change</code>, what saving a new value does once the source
-          exists, and the type checker and <code>runSourceConformance</code> refuse a setting
-          without it:
+          exists. <code>runSourceConformance</code> refuses a setting without it, and for settings
+          declared with <code>config.object()</code> the type checker does too:
         </p>
         <ul>
           <li>

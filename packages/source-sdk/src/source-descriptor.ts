@@ -12,6 +12,7 @@ import {
   type SerializedProviderCredentialsSpec,
   serializeCredentialsSpec,
 } from "@omnesis/core";
+import { SETTING_CHANGES, type SettingChange, type SettingSpec } from "./config-schema.js";
 import type { AccountId, SourceType, ProviderType } from "@omnesis/types";
 import type { AuthResult, AuthSession } from "./auth-session.js";
 import type { AccountDescriptor } from "./account-descriptor.js";
@@ -22,7 +23,6 @@ import type {
   DocumentTemporalProjectionSpec,
 } from "./structured-source.js";
 import type { SourceIcon, SourceAttribution, HistoryImportSpec } from "./source.js";
-import type { SettingChange, SettingSpec } from "./config-schema.js";
 
 /**
  * Callbacks for streaming auth flow events to a remote CLI.
@@ -453,6 +453,15 @@ export interface SourceDescriptor {
    * never without it, even when the list is empty.
    */
   settings?: SettingSpec[];
+
+  /**
+   * Check one value of a declared setting on this host: a folder that must
+   * exist, a file a folder must hold, the source's own `check`. Null when
+   * the value is fine or the setting has nothing to check here. Covers every
+   * declared setting, advanced ones included, which a setup form's `params`
+   * leave out. Not serialized: the gateway asks for it by name.
+   */
+  validateSetting?: (name: string, value: string) => string | null;
 
   /**
    * Every member-scoped setting this source declares, advanced ones included.
@@ -917,6 +926,10 @@ export function settingSpecsFromParams(
           ...(p.pattern ? { pattern: p.pattern } : {}),
           ...(p.patternHint ? { patternHint: p.patternHint } : {}),
         };
+      default:
+        // A kind from a newer collector: kept under its own name, which
+        // marks it as one this side cannot edit.
+        return { ...common, kind: String(p.type) as SettingSpec["kind"] } as SettingSpec;
     }
   });
 }
@@ -935,7 +948,9 @@ export function settingSpecsFromParams(
 export function descriptorSettingSpecs(
   d: Pick<SerializedDescriptor, "settings" | "params" | "memberScopedParamNames">,
 ): { specs: SettingSpec[]; declared: boolean } {
-  if (Array.isArray(d.settings)) return { specs: d.settings, declared: true };
+  if (Array.isArray(d.settings)) {
+    return { specs: d.settings.flatMap(wellFormedSettingSpec), declared: true };
+  }
   const specs = settingSpecsFromParams(d.params ?? []).map((spec) =>
     // An older collector validated a path whether or not it declared a check,
     // and validating a value it has no check for answers "fine".
@@ -947,4 +962,21 @@ export function descriptorSettingSpecs(
     specs.push({ name, label: name, kind: "string", scope: "member", advanced: true });
   }
   return { specs, declared: false };
+}
+
+/**
+ * A setting as a collector sent it, or nothing when it is not one: a setting
+ * needs a name, a kind and a label. A `change` outside the known ones is
+ * dropped, so the setting reads as one whose change is not said.
+ */
+function wellFormedSettingSpec(spec: unknown): SettingSpec[] {
+  if (!spec || typeof spec !== "object") return [];
+  const s = spec as Record<string, unknown>;
+  if (typeof s.name !== "string" || s.name === "") return [];
+  if (typeof s.kind !== "string" || typeof s.label !== "string") return [];
+  if (s.change !== undefined && !SETTING_CHANGES.includes(s.change as SettingChange)) {
+    const { change: _change, ...rest } = s;
+    return [rest as unknown as SettingSpec];
+  }
+  return [spec as SettingSpec];
 }

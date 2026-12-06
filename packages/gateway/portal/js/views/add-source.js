@@ -67,7 +67,7 @@ import { ConfirmModal } from "../components/confirm-modal.js";
 import { CopyBlock } from "../components/copy-button.js";
 import { ExtensionPromoCard } from "../components/extension-promo.js";
 import { SetupMarkdown } from "../components/setup-markdown.js";
-import { SettingInput, isThreeWaySwitch } from "../components/setting-field.js";
+import { SettingInput, isThreeWaySwitch, settingValueProblem } from "../components/setting-field.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
 
 const SOURCES_PATH = "/portal/sources";
@@ -1039,6 +1039,10 @@ export function AddSourceFlow({
     }
     const settingFields = memberAction ? [] : addTimeSettingFields(descriptor, deviceById(deviceId));
     const chosen = splitAddTimeSettings(settingFields, addSettings);
+    for (const field of settingFields) {
+      const problem = settingValueProblem(field, chosen.params[field.name] ?? chosen.settings[field.name]);
+      if (problem) errors[field.name] = problem;
+    }
     if (Object.keys(errors).length === 0) {
       for (const field of settingFields) {
         const value = chosen.params[field.name];

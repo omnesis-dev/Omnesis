@@ -1609,6 +1609,20 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
       EXIT_USER_ERROR,
     );
   }
+  // A collector built before the settings contract cannot apply them either;
+  // the gateway would refuse the add, so say so before any sign-in.
+  const beyondForm = [
+    ...Object.keys(omnesisSettings),
+    ...Object.keys(supplied.params).filter((name) => !formNames.has(name)),
+  ];
+  const target = ctx.devices.find((d) => d.id === ctx.deviceId);
+  if (beyondForm.length > 0 && target?.capabilities && !target.capabilities.sourceSettings) {
+    throw new CliError(
+      `${c.red}${target.name} runs a collector too old to apply ${beyondForm.join(", ")} while adding a source. ` +
+        `Update it, or add the source without them and change them afterwards with omnesis sources settings.${c.reset}`,
+      EXIT_USER_ERROR,
+    );
+  }
 
   // Resolve account IDs (auth flow / local discover / "local")
   let accountIds: string[] | undefined;

@@ -38,7 +38,12 @@ import {
 } from "./structured-source.js";
 import { emptySync } from "./source.js";
 import { validateContractDeclaration, type SourceContractDeclaration } from "./source-contract.js";
-import { isDerivedFromSchema, toSettingSpecs, toSourceParams } from "./config-schema.js";
+import {
+  fieldValidator,
+  isDerivedFromSchema,
+  toSettingSpecs,
+  toSourceParams,
+} from "./config-schema.js";
 import { nodePathProbe } from "./path-probe-node.js";
 import { executionModeOf, type ExecutionMode } from "./execution-mode.js";
 import { settingSpecsFromParams } from "./source-descriptor.js";
@@ -1309,6 +1314,20 @@ export function settingSpecsFor(
 ): SettingSpec[] {
   if (def.config) return toSettingSpecs(def.config);
   return settingSpecsFromParams(def.params ?? []);
+}
+
+/**
+ * Check one value of `def`'s setting `name` on this host, through its
+ * declaration: advanced settings and lists included. A source declared with
+ * hand-written `params` checks through each param's own `validate`.
+ */
+export function settingValidatorFor(
+  def: Pick<SourceDefinition, "params" | "config"> | ProviderSourceEntry,
+): (name: string, value: string) => string | null {
+  return (name, value) => {
+    if (def.config) return fieldValidator(def.config, name, nodePathProbe)?.(value) ?? null;
+    return def.params?.find((p) => p.name === name)?.validate?.(value) ?? null;
+  };
 }
 
 function compileParams(
