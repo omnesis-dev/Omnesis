@@ -126,6 +126,10 @@ private final class DesktopChatScrollObservationCapture: @unchecked Sendable {
 
 @MainActor
 final class DesktopAskStateTests: XCTestCase {
+    /// How long a state wait may take before it fails. Every wait returns as soon as its state holds, so this only
+    /// bounds a failure; it is generous because hosted Intel runners lay out several times slower.
+    private static let stateDeadline: Duration = .seconds(15)
+
     func testLocalWheelTimingRejectsZeroAndUnrepresentableUptime() {
         for value in [0.0, -1, .nan, .infinity, Double(UInt64.max) / 1_000_000_000] {
             XCTAssertThrowsError(try DesktopScrollInput.EventTiming.nanoseconds(from: value))
@@ -306,7 +310,7 @@ final class DesktopAskStateTests: XCTestCase {
         func wait(_ stage: String, until: ContinuousClock.Instant? = nil, _ predicate: () -> Bool) async throws {
             reachedAtDeadline = nil
             try writeFacts("before-" + stage)
-            let deadline = until ?? ContinuousClock.now + .seconds(3)
+            let deadline = until ?? ContinuousClock.now + Self.stateDeadline
             while !predicate(), ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -408,7 +412,7 @@ final class DesktopAskStateTests: XCTestCase {
                         " Additional fictional draft text arrives while an earlier note is being read. It must not move the reader away from that note."
                     )
                     try await Task.sleep(for: .milliseconds(100))
-                    var deadline = ContinuousClock.now + .seconds(3)
+                    var deadline = ContinuousClock.now + Self.stateDeadline
                     try await waitForAccurateGeometry("natural-first-growth-\(cycle)", until: deadline)
                     try await wait("natural-end-after-first-growth-\(cycle)", until: deadline, isAtEnd)
                     growthSerial += 1
@@ -417,7 +421,7 @@ final class DesktopAskStateTests: XCTestCase {
                         " \(fragment). More response text follows the latest note. The native end target must remain visible as the paragraph grows and wraps across additional lines."
                     )
                     try await Task.sleep(for: .milliseconds(100))
-                    deadline = ContinuousClock.now + .seconds(3)
+                    deadline = ContinuousClock.now + Self.stateDeadline
                     try await waitForAccurateGeometry("natural-stream-growth-\(cycle)", until: deadline)
                     try await wait("natural-end-after-stream-growth-\(cycle)", until: deadline, isAtEnd)
                     XCTAssertLessThanOrEqual(remainingToEnd(), 44)
@@ -444,12 +448,21 @@ final class DesktopAskStateTests: XCTestCase {
                     return !liveBaseline.liveClipped && !current.liveClipped && priorBegan == priorEnded &&
                         began > priorBegan && ended > priorEnded && began == ended
                 }
-                try await DesktopScrollInput.scrollUp(scroll, in: window, evidence: "ask-state-\(variant)-scroll-\(gestureSerial)")
-                try await wait("physical-top-and-jump-after-local-wheel-cycle-\(cycle)") {
-                    let atTop = document.isFlipped
+                func atTop() -> Bool {
+                    document.isFlipped
                         ? abs(document.visibleRect.minY - document.bounds.minY) <= pixel
                         : abs(document.visibleRect.maxY - document.bounds.maxY) <= pixel
-                    return gestureCompleted() && atTop && (try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting)) != nil
+                }
+                // A gesture plans its distance from the document height when it starts, and rows realised while
+                // scrolling up can make the transcript taller. Scroll again from where it stopped, as a reader would.
+                for attempt in 0 ..< 3 {
+                    if attempt > 0 { gestureSerial += 1 }
+                    try await DesktopScrollInput.scrollUp(scroll, in: window, evidence: "ask-state-\(variant)-scroll-\(gestureSerial)")
+                    try await wait("local-wheel-gesture-ended-cycle-\(cycle)-\(attempt)", gestureCompleted)
+                    if atTop() { break }
+                }
+                try await wait("physical-top-and-jump-after-local-wheel-cycle-\(cycle)") {
+                    gestureCompleted() && atTop() && (try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting)) != nil
                 }
                 guard reachedAtDeadline == true else {
                     throw DesktopScrollInput.Failure(description: "The owned scroll gesture did not reach its completed top-and-Jump state")
@@ -495,7 +508,7 @@ final class DesktopAskStateTests: XCTestCase {
                 try await wait("visible-stream-growth-cycle-\(cycle)") {
                     (try? DesktopAccessibilityDriver.contains(fragment, in: hosting)) == true
                 }
-                let deadline = ContinuousClock.now + .seconds(3)
+                let deadline = ContinuousClock.now + Self.stateDeadline
                 if instrumented { try await waitForAccurateGeometry("stream-growth-cycle-\(cycle)", until: deadline) }
                 try await wait("physical-end-after-stream-growth-cycle-\(cycle)", until: deadline, isAtEnd)
                 XCTAssertLessThanOrEqual(remainingToEnd(), 44)
@@ -541,7 +554,7 @@ final class DesktopAskStateTests: XCTestCase {
             window.close()
         }
         func wait(_ predicate: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(3)
+            let deadline = ContinuousClock.now + Self.stateDeadline
             while !predicate(), ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(20))
             }
