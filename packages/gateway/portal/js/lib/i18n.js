@@ -156,19 +156,44 @@ function interpolate(template, params) {
  * from `params`. A plural entry (`{ one, other }`) picks its form by
  * `params.count`.
  */
-export function t(key, params = {}) {
+function resolveEntry(key, params) {
   let entry = activeCatalog[key];
   let locale = activeLocale;
   if (entry === undefined) {
     entry = en[key];
     locale = "en";
   }
-  if (entry === undefined) return key;
+  if (entry === undefined) return undefined;
   if (typeof entry === "object") {
     const count = Number(params.count ?? 0);
     entry = entry[pluralCategory(locale, count)] ?? entry.other;
   }
-  return interpolate(entry, params);
+  return entry;
+}
+
+export function t(key, params = {}) {
+  const entry = resolveEntry(key, params);
+  return entry === undefined ? key : interpolate(entry, params);
+}
+
+/**
+ * Like `t`, but returns an array of strings and `params` values so callers
+ * can pass VNodes (links, `<code>`, `<strong>`) as placeholder values.
+ */
+export function tRich(key, params = {}) {
+  const entry = resolveEntry(key, params);
+  if (entry === undefined) return [key];
+  const parts = [];
+  for (const token of entry.split(/(\{\w+\})/g)) {
+    if (!token) continue;
+    const match = token.match(/^\{(\w+)\}$/);
+    if (match && Object.prototype.hasOwnProperty.call(params, match[1])) {
+      parts.push(params[match[1]]);
+    } else {
+      parts.push(token);
+    }
+  }
+  return parts;
 }
 
 /** The native name of each supported language, for a language picker. */

@@ -11,6 +11,7 @@ import { useEffect, useState } from "preact/hooks";
 import { getAdminConfig, patchAdminConfig } from "../api.js";
 import { Modal } from "./modal.js";
 import { BrowserCaptureSettings, isWebCaptureSource } from "./browser-capture-settings.js";
+import { t } from "../lib/i18n.js";
 
 /**
  * The settings sections `source` has, in the order they show. `previewTypes`
@@ -76,12 +77,10 @@ function DocumentPreviewsSetting({ source }) {
           disabled=${enabled === null || saving}
           onChange=${toggle}
         />
-        <span>Save previews</span>
+        <span>${t("sources.settings.savePreviews")}</span>
       </label>
       <p class="source-setting-hint">
-        Keeps a small preview image of each document that has one, such as a photo, a video's first
-        frame or a PDF's first page, shown in search results, lists and the apps. On unless you turn
-        it off; turning it off keeps the previews already saved.
+        ${t("sources.settings.previewsHint")}
       </p>
       ${error && html`<p class="source-setting-banner error" role="alert">${error}</p>`}
     </section>
@@ -91,7 +90,7 @@ function DocumentPreviewsSetting({ source }) {
 /** The settings dialog of `source`, showing the sections `sections` names. */
 export function SourceSettingsModal({ source, label, sections, onClose }) {
   return html`
-    <${Modal} open=${true} onClose=${onClose} title=${`${label} settings`} size="md">
+    <${Modal} open=${true} onClose=${onClose} title=${t("sources.settings.modalTitle", { label })} size="md">
       <div class="source-settings">
         ${sections.includes("browser-capture") && html`<${BrowserCaptureSettings} />`}
         ${sections.includes("document-previews") &&

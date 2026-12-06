@@ -18,6 +18,7 @@ import { useId, useRef, useState } from "preact/hooks";
 import { useDialogFocus, handleRadioKey } from "./dialog-focus.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
 import { RESYNC_FROM_SCRATCH, defaultResyncMode } from "../lib/resync-options.js";
+import { t } from "../lib/i18n.js";
 
 /**
  * @param {object} props
@@ -53,7 +54,7 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
         <div id=${titleId} class="confirm-modal-title">${title}</div>
         ${scopes.length > 1 &&
         html`
-          <div class="resync-section-label" id=${scopeLabelId}>What to resync</div>
+          <div class="resync-section-label" id=${scopeLabelId}>${t("sources.resync.what")}</div>
           <div class="member-picker-list" role="radiogroup" aria-labelledby=${scopeLabelId} onKeyDown=${handleRadioKey}>
             ${scopes.map(
               (s) => html`
@@ -72,7 +73,7 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
               `,
             )}
           </div>
-          <div class="resync-section-label" >How</div>
+          <div class="resync-section-label" >${t("sources.resync.how")}</div>
         `}
         ${modes.length === 1
           ? html`<div class="confirm-modal-body resync-single-mode">${modes[0].body}</div>`
@@ -80,7 +81,7 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
               <div
                 class="resync-mode-list"
                 role="radiogroup"
-                aria-label="How to resync"
+                aria-label=${t("sources.resync.howLabel")}
                 onKeyDown=${handleRadioKey}
               >
                 ${modes.map(
@@ -107,14 +108,14 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
             `}
         ${footnote && html`<div class="resync-footnote">${footnote}</div>`}
         <div class="confirm-modal-actions">
-          <button type="button" class="btn-ghost" ref=${cancelRef} onClick=${onCancel}>Cancel</button>
+          <button type="button" class="btn-ghost" ref=${cancelRef} onClick=${onCancel}>${t("sources.resync.cancel")}</button>
           <button
             type="button"
             class="btn-primary ${mode === RESYNC_FROM_SCRATCH ? "danger" : ""}"
             disabled=${!scope || !mode}
             onClick=${() => scope && mode && onConfirm?.({ scopeId: scope.id, mode })}
           >
-            ${mode === RESYNC_FROM_SCRATCH ? "Delete and resync" : "Resync"}
+            ${mode === RESYNC_FROM_SCRATCH ? t("sources.resync.confirmDelete") : t("sources.resync.confirm")}
           </button>
         </div>
       </div>

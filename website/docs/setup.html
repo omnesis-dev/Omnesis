@@ -1524,8 +1524,10 @@ omnesis.example.com {
           to update the older component. The extension reports its own version with its uploads and
           its periodic check, so after Chrome updates it, or you reload an unpacked build,
           <code>omnesis devices list</code> and the portal's Devices page show the new version
-          within about fifteen minutes, without pairing again. If Chrome's page access is later
-          revoked, the popup says so: open <em>Pairing settings</em>, choose
+          within about fifteen minutes, without pairing again. An extension update retains its
+          pairing, capture settings and queued uploads. With HTTPS page access still granted, it
+          restarts capture in eligible already-open tabs without reloading them. If Chrome's page
+          access is later revoked, the popup says so: open <em>Pairing settings</em>, choose
           <em>Grant HTTPS page access</em>, then reload open pages. Unpairing removes both the
           extension's token and its page access.
         </p>

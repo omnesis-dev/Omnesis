@@ -1,3 +1,6 @@
+import { shell } from "./en/shell.js";
+import { sources } from "./en/sources.js";
+
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
@@ -19,6 +22,8 @@ export const en = {
   "watches.requests.dismiss": "Dismiss request",
   "watches.history": "Watch history",
 
+  ...shell,
+  ...sources,
   "time.justNow": "just now",
   "time.never": "never",
 
@@ -912,6 +917,4 @@ export const en = {
   "recordings.restore.chooseModelFirst": "Choose a transcription model, then check these choices again before resuming.",
   "recordings.restore.acknowledge": "I reviewed these choices and the saved-audio deletion policy.",
   "recordings.restore.rowPaused": "Automatic work paused after restore",
-  "sources.setupGuide.title": "Companion setup",
-  "sources.setupGuide.unavailable": "This gateway does not provide a supported setup guide. Update Omnesis on the gateway before continuing.",
 };
