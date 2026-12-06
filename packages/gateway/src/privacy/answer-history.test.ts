@@ -50,6 +50,7 @@ const authorization = createCorpusAuthorization(
       policyFamilyId: null,
       policyRevision: null,
       privacyPolicy: null,
+      watches: "off" as const,
       filterRevision: 1,
       scopePolicies: [
         {

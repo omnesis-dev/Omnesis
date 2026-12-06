@@ -68,6 +68,7 @@ const authorization = createCorpusAuthorization(
       policyFamilyId: null,
       policyRevision: null,
       privacyPolicy: null,
+      watches: "off" as const,
       filterRevision: 1,
       scopePolicies: [
         {
@@ -527,6 +528,7 @@ test("a fact change during reviewer work prevents both automatic and held releas
         policyFamilyId: "fictional-family",
         policyRevision: policyRevision,
         privacyPolicy: "fictional-family",
+        watches: "off" as const,
       },
     ],
     "answer",
@@ -618,6 +620,7 @@ test("credential revocation during candidate generation prevents the reviewer fr
         policyFamilyId: "fictional-family",
         policyRevision,
         privacyPolicy: "fictional-family",
+        watches: "off" as const,
       },
     ],
     "answer",

@@ -32,6 +32,7 @@ function direct(extra: Partial<AccessGrantCapability> = {}): AccessGrantCapabili
     policyFamilyId: null,
     policyRevision: null,
     privacyPolicy: null,
+    watches: "off" as const,
     ...extra,
   };
 }

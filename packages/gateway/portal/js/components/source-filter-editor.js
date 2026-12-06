@@ -148,6 +148,7 @@ export function SourceFilterEditor({
     title=${title}
     ariaLabel=${`${title}: ${sourceLabel(source) || "Source"}, ${sourceAccountOf(sourceId) || "Connected account"}, ${capabilityName(capability)}`}
     size="lg"
+    initialFocus=${() => heading.current}
   >
     <div class="source-filter-editor guided-filter-editor">
       <div class="filter-task-context">

@@ -284,6 +284,7 @@ describe("corpus filter revisions", () => {
     policyFamilyId: null,
     policyRevision: null,
     privacyPolicy: null,
+    watches: "off" as const,
   };
   const authorization = (filterRevision?: number) =>
     createCorpusAuthorization(identity, [{ ...rule, filterRevision }], "answer")!;
@@ -305,6 +306,7 @@ describe("corpus filter revisions", () => {
         policyFamilyId: null,
         policyRevision: null,
         privacyPolicy: null,
+        watches: "off" as const,
       }),
     );
     expect(answerOwnerScopeDigest(legacy)).toBe(

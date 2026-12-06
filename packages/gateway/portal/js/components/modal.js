@@ -34,15 +34,22 @@ import { dialogControls, useDialogFocus } from "./dialog-focus.js";
  * @param {string} [props.ariaLabel]      accessible name for a dialog without a header.
  * @param {string} [props.subtitle]       muted line under the title.
  * @param {string} [props.size="md"]      "sm" | "md" | "lg" → panel width.
+ * @param {() => HTMLElement | null} [props.initialFocus]  the element focused on open, in place of the
+ *                                        body's first control: one whose focus starts something.
  * @param {*} props.children              the modal body.
  */
-export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", children }) {
+export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", initialFocus, children }) {
   const panelRef = useRef(null);
   const bodyRef = useRef(null);
 
   const titleId = useId();
   const subtitleId = useId();
-  useDialogFocus({ open, panelRef, initialFocus: () => dialogControls(bodyRef.current)[0] ?? panelRef.current, onClose });
+  useDialogFocus({
+    open,
+    panelRef,
+    initialFocus: () => initialFocus?.() ?? dialogControls(bodyRef.current)[0] ?? panelRef.current,
+    onClose,
+  });
 
   if (!open) return null;
 

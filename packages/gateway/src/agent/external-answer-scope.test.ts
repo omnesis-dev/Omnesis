@@ -78,6 +78,7 @@ describe("external Answer context", () => {
           policyFamilyId: null,
           policyRevision: null,
           privacyPolicy: null,
+          watches: "off" as const,
           ...(filtered
             ? {
                 filterRevision: 1,
