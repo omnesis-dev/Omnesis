@@ -85,15 +85,6 @@ final class DesktopRenderTests: XCTestCase {
             XCTAssertGreaterThan(add.accessibilityFrame().height, 0)
             let window = try XCTUnwrap(hosting.window)
             XCTAssertTrue(window.frame.contains(add.accessibilityFrame()), "The actual Add-source button must remain inside the toolbar")
-            XCTAssertTrue(add.accessibilityPerformPress())
-            // The picker is a page pushed in the same window, never a sheet.
-            let presentationDeadline = ContinuousClock.now + .seconds(3)
-            while (try? DesktopAccessibilityDriver.contains("Finding available sources", in: hosting)) != true,
-                  ContinuousClock.now < presentationDeadline {
-                try await Task.sleep(for: .milliseconds(25))
-            }
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finding available sources", in: hosting))
-            XCTAssertNil(window.attachedSheet, "Add a source pushes its picker as a page")
             try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title"])
             let review = try DesktopAccessibilityDriver.element("required-setup-action", in: hosting)
             XCTAssertTrue(review.isAccessibilityEnabled())
@@ -104,6 +95,17 @@ final class DesktopRenderTests: XCTestCase {
                 try DesktopAccessibilityDriver.elements(in: hosting).contains { $0.accessibilityIdentifier() == "required-setup" },
                 "The Setup page shows the repair itself, so the strip steps aside"
             )
+            store.destination = .sources
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("add-source", in: hosting).accessibilityPerformPress())
+            // The picker is a page pushed in the same window, never a sheet.
+            let presentationDeadline = ContinuousClock.now + .seconds(3)
+            while (try? DesktopAccessibilityDriver.contains("Finding available sources", in: hosting)) != true,
+                  ContinuousClock.now < presentationDeadline {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finding available sources", in: hosting))
+            XCTAssertNil(window.attachedSheet, "Add a source pushes its picker as a page")
             // Return through ordinary store navigation so both appearances cover the source list.
             store.destination = .sources
         }

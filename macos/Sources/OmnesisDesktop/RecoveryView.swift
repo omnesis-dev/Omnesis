@@ -118,6 +118,7 @@ struct DesktopRecoveryView: View {
                     importing = true
                 }
             )
+            .accessibilityIdentifier("recovery-restore")
         }
     }
 

@@ -29,6 +29,9 @@ struct DesktopWelcomeStep: View {
                 }
                 .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).font(DesktopDesignTokens.Typography.secondary)
                 .accessibilityIdentifier("find-library")
+                Text("macOS may ask for Local Network access so this Mac can find your library nearby.")
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

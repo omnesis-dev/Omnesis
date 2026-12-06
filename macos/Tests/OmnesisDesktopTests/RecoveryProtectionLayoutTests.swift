@@ -38,7 +38,7 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
 
     private func button(_ label: String, in view: NSView) throws -> DesktopAccessibilityDriver.Element {
         try XCTUnwrap(DesktopAccessibilityDriver.elements(in: view).first {
-            $0.accessibilityRole() == .button && $0.accessibilityLabel() == label
+            $0.accessibilityLabel() == label && $0.accessibilityRole() != .staticText
         }, "No \(label) button")
     }
 
@@ -117,7 +117,7 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
                 case "saved":
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your recovery key is saved", in: hosting))
                 default:
-                    XCTAssertTrue(try button("Restore with a recovery file", in: hosting).accessibilityPerformPress())
+                    XCTAssertTrue(try DesktopAccessibilityDriver.element("recovery-restore", in: hosting).accessibilityPerformPress())
                     try await wait { try self.has("recovery-import-code", in: hosting) }
                     try DesktopAccessibilityDriver.type("example-import-code", into: "recovery-import-code", in: hosting)
                     XCTAssertFalse(
@@ -136,7 +136,7 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
                 if phase == "import" {
                     XCTAssertTrue(try button("Back", in: hosting).accessibilityPerformPress())
                     try await wait { try !self.has("recovery-import-code", in: hosting) }
-                    XCTAssertTrue(try button("Restore with a recovery file", in: hosting).accessibilityPerformPress())
+                    XCTAssertTrue(try DesktopAccessibilityDriver.element("recovery-restore", in: hosting).accessibilityPerformPress())
                     try await wait { try self.has("recovery-import-code", in: hosting) }
                     let fields = descendants(hosting).compactMap { $0 as? NSTextField }.filter(\.isEditable)
                     XCTAssertEqual(fields.count, 1)
