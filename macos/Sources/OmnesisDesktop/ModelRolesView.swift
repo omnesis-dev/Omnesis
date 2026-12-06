@@ -116,7 +116,7 @@ struct DesktopModelCapabilityPage: View {
 
     private func row(_ choice: DesktopModelChoice) -> some View {
         let selected = isCurrent(choice)
-        return Button { choose(choice) } label: {
+        return Button { if !selected { choose(choice) } } label: {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 DesktopProviderMark(
                     brandId: choice.brandId, symbol: choice.onHost ? "desktopcomputer" : "sparkles", size: 28, context: model.context
@@ -141,7 +141,8 @@ struct DesktopModelCapabilityPage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(selected || applying != nil)
+        .disabled(applying != nil)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("model-choice-\(role)-\(choice.id)")
     }
 
