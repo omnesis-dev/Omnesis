@@ -529,8 +529,9 @@ final class DesktopAskStateTests: XCTestCase {
         AskModelFixtureProtocol.modelStatus = 200
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [AskModelFixtureProtocol.self]
+        // Not invalidated at the end: the mounted page keeps checking for a model every few seconds until it is
+        // torn down, and a request on an invalidated session ends the whole test process.
         let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
         let connection = try JSONDecoder().decode(
             DesktopConnection.self,
             from: Data(#"{"url":"http://localhost","token":"fixture-token"}"#.utf8)
@@ -551,6 +552,7 @@ final class DesktopAskStateTests: XCTestCase {
         window.contentView = hosting
         window.makeKeyAndOrderFront(nil)
         defer { chat.detach()
+            window.contentView = nil
             window.close()
         }
         func wait(_ predicate: () -> Bool) async throws {

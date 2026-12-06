@@ -99,6 +99,12 @@ private struct DesktopAskContent: View {
         return follows
     }
 
+    /// Scrolls to the end once the current layout pass has finished. A scroll made inside the pass that resized the
+    /// transcript lands against row heights SwiftUI is still estimating, and can stop short of the real end.
+    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async { proxy.scrollTo("chat-bottom", anchor: .bottom) }
+    }
+
     private var transcriptPosition: Binding<String?> {
         guard let scrollObservation else { return $scrollTarget }
         return Binding(get: { scrollTarget }, set: { value, transaction in
@@ -331,7 +337,7 @@ private struct DesktopAskContent: View {
                         let atEnd = candidate.nearLatest ?? true
                         if pinning {
                             // Rows measured on the way down can leave the first move short; keep going to the end.
-                            if atEnd { pinning = false } else { proxy.scrollTo("chat-bottom", anchor: .bottom) }
+                            if atEnd { pinning = false } else { scrollToEnd(proxy) }
                         } else if let prior, candidate.sameSize(as: prior) {
                             // Only the position moved, so the reader scrolled: by wheel or keyboard.
                             if candidate.contentEnd != prior.contentEnd { following = atEnd }
@@ -341,7 +347,7 @@ private struct DesktopAskContent: View {
                             // made even when this measurement reads as the end: rows not yet measured can make the
                             // scroll view's own end differ from it.
                             pinning = !atEnd
-                            proxy.scrollTo("chat-bottom", anchor: .bottom)
+                            scrollToEnd(proxy)
                         }
                     }
                     .background(AskLiveScroll { live in
