@@ -61,8 +61,10 @@
     "filters": {}
   },
   "discord": {
-    "revision": 1,
-    "filters": {}
+    "revision": 2,
+    "filters": {
+      "extra.channelId": 2
+    }
   },
   "enable-banking-accounts": {
     "revision": 1,
