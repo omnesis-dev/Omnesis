@@ -319,6 +319,13 @@ private struct DesktopAskContent: View {
                             displayScale: displayScale, target: .init(scrollTarget)
                         ))
                         if let candidate, candidate != prior { scrollGeometry = candidate }
+                        // A viewport that shrinks while the reader follows the latest message (a window resize, the
+                        // model header arriving) keeps its end in view; the position binding already names the bottom,
+                        // so only an explicit scroll moves it.
+                        if let prior, let candidate, candidate.viewportHeight != prior.viewportHeight,
+                           prior.nearLatest == true, candidate.nearLatest == false {
+                            proxy.scrollTo("chat-bottom", anchor: .bottom)
+                        }
                     }
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
                 }
