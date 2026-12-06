@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { setRouteLeaveGuard } from "../../lib/router.js";
 
@@ -20,7 +20,9 @@ export function useLevelExitGuard(dirty, busy, onClose, inFlight) {
     opener.current?.focus?.();
   };
   active.current = dirty && !cleared.current;
-  useEffect(() => {
+  // Installed when the page commits, not after it paints, so a history step
+  // taken right after a route change asks this page and not the one it replaced.
+  useLayoutEffect(() => {
     setRouteLeaveGuard(() =>
       blocked() ? false : active.current ? "Discard your unsaved access-level changes?" : null,
     );

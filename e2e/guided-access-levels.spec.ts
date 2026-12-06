@@ -132,12 +132,13 @@ async function assertPrimaryContrast(page: Page) {
   const check = async () => {
     const ratio = await button.evaluate((element) => {
       const luminance = (color: string) => {
+        const fractions = color.startsWith("color(");
         const channels = color
-          .match(/\d+/g)!
+          .match(/[\d.]+/g)!
           .slice(0, 3)
           .map(Number)
           .map((channel) => {
-            const value = channel / 255;
+            const value = fractions ? channel : channel / 255;
             return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
           });
         return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
@@ -180,12 +181,14 @@ async function assertInputAffordance(page: Page) {
     )
     .evaluateAll((elements) => {
       const luminance = (color: string) => {
+        // Computed colors come as rgb() channels or as color(srgb …) fractions.
+        const fractions = color.startsWith("color(");
         const values = color
           .match(/[\d.]+/g)!
           .slice(0, 3)
           .map(Number)
           .map((channel) => {
-            const value = channel / 255;
+            const value = fractions ? channel : channel / 255;
             return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
           });
         return values[0]! * 0.2126 + values[1]! * 0.7152 + values[2]! * 0.0722;

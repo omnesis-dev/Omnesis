@@ -78,7 +78,11 @@
   min-width: 0;
   padding-bottom: 24px;
 }
+/* The step's actions stay on screen however tall the Settings header is. */
 .guided-task-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -534,32 +538,16 @@
 .guided-readable-boundary {
   overflow-wrap: anywhere;
 }
+/* A boundary pill wraps inside a narrow row instead of widening the page. */
+.access-pill.guided-readable-boundary {
+  max-width: 100%;
+  white-space: normal;
+}
 .guided-account-delta {
   padding: 12px 14px 2px;
 }
 .guided-account-delta + .guided-account-delta {
   border-top: 1px solid var(--border-light);
-}
-/* Pale accent fills need dark labels in both application themes and states. */
-.guided-level-flow .btn-primary,
-.guided-filter-editor .btn-primary,
-.guided-exit-confirmation .confirm-modal-actions .btn-primary {
-  color: #0d2137;
-  background: #79c0ff;
-  border-color: #79c0ff;
-}
-.guided-level-flow .btn-primary:hover:not(:disabled),
-.guided-filter-editor .btn-primary:hover:not(:disabled),
-.guided-exit-confirmation .confirm-modal-actions .btn-primary:hover:not(:disabled) {
-  color: #0d2137;
-  background: #a2d3ff;
-  border-color: #a2d3ff;
-}
-.guided-level-flow .btn-primary:active:not(:disabled),
-.guided-filter-editor .btn-primary:active:not(:disabled) {
-  color: #0d2137;
-  background: #58a6ff;
-  border-color: #58a6ff;
 }
 /* A step that cannot go on yet: a quiet surface button, not a dimmed primary one. */
 .guided-level-flow .btn-primary:disabled,
