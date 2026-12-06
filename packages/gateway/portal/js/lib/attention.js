@@ -23,8 +23,8 @@ const SENTENCES = {
     (n) => `${n} answers are waiting for your review.`,
   ],
   watches: [
-    "A watch request is waiting for your approval.",
-    (n) => `${n} watch requests are waiting for your approval.`,
+    "A watch is waiting for your approval.",
+    (n) => `${n} watch decisions are waiting for your approval.`,
   ],
 };
 

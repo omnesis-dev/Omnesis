@@ -133,6 +133,11 @@ import dev.omnesis.android.transport.http.postJsonDiscarding
 import dev.omnesis.android.transport.http.postJsonSegments
 import dev.omnesis.android.transport.http.postJsonSegmentsDiscarding
 import dev.omnesis.android.transport.http.putJson
+import dev.omnesis.android.transport.http.GatewayStepUp
+import dev.omnesis.android.transport.http.JSON_MEDIA
+import dev.omnesis.android.transport.http.StepUpConfirm
+import dev.omnesis.android.transport.http.getBytes
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -394,6 +399,16 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
     }
 
     /** Fetch one provider logo only through the paired gateway's cached SVG route. */
+    /**
+     * One of the agent logos the gateway's portal serves (`/portal/img/agents/<file>`), as bytes:
+     * the apps carry no agent brand art of their own. [file] is one of [AGENT_LOGO_FILES].
+     */
+    suspend fun agentLogo(file: String): ByteArray {
+        require(file in AGENT_LOGO_FILES) { "unknown agent logo" }
+        val accept = if (file.endsWith(".png")) "image/png" else "image/svg+xml"
+        return http.getBytes(listOf("portal", "img", "agents", file), accept)
+    }
+
     suspend fun providerLogo(providerId: String): String {
         require(PROVIDER_SLUG.matches(providerId)) { "invalid provider id" }
         val url = http.urlForSegments(listOf("model-logos", "$providerId.svg"))
@@ -553,37 +568,72 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.deleteSegments(listOf("admin", "privacy", "direct", "sessions", sessionId))
     }
 
+    /**
+     * `GET /admin/privacy/subscription-approvals`. A null [status] lists every request, decided
+     * or not, newest first, which is what the Audit timeline reads; the gateway's own default for
+     * a missing status is its pending queue on releases that predate the full listing.
+     */
     suspend fun privacySubscriptionApprovals(
-        status: String = "pending",
+        status: String? = "pending",
         limit: Int = 50,
         cursor: String? = null,
+        appStepUp: Boolean = false,
     ): PrivacySubscriptionApprovalsEnvelope =
         http.getPrivateJson(
             listOf("admin", "privacy", "subscription-approvals"),
             buildMap {
-                put("status", status)
+                status?.let { put("status", it) }
                 put("limit", limit.coerceIn(1, 50).toString())
                 cursor?.let { put("cursor", it) }
             },
+            if (appStepUp) APP_STEP_UP_HEADERS else emptyMap(),
         )
 
-    suspend fun privacySubscriptionApproval(id: String): PrivacySubscriptionApprovalDetail =
-        http.getPrivateJson<PrivacySubscriptionApprovalEnvelope>(
+    /**
+     * One watch request. With [appStepUp] (only where the gateway advertises
+     * `watchApprovalStepUp`), it also carries whether approving will ask this app for the
+     * passkey, which the gateway says on its list for an app that says it can confirm.
+     */
+    suspend fun privacySubscriptionApproval(id: String, appStepUp: Boolean = false): PrivacySubscriptionApprovalDetail {
+        val envelope = http.getPrivateJson<PrivacySubscriptionApprovalEnvelope>(
             listOf("admin", "privacy", "subscription-approvals", id),
-        ).approval.requireTrustedSubscriptionApproval()
+        )
+        val approval = envelope.approval.requireTrustedSubscriptionApproval()
+        val required = if (appStepUp) {
+            runCatching { privacySubscriptionApprovals(limit = 1, appStepUp = true).stepUpRequired }.getOrNull()
+        } else {
+            null
+        }
+        return approval.copy(stepUpRequired = required ?: approval.stepUpRequired ?: envelope.stepUpRequired)
+    }
 
     /**
      * Approve a watch request. [confirmTask] approves the Claude task its agent supplied in the
      * same decision; send it only for a request that shows a task waiting.
+     *
+     * A gateway may first ask for the owner's passkey (428 `STEP_UP_REQUIRED`), and asks an app
+     * only when it says it can confirm (`X-Omnesis-App-Step-Up`). With [confirm] — pass it only
+     * where the gateway advertises `watchApprovalStepUp` — the app says so, the confirmation runs
+     * on the gateway's page and the approval is sent again ([GatewayStepUp]); without it the
+     * request is the one an older app sends, and any refusal is thrown for the caller to explain.
      */
-    suspend fun approvePrivacySubscription(id: String, confirmTask: Boolean = false) {
-        http.postJsonSegments<SubscriptionApprovalDecisionBody, JsonElement>(
-            listOf("admin", "privacy", "subscription-approvals", id, "resolve"),
+    suspend fun approvePrivacySubscription(
+        id: String,
+        confirmTask: Boolean = false,
+        confirm: StepUpConfirm? = null,
+    ) {
+        val body = OmnesisJson.encodeToString(
+            SubscriptionApprovalDecisionBody.serializer(),
             SubscriptionApprovalDecisionBody(
                 "approve",
                 confirmTask = if (confirmTask) SubscriptionTaskConfirmation() else null,
             ),
         )
+        val request = http.newRequest(
+            http.urlForSegments(listOf("admin", "privacy", "subscription-approvals", id, "resolve")),
+        ).apply { if (confirm != null) APP_STEP_UP_HEADERS.forEach { (name, value) -> header(name, value) } }
+            .post(body.toRequestBody(JSON_MEDIA)).build()
+        if (confirm == null) http.execute(request) else GatewayStepUp(http, confirm).send(request)
     }
 
     suspend fun denyPrivacySubscription(id: String) {
@@ -1016,6 +1066,9 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         /** Pretty-printer for the free-form debug payload (display only, never re-sent). */
         val DEBUG_PRETTY = Json(OmnesisJson) { prettyPrint = true }
 
+        /** Says this app runs the passkey step-up, which lets the gateway guard a watch approval from it. */
+        val APP_STEP_UP_HEADERS = mapOf("X-Omnesis-App-Step-Up" to "1")
+
         /**
          * Percent-encode one URL path segment (parity with the iOS client's
          * `percentEncode`). `URLEncoder` targets query strings (`+` for
@@ -1096,3 +1149,6 @@ private fun PrivacySubscriptionApprovalDetail.hasExactlyOneTrustedOwner(): Boole
 
 /** The largest approval page the gateway serves. */
 const val PRIVACY_APPROVALS_PAGE_MAX = 500
+
+/** The agent logos a gateway's portal serves, which [AdminClient.agentLogo] may fetch. */
+val AGENT_LOGO_FILES: Set<String> = setOf("claude.svg", "antigravity.svg", "openclaw.svg", "hermes.png")

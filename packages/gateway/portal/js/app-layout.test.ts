@@ -6,13 +6,15 @@ import { parseHTML } from "linkedom";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 const {
-  clearOmnesisStorage, getPendingAccessRequests, getStatus, listPrivacyApprovals, listSubscriptionApprovals, logout, reload, toggleTheme, routeChange,
+  clearOmnesisStorage, getPendingAccessRequests, getStatus, getWatchPendingDecisions, listPrivacyApprovals, listSubscriptionApprovals, logout, reload, toggleTheme, routeChange,
 } = vi.hoisted(() => ({
   clearOmnesisStorage: vi.fn(),
   getPendingAccessRequests: vi.fn(async (): Promise<Record<string, unknown>> => ({ pendingRequests: [] })),
   getStatus: vi.fn(async (): Promise<Record<string, unknown>> => ({ experimental: false, developer: false })),
   listPrivacyApprovals: vi.fn(async () => ({ totalCount: 3 })),
   listSubscriptionApprovals: vi.fn(async () => ({ totalCount: 0 })),
+  // An older gateway without the count of watch decisions.
+  getWatchPendingDecisions: vi.fn(async () => { throw Object.assign(new Error("Not found"), { status: 404 }); }),
   logout: vi.fn(async () => {}),
   reload: vi.fn(),
   routeChange: { current: null as null | (() => void) },
@@ -33,6 +35,7 @@ vi.mock("./api.js", () => ({
   logout,
   listPrivacyApprovals,
   listSubscriptionApprovals,
+  getWatchPendingDecisions,
   startHostFleetUpdate: vi.fn(),
 }));
 vi.mock("./lib/recording-restore-review-api.js", () => ({
@@ -553,7 +556,7 @@ describe("decisions waiting, marked on the nav item where each is decided", () =
     listPrivacyApprovals.mockResolvedValue({ totalCount: 2 });
     listSubscriptionApprovals.mockResolvedValue({ totalCount: 5 });
     await mount();
-    await vi.waitFor(() => expect(markOn("Watches")).toBe("5 watch requests are waiting for your approval."));
+    await vi.waitFor(() => expect(markOn("Watches")).toBe("5 watch decisions are waiting for your approval."));
     await vi.waitFor(() => expect(markOn("Audit")).toBe("2 answers are waiting for your review."));
     expect(itemNamed("Watches")?.getAttribute("href")).toBe("/portal/watches");
   });

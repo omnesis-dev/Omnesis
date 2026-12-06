@@ -177,6 +177,16 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
             error: flow.errorMessage,
             ...flow.errorDetail,
           });
+        // A flow that already ended sends nothing more, so its stream ends
+        // with the replay, as a live flow's does with its terminal event.
+        if (flow.state === "completed" || flow.state === "error") {
+          try {
+            controller.close();
+          } catch {
+            /* already closed */
+          }
+          return;
+        }
 
         const unsubscribe = authFlows!.subscribe(id, (event) => {
           writeEvent("auth", event);

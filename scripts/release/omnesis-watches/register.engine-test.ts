@@ -432,3 +432,82 @@ test(
     await $.session.end({ reason: "exit" });
   },
 );
+
+test(
+  "the status line follows a watch's latest state: its firings, a pause and its resume",
+  { options: URL_OPTION },
+  async ($, on) => {
+    const clock = mock.clock(on, { now: STARTED_AT });
+    memoryStore(on, {
+      "session:session-status": {
+        streams: {
+          "watch-1": {
+            watchId: "watch-1",
+            ticket: TICKET,
+            cursor: "c1_1_0",
+            stopped: null,
+            resource: URL_OPTION.omnesis_mcp_url,
+          },
+        },
+        pending: [],
+        announced: [],
+        updatedAt: STARTED_AT,
+      },
+    });
+    const lifecycle = (state: string, cursor: string, reason?: string) =>
+      `${JSON.stringify({ type: "lifecycle", watchId: "watch-1", state, eventId: `event-${cursor}`, label: "new mail", cursor, ...(reason ? { reason } : {}) })}\n`;
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let invalidated = 0;
+    on("session.end", () => ({ sessionId: "session-status" }));
+    on("session.start", (_, e) => ({ cwd: e.cwd }));
+    on("session.id", () => ({ value: "session-status" }));
+    on("session.machine", () => ({ value: MACHINE }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-claude" } }));
+    on("ui.log", () => ({ value: undefined }));
+    on("ui.invalidate", () => {
+      invalidated += 1;
+      return { value: undefined };
+    });
+    on("ui.render", () => ({ type: "Text", children: ["engine"] }));
+    on("prompt.submit", (_, e) => ({ text: e.text }));
+    on("process.spawn", async function* () {
+      yield { stream: "stdout" as const, text: lifecycle("approved", "c1_2_0") };
+      yield { stream: "stdout" as const, text: eventLine("firing-1", "c1_3_0") };
+      yield {
+        stream: "stdout" as const,
+        text: lifecycle("paused", "c1_4_0", "Paused at the agent's request."),
+      };
+      yield { stream: "stdout" as const, text: lifecycle("approved", "c1_5_0") };
+      await held;
+      return { value: { code: 0, signal: null } };
+    });
+    await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
+    await clock.settle();
+    await clock.advance(3_000);
+    const band = JSON.stringify(
+      await $.ui.render({
+        component: "AbovePrompt",
+        surface: "terminal",
+        requestId: "status-band",
+        viewport: { columns: 160, rows: 50 },
+        props: {
+          hasSurvey: false,
+          isWorking: false,
+          bodyColumns: 100,
+          maxRows: 10,
+          scroll: { offset: 0, bodyRows: 9 },
+          view: {},
+        },
+      }),
+    );
+    expect(band).toContain("Omnesis: new mail · resumed · fired once");
+    expect(band).not.toContain("paused");
+    // Every transition and the firing asked for the line to be drawn again.
+    expect(invalidated).toBeGreaterThanOrEqual(4);
+    finish();
+    await $.session.end({ reason: "exit" });
+  },
+);

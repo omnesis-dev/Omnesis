@@ -248,10 +248,9 @@ describe("Watch V2 runtime (e2e-minimal universe)", () => {
     expect(records.filter((r) => r.transition === "fired").length).toBe(4);
   }, 300_000);
 
-  test("a watch can be held and let go again without losing what it said", async () => {
-    // The runtime holds a watch on its own — its ontology moved, one of its
-    // nodes threw. Without a way back the only recovery is to remove it and add
-    // it again, which starts it at the head and loses its history.
+  test("a watch paused on purpose stays quiet and resumes from now", async () => {
+    // A pause means "stop watching for now": nothing is said while it holds,
+    // and what arrived meanwhile is passed over on resume rather than replayed.
     const watch = await addWatch(0);
     await push(0);
     await waitForFirings(watch.id, 1);
@@ -273,10 +272,16 @@ describe("Watch V2 runtime (e2e-minimal universe)", () => {
     });
     expect(resumed.status).toBe(200);
 
-    // And it picks up what it missed rather than starting over.
+    // It keeps its history and watches again from now: the next document
+    // fires, the one that arrived while it was paused never does.
+    await push(2);
     const after = await waitForFirings(watch.id, 2);
-    expect(after.length, "a resumed watch repeated itself or stayed silent").toBe(2);
-    expect(new Set(after.map((f) => (f.payload as { doc_id?: string }).doc_id)).size).toBe(2);
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    const settled = await firingsOf(watch.id);
+    expect(settled.length, "a resumed watch replayed its pause or stayed silent").toBe(2);
+    const docIds = settled.map((f) => (f.payload as { doc_id?: string }).doc_id);
+    expect(new Set(docIds).size).toBe(2);
+    expect(after.length).toBe(2);
   }, 300_000);
 
   test("removing a watch takes its firings with it", async () => {

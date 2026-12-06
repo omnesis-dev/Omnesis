@@ -43,36 +43,14 @@ func appendPrivacyReviewPage<Item>(
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// What happened, and what is waiting on a decision: the exchange feed, the
-/// held answers pinned on top of it, and the requests for a new watch.
+/// The Audit screen: what is waiting on a decision, pinned on top — held
+/// answers and requests for a new watch — then one timeline of everything
+/// agents did: Answer exchanges, Direct reads and watch activity.
 ///
 /// Only events live here. The rules an event was judged against — who may ask,
 /// over what, under which policy, and the policy documents themselves — are
-/// settings, and are reached through Settings rather than from this feed.
-///
-/// A watch that is already running is not here either. A watch is a watch
-/// however it was asked for, and it lives on the Watches tab with everything
-/// else it does — including the record of what it may disclose and to whom.
-/// The two halves of the Audit screen. Answer is the reviewed boundary —
-/// what was asked and what left; Direct is the unreviewed transcript of raw
-/// corpus reads.
-@available(iOS 17.0, *)
-enum AuditTab: String, CaseIterable, Identifiable {
-    case answer
-    case direct
-
-    var id: String {
-        rawValue
-    }
-
-    var label: String {
-        switch self {
-        case .answer: "Answer"
-        case .direct: "Direct"
-        }
-    }
-}
-
+/// settings, and are reached through Settings rather than from this feed. A
+/// running watch lives on the Watches tab; its activity rows link there.
 @available(iOS 17.0, *)
 struct PrivacyView: View {
     @Environment(AppStore.self) private var store
@@ -81,68 +59,40 @@ struct PrivacyView: View {
     @State private var reviewerHealthGeneration = 0
     @State private var refreshToken = 0
     @State private var path: [PrivacyRoute] = []
-    @State private var auditTab = AuditTab.answer
 
     @Binding var menuOpen: Bool
     private let isPreview: Bool
 
     #if DEBUG
-    private let previewExchanges: [PrivacyExchangePresentation]
-    private let previewNextCursor: String?
-    private let previewSubscriptionApprovals: [PrivacySubscriptionApprovalSummary]
-    private let previewDirectSessions: [DirectAuditSessionSummary]
+    private let previewPane: PrivacyActivityPane?
     #endif
 
     init(menuOpen: Binding<Bool>) {
         self._menuOpen = menuOpen
         self.isPreview = false
         #if DEBUG
-        self.previewExchanges = []
-        self.previewNextCursor = nil
-        self.previewSubscriptionApprovals = []
-        self.previewDirectSessions = []
+        self.previewPane = nil
         #endif
     }
 
     #if DEBUG
     init(
         menuOpen: Binding<Bool>,
-        previewExchanges: [PrivacyExchangePresentation] = [],
-        previewNextCursor: String? = nil,
-        previewSubscriptionApprovals: [PrivacySubscriptionApprovalSummary] = [],
         previewReviewerHealth: PrivacyReviewerHealth? = nil,
-        previewTab: AuditTab = .answer,
-        previewDirectSessions: [DirectAuditSessionSummary] = []
+        previewPane: PrivacyActivityPane
     ) {
         self._menuOpen = menuOpen
         self._reviewerHealth = State(initialValue: previewReviewerHealth)
-        self._auditTab = State(initialValue: previewTab)
         self.isPreview = true
-        self.previewExchanges = previewExchanges
-        self.previewNextCursor = previewNextCursor
-        self.previewSubscriptionApprovals = previewSubscriptionApprovals
-        self.previewDirectSessions = previewDirectSessions
+        self.previewPane = previewPane
     }
     #endif
 
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                Picker("Audit view", selection: $auditTab) {
-                    ForEach(AuditTab.allCases) { tab in
-                        Text(tab.label).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, Theme.Spacing.lg)
-                .padding(.bottom, Theme.Spacing.sm)
-                switch auditTab {
-                case .answer:
-                    healthBanner
-                    activityPane
-                case .direct:
-                    directPane
-                }
+                healthBanner
+                activityPane
             }
             .navigationTitle("Audit")
             .navigationBarTitleDisplayMode(.inline)
@@ -180,30 +130,13 @@ struct PrivacyView: View {
     @ViewBuilder
     private var activityPane: some View {
         #if DEBUG
-        if isPreview {
-            PrivacyActivityPane(
-                previewExchanges: previewExchanges,
-                previewNextCursor: previewNextCursor,
-                previewSubscriptionApprovals: previewSubscriptionApprovals
-            )
+        if let previewPane {
+            previewPane
         } else {
             PrivacyActivityPane(refreshToken: refreshToken)
         }
         #else
         PrivacyActivityPane(refreshToken: refreshToken)
-        #endif
-    }
-
-    @ViewBuilder
-    private var directPane: some View {
-        #if DEBUG
-        if isPreview {
-            DirectAuditPane(previewSessions: previewDirectSessions)
-        } else {
-            DirectAuditPane()
-        }
-        #else
-        DirectAuditPane()
         #endif
     }
 
@@ -235,6 +168,8 @@ enum PrivacyRoute: Hashable {
     /// The summary rides along for the detail header; nil on a deep link the
     /// list did not produce.
     case directSession(String, DirectAuditSessionSummary?)
+    /// The watch an Audit row is about, opened from its activity row.
+    case watch(watchId: String, name: String)
 }
 
 /// The screen a `PrivacyRoute` pushes, wherever the route is followed from —
@@ -258,44 +193,33 @@ struct PrivacyRouteDestination: View {
             PrivacyPolicyScreen(familyId: familyId, name: name)
         case .directSession(let id, let session):
             DirectTranscriptView(sessionId: id, session: session, onChanged: onChanged)
+        case .watch(let watchId, let name):
+            WatchDetailView(watchId: watchId, name: name, watch: nil, firingSeq: nil)
         }
     }
 }
 
 #if DEBUG
-#Preview("Privacy — activity with a pending review") {
+#Preview("Audit — pending review and timeline") {
     PrivacyView(
         menuOpen: .constant(false),
-        previewExchanges: PreviewMocks.privacyExchangeFeed,
-        previewNextCursor: "activity-next",
-        previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval],
-        previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention
+        previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention,
+        previewPane: PrivacyActivityPane(
+            previewExchanges: PreviewMocks.privacyExchangeFeed,
+            previewNextCursor: "activity-next",
+            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval],
+            previewDirectSessions: PreviewMocks.directAuditSessions,
+            previewWatchActivity: PreviewMocks.auditWatchActivity,
+            previewWatchReviews: [PreviewMocks.subscriptionApprovalDeclined]
+        )
     )
     .environment(AppStore.preview())
     .environment(NotificationRouter())
     .omnesisColorScheme()
 }
 
-#Preview("Privacy — activity empty") {
-    PrivacyView(menuOpen: .constant(false), previewExchanges: [])
-        .environment(AppStore.preview())
-        .environment(NotificationRouter())
-        .omnesisColorScheme()
-}
-
-#Preview("Audit — direct tab with sessions") {
-    PrivacyView(
-        menuOpen: .constant(false),
-        previewTab: .direct,
-        previewDirectSessions: PreviewMocks.directAuditSessions
-    )
-    .environment(AppStore.preview())
-    .environment(NotificationRouter())
-    .omnesisColorScheme()
-}
-
-#Preview("Audit — direct tab empty") {
-    PrivacyView(menuOpen: .constant(false), previewTab: .direct, previewDirectSessions: [])
+#Preview("Audit — empty") {
+    PrivacyView(menuOpen: .constant(false), previewPane: PrivacyActivityPane(previewExchanges: []))
         .environment(AppStore.preview())
         .environment(NotificationRouter())
         .omnesisColorScheme()

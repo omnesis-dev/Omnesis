@@ -53,6 +53,7 @@ import {
   HELD_BY_OPERATOR,
   holdUnarmed,
   isUnarmedNote,
+  pausedOnPurpose,
   stoppedCause,
   SURFACE_MOVED,
   SURFACE_UNRECORDED,
@@ -82,11 +83,15 @@ import {
 import { ConnectionWatchError } from "../../subscriptions/connection-watches.js";
 import { scope } from "../scope.js";
 import { withFingerprint } from "../../watch/definitions.js";
+import { pausedBy, type WatchPauses } from "../../watch/pause.js";
 import type { CompilesInFlight } from "../../watch/in-flight-requests.js";
 import type { WatchV2Author } from "../../subscriptions/watch-v2-plan.js";
 import type {
   ConnectionWatchDelivery,
   WatchRouteTest,
+  OwnerPendingDecisions,
+  OwnerWatchChange,
+  WatchInstructionsChangeRef,
 } from "../../subscriptions/connection-watches.js";
 import type { WakeTarget } from "../../watch/anchors.js";
 import type {
@@ -252,6 +257,23 @@ async function watchDriftInfo(
   }
 }
 
+/** Tell the agent that keeps a watch about the owner's change; never fails the request. */
+async function announceOwnerChange(
+  deps: WatchV2RoutesDeps,
+  watchId: string,
+  change: OwnerWatchChange,
+): Promise<void> {
+  try {
+    await deps.ownerChanged?.(watchId, change);
+  } catch (error) {
+    log.warn(
+      `Could not tell the agent of watch ${watchId} about the owner's change: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
 async function buildWatchDetail(deps: WatchV2RoutesDeps, watch: StoredWatch) {
   const live = await deps.liveState();
   const verdicts = verdictsFor(deps, [watch], live.held, await deps.firingSummary());
@@ -261,6 +283,8 @@ async function buildWatchDetail(deps: WatchV2RoutesDeps, watch: StoredWatch) {
   return {
     ...wireWatch,
     stoppedCause: cause,
+    pausedBy: pausedBy(watch),
+    instructionsChange: deps.instructionChanges?.().get(watch.id) ?? null,
     disclosure: deps.disclosure(watch.id),
     delivery: deps.delivery?.(watch.id) ?? null,
     // The same derivation the listing runs, so the row and the page it
@@ -316,7 +340,9 @@ async function restampOneWatch(
       if (now.status === "retired") return Promise.resolve({ kind: "retired", watch: now });
       deps.definitions.restamp(watch.id, fingerprint);
       deps.definitions.recordReferenceDigest(watch.id, reading.digest(), reading.surfaceEntries());
-      const wasHeld = now.status !== "active";
+      // A watch somebody paused on purpose stays paused: re-stamping answers
+      // a moved surface, not a pause the owner or its agent chose.
+      const wasHeld = now.status !== "active" && !pausedOnPurpose(now);
       // Read before the note is cleared: it is the only record of why this
       // watch was stopped, and resuming erases it.
       const wasUnarmed = isUnarmedNote(now.note);
@@ -612,6 +638,20 @@ export interface WatchV2RoutesDeps {
   ) => Promise<string | null>;
   /** Let a held watch run again. */
   readonly reactivate: (watchId: string) => void;
+  /**
+   * The owner's pause and resume. Absent where watches cannot be paused that
+   * way; the routes then answer 404.
+   */
+  readonly pauses?: WatchPauses;
+  /**
+   * Tell whoever keeps a watch that the owner changed it — paused or resumed
+   * it. Nothing for a watch nobody else keeps.
+   */
+  readonly ownerChanged?: (watchId: string, change: OwnerWatchChange) => Promise<void>;
+  /** The instruction changes agents asked for that wait for the owner, by watch. */
+  readonly instructionChanges?: () => ReadonlyMap<string, WatchInstructionsChangeRef>;
+  /** What waits for the owner's decision across Watches. */
+  readonly pendingDecisions?: () => OwnerPendingDecisions;
   /** Why the runtime stopped a watch, or null if it did not. */
   readonly failure: (watchId: string) => WatchFailure | null;
   /** Today's notification allowance and how much of it has been spent. */
@@ -857,11 +897,17 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     const stored = deps.definitions.list();
     const firings = await deps.firingSummary();
     const verdicts = verdictsFor(deps, stored, live.held, firings);
+    const changes = deps.instructionChanges?.() ?? new Map<string, WatchInstructionsChangeRef>();
     const watches = stored.map((watch) => ({
       id: watch.id,
       name: watch.name,
       status: watch.status,
       stoppedCause: watchStoppedCause(deps, watch),
+      // Who paused it on purpose: the owner or the agent that keeps it. Null
+      // when it runs, or when Omnesis stopped it for a fault.
+      pausedBy: pausedBy(watch),
+      // An instruction change its agent asked for, waiting for the owner.
+      instructionsChange: changes.get(watch.id) ?? null,
       addedAt: watch.addedAt,
       fromSeq: watch.fromSeq,
       note: watch.note,
@@ -941,6 +987,74 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     return c.json({
       watch: await buildWatchDetail(deps, watch),
     });
+  });
+
+  /**
+   * What waits for the owner's decision across Watches — new watches to
+   * approve and instruction changes to decide — for the navigation's badge
+   * and the list's "needs your review" group.
+   */
+  app.get("/admin/watch/pending-decisions", scope.admin(), (c) => {
+    if (!deps.pendingDecisions) throw new NotFoundError("not available");
+    return c.json(deps.pendingDecisions());
+  });
+
+  /**
+   * The owner pauses a watch: it stops matching until the owner resumes it.
+   * Pausing a watch its agent paused makes the pause the owner's, which the
+   * agent can no longer undo. 409 for a watch Omnesis already stopped for
+   * another reason; that keeps its own recovery.
+   */
+  app.post("/admin/watch/watches/:id/pause", scope.admin(), async (c) => {
+    const pauses = deps.pauses;
+    if (!pauses) throw new NotFoundError("not available");
+    const id = c.req.param("id");
+    const outcome = await pauses.pause(id, "owner");
+    switch (outcome) {
+      case "no-watch":
+        throw new NotFoundError("no such watch");
+      case "stopped":
+        throw new ConflictError(
+          "Omnesis already stopped this watch for another reason; resolve that first.",
+        );
+      case "paused":
+      case "already":
+        break;
+      default:
+        assertNever(outcome);
+    }
+    await announceOwnerChange(deps, id, "paused");
+    return c.json({ watch: await buildWatchDetail(deps, deps.definitions.get(id)!) });
+  });
+
+  /**
+   * The owner resumes a watch paused on purpose, by the owner or by its
+   * agent. It continues from now: what arrived while it was paused is passed
+   * over. 409 for a watch Omnesis stopped for another reason.
+   */
+  app.post("/admin/watch/watches/:id/resume", scope.admin(), async (c) => {
+    const pauses = deps.pauses;
+    if (!pauses) throw new NotFoundError("not available");
+    const id = c.req.param("id");
+    const outcome = await pauses.resume(id, "owner");
+    switch (outcome) {
+      case "no-watch":
+        throw new NotFoundError("no such watch");
+      case "stopped":
+        throw new ConflictError(
+          "Omnesis stopped this watch for another reason; it cannot simply be resumed.",
+        );
+      case "owner-paused":
+      case "resumed":
+      case "running":
+        break;
+      default:
+        assertNever(outcome);
+    }
+    // Also when it already ran: its record may still hold the agent's pause,
+    // which the owner's resume lifts.
+    await announceOwnerChange(deps, id, "resumed");
+    return c.json({ watch: await buildWatchDetail(deps, deps.definitions.get(id)!) });
   });
 
   /**
@@ -1436,6 +1550,22 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
       }
     }
 
+    // A pause somebody chose — the owner's own, or the agent's that keeps the
+    // watch — is the owner's pause and resume, which continue from now; only
+    // a watch Omnesis stopped by itself, or a skip, takes the path below.
+    const pauses = deps.pauses;
+    const deliberate =
+      pauses !== undefined &&
+      plan === null &&
+      (pausedBy(watch) !== null || (status === "paused" && watch.status === "active"));
+    if (deliberate) {
+      if (status === "active") await pauses.resume(id, "owner");
+      else await pauses.pause(id, "owner");
+      await announceOwnerChange(deps, id, status === "active" ? "resumed" : "paused");
+      log.info(`watch ${watch.name} ${status === "active" ? "resumed" : "paused"} by its owner`);
+      return c.json({ watch: deps.definitions.get(id), skipped: null });
+    }
+
     await deps.writes.run(() => {
       if (status === "active") {
         // One turn for all of it. A skip applied in its own turn could land
@@ -1457,6 +1587,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     if (status === "active" && isUnarmedNote(watch.note)) {
       await rearmAfterResume(deps, id, watch.name, watch.dsl);
     }
+    await announceOwnerChange(deps, id, status === "active" ? "resumed" : "paused");
     log.info(
       `watch ${watch.name} ${status === "active" ? "resumed" : "held"} by an operator` +
         (plan === null ? "" : ` (skipped ${plan.what} ${plan.seq})`),

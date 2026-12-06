@@ -157,6 +157,11 @@ export interface AnswerServiceDeps {
    * `notifyApproval`, which the phone-push cooldown spaces out.
    */
   onApprovalHeld?: () => void;
+  /**
+   * An answer's response left for its agent for the first time, which turns a
+   * held-then-approved answer from waiting to shared on the owner's surfaces.
+   */
+  onEgressRecorded?: () => void;
   now?: () => number;
   idGen?: (kind: "workflow" | "conversation" | "task" | "approval" | "release") => string;
   workflowTtlMs?: number;
@@ -549,7 +554,7 @@ export class AnswerService {
     } = {},
   ): Promise<{ response: AnswerResponse; responseJson: string } | null> {
     const { mcpInvocationAudit, deviceAnswerAuthority, includeCitations } = options;
-    return this.deps.writeGate.recordAnswerEgress({
+    const recorded = await this.deps.writeGate.recordAnswerEgress({
       id: `egress_${randomUUID()}`,
       taskId,
       ownerId,
@@ -559,6 +564,8 @@ export class AnswerService {
       ...(deviceAnswerAuthority ? { deviceAnswerAuthority } : {}),
       ...(includeCitations ? { includeCitations: true } : {}),
     });
+    if (recorded?.firstEgress) this.deps.onEgressRecorded?.();
+    return recorded;
   }
 
   private async reviewAndCommitFreshDisclosure(

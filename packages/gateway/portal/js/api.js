@@ -296,7 +296,7 @@ async function request(method, path, opts = {}) {
   }
   // Route through `apiFetch` (not raw `fetch`) so the centralised 401
   // → session-expired event still fires for every consolidated call.
-  const res = await apiFetch(url, init);
+  const res = await apiFetch(url, opts.stepUpAnnounced ? { ...init, stepUpAnnounced: true } : init);
   if (!res.ok) {
     let detail = "";
     try { detail = await res.text(); } catch { /* ignore — non-JSON / consumed body */ }
@@ -1585,19 +1585,24 @@ export const getSubscriptionApproval = (approvalId) =>
     `/admin/privacy/subscription-approvals/${encodeURIComponent(approvalId)}`,
   );
 
-export const resolveSubscriptionApproval = (approvalId, decision, confirmTask) =>
+/**
+ * Decide a watch request. Approving may need the owner's passkey (428
+ * STEP_UP_REQUIRED), which `apiFetch` runs and retries; `stepUpAnnounced`
+ * says the button already said so.
+ */
+export const resolveSubscriptionApproval = (approvalId, decision, confirmTask, { stepUpAnnounced = false } = {}) =>
   privacyRequest(
     "POST",
     `/admin/privacy/subscription-approvals/${encodeURIComponent(approvalId)}/resolve`,
-    { body: confirmTask ? { decision, confirmTask } : { decision } },
+    { body: confirmTask ? { decision, confirmTask } : { decision }, stepUpAnnounced },
   );
 
 /**
  * Approve a watch request. `confirmTask` approves the Claude task its agent
  * supplied in the same decision, naming the connection allowed to ask.
  */
-export const approveSubscriptionApproval = (approvalId, confirmTask) =>
-  resolveSubscriptionApproval(approvalId, "approve", confirmTask);
+export const approveSubscriptionApproval = (approvalId, confirmTask, options) =>
+  resolveSubscriptionApproval(approvalId, "approve", confirmTask, options);
 
 export const denySubscriptionApproval = (approvalId) =>
   resolveSubscriptionApproval(approvalId, "deny");
@@ -1679,6 +1684,16 @@ export const listWatchAgentActivity = ({ limit = 50, cursor = null } = {}) =>
   watchV2Request("GET", "/admin/watch/agents/activity", {
     query: { limit, ...(cursor ? { cursor } : {}) },
   });
+
+// How many decisions watches wait on the owner for: new watches and changes to
+// a watch's instructions. Older gateways answer 404.
+export const getWatchPendingDecisions = () => watchV2Request("GET", "/admin/watch/pending-decisions");
+
+// The owner pausing or resuming one watch. Older gateways answer 404.
+export const pauseWatchV2Watch = (watchId) =>
+  watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/pause`, { body: {} });
+export const resumeWatchV2Watch = (watchId) =>
+  watchV2Request("POST", `/admin/watch/watches/${encodeURIComponent(watchId)}/resume`, { body: {} });
 
 export const getWatchV2Watch = (watchId) =>
   watchV2Request("GET", `/admin/watch/watches/${encodeURIComponent(watchId)}`);

@@ -655,6 +655,21 @@ export interface PrivacyExchangePresentation {
   agentTraces: PrivacyAnswerAgentTrace[];
   /** Stored attempts omitted because of projection size/count/shape limits. */
   agentTraceOmittedAttempts: number;
+  /**
+   * The watch firing this question was about, when an agent asked about one:
+   * its firing page is `/portal/watches/<subscriptionId>/firings/<firingId>`.
+   * Absent from gateways that predate it.
+   */
+  watchFiring?: PrivacyExchangeWatchFiring | null;
+}
+
+/** The watch firing an Answer was asked about. */
+export interface PrivacyExchangeWatchFiring {
+  firingId: string;
+  /** The record the firing belongs to, which its page is addressed by. */
+  subscriptionId: string;
+  /** The connection's watch, when its event is still kept. */
+  watchId: string | null;
 }
 
 export interface PrivacyExchangePresentationPage {

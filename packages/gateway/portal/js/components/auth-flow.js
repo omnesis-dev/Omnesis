@@ -30,6 +30,22 @@ import {
 import { getWidgetRenderer } from "./widget-renderers.js";
 
 /**
+ * Every account a completed flow resolved. `accountIds` is the full list (one
+ * sign-in can cover several, such as several Slack workspaces); an event
+ * without it, or with an empty one, falls back to the single `accountId`.
+ * `null` when neither names an account.
+ */
+export function completedAccountIds(payload) {
+  const listed = Array.isArray(payload?.accountIds)
+    ? payload.accountIds.filter((id) => typeof id === "string" && id.length > 0)
+    : [];
+  if (listed.length > 0) return [...new Set(listed)];
+  return typeof payload?.accountId === "string" && payload.accountId.length > 0
+    ? [payload.accountId]
+    : null;
+}
+
+/**
  * Pure reducer for SSE `auth` events. Splits the state update from the
  * side effect so the hook can run setState immediately and the caller
  * can act on the side effect after closing the stream. Exported for
@@ -37,7 +53,10 @@ import { getWidgetRenderer } from "./widget-renderers.js";
  *
  * Returns `{ next, sideEffect }` where `sideEffect` is one of:
  *   - `null`                                        — non-terminal event
- *   - `{ kind: "account", accountId }`              — flow completed OK
+ *   - `{ kind: "account", accountId, accountIds }`  — flow completed OK;
+ *                                                      `accountIds` lists
+ *                                                      every account,
+ *                                                      `accountId` the first
  *   - `{ kind: "missingCredentials", fileKey, providerName }`
  *                                                    — auth subprocess
  *                                                      needs creds wizard
@@ -93,12 +112,14 @@ export function reduceAuthEvent(prev, payload, flowId) {
     next.done = true;
     if (payload.ok === false) {
       next.error = isMissingCreds ? null : String(payload.error || "Authentication failed");
-    } else if (typeof payload.accountId === "string") {
-      next.accountId = payload.accountId;
+    } else if (completedAccountIds(payload)) {
+      const accountIds = completedAccountIds(payload);
+      next.accountId = accountIds[0];
+      next.accountIds = accountIds;
       // Some platforms say how long the grant lasts once, while it is being
       // established, and never again. Showing it here is the only moment the
       // operator learns it from the act that produced it.
-      const state = payload.accountStates?.[payload.accountId];
+      const state = payload.accountStates?.[next.accountId];
       if (typeof state?.expiresAt === "string") next.accountExpiresAt = state.expiresAt;
       // Things that went wrong without stopping it. Shown beside the success:
       // an operator told only "connected" has no reason to look again, and one
@@ -132,9 +153,10 @@ export function reduceAuthEvent(prev, payload, flowId) {
     } else if (
       payload.type === "complete" &&
       payload.ok !== false &&
-      typeof payload.accountId === "string"
+      completedAccountIds(payload)
     ) {
-      sideEffect = { kind: "account", accountId: payload.accountId };
+      const accountIds = completedAccountIds(payload);
+      sideEffect = { kind: "account", accountId: accountIds[0], accountIds };
     } else {
       const message =
         payload.type === "error"
@@ -153,7 +175,9 @@ export function reduceAuthEvent(prev, payload, flowId) {
  * cleanup runs on unmount and on cancel.
  *
  * Callbacks:
- *   - onAccount(accountId)  → flow completed with a resolved account
+ *   - onAccount(accountId, accountIds)
+ *                           → flow completed; `accountIds` lists every
+ *                              account it resolved, `accountId` the first
  *   - onError(message)      → flow failed (non-missing-creds)
  *   - onMissingCredentials({ fileKey, providerName })
  *                           → auth subprocess refused for missing
@@ -274,7 +298,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
             providerName: sideEffect.providerName,
           });
         } else if (sideEffect.kind === "account") {
-          cbRef.current.onAccount?.(sideEffect.accountId);
+          cbRef.current.onAccount?.(sideEffect.accountId, sideEffect.accountIds);
         } else if (sideEffect.kind === "error") {
           cbRef.current.onError?.(sideEffect.message);
         }

@@ -6,24 +6,17 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-// The Direct half of the Audit screen: raw corpus reads by external agents,
-// grouped into transcript sessions. Unlike the Answer feed — reviewed releases
-// — these rows are unreviewed reads, so the pane says so up front and never
-// reuses the release vocabulary (shared, held, denied).
+// Direct on the Audit screen: raw corpus reads by external agents, grouped
+// into transcript sessions. Unlike Answer exchanges — reviewed releases —
+// these are unreviewed reads, so a session row says so and never reuses the
+// release vocabulary (shared, held, denied).
 //
-// Sessions arrive newest first; opening one lists its tool calls oldest first.
+// Opening a session lists its tool calls oldest first.
 // Each call renders the same flat static card the portal shows — result rows
 // with titles, tappable document/person links, SQL rowblocks — with the call's
 // instant and full payload on the card's trailing affordances. Payloads load
-// as rows appear. A gateway from before this boundary has no Direct routes:
-// the tab says so instead of failing.
-
-// MARK: - Unsupported state
-
-/// A gateway from before the Direct boundary 404s its routes. That is version
-/// skew, not a failure: the tab names the remedy and the Answer tab keeps
-/// working untouched.
-struct DirectUnsupportedError: Error, Equatable {}
+// as rows appear. A gateway from before this boundary has no Direct routes,
+// and the timeline leaves Direct out instead of failing.
 
 // MARK: - Session row
 
@@ -32,197 +25,47 @@ struct DirectUnsupportedError: Error, Equatable {}
 @available(iOS 17.0, *)
 struct DirectAuditSessionRow: View {
     let session: DirectAuditSessionSummary
+    /// Says the row is a Direct read, where it sits among other kinds.
+    var showsKind = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(directAuditAgentName(session))
-                    .scaledFont(size: 14, weight: .semibold)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                HStack(spacing: Theme.Spacing.xs) {
-                    Text(directAuditSessionLabel(session))
-                        .scaledFont(size: 12, weight: .medium)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text("·")
-                        .scaledFont(size: 12)
+        AuditTimelineRowFrame(
+            agent: PrivacyExternalAgent(
+                displayName: directAuditAgentName(session),
+                source: .principal,
+                clientName: session.clientName
+            ),
+            sentence: directAuditAgentName(session),
+            at: session.lastEventAt,
+            sentenceLineLimit: 2
+        ) {
+            if showsKind {
+                AuditQuietStatus(
+                    status: AuditTimelineStatus(label: "Direct · unreviewed", tone: .neutral)
+                )
+                .accessibilityHint("Direct tools read raw data without privacy review.")
+            }
+            HStack(spacing: Theme.Spacing.xs) {
+                Text(directAuditSessionLabel(session))
+                    .scaledFont(size: 12, weight: .medium)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("·")
+                    .scaledFont(size: 12)
+                    .foregroundStyle(Theme.textMuted)
+                    .accessibilityHidden(true)
+                Text(directAuditCallCountLabel(session.eventCount))
+                    .scaledFont(size: 12, weight: .medium)
+                    .foregroundStyle(Theme.textSecondary)
+                if directAuditSessionIsHeuristic(session) {
+                    Text("heuristic")
+                        .scaledFont(size: 11, weight: .medium)
                         .foregroundStyle(Theme.textMuted)
-                        .accessibilityHidden(true)
-                    Text(directAuditCallCountLabel(session.eventCount))
-                        .scaledFont(size: 12, weight: .medium)
-                        .foregroundStyle(Theme.textSecondary)
-                    if directAuditSessionIsHeuristic(session) {
-                        Text("heuristic")
-                            .scaledFont(size: 11, weight: .medium)
-                            .foregroundStyle(Theme.textMuted)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Theme.bgSecondary)
-                            .clipShape(Capsule())
-                            .accessibilityLabel(
-                                "Heuristic grouping: no caller grouping key was sent; "
-                                    + "calls grouped while idle gaps stay under an hour."
-                            )
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-            Text(time)
-                .scaledFont(size: 11)
-                .monospacedDigit()
-                .foregroundStyle(Theme.textMuted)
-                .lineLimit(1)
-                .accessibilityLabel(privacyAbsoluteDate(session.lastEventAt))
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.textMuted)
-                .padding(.top, 7)
-                .accessibilityHidden(true)
-        }
-        .padding(.vertical, Theme.Spacing.sm)
-        .contentShape(Rectangle())
-    }
-
-    private var time: String {
-        guard session.lastEventAt > 0 else { return "Unknown" }
-        return Date(timeIntervalSince1970: Double(session.lastEventAt) / 1000)
-            .formatted(date: .omitted, time: .shortened)
-    }
-}
-
-// MARK: - Session list
-
-/// The Direct session list: what the gateway grouped, newest first.
-@available(iOS 17.0, *)
-struct DirectAuditPane: View {
-    @Environment(AppStore.self) private var store
-
-    @State private var sessions: [DirectAuditSessionSummary] = []
-    @State private var loading = true
-    @State private var loadError: Error?
-    @State private var unsupported = false
-    @State private var loadGeneration = 0
-
-    private let isPreview: Bool
-
-    init() {
-        self.isPreview = false
-    }
-
-    #if DEBUG
-    init(
-        previewSessions: [DirectAuditSessionSummary],
-        previewLoading: Bool = false,
-        previewLoadError: Error? = nil,
-        previewUnsupported: Bool = false
-    ) {
-        self._sessions = State(initialValue: previewSessions)
-        self._loading = State(initialValue: previewLoading)
-        self._loadError = State(initialValue: previewLoadError)
-        self._unsupported = State(initialValue: previewUnsupported)
-        self.isPreview = true
-    }
-    #endif
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text(
-                    "Raw reads by external agents using Direct tools — not privacy reviewed. "
-                        + "Anything an agent saw here left the machine as-is."
-                )
-                .scaledFont(size: 13)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                content
-            }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.bottom, Theme.Spacing.xl)
-        }
-        .refreshable { await load() }
-        .task {
-            guard !isPreview else { return }
-            await load()
-        }
-        .onDisappear { loadGeneration += 1 }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if loading, sessions.isEmpty {
-            PrivacyLoadingRow(label: "Loading Direct sessions…")
-        } else if unsupported, sessions.isEmpty {
-            PrivacyEmptyState(
-                symbol: "arrow.triangle.2.circlepath",
-                title: "Direct transcripts need a newer gateway",
-                detail: "This gateway predates Direct audit transcripts. "
-                    + "Update it to see raw reads here — the Answer tab is unaffected."
-            )
-        } else if let loadError, sessions.isEmpty {
-            GatewayErrorView(
-                context: "load Direct sessions",
-                error: loadError,
-                onRetry: { Task { await load() } }
-            )
-            .frame(minHeight: GatewayErrorView.minScrollHeight)
-        } else {
-            if loadError != nil {
-                PrivacyBanner(text: "Could not refresh Direct sessions.")
-            }
-            if sessions.isEmpty {
-                PrivacyEmptyState(
-                    symbol: "terminal",
-                    title: "No Direct reads recorded",
-                    detail: "Every Direct tool call an external agent makes appears here, "
-                        + "grouped into sessions."
-                )
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(sessions) { session in
-                        NavigationLink(value: PrivacyRoute.directSession(session.id, session)) {
-                            DirectAuditSessionRow(session: session)
-                        }
-                        .buttonStyle(.plain)
-                        if session.id != sessions.last?.id {
-                            Divider().background(Theme.borderLight)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func load() async {
-        guard !isPreview else { return }
-        loadGeneration += 1
-        let generation = loadGeneration
-        guard let client = store.privacy else {
-            if generation == loadGeneration {
-                loading = false
-                loadError = URLError(.cannotConnectToHost)
-            }
-            return
-        }
-        loading = true
-        defer {
-            if generation == loadGeneration { loading = false }
-        }
-        do {
-            let listed = try await client.listDirectSessions(limit: 50)
-            guard generation == loadGeneration else { return }
-            sessions = listed
-            loadError = nil
-            unsupported = false
-        } catch {
-            if generation == loadGeneration {
-                if (error as? GatewayClient.Error) == .notFound {
-                    unsupported = true
-                    loadError = nil
-                } else {
-                    loadError = privacyRefreshFailure(previous: loadError, caught: error)
+                        .accessibilityLabel(
+                            "Heuristic grouping: no caller grouping key was sent; "
+                                + "calls grouped while idle gaps stay under an hour."
+                        )
                 }
             }
         }
@@ -592,39 +435,6 @@ private struct DirectAuditPaneHarness<Content: View>: View {
             .background(Theme.bgPrimary)
             .environment(AppStore.preview())
             .omnesisColorScheme()
-    }
-}
-
-#Preview("Direct audit — sessions") {
-    DirectAuditPaneHarness {
-        DirectAuditPane(previewSessions: PreviewMocks.directAuditSessions)
-    }
-}
-
-#Preview("Direct audit — empty") {
-    DirectAuditPaneHarness {
-        DirectAuditPane(previewSessions: [])
-    }
-}
-
-#Preview("Direct audit — loading") {
-    DirectAuditPaneHarness {
-        DirectAuditPane(previewSessions: [], previewLoading: true)
-    }
-}
-
-#Preview("Direct audit — error") {
-    DirectAuditPaneHarness {
-        DirectAuditPane(
-            previewSessions: [],
-            previewLoadError: URLError(.cannotConnectToHost)
-        )
-    }
-}
-
-#Preview("Direct audit — gateway too old") {
-    DirectAuditPaneHarness {
-        DirectAuditPane(previewSessions: [], previewUnsupported: true)
     }
 }
 

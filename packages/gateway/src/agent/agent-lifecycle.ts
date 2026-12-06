@@ -671,6 +671,8 @@ export interface AgentLifecycleDeps {
   notifyPrivacyApproval?: (approvalId: string) => Promise<void>;
   /** Every newly held answer, as it is held; see AnswerService's `onApprovalHeld`. */
   onPrivacyApprovalHeld?: () => void;
+  /** An answer's first disclosure to its agent; see AnswerService's `onEgressRecorded`. */
+  onPrivacyEgressRecorded?: () => void;
   /** Best-effort push delivery for a turn that outlived its `notifyAfterMs` budget. */
   notifyAgentAnswer?: (notification: AgentAnswerNotification) => Promise<void>;
   /** Best-effort push for a conversation that just became unread. */
@@ -1015,6 +1017,7 @@ export class AgentLifecycle {
       policyStore: this.privacyPolicyStore,
       notifyApproval: this.deps.notifyPrivacyApproval,
       onApprovalHeld: this.deps.onPrivacyApprovalHeld,
+      onEgressRecorded: this.deps.onPrivacyEgressRecorded,
     });
   }
 

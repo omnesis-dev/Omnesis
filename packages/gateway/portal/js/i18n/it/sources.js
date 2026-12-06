@@ -250,6 +250,7 @@ export const sources = {
   "sources.add.foundNone": "Nessun nuovo account {name} trovato.",
   "sources.add.foundOne": "Trovato 1 account.",
   "sources.add.foundMany": "Trovati {count} account. Scegli quelli da aggiungere.",
+  "sources.add.signInCoversMany": "Questo accesso comprende {count} account {name} non ancora aggiunti. Scegli quelli da aggiungere.",
   "sources.add.alreadyConfiguredList": "Già configurati: {list}",
   "sources.add.connectDifferent": "+ Collega un altro account {name}",
 

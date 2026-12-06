@@ -517,9 +517,10 @@ export class WatchEngine {
     this.horizonMs = horizon === undefined ? null : Date.parse(horizon);
 
     this.tz = options.timeZoneOffsetMinutes ?? 0;
+    const first = options.journal[0];
     const start =
       options.startAt ??
-      options.journal[0]?.occurredAt ??
+      (first ? clockInstantMs(first) : undefined) ??
       options.timeReachedMs ??
       "1970-01-01T00:00:00Z";
     this.clock = new VirtualClock(start, this.tz);
@@ -624,7 +625,7 @@ export class WatchEngine {
         const expired = this.hasExpired(Date.parse(event.observedAt));
 
         if (this.canPassOver(event, atMs, expired, nextDueMs)) {
-          this.clock.advanceTo(atMs);
+          this.clock.advanceTo(clockInstantMs(event));
           pendingSkipSeq = event.seq;
           continue;
         }
@@ -676,7 +677,7 @@ export class WatchEngine {
           }
 
           if (!this.paused) {
-            this.clock.advanceTo(atMs);
+            this.clock.advanceTo(clockInstantMs(event));
             await this.guarded(() => this.dispatch(event));
           }
 
@@ -1750,7 +1751,14 @@ export class WatchEngine {
     // A document source knows which document it fired on even when the author's
     // `output_map` never mentions it. That is what makes a firing answerable
     // afterwards, so it is recorded whether or not the watch asked for it.
-    const documentId = scope.event?.docId;
+    //
+    // Unless the event is the document's deletion. Then there is nothing left
+    // to answer with: the id names no row, and a host that offers a firing's
+    // documents to an agent as evidence would be offering one it cannot hold a
+    // reference to, let alone show. The firing still says what happened through
+    // its payload; it simply does not claim a document that is gone.
+    const removed = (scope.event as { op?: unknown } | undefined)?.op === "deleted";
+    const documentId = removed ? undefined : scope.event?.docId;
     await this.propagate(node.id, {
       seq,
       atMs,
@@ -2984,6 +2992,31 @@ export class WatchEngine {
     while (!isWeekday(cursor + offset)) cursor += DAY_MS;
     return cursor;
   }
+}
+
+/**
+ * How far an event may take the clock: to when it happened, but never past
+ * when the journal saw it.
+ *
+ * The clock only moves forward, so wherever one event takes it every later
+ * event starts from. A calendar row dated at its appointment, a scheduled send,
+ * a reading from a device with a wrong date: each carries a semantic time ahead
+ * of the moment it was recorded, and a clock taken there anchors every wait
+ * armed afterwards in that future — by events that have nothing to do with it —
+ * so their deadlines fall where no host's real time reaches them. A row dated
+ * decades out silences them for good.
+ *
+ * Nothing is observed before it happens, so `observedAt` bounds it, and being
+ * the journal's own it bounds a replay exactly as it bounds the live run. The
+ * event itself keeps its semantic time: a wait it arms is still anchored to
+ * when the thing happens. This is the horizon's argument, and the drain's,
+ * applied to the clock they both read.
+ */
+function clockInstantMs(event: {
+  readonly occurredAt: string;
+  readonly observedAt: string;
+}): number {
+  return Math.min(Date.parse(event.occurredAt), Date.parse(event.observedAt));
 }
 
 /** Bounded role/direction evidence; identities belong in structural filters. */

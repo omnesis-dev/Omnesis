@@ -372,6 +372,29 @@ export function splitConfiguredAccounts(descriptorId, accountIds, registeredSour
 }
 
 /**
+ * What to do with the accounts one sign-in resolved. A sign-in can cover
+ * several (several workspaces, every network one app connects): when more
+ * than one of them is not a source yet, they are offered as a choice with
+ * every one ticked (`choose`). Otherwise the add goes on with the one new
+ * account, or, when nothing is new, with the first account, which the add
+ * settles like any other (`add`).
+ */
+export function signInAccountsChoice(descriptorId, accountIds, registeredSources) {
+  if (accountIds.length <= 1) return { add: [...accountIds] };
+  const { fresh, configured } = splitConfiguredAccounts(descriptorId, accountIds, registeredSources);
+  if (fresh.length === 0) return { add: [accountIds[0]] };
+  if (fresh.length === 1) return { add: fresh };
+  return {
+    choose: {
+      all: [...accountIds],
+      alreadyAdded: configured.map((row) => row.accountId ?? row.id.slice(descriptorId.length + 1)),
+      newAccounts: fresh,
+      fromSignIn: true,
+    },
+  };
+}
+
+/**
  * Whether the gateway already lists a source of this type for an account, on
  * any device and enabled or not: the CLI add's rule for an added account.
  */
@@ -579,13 +602,26 @@ export function AddSourceFlow({
   const { authState, start: startAuthRun, cancel: cancelAuthRun, reset: resetAuthState } =
     useAuthFlow({
       deviceId,
-      onAccount: (accountId) => {
+      onAccount: (accountId, accountIds) => {
         const ctx = flowContextRef.current;
         if (!ctx.descriptor) return;
+        const choice = signInAccountsChoice(
+          ctx.descriptor.id,
+          accountIds ?? [accountId],
+          registeredSources,
+        );
         // `advanceToAdd` re-sets selectedAccounts internally, so no separate
         // setter call is needed here. Defer so React state settles before we
         // advance the step.
-        setTimeout(() => advanceToAdd(ctx.descriptor, [accountId], ctx.params), 0);
+        setTimeout(() => {
+          if (choice.add) {
+            advanceToAdd(ctx.descriptor, choice.add, ctx.params);
+            return;
+          }
+          setDiscoveredAccounts(choice.choose);
+          setSelectedAccounts(choice.choose.newAccounts);
+          setStep("discover");
+        }, 0);
       },
       onError: () => {
         // AuthStep already renders the error from authState.
@@ -1748,15 +1784,17 @@ function DiscoverStep({ descriptor, discovered, selected, onToggle, onBack, onCo
   if (!discovered) {
     return html`<div class="add-source-loading">${t("sources.add.discovering", { name: descriptor.name })}</div>`;
   }
-  const { newAccounts, alreadyAdded } = discovered;
+  const { newAccounts, alreadyAdded, fromSignIn } = discovered;
   return html`
     <div class="add-source-form">
       <p class="add-source-step-hint">
-        ${newAccounts.length === 0
-          ? t("sources.add.foundNone", { name: descriptor.name })
-          : newAccounts.length === 1
-            ? t("sources.add.foundOne")
-            : t("sources.add.foundMany", { count: newAccounts.length })}
+        ${fromSignIn
+          ? t("sources.add.signInCoversMany", { count: newAccounts.length, name: descriptor.name })
+          : newAccounts.length === 0
+            ? t("sources.add.foundNone", { name: descriptor.name })
+            : newAccounts.length === 1
+              ? t("sources.add.foundOne")
+              : t("sources.add.foundMany", { count: newAccounts.length })}
       </p>
       ${alreadyAdded.length > 0 && html`
         <div class="add-source-alreadyadded">
@@ -1775,7 +1813,7 @@ function DiscoverStep({ descriptor, discovered, selected, onToggle, onBack, onCo
           </label>
         `)}
       </div>
-      ${onAddAnother && html`
+      ${onAddAnother && !fromSignIn && html`
         <button class="add-source-add-another" onClick=${onAddAnother}>
           ${t("sources.add.connectDifferent", { name: descriptor.name })}
         </button>

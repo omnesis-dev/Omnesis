@@ -1196,3 +1196,30 @@ test("mixed catalogue rows keep multi-line loop metadata inside their own clicka
     animations: "disabled",
   });
 });
+
+test("Brain overview settles slow live reads and the parent breadcrumb returns home", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  let pulseRequests = 0;
+  await page.route("**/admin/brain/pulse", async (route) => {
+    pulseRequests++;
+    const response = await route.fetch();
+    // Keep the real gateway response, but deliver it after the 15s poll tick.
+    await new Promise((resolve) => setTimeout(resolve, 18_000));
+    await route.fulfill({ response });
+  });
+  await page.goto(url(`/portal/?token=${encodeURIComponent(token())}`));
+  await expect(page.locator("nav.sidebar-nav")).toBeVisible();
+  await page.goto(url("/portal/debug/brain/runs"));
+  await page.locator(".debug-location a").click();
+  await expect(page).toHaveURL(/\/portal\/debug\/brain\/overview$/);
+  await expect(page.locator(".brain-work-counts dd").first()).not.toHaveText("—", {
+    timeout: 30_000,
+  });
+  await expect(page.locator(".brain-overview-aside [role=status]")).toHaveCount(0);
+  expect(pulseRequests).toBe(1);
+  expect(errors).toEqual([]);
+  await page.screenshot({ path: info.outputPath("brain-overview-loaded.png"), fullPage: true });
+});

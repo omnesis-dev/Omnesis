@@ -243,9 +243,10 @@ describe("Privacy panes, mounted", () => {
     const rows = [...host.querySelectorAll(".privacy-feed-row")];
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain("week 6");
-    // It keeps the chip that says it still needs a decision.
-    expect(rows[0]?.querySelector(".privacy-chip")?.textContent?.trim())
+    // It still says it needs a decision, as a mark in the review colour.
+    expect(rows[0]?.querySelector(".privacy-status--review")?.textContent?.trim())
       .toBe("Needs your review");
+    expect(rows[0]?.querySelector(".privacy-chip")).toBeNull();
   });
 
   test("the status filter narrows the feed and never hides what is waiting on you", async () => {

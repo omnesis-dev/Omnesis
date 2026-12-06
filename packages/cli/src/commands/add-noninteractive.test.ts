@@ -414,7 +414,9 @@ describe("credentials with no terminal", () => {
     credentialItems = [
       { fileKey: "mailco", providerName: "Synth", configured: false, spec: mail.credentials },
     ];
-    mocks.runAuthFlowDetailed.mockResolvedValue({ accountId: "maya@example.com" });
+    mocks.runAuthFlowDetailed.mockResolvedValue({
+      accountIds: ["maya@example.com"],
+    });
     // No account is signed in on the collector yet, so the add signs one in.
     const base = mocks.gatewayJson.getMockImplementation()!;
     mocks.gatewayJson.mockImplementation(async (path: string, init?: RequestInit) =>
@@ -444,7 +446,9 @@ describe("credentials with no terminal", () => {
     credentialItems = [
       { fileKey: "mailco", providerName: "Synth", configured: true, spec: mail.credentials },
     ];
-    mocks.runAuthFlowDetailed.mockResolvedValue({ accountId: "maya@example.com" });
+    mocks.runAuthFlowDetailed.mockResolvedValue({
+      accountIds: ["maya@example.com"],
+    });
     mocks.gatewayJson.mockImplementation(async (path: string) => {
       if (path.startsWith("/admin/credentials")) {
         return { deviceId: studio.id, hostname: "studio.example", items: credentialItems };
@@ -478,7 +482,9 @@ describe("credentials with no terminal", () => {
     expect(refused.message).toContain("--set base_url=");
     expect(refused.message).toContain("--config @file");
 
-    mocks.runAuthFlowDetailed.mockResolvedValue({ accountId: "photos.example.com" });
+    mocks.runAuthFlowDetailed.mockResolvedValue({
+      accountIds: ["photos.example.com"],
+    });
     await runAdd({
       descs: [photos],
       sourceArg: "photos-synth",
@@ -509,6 +515,37 @@ describe("credentials with no terminal", () => {
     mocks.runAuthFlowDetailed.mockResolvedValue({ errorMessage: "denied" });
     const result = await failure(runAdd({ descs: [mail], sourceArg: "mail-synth" }));
     expect(result.exitCode).toBe(EXIT_FAILURE);
+  });
+
+  test("a sign-in that covers several accounts adds every one not already a source", async () => {
+    credentialItems = [
+      { fileKey: "mailco", providerName: "Synth", configured: true, spec: mail.credentials },
+    ];
+    mocks.runAuthFlowDetailed.mockResolvedValue({
+      accountIds: ["north@example.com", "south@example.com", "east@example.com"],
+    });
+    const base = mocks.gatewayJson.getMockImplementation()!;
+    mocks.gatewayJson.mockImplementation(async (path: string, init?: RequestInit) =>
+      path === "/admin/sources/discover" ? { accounts: [] } : base(path, init),
+    );
+    await runAdd({
+      descs: [mail],
+      sourceArg: "mail-synth",
+      sources: [
+        {
+          id: "mail-synth:south@example.com",
+          type: "mail-synth",
+          deviceId: studio.id,
+          enabled: true,
+          members: [studio.id],
+          leaseHolder: null,
+          pushBased: false,
+        },
+      ],
+    });
+    expect(bodies("/admin/sources/add")).toEqual([
+      expect.objectContaining({ accountIds: ["north@example.com", "east@example.com"] }),
+    ]);
   });
 });
 

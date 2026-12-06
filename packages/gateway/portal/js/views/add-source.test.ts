@@ -22,6 +22,7 @@ import {
   memberUpdateOutcome,
   splitConfiguredAccounts,
   shouldValidateParam,
+  signInAccountsChoice,
   tileStateLabel,
   paramHint,
   // @ts-expect-error — sibling .js modules, no .d.ts in the portal tree.
@@ -534,5 +535,41 @@ describe("the line under a settings input", () => {
 
   test("an ordinary field gets no line, rather than an empty one", () => {
     expect(paramHint({ type: "string" })).toBeNull();
+  });
+});
+
+describe("signInAccountsChoice", () => {
+  const row = (accountId: string) => ({ id: `chat-synth:${accountId}`, type: "chat-synth", accountId });
+
+  test("one account goes on as it always did", () => {
+    expect(signInAccountsChoice("chat-synth", ["north"], [])).toEqual({ add: ["north"] });
+    expect(signInAccountsChoice("chat-synth", ["north"], [row("north")])).toEqual({
+      add: ["north"],
+    });
+  });
+
+  test("several new accounts are offered as a choice, naming the ones already added", () => {
+    expect(
+      signInAccountsChoice("chat-synth", ["north", "south", "east"], [row("south")]),
+    ).toEqual({
+      choose: {
+        all: ["north", "south", "east"],
+        alreadyAdded: ["south"],
+        newAccounts: ["north", "east"],
+        fromSignIn: true,
+      },
+    });
+  });
+
+  test("one new account among existing ones is added without a question", () => {
+    expect(signInAccountsChoice("chat-synth", ["north", "south"], [row("north")])).toEqual({
+      add: ["south"],
+    });
+  });
+
+  test("nothing new goes on with the first account, which the add then settles", () => {
+    expect(
+      signInAccountsChoice("chat-synth", ["north", "south"], [row("north"), row("south")]),
+    ).toEqual({ add: ["north"] });
   });
 });

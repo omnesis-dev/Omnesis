@@ -207,8 +207,24 @@ export function privacyStatusDisplay(status) {
   return { label, tone: STATUS_TONE[status] ?? "waiting" };
 }
 
-export function PrivacyStatus({ status }) {
+/**
+ * A status as a row in a list wears it: a small mark in the status's colour
+ * beside the label set in the row's own muted text. A list of rows is read
+ * down, and a filled chip on every one of them turns the page into a wall of
+ * badges; the mark keeps the colour without the weight. `marker` replaces the
+ * dot, for a status still in motion.
+ */
+export function StatusMark({ tone, label, title = undefined, marker = null }) {
+  return html`<span class=${`privacy-status privacy-status--${tone}`} title=${title}>
+    ${marker ?? html`<span class="privacy-status-dot" aria-hidden="true"></span>`}
+    ${label}
+  </span>`;
+}
+
+/** A lifecycle status: a chip on a detail page, a quiet mark on a list row. */
+export function PrivacyStatus({ status, quiet = false }) {
   const display = privacyStatusDisplay(status);
   if (!display) return null;
+  if (quiet) return html`<${StatusMark} tone=${display.tone} label=${display.label} />`;
   return html`<span class=${`privacy-chip privacy-chip--${display.tone}`}>${display.label}</span>`;
 }

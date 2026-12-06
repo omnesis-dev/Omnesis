@@ -28,11 +28,12 @@ import {
 } from "../schemas/subscriptions.js";
 import { parseAnswerCitationsQuery } from "../answer-boundary.js";
 import { scope } from "../scope.js";
+import { appWithoutStepUp, requireStepUp, stepUpRequired } from "../step-up.js";
 import { validateJson } from "../validate.js";
 import { exactJsonResponse, mapAnswerError } from "./agent.js";
 import type { CompilesInFlight } from "../../watch/in-flight-requests.js";
 import type { z } from "zod";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { AuthorWatchRequest, AuthorWatchResult } from "../../watch/authoring.js";
 import type { AnswerService } from "../../privacy/answer-service.js";
 import type { AppEnv, RouteApp } from "./types.js";
@@ -570,13 +571,15 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
         : undefined;
     if (rawStatus && !status) throw new BadRequestError("Invalid approval status.");
     try {
-      return c.json(
-        requireService().listApprovalPage(
+      return c.json({
+        ...requireService().listApprovalPage(
           status,
           limit(c.req.query("limit"), 100),
           c.req.query("cursor") || undefined,
         ),
-      );
+        // Whether approving here will ask for the passkey, for the button to say so.
+        stepUpRequired: stepUpRequired(c) && !appWithoutStepUp(c),
+      });
     } catch (err) {
       return mapError(err);
     }
@@ -599,6 +602,7 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
     requireFeature,
     noStore,
     scope.admin(),
+    watchApprovalStepUp((body) => (body as { decision?: unknown } | null)?.decision === "deny"),
     validateJson(subscriptionApprovalDecisionSchema),
     async (c) => {
       try {
@@ -622,6 +626,8 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
       requireFeature,
       noStore,
       scope.admin(),
+      // Declining only makes the gateway stricter.
+      ...(decision === "approve" ? [watchApprovalStepUp()] : []),
       async (c) => {
         try {
           return c.json({
@@ -734,4 +740,15 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
       }
     },
   );
+}
+
+/**
+ * The passkey step-up for approving a watch an agent asked for: the same
+ * guard as approving a change of a watch's instructions, with a decline
+ * exempt. Apps that did not say they can run the ceremony are exempt too; see
+ * `APP_STEP_UP_HEADER` in step-up.ts.
+ */
+function watchApprovalStepUp(declines?: (body: unknown) => boolean): MiddlewareHandler<AppEnv> {
+  const guard = requireStepUp(declines);
+  return (c, next) => (appWithoutStepUp(c) ? next() : guard(c, next));
 }

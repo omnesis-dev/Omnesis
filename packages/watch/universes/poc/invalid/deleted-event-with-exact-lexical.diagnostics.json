@@ -1,0 +1,14 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "EVENT_OP_UNSUPPORTED",
+      "severity": "error",
+      "path": "/watch/nodes/0/filter/event/0",
+      "message": "A deleted document has only its title left, so an exact lexical recall cannot prove it contained a term. Match the deletion by its title with a judge, or structurally by source, type or metadata.",
+      "details": {
+        "op": "deleted"
+      }
+    }
+  ]
+}

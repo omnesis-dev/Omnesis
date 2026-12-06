@@ -304,4 +304,46 @@ describe("lifecycle receipts", () => {
     ]);
     expect(lines.at(-1)).toMatchObject({ type: "stopped", reason: "denied" });
   });
+
+  it("passes on where a watch's instructions stand and keeps a paused watch's stream open", async () => {
+    const { done, lines } = run([
+      () =>
+        sse([
+          active("c1_0_0"),
+          frame({
+            jsonrpc: "2.0",
+            method: "notifications/events/event",
+            params: {
+              name: "omnesis.watch.lifecycle",
+              eventId: "event-paused",
+              cursor: "c1_1_0",
+              data: {
+                watchId: "watch-1",
+                state: "paused",
+                label: "Planning",
+                reason: "The owner paused it.",
+                instructions: "pending",
+              },
+            },
+          }),
+          frame({
+            jsonrpc: "2.0",
+            method: "notifications/events/event",
+            params: {
+              name: "omnesis.watch.lifecycle",
+              eventId: "event-ended",
+              cursor: "c1_2_0",
+              data: { watchId: "watch-1", state: "ended", label: "Planning" },
+            },
+          }),
+        ]),
+    ]);
+    await done;
+    expect(lines.find((line) => line.state === "paused")).toMatchObject({
+      type: "lifecycle",
+      reason: "The owner paused it.",
+      instructions: "pending",
+    });
+    expect(lines.at(-1)).toMatchObject({ type: "stopped", reason: "ended" });
+  });
 });

@@ -35,7 +35,9 @@ import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
 import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
+import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
+import { createDocumentDeletionsTable } from "./document-deletions.js";
 import type { Db } from "./types.js";
 
 export interface KeyedMigration {
@@ -231,6 +233,20 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "publish watch owner prompts only after privacy policy settlement",
     invalidatesSourceCursors: false,
     up: addWatchApprovalNotificationReadiness,
+  },
+  {
+    key: "2026-12-02-document-deletions",
+    description: "record each document a sync deletes, for readers that hear of it afterwards",
+    invalidatesSourceCursors: false,
+    up(db) {
+      createDocumentDeletionsTable(db);
+    },
+  },
+  {
+    key: "2026-12-06-watch-decision-audit",
+    description: "index owner decisions on watch instruction changes for the Audit page",
+    invalidatesSourceCursors: false,
+    up: createWatchDecisionAuditIndex,
   },
 ];
 

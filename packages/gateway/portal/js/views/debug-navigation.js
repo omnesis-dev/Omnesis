@@ -155,7 +155,7 @@ export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTa
     </nav>
     ${brainVisible && html`<div class="debug-context-bar">
       <p class="debug-location" aria-label=${t("brain.navigation.location")}>
-        ${label !== current.label && html`<span>${label}</span><span aria-hidden="true">/</span>`}
+        ${label !== current.label && html`<a href="/portal/debug/brain/overview" onClick=${(event) => follow(event, "brain/overview")}>${label}</a><span aria-hidden="true">/</span>`}
         <strong>${current.label}</strong>
       </p>
       ${status}

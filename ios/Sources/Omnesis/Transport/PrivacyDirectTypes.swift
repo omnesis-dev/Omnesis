@@ -28,6 +28,9 @@ public struct DirectAuditSessionSummary: Decodable, Equatable, Hashable, Sendabl
     public let createdAt: Int64
     public let lastEventAt: Int64
     public let eventCount: Int
+    /// The app the session's caller signed in from, the name its logo is drawn
+    /// from. Nil from a gateway that predates it and for token callers.
+    public let clientName: String?
 
     public init(
         id: String,
@@ -40,7 +43,8 @@ public struct DirectAuditSessionSummary: Decodable, Equatable, Hashable, Sendabl
         heuristicKey: String,
         createdAt: Int64,
         lastEventAt: Int64,
-        eventCount: Int
+        eventCount: Int,
+        clientName: String? = nil
     ) {
         self.id = id
         self.ownerId = ownerId
@@ -53,6 +57,7 @@ public struct DirectAuditSessionSummary: Decodable, Equatable, Hashable, Sendabl
         self.createdAt = createdAt
         self.lastEventAt = lastEventAt
         self.eventCount = eventCount
+        self.clientName = clientName
     }
 }
 

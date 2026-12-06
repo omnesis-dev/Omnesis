@@ -106,6 +106,21 @@ data class StatusSnapshot(
     val supportsDeviceKeyBinding: Boolean
         get() = speaks(DEVICE_KEY_BINDING, DEVICE_KEY_BINDING_VERSION)
 
+    /**
+     * The gateway can confirm a request it refused with 428 `STEP_UP_REQUIRED` on its own page,
+     * opened from the app (`POST /admin/step-up/page`, see `GatewayStepUp`).
+     */
+    val appStepUp: Boolean
+        get() = speaks("appStepUp", 1)
+
+    /**
+     * Approving a watch request should tell the gateway this app runs the passkey step-up
+     * (`X-Omnesis-App-Step-Up`): the gateway guards watch approvals and this app can confirm on its
+     * page. Absent on gateways that predate the guard, which then see an older app's requests.
+     */
+    val watchApprovalStepUp: Boolean
+        get() = appStepUp && speaks("watchApprovalStepUp", 1)
+
     /** Whether the capability [name] advertises a version range that includes [version]. */
     private fun speaks(name: String, version: Int): Boolean {
         val range = ((capabilities as? JsonObject)?.get(name) as? JsonObject) ?: return false

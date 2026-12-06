@@ -31,6 +31,7 @@ import {
   formatPrivacyDate,
   formatPrivacyTimeOfDay,
   privacyDateTimeAttribute,
+  StatusMark,
 } from "../shared/privacy-vocabulary.js";
 
 const DIRECT_SESSION_LIMIT = 50;
@@ -68,7 +69,7 @@ export function DirectSessionRow({ session, onOpen, showKind = false }) {
     <span class="privacy-feed-main">
       <span class="privacy-feed-question"><span class="privacy-feed-asker"><${CallerMark} caller=${session} size=${14} class="privacy-feed-device" />${agentName}</span></span>
       <span class="privacy-feed-meta">
-        ${showKind ? html`<span class="privacy-chip privacy-chip--unknown" title="Direct tools read raw data without privacy review.">Direct · unreviewed</span>` : null}
+        ${showKind ? html`<${StatusMark} tone="unknown" label="Direct · unreviewed" title="Direct tools read raw data without privacy review." />` : null}
         <span>${sessionLabel(session)}</span>
         <span>${session.eventCount} ${session.eventCount === 1 ? "call" : "calls"}</span>
         ${!session.explicitKey

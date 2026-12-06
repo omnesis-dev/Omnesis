@@ -29,8 +29,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Activity is the landing section: a held answer is decided here, in place, and
- * everything else is one flat row per exchange.
+ * Audit is the landing section: a held answer is decided here, in place, and everything else is
+ * one flat row per event on the timeline.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -105,6 +105,7 @@ class PrivacyActivityUiTest {
                 loading = false,
                 exchanges = listOf(pending, shared, failed),
             ),
+            kind = AuditKind.ANSWERS,
         )
 
         compose.onNodeWithText("All 2")
@@ -132,10 +133,11 @@ class PrivacyActivityUiTest {
                 loading = false,
                 exchanges = listOf(shared),
             ),
+            kind = AuditKind.ANSWERS,
         )
 
         compose.onNodeWithText("Not shared 0").performClick()
-        compose.onNodeWithText("No matching activity").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("No matching activity loaded").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Nothing has left this machine").assertDoesNotExist()
     }
 
@@ -146,6 +148,7 @@ class PrivacyActivityUiTest {
                 loading = false,
                 exchanges = listOf(unknown),
             ),
+            kind = AuditKind.ANSWERS,
         )
 
         compose.onNodeWithText("Failed 1").performClick()
@@ -156,7 +159,7 @@ class PrivacyActivityUiTest {
     }
 
     @Test
-    fun activityAndDayLabelsAreAccessibilityHeadings() {
+    fun dayLabelsAreAccessibilityHeadings() {
         showPrivacy(
             state = PrivacyUiState(
                 loading = false,
@@ -164,7 +167,6 @@ class PrivacyActivityUiTest {
             ),
         )
 
-        compose.onNodeWithText("Recent activity").assert(isHeading())
         compose.onNodeWithText("DATE UNKNOWN").performScrollTo().assert(isHeading())
     }
 
@@ -195,7 +197,7 @@ class PrivacyActivityUiTest {
         )
 
         // Only the pinned card shows the question; the feed below is empty.
-        compose.onNodeWithText("Nothing has left this machine").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("No activity recorded").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -210,11 +212,11 @@ class PrivacyActivityUiTest {
                     paginationError = IllegalStateException("fictional page failure"),
                 ),
             ),
-            onLoadMoreExchanges = { retries += 1 },
+            onLoadOlder = { if (AuditSource.ANSWER in it) retries += 1 },
         )
 
-        compose.onNodeWithText("Couldn't load older activity.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Retry loading older activity").performScrollTo().performClick()
+        compose.onNodeWithText("Couldn't load older activity", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Load older activity").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, retries) }
         compose.onNodeWithText("Retry", useUnmergedTree = true).assertDoesNotExist()
     }
@@ -232,7 +234,7 @@ class PrivacyActivityUiTest {
         )
 
         compose.onNodeWithText("Retry").assertIsDisplayed()
-        compose.onNodeWithText("Couldn't load older activity.").assertDoesNotExist()
+        compose.onNodeWithText("Couldn't load older activity", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -248,14 +250,16 @@ class PrivacyActivityUiTest {
         )
 
         compose.onNodeWithText("Nothing has left this machine").assertDoesNotExist()
-        compose.onNodeWithText("Couldn't load older activity.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("No matching activity loaded").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Couldn't load older activity", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     private fun showPrivacy(
         state: PrivacyUiState,
         onApprove: (String) -> Unit = {},
         onDeny: (String) -> Unit = {},
-        onLoadMoreExchanges: () -> Unit = {},
+        onLoadOlder: (Collection<AuditSource>) -> Unit = {},
+        kind: AuditKind = AuditKind.ALL,
     ) {
         compose.setContent {
             OmnesisTheme(darkTheme = false) {
@@ -266,7 +270,8 @@ class PrivacyActivityUiTest {
                     onRetry = {},
                     onApprove = onApprove,
                     onDeny = onDeny,
-                    onLoadMoreExchanges = onLoadMoreExchanges,
+                    onLoadOlder = onLoadOlder,
+                    initialKind = kind,
                 )
             }
         }

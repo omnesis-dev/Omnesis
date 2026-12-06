@@ -77,6 +77,18 @@ describe("the two times on a firing", () => {
     store.close();
   });
 
+  it("reads one firing's noticed time by its identity, falling back to its own time", () => {
+    const store = new WatchStateStore();
+    // A forced or timer firing carries a negative sequence the journal never held.
+    store.recordFiring("w-1", -3, "timer", "k:0", SUBJECT_TIME, {}, NOTICED, []);
+    store.recordFiring("w-1", 12, "event_changed", "k:1", SUBJECT_TIME, {}, null, []);
+
+    expect(store.firingNoticedAt("w-1", -3, "timer", "k:0")).toBe(NOTICED);
+    expect(store.firingNoticedAt("w-1", 12, "event_changed", "k:1")).toBe(SUBJECT_TIME);
+    expect(store.firingNoticedAt("w-1", 12, "event_changed", "k:2")).toBeNull();
+    store.close();
+  });
+
   it("records the absence honestly when the caller has no moment to give", () => {
     // A null says "not recorded". A clock read here would invent one, and this
     // package deliberately reads none — a replay of the same journal has to

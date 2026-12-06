@@ -721,13 +721,17 @@ describe("a connection's watches under the privacy policy, and their firings", (
       60_000,
     );
 
+    // The feed shows the firing's delivery once. The agent asking about it is
+    // its Answer, which the Answer audit links to the firing, so the feed adds
+    // no second "handled" row for the same act.
     const { items } = await harness.gatewayJson<{
-      items: Array<{ kind: string; outcome?: string; watchId?: string }>;
+      items: Array<{ kind: string; outcome?: string; watchId?: string; firingId?: string }>;
     }>("/admin/watch/agents/activity?limit=50");
     expect(items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ kind: "outcome", outcome: "handled", watchId: allowedId }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ kind: "delivery", firingId })]),
+    );
+    expect(items.filter((item) => item.kind === "outcome" && item.outcome === "handled")).toEqual(
+      [],
     );
   }, 300_000);
 

@@ -8,6 +8,7 @@ import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringsDto
 import dev.omnesis.android.transport.dto.WatchListDto
 import dev.omnesis.android.transport.dto.WatchRecordDto
+import dev.omnesis.android.transport.dto.WatchAgentActivityPage
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.getPrivateJson
@@ -74,6 +75,21 @@ class WatchesClient(private val http: GatewayHttp) {
         if (disclosure is JsonNull) return null
         return LENIENT.decodeFromJsonElement(WatchDisclosureDto.serializer(), disclosure)
     }
+
+    /**
+     * `GET /admin/watch/agents/activity` — what connected agents did with watches and what Omnesis
+     * delivered to them, newest first, one cursor page at a time. A gateway with Watches off, or
+     * one that predates the activity ledger, answers 404; the caller reads that as no activity
+     * to show, never as a failure.
+     */
+    suspend fun agentActivity(limit: Int = 50, cursor: String? = null): WatchAgentActivityPage =
+        http.getPrivateJson(
+            listOf("admin", "watch", "agents", "activity"),
+            buildMap {
+                put("limit", limit.coerceIn(1, 200).toString())
+                cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
+            },
+        )
 
     private suspend fun readWatch(watchId: String): WatchDetailDto =
         http.getPrivateJson(listOf("admin", "watch", "watches", watchId))

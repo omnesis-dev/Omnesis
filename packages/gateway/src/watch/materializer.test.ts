@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 
 import { ANALYTICS_STREAM_COLUMN } from "@omnesis/source-sdk";
+import { deleteDocuments, deleteDocumentsByIds } from "../data/repositories/DocumentRepository.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { createIndexDatabase } from "../indexer/db.js";
 import { Materializer, type JournalTableSchema } from "./materializer.js";
@@ -241,6 +242,34 @@ describe("a document whose people have not settled", () => {
     expect(event.payload.people, "the journal did not carry the resolved people").toEqual([
       { personId: SELF, role: "recipient", isSelf: true },
       { personId: ALICE, role: "sender", isSelf: false },
+    ]);
+  });
+
+  it("keeps a role resolution linked nobody to, so the event still says the message had a sender", async () => {
+    // A no-reply address identifies nobody, so resolution links no sender. The
+    // message was still sent by someone who is not the owner, and a watch for
+    // mail from anyone else has to be able to see that.
+    const after = projection({
+      people: [
+        { role: "sender", personId: null },
+        { role: "recipient", personId: null },
+        { role: "recipient", personId: null },
+      ],
+    });
+    insertDocument(after, true);
+    insertPerson(SELF, "Self", true);
+    link(after.id, SELF, "recipient");
+    queue.pushDocument(upserted(after, null));
+
+    const result = await build().drain();
+    expect(result.documents).toBe(1);
+
+    const [event] = store.read(0, 10);
+    if (event?.kind !== "doc.event") throw new Error("expected a document event");
+    expect(event.payload.degraded, "a settled document was marked degraded").toBeUndefined();
+    expect(event.payload.people, "the unlinked sender was dropped from the event").toEqual([
+      { personId: SELF, role: "recipient", isSelf: true },
+      { personId: null, role: "sender", isSelf: false },
     ]);
   });
 
@@ -1079,5 +1108,88 @@ describe("the keyset sweeps", () => {
     expect(sweep).toHaveLength(1);
     expect(sweep[0]).toMatch(/SEARCH documents USING INDEX idx_documents_updated_at_id/);
     expect(sweep[0]).not.toMatch(/TEMP B-TREE/);
+  });
+});
+
+describe("a document a sync deleted", () => {
+  /** A settled, journaled message from someone else, and the drain that saw it. */
+  async function journaled(): Promise<{ after: DocumentProjection; materializer: Materializer }> {
+    const after = projection();
+    insertDocument(after, true);
+    insertPerson(SELF, "Self", true);
+    insertPerson(ALICE, "Maya Reeves", false);
+    link(after.id, ALICE, "sender");
+    link(after.id, SELF, "recipient");
+    queue.pushDocument(upserted(after, null));
+    const materializer = build();
+    await materializer.drain();
+    return { after, materializer };
+  }
+
+  it("is journaled as it last stood, with the people it had", async () => {
+    const { after, materializer } = await journaled();
+
+    expect(deleteDocuments(db, "google", "gmail", ["msg-1"])).toEqual([after.id]);
+    const result = await materializer.drain();
+    expect(result.deleted).toBe(1);
+    expect(result.idle, "a drain that journaled a deletion called itself idle").toBe(false);
+
+    const events = store.read(0, 10);
+    const event = events[events.length - 1];
+    if (event?.kind !== "doc.event") throw new Error("expected a document event");
+    expect(event.payload).toMatchObject({
+      op: "deleted",
+      docId: after.id,
+      sourceId: "gmail",
+      providerId: "google",
+      documentType: "email",
+      title: "Spring works — revised quote",
+      changedFields: [],
+      contentChanged: false,
+    });
+    // The people cascade away with the document, so the record made in the
+    // deleting transaction is the only place they could have come from.
+    expect(event.payload.people).toEqual(
+      expect.arrayContaining([
+        { personId: SELF, role: "recipient", isSelf: true },
+        { personId: ALICE, role: "sender", isSelf: false },
+      ]),
+    );
+    expect(event.payload.metadata, "an undeclared field reached the journal").not.toHaveProperty(
+      "secretsNobodyDeclared",
+    );
+  });
+
+  it("is journaled once, whichever delete removed it", async () => {
+    const { after, materializer } = await journaled();
+
+    expect(deleteDocumentsByIds(db, [after.id])).toEqual([after.id]);
+    expect((await materializer.drain()).deleted).toBe(1);
+    expect((await materializer.drain()).deleted, "the same deletion was journaled twice").toBe(0);
+    expect(
+      store.read(0, 10).filter((e) => e.kind === "doc.event" && e.payload.op === "deleted"),
+    ).toHaveLength(1);
+  });
+
+  it("is not replayed into a journal that starts afterwards", async () => {
+    const after = projection();
+    insertDocument(after, true);
+    deleteDocumentsByIds(db, [after.id]);
+
+    // The journal's first pass only marks where the record stands.
+    const materializer = build();
+    expect((await materializer.drain()).deleted).toBe(0);
+    expect((await materializer.drain()).deleted).toBe(0);
+    expect(store.count()).toBe(0);
+  });
+
+  it("says nothing when a whole source is removed", async () => {
+    const { materializer } = await journaled();
+    const before = store.count();
+
+    // The owner rearranging the corpus, not a source reporting an item gone.
+    db.prepare("DELETE FROM documents WHERE source_id = ?").run("gmail");
+    expect((await materializer.drain()).deleted).toBe(0);
+    expect(store.count()).toBe(before);
   });
 });

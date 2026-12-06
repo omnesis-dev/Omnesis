@@ -157,6 +157,45 @@ afterEach(() => {
   cleanupDb(dbPath);
 });
 
+describe("GET /admin/auth-flows/:id/events", () => {
+  async function readAll(response: Response): Promise<string> {
+    // Bounded so a stream that never ends fails the test instead of hanging it.
+    return Promise.race([
+      response.text(),
+      new Promise<string>((_, reject) =>
+        setTimeout(() => reject(new Error("the event stream stayed open")), 2_000),
+      ),
+    ]);
+  }
+
+  test("a flow that already completed replays its ending and closes the stream", async () => {
+    const flow = startFlow("awaiting-user");
+    authFlows.ingestEvent(flow.id, {
+      type: "complete",
+      ok: true,
+      accountId: "team-north",
+      accountIds: ["team-north", "team-south"],
+    });
+    const response = await app.request(`/admin/auth-flows/${flow.id}/events`, {
+      headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
+    });
+    const body = await readAll(response);
+    expect(body).toContain('"type":"complete"');
+    expect(body).toContain('"accountIds":["team-north","team-south"]');
+  });
+
+  test("a flow that already failed replays its failure and closes the stream", async () => {
+    const flow = startFlow("awaiting-user");
+    authFlows.ingestEvent(flow.id, { type: "complete", ok: false, error: "Sign-in declined" });
+    const response = await app.request(`/admin/auth-flows/${flow.id}/events`, {
+      headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
+    });
+    const body = await readAll(response);
+    expect(body).toContain('"ok":false');
+    expect(body).toContain("Sign-in declined");
+  });
+});
+
 describe("POST /admin/auth-flows", () => {
   test("cancellation wins over success arriving while its collector command is in flight", async () => {
     const flow = startFlow("awaiting-user");

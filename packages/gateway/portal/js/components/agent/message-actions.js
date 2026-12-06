@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 /** Context actions shared by transcript messages and the pending user bubble. */
@@ -47,14 +48,14 @@ export function MessageActions({ text, action, children }) {
       await navigator.clipboard.writeText(text);
       setError("");
     } catch {
-      setError("Could not copy. Select the message text and copy it manually.");
+      setError(t("agent.messageActions.copyError"));
     }
   }
   return html`<div
     ref=${root}
     class="agent-message-actions"
     tabindex="0"
-    aria-label="Message actions"
+    aria-label=${t("agent.messageActions.ariaLabel")}
     aria-haspopup="menu"
     onContextMenu=${open}
     onKeyDown=${(event) => {
@@ -93,7 +94,7 @@ export function MessageActions({ text, action, children }) {
           }}
         >
           <button type="button" class="row-action-item" role="menuitem" onClick=${copy}>
-            Copy
+            ${t("agent.messageActions.copy")}
           </button>
           ${action
             ? html`<button

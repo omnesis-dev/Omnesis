@@ -3,20 +3,14 @@
 
 /**
  * Where a connected app's watch sends its firings, and what became of the
- * latest ones: sent, received, handled by an agent, or given up on. The owner
- * can send a test through the route from here, and give the watch a hook of
- * its own that takes its firings before any other route.
+ * latest ones: sent, received, handled by an agent, or given up on — the
+ * words Delivery settings and each firing's row use.
  *
- * Only a watch a connected app keeps has this section; the gateway sends
+ * Only a watch a connected app keeps has a delivery block; the gateway sends
  * `delivery: null` for every other watch.
  */
 
-import { html } from "htm/preact";
-
 import { formatPrivacyDate } from "../shared/privacy-vocabulary.js";
-import { WatchHookPanel } from "./watch-hook.js";
-import { WatchInstructionsPanel } from "./watch-instructions.js";
-import { WatchFiringEstimate } from "./firing-estimate.js";
 
 /** One sentence naming where a watch's firings go. */
 export function watchRouteText(route) {
@@ -119,41 +113,4 @@ export function routeTestSummary(test) {
       .map((result) => `${result.host} did not accept it${result.failure ? `: ${result.failure}` : ""}`)
       .join(" · "),
   };
-}
-
-export function WatchDeliverySection({
-  watchId = null,
-  delivery,
-  onTest = null,
-  testing = false,
-  showSettings = true,
-  test = null,
-  testError = null,
-  onHookChanged = () => {},
-}) {
-  if (!delivery) return null;
-  const summary = routeTestSummary(test);
-  // A watch's own hook has its Send test in its panel below, which also tries
-  // a suspended hook.
-  const canTest = onTest && (delivery.route?.kind === "webhook" || delivery.route?.kind === "hook");
-  return html`<section class="privacy-section watch-delivery">
-    <header class="privacy-section-head"><h2>Delivery</h2></header>
-    <p class="watch-settings-description">${watchRouteText(delivery.route)}</p>
-    <${WatchFiringEstimate} estimate=${delivery.firingEstimate} watchId=${watchId} />
-    ${canTest
-      ? html`<div class="watch-delivery-test">
-          <button type="button" class="btn-secondary" disabled=${testing} onClick=${onTest}>
-            ${testing ? "Sending test…" : "Send test"}
-          </button>
-          ${summary
-            ? html`<span class=${`privacy-item-status ${summary.tone}`} role="status">${summary.text}</span>`
-            : null}
-          ${testError ? html`<span class="privacy-item-status error" role="alert">${testError}</span>` : null}
-        </div>`
-      : null}
-    ${watchId && showSettings ? html`<div class="watch-delivery-settings">
-      <${WatchHookPanel} watchId=${watchId} onChanged=${onHookChanged} />
-      <${WatchInstructionsPanel} watchId=${watchId} />
-    </div>` : null}
-  </section>`;
 }
