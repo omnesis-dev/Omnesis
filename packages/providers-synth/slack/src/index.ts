@@ -46,7 +46,9 @@ export default defineProvider<Record<string, never>>({
   credentialState: () => Promise.resolve({ status: "connected" as const }),
   sources: rest.sources.map((entry) => ({
     ...entry,
-    contract: undefined,
+    // The double drives its own cursor; only the real source's output
+    // revision is inherited, so its documents carry the real build's version.
+    contract: { outputRevision: entry.contract?.outputRevision },
     config: undefined,
     params: undefined,
     supportedPlatforms: undefined,
