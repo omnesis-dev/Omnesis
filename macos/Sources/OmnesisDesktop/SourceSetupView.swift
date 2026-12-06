@@ -1,0 +1,491 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import CoreImage.CIFilterBuiltins
+import SwiftUI
+
+/// One page per source type: its icon and name, one group of fields or one sign-in step, and one
+/// primary action. Problems are a status card with the one action that fixes them.
+struct SourceSetupView: View {
+    @Environment(DesktopStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State var flow: DesktopSourceFlow
+
+    private var preparing: Bool {
+        !flow.complete && !flow.descriptor.hasCompanionGuide && flow.descriptorDeviceId != flow.deviceId
+    }
+
+    private var computer: String {
+        DesktopSourceText.computer(
+            flow.deviceId, devices: store.devices, localId: flow.api.connection.collectorDeviceId, hosts: flow.advertisedHosts
+        )
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                DesktopPageHeader(
+                    title: title,
+                    subtitle: flow.complete ? nil : flow.descriptor.description,
+                    icon: AnyView(DesktopIdentityIcon(art: flow.descriptor.art, size: 40)),
+                    accessory: { EmptyView() }
+                )
+                if flow.complete {
+                    completed
+                } else {
+                    if flow.advertisedHosts.count > 1, flow.canChooseHost, flow.auth == nil, !flow.descriptor.hasCompanionGuide {
+                        hostPicker
+                    }
+                    step
+                }
+                ForEach(Array(flow.notices.enumerated()), id: \.offset) { _, notice in
+                    DesktopStatusCard(kind: .off, title: notice.title, message: notice.detail)
+                }
+                if flow.error != nil, !flow.complete { failure }
+                if flow.needsDescriptorReview {
+                    Button("Review the updated settings") { Task { await flow.reviewUpdatedSettings() } }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-review-updated-settings")
+                }
+                if flow.busy, flow.error == nil {
+                    HStack(spacing: DesktopDesignTokens.Space.small) {
+                        ProgressView().controlSize(.small)
+                        Text("Connecting…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    }.accessibilityElement(children: .combine).accessibilityIdentifier("source-setup-progress")
+                }
+            }
+            .frame(maxWidth: DesktopDesignTokens.Layout.formWidth, alignment: .leading)
+            .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+            .padding(.vertical, DesktopDesignTokens.Space.section)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .background(DesktopTheme.canvas)
+        .navigationTitle(flow.descriptor.name)
+        .disabled(store.api !== flow.api)
+        .onAppear {
+            let context = store.apiContext
+            flow.isCurrentAPI = { [weak owner = store, weak api = flow.api, weak context] in
+                api != nil && owner?.api === api && context?.isCurrent == true
+            }
+        }
+        .onChange(of: store.api.map(ObjectIdentifier.init)) {
+            if store.api !== flow.api { flow.invalidatePresentation()
+                dismiss()
+            }
+        }
+        // Gets the chosen computer ready by itself, and tries again while the page stays open.
+        .task(id: flow.deviceId) {
+            while !Task.isCancelled, preparing {
+                await flow.prepareSelectedDevice()
+                guard preparing else { return }
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            }
+        }
+        .environment(\.openURL, OpenURLAction { url in
+            store.openBrowser(url)
+            return .handled
+        })
+        .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh(includeHistory: false, reportFailure: false) } } }
+        .onDisappear { Task { await flow.cancel() } }
+        .desktopPage(item: Binding(get: { flow.pendingMove }, set: { flow.pendingMove = $0 })) { pending in
+            DesktopSourceMoveConfirmation(flow: flow, pending: pending).environment(store)
+        }
+    }
+
+    private var title: String {
+        let name = flow.descriptor.name
+        if flow.complete { return "\(name) is connected" }
+        if flow.movingSource != nil { return "Move \(name)" }
+        if flow.isRepair { return "Sign in to \(name) again" }
+        return "Connect \(name)"
+    }
+
+    // MARK: - Steps
+
+    @ViewBuilder private var step: some View {
+        if flow.descriptor.hasCompanionGuide {
+            SourceCompanionGuideView(descriptor: flow.descriptor, openLink: { store.openBrowser($0) }, openPortal: { store.openPortal() })
+        } else if flow.needsAccess, flow.descriptorDeviceId == flow.deviceId, flow.descriptor.permissionRequirements?.isEmpty != true {
+            DesktopCollectionAccessCard(
+                flow: flow.access,
+                requirements: flow.descriptor.permissionRequirements,
+                sourceName: flow.descriptor.name,
+                art: flow.descriptor.art,
+                computer: computer,
+                local: flow.deviceId == flow.api.connection.collectorDeviceId,
+                proceed: { await flow.continueAfterAccess() },
+                chooseFolder: { flow.needsAccess = false },
+                continueUnverified: { await flow.tryCollectionToCheckAccess() }
+            )
+        } else if preparing {
+            DesktopLoadingRows(count: 2)
+        } else if flow.needsCredentials {
+            SourceCredentialsView(flow: flow)
+        } else if let auth = flow.auth {
+            SourceSignInStep(flow: flow, auth: auth)
+        } else if !flow.accounts.isEmpty {
+            accountChooser
+        } else {
+            form
+        }
+    }
+
+    private var hostPicker: some View {
+        DesktopRowGroup {
+            HStack {
+                Text("Read from").font(DesktopDesignTokens.Typography.body.weight(.medium))
+                Spacer()
+                Picker("Read from", selection: Binding(get: { flow.deviceId }, set: { flow.selectHost($0) })) {
+                    ForEach(flow.advertisedHosts) { host in
+                        Text(DesktopSourceText.computer(
+                            host.id, devices: store.devices, localId: flow.api.connection.collectorDeviceId, hosts: flow.advertisedHosts
+                        )).tag(host.id)
+                    }
+                }.labelsHidden().fixedSize().accessibilityIdentifier("source-setup-computer")
+            }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+        }
+    }
+
+    @ViewBuilder private var form: some View {
+        let params = flow.descriptor.params ?? []
+        if !params.isEmpty {
+            SourceFieldGroup {
+                ForEach(params) { param in
+                    SourceParameterField(
+                        param: param,
+                        value: binding(flow.params, key: param.name) { flow.params = $0 },
+                        allowsFilePicker: flow.deviceId == flow.api.connection.collectorDeviceId
+                    )
+                }
+            }
+        }
+        Button(primaryLabel) { Task { await flow.begin() } }
+            .buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("source-setup-continue")
+    }
+
+    private var primaryLabel: String {
+        guard flow.descriptor.hasAuthFlow else { return "Connect" }
+        return "Sign in with \(flow.descriptor.provider?.name ?? flow.descriptor.name)"
+    }
+
+    @ViewBuilder private var accountChooser: some View {
+        DesktopSection(title: flow.accounts.count == 1 ? "Account found" : "Choose the accounts to connect") {
+            DesktopRowGroup {
+                ForEach(Array(flow.accounts.enumerated()), id: \.element) { index, account in
+                    if index > 0 { DesktopRowSeparator() }
+                    Toggle(isOn: Binding(get: { flow.selectedAccounts.contains(account) }, set: { selected in
+                        if selected { flow.selectedAccounts.insert(account) } else { flow.selectedAccounts.remove(account) }
+                    })) {
+                        HStack(spacing: DesktopDesignTokens.Space.medium) {
+                            DesktopIdentityIcon(art: flow.descriptor.art, size: 20)
+                            Text(account == "local" ? computer : account).font(DesktopDesignTokens.Typography.body)
+                        }
+                    }
+                    .toggleStyle(.checkbox)
+                    .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+                }
+            }
+        }
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            Button("Connect") { Task { await flow.add() } }
+                .buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+                .disabled(flow.selectedAccounts.isEmpty)
+            if flow.canAuthenticateAnotherAccount {
+                Button("Use another account") { Task { await flow.authenticateAnotherAccount() } }.buttonStyle(.link)
+            }
+        }
+    }
+
+    private var completed: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            DesktopStatusCard(
+                kind: .ready,
+                title: flow.keptPausedAfterMove ? "Moved and still paused" : "Collecting now",
+                message: flow.keptPausedAfterMove
+                    ? "Resume it from Sources when you’re ready."
+                    : "New items appear in your library as Omnesis reads them."
+            ) {
+                Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+            }.accessibilityIdentifier("source-setup-added")
+        }
+    }
+
+    // MARK: - Failure
+
+    private var failure: some View {
+        let recovery = SourceSetupRecovery(flow: flow)
+        return VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            DesktopStatusCard(kind: .failed, title: recovery.title, message: nil)
+                .accessibilityIdentifier("source-auth-attention")
+                .accessibilityLabel(recovery.title)
+            Text(flow.error ?? "").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("source-setup-error")
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                if let primary = recovery.primary { recoveryButton(primary, primary: true) }
+                if let secondary = recovery.secondary { recoveryButton(secondary, primary: false) }
+                Spacer()
+                if flow.auth != nil {
+                    Button("Cancel sign-in") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
+                        .accessibilityIdentifier("source-cancel-sign-in")
+                }
+            }
+        }
+    }
+
+    private func recoveryButton(_ action: SourceSetupRecovery.Action, primary: Bool) -> some View {
+        Button(action.label) {
+            Task {
+                switch action {
+                case .signIn: await flow.retry()
+                case .credentials: await flow.reviewCredentials()
+                case .registration: await flow.add()
+                case .anotherAccount: await flow.authenticateAnotherAccount()
+                }
+            }
+        }
+        .buttonStyle(DesktopButtonStyle(primary: primary))
+        .accessibilityIdentifier(action.identifier)
+    }
+
+    private func binding(_ values: [String: String], key: String, update: @escaping ([String: String]) -> Void) -> Binding<String> {
+        Binding(get: { values[key] ?? "" }, set: { value in var next = values
+            next[key] = value
+            update(next)
+        })
+    }
+}
+
+/// What a failed setup step offers: at most one primary fix and one quieter alternative.
+struct SourceSetupRecovery {
+    enum Action: Equatable {
+        case signIn, credentials, registration, anotherAccount
+
+        var label: String {
+            switch self {
+            case .signIn: "Try again"
+            case .credentials: "Check your access key"
+            case .registration: "Try again"
+            case .anotherAccount: "Use another account"
+            }
+        }
+
+        var identifier: String {
+            switch self {
+            case .signIn: "source-recovery-sign-in"
+            case .credentials: "source-recovery-credentials"
+            case .registration: "source-recovery-registration"
+            case .anotherAccount: "source-recovery-account"
+            }
+        }
+    }
+
+    let title: String
+    let primary: Action?
+    let secondary: Action?
+
+    @MainActor init(flow: DesktopSourceFlow) {
+        let failedSignIn = flow.auth?.state == "error"
+        var offered: [Action] = []
+        if !flow.needsDescriptorReview {
+            if failedSignIn, flow.canRetryAuthentication { offered.append(.signIn) }
+            if failedSignIn, flow.descriptor.credentials != nil { offered.append(.credentials) }
+            if flow.offersRegistrationRetry { offered.append(.registration) }
+        }
+        let another = flow.offersAnotherAccountAfterFailure
+        primary = offered.first ?? (another && !flow.needsDescriptorReview ? .anotherAccount : nil)
+        secondary = another && primary != .anotherAccount ? .anotherAccount : nil
+        title = flow.auth?.state == "completed" ? "Couldn’t finish connecting \(flow.descriptor.name)"
+            : flow.auth != nil ? "Sign-in didn’t finish" : "Couldn’t connect \(flow.descriptor.name)"
+    }
+}
+
+/// The sign-in step: one instruction, one action, and a quiet line while Omnesis waits.
+struct SourceSignInStep: View {
+    @Environment(DesktopStore.self) private var store
+    let flow: DesktopSourceFlow
+    let auth: AuthSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            if auth.state == "completed", flow.error == nil {
+                DesktopStatusCard(kind: .ready, title: "Signed in", message: "Adding it to your library…")
+                    .accessibilityIdentifier("source-auth-complete")
+            } else if auth.state != "error" {
+                content
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let widget = auth.widget {
+            SourceWidgetView(flow: flow, widget: widget)
+        } else if let challenge = auth.pendingChallenge?.challenge, challenge.kind == "widget",
+                  let renderer = challenge.renderer, let payload = challenge.payload {
+            SourceWidgetView(flow: flow, widget: AuthSnapshot.Widget(kind: renderer, payload: payload))
+        } else if let pending = auth.pendingChallenge {
+            challengeView(pending)
+        } else {
+            legacy
+        }
+        if flow.error == nil {
+            Button("Cancel sign-in") { Task { await flow.cancel() } }.buttonStyle(.link)
+                .accessibilityIdentifier("source-cancel-sign-in")
+        }
+    }
+
+    @ViewBuilder private func challengeView(_ pending: AuthSnapshot.Pending) -> some View {
+        let challenge = pending.challenge
+        SourceFieldGroup {
+            Text(challenge.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+            if let instructions = challenge.instructions {
+                Text(.init(instructions)).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if challenge.via == "loopback", flow.deviceId != flow.api.connection.collectorDeviceId {
+                Text("This sign-in finishes on the computer that collects this source. Finish it there, or paste the link you end up on below.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let data = challenge.data { QRCodeView(payload: data) }
+            if let schema = challenge.schema {
+                ForEach(schema.keys.sorted(), id: \.self) { name in
+                    if let field = schema[name] {
+                        SourceChallengeField(field: field, value: binding(name))
+                    }
+                }
+            }
+            ForEach(challenge.fields ?? []) { param in
+                SourceParameterField(param: param, value: binding(param.name), allowsFilePicker: false)
+            }
+            if pending.expectsAnswer, challenge.kind == "code" || challenge.kind == "redirect" {
+                let label = challenge.kind == "code" ? "Confirmation code" : "Link from your browser"
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                    SecureField(label, text: binding(challenge.kind == "code" ? "code" : "url"))
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(label).accessibilityIdentifier("source-auth-answer")
+                }
+            }
+        }
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            if let url = challenge.url {
+                Button(pending.expectsAnswer ? "Open in browser" : "Continue in browser") { store.openBrowser(url) }
+                    .buttonStyle(DesktopButtonStyle(primary: !pending.expectsAnswer))
+            }
+            if pending.expectsAnswer, ["redirect", "code", "fields"].contains(challenge.kind) {
+                Button("Continue") { Task { await flow.submitAnswer() } }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+            } else if challenge.kind != "widget", flow.error == nil {
+                waiting(challenge.url != nil ? "Waiting for you to finish in your browser…" : "Waiting for confirmation…")
+            }
+        }
+    }
+
+    @ViewBuilder private var legacy: some View {
+        if auth.authUrl != nil || auth.qrData != nil || flow.descriptor.acceptsAuthCode == true {
+            SourceFieldGroup {
+                if let message = auth.message {
+                    Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                }
+                if let data = auth.qrData { QRCodeView(payload: data) }
+                if flow.descriptor.acceptsAuthCode == true {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Link from your browser or confirmation code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                            .accessibilityIdentifier("source-legacy-auth-answer-label")
+                        SecureField("Link from your browser or confirmation code", text: binding("code"))
+                            .textFieldStyle(.roundedBorder).accessibilityIdentifier("source-legacy-auth-answer")
+                    }
+                }
+            }
+        }
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            if let url = auth.authUrl {
+                Button("Continue in browser") { store.openBrowser(url) }
+                    .buttonStyle(DesktopButtonStyle(primary: flow.descriptor.acceptsAuthCode != true))
+            }
+            if flow.descriptor.acceptsAuthCode == true {
+                Button("Continue") { Task { await flow.submitLegacyCode() } }.buttonStyle(DesktopButtonStyle(primary: true))
+            } else if flow.error == nil {
+                waiting(auth.authUrl != nil ? "Waiting for you to finish in your browser…" : "Waiting for confirmation…")
+            }
+        }
+    }
+
+    private func waiting(_ text: String) -> some View {
+        HStack(spacing: DesktopDesignTokens.Space.small) {
+            ProgressView().controlSize(.small)
+            Text(text).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+        }.accessibilityElement(children: .combine).accessibilityIdentifier("source-auth-waiting")
+    }
+
+    private func binding(_ key: String) -> Binding<String> {
+        Binding(get: { flow.answer[key] ?? "" }, set: { value in flow.answer[key] = value })
+    }
+}
+
+/// One quiet surface holding a step's fields.
+struct SourceFieldGroup<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) { content() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(DesktopDesignTokens.Space.regular)
+            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+    }
+}
+
+struct SourceParameterField: View {
+    let param: DesktopDescriptor.Param
+    @Binding var value: String
+    let allowsFilePicker: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(param.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+            if param.type == "secret" { SecureField(param.placeholder ?? "", text: $value).accessibilityLabel(param.label) }
+            else if param.type == "select" {
+                Picker(param.label, selection: $value) {
+                    Text("Choose…").tag("")
+                    ForEach(param.options ?? []) { option in Text(option.label).tag(option.value) }
+                }.labelsHidden().fixedSize()
+            } else {
+                HStack {
+                    TextField(param.placeholder ?? "", text: $value).accessibilityLabel(param.label)
+                    if param.type == "path", allowsFilePicker {
+                        Button("Choose…") {
+                            let panel = NSOpenPanel()
+                            panel.canChooseDirectories = param.mustExist != "file"
+                            panel.canChooseFiles = param.mustExist != "directory"
+                            if panel.runModal() == .OK, let url = panel.url { value = url.path }
+                        }.buttonStyle(DesktopButtonStyle())
+                    }
+                }
+            }
+            if let help = param.help {
+                Text(help).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }.textFieldStyle(.roundedBorder)
+    }
+}
+
+struct QRCodeView: View {
+    let payload: String
+    var body: some View {
+        if let image {
+            Image(nsImage: image).interpolation(.none).resizable().frame(width: 220, height: 220)
+                .padding(14).background(.white).clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityLabel("Scan this code with the app you are connecting")
+        }
+    }
+
+    private var image: NSImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(payload.utf8)
+        guard let output = filter.outputImage,
+              let cgImage = CIContext().createCGImage(output, from: output.extent) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: output.extent.width, height: output.extent.height))
+    }
+}

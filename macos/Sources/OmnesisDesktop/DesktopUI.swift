@@ -12,6 +12,8 @@ import SwiftUI
 struct DesktopPage<Accessory: View, Content: View>: View {
     let title: String
     var subtitle: String?
+    /// An identity icon beside the title, for a page about one thing (a source, a device).
+    var icon: AnyView?
     var width: CGFloat = DesktopDesignTokens.Layout.generalWidth
     var scrolls = true
     @ViewBuilder var accessory: () -> Accessory
@@ -19,7 +21,7 @@ struct DesktopPage<Accessory: View, Content: View>: View {
 
     var body: some View {
         let stack = VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
-            DesktopPageHeader(title: title, subtitle: subtitle, accessory: accessory)
+            DesktopPageHeader(title: title, subtitle: subtitle, icon: icon, accessory: accessory)
             content()
         }
         .frame(maxWidth: width, alignment: .leading)
@@ -39,11 +41,12 @@ extension DesktopPage where Accessory == EmptyView {
     init(
         title: String,
         subtitle: String? = nil,
+        icon: AnyView? = nil,
         width: CGFloat = DesktopDesignTokens.Layout.generalWidth,
         scrolls: Bool = true,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        self.init(title: title, subtitle: subtitle, width: width, scrolls: scrolls, accessory: { EmptyView() }, content: content)
+        self.init(title: title, subtitle: subtitle, icon: icon, width: width, scrolls: scrolls, accessory: { EmptyView() }, content: content)
     }
 }
 

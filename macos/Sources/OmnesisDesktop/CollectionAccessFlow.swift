@@ -31,7 +31,7 @@ extension DesktopAPI {
                   of: "^[a-f0-9]{64}$",
                   options: .regularExpression
               ) != nil else {
-            throw DesktopAPIError.message("The access check returned a different source or computer. Check again before continuing.")
+            throw DesktopAPIError.message("The access check answered for a different source or computer. Omnesis checks again.")
         }
         return result
     }
@@ -125,7 +125,7 @@ final class DesktopCollectionAccessFlow {
                     return
                 }
                 state = .unavailable
-                failure = "Access could not be checked on the selected computer. Keep it awake and connected, then check again."
+                failure = "Omnesis can’t check access on that computer right now. Keep it awake and connected; Omnesis keeps checking."
             }
         }
         request = pending

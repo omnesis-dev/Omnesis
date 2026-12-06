@@ -166,6 +166,8 @@ struct DesktopSource: Decodable, Identifiable {
     let dormantHosts: [String]?
     let joinCandidates: [String]?
     let lastSyncedAt: String?
+    /// The resync modes the gateway offers for this source; absent from a gateway that predates them.
+    let resyncModes: [String]?
 
     struct ArchivedDevice: Decodable, Identifiable {
         let deviceId: String
@@ -221,6 +223,8 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
     let icon: Icon?
     /// The provider's noun for one item ("emails", "messages").
     let unitName: String?
+    /// Which count headlines this source: "documents" or "analytics"; absent, the count heuristic decides.
+    let primaryCount: String?
 
     struct Icon: Decodable, Equatable {
         let imageDataUri: String?

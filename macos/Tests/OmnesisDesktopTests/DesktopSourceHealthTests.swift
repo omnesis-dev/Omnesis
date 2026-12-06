@@ -81,7 +81,7 @@ final class DesktopSourceHealthTests: XCTestCase {
         XCTAssertNil(flow.flowId)
     }
 
-    func testUnverifiedCollectionStatesOfferOnlyReadOnlyStatusChecks() async throws {
+    func testUnconfirmedCollectionStatesOfferNoStatusButton() async throws {
         let source = try JSONDecoder().decode(DesktopSource.self, from: Data(
             #"{"id":"invented:example","type":"invented","accountId":"Example account","enabled":true,"deviceId":"local"}"#.utf8
         ))
@@ -93,7 +93,6 @@ final class DesktopSourceHealthTests: XCTestCase {
         ]
         for (name, state, current) in cases {
             let status = try state.map { try health(#"{"sourceId":"invented:example","state":"\#($0)"}"#) }
-            var checks = 0
             var signIns = 0
             var accessReviews = 0
             try await DesktopSnapshotRenderer.render(
@@ -104,25 +103,26 @@ final class DesktopSourceHealthTests: XCTestCase {
                     devices: [],
                     canSignIn: true,
                     reviewAccess: { _ in accessReviews += 1 },
-                    checkStatus: { checks += 1 },
                     signIn: { _ in signIns += 1 }
-                ),
-                name: "source-status-\(name)", size: CGSize(width: 420, height: 260)
+                ).padding(24),
+                name: "source-status-\(name)", size: CGSize(width: 480, height: 200)
             ) { hosting in
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains(
-                    "Omnesis hasn’t confirmed collection status yet. Your saved information is kept.",
-                    in: hosting
-                ))
-                let before = checks
-                try DesktopAccessibilityDriver.press("source-check-status-invented:example", in: hosting)
-                XCTAssertEqual(checks, before + 1)
+                XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-health-invented:example", in: hosting))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check status", in: hosting))
+                let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter { $0.accessibilityRole() == .button }
+                XCTAssertTrue(buttons.isEmpty, "An unconfirmed state offers nothing to press")
+                if status == nil || !current {
+                    XCTAssertTrue(try DesktopAccessibilityDriver.contains(
+                        "Omnesis hasn’t heard from the computer collecting it yet.", in: hosting
+                    ))
+                }
                 XCTAssertEqual(signIns, 0)
                 XCTAssertEqual(accessReviews, 0)
             }
         }
     }
 
-    func testUnknownStateRetainsCurrentStructuredAccessRecoveryBesideStatusCheck() async throws {
+    func testUnknownStateKeepsStructuredAccessRecovery() async throws {
         let source = try JSONDecoder().decode(DesktopSource.self, from: Data(
             #"{"id":"invented:example","type":"invented","accountId":"Example account","enabled":true,"deviceId":"local"}"#.utf8
         ))
@@ -131,7 +131,6 @@ final class DesktopSourceHealthTests: XCTestCase {
                 #"{"sourceId":"invented:example","deviceId":"local","state":"future-state","remediation":{"summary":"Review the source folder","steps":[],"access":{"status":"denied","checkedAt":"2026-01-01T00:00:00Z","scopeDigest":"invented-scope","target":"unverified"}}}"#
             )
         var reviews = 0
-        var checks = 0
         try await DesktopSnapshotRenderer.render(
             DesktopSourceHealthView(
                 source: source,
@@ -139,35 +138,30 @@ final class DesktopSourceHealthTests: XCTestCase {
                 current: true,
                 devices: [],
                 canSignIn: false,
+                localId: "local",
                 reviewAccess: { device in XCTAssertEqual(device, "local")
                     reviews += 1
                 },
-                checkStatus: { checks += 1 },
                 signIn: { _ in XCTFail("Access recovery is not sign-in") }
-            ),
-            name: "source-status-unknown-access-recovery", size: CGSize(width: 420, height: 340)
+            ).padding(24),
+            name: "source-status-unknown-access-recovery", size: CGSize(width: 480, height: 220)
         ) { hosting in
-            let review = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: hosting).first {
-                $0.accessibilityLabel() == "Review collection access for Example account on Another device"
-            })
+            let review = try DesktopAccessibilityDriver.element("source-access-invented:example-local", in: hosting)
+            XCTAssertEqual(review.accessibilityLabel(), "Give access on This Mac")
             let before = reviews
             XCTAssertTrue(review.accessibilityPerformPress())
             XCTAssertEqual(reviews, before + 1)
-            let previous = checks
-            try DesktopAccessibilityDriver.press("source-check-status-invented:example", in: hosting)
-            XCTAssertEqual(checks, previous + 1)
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Collection access needs attention", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Needs permission", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check status", in: hosting))
         }
     }
 
-    func testPausedHistoricalAndUnavailableWithoutReaderNeverOfferACollectionMutation() async throws {
+    func testPausedHistoricalAndUnreportedSourcesNeverOfferACollectionMutation() async throws {
         for (name, enabled, members) in [("paused", false, "[\"local\"]"), ("historical", true, "[]"), ("no-reader", true, "[\"local\"]")] {
             let source = try JSONDecoder().decode(DesktopSource.self, from: Data(
                 "{\"id\":\"invented:example\",\"type\":\"invented\",\"accountId\":\"Example account\",\"enabled\":\(enabled),\"deviceId\":\"local\",\"members\":\(members),\"archived\":\(name == "historical")}"
                     .utf8
             ))
-            var checks = 0
-            let checkStatus: (() -> Void)? = name == "no-reader" ? nil : { checks += 1 }
             try await DesktopSnapshotRenderer.render(
                 DesktopSourceHealthView(
                     source: source,
@@ -175,25 +169,21 @@ final class DesktopSourceHealthTests: XCTestCase {
                     current: false,
                     devices: [],
                     canSignIn: true,
-                    checkStatus: checkStatus,
                     signIn: { _ in XCTFail("No sign-in is requested by unknown status") }
-                ),
-                name: "source-status-\(name)", size: CGSize(width: 420, height: 260)
+                ).padding(24),
+                name: "source-status-\(name)", size: CGSize(width: 480, height: 200)
             ) { hosting in
-                XCTAssertEqual(checks, 0)
-                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check status", in: hosting))
-                if name == "paused" {
+                let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter { $0.accessibilityRole() == .button }
+                XCTAssertTrue(buttons.isEmpty)
+                switch name {
+                case "paused":
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains("Paused", in: hosting))
-                    XCTAssertFalse(try DesktopAccessibilityDriver.contains(
-                        "Omnesis hasn’t confirmed collection status yet. Your saved information is kept.",
-                        in: hosting
-                    ))
-                } else if name == "historical" {
-                    XCTAssertTrue(try DesktopAccessibilityDriver.contains("Historical data", in: hosting))
-                } else {
+                    XCTAssertTrue(try DesktopAccessibilityDriver.contains("Nothing new is collected until you resume it.", in: hosting))
+                case "historical":
+                    XCTAssertTrue(try DesktopAccessibilityDriver.contains("History only", in: hosting))
+                default:
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains(
-                        "Omnesis hasn’t confirmed collection status yet. Your saved information is kept.",
-                        in: hosting
+                        "Omnesis hasn’t heard from the computer collecting it yet.", in: hosting
                     ))
                 }
             }
@@ -264,9 +254,9 @@ final class DesktopSourceHealthTests: XCTestCase {
             ).padding(24),
             name: "source-contextual-sign-in-ambiguous", size: CGSize(width: 520, height: 340)
         ) { hosting in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Another device: Sign-in needed", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Example second computer: Sign-in needed", in: hosting))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Example desktop: Sign-in needed", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Another computer", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Example second computer", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Example desktop", in: hosting))
             let repairActions = try DesktopAccessibilityDriver.elements(in: hosting).filter {
                 ($0.accessibilityIdentifier() ?? "").hasPrefix("source-reauth-")
             }

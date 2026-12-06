@@ -163,7 +163,7 @@ final class DesktopSourceHealthMonitor {
                 onUpdate?()
             } catch {
                 guard !Task.isCancelled, generation == requestGeneration else { return }
-                failure = "Could not refresh collection status. Check your connection, then refresh."
+                failure = "Omnesis can’t reach your library right now. It keeps trying."
                 onUpdate?()
             }
             do { try await Task.sleep(for: refreshInterval) } catch { return }

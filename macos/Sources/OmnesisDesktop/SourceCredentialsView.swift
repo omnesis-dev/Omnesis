@@ -3,58 +3,74 @@
 
 import SwiftUI
 
+/// The provider's own access key: a short guided walk-through when the provider declares one,
+/// then the fields, then one primary action.
 struct SourceCredentialsView: View {
     @Bindable var flow: DesktopSourceFlow
     @Environment(DesktopStore.self) private var store
     var body: some View {
         if let spec = flow.descriptor.credentials {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-                Text("Account access").font(DesktopDesignTokens.Typography.section).accessibilityAddTraits(.isHeader)
-                if let wizard = spec.wizard {
-                    Text(wizard.intro)
-                    Text(wizard.why).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    Text("About \(wizard.estMinutes) minutes").font(DesktopDesignTokens.Typography.metadata)
-                        .foregroundStyle(DesktopTheme.secondary)
-                    if flow.credentialsStep < wizard.steps.count {
-                        let step = wizard.steps[flow.credentialsStep]
-                        Text("Step \(flow.credentialsStep + 1) of \(wizard.steps.count)").font(DesktopDesignTokens.Typography.metadata)
+                if let wizard = spec.wizard, flow.credentialsStep < wizard.steps.count {
+                    let step = wizard.steps[flow.credentialsStep]
+                    SourceFieldGroup {
+                        if flow.credentialsStep == 0 {
+                            Text(wizard.intro).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                            Text(wizard.why).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text("Step \(flow.credentialsStep + 1) of \(wizard.steps.count) · about \(wizard.estMinutes) min")
+                            .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                         Text(step.title).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        Text(.init(flow.expand(step.body))).textSelection(.enabled)
+                        Text(.init(flow.expand(step.body))).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: DesktopDesignTokens.Space.medium) {
                         if step.kind == "open-url", let url = step.url {
-                            Button("Open in browser") { store.openBrowser(url) }
+                            Button("Open in browser") { store.openBrowser(url) }.buttonStyle(DesktopButtonStyle())
                         }
-                        HStack {
-                            if flow.credentialsStep > 0 { Button("Back") { flow.credentialsStep -= 1 } }
-                            Button("Continue") { flow.credentialsStep += 1 }.buttonStyle(DesktopButtonStyle(primary: true))
-                        }
-                    } else { fields(spec) }
-                } else { fields(spec) }
+                        Spacer()
+                        if flow.credentialsStep > 0 { Button("Back") { flow.credentialsStep -= 1 }.buttonStyle(DesktopButtonStyle()) }
+                        Button("Next") { flow.credentialsStep += 1 }.buttonStyle(DesktopButtonStyle(primary: true))
+                            .keyboardShortcut(.defaultAction)
+                    }
+                } else {
+                    fields(spec)
+                }
             }
         }
     }
 
     @ViewBuilder private func fields(_ spec: DesktopDescriptor.Credentials) -> some View {
-        Text("Paste the values from your provider. Omnesis sends them securely to the selected device.")
-            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-        ForEach(spec.fields) { field in
-            VStack(alignment: .leading, spacing: 6) {
-                Text(field.label + (field.required == false ? " (optional)" : ""))
-                if field.secret == true {
-                    SecureField(flow.expand(field.placeholder ?? field.label), text: binding(field.name))
-                        .accessibilityLabel(field.label)
-                        .accessibilityHint(field.required == false ? "Optional" : "Required")
-                } else {
-                    TextField(flow.expand(field.placeholder ?? field.label), text: binding(field.name))
-                        .accessibilityLabel(field.label)
-                        .accessibilityHint(field.required == false ? "Optional" : "Required")
-                }
-                if let hint = field
-                    .patternHint { Text(hint).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary) }
-            }.textFieldStyle(.roundedBorder)
+        SourceFieldGroup {
+            Text("Paste the values from your provider. Omnesis keeps them on the computer that collects this source.")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(spec.fields) { field in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(field.label + (field.required == false ? " (optional)" : ""))
+                        .font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                    if field.secret == true {
+                        SecureField(flow.expand(field.placeholder ?? ""), text: binding(field.name))
+                            .accessibilityLabel(field.label)
+                            .accessibilityHint(field.required == false ? "Optional" : "Required")
+                    } else {
+                        TextField(flow.expand(field.placeholder ?? ""), text: binding(field.name))
+                            .accessibilityLabel(field.label)
+                            .accessibilityHint(field.required == false ? "Optional" : "Required")
+                    }
+                    if let hint = field.patternHint {
+                        Text(hint).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    }
+                }.textFieldStyle(.roundedBorder)
+            }
         }
-        HStack {
-            if let wizard = spec.wizard, !wizard.steps.isEmpty { Button("Back") { flow.credentialsStep = wizard.steps.count - 1 } }
-            Button("Connect account") { Task { await flow.continueCredentials() } }.buttonStyle(DesktopButtonStyle(primary: true))
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            Spacer()
+            if let wizard = spec.wizard, !wizard.steps.isEmpty {
+                Button("Back") { flow.credentialsStep = wizard.steps.count - 1 }.buttonStyle(DesktopButtonStyle())
+            }
+            Button("Connect") { Task { await flow.continueCredentials() } }.buttonStyle(DesktopButtonStyle(primary: true))
+                .keyboardShortcut(.defaultAction)
         }
     }
 
@@ -68,7 +84,7 @@ struct SourceChallengeField: View {
     @Binding var value: String
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(field.label)
+            Text(field.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
             switch field.kind {
             case "secret": SecureField(field.placeholder ?? field.label, text: $value).accessibilityLabel(field.label)
             case "boolean": Toggle(field.label, isOn: Binding(get: { value == "true" }, set: { value = $0 ? "true" : "false" }))
