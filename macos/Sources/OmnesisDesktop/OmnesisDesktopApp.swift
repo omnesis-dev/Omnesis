@@ -63,7 +63,13 @@ struct DesktopRootView: View {
     }
 
     private var accessIssues: [DesktopCollectionAccessIssue] {
-        DesktopCollectionAccessIssue.resolve(sources: store.sources, devices: store.devices, statuses: accessHealth.statuses)
+        DesktopCollectionAccessIssue.resolve(
+            sources: store.sources,
+            devices: store.devices,
+            statuses: accessHealth.statuses,
+            descriptors: store.descriptors,
+            localId: store.api?.connection.collectorDeviceId
+        )
     }
 
     var body: some View {
@@ -103,7 +109,7 @@ struct DesktopRootView: View {
             } else if let issue = accessIssues.first {
                 DesktopStatusStrip(
                     kind: .attention,
-                    text: "\(issue.account) needs your permission on \(issue.computer)",
+                    text: issue.message,
                     actionTitle: issue.target == nil ? "Open Sources" : "Give Access",
                     identifier: "access-issue"
                 ) {

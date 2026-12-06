@@ -5,14 +5,26 @@ import Foundation
 
 struct DesktopCollectionAccessIssue: Identifiable {
     let sourceId: String
-    let account: String
+    /// The source's name as people know it, from its descriptor.
+    let name: String
     let computer: String
     let target: DesktopAccessTarget?
     var id: String {
         sourceId + ":" + (target?.deviceId ?? "unverified")
     }
 
-    static func resolve(sources: [DesktopSource], devices: [DesktopDevice], statuses: [String: DesktopSourceHealth]) -> [Self] {
+    /// Plain banner text, e.g. "Notes needs your permission on this Mac".
+    var message: String {
+        "\(name) needs your permission on \(computer == "This Mac" ? "this Mac" : computer)"
+    }
+
+    static func resolve(
+        sources: [DesktopSource],
+        devices: [DesktopDevice],
+        statuses: [String: DesktopSourceHealth],
+        descriptors: [DesktopDescriptor] = [],
+        localId: String? = nil
+    ) -> [Self] {
         sources.sorted { $0.id < $1.id }.flatMap { source -> [Self] in
             let policy = DesktopSourceActionPolicy(source: source, devices: devices)
             guard source.enabled, !policy.historical, let report = statuses[source.id] else { return [] }
@@ -30,8 +42,8 @@ struct DesktopCollectionAccessIssue: Identifiable {
                 ) }
                 return Self(
                     sourceId: source.id,
-                    account: source.accountId,
-                    computer: candidate.flatMap { id in devices.first(where: { $0.id == id })?.name } ?? "the collection computer",
+                    name: descriptors.first(where: { $0.id == source.type })?.name ?? "A source",
+                    computer: candidate.map { DesktopSourceText.computer($0, devices: devices, localId: localId) } ?? "another computer",
                     target: target
                 )
             }

@@ -45,6 +45,19 @@ final class CollectionAccessIssueTests: XCTestCase {
         XCTAssertEqual(issues.first?.computer, "Example library Mac")
     }
 
+    func testBannerNamesTheSourceAndComputerInPlainWords() throws {
+        let descriptor = try JSONDecoder().decode(
+            DesktopDescriptor.self,
+            from: Data(#"{"id":"invented","name":"Invented Notes","description":"","hasAuthFlow":false,"hasDiscover":false}"#.utf8)
+        )
+        let remote = try DesktopCollectionAccessIssue.resolve(
+            sources: sources(), devices: devices(), statuses: statuses(), descriptors: [descriptor], localId: "local"
+        )
+        XCTAssertEqual(remote.first?.message, "Invented Notes needs your permission on Example library Mac")
+        let unknown = try DesktopCollectionAccessIssue.resolve(sources: sources(), devices: devices(), statuses: statuses())
+        XCTAssertFalse(unknown.first?.message.contains("Fictional notebook") ?? true, "Account keys never appear in the banner")
+    }
+
     func testPausedSourcesDoNotRequestUnneededPermissionRecovery() throws {
         XCTAssertTrue(try DesktopCollectionAccessIssue.resolve(sources: sources(enabled: false), devices: devices(), statuses: statuses())
             .isEmpty)
