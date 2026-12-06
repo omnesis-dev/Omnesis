@@ -226,14 +226,14 @@ struct DesktopAILocalModelsPage: View {
                 }.disabled(busy != nil)
             } else {
                 Button(busy == entry.id ? "Starting…" : "Download") {
-                    model.context?.run { _ in await download(entry) }
+                    model.context?.run { _ in await startDownload(entry) }
                 }.disabled(busy != nil)
             }
         }
         .accessibilityIdentifier("ai-local-" + entry.id)
     }
 
-    private func download(_ entry: CatalogEntry) async {
+    private func startDownload(_ entry: CatalogEntry) async {
         busy = entry.id
         defer { busy = nil }
         do { try await model.download(entry) } catch is CancellationError {} catch {
