@@ -76,13 +76,12 @@ struct GatewayConnectionStatus: Equatable {
                 diagnostic: status.lastError
             )
         case .available, .unknown:
-            var explanation = "The gateway can't be reached right now. Omnesis keeps trying automatically."
             let sustained = status.failedAttemptsOnNetwork >= Self.sustainedFailureAttempts
-            if sustained {
-                explanation += " Check that the gateway is running. Away from home, connect Tailscale on this phone"
-                    + " and the gateway. If this pairing uses a home-network address or the gateway's address changed, use Fix"
-                    + " connection to re-pair."
-            }
+            let explanation = sustained
+                ? "Omnesis keeps trying, but the gateway hasn't answered for a while. Check that it's running and,"
+                + " away from home, that Tailscale is on for this phone and the gateway. If this phone was paired with"
+                + " a home-network address or the gateway's address changed, use Fix connection."
+                : "The gateway can't be reached right now. Omnesis keeps trying automatically."
             self.init(
                 title: "Reconnecting to gateway",
                 tone: .progress,

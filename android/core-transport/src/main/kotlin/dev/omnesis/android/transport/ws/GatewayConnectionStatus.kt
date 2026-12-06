@@ -52,14 +52,18 @@ data class GatewayConnectionStatus(
                     diagnostic = state.lastError,
                 )
             }
-            val base = "The gateway can't be reached right now. Omnesis keeps trying automatically."
-            val advice = " Check that the gateway is running. Away from home, connect Tailscale on this phone and " +
-                "the gateway. If this pairing uses a home-network address or the gateway's address changed, use Fix connection to re-pair."
             val sustained = state.failedAttemptsOnNetwork >= SUSTAINED_FAILURE_ATTEMPTS
+            val explanation = if (sustained) {
+                "Omnesis keeps trying, but the gateway hasn't answered for a while. Check that it's running and, " +
+                    "away from home, that Tailscale is on for this phone and the gateway. If this phone was paired with " +
+                    "a home-network address or the gateway's address changed, use Fix connection."
+            } else {
+                "The gateway can't be reached right now. Omnesis keeps trying automatically."
+            }
             return GatewayConnectionStatus(
                 title = "Reconnecting to gateway",
                 tone = Tone.PROGRESS,
-                explanation = if (sustained) base + advice else base,
+                explanation = explanation,
                 diagnostic = state.lastError,
                 offersRecovery = sustained,
             )
@@ -69,7 +73,7 @@ data class GatewayConnectionStatus(
             DeviceSocket.FailureKind.AUTHENTICATION -> GatewayConnectionStatus(
                 title = "Authentication failed",
                 tone = Tone.WARNING,
-                explanation = "The gateway rejected this device's pairing. Re-pair from Settings to continue.",
+                explanation = "The gateway rejected this device's pairing. Re-pair to continue.",
                 diagnostic = state.message,
                 offersRecovery = true,
             )

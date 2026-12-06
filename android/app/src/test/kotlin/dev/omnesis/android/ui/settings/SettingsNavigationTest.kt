@@ -194,7 +194,7 @@ class SettingsNavigationTest {
         }
 
         compose.onNodeWithText("Edit").assertDoesNotExist()
-        compose.onNodeWithText("Change").performClick()
+        compose.onNodeWithText("Change address").performClick()
         compose.onNodeWithText("Gateway address changed?").assertIsDisplayed()
         compose.onNodeWithText("Edit address").assertDoesNotExist()
         compose.onNodeWithText("Re-pair").performClick()

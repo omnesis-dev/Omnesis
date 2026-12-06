@@ -552,7 +552,7 @@ private fun UrlEditor(
             if (editable) {
                 TextButton(onClick = { draft = currentUrl; error = null; onEditingChange(true) }) { Text("Edit", color = c.accent) }
             } else {
-                TextButton(onClick = onChange) { Text("Change", color = c.accent) }
+                TextButton(onClick = onChange) { Text("Change address", color = c.accent) }
             }
         }
     } else {

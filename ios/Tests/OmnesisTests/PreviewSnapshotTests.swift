@@ -625,7 +625,7 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     /// Settings for a phone whose gateway moved: the address row offers
-    /// "Change" for a system-trusted pairing, and a connection that has failed
+    /// "Change address" for a system-trusted pairing, and a connection that has failed
     /// for a while carries "Fix connection". Then the confirmation home shows
     /// once re-pairing succeeds.
     func testGatewayAddressRecovery() {

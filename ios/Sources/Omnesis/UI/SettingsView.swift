@@ -772,7 +772,7 @@ extension SettingsView {
                         // A system-trusted address is changed by re-pairing, so
                         // its button explains that rather than opening an editor
                         // whose save would be refused.
-                        Button(pairing.tlsMode == .system ? "Change" : "Edit") {
+                        Button(pairing.tlsMode == .system ? "Change address" : "Edit") {
                             if pairing.tlsMode == .system {
                                 showGatewayRecovery = true
                             } else {
