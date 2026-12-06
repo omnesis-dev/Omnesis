@@ -15,13 +15,15 @@ function prompts(choice?: string[]) {
   } as unknown as typeof import("@clack/prompts");
 }
 
-const existing = (accountId: string): AdminSourceEntry =>
-  ({
-    id: `chat-synth:${accountId}`,
-    type: "chat-synth",
-    accountId,
-    deviceId: "dev-1",
-  }) as AdminSourceEntry;
+const existing = (accountId: string): AdminSourceEntry => ({
+  id: `chat-synth:${accountId}`,
+  type: "chat-synth",
+  deviceId: "dev-1",
+  enabled: true,
+  members: ["dev-1"],
+  leaseHolder: null,
+  pushBased: false,
+});
 
 describe("accountsFromSignIn", () => {
   beforeEach(() => {

@@ -535,9 +535,12 @@ describe("credentials with no terminal", () => {
         {
           id: "mail-synth:south@example.com",
           type: "mail-synth",
-          accountId: "south@example.com",
           deviceId: studio.id,
-        } as AdminSourceEntry,
+          enabled: true,
+          members: [studio.id],
+          leaseHolder: null,
+          pushBased: false,
+        },
       ],
     });
     expect(bodies("/admin/sources/add")).toEqual([
