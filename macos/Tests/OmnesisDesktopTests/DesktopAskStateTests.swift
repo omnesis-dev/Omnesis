@@ -4,6 +4,7 @@
 import AppKit
 import DesktopCore
 import Foundation
+import Omnesis
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
@@ -125,6 +126,10 @@ private final class DesktopChatScrollObservationCapture: @unchecked Sendable {
 
 @MainActor
 final class DesktopAskStateTests: XCTestCase {
+    /// How long a state wait may take before it fails. Every wait returns as soon as its state holds, so this only
+    /// bounds a failure; it is generous because hosted Intel runners lay out several times slower.
+    private static let stateDeadline: Duration = .seconds(15)
+
     func testLocalWheelTimingRejectsZeroAndUnrepresentableUptime() {
         for value in [0.0, -1, .nan, .infinity, Double(UInt64.max) / 1_000_000_000] {
             XCTAssertThrowsError(try DesktopScrollInput.EventTiming.nanoseconds(from: value))
@@ -182,13 +187,21 @@ final class DesktopAskStateTests: XCTestCase {
     private func runJumpViewportScenario(instrumented: Bool, naturalBottomOnly: Bool = false) async throws {
         let variant = naturalBottomOnly ? "natural-bottom" : instrumented ? "instrumented" : "plain"
         let chat = DesktopChat()
-        chat.rows = (0 ..< 30).map { index in
-            DesktopChat.Row(
-                id: "fixture-row-\(index)",
-                role: "assistant",
-                text: "Fictional project note \(index). This invented paragraph describes a draft, its review, and the next planning step. It contains enough text to exercise real wrapping and scrolling."
-            )
+        let paragraph = "This invented paragraph describes a draft, its review, and the next planning step. It contains enough text to exercise real wrapping and scrolling."
+        var history: [ChatMessage] = []
+        for index in 0 ..< 15 {
+            history.append(.user(parts: [.text("Fictional question \(index)")]))
+            history.append(.assistant(parts: [.text("Fictional project note \(index). \(paragraph)")]))
         }
+        await chat.engine.applyHostedSession(CreateSessionResponse(
+            sessionId: "fixture-session", model: "fictional-scripted", backend: "fixture", title: "Fictional notes", messages: history
+        ))
+        /// The newest answer is still being written, so its text can grow while the reader scrolls.
+        func stream(_ delta: String) async {
+            await chat.engine.receiveHostedEvent(.textDelta(sessionId: "fixture-session", messageId: "fixture-live", delta: delta))
+        }
+        await chat.engine.receiveHostedEvent(.messageStart(sessionId: "fixture-session", messageId: "fixture-live"))
+        await stream("Fictional project note 15. \(paragraph)")
         let observation = DesktopChatScrollObservationCapture()
         let sink: (@Sendable (DesktopChatScrollObservation) -> Void)? = if instrumented {
             { @Sendable (value: DesktopChatScrollObservation) in observation.observe(value) }
@@ -297,7 +310,7 @@ final class DesktopAskStateTests: XCTestCase {
         func wait(_ stage: String, until: ContinuousClock.Instant? = nil, _ predicate: () -> Bool) async throws {
             reachedAtDeadline = nil
             try writeFacts("before-" + stage)
-            let deadline = until ?? ContinuousClock.now + .seconds(3)
+            let deadline = until ?? ContinuousClock.now + Self.stateDeadline
             while !predicate(), ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -394,18 +407,21 @@ final class DesktopAskStateTests: XCTestCase {
             let height = clip.bounds.height
             changes.reset(height)
             if naturalBottomOnly {
-                let tail = try XCTUnwrap(chat.rows.indices.last)
                 for cycle in 0 ..< 2 {
-                    chat.rows[tail].text += " Additional fictional draft text arrives while an earlier note is being read. It must not move the reader away from that note."
+                    await stream(
+                        " Additional fictional draft text arrives while an earlier note is being read. It must not move the reader away from that note."
+                    )
                     try await Task.sleep(for: .milliseconds(100))
-                    var deadline = ContinuousClock.now + .seconds(3)
+                    var deadline = ContinuousClock.now + Self.stateDeadline
                     try await waitForAccurateGeometry("natural-first-growth-\(cycle)", until: deadline)
                     try await wait("natural-end-after-first-growth-\(cycle)", until: deadline, isAtEnd)
                     growthSerial += 1
                     let fragment = "Fictional stream fragment \(growthSerial)"
-                    chat.rows[tail].text += " \(fragment). More response text follows the latest note. The native end target must remain visible as the paragraph grows and wraps across additional lines."
+                    await stream(
+                        " \(fragment). More response text follows the latest note. The native end target must remain visible as the paragraph grows and wraps across additional lines."
+                    )
                     try await Task.sleep(for: .milliseconds(100))
-                    deadline = ContinuousClock.now + .seconds(3)
+                    deadline = ContinuousClock.now + Self.stateDeadline
                     try await waitForAccurateGeometry("natural-stream-growth-\(cycle)", until: deadline)
                     try await wait("natural-end-after-stream-growth-\(cycle)", until: deadline, isAtEnd)
                     XCTAssertLessThanOrEqual(remainingToEnd(), 44)
@@ -432,12 +448,21 @@ final class DesktopAskStateTests: XCTestCase {
                     return !liveBaseline.liveClipped && !current.liveClipped && priorBegan == priorEnded &&
                         began > priorBegan && ended > priorEnded && began == ended
                 }
-                try await DesktopScrollInput.scrollUp(scroll, in: window, evidence: "ask-state-\(variant)-scroll-\(gestureSerial)")
-                try await wait("physical-top-and-jump-after-local-wheel-cycle-\(cycle)") {
-                    let atTop = document.isFlipped
+                func atTop() -> Bool {
+                    document.isFlipped
                         ? abs(document.visibleRect.minY - document.bounds.minY) <= pixel
                         : abs(document.visibleRect.maxY - document.bounds.maxY) <= pixel
-                    return gestureCompleted() && atTop && (try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting)) != nil
+                }
+                // A gesture plans its distance from the document height when it starts, and rows realised while
+                // scrolling up can make the transcript taller. Scroll again from where it stopped, as a reader would.
+                for attempt in 0 ..< 3 {
+                    if attempt > 0 { gestureSerial += 1 }
+                    try await DesktopScrollInput.scrollUp(scroll, in: window, evidence: "ask-state-\(variant)-scroll-\(gestureSerial)")
+                    try await wait("local-wheel-gesture-ended-cycle-\(cycle)-\(attempt)", gestureCompleted)
+                    if atTop() { break }
+                }
+                try await wait("physical-top-and-jump-after-local-wheel-cycle-\(cycle)") {
+                    gestureCompleted() && atTop() && (try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting)) != nil
                 }
                 guard reachedAtDeadline == true else {
                     throw DesktopScrollInput.Failure(description: "The owned scroll gesture did not reach its completed top-and-Jump state")
@@ -460,8 +485,9 @@ final class DesktopAskStateTests: XCTestCase {
                 }
                 XCTAssertNotNil(try DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting))
                 XCTAssertEqual(clip.bounds.height, height, accuracy: 1 / window.backingScaleFactor)
-                let tail = try XCTUnwrap(chat.rows.indices.last)
-                chat.rows[tail].text += " Additional fictional draft text arrives while an earlier note is being read. It must not move the reader away from that note."
+                await stream(
+                    " Additional fictional draft text arrives while an earlier note is being read. It must not move the reader away from that note."
+                )
                 try await Task.sleep(for: .milliseconds(100))
                 try writeFacts("stream-growth-while-up-cycle-\(cycle)")
                 if document.isFlipped {
@@ -475,12 +501,14 @@ final class DesktopAskStateTests: XCTestCase {
                 XCTAssertLessThanOrEqual(remainingToEnd(), 44)
                 growthSerial += 1
                 let fragment = "Fictional stream fragment \(growthSerial)"
-                chat.rows[tail].text += " \(fragment). More response text follows the latest note. The native end target must remain visible as the paragraph grows and wraps across additional lines."
+                await stream(
+                    " \(fragment). More response text follows the latest note. The native end target must remain visible as the paragraph grows and wraps across additional lines."
+                )
                 try await Task.sleep(for: .milliseconds(100))
                 try await wait("visible-stream-growth-cycle-\(cycle)") {
                     (try? DesktopAccessibilityDriver.contains(fragment, in: hosting)) == true
                 }
-                let deadline = ContinuousClock.now + .seconds(3)
+                let deadline = ContinuousClock.now + Self.stateDeadline
                 if instrumented { try await waitForAccurateGeometry("stream-growth-cycle-\(cycle)", until: deadline) }
                 try await wait("physical-end-after-stream-growth-cycle-\(cycle)", until: deadline, isAtEnd)
                 XCTAssertLessThanOrEqual(remainingToEnd(), 44)
@@ -526,7 +554,7 @@ final class DesktopAskStateTests: XCTestCase {
             window.close()
         }
         func wait(_ predicate: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(3)
+            let deadline = ContinuousClock.now + Self.stateDeadline
             while !predicate(), ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -534,6 +562,7 @@ final class DesktopAskStateTests: XCTestCase {
         }
         try await wait { chat.needsModel && !chat.checkingModel }
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-setup-model", in: hosting).isAccessibilityEnabled())
         try DesktopAccessibilityDriver.type("A fictional question", into: "chat-input", in: hosting)
         XCTAssertFalse(try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled())
         let before = AskModelFixtureProtocol.modelGets
@@ -543,6 +572,7 @@ final class DesktopAskStateTests: XCTestCase {
         try await wait { !chat.needsModel && !chat.checkingModel && chat.model?.available == true }
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled())
+        XCTAssertNil(try? DesktopAccessibilityDriver.element("chat-setup-model", in: hosting))
         XCTAssertTrue(hosting.window === window, "Settings changes must update the existing Ask view")
         AskModelFixtureProtocol.modelAvailable = false
         try await store.observeModelOverview(api.admin.modelOverview())
@@ -554,6 +584,7 @@ final class DesktopAskStateTests: XCTestCase {
         )
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertFalse(try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled())
+        XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-setup-model", in: hosting).isAccessibilityEnabled())
     }
 
     func testObservedUnconfiguredModelBlocksSendingAndOffersNativeSetup() async throws {
@@ -583,9 +614,13 @@ final class DesktopAskStateTests: XCTestCase {
                 height: 600
             )
         ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Choose how Omnesis answers", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Choose an AI model to get answers", in: view))
+            XCTAssertEqual(try DesktopAccessibilityDriver.element("chat-setup-model", in: view).accessibilityLabel(), "Choose a model")
             XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-setup-model", in: view).isAccessibilityEnabled())
             XCTAssertFalse(try DesktopAccessibilityDriver.element("chat-send", in: view).isAccessibilityEnabled())
+            for retired in ["Set up answers", "Check model connection", "Check connection", "Check again"] {
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains(retired, in: view))
+            }
         }
     }
 
@@ -614,27 +649,21 @@ final class DesktopAskStateTests: XCTestCase {
         XCTAssertEqual(AskModelFixtureProtocol.posts, 0)
     }
 
-    func testNetworkFailureUsesConversationRepairInsteadOfModelSetup() async throws {
+    func testNetworkFailureIsOnePlainSentenceWithoutRepairButtons() async throws {
         let chat = DesktopChat()
         chat.failure = "Your connection was interrupted. Reconnecting…"
-        try await DesktopSnapshotRenderer.render(
-            DesktopAskView(initialChat: chat).environment(DesktopStore(startRuntime: false)),
-            name: "ask-network-repair",
-            size: CGSize(width: 860, height: 600)
-        ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Check connection", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Reopen conversation", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Choose a model", in: view))
-        }
-        chat.sessionId = "fictional-existing-session"
-        try await DesktopSnapshotRenderer.render(
-            DesktopAskView(initialChat: chat).environment(DesktopStore(startRuntime: false)),
-            name: "ask-existing-conversation-repair",
-            size: CGSize(width: 860, height: 600)
-        ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Reopen conversation", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Check connection", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Choose a model", in: view))
+        for (name, session) in [("ask-network-repair", nil), ("ask-existing-conversation-repair", "fictional-existing-session")] {
+            chat.sessionId = session
+            try await DesktopSnapshotRenderer.render(
+                DesktopAskView(initialChat: chat).environment(DesktopStore(startRuntime: false)),
+                name: name,
+                size: CGSize(width: 860, height: 600)
+            ) { view in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Reconnecting", in: view))
+                for retired in ["Check connection", "Reopen conversation", "Check again", "Choose a model"] {
+                    XCTAssertFalse(try DesktopAccessibilityDriver.contains(retired, in: view))
+                }
+            }
         }
     }
 

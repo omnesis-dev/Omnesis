@@ -2,6 +2,65 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Foundation
+
+/// Result of `computeCitationPillRuns` for one part slot.
+/// `lead == true` on the first pending annotate of a contiguous run;
+/// `count` is the number of pending annotates in that run.
+@available(iOS 17.0, *)
+public struct AgentCitationPillRun: Equatable {
+    public let lead: Bool
+    public let count: Int
+}
+
+/// Walk `parts[]` and return a map from part index → `AgentCitationPillRun`
+/// for every pending-annotate slot. Mirrors the portal's
+/// `computeCitationPillRuns`: a contiguous run of pending annotate
+/// tool parts collapses into ONE pill rendered at the run's lead slot
+/// with `count == run length`. The natural alternative (one pill per
+/// part) reads as a stack of identical animations when the agent
+/// fires off five annotates in a row.
+@available(iOS 17.0, *)
+public func computeCitationPillRuns(parts: [AgentPart]) -> [Int: AgentCitationPillRun] {
+    func isPendingAnnotate(_ part: AgentPart) -> Bool {
+        if case .tool(let call) = part, call.tool == "annotate", call.result == nil {
+            return true
+        }
+        return false
+    }
+    var out: [Int: AgentCitationPillRun] = [:]
+    var i = 0
+    while i < parts.count {
+        if !isPendingAnnotate(parts[i]) {
+            i += 1
+            continue
+        }
+        var j = i
+        while j < parts.count, isPendingAnnotate(parts[j]) {
+            j += 1
+        }
+        let runLength = j - i
+        out[i] = AgentCitationPillRun(lead: true, count: runLength)
+        for k in (i + 1) ..< j {
+            out[k] = AgentCitationPillRun(lead: false, count: runLength)
+        }
+        i = j
+    }
+    return out
+}
+
+/// Pill count for a pending `annotate_many`: the length of its `annotations`
+/// arg when known, else the count of child-progress rows, else one. Mirrors
+/// the portal's annotate_many pill sizing.
+@available(iOS 17.0, *)
+public func agentAnnotateManyPillCount(_ call: AgentToolCall) -> Int {
+    if let dict = call.args.value as? [String: Any],
+       let anns = dict["annotations"] as? [Any], !anns.isEmpty {
+        return anns.count
+    }
+    if !call.children.isEmpty { return call.children.count }
+    return 1
+}
+
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 import UIKit
@@ -106,51 +165,6 @@ struct AgentTurnBubble: View {
     .background(Theme.bgPrimary)
 }
 #endif
-
-/// Result of `computeCitationPillRuns` for one part slot.
-/// `lead == true` on the first pending annotate of a contiguous run;
-/// `count` is the number of pending annotates in that run.
-@available(iOS 17.0, *)
-struct AgentCitationPillRun: Equatable {
-    let lead: Bool
-    let count: Int
-}
-
-/// Walk `parts[]` and return a map from part index → `AgentCitationPillRun`
-/// for every pending-annotate slot. Mirrors the portal's
-/// `computeCitationPillRuns`: a contiguous run of pending annotate
-/// tool parts collapses into ONE pill rendered at the run's lead slot
-/// with `count == run length`. The natural alternative (one pill per
-/// part) reads as a stack of identical animations when the agent
-/// fires off five annotates in a row.
-@available(iOS 17.0, *)
-func computeCitationPillRuns(parts: [AgentPart]) -> [Int: AgentCitationPillRun] {
-    func isPendingAnnotate(_ part: AgentPart) -> Bool {
-        if case .tool(let call) = part, call.tool == "annotate", call.result == nil {
-            return true
-        }
-        return false
-    }
-    var out: [Int: AgentCitationPillRun] = [:]
-    var i = 0
-    while i < parts.count {
-        if !isPendingAnnotate(parts[i]) {
-            i += 1
-            continue
-        }
-        var j = i
-        while j < parts.count, isPendingAnnotate(parts[j]) {
-            j += 1
-        }
-        let runLength = j - i
-        out[i] = AgentCitationPillRun(lead: true, count: runLength)
-        for k in (i + 1) ..< j {
-            out[k] = AgentCitationPillRun(lead: false, count: runLength)
-        }
-        i = j
-    }
-    return out
-}
 
 /// Inline "Citing N document(s)" pill rendered at the lead slot of a
 /// run of pending annotate calls. A pulsing accent dot + muted label,
@@ -672,19 +686,6 @@ struct AgentBatchToolCards: View {
             }
         }
     }
-}
-
-/// Pill count for a pending `annotate_many`: the length of its `annotations`
-/// arg when known, else the count of child-progress rows, else one. Mirrors
-/// the portal's annotate_many pill sizing.
-@available(iOS 17.0, *)
-func agentAnnotateManyPillCount(_ call: AgentToolCall) -> Int {
-    if let dict = call.args.value as? [String: Any],
-       let anns = dict["annotations"] as? [Any], !anns.isEmpty {
-        return anns.count
-    }
-    if !call.children.isEmpty { return call.children.count }
-    return 1
 }
 
 // MARK: - Tool call chip + result

@@ -5,17 +5,14 @@ import Foundation
 import Observation
 import Omnesis
 
+/// The Ask page's connection to the library: it owns the event stream, session creation and every request the
+/// person starts, and feeds the shared conversation engine, which turns them into the transcript on screen.
 @MainActor @Observable
 final class DesktopChat {
-    struct Row: Identifiable { let id: String
-        let role: String
-        var text: String
-    }
-
-    var rows: [Row] = []
+    /// The transcript, citations, plan, research and conversation list, reduced the same way as on the phones.
+    let engine = AgentCoordinator()
     var sessionId: String?
     private(set) var conversationId: String?
-    private(set) var references: [AgentDocRef] = []
     private(set) var opening = false
     private(set) var terminalFailure: String?
     private var openGeneration = UUID()
@@ -24,9 +21,15 @@ final class DesktopChat {
     private(set) var announcementRevision = 0
     private var lastAnnouncedTerminal: String?
     var input = ""
+    /// Arms Deep Research for the next question only.
+    var deepResearchArmed = false
+    /// The words the composer held before the person chose Edit and resend; nil when not editing.
+    private(set) var editingRestore: String?
     var busy = false
     var failure: String?
     private(set) var historyRevision = 0
+    /// Changes whenever the chat is attached to a different library connection.
+    private(set) var attachRevision = 0
     private(set) var model: ModelDisplay?
     private(set) var checkingModel = false
     private(set) var modelCheckFailure: String?
@@ -34,6 +37,33 @@ final class DesktopChat {
     private(set) var lastAnswerStopped = false
     var needsModel: Bool {
         model.map { !$0.configured || !$0.available } ?? false
+    }
+
+    /// Documents the answers cite, in citation order.
+    var references: [AgentDocRef] {
+        engine.citations.map(\.ref)
+    }
+
+    /// The text of the newest answer, as shown.
+    var latestAnswerText: String? {
+        for turn in engine.turns.reversed() {
+            guard case .assistant(let answer) = turn else { continue }
+            return answer.parts.compactMap { part -> String? in
+                if case .text(let text) = part { return text }
+                return nil
+            }.joined()
+        }
+        return nil
+    }
+
+    var hasTranscript: Bool {
+        !engine.turns.isEmpty
+    }
+
+    /// A follow-up typed while an answer is being written waits in the queue or answers the open question.
+    var acceptsFollowUp: Bool {
+        sessionId != nil && engine.conversationControlsSupported &&
+            (busy || engine.presentedConversationControls?.pendingClarification != nil)
     }
 
     private struct Binding {
@@ -63,6 +93,7 @@ final class DesktopChat {
         let openGeneration: UUID
         let sessionId: String?
         let question: String
+        var interrupt = false
     }
 
     private enum WorkKind { case stream, conversation, metadata }
@@ -140,9 +171,42 @@ final class DesktopChat {
         return task
     }
 
-    @discardableResult func requestSend(in context: DesktopAPIContext?) -> Task<Void, Never>? {
-        guard let snapshot = action(in: context) else { return nil }
+    @discardableResult func requestSend(in context: DesktopAPIContext?, interrupt: Bool = false) -> Task<Void, Never>? {
+        guard var snapshot = action(in: context) else { return nil }
+        snapshot.interrupt = interrupt
         return launch(.conversation, binding: snapshot.binding) { [self] in await send(snapshot) }
+    }
+
+    /// Sends the questions waiting in the queue at once instead of after the current answer.
+    @discardableResult func requestSendQueuedNow(in context: DesktopAPIContext?) -> Task<Void, Never>? {
+        guard let snapshot = action(in: context), let ids = engine.presentedConversationControls?.queued.map(\.id),
+              !ids.isEmpty else { return nil }
+        return launch(.conversation, binding: snapshot.binding) { [self] in
+            guard accepts(snapshot) else { return }
+            await engine.sendQueuedMessagesNow(submissionIds: ids)
+        }
+    }
+
+    /// Answers the agent's open question with one of the choices it offered.
+    @discardableResult func requestAnswer(_ choice: String, in context: DesktopAPIContext?) -> Task<Void, Never>? {
+        guard var snapshot = action(in: context) else { return nil }
+        snapshot = ActionSnapshot(
+            binding: snapshot.binding, draftGeneration: snapshot.draftGeneration, openGeneration: snapshot.openGeneration,
+            sessionId: snapshot.sessionId, question: choice
+        )
+        return launch(.conversation, binding: snapshot.binding) { [self] in await send(snapshot) }
+    }
+
+    /// Loads the composer with an earlier question so the person can change it and send it as a new message.
+    func beginEditing(_ text: String) {
+        if editingRestore == nil { editingRestore = input }
+        input = text
+    }
+
+    func cancelEditing() {
+        guard let restore = editingRestore else { return }
+        input = restore
+        editingRestore = nil
     }
 
     @discardableResult func requestCancel(in context: DesktopAPIContext?) -> Task<Void, Never>? {
@@ -208,6 +272,8 @@ final class DesktopChat {
         boundContext = context
         attached = true
         if replaced {
+            engine.attachHosted(client: api.agent)
+            attachRevision += 1
             prepareLocalDraft(question: nil)
             model = nil
             modelCheckFailure = nil
@@ -226,15 +292,17 @@ final class DesktopChat {
         draftGeneration = UUID()
         openGeneration = UUID()
         opening = false
+        saveDraft()
         sessionId = nil
         conversationId = nil
-        rows = []
-        references = []
+        engine.newConversation()
         snapshotCursor = nil
         terminalFailure = nil
         failure = nil
         busy = false
         input = question ?? ""
+        editingRestore = nil
+        deepResearchArmed = false
         lastAnswerStopped = false
         lastAnnouncedTerminal = nil
         announcement = ""
@@ -254,24 +322,23 @@ final class DesktopChat {
         opening = true
         defer { if isBound(binding), openGeneration == generation { opening = false } }
         failure = nil
+        let leaving = sessionId
         do {
             let session = try await perform(binding) { [self] api in
                 guard acceptsDraft(draft), openGeneration == generation else { throw CancellationError() }
-                return try await api.agent.createSession(resumeFromId: id)
+                return try await api.agent.createSession(resumeFromId: id, transcriptLimit: id == nil ? nil : Self.transcriptPage)
             }
             guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
+            if leaving != session.sessionId { saveDraft() }
             sessionId = session.sessionId
             conversationId = session.conversationId ?? session.sessionId
-            terminalFailure = session.terminalFailure?.message
+            terminalFailure = session.terminalFailure.map { Self.terminalSentence($0.code) }
             lastAnswerStopped = !session.busy && session.lastTurnFailure?.code == "canceled"
-            if !session.busy, !lastAnswerStopped, let lastFailure = session.lastTurnFailure { failure = lastFailure.message }
             busy = session.busy
             snapshotCursor = session.eventCursor
-            rows = Self.project(session.messages)
-            references = DesktopChatEvidence.references(in: session.messages)
-            for event in session.replayEvents {
-                observeEvidence(event)
-            }
+            await engine.applyHostedSession(session)
+            guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
+            if id != nil, leaving != session.sessionId, input.isEmpty { input = engine.draft(for: engine.composerDraftKey) }
             historyRevision += 1
             return AcceptedSession(
                 api: binding.api, context: binding.context, bindingGeneration: binding.generation,
@@ -279,9 +346,47 @@ final class DesktopChat {
             )
         } catch {
             guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
-            failure = error.localizedDescription
+            if let id, Self.refusedForModel(error) {
+                // No model can answer, but saved conversations stay readable.
+                await openStored(id, binding: binding, draft: draft, generation: generation)
+                return nil
+            }
+            failure = "This conversation couldn't be opened. Omnesis will keep trying while the connection returns."
             return nil
         }
+    }
+
+    private func openStored(_ id: String, binding: Binding, draft: UUID, generation: UUID) async {
+        do {
+            let page = try await perform(binding) { api in
+                try await api.agent.loadConversationMessages(id: id, limit: Self.transcriptPage)
+            }
+            guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return }
+            saveDraft()
+            sessionId = nil
+            conversationId = id
+            busy = false
+            snapshotCursor = nil
+            lastAnswerStopped = false
+            engine.applyHostedStoredTranscript(page, conversationId: id)
+        } catch {
+            guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return }
+            failure = "This conversation couldn't be opened. Omnesis will keep trying while the connection returns."
+        }
+    }
+
+    /// Keeps the unsent words of the conversation being left, so they come back when it is reopened.
+    private func saveDraft() {
+        guard sessionId != nil else { return }
+        engine.saveDraft(editingRestore == nil ? input : "", for: engine.composerDraftKey)
+    }
+
+    static let transcriptPage = 25
+
+    static func terminalSentence(_ code: String) -> String {
+        code == "context_window_exceeded"
+            ? "This conversation no longer fits in the selected model's context window. Start a new conversation to continue."
+            : "This conversation can't continue. Start a new conversation to keep asking."
     }
 
     func checkModel(_ api: DesktopAPI) async {
@@ -303,7 +408,7 @@ final class DesktopChat {
         } catch is CancellationError {} catch {
             guard accepts(binding), modelGeneration == generation else { return }
             model = nil
-            modelCheckFailure = "Could not check your answer model. Check the connection and try again."
+            modelCheckFailure = "Omnesis couldn't reach your AI model. It will try again in a moment."
         }
     }
 
@@ -317,33 +422,59 @@ final class DesktopChat {
         let binding = snapshot.binding
         let question = snapshot.question.trimmingCharacters(in: .whitespacesAndNewlines)
         let draft = snapshot.draftGeneration
-        guard !question.isEmpty, !busy, !opening, terminalFailure == nil, !needsModel, !checkingModel,
+        let deepResearch = deepResearchArmed
+        guard !question.isEmpty, !opening, terminalFailure == nil, !needsModel, !checkingModel,
               modelCheckFailure == nil else { return }
+        if acceptsFollowUp {
+            await follow(up: question, deepResearch: deepResearch, interrupt: snapshot.interrupt)
+            return
+        }
+        guard !busy else { return }
         let receipt: AcceptedSession? = if let sessionId = snapshot.sessionId {
             AcceptedSession(
                 api: binding.api, context: binding.context, bindingGeneration: binding.generation,
                 draftGeneration: draft, openGeneration: snapshot.openGeneration, sessionId: sessionId
             )
-        } else { await open(snapshot, id: nil) }
+        } else { await open(snapshot, id: conversationId) }
         guard let receipt, receipt.bindingGeneration == binding.generation, receipt.draftGeneration == draft,
               accepts(receipt), !busy, !opening, terminalFailure == nil, !needsModel, !checkingModel,
               modelCheckFailure == nil else { return }
         failure = nil
         busy = true
+        lastAnswerStopped = false
+        let placeholder = engine.presentHostedSend(text: question, deepResearch: deepResearch)
         do {
-            _ = try await perform(binding) { [self] api in
+            let response = try await perform(binding) { [self] api in
                 guard accepts(receipt) else { throw CancellationError() }
-                return try await api.agent.sendMessage(sessionId: receipt.sessionId, text: question)
+                return try await api.agent.sendMessage(sessionId: receipt.sessionId, text: question, deepResearch: deepResearch)
             }
             guard accepts(receipt) else { return }
+            engine.confirmHostedSend(placeholderId: placeholder, userMessageId: response.userMessageId)
             if input.trimmingCharacters(in: .whitespacesAndNewlines) == question { input = "" }
+            engine.saveDraft("", for: engine.composerDraftKey)
+            deepResearchArmed = false
+            editingRestore = nil
             historyRevision += 1
         } catch {
             guard accepts(receipt) else { return }
-            // Do not resend automatically: the server may already have accepted it.
-            failure = "Your message may not have reached Omnesis. Reopen this conversation before trying again. \(error.localizedDescription)"
+            engine.withdrawHostedSend(placeholderId: placeholder)
+            // Never resend on the person's behalf: the library may already have the message.
+            failure = "Omnesis may not have received your message. Check the conversation, then send it again if it's missing."
             busy = false
         }
+    }
+
+    private func follow(up question: String, deepResearch: Bool, interrupt: Bool) async {
+        guard await engine.submitDraft(text: question, interrupt: interrupt, deepResearch: deepResearch) else {
+            if engine.submissionError != nil {
+                failure = "Omnesis may not have received your message. Check the conversation, then send it again if it's missing."
+            }
+            return
+        }
+        if input.trimmingCharacters(in: .whitespacesAndNewlines) == question { input = "" }
+        deepResearchArmed = false
+        editingRestore = nil
+        failure = nil
     }
 
     func cancel() async {
@@ -365,7 +496,7 @@ final class DesktopChat {
             }
         } catch {
             guard accepts(receipt) else { return }
-            failure = error.localizedDescription
+            failure = "The answer couldn't be stopped. Press Stop to try again."
         }
     }
 
@@ -457,67 +588,38 @@ final class DesktopChat {
 
     private func reduce(_ event: AgentEvent, binding: Binding) async {
         guard accepts(binding), acceptsDraft(draftGeneration), event.sessionId == sessionId else { return }
-        observeEvidence(event)
+        await engine.receiveHostedEvent(event)
+        guard accepts(binding), acceptsDraft(draftGeneration), event.sessionId == sessionId else { return }
         switch event {
-        case .userMessage(_, let id, let text, _):
-            if !rows.contains(where: { $0.id == id }) { rows.append(Row(id: id, role: "user", text: text)) }
-        case .messageStart(_, let id):
+        case .messageStart:
             busy = true
             failure = nil
             lastAnswerStopped = false
-            if !rows.contains(where: { $0.id == id }) { rows.append(Row(id: id, role: "assistant", text: "")) }
-        case .textDelta(_, let id, let delta):
-            if let index = rows.firstIndex(where: { $0.id == id }) { rows[index].text += delta }
-            else if busy, let index = rows.indices.last, rows[index].role == "assistant", rows[index].id.hasPrefix("saved-"),
-                    snapshotCursor != nil {
-                rows[index] = Row(id: id, role: "assistant", text: rows[index].text + delta)
-            }
         case .messageEnd(let session, let message, let reason, _):
             let key = session + ":" + message + ":" + reason
             if key != lastAnnouncedTerminal {
                 lastAnnouncedTerminal = key
-                announcement = reason == "end_turn" ? "Omnesis finished answering." : reason == "canceled" ?
+                announcement = reason == "end_turn" ? "Omnesis finished answering." : Self.stopped(reason) ?
                     "Response stopped. The answer is incomplete." : "The response was interrupted. Review the conversation before trying again."
                 announcementRevision += 1
             }
-            lastAnswerStopped = reason == "canceled" || reason == "cancelled"
+            lastAnswerStopped = Self.stopped(reason)
             busy = false
-            if let id = conversationId ?? sessionId { await open(id) }
-        case .outputTruncated, .contextWindowExceeded:
+            historyRevision += 1
+        case .outputTruncated:
             busy = false
-            if let id = conversationId ?? sessionId { await open(id) }
-        case .error(_, _, _, let message, _):
+            historyRevision += 1
+        case .contextWindowExceeded(_, _, _, let failure, _):
             busy = false
-            failure = message
+            terminalFailure = Self.terminalSentence(failure.code)
+            historyRevision += 1
+        case .error:
+            busy = engine.busy
         default: break
         }
     }
 
-    private func observeEvidence(_ event: AgentEvent) {
-        switch event {
-        case .citation(_, _, _, let ref, _, _, _, _):
-            references = DesktopChatEvidence.merging(references, [ref])
-        case .citationsUpdate(_, let added, let removed):
-            references = DesktopChatEvidence.merging(references, added, removing: removed)
-        case .toolResult(_, _, _, let result, _):
-            references = DesktopChatEvidence.merging(references, DesktopChatEvidence.annotations(in: result))
-        default: break
-        }
-    }
-
-    private static func project(_ messages: [ChatMessage]) -> [Row] {
-        messages.enumerated().compactMap { index, message in
-            let text: String
-            switch message {
-            case .user(let parts): text = parts.compactMap { if case .text(let t) = $0 { return t }
-                    return nil
-                }.joined(separator: "\n")
-            case .assistant(let parts): text = parts.compactMap { if case .text(let t) = $0 { return t }
-                    return nil
-                }.joined(separator: "\n")
-            default: return nil
-            }
-            return text.isEmpty ? nil : Row(id: "saved-\(index)", role: message.role, text: text)
-        }
+    private static func stopped(_ reason: String) -> Bool {
+        reason == "canceled" || reason == "cancelled"
     }
 }

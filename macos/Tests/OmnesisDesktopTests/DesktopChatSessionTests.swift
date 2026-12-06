@@ -31,9 +31,9 @@ final class DesktopChatSessionTests: XCTestCase {
         try await wait { try await fixture.status().streams == 1 }
         chat.input = "A fictional question"
         await chat.send()
-        try await wait { chat.rows.last?.text == "The fictional" }
+        try await wait { chat.latestAnswerText == "The fictional" }
         try await fixture.complete()
-        try await wait { !chat.busy && chat.references.count == 1 && chat.rows.last?.text.contains("saved answer") == true }
+        try await wait { !chat.busy && chat.references.count == 1 && chat.latestAnswerText?.contains("saved answer") == true }
         XCTAssertEqual(chat.sessionId, "fixture-session")
         XCTAssertEqual(chat.conversationId, "fixture-conversation")
         XCTAssertEqual(chat.references.first?.documentId, "fictional-document")
@@ -55,7 +55,7 @@ final class DesktopChatSessionTests: XCTestCase {
         try await wait { try await fixture.status().streams == 1 }
         first.input = "A fictional question"
         await first.send()
-        try await wait { first.rows.last?.text == "The fictional" }
+        try await wait { first.latestAnswerText == "The fictional" }
         await first.cancel()
         try await wait { !first.busy && first.lastAnswerStopped }
         let id = try XCTUnwrap(first.conversationId)
@@ -65,7 +65,7 @@ final class DesktopChatSessionTests: XCTestCase {
         defer { reopened.detach() }
         await reopened.open(id)
         XCTAssertTrue(reopened.lastAnswerStopped)
-        XCTAssertEqual(reopened.rows.last?.text, "The fictional")
+        XCTAssertEqual(reopened.latestAnswerText, "The fictional")
         XCTAssertNil(reopened.terminalFailure, "A stopped answer must not permanently lock the conversation")
         XCTAssertEqual(reopened.announcementRevision, 0)
     }

@@ -16,7 +16,7 @@ struct AgentEphemeralSqlLifecycleKey: Hashable {
 }
 
 /// Following answer text should clear completed tool activity promptly.
-func agentEphemeralHasPendingAnswerText(_ events: [AgentEvent]) -> Bool {
+public func agentEphemeralHasPendingAnswerText(_ events: [AgentEvent]) -> Bool {
     events.contains { event in
         guard case .textDelta(_, _, let delta) = event else { return false }
         return !delta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -26,7 +26,7 @@ func agentEphemeralHasPendingAnswerText(_ events: [AgentEvent]) -> Bool {
 /// Batch tools stream following prose directly, rather than parking it on a
 /// singular tool's causality gate. The view supplies the same dismissal hint.
 @available(iOS 17.0, *)
-func agentLastAnswerTextIndex(in parts: [AgentPart]) -> Int? {
+public func agentLastAnswerTextIndex(in parts: [AgentPart]) -> Int? {
     parts.lastIndex { part in
         guard case .text(let text) = part else { return false }
         return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -34,8 +34,17 @@ func agentLastAnswerTextIndex(in parts: [AgentPart]) -> Int? {
 }
 
 private let postTextMinSeconds = 0.167 // PARITY:ephemeral-post-text-min-visible-ms
-let agentEphemeralPostTextMinVisibleSeconds = postTextMinSeconds * AppBuild.ephemeralRecordingPacingMultiplier
-let agentEphemeralPostTextFadeSeconds: Double = 0.1 // PARITY:ephemeral-post-text-fade-ms
+public let agentEphemeralPostTextMinVisibleSeconds = postTextMinSeconds * AppBuild.ephemeralRecordingPacingMultiplier
+public let agentEphemeralPostTextFadeSeconds: Double = 0.1 // PARITY:ephemeral-post-text-fade-ms
+
+/// Pacing shared by every client's ephemeral tool cards: per-item reveal,
+/// the quiet hold after the last item, the minimum visible time before an
+/// expedited dismissal, and the fade-out.
+public let agentEphemeralRevealIntervalSeconds: Double = 0.35 * AppBuild.ephemeralRecordingPacingMultiplier // PARITY:ephemeral-reveal-ms
+public let agentEphemeralRevealIntervalNs = UInt64(agentEphemeralRevealIntervalSeconds * 1_000_000_000)
+public let agentEphemeralHoldNs: UInt64 = 450_000_000 // PARITY:ephemeral-hold-ms
+public let agentEphemeralMinVisibleSeconds: Double = 0.5 * AppBuild.ephemeralRecordingPacingMultiplier // PARITY:ephemeral-min-visible-ms
+public let agentEphemeralFadeSeconds: Double = 0.3 // PARITY:ephemeral-fade-ms
 
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
@@ -64,28 +73,23 @@ extension EnvironmentValues {
 
 // MARK: - Pacing
 
-/// Per-item cadence — also the slot's slide animation duration so
-/// items flow through continuously without pausing between steps.
-/// 350ms is short enough to feel snappy, long enough that each item
-/// is readable as it crosses the slot.
-private let agentEphemeralRevealIntervalSeconds: Double = 0.35 * AppBuild.ephemeralRecordingPacingMultiplier // PARITY:ephemeral-reveal-ms
-private let agentEphemeralRevealIntervalNs = UInt64(agentEphemeralRevealIntervalSeconds * 1_000_000_000)
-/// Quiet pause after the last item before the card collapses, so
-/// the final item doesn't vanish the moment it lands.
-private let agentEphemeralHoldNs: UInt64 = 450_000_000 // PARITY:ephemeral-hold-ms
+// Per-item cadence — also the slot's slide animation duration so
+// items flow through continuously without pausing between steps.
+// 350ms is short enough to feel snappy, long enough that each item
+// is readable as it crosses the slot.
+// Quiet pause after the last item before the card collapses, so
+// the final item doesn't vanish the moment it lands.
 
 /// Continuous linear scroll. Matched to the cadence interval so the
 /// next step kicks in the instant the previous one finishes — no
 /// dead time between items, motion reads as one steady marquee.
 private let agentEphemeralScrollAnimation: Animation = .linear(duration: agentEphemeralRevealIntervalSeconds)
 
-/// Minimum time the card stays visible before its fade-out kicks in,
-/// even when the coordinator has buffered tail content that wants it
-/// gone. A card that pops in and out faster than this would read as a
-/// flash rather than a step in the agent's narration. Mirror this on
-/// the portal (`EPHEMERAL_MIN_VISIBLE_MS`).
-let agentEphemeralMinVisibleSeconds: Double = 0.5 * AppBuild.ephemeralRecordingPacingMultiplier // PARITY:ephemeral-min-visible-ms
-private let agentEphemeralFadeSeconds: Double = 0.3 // PARITY:ephemeral-fade-ms
+// Minimum time the card stays visible before its fade-out kicks in,
+// even when the coordinator has buffered tail content that wants it
+// gone. A card that pops in and out faster than this would read as a
+// flash rather than a step in the agent's narration. Mirror this on
+// the portal (`EPHEMERAL_MIN_VISIBLE_MS`).
 
 /// Composite re-run key for an ephemeral card's lifecycle task.
 /// `task(id:)` cancels the prior run when this changes, so the new
