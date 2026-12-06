@@ -4,6 +4,7 @@
 import AppKit
 import Observation
 import Omnesis
+import OSLog
 import SwiftUI
 
 /// Where the Ask page sends the reader: a cited document's page, or the sources column.
@@ -67,6 +68,33 @@ struct AskAnswerView: View {
         )
     }
 
+    /// A part's identity that survives earlier activity leaving the answer: a tool call or researcher by
+    /// its own id, and prose or reasoning by its place among the parts that never leave.
+    static func ids(of parts: [AgentPart]) -> [String] {
+        ids(keys: parts.map { part in
+            switch part {
+            case .tool(let call): "tool:\(call.toolCallId)"
+            case .subagent(let card): "researcher:\(card.subagentId)"
+            case .text, .thinking, .unknown: nil
+            }
+        })
+    }
+
+    /// Ids from each part's own key, or its place among the keyless parts when it has none.
+    static func ids(keys: [String?]) -> [String] {
+        var settled = 0
+        var seen: Set<String> = []
+        return keys.enumerated().map { index, key in
+            var id = key ?? ""
+            if key == nil {
+                settled += 1
+                id = "part:\(settled)"
+            }
+            // A repeated id from a malformed transcript still draws every part.
+            return seen.insert(id).inserted ? id : "\(id)#\(index)"
+        }
+    }
+
     var body: some View {
         let parts = parts
         let pills = computeCitationPillRuns(parts: parts)
@@ -76,7 +104,8 @@ struct AskAnswerView: View {
                 DesktopBrandMark(size: 18)
                 Text("Omnesis").font(DesktopDesignTokens.Typography.metadata.weight(.medium))
             }.foregroundStyle(DesktopTheme.secondary).accessibilityHidden(true)
-            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+            ForEach(Array(zip(Self.ids(of: parts), parts).enumerated()), id: \.element.0) { index, element in
+                let part = element.1
                 AskPartView(
                     part: part, pill: pills[index], thinkingActive: !answer.isComplete && index == parts.count - 1,
                     answerComplete: answer.isComplete
@@ -127,8 +156,7 @@ private struct AskPartView: View {
             if call.result == nil, let pill, pill.lead { AskCitingPill(count: pill.count) }
         } else if call.tool == "annotate_many" {
             if call.result == nil { AskCitingPill(count: agentAnnotateManyPillCount(call)) }
-        } else if call.tool == "cite_record" || AgentToolCards.silentTools.contains(call.tool)
-            || ["triggers_list", "trigger_get", "trigger_firings"].contains(call.tool) {
+        } else if AgentToolCards.hiddenInline(call.tool) {
             EmptyView()
         } else if agentAutomationCardHandles(call.tool) {
             AskWatchCard(call: call)
@@ -316,19 +344,34 @@ struct AskSourceStack: View {
     }
 }
 
-/// How an answer failed, in one plain sentence, with a way forward when the model is the cause.
-private struct AskAnswerFailure: View {
+/// How an answer failed, in one plain sentence, with a way forward when the model is the cause. The
+/// library's own wording and the provider's detail go to the log, not the reader.
+struct AskAnswerFailure: View {
     @Environment(DesktopStore.self) private var store
     let failure: AgentTurnFailure
+    private static let log = Logger(subsystem: "dev.omnesis.desktop", category: "ask")
     private static let modelCodes: Set<String> = [
         "remote_inference_disabled", "model_not_allowed", "model_unavailable", "no_model", "model_not_configured",
+        "agent_unconfigured",
     ]
+
+    static func sentence(for code: String?) -> String {
+        switch code ?? "" {
+        case let code where modelCodes.contains(code): "Your AI model can't answer this conversation."
+        case "context_window_exceeded": "This conversation is too long for your AI model. Start a new conversation to continue."
+        case "session_busy": "This conversation is still working on another question. Try again in a moment."
+        case "output_truncated": "The answer was cut off before it finished. Try asking again."
+        case "http_api_error", "provider_error", "agent_unavailable":
+            "Your AI model's service didn't answer. Try again, or choose another model."
+        default: "Omnesis couldn't finish this answer. Try asking again."
+        }
+    }
 
     var body: some View {
         let needsModel = Self.modelCodes.contains(failure.code ?? "")
         HStack(alignment: .center, spacing: DesktopDesignTokens.Space.medium) {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(DesktopTheme.danger)
-            Text(needsModel ? "Your AI model can't answer this conversation." : failure.message)
+            Text(Self.sentence(for: failure.code))
                 .font(DesktopDesignTokens.Typography.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if needsModel {
@@ -338,6 +381,9 @@ private struct AskAnswerFailure: View {
         .padding(DesktopDesignTokens.Space.medium)
         .background(DesktopTheme.dangerSurface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .accessibilityElement(children: .combine)
+        .onAppear {
+            Self.log.error("Answer failed: \(failure.detailLine ?? "no code", privacy: .public): \(failure.message, privacy: .private)")
+        }
     }
 }
 

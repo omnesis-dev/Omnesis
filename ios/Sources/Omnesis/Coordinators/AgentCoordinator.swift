@@ -531,6 +531,7 @@ public final class AgentCoordinator {
     /// working state. Returns the placeholder bubble's id.
     public func presentHostedSend(text: String, deepResearch: Bool) -> String {
         let id = "u-pending-\(UUID().uuidString)"
+        if title.isEmpty { hostedSendsThatTitled.insert(id) }
         presentOptimisticSend(id: id, text: text, deepResearch: deepResearch, deriveTitle: title.isEmpty)
         transcriptVersion &+= 1
         return id
@@ -539,6 +540,7 @@ public final class AgentCoordinator {
     /// The gateway accepted the host's send: the placeholder takes the message's
     /// id, or leaves when the stream already delivered the same message.
     public func confirmHostedSend(placeholderId: String, userMessageId: String?) {
+        hostedSendsThatTitled.remove(placeholderId)
         guard let userMessageId else { return }
         let delivered = turns.contains { turn in
             if case .user(let id, _) = turn { return id == userMessageId }
@@ -558,8 +560,13 @@ public final class AgentCoordinator {
         transcriptVersion &+= 1
     }
 
+    /// Placeholders whose question gave the conversation its title, so withdrawing one clears that title.
+    private var hostedSendsThatTitled: Set<String> = []
+
     /// The host's send never reached the gateway: take the placeholder back.
     public func withdrawHostedSend(placeholderId: String) {
+        // A title made up from the withdrawn question goes with it, as on the phone's own send path.
+        if hostedSendsThatTitled.remove(placeholderId) != nil { title = "" }
         let before = turns.count
         turns.removeAll { turn in
             if case .user(let id, _) = turn { return id == placeholderId }

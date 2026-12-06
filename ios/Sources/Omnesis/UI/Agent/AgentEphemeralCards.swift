@@ -37,12 +37,20 @@ private let postTextMinSeconds = 0.167 // PARITY:ephemeral-post-text-min-visible
 public let agentEphemeralPostTextMinVisibleSeconds = postTextMinSeconds * AppBuild.ephemeralRecordingPacingMultiplier
 public let agentEphemeralPostTextFadeSeconds: Double = 0.1 // PARITY:ephemeral-post-text-fade-ms
 
-/// Pacing shared by every client's ephemeral tool cards: per-item reveal,
-/// the quiet hold after the last item, the minimum visible time before an
-/// expedited dismissal, and the fade-out.
+/// Per-item cadence — also the slot's slide animation duration so
+/// items flow through continuously without pausing between steps.
+/// 350ms is short enough to feel snappy, long enough that each item
+/// is readable as it crosses the slot.
 public let agentEphemeralRevealIntervalSeconds: Double = 0.35 * AppBuild.ephemeralRecordingPacingMultiplier // PARITY:ephemeral-reveal-ms
 public let agentEphemeralRevealIntervalNs = UInt64(agentEphemeralRevealIntervalSeconds * 1_000_000_000)
+/// Quiet pause after the last item before the card collapses, so
+/// the final item doesn't vanish the moment it lands.
 public let agentEphemeralHoldNs: UInt64 = 450_000_000 // PARITY:ephemeral-hold-ms
+/// Minimum time the card stays visible before its fade-out kicks in,
+/// even when the coordinator has buffered tail content that wants it
+/// gone. A card that pops in and out faster than this would read as a
+/// flash rather than a step in the agent's narration. Mirror this on
+/// the portal (`EPHEMERAL_MIN_VISIBLE_MS`).
 public let agentEphemeralMinVisibleSeconds: Double = 0.5 * AppBuild.ephemeralRecordingPacingMultiplier // PARITY:ephemeral-min-visible-ms
 public let agentEphemeralFadeSeconds: Double = 0.3 // PARITY:ephemeral-fade-ms
 
@@ -73,23 +81,10 @@ extension EnvironmentValues {
 
 // MARK: - Pacing
 
-// Per-item cadence — also the slot's slide animation duration so
-// items flow through continuously without pausing between steps.
-// 350ms is short enough to feel snappy, long enough that each item
-// is readable as it crosses the slot.
-// Quiet pause after the last item before the card collapses, so
-// the final item doesn't vanish the moment it lands.
-
 /// Continuous linear scroll. Matched to the cadence interval so the
 /// next step kicks in the instant the previous one finishes — no
 /// dead time between items, motion reads as one steady marquee.
 private let agentEphemeralScrollAnimation: Animation = .linear(duration: agentEphemeralRevealIntervalSeconds)
-
-// Minimum time the card stays visible before its fade-out kicks in,
-// even when the coordinator has buffered tail content that wants it
-// gone. A card that pops in and out faster than this would read as a
-// flash rather than a step in the agent's narration. Mirror this on
-// the portal (`EPHEMERAL_MIN_VISIBLE_MS`).
 
 /// Composite re-run key for an ephemeral card's lifecycle task.
 /// `task(id:)` cancels the prior run when this changes, so the new

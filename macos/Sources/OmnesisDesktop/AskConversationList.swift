@@ -74,6 +74,8 @@ struct AskConversationList: View {
                 try? await Task.sleep(for: .seconds(30))
             }
         }
+        // Another library's search never carries over to this one's conversations.
+        .onChange(of: chat.attachRevision) { query = "" }
         .onChange(of: scenePhase) { if scenePhase == .active { Task { await engine.refreshConversations() } } }
         .confirmationDialog(
             "Delete this chat?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),

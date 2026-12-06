@@ -153,6 +153,14 @@ public enum AgentToolCards {
 
     /// Tools never drawn in a transcript.
     public static let silentTools: Set<String> = Set(table.filter { $0.value.presentation == .silent }.keys)
+
+    /// Tools a transcript never draws inline: the silent ones, a direct citation (it shows in the
+    /// citations drawer instead), and the retired automation reads a stored transcript may still hold.
+    public static func hiddenInline(_ tool: String) -> Bool {
+        silentTools.contains(tool) || alsoHiddenInline.contains(tool)
+    }
+
+    private static let alsoHiddenInline: Set<String> = ["cite_record", "triggers_list", "trigger_get", "trigger_firings"]
 }
 
 /// The document a read returned: a `document` result, or the first document

@@ -188,21 +188,18 @@ private struct DesktopAskContent: View {
             guard let context, context.isCurrent, store.apiContext === context else { return }
             chat.attach(context.api, context: context)
             async let art: Void = artwork.load(from: context.api)
+            // Checked once here and on every Settings change; the conversation stream checks again while none can answer.
             await chat.checkModel(context.api)
-            // Until a model can answer, look again every few seconds so choosing one in Settings shows here at once.
-            while !Task.isCancelled, chat.needsModel || chat.modelCheckFailure != nil {
-                do { try await Task.sleep(for: DesktopChat.modelRecheckInterval) } catch { break }
-                await chat.checkModel(context.api)
-            }
-            // Local and custom backends have no brand mark.
-            if let providerId = chat.model?.providerId, !["local", "none", "http"].contains(providerId) {
-                await artwork.loadProviderMark(providerId, from: context.api)
+            // Settings' rule decides which services carry a maker's logo.
+            if let logoId = chat.model.flatMap({ DesktopProviderMark.logoId($0.providerId) }) {
+                await artwork.loadProviderMark(logoId, from: context.api)
             }
             await art
         }
-        .task(id: engine.sessionId) {
+        .task(id: [engine.sessionId, chat.sessionId]) {
             // Queued follow-ups and the agent's open question come from the conversation's controls.
-            guard engine.sessionId != nil else { return }
+            // A stored transcript read without a live session has no controls to poll.
+            guard engine.sessionId != nil, chat.sessionId != nil else { return }
             while !Task.isCancelled {
                 let supported = await engine.refreshConversationControls()
                 do { try await Task.sleep(for: .seconds(supported ? 2 : 60)) } catch { return }
@@ -477,7 +474,8 @@ struct AskModelHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if let mark = artwork.providerMark(model.providerId, dark: colorScheme == .dark) {
+            if let logoId = DesktopProviderMark.logoId(model.providerId),
+               let mark = artwork.providerMark(logoId, dark: colorScheme == .dark) {
                 Image(nsImage: mark).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 12, height: 12)
             } else {
                 Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold))

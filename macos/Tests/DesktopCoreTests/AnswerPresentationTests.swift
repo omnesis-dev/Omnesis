@@ -47,6 +47,27 @@ final class AnswerPresentationTests: XCTestCase {
         ])
     }
 
+    func testOnlyABareFenceAsLongAsTheOpeningOneClosesACodeBlock() {
+        XCTAssertEqual(
+            DesktopAnswerBlock.parse("````markdown\nExample:\n```swift\nlet x = 1\n```\n````\nAfter"),
+            [.code("Example:\n```swift\nlet x = 1\n```", language: "markdown"), .paragraph("After")]
+        )
+        XCTAssertEqual(
+            DesktopAnswerBlock.parse("```\nfirst\n```python\nsecond\n~~~\n```  \nDone"),
+            [.code("first\n```python\nsecond\n~~~"), .paragraph("Done")]
+        )
+        XCTAssertEqual(DesktopAnswerBlock.parse("~~~\ncode\n~~~"), [.code("code")])
+        XCTAssertEqual(DesktopAnswerBlock.parse("``inline`` is prose"), [.paragraph("``inline`` is prose")])
+    }
+
+    func testACompactDividerStillMakesATable() {
+        XCTAssertEqual(
+            DesktopAnswerBlock.parse("|Item|Owner|\n|--|:-:|\n|Outline|Maya Reeves|"),
+            [.table(header: ["Item", "Owner"], rows: [["Outline", "Maya Reeves"]])]
+        )
+        XCTAssertEqual(DesktopAnswerBlock.parse("| Item |\n| :: |"), [.paragraph("| Item |\n| :: |")])
+    }
+
     func testAPipeLineWithoutASeparatorStaysProseWhileItStreams() {
         XCTAssertEqual(DesktopAnswerBlock.parse("| Item | Owner |"), [.paragraph("| Item | Owner |")])
     }

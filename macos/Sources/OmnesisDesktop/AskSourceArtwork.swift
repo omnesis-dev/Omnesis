@@ -16,6 +16,7 @@ final class DesktopSourceArtwork {
     private var descriptors: [String: DesktopDescriptor] = [:]
     private var sourceTypes: [String: String] = [:]
     private var loadedFor: ObjectIdentifier?
+    private var loadingFor: ObjectIdentifier?
     /// Providers whose mark is in `DesktopProviderMarkCache`; observed so a loaded mark redraws.
     private var providerMarks: Set<String> = []
 
@@ -25,14 +26,21 @@ final class DesktopSourceArtwork {
         sourceTypes = Dictionary(sources.map { ($0.id, $0.type) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Reads the per-account artwork once per library connection. Missing artwork falls back to descriptor art.
+    /// Reads the per-account artwork once per library connection; a failed read is tried again on the next
+    /// load. Missing artwork falls back to descriptor art.
     func load(from api: DesktopAPI) async {
         let identity = ObjectIdentifier(api)
         guard loadedFor != identity else { return }
-        loadedFor = identity
-        guard let meta = try? await api.admin.fetchSourceMeta(), loadedFor == identity else { return }
+        if loadingFor != identity {
+            // Another library's artwork never stands in for this one's.
+            metaById = [:]
+            metaByType = [:]
+        }
+        loadingFor = identity
+        guard let meta = try? await api.admin.fetchSourceMeta(), loadingFor == identity else { return }
         metaById = meta.filter { $0.key.contains(":") }
         metaByType = meta.filter { !$0.key.contains(":") }
+        loadedFor = identity
     }
 
     func type(of sourceId: String, declared: String? = nil) -> String {

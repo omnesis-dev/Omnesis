@@ -323,55 +323,76 @@ final class DesktopChat {
         defer { if isBound(binding), openGeneration == generation { opening = false } }
         failure = nil
         let leaving = sessionId
-        do {
-            let session = try await perform(binding) { [self] api in
-                guard acceptsDraft(draft), openGeneration == generation else { throw CancellationError() }
-                return try await api.agent.createSession(resumeFromId: id, transcriptLimit: id == nil ? nil : Self.transcriptPage)
+        var delay = Self.openRetryFirst
+        while true {
+            do {
+                let session = try await perform(binding) { [self] api in
+                    guard acceptsDraft(draft), openGeneration == generation else { throw CancellationError() }
+                    return try await api.agent.createSession(resumeFromId: id, transcriptLimit: id == nil ? nil : Self.transcriptPage)
+                }
+                guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
+                if leaving != session.sessionId { saveDraft() }
+                sessionId = session.sessionId
+                conversationId = session.conversationId ?? session.sessionId
+                terminalFailure = session.terminalFailure.map { Self.terminalSentence($0.code) }
+                lastAnswerStopped = !session.busy && session.lastTurnFailure?.code == "canceled"
+                busy = session.busy
+                snapshotCursor = session.eventCursor
+                await engine.applyHostedSession(session)
+                guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
+                if id != nil, leaving != session.sessionId, input.isEmpty { input = engine.draft(for: engine.composerDraftKey) }
+                historyRevision += 1
+                if failure == Self.openFailure { failure = nil }
+                return AcceptedSession(
+                    api: binding.api, context: binding.context, bindingGeneration: binding.generation,
+                    draftGeneration: draft, openGeneration: generation, sessionId: session.sessionId
+                )
+            } catch {
+                guard accepts(binding), acceptsDraft(draft), openGeneration == generation, !(error is CancellationError) else { return nil }
+                if let id, Self.refusedForModel(error) {
+                    // No model can answer, but saved conversations stay readable.
+                    await openStored(id, binding: binding, draft: draft, generation: generation)
+                    return nil
+                }
+                failure = Self.openFailure
             }
+            // Try again, further apart each time, for as long as this is still the conversation asked for.
+            opening = false
+            do { try await Task.sleep(for: delay) } catch { return nil }
             guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
-            if leaving != session.sessionId { saveDraft() }
-            sessionId = session.sessionId
-            conversationId = session.conversationId ?? session.sessionId
-            terminalFailure = session.terminalFailure.map { Self.terminalSentence($0.code) }
-            lastAnswerStopped = !session.busy && session.lastTurnFailure?.code == "canceled"
-            busy = session.busy
-            snapshotCursor = session.eventCursor
-            await engine.applyHostedSession(session)
-            guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
-            if id != nil, leaving != session.sessionId, input.isEmpty { input = engine.draft(for: engine.composerDraftKey) }
-            historyRevision += 1
-            return AcceptedSession(
-                api: binding.api, context: binding.context, bindingGeneration: binding.generation,
-                draftGeneration: draft, openGeneration: generation, sessionId: session.sessionId
-            )
-        } catch {
-            guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return nil }
-            if let id, Self.refusedForModel(error) {
-                // No model can answer, but saved conversations stay readable.
-                await openStored(id, binding: binding, draft: draft, generation: generation)
-                return nil
-            }
-            failure = "This conversation couldn't be opened. Omnesis will keep trying while the connection returns."
-            return nil
+            delay = min(delay * 2, Self.openRetryLongest)
+            opening = true
         }
     }
 
+    static let openFailure = "This conversation couldn't be opened. Omnesis keeps trying while the connection returns."
+    static let openRetryFirst: Duration = .seconds(2)
+    static let openRetryLongest: Duration = .seconds(30)
+
     private func openStored(_ id: String, binding: Binding, draft: UUID, generation: UUID) async {
-        do {
-            let page = try await perform(binding) { api in
-                try await api.agent.loadConversationMessages(id: id, limit: Self.transcriptPage)
+        var delay = Self.openRetryFirst
+        while true {
+            do {
+                let page = try await perform(binding) { api in
+                    try await api.agent.loadConversationMessages(id: id, limit: Self.transcriptPage)
+                }
+                guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return }
+                saveDraft()
+                sessionId = nil
+                conversationId = id
+                busy = false
+                snapshotCursor = nil
+                lastAnswerStopped = false
+                engine.applyHostedStoredTranscript(page, conversationId: id)
+                if failure == Self.openFailure { failure = nil }
+                return
+            } catch {
+                guard accepts(binding), acceptsDraft(draft), openGeneration == generation, !(error is CancellationError) else { return }
+                failure = Self.openFailure
             }
+            do { try await Task.sleep(for: delay) } catch { return }
             guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return }
-            saveDraft()
-            sessionId = nil
-            conversationId = id
-            busy = false
-            snapshotCursor = nil
-            lastAnswerStopped = false
-            engine.applyHostedStoredTranscript(page, conversationId: id)
-        } catch {
-            guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return }
-            failure = "This conversation couldn't be opened. Omnesis will keep trying while the connection returns."
+            delay = min(delay * 2, Self.openRetryLongest)
         }
     }
 
@@ -522,6 +543,9 @@ final class DesktopChat {
 
     private func listen(_ binding: Binding) async {
         while accepts(binding) {
+            // The only place the model is checked again on its own: until one can answer, wait here before
+            // reopening the stream, so choosing a model anywhere shows on this page within a few seconds.
+            guard await waitForUsableModel(binding) else { return }
             do {
                 let position = cursor
                 try await perform(binding) { [self] api in
@@ -549,12 +573,6 @@ final class DesktopChat {
                     guard accepts(binding) else { return }
                     if needsModel {
                         if failure == Self.interrupted { failure = nil }
-                        // Reopen the stream only once the model check reports a usable model.
-                        while needsModel {
-                            do { try await Task.sleep(for: Self.modelRecheckInterval) } catch { return }
-                            await checkModel(binding)
-                            guard accepts(binding) else { return }
-                        }
                         continue
                     }
                 }
@@ -562,6 +580,18 @@ final class DesktopChat {
             }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
         }
+    }
+
+    /// Checks the model every few seconds while none can answer or the check itself failed. False once this
+    /// binding is no longer current.
+    private func waitForUsableModel(_ binding: Binding) async -> Bool {
+        while needsModel || modelCheckFailure != nil {
+            do { try await Task.sleep(for: Self.modelRecheckInterval) } catch { return false }
+            guard accepts(binding) else { return false }
+            await checkModel(binding)
+            guard accepts(binding) else { return false }
+        }
+        return true
     }
 
     static let interrupted = "Your connection was interrupted. Reconnecting…"

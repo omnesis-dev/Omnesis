@@ -130,6 +130,30 @@ final class DesktopAskStateTests: XCTestCase {
     /// bounds a failure; it is generous because hosted Intel runners lay out several times slower.
     private static let stateDeadline: Duration = .seconds(15)
 
+    func testAFailedAnswerReadsPlainlyWhateverTheLibraryOrProviderSaid() {
+        XCTAssertEqual(AskAnswerFailure.sentence(for: "model_unavailable"), "Your AI model can't answer this conversation.")
+        XCTAssertEqual(
+            AskAnswerFailure.sentence(for: "context_window_exceeded"),
+            "This conversation is too long for your AI model. Start a new conversation to continue."
+        )
+        XCTAssertEqual(
+            AskAnswerFailure.sentence(for: "http_api_error"),
+            "Your AI model's service didn't answer. Try again, or choose another model."
+        )
+        for code in [nil, "", "invented_failure"] {
+            XCTAssertEqual(AskAnswerFailure.sentence(for: code), "Omnesis couldn't finish this answer. Try asking again.")
+        }
+    }
+
+    func testTranscriptPartsKeepTheirIdentityWhenEarlierActivityLeaves() {
+        let full = AskAnswerView.ids(keys: [nil, "tool:call-a", nil, "tool:call-b", nil])
+        let dismissed = AskAnswerView.ids(keys: [nil, nil, "tool:call-b", nil])
+        XCTAssertEqual(full, ["part:1", "tool:call-a", "part:2", "tool:call-b", "part:3"])
+        XCTAssertEqual(dismissed, ["part:1", "part:2", "tool:call-b", "part:3"])
+        XCTAssertEqual(AskAnswerView.ids(keys: ["tool:same", "tool:same"]), ["tool:same", "tool:same#1"])
+        XCTAssertEqual(AskAnswerView.ids(of: [.thinking("Planning"), .text("First")]), ["part:1", "part:2"])
+    }
+
     func testLocalWheelTimingRejectsZeroAndUnrepresentableUptime() {
         for value in [0.0, -1, .nan, .infinity, Double(UInt64.max) / 1_000_000_000] {
             XCTAssertThrowsError(try DesktopScrollInput.EventTiming.nanoseconds(from: value))

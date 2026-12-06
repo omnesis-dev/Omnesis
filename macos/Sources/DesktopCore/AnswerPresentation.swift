@@ -16,7 +16,7 @@ public enum DesktopAnswerBlock: Equatable, Sendable {
     public static func parse(_ source: String) -> [Self] {
         let lines = source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         var blocks: [Self] = [], paragraph: [String] = [], code: [String] = [], quote: [String] = []
-        var fence: String?, language = ""
+        var fence: (marker: Character, length: Int)?, language = ""
         func flush() {
             if !paragraph.isEmpty {
                 blocks.append(.paragraph(paragraph.joined(separator: "\n")))
@@ -33,19 +33,24 @@ public enum DesktopAnswerBlock: Equatable, Sendable {
             let line = lines[index]
             index += 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if let marker = fence {
-                if trimmed.hasPrefix(marker) {
+            if let open = fence {
+                // Only a bare run of the opening character, at least as long, closes the block; a line such as
+                // "```swift" inside it is code.
+                if trimmed.count >= open.length, trimmed.allSatisfy({ $0 == open.marker }) {
                     blocks.append(.code(code.joined(separator: "\n"), language: language))
                     code = []
                     fence = nil
                 } else { code.append(line) }
                 continue
             }
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-                flush()
-                fence = String(trimmed.prefix(3))
-                language = trimmed.dropFirst(3).trimmingCharacters(in: .whitespaces)
-                continue
+            if let marker = trimmed.first, marker == "`" || marker == "~" {
+                let length = trimmed.prefix(while: { $0 == marker }).count
+                if length >= 3 {
+                    flush()
+                    fence = (marker, length)
+                    language = trimmed.dropFirst(length).trimmingCharacters(in: .whitespaces)
+                    continue
+                }
             }
             if trimmed.isEmpty {
                 flush()
@@ -128,13 +133,14 @@ public enum DesktopAnswerBlock: Equatable, Sendable {
             .map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    /// The column count of a `| --- | :---: |` separator row, or nil when the line is not one.
+    /// The column count of a `| --- | :---: |` separator row, or nil when the line is not one. A cell needs
+    /// one dash at least, so a compact `|--|` counts.
     private static func separatorColumns(_ line: String) -> Int? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("|") || trimmed.hasPrefix(":") || trimmed.hasPrefix("-") else { return nil }
         let columns = cells(trimmed)
         guard !columns.isEmpty, columns.allSatisfy({ cell in
-            cell.count >= 3 && cell.contains("-") && cell.allSatisfy { "-: ".contains($0) }
+            cell.contains("-") && cell.allSatisfy { "-: ".contains($0) }
         }) else { return nil }
         return columns.count
     }

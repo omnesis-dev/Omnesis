@@ -68,15 +68,30 @@ final class AgentCoordinatorHostedTests: XCTestCase {
     func testAWithdrawnSendRemovesTheBubbleAndEndsTheWorkingState() async throws {
         let coord = AgentCoordinator()
         try coord.attachHosted(client: client())
-        await coord.applyHostedSession(session())
+        await coord.applyHostedSession(
+            CreateSessionResponse(sessionId: "s_hosted", model: "m", backend: "b", title: "", messages: [])
+        )
 
         let placeholder = coord.presentHostedSend(text: "A question that never arrived", deepResearch: true)
         XCTAssertTrue(coord.deepResearch)
+        XCTAssertFalse(coord.title.isEmpty, "The first question titles an untitled conversation")
         coord.withdrawHostedSend(placeholderId: placeholder)
 
         XCTAssertTrue(coord.turns.isEmpty)
         XCTAssertFalse(coord.busy)
         XCTAssertFalse(coord.deepResearch)
+        XCTAssertEqual(coord.title, "", "The title made up from the withdrawn question goes with it")
+    }
+
+    func testAWithdrawnSendKeepsATitleTheConversationAlreadyHad() async throws {
+        let coord = AgentCoordinator()
+        try coord.attachHosted(client: client())
+        await coord.applyHostedSession(session())
+
+        let placeholder = coord.presentHostedSend(text: "A question that never arrived", deepResearch: false)
+        coord.withdrawHostedSend(placeholderId: placeholder)
+
+        XCTAssertEqual(coord.title, "Planning notes")
     }
 
     func testAStoredTranscriptStaysReadableWithoutALiveSession() throws {
