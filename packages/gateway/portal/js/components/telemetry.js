@@ -4,6 +4,7 @@
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getTelemetryStatus, patchAdminConfig } from "../api.js";
+import { t, tRich } from "../lib/i18n.js";
 
 const TELEMETRY_DOCS = "https://github.com/omnesis-dev/Omnesis/blob/main/TELEMETRY.md";
 
@@ -67,11 +68,11 @@ export function TelemetryNotice() {
       const result = await patchAdminConfig({
         telemetry: { acknowledged: true, ...(disable ? { enabled: false } : {}) },
       });
-      if (!result.ok) throw new Error("Your preference could not be saved. Please try again.");
+      if (!result.ok) throw new Error(t("settings.telemetry.saveError"));
       // Agree only acknowledges: it never re-enables a preference disabled elsewhere.
       update({ ...status, acknowledged: true, enabled: disable ? false : status.enabled });
     } catch {
-      setError("Your preference could not be saved. Please try again.");
+      setError(t("settings.telemetry.saveError"));
     } finally {
       setBusy(false);
     }
@@ -79,16 +80,16 @@ export function TelemetryNotice() {
 
   return html`
     <aside class="telemetry-notice" role="region" aria-labelledby="telemetry-notice-title">
-      <span class="telemetry-eyebrow">Installation statistics</span>
-      <h2 id="telemetry-notice-title">Help us improve Omnesis</h2>
-      <p>Omnesis collects minimal installation statistics to help us understand adoption and improve platform support.</p>
-      <p>Once a day, your gateway shares its version, Git commit, operating system, CPU architecture and a randomly derived identifier that changes every month.</p>
-      <p>Your personal data, connected accounts, indexed content and conversations are never included. IP addresses are not retained for analytics.</p>
-      <p class="telemetry-notice-settings">You can change this preference at any time with the <code>telemetry.enabled</code> setting in <a href="/portal/settings/config">Settings</a>. <a href=${TELEMETRY_DOCS} target="_blank" rel="noopener noreferrer">Read about telemetry ↗</a></p>
+      <span class="telemetry-eyebrow">${t("settings.telemetry.eyebrow")}</span>
+      <h2 id="telemetry-notice-title">${t("settings.telemetry.title")}</h2>
+      <p>${t("settings.telemetry.p1")}</p>
+      <p>${t("settings.telemetry.p2")}</p>
+      <p>${t("settings.telemetry.p3")}</p>
+      <p class="telemetry-notice-settings">${tRich("settings.telemetry.settingsHint", { setting: html`<code>telemetry.enabled</code>`, settingsLink: html`<a href="/portal/settings/config">${t("settings.telemetry.settingsLink")}</a>`, readLink: html`<a href=${TELEMETRY_DOCS} target="_blank" rel="noopener noreferrer">${t("settings.telemetry.readLink")}</a>` })}</p>
       ${error && html`<p class="telemetry-error" role="alert">${error}</p>`}
       <div class="telemetry-notice-actions">
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => acknowledge(true)}>Disable telemetry</button>
-        <button type="button" class="btn-primary" disabled=${busy} onClick=${() => acknowledge(false)}>Agree</button>
+        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => acknowledge(true)}>${t("settings.telemetry.disable")}</button>
+        <button type="button" class="btn-primary" disabled=${busy} onClick=${() => acknowledge(false)}>${t("settings.telemetry.agree")}</button>
       </div>
     </aside>
   `;

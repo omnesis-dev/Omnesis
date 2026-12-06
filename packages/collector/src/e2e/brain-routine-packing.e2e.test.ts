@@ -225,10 +225,17 @@ it("holds a routine batch while the decision model is unreachable, then runs it 
   // depends on scheduling, so the test drives it past its pacing and waits for
   // it. The cohort is a later phase, not a second interpretation.
   await bench.clock.advance(MINUTE + 10);
-  const organization = await waitFor("the held sources' organization cohort", () => {
+  // The cohort row can read as completed before its run's tool steps are
+  // readable, so also wait until each source's run list includes that run.
+  const organization = await waitFor("the held sources' organization cohort", async () => {
     const runIds = new Set(ids.map((id) => cohortRunOf(id)));
     const [runId] = runIds;
-    return runIds.size === 1 && runId ? runId : null;
+    if (runIds.size !== 1 || !runId) return null;
+    for (const id of ids) {
+      const runs = await bench.obs.runsForSource(id);
+      if (!runs.some((run) => run.id === runId)) return null;
+    }
+    return runId;
   });
   for (const id of ids) {
     expect((await bench.obs.interpretationsForSource(id)).map((run) => run.id)).toEqual([

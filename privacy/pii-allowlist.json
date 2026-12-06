@@ -12226,7 +12226,6 @@
       "value": "App Store",
       "paths": [
         "scripts/ios-identity.test.mjs",
-        "packages/gateway/portal/js/components/ios-promo.js",
         "packages/gateway/portal/js/components/ios-promo.test.ts",
         "packages/gateway/portal/js/views/devices.test.ts"
       ],

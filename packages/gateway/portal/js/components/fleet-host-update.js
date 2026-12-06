@@ -16,6 +16,7 @@ import { getHostFleetUpdate, startHostFleetUpdate } from "../api.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { ConfirmModal } from "./confirm-modal.js";
 import { Modal } from "./modal.js";
+import { t, tRich } from "../lib/i18n.js";
 
 const OPERATION_POLL_MS = 2_000;
 const DEVICE_POLL_WINDOW_MS = 15 * 60_000;
@@ -45,23 +46,32 @@ export function deviceUpdatesActive(plan, operation) {
 function deviceName(device) {
   return typeof device?.name === "string" && device.name.trim()
     ? device.name
-    : "Unnamed device";
+    : t("settings.fleet.unnamedDevice");
 }
 
 function devicePlanLine(device, targetVersion) {
   const disposition = device?.disposition;
   if (disposition?.kind === "update") {
-    return `${deviceName(device)}: ${device.version ?? "unknown"} → ${targetVersion}${
-      device.online === false ? " (offline — sent on reconnect)" : ""
-    }`;
+    return t("settings.fleet.planUpdate", {
+      name: deviceName(device),
+      version: device.version ?? t("settings.fleet.unknown"),
+      target: targetVersion,
+      offline: device.online === false ? t("settings.fleet.offlineReconnect") : "",
+    });
   }
   if (disposition?.kind === "current") {
-    return `${deviceName(device)}: already at ${targetVersion}`;
+    return t("settings.fleet.planCurrent", { name: deviceName(device), target: targetVersion });
   }
   if (disposition?.kind === "refused") {
-    return `${deviceName(device)}: not commanded — ${disposition.reason ?? "update it on its own host"}`;
+    return t("settings.fleet.planRefused", {
+      name: deviceName(device),
+      reason: disposition.reason ?? t("settings.fleet.planRefusedDefault"),
+    });
   }
-  return `${deviceName(device)}: ${device.updateDetail ?? device.detail ?? "status unavailable"}`;
+  return t("settings.fleet.planOther", {
+    name: deviceName(device),
+    detail: device.updateDetail ?? device.detail ?? t("settings.fleet.planUnavailable"),
+  });
 }
 
 function deviceProgressLine(device, targetVersion) {
@@ -71,21 +81,21 @@ function deviceProgressLine(device, targetVersion) {
   const detail = device?.updateDetail ?? device?.detail;
   switch (device?.updateState) {
     case "pending":
-      return `${deviceName(device)}: queued${device.online === false ? " until it reconnects" : ""}${
-        detail ? ` — ${detail}` : ""
-      }`;
+      return t("settings.fleet.progPending", {
+        name: deviceName(device),
+        offline: device.online === false ? t("settings.fleet.progPendingOffline") : "",
+        detail: detail ? ` — ${detail}` : "",
+      });
     case "dispatched":
-      return `${deviceName(device)}: update running${detail ? ` — ${detail}` : ""}`;
+      return t("settings.fleet.progDispatched", { name: deviceName(device), detail: detail ? ` — ${detail}` : "" });
     case "installed":
-      return `${deviceName(device)}: installed ${targetVersion}, waiting for its new connection${
-        detail ? ` — ${detail}` : ""
-      }`;
+      return t("settings.fleet.progInstalled", { name: deviceName(device), target: targetVersion, detail: detail ? ` — ${detail}` : "" });
     case "failed":
-      return `${deviceName(device)}: failed${detail ? ` — ${detail}` : ""}`;
+      return t("settings.fleet.progFailed", { name: deviceName(device), detail: detail ? ` — ${detail}` : "" });
     case "restart-pending":
-      return `${deviceName(device)}: manual restart required${detail ? ` — ${detail}` : ""}`;
+      return t("settings.fleet.progRestart", { name: deviceName(device), detail: detail ? ` — ${detail}` : "" });
     case "unsupported":
-      return `${deviceName(device)}: not commanded${detail ? ` — ${detail}` : ""}`;
+      return t("settings.fleet.progUnsupported", { name: deviceName(device), detail: detail ? ` — ${detail}` : "" });
     default:
       return devicePlanLine(device, targetVersion);
   }
@@ -94,15 +104,15 @@ function deviceProgressLine(device, targetVersion) {
 function operationLabel(state) {
   switch (state) {
     case "queued":
-      return "Update queued";
+      return t("settings.fleet.opQueued");
     case "running":
-      return "Updating fleet";
+      return t("settings.fleet.opRunning");
     case "succeeded":
-      return "Fleet update complete";
+      return t("settings.fleet.opSucceeded");
     case "failed":
-      return "Fleet update failed";
+      return t("settings.fleet.opFailed");
     default:
-      return "Fleet update";
+      return t("settings.fleet.opDefault");
   }
 }
 
@@ -116,7 +126,7 @@ function compactOperationDetail(detail) {
 function DevicePlan({ plan, progress = false }) {
   const devices = Array.isArray(plan?.devices) ? plan.devices : [];
   if (devices.length === 0) {
-    return html`<p class="fleet-host-update-empty">No paired device needs a command.</p>`;
+    return html`<p class="fleet-host-update-empty">${t("settings.fleet.noDevices")}</p>`;
   }
   return html`
     <ul class="fleet-host-update-devices">
@@ -183,7 +193,7 @@ export function FleetHostUpdate({ releaseUpdate }) {
         // expected outage as a failed operation or an expired session.
         setDisconnected(true);
       } else if (surfaceError) {
-        setError(caught?.serverMessage ?? caught?.message ?? "Update planning is unavailable.");
+        setError(caught?.serverMessage ?? caught?.message ?? t("settings.fleet.planUnavailableErr"));
       }
       return null;
     } finally {
@@ -235,7 +245,7 @@ export function FleetHostUpdate({ releaseUpdate }) {
       id: "awaiting-start-response",
       targetVersion: plan.targetVersion,
       state: "queued",
-      detail: "Confirming the gateway host updater started.",
+      detail: t("settings.fleet.confirmingDetail"),
     };
     setOperation(awaitingStart);
     setDisconnected(true);
@@ -248,7 +258,7 @@ export function FleetHostUpdate({ releaseUpdate }) {
       if (typeof caught?.status === "number") {
         setOperation(null);
         setDisconnected(false);
-        setError(caught?.serverMessage ?? caught?.message ?? "The fleet update could not start.");
+        setError(caught?.serverMessage ?? caught?.message ?? t("settings.fleet.startFailed"));
       } else {
         setDisconnected(true);
       }
@@ -277,16 +287,16 @@ export function FleetHostUpdate({ releaseUpdate }) {
       ${operation
         ? html`
             <strong>${operationLabel(operation.state)}</strong>
-            <span>Target ${targetVersion}</span>
+            <span>${t("settings.fleet.targetVersion", { version: targetVersion })}</span>
             ${(disconnected || operation.id === "awaiting-start-response") && active
-              ? html`<span class="fleet-host-update-reconnect">Gateway is restarting. Reconnecting…</span>`
+              ? html`<span class="fleet-host-update-reconnect">${t("settings.fleet.reconnecting")}</span>`
               : null}
             ${operationDetail ? html`<span>${operationDetail}</span>` : null}
             ${operation.detail || operation.output || plan
               ? html`<button
                   class="btn-link fleet-host-update-details-button"
                   onClick=${() => setDetailsOperationId(operation.id)}
-                >View details</button>`
+                >${t("settings.fleet.viewDetails")}</button>`
               : null}
             ${operation.state === "failed"
               ? supported
@@ -295,7 +305,7 @@ export function FleetHostUpdate({ releaseUpdate }) {
                     class="btn-tiny fleet-host-update-button"
                     disabled=${checking}
                     onClick=${reviewPlan}
-                  >${checking ? "Checking…" : "Retry update"}</button>
+                  >${checking ? t("settings.fleet.checking") : t("settings.fleet.retryUpdate")}</button>
                   ${error ? html`<span class="fleet-host-update-error">${error}</span>` : null}
                 `
                 : plan?.unsupportedReason
@@ -304,11 +314,11 @@ export function FleetHostUpdate({ releaseUpdate }) {
               : null}
           `
         : html`
-            <span>Omnesis <strong>${releaseUpdate.latestVersion}</strong> is available.</span>
+            <span>${tRich("settings.fleet.available", { version: html`<strong>${releaseUpdate.latestVersion}</strong>` })}</span>
             ${unsupported
               ? html`
-                  <button class="btn-tiny" disabled>Update fleet</button>
-                  <span>${plan.unsupportedReason ?? "This gateway cannot start its own update."}</span>
+                  <button class="btn-tiny" disabled>${t("settings.fleet.updateFleet")}</button>
+                  <span>${plan.unsupportedReason ?? t("settings.fleet.cannotSelfUpdate")}</span>
                   <code>omnesis update --fleet</code>
                 `
               : html`
@@ -316,7 +326,7 @@ export function FleetHostUpdate({ releaseUpdate }) {
                     class="btn-tiny fleet-host-update-button"
                     disabled=${checking || active}
                     onClick=${reviewPlan}
-                  >${checking ? "Checking…" : "Update fleet"}</button>
+                  >${checking ? t("settings.fleet.checking") : t("settings.fleet.updateFleet")}</button>
                   ${error
                     ? html`<span class="fleet-host-update-error">${error}</span>
                         <code>omnesis update --fleet</code>`
@@ -331,8 +341,8 @@ export function FleetHostUpdate({ releaseUpdate }) {
     <${Modal}
       open=${detailsOpen}
       onClose=${() => setDetailsOperationId(null)}
-      title="Fleet update details"
-      subtitle=${`${operationLabel(operation?.state)} · Target ${targetVersion}`}
+      title=${t("settings.fleet.detailsTitle")}
+      subtitle=${t("settings.fleet.detailsSubtitle", { op: operationLabel(operation?.state), target: targetVersion })}
       size="lg"
     >
       <${OperationReport} operation=${operation} plan=${plan} />
@@ -340,8 +350,8 @@ export function FleetHostUpdate({ releaseUpdate }) {
 
     <${ConfirmModal}
       open=${confirming}
-      title="Update the Omnesis fleet?"
-      confirmLabel=${starting ? "Starting…" : "Update fleet"}
+      title=${t("settings.fleet.confirmTitle")}
+      confirmLabel=${starting ? t("settings.fleet.starting") : t("settings.fleet.updateFleet")}
       confirmDisabled=${starting}
       cancelDisabled=${starting}
       onCancel=${() => setConfirming(false)}
@@ -349,11 +359,11 @@ export function FleetHostUpdate({ releaseUpdate }) {
       body=${plan
         ? html`
             <p><strong>${plan.currentVersion === plan.targetVersion
-              ? `Gateway already at ${plan.targetVersion}; retry remaining devices`
-              : `Gateway: ${plan.currentVersion} → ${plan.targetVersion}`}</strong></p>
-            <p>Then update all commandable devices to ${plan.targetVersion}</p>
+              ? t("settings.fleet.confirmAlreadyAt", { target: plan.targetVersion })
+              : t("settings.fleet.confirmGateway", { current: plan.currentVersion, target: plan.targetVersion })}</strong></p>
+            <p>${t("settings.fleet.confirmThen", { target: plan.targetVersion })}</p>
             <${DevicePlan} plan=${plan} />
-            <p>The portal will reconnect after the gateway restarts. Progress remains visible while the update runs.</p>
+            <p>${t("settings.fleet.confirmReconnect")}</p>
           `
         : null}
     />

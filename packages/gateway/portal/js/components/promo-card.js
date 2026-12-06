@@ -11,6 +11,7 @@
 import { html } from "htm/preact";
 import { useState } from "preact/hooks";
 import { Modal } from "./modal.js";
+import { t } from "../lib/i18n.js";
 
 /**
  * @param {object} props
@@ -37,7 +38,7 @@ export function PromoCard({ className, label, logoUrl, logoClass = "", title, ta
         <strong class="ext-promo-title">${title}</strong>
         <p class="ext-promo-text">${tagline}</p>
       </div>
-      <button type="button" class="ext-promo-open" onClick=${() => setOpen(true)}>Learn more</button>
+      <button type="button" class="ext-promo-open" onClick=${() => setOpen(true)}>${t("settings.promo.learnMore")}</button>
       <${Modal} open=${open} onClose=${() => setOpen(false)} title=${title} size="sm">
         <div class="promo-modal">${children}</div>
       </${Modal}>

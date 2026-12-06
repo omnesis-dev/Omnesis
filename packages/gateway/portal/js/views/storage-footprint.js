@@ -4,6 +4,8 @@
 import { html } from "htm/preact";
 import { storageBytes, storageReconciliation } from "./storage-data.js";
 import { RowActionMenu } from "../components/row-action-menu.js";
+import { t, tRich } from "../lib/i18n.js";
+import { formatDate, formatNumber, formatTime } from "../lib/locale-format.js";
 import { storageCleanupRows, storageCleanupTargetForStore, storageCleanupTarget, storageCleanupActive, storageCleanupStatus, storageCleanupProtectedReasons, visibleStorageCleanupJobs } from "./storage-cleanup-data.js";
 
 /** One file breakdown and one reconciliation, alongside the existing physical pie. */
@@ -13,8 +15,8 @@ export function StorageFootprint({ snapshot, slices, active, setHover, setFocus,
   const allocation = snapshot.accounting?.allocations;
   return html`<div class="storage-reconciliation">
     <div class="storage-reconciliation-scroll"><table class="storage-reconciliation-table">
-      <caption class="sr-only">How Omnesis files relate to the source totals</caption>
-      <thead><tr><th scope="col">Stored in</th><th scope="col">On disk</th><th scope="col">In sources</th><th scope="col">Other storage</th>${onOpenCleanup && html`<th aria-label="Cleanup actions"></th>`}</tr></thead>
+      <caption class="sr-only">${t("settings.storage.footprint.caption")}</caption>
+      <thead><tr><th scope="col">${t("settings.storage.footprint.colStoredIn")}</th><th scope="col">${t("settings.storage.footprint.colOnDisk")}</th><th scope="col">${t("settings.storage.footprint.colInSources")}</th><th scope="col">${t("settings.storage.footprint.colOther")}</th>${onOpenCleanup && html`<th aria-label=${t("settings.storage.footprint.cleanupActions")}></th>`}</tr></thead>
       <tbody onPointerLeave=${() => setHover(null)}>
         ${storageCleanupRows(data.rows, cleanupJobs).filter((row) => row.bytes !== 0 || row.sourceBytes > 0 || visibleStorageCleanupJobs(cleanupJobs, storageCleanupTargetForStore(row.id)).length).map((row) => {
           const index = slices.findIndex((slice) => slice.id === row.id);
@@ -28,11 +30,11 @@ export function StorageFootprint({ snapshot, slices, active, setHover, setFocus,
               <dl>${row.components.map((part) => html`<div key=${part.id}><dt>${part.label}</dt><dd>${storageBytes(part.bytes)}</dd></div>`)}</dl>
             </details>` : html`<span tabindex="0">${row.label}</span>`}</div></th>
             <td>${storageBytes(row.bytes)}</td>
-            <td>${row.attributed ? html`${storageBytes(row.sourceBytes)}${row.partial && row.sourceBytes !== null ? html`<small class="storage-note"> partial</small>` : ""}` : html`<span title="Outside the per-source totals">—</span>`}</td>
-            <td>${row.state === "ready" ? storageBytes(row.remainderBytes) : html`<span class="storage-note">${row.state === "updating" ? "Updating" : "Not measured"}</span>`}</td>
-            ${onOpenCleanup && html`<td>${target && html`<${RowActionMenu} label=${`Cleanup actions for ${storageCleanupTarget(target).label}`} items=${[
+            <td>${row.attributed ? html`${storageBytes(row.sourceBytes)}${row.partial && row.sourceBytes !== null ? html`<small class="storage-note">${t("settings.storage.footprint.partial")}</small>` : ""}` : html`<span title=${t("settings.storage.footprint.outsideTotals")}>—</span>`}</td>
+            <td>${row.state === "ready" ? storageBytes(row.remainderBytes) : html`<span class="storage-note">${row.state === "updating" ? t("settings.storage.footprint.updating") : t("settings.storage.footprint.notMeasured")}</span>`}</td>
+            ${onOpenCleanup && html`<td>${target && html`<${RowActionMenu} label=${t("settings.storage.footprint.cleanupFor", { label: storageCleanupTarget(target).label })} items=${[
               {label: storageCleanupTarget(target).action, danger: true, disabled: cleanupBusy || pending,
-                title: pending ? "A cleanup is already active for this category" : undefined, onSelect: () => onOpenCleanup(target)},
+                title: pending ? t("settings.storage.footprint.cleanupActive") : undefined, onSelect: () => onOpenCleanup(target)},
             ]} />`}</td>`}
           </tr>`;
         })}
@@ -40,9 +42,9 @@ export function StorageFootprint({ snapshot, slices, active, setHover, setFocus,
           <div class="storage-cleanup-progress" role="status">
             <strong>${storageCleanupTarget(target).label}</strong>
             <span class=${`storage-trim-status${storageCleanupActive(job) ? " is-active" : ""}`}>${storageCleanupActive(job) && html`<span class="spinner storage-trim-spinner" aria-hidden="true"></span>`}${storageCleanupStatus(job)}</span>
-            ${Number.isFinite(job.scanned) && html`<small>${job.scanned.toLocaleString()} items checked</small>`}
+            ${Number.isFinite(job.scanned) && html`<small>${t("settings.storage.footprint.itemsChecked", { count: formatNumber(job.scanned) })}</small>`}
             ${storageCleanupProtectedReasons(job).map((reason, i) => html`<small key=${`${reason.label}-${i}`}>${reason.label}: ${reason.count.toLocaleString()}</small>`)}
-            ${storageCleanupActive(job) && onCancelCleanup && html`<button type="button" class="btn-secondary" disabled=${cleanupBusy || job.cancelRequested} onClick=${() => onCancelCleanup(job.id)}>${job.cancelRequested ? "Stopping…" : "Stop cleanup"}</button>`}
+            ${storageCleanupActive(job) && onCancelCleanup && html`<button type="button" class="btn-secondary" disabled=${cleanupBusy || job.cancelRequested} onClick=${() => onCancelCleanup(job.id)}>${job.cancelRequested ? t("settings.storage.footprint.stopping") : t("settings.storage.footprint.stopCleanup")}</button>`}
           </div>
         </td></tr>`))}
       </tbody>
@@ -52,7 +54,7 @@ export function StorageFootprint({ snapshot, slices, active, setHover, setFocus,
     ${allocation?.state === "failed" ? html`<p class="storage-alert" role="alert">File allocation details could not be measured${allocation.error ? `: ${allocation.error}` : "."} Available physical file sizes and source totals remain visible.
       ${onRetry && html`<button class="btn-secondary" disabled=${retryDisabled} onClick=${onRetry}>Try again</button>`}
     </p>` : ["pending", "refreshing"].includes(allocation?.state) ? html`<p class="storage-note" role="status">File allocation details are still being measured.${allocation.state === "refreshing" && Number.isFinite(allocation.progress?.scannedBytes) && allocation.progress.scannedBytes >= 0 ? ` ${storageBytes(allocation.progress.scannedBytes)} examined in the ${allocation.progress.store === "index" ? "search index" : "main database"}.` : ""} Available physical file sizes and source totals remain visible.</p>`
-      : data.state !== "ready" && html`<p class="storage-note" role="status">${data.state === "updating" ? "Measurements are updating. Source estimates and files were measured separately, so their difference is not shown yet." : "The full file-to-source breakdown is incomplete. Available source totals and history remain below; document and search-index measurement status is shown separately."}</p>`}
-    ${allocation?.measuredAt && !Number.isNaN(Date.parse(allocation.measuredAt)) && html`<p class="storage-note">File allocation details as of <time datetime=${allocation.measuredAt}>${new Date(allocation.measuredAt).toLocaleString()}</time>.</p>`}
+      : data.state !== "ready" && html`<p class="storage-note" role="status">${data.state === "updating" ? t("settings.storage.footprint.updatingMsg") : t("settings.storage.footprint.incompleteMsg")}</p>`}
+    ${allocation?.measuredAt && !Number.isNaN(Date.parse(allocation.measuredAt)) && html`<p class="storage-note">${tRich("settings.storage.footprint.asOf", { time: html`<time datetime=${allocation.measuredAt}>${formatDate(allocation.measuredAt)} ${formatTime(allocation.measuredAt)}</time>` })}</p>`}
   </div>`;
 }
