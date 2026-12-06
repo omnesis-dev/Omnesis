@@ -131,12 +131,12 @@ final class AuditTimelineModel {
         let request = state.paging.beginRefresh()
         streams[source] = state
         do {
-            let (entries, next, capped) = try await firstPage(source)
+            let loaded = try await firstPage(source)
             state = stream(source)
             guard state.paging.owns(request) else { return }
-            state.paging.finishRefresh(request, nextCursor: next)
-            state.entries = entries
-            state.capped = capped
+            state.paging.finishRefresh(request, nextCursor: loaded.next)
+            state.entries = loaded.entries
+            state.capped = loaded.capped
             state.error = nil
             state.unavailable = false
             state.loaded = true
@@ -170,13 +170,13 @@ final class AuditTimelineModel {
         guard let request = state.paging.beginLoadMore() else { return }
         streams[source] = state
         do {
-            let (entries, next, received) = try await page(source, cursor: request.cursor)
+            let loaded = try await page(source, cursor: request.cursor)
             state = stream(source)
             guard state.paging.owns(request) else { return }
             let known = Set(state.entries.map(\.id))
-            let fresh = entries.filter { !known.contains($0.id) }
+            let fresh = loaded.entries.filter { !known.contains($0.id) }
             state.entries.append(contentsOf: fresh)
-            state.paging.finishLoadMore(request, nextCursor: next, madeProgress: received)
+            state.paging.finishLoadMore(request, nextCursor: loaded.next, madeProgress: loaded.received)
             streams[source] = state
         } catch {
             state = stream(source)
@@ -185,36 +185,57 @@ final class AuditTimelineModel {
         }
     }
 
-    private func firstPage(_ source: AuditTimelineSource) async throws
-        -> (entries: [AuditTimelineEntry], next: String?, capped: Bool) {
-        if source == .direct {
-            let sessions = try await loaders.direct(Self.directLimit)
-            return (sessions.map(AuditTimelineEntry.direct), nil, sessions.count >= Self.directLimit)
-        }
-        let (entries, next, _) = try await page(source, cursor: nil)
-        return (entries, next, false)
+    /// What one read of a ledger brought back.
+    private struct Loaded {
+        let entries: [AuditTimelineEntry]
+        let next: String?
+        /// The page carried any row at all, before the timeline dropped any of
+        /// them, which is what tells a cursor that advances from one that stalls.
+        var received = false
+        /// A Direct list that came back at its limit.
+        var capped = false
     }
 
-    /// One page of a cursor-paged ledger. `received` says whether the page
-    /// carried any row at all, before the timeline dropped any of them, which
-    /// is what tells a cursor that advances from one that stalls.
-    private func page(_ source: AuditTimelineSource, cursor: String?) async throws
-        -> (entries: [AuditTimelineEntry], next: String?, received: Bool) {
+    private func firstPage(_ source: AuditTimelineSource) async throws -> Loaded {
+        if source == .direct {
+            let sessions = try await loaders.direct(Self.directLimit)
+            return Loaded(
+                entries: sessions.map(AuditTimelineEntry.direct),
+                next: nil,
+                capped: sessions.count >= Self.directLimit
+            )
+        }
+        return try await page(source, cursor: nil)
+    }
+
+    /// One page of a cursor-paged ledger.
+    private func page(_ source: AuditTimelineSource, cursor: String?) async throws -> Loaded {
         switch source {
         case .answer:
             let page = try await loaders.answers(cursor)
-            return (page.items.map(AuditTimelineEntry.answer), page.nextCursor, !page.items.isEmpty)
+            return Loaded(
+                entries: page.items.map(AuditTimelineEntry.answer),
+                next: page.nextCursor,
+                received: !page.items.isEmpty
+            )
         case .reviews:
             guard let load = loaders.reviews else { throw GatewayClient.Error.notFound }
             let page = try await load(cursor)
-            return (page.items.map(AuditTimelineEntry.review), page.nextCursor, !page.items.isEmpty)
+            return Loaded(
+                entries: page.items.map(AuditTimelineEntry.review),
+                next: page.nextCursor,
+                received: !page.items.isEmpty
+            )
         case .watches:
             guard let load = loaders.activity else { throw GatewayClient.Error.notFound }
             let page = try await load(cursor)
-            let shown = page.items.filter(auditTimelineShowsActivity).map(AuditTimelineEntry.activity)
-            return (shown, page.nextCursor, !page.items.isEmpty)
+            return Loaded(
+                entries: page.items.filter(auditTimelineShowsActivity).map(AuditTimelineEntry.activity),
+                next: page.nextCursor,
+                received: !page.items.isEmpty
+            )
         case .direct:
-            return ([], nil, false)
+            return Loaded(entries: [], next: nil)
         }
     }
 }

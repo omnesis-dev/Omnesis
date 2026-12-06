@@ -92,42 +92,14 @@ func watchActivityDisplay(_ item: WatchAgentActivity) -> WatchActivityDisplay {
     let name = watchActivityName(item.watch)
     switch item.detail {
     case .call(let method, let outcome, let subject, let webhookHost):
-        let ok = outcome == "ok"
-        let labels = watchCallLabels[method]
-        let action = watchCallAction(method: method, ok: ok, subject: subject, name: name)
-            ?? labels.map { ok ? $0.done : $0.tried }
-        // The ledger keeps a name it cannot store as written only as its digest.
-        let sentence: String = if let action {
-            "\(agent) \(action)"
-        } else if method.hasPrefix("sha256:") {
-            "\(agent) made a watch call"
-        } else {
-            "\(agent) called \(method)"
-        }
-        let gone = subject?.watchId != nil && item.watch == nil && method != "delete_watch"
-        let detail = [webhookHost.map { "Webhook on \($0)" }, gone ? "That watch no longer exists." : nil]
-            .compactMap(\.self)
-            .joined(separator: " · ")
-        return WatchActivityDisplay(
-            sentence: sentence,
-            status: watchCallStatus(outcome),
-            detail: detail.isEmpty ? nil : detail
+        return watchCallDisplay(
+            WatchCallRow(method: method, outcome: outcome, subject: subject, webhookHost: webhookHost),
+            item: item,
+            agent: agent,
+            name: name
         )
     case .outcome(let outcome, let reason, _):
-        if outcome == "handled" {
-            return WatchActivityDisplay(
-                sentence: name.map { "\(agent) asked Omnesis about \($0) firing" }
-                    ?? "\(agent) asked Omnesis about a firing",
-                status: AuditTimelineStatus(label: "Handled", tone: .done),
-                detail: nil
-            )
-        }
-        return WatchActivityDisplay(
-            sentence: name.map { "Omnesis told you \($0) fired and no agent handled it" }
-                ?? "Omnesis told you no agent handled a firing",
-            status: AuditTimelineStatus(label: "Not handled", tone: .review),
-            detail: watchFollowUpReason(reason)
-        )
+        return watchOutcomeDisplay(outcome: outcome, reason: reason, agent: agent, name: name)
     case .unsent:
         return WatchActivityDisplay(
             sentence: name.map { "\($0) fired, but \(agent) had no webhook for it" }
@@ -136,58 +108,129 @@ func watchActivityDisplay(_ item: WatchAgentActivity) -> WatchActivityDisplay {
             detail: "The agent never subscribed to this watch's events, so nothing was sent."
         )
     case .instructionDecision(let decision):
-        let subject = name ?? "a watch"
-        if decision.contains("approved") {
-            return WatchActivityDisplay(
-                sentence: "You approved \(agent)'s new instructions for \(subject)",
-                status: AuditTimelineStatus(label: "You approved", tone: .done),
-                detail: nil
-            )
-        }
+        return watchDecisionDisplay(decision: decision, agent: agent, name: name)
+    case .delivery(let channel, let deliveryKind, let status, let attempts, let lastError, let webhookHost, _):
+        let delivery = WatchDeliveryRow(
+            channel: channel,
+            deliveryKind: deliveryKind,
+            status: status,
+            attempts: attempts,
+            lastError: lastError,
+            webhookHost: webhookHost
+        )
+        return watchDeliveryDisplay(delivery, agent: agent, name: name)
+    }
+}
+
+/// A call row's fields, as the ledger recorded them.
+private struct WatchCallRow {
+    let method: String
+    let outcome: String
+    let subject: WatchActivityCallSubject?
+    let webhookHost: String?
+}
+
+private func watchCallDisplay(
+    _ call: WatchCallRow,
+    item: WatchAgentActivity,
+    agent: String,
+    name: String?
+)
+    -> WatchActivityDisplay {
+    let ok = call.outcome == "ok"
+    let action = watchCallAction(method: call.method, ok: ok, subject: call.subject, name: name)
+        ?? watchCallLabels[call.method].map { ok ? $0.done : $0.tried }
+    // The ledger keeps a name it cannot store as written only as its digest.
+    let sentence = if let action {
+        "\(agent) \(action)"
+    } else if call.method.hasPrefix("sha256:") {
+        "\(agent) made a watch call"
+    } else {
+        "\(agent) called \(call.method)"
+    }
+    let gone = call.subject?.watchId != nil && item.watch == nil && call.method != "delete_watch"
+    let detail = [call.webhookHost.map { "Webhook on \($0)" }, gone ? "That watch no longer exists." : nil]
+        .compactMap(\.self)
+        .joined(separator: " · ")
+    return WatchActivityDisplay(
+        sentence: sentence,
+        status: watchCallStatus(call.outcome),
+        detail: detail.isEmpty ? nil : detail
+    )
+}
+
+private func watchOutcomeDisplay(outcome: String, reason: String?, agent: String, name: String?)
+    -> WatchActivityDisplay {
+    if outcome == "handled" {
         return WatchActivityDisplay(
-            sentence: "You kept the current instructions for \(subject)",
-            status: AuditTimelineStatus(label: "You kept them", tone: .kept),
+            sentence: name.map { "\(agent) asked Omnesis about \($0) firing" }
+                ?? "\(agent) asked Omnesis about a firing",
+            status: AuditTimelineStatus(label: "Handled", tone: .done),
             detail: nil
         )
-    case .delivery(let channel, let deliveryKind, let status, let attempts, let lastError, let webhookHost, _):
-        let terminated = deliveryKind == "terminated"
-        let sentence: String = if terminated {
-            "Omnesis told \(agent) its webhook ended"
-        } else if let name {
-            "Omnesis told \(agent) that \(name) fired"
-        } else {
-            "Omnesis told \(agent) a watch fired"
-        }
-        let host = webhookHost.map { "to \($0)" } ?? (channel == "stream" ? "to its open session" : nil)
-        func joined(_ parts: [String?]) -> String? {
-            let text = parts.compactMap(\.self).joined(separator: " · ")
-            return text.isEmpty ? nil : text
-        }
-        switch status {
-        case "delivered":
-            return WatchActivityDisplay(
-                sentence: sentence,
-                status: AuditTimelineStatus(label: "Delivered", tone: .done),
-                detail: joined([host, attempts > 1 ? "after \(attempts) attempts" : nil])
-            )
-        case "abandoned":
-            return WatchActivityDisplay(
-                sentence: sentence,
-                status: AuditTimelineStatus(label: "Not delivered", tone: .failed),
-                detail: joined([host, lastError])
-            )
-        case "cancelled":
-            return WatchActivityDisplay(
-                sentence: sentence,
-                status: AuditTimelineStatus(label: "Withdrawn", tone: .neutral),
-                detail: host
-            )
-        default:
-            return WatchActivityDisplay(
-                sentence: sentence,
-                status: AuditTimelineStatus(label: "Sending", tone: .waiting),
-                detail: joined([host, lastError.map { "last try: \($0)" }])
-            )
-        }
     }
+    return WatchActivityDisplay(
+        sentence: name.map { "Omnesis told you \($0) fired and no agent handled it" }
+            ?? "Omnesis told you no agent handled a firing",
+        status: AuditTimelineStatus(label: "Not handled", tone: .review),
+        detail: watchFollowUpReason(reason)
+    )
+}
+
+private func watchDecisionDisplay(decision: String, agent: String, name: String?) -> WatchActivityDisplay {
+    let subject = name ?? "a watch"
+    if decision.contains("approved") {
+        return WatchActivityDisplay(
+            sentence: "You approved \(agent)'s new instructions for \(subject)",
+            status: AuditTimelineStatus(label: "You approved", tone: .done),
+            detail: nil
+        )
+    }
+    return WatchActivityDisplay(
+        sentence: "You kept the current instructions for \(subject)",
+        status: AuditTimelineStatus(label: "You kept them", tone: .kept),
+        detail: nil
+    )
+}
+
+/// A delivery row's fields, as the ledger recorded them.
+private struct WatchDeliveryRow {
+    let channel: String?
+    let deliveryKind: String
+    let status: String
+    let attempts: Int
+    let lastError: String?
+    let webhookHost: String?
+}
+
+private func watchDeliveryDisplay(_ delivery: WatchDeliveryRow, agent: String, name: String?) -> WatchActivityDisplay {
+    let sentence = if delivery.deliveryKind == "terminated" {
+        "Omnesis told \(agent) its webhook ended"
+    } else if let name {
+        "Omnesis told \(agent) that \(name) fired"
+    } else {
+        "Omnesis told \(agent) a watch fired"
+    }
+    let host = delivery.webhookHost.map { "to \($0)" } ?? (delivery.channel == "stream" ? "to its open session" : nil)
+    func joined(_ parts: [String?]) -> String? {
+        let text = parts.compactMap(\.self).joined(separator: " · ")
+        return text.isEmpty ? nil : text
+    }
+    let (status, detail): (AuditTimelineStatus, String?) = switch delivery.status {
+    case "delivered":
+        (
+            AuditTimelineStatus(label: "Delivered", tone: .done),
+            joined([host, delivery.attempts > 1 ? "after \(delivery.attempts) attempts" : nil])
+        )
+    case "abandoned":
+        (AuditTimelineStatus(label: "Not delivered", tone: .failed), joined([host, delivery.lastError]))
+    case "cancelled":
+        (AuditTimelineStatus(label: "Withdrawn", tone: .neutral), host)
+    default:
+        (
+            AuditTimelineStatus(label: "Sending", tone: .waiting),
+            joined([host, delivery.lastError.map { "last try: \($0)" }])
+        )
+    }
+    return WatchActivityDisplay(sentence: sentence, status: status, detail: detail)
 }

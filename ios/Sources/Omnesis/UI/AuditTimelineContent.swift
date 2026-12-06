@@ -95,7 +95,6 @@ struct AuditTimelineContent<Pinned: View, Requests: View>: View {
         model.activeSources(for: kind).filter { model.stream($0).error != nil }
     }
 
-    @ViewBuilder
     private func errorBanners(_ kind: AuditTimelineKind) -> some View {
         ForEach(failedSources(kind), id: \.self) { source in
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {

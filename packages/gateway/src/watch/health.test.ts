@@ -320,6 +320,7 @@ describe("which fault is said first", () => {
     // with nothing evaluating is worse news than one watch that stopped.
     const alarm = layerAlarm({
       active: 0,
+      paused: 0,
       stopped: { total: 3, drifted: 2, failed: 1, unarmed: 0, held: 0, retired: 0 },
       liveness: {
         lastEvaluatedAt: null,

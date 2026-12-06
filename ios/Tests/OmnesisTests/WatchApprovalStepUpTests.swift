@@ -41,7 +41,7 @@ final class WatchApprovalStepUpTests: XCTestCase {
             (200, #"{"ok":true}"#),
         ])
         let shown = Shown()
-        let back = URL(string: "omnesis-step-up://done?ceremony=\(ceremony)")!
+        let back = try XCTUnwrap(URL(string: "omnesis-step-up://done?ceremony=\(ceremony)"))
         try await client(http).approveSubscription(id: "approval-1") { page, scheme in
             shown.record(page, scheme)
             return back
@@ -142,7 +142,7 @@ final class WatchApprovalStepUpTests: XCTestCase {
         XCTAssertFalse(page.stepUpRequired)
     }
 
-    func testASupportingGatewaysAnswerLabelsTheButton() async throws {
+    func testASupportingGatewaysAnswerLabelsTheButton() async {
         let http = SafariScriptedHTTP([(200, #"{"approvals":[],"totalCount":0,"stepUpRequired":true}"#)])
         let required = await watchApprovalStepUpRequired(client(http), supported: true)
         XCTAssertTrue(required)

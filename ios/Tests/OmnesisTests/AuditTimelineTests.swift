@@ -49,10 +49,10 @@ final class AuditTimelineTests: XCTestCase {
     // MARK: Which rows show
 
     func testTicketCallsAndHandledOutcomesAreNotRows() {
-        let ticket = activity(id: "t", detail: .call(method: "get_watch_ticket", outcome: "ok", subject: nil, webhookHost: nil))
-        let handled = activity(id: "h", detail: .outcome(outcome: "handled", reason: nil, firing: firing))
-        let followedUp = activity(id: "f", detail: .outcome(outcome: "followed_up", reason: "unhandled", firing: firing))
-        let created = activity(id: "c", detail: .call(method: "create_watch", outcome: "ok", subject: nil, webhookHost: nil))
+        let ticket = Self.activity(id: "t", detail: .call(method: "get_watch_ticket", outcome: "ok", subject: nil, webhookHost: nil))
+        let handled = Self.activity(id: "h", detail: .outcome(outcome: "handled", reason: nil, firing: firing))
+        let followedUp = Self.activity(id: "f", detail: .outcome(outcome: "followed_up", reason: "unhandled", firing: firing))
+        let created = Self.activity(id: "c", detail: .call(method: "create_watch", outcome: "ok", subject: nil, webhookHost: nil))
         XCTAssertFalse(auditTimelineShowsActivity(ticket))
         XCTAssertFalse(auditTimelineShowsActivity(handled))
         XCTAssertTrue(auditTimelineShowsActivity(followedUp))
@@ -132,23 +132,33 @@ final class AuditTimelineTests: XCTestCase {
     // MARK: Sentences
 
     func testDeliveryAndUnsentSentences() {
-        let delivered = watchActivityDisplay(activity(
+        let delivered = watchActivityDisplay(Self.activity(
             id: "d",
             watch: WatchActivityWatch(watchId: "w1", condition: "An invoice arrives", label: "Invoices"),
             detail: .delivery(
-                channel: nil, deliveryKind: "event", status: "delivered", attempts: 2,
-                lastError: nil, webhookHost: "hooks.example.com", firing: firing
+                channel: nil,
+                deliveryKind: "event",
+                status: "delivered",
+                attempts: 2,
+                lastError: nil,
+                webhookHost: "hooks.example.com",
+                firing: firing
             )
         ))
         XCTAssertEqual(delivered.sentence, "Omnesis told Maya Reeves that “Invoices” fired")
         XCTAssertEqual(delivered.status, AuditTimelineStatus(label: "Delivered", tone: .done))
         XCTAssertEqual(delivered.detail, "to hooks.example.com · after 2 attempts")
 
-        let abandoned = watchActivityDisplay(activity(
+        let abandoned = watchActivityDisplay(Self.activity(
             id: "a",
             detail: .delivery(
-                channel: nil, deliveryKind: "event", status: "abandoned", attempts: 5,
-                lastError: "HTTP 500", webhookHost: nil, firing: nil
+                channel: nil,
+                deliveryKind: "event",
+                status: "abandoned",
+                attempts: 5,
+                lastError: "HTTP 500",
+                webhookHost: nil,
+                firing: nil
             )
         ))
         XCTAssertEqual(abandoned.sentence, "Omnesis told Maya Reeves a watch fired")
@@ -157,22 +167,26 @@ final class AuditTimelineTests: XCTestCase {
     }
 
     func testCallSentences() {
-        let paused = watchActivityDisplay(activity(
+        let paused = watchActivityDisplay(Self.activity(
             id: "p",
             watch: WatchActivityWatch(watchId: "w1", condition: "A package ships"),
             detail: .call(
-                method: "update_watch", outcome: "ok",
-                subject: WatchActivityCallSubject(watchId: "w1", paused: true), webhookHost: nil
+                method: "update_watch",
+                outcome: "ok",
+                subject: WatchActivityCallSubject(watchId: "w1", paused: true),
+                webhookHost: nil
             )
         ))
         XCTAssertEqual(paused.sentence, "Maya Reeves paused “A package ships”")
         XCTAssertNil(paused.status)
 
-        let refused = watchActivityDisplay(activity(
+        let refused = watchActivityDisplay(Self.activity(
             id: "r",
             detail: .call(
-                method: "update_watch", outcome: "refused",
-                subject: WatchActivityCallSubject(watchId: "gone", instructionsChange: true), webhookHost: nil
+                method: "update_watch",
+                outcome: "refused",
+                subject: WatchActivityCallSubject(watchId: "gone", instructionsChange: true),
+                webhookHost: nil
             )
         ))
         XCTAssertEqual(refused.sentence, "Maya Reeves tried to ask to change what a watch does when it fires")
@@ -180,7 +194,7 @@ final class AuditTimelineTests: XCTestCase {
         XCTAssertEqual(refused.detail, "That watch no longer exists.")
 
         let digest = watchActivityDisplay(
-            activity(id: "s", detail: .call(method: "sha256:abc", outcome: "ok", subject: nil, webhookHost: nil))
+            Self.activity(id: "s", detail: .call(method: "sha256:abc", outcome: "ok", subject: nil, webhookHost: nil))
         )
         XCTAssertEqual(digest.sentence, "Maya Reeves made a watch call")
     }
@@ -188,10 +202,10 @@ final class AuditTimelineTests: XCTestCase {
     func testOwnerDecisionSentences() {
         let watch = WatchActivityWatch(watchId: "w1", condition: "An invoice arrives", label: "Invoices")
         let approved = watchActivityDisplay(
-            activity(id: "a", watch: watch, detail: .instructionDecision(decision: "instructions_approved"))
+            Self.activity(id: "a", watch: watch, detail: .instructionDecision(decision: "instructions_approved"))
         )
         XCTAssertEqual(approved.status?.label, "You approved")
-        let kept = watchActivityDisplay(activity(id: "k", watch: watch, detail: .instructionDecision(decision: "instructions_kept")))
+        let kept = watchActivityDisplay(Self.activity(id: "k", watch: watch, detail: .instructionDecision(decision: "instructions_kept")))
         XCTAssertEqual(kept.sentence, "You kept the current instructions for “Invoices”")
     }
 
@@ -238,8 +252,8 @@ final class AuditTimelineTests: XCTestCase {
             reviews: nil,
             activity: { _ in
                 AuditTimelineModel.Page(items: [
-                    Self.activityStatic(id: "t", detail: .call(method: "get_watch_ticket", outcome: "ok", subject: nil, webhookHost: nil)),
-                    Self.activityStatic(id: "c", detail: .call(method: "list_watches", outcome: "ok", subject: nil, webhookHost: nil)),
+                    Self.activity(id: "t", detail: .call(method: "get_watch_ticket", outcome: "ok", subject: nil, webhookHost: nil)),
+                    Self.activity(id: "c", detail: .call(method: "list_watches", outcome: "ok", subject: nil, webhookHost: nil)),
                 ], nextCursor: "more")
             }
         ))
@@ -254,19 +268,13 @@ final class AuditTimelineTests: XCTestCase {
 
     private let firing = WatchActivityFiring(watchId: "w1", firingId: "f1", subscriptionId: "s1")
 
-    private func activity(id: String, watch: WatchActivityWatch? = nil, detail: WatchAgentActivityDetail) -> WatchAgentActivity {
-        Self.activityStatic(id: id, watch: watch, detail: detail)
-    }
-
-    private static func activityStatic(
-        id: String,
-        watch: WatchActivityWatch? = nil,
-        detail: WatchAgentActivityDetail
-    ) -> WatchAgentActivity {
+    private static func activity(id: String, watch: WatchActivityWatch? = nil, detail: WatchAgentActivityDetail) -> WatchAgentActivity {
         WatchAgentActivity(
             id: id,
             at: 1_700_000_000_000,
-            connection: WatchActivityConnection(externalAgent: PrivacyExternalAgent(displayName: "Maya Reeves", source: .principal)),
+            connection: WatchActivityConnection(
+                externalAgent: PrivacyExternalAgent(displayName: "Maya Reeves", source: .principal)
+            ),
             watch: watch,
             detail: detail
         )
@@ -278,7 +286,7 @@ final class AuditTimelineTests: XCTestCase {
             source: source,
             at: at,
             agent: agent,
-            value: .activity(activity(id: id, detail: .unsent(firing: firing)))
+            value: .activity(Self.activity(id: id, detail: .unsent(firing: firing)))
         )
     }
 

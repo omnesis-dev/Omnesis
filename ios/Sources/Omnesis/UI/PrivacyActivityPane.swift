@@ -374,7 +374,6 @@ private struct PrivacyActivityPaneHarness<Content: View>: View {
     }
 }
 
-
 // Every ledger at once: answers, Direct sessions, a watch review and each
 // kind of watch activity, merged newest first.
 #Preview("Audit — every ledger") {

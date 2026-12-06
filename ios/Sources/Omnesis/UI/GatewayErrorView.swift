@@ -332,8 +332,7 @@ struct GatewayErrorView: View {
         if let pairingError = classifyPairing(error) { return pairingError }
         if let failure = error as? RealtimeCallFailure { return .voice(failure) }
         if let urlError = error as? URLError { return classify(urlError) }
-        if let refusal = StepUpRefusal(error) { return .stepUp(refusal) }
-        if let stepUp = error as? GatewayStepUpError { return classify(stepUp) }
+        if let stepUp = classifyStepUp(error) { return stepUp }
         if let gw = error as? GatewayClient.Error {
             switch gw {
             case .unauthorized: return .unauthorized
@@ -363,9 +362,12 @@ struct GatewayErrorView: View {
         return .unknown(error.localizedDescription)
     }
 
-    /// A passkey confirmation the app ran on the gateway's page that did not finish.
-    private static func classify(_ error: GatewayStepUpError) -> Kind {
-        switch error {
+    /// A change the gateway refused until the owner's passkey confirms it,
+    /// or a confirmation the app ran on the gateway's page that did not finish.
+    private static func classifyStepUp(_ error: Error) -> Kind? {
+        if let refusal = StepUpRefusal(error) { return .stepUp(refusal) }
+        guard let error = error as? GatewayStepUpError else { return nil }
+        return switch error {
         case .unavailable: .stepUp(.unavailable)
         case .cancelled: .unknown("Nothing changed: the passkey page was closed.")
         case .notConfirmed: .unknown("Your passkey wasn't confirmed. Nothing changed; try again.")
