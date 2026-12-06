@@ -43,7 +43,9 @@ describe("compact knowledge catalogue", () => {
     host = dom.document.querySelector("main") as unknown as HTMLElement;
   });
   afterEach(() => {
-    render(null, host);
+    // Inside act: Preact runs unmount cleanups after paint, so a bare render(null)
+    // leaves them to run after the DOM globals below are gone.
+    act(() => render(null, host));
     vi.unstubAllGlobals();
   });
   async function mount(selectedId: string | null = null) {
