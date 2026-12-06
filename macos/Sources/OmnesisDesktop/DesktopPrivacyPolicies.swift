@@ -37,8 +37,8 @@ struct DesktopPrivacyPoliciesView: View {
     @State private var model: DesktopPrivacyPoliciesModel
     @State private var opened: PrivacyPolicyFamilySummary?
 
-    @MainActor init(model: DesktopPrivacyPoliciesModel = DesktopPrivacyPoliciesModel()) {
-        _model = State(initialValue: model)
+    @MainActor init(model: DesktopPrivacyPoliciesModel? = nil) {
+        _model = State(initialValue: model ?? DesktopPrivacyPoliciesModel())
     }
 
     var body: some View {

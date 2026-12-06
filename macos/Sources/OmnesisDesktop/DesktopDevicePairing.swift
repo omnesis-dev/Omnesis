@@ -127,10 +127,10 @@ struct DesktopCodePairingView: View {
     @State private var pairing: DesktopCodePairing
     @State private var connections = DesktopConnections()
 
-    @MainActor init(kind: DesktopDeviceKind, repairing: DesktopDeviceRow? = nil, pairing: DesktopCodePairing = DesktopCodePairing()) {
+    @MainActor init(kind: DesktopDeviceKind, repairing: DesktopDeviceRow? = nil, pairing: DesktopCodePairing? = nil) {
         self.kind = kind
         self.repairing = repairing
-        _pairing = State(initialValue: pairing)
+        _pairing = State(initialValue: pairing ?? DesktopCodePairing())
     }
 
     /// The address another device uses: the secure Omnesis address when there is one, otherwise

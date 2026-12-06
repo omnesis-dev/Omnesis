@@ -147,9 +147,9 @@ struct DesktopAssistantsView: View {
     @State private var newName = ""
     @State private var actionFailure: String?
 
-    @MainActor init(context: DesktopAPIContext?, connections: DesktopConnections = DesktopConnections()) {
+    @MainActor init(context: DesktopAPIContext?, connections: DesktopConnections? = nil) {
         self.context = context
-        _connections = State(initialValue: connections)
+        _connections = State(initialValue: connections ?? DesktopConnections())
     }
 
     private var entries: [DesktopAssistantEntry] {

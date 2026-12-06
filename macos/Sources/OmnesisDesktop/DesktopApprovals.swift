@@ -243,9 +243,9 @@ struct DesktopHeldAnswerView: View {
     let approval: PrivacyApprovalSummary
     @State private var model: DesktopHeldAnswerModel
 
-    @MainActor init(approval: PrivacyApprovalSummary, model: DesktopHeldAnswerModel = DesktopHeldAnswerModel()) {
+    @MainActor init(approval: PrivacyApprovalSummary, model: DesktopHeldAnswerModel? = nil) {
         self.approval = approval
-        _model = State(initialValue: model)
+        _model = State(initialValue: model ?? DesktopHeldAnswerModel())
     }
 
     private var assistant: String {
