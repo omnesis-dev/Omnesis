@@ -11425,8 +11425,9 @@ div.source-activity-popover-link:hover {
   border-color: #c04848;
 }
 .confirm-modal-actions .btn-primary {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--action-primary);
+  border-color: var(--action-primary);
+  color: var(--on-action);
 }
 .confirm-modal-actions .btn-primary:hover { filter: brightness(1.1); }
 .confirm-modal-actions .btn-primary.danger {
