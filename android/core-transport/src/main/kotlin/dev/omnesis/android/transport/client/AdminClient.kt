@@ -110,6 +110,9 @@ import dev.omnesis.android.transport.dto.SourceMetaEntry
 import dev.omnesis.android.transport.dto.SourceInventory
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResponse
+import dev.omnesis.android.transport.dto.SourceSettingsChange
+import dev.omnesis.android.transport.dto.SourceSettingsChangeResult
+import dev.omnesis.android.transport.dto.SourceSettingsView
 import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.dto.TokenRecord
@@ -982,6 +985,22 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
             throw SourceModeTransitionNotConfirmed(multiDeviceMode)
         }
     }
+
+    /**
+     * `GET /admin/sources/:id/settings` — every setting the source has, with its value, where
+     * that value comes from and what changing it does. Only on a gateway that advertises the
+     * `sourceSettings` capability.
+     */
+    suspend fun sourceSettings(sourceId: String): SourceSettingsView =
+        http.getJson("admin/sources/$sourceId/settings")
+
+    /**
+     * `PATCH /admin/sources/:id/settings` — change the named settings of one scope (the shared
+     * ones, or [SourceSettingsChange.deviceId]'s own). 409 `SETTINGS_CHANGED` when the stored
+     * settings moved past the change's revision.
+     */
+    suspend fun patchSourceSettings(sourceId: String, change: SourceSettingsChange): SourceSettingsChangeResult =
+        http.patchJson("admin/sources/$sourceId/settings", change)
 
     /** Replace the complete, expiring OS-permission snapshot for one phone-hosted source. */
     suspend fun putPermissionHealth(sourceId: String, snapshot: PermissionHealthSnapshot) {
