@@ -35,7 +35,10 @@ struct DesktopModelCapabilityPage: View {
         ) {
             current
             DesktopSection(title: "Choose a model", footnote: footnote) {
-                if choices.isEmpty {
+                if choices.isEmpty, model.overview?.assignmentDisplays[role]?.configured == true {
+                    DesktopRowGroup { offRow }
+                    Button("Connect another service") { showServices = true }
+                } else if choices.isEmpty {
                     DesktopEmptyState(
                         symbol: "sparkles",
                         title: "No model can do this yet",

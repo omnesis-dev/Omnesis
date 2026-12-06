@@ -116,16 +116,18 @@ struct DesktopStorageView: View {
             let measured = snapshot.pressure.measuredAt.map {
                 Date(timeIntervalSince1970: $0 / 1000).formatted(.relative(presentation: .named))
             }
+            let limit = snapshot.policy.maxBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+            let usage = used.map { used in limit.map { "Using \(used) of your \($0) limit." } ?? "Using \(used)." }
             let detail = [used.map { "Using \($0)" }, measured.map { "measured \($0)" }].compactMap(\.self).joined(separator: " · ")
             switch snapshot.pressure.state {
             case "normal":
                 DesktopStatusCard(kind: .ready, title: "There’s room for new information", message: detail.isEmpty ? nil : detail)
                     .accessibilityIdentifier("storage-status")
             case "warning":
-                DesktopStatusCard(kind: .attention, title: "Storage is running low", message: "Raise the limit or remove older history below.")
+                DesktopStatusCard(kind: .attention, title: "Storage is running low", message: [usage, "Raise the limit or remove older history below."].compactMap(\.self).joined(separator: " "))
                     .accessibilityIdentifier("storage-status")
             case "blocked":
-                DesktopStatusCard(kind: .failed, title: "Collection is paused to protect storage", message: "Search still works. Raise the limit or remove older history below.")
+                DesktopStatusCard(kind: .failed, title: "Collection is paused to protect storage", message: [usage, "Search still works. Raise the limit or remove older history below."].compactMap(\.self).joined(separator: " "))
                     .accessibilityIdentifier("storage-status")
             default:
                 DesktopStatusCard(kind: .working, title: "Measuring storage…", message: "This happens by itself in the background.")

@@ -79,8 +79,7 @@ struct DesktopModelsView: View {
                 DesktopStatusCard(
                     kind: .ready,
                     title: "Omnesis can answer questions",
-                    message: "Using \(readiness.model) via \(readiness.provider)",
-                    icon: AnyView(DesktopProviderMark(brandId: readiness.brandId, size: 40, context: model.context))
+                    message: "Using \(readiness.model) via \(readiness.provider)"
                 ) {
                     Button("Change") { route = .capability("agent") }.accessibilityIdentifier("ai-hero-change")
                 }

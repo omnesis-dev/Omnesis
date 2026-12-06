@@ -57,6 +57,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
         {"agent":{"kind":"codex","available":true,"model":"fictional-chat-5","onHost":false},
          "embedder":{"kind":"local","available":true,"model":"fictional-embed","onHost":true}}
         """ : "{}"
+        let installed = answering ? #"[{"id":"fictional-local-4b"}]"# : "[]"
         return try decode(ModelsOverview.self, """
         {
           "assignmentDisplays": \(displays),
@@ -68,11 +69,12 @@ final class DesktopSettingsRenderTests: XCTestCase {
             "codex": {
               "type":"codex","configured":\(chatGPTSignedIn),"status":"ok","loggedIn":\(chatGPTSignedIn),
               "runtime":{"source":"bundled","command":"codex","supported":true},
-              "models":["fictional-chat-5"]
+              "models":["fictional-chat-5","fictional-chat-5-mini"],
+              "modelRoles":{"fictional-chat-5":["agent","privacy-reviewer"],"fictional-chat-5-mini":["agent"]}
             }
           },
           "catalog": \(catalog),
-          "installed": [],
+          "installed": \(installed),
           "presets": \(presets)
         }
         """)
@@ -227,9 +229,12 @@ final class DesktopSettingsRenderTests: XCTestCase {
 
     func testBackupsTabShowsTheLastBackupFirst() async throws {
         let store = try store()
+        let formatter = ISO8601DateFormatter()
+        let backedUp = formatter.string(from: Date().addingTimeInterval(-2 * 3600))
+        let exported = formatter.string(from: Date().addingTimeInterval(-26 * 3600))
         let artifacts = try Self.decode([DesktopArtifact].self, """
-        [{"id":"\(String(repeating: "a", count: 64))","kind":"backup","createdAt":"2031-04-05T10:00:00Z","bytes":1048576,"encrypted":true,"protection":"encrypted-payloads"},
-         {"id":"\(String(repeating: "b", count: 64))","kind":"export","createdAt":"2031-04-06T10:00:00Z","bytes":2097152,"encrypted":true,"protection":"encrypted-payloads","format":"json"}]
+        [{"id":"\(String(repeating: "a", count: 64))","kind":"backup","createdAt":"\(backedUp)","bytes":1048576,"encrypted":true,"protection":"encrypted-payloads"},
+         {"id":"\(String(repeating: "b", count: 64))","kind":"export","createdAt":"\(exported)","bytes":2097152,"encrypted":true,"protection":"encrypted-payloads","format":"json"}]
         """)
         try await render(DesktopBackupsView(initialArtifacts: artifacts), store: store, name: "backups") { view in
             XCTAssertTrue(try self.text("Backed up", in: view))
