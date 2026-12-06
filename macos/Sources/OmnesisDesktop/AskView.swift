@@ -68,6 +68,12 @@ private struct DesktopAskContent: View {
     @FocusState private var composerFocused: Bool
     @State private var scrollGeometry: DesktopChatScrollGeometry?
     @State private var scrollTarget: String? = "chat-bottom"
+    /// Whether the reader is following the latest message. Only the reader's own scrolling changes it, so a
+    /// layout change (rows measured, a resize, a header arriving) never counts as scrolling away.
+    @State private var following = true
+    @State private var liveScrolling = false
+    /// Set while the transcript itself is moving to the end, so its own scrolling is not read as the reader's.
+    @State private var pinning = false
     private let scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
 
     @MainActor init(
@@ -86,7 +92,7 @@ private struct DesktopAskContent: View {
 
     private func followsLatest(_ context: DesktopChatScrollObservation.Kind) -> Bool {
         let geometry = scrollGeometry
-        let follows = geometry?.nearLatest ?? true
+        let follows = (following && !liveScrolling) || (geometry?.nearLatest ?? true)
         scrollObservation?(DesktopChatScrollObservation(
             kind: context, prior: geometry, followsLatest: follows, target: .init(scrollTarget)
         ))
@@ -201,6 +207,7 @@ private struct DesktopAskContent: View {
         }
         .onChange(of: chat.conversationId) {
             scrollTarget = "chat-bottom"
+            following = true
             scrollObservation?(DesktopChatScrollObservation(kind: .conversationReset))
             scrollGeometry = nil
         }
@@ -307,7 +314,8 @@ private struct DesktopAskContent: View {
                     .onGeometryChange(for: DesktopChatScrollGeometry.self) { geometry in
                         DesktopChatScrollGeometry(
                             contentEnd: geometry.frame(in: .named("chat-scroll")).maxY,
-                            viewportHeight: geometry.bounds(of: .named("chat-scroll"))?.height
+                            viewportHeight: geometry.bounds(of: .named("chat-scroll"))?.height,
+                            contentHeight: geometry.size.height
                         )
                     } action: { raw in
                         let prior = scrollGeometry
@@ -319,14 +327,26 @@ private struct DesktopAskContent: View {
                             displayScale: displayScale, target: .init(scrollTarget)
                         ))
                         if let candidate, candidate != prior { scrollGeometry = candidate }
-                        // A viewport that shrinks while the reader follows the latest message (a window resize, the
-                        // model header arriving) keeps its end in view; the position binding already names the bottom,
-                        // so only an explicit scroll moves it.
-                        if let prior, let candidate, candidate.viewportHeight != prior.viewportHeight,
-                           prior.nearLatest == true, candidate.nearLatest == false {
+                        guard let candidate, !liveScrolling else { return }
+                        let atEnd = candidate.nearLatest ?? true
+                        if pinning {
+                            // Rows measured on the way down can leave the first move short; keep going to the end.
+                            if atEnd { pinning = false } else { proxy.scrollTo("chat-bottom", anchor: .bottom) }
+                        } else if let prior, candidate.sameSize(as: prior) {
+                            // Only the position moved, so the reader scrolled: by wheel or keyboard.
+                            if candidate.contentEnd != prior.contentEnd { following = atEnd }
+                        } else if following, !atEnd {
+                            // The layout changed under a reader who follows the latest message. The position binding
+                            // may already name the bottom, so only an explicit scroll keeps the end in view.
+                            pinning = true
                             proxy.scrollTo("chat-bottom", anchor: .bottom)
                         }
                     }
+                    .background(AskLiveScroll { live in
+                        liveScrolling = live
+                        if live { pinning = false }
+                        if !live { following = scrollGeometry?.nearLatest ?? following }
+                    })
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
                 }
                 .scrollPosition(id: transcriptPosition, anchor: .bottom)
@@ -343,6 +363,8 @@ private struct DesktopAskContent: View {
                     // A reopened conversation starts at the top of the reply not yet read; a turn
                     // already in flight follows the bottom instead.
                     guard engine.pendingReadingAnchor != nil, let anchor = engine.takeReadingAnchor(), !engine.busy else { return }
+                    following = false
+                    pinning = false
                     proxy.scrollTo(anchor, anchor: .top)
                 }
             }
@@ -353,6 +375,8 @@ private struct DesktopAskContent: View {
                         scrollObservation?(DesktopChatScrollObservation(
                             kind: .jumpRequest, target: .init(scrollTarget), requestedTarget: .bottom
                         ))
+                        following = true
+                        pinning = true
                         scrollTarget = "chat-bottom"
                     }.buttonStyle(DesktopButtonStyle())
                         .background(DesktopTheme.panel, in: RoundedRectangle(cornerRadius: 8))
@@ -523,6 +547,12 @@ private struct AskOriginCard: View {
 struct DesktopChatScrollGeometry: Equatable, Sendable {
     var contentEnd: CGFloat?
     var viewportHeight: CGFloat?
+    var contentHeight: CGFloat?
+
+    /// Same viewport and content size, so any difference is the scroll position alone.
+    func sameSize(as other: Self) -> Bool {
+        viewportHeight == other.viewportHeight && contentHeight == other.contentHeight
+    }
 
     var nearLatest: Bool? {
         guard let contentEnd, let viewportHeight else { return nil }
@@ -536,7 +566,50 @@ struct DesktopChatScrollGeometry: Equatable, Sendable {
         guard endPixels.isFinite, heightPixels.isFinite else { return nil }
         let end = endPixels.rounded() / displayScale, height = heightPixels.rounded() / displayScale
         guard end.isFinite, height.isFinite, height > 0 else { return nil }
-        return Self(contentEnd: end, viewportHeight: height)
+        let content = contentHeight.flatMap { $0.isFinite ? ($0 * displayScale).rounded() / displayScale : nil }
+        return Self(contentEnd: end, viewportHeight: height, contentHeight: content)
+    }
+}
+
+/// Tells the transcript when the reader starts and stops scrolling it by hand: a trackpad or Magic Mouse gesture, or
+/// dragging the scroller. Placed inside the scroll view's content so it finds that scroll view and no other.
+private struct AskLiveScroll: NSViewRepresentable {
+    let changed: (Bool) -> Void
+
+    func makeNSView(context _: Context) -> AskLiveScrollView {
+        let view = AskLiveScrollView()
+        view.changed = changed
+        return view
+    }
+
+    func updateNSView(_ view: AskLiveScrollView, context _: Context) {
+        view.changed = changed
+    }
+}
+
+private final class AskLiveScrollView: NSView {
+    var changed: ((Bool) -> Void)?
+    private var observers: [NSObjectProtocol] = []
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+        guard window != nil, let scroll = enclosingScrollView else { return }
+        observers = [(NSScrollView.willStartLiveScrollNotification, true), (NSScrollView.didEndLiveScrollNotification, false)]
+            .map { name, live in
+                NotificationCenter.default.addObserver(forName: name, object: scroll, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.changed?(live) }
+                }
+            }
+    }
+
+    override func hitTest(_: NSPoint) -> NSView? {
+        nil
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 }
 
