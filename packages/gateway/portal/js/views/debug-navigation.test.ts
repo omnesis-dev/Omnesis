@@ -161,6 +161,7 @@ describe("contextual Debug navigation", () => {
       await mount({ experimental: false, tab });
       expect(host.querySelector("summary, .debug-directory, .debug-context-bar")).toBeNull();
       expect(host.querySelector(".config-tab.active")?.textContent).toBe(label);
+      expect(host.querySelector(".config-tab.active")?.getAttribute("aria-current")).toBe("page");
     }
   });
 
@@ -207,7 +208,7 @@ describe("contextual Debug navigation", () => {
       await mount({ ...props, tab: "calendar" });
       expect(host.querySelector("summary, .debug-directory")).toBeNull();
       expect(host.querySelector(".debug-context-bar")).toBeNull();
-      expect(host.querySelector('.config-tab[aria-current="true"]')?.textContent).toBe("Timeline");
+      expect(host.querySelector('.config-tab[aria-current="page"]')?.textContent).toBe("Timeline");
       expect(host.querySelector('a[href="/portal/debug/brain/overview"]')).toBeNull();
     }
   });

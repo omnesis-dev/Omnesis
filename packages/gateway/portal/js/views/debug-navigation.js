@@ -149,7 +149,7 @@ export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTa
     <nav ref=${tabsRef} aria-label=${t("brain.navigation.areas")} class="config-tabs debug-area-tabs">
       ${tabs.map((item) => html`<a key=${item.key}
         class=${`config-tab${item.key === activeTabKey ? " active" : ""}`}
-        aria-current=${item.key === activeTabKey ? "true" : undefined}
+        aria-current=${item.key === activeTabKey ? (item.key === "brain" ? "true" : "page") : undefined}
         href=${`/portal/debug/${item.target ?? item.key}`}
         onClick=${(event) => follow(event, item.target ?? item.key)}>${item.label}</a>`)}
     </nav>
