@@ -91,7 +91,7 @@ import type {
   WatchRouteTest,
   OwnerPendingDecisions,
   OwnerWatchChange,
-  WatchInstructionsChangeRef
+  WatchInstructionsChangeRef,
 } from "../../subscriptions/connection-watches.js";
 import type { WakeTarget } from "../../watch/anchors.js";
 import type {
