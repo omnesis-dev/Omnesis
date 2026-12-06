@@ -688,6 +688,13 @@ export async function runAuthFlowDetailed(
         onTerminal();
       }
     }
+    // The flow has ended. A gateway that replayed the ending of a flow that
+    // finished before this stream opened may keep the stream open, so stop
+    // reading here rather than wait for it to close.
+    if (terminalEventSeen) {
+      void reader.cancel().catch(() => {});
+      break;
+    }
   }
 
   // The gateway closes the SSE stream on the terminal event; make sure the

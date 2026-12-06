@@ -669,6 +669,22 @@ describe("runAuthFlowDetailed — a sign-in that resolves several accounts", () 
     });
   });
 
+  test("a terminal event ends the flow even when the stream stays open", async () => {
+    const sse = sseChannel();
+    utilsMocks.gatewayJson.mockResolvedValue({ flowId: "flow-replayed" });
+    utilsMocks.gatewayFetch.mockResolvedValue(sse.response);
+    const run = runAuthFlowDetailed({ deviceId: "dev-1" }, "chat-source", {});
+    // A flow that finished before the stream opened: its ending is replayed
+    // and the stream is never closed.
+    sse.push("auth", {
+      type: "complete",
+      ok: true,
+      accountId: "team-north",
+      accountIds: ["team-north", "team-south"],
+    });
+    await expect(run).resolves.toEqual({ accountIds: ["team-north", "team-south"] });
+  });
+
   test("a stream cut before the terminal event takes the full list from the flow record", async () => {
     const sse = sseChannel();
     utilsMocks.gatewayJson.mockResolvedValue({ flowId: "flow-many-dropped" });
