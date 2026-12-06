@@ -29,6 +29,8 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// agent supplied as its watch's destination. Absent where only its portal
     /// does, and where Watches is off.
     public let watchTaskConfirm: GatewayCapabilityRange?
+    /// Reading and changing one source's settings (`GET`/`PATCH /admin/sources/:id/settings`).
+    public let sourceSettings: GatewayCapabilityRange?
 
     /// The `taskConversations` version this app speaks.
     static let taskConversationsVersion = 1
@@ -41,7 +43,8 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         appStepUp: GatewayCapabilityRange? = nil,
         watchApprovalStepUp: GatewayCapabilityRange? = nil,
         watchInstructionsDecide: GatewayCapabilityRange? = nil,
-        watchTaskConfirm: GatewayCapabilityRange? = nil
+        watchTaskConfirm: GatewayCapabilityRange? = nil,
+        sourceSettings: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
         self.taskNoteCapture = taskNoteCapture
@@ -51,11 +54,13 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         self.watchApprovalStepUp = watchApprovalStepUp
         self.watchInstructionsDecide = watchInstructionsDecide
         self.watchTaskConfirm = watchTaskConfirm
+        self.sourceSettings = sourceSettings
     }
 
     private enum CodingKeys: String, CodingKey {
         case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
         case watchInstructionsDecide, watchTaskConfirm
+        case sourceSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -72,6 +77,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
             forKey: .watchInstructionsDecide
         )
         watchTaskConfirm = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchTaskConfirm)
+        sourceSettings = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .sourceSettings)
     }
 
     /// Whether the Safari extension may be given its web-only token here.
@@ -108,6 +114,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Whether this app can confirm a step-up on the gateway's own page.
     public var supportsAppStepUp: Bool {
         appStepUp?.contains(1) ?? false
+    }
+
+    /// Whether this app can show and change a source's settings on this gateway.
+    public var supportsSourceSettings: Bool {
+        sourceSettings?.contains(1) ?? false
     }
 
     /// Whether this app can start a chat about a task on this gateway.
