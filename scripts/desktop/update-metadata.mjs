@@ -17,20 +17,19 @@ export async function writeDesktopUpdateMetadata(runtime, architecture, productV
   ).version;
   if (coreVersion !== productVersion || gatewayVersion !== productVersion)
     throw new Error("Desktop update metadata requires lockstep product versions");
-  const { buildCompatManifest } = await import(
-    pathToFileURL(join(runtime, "packages/core/dist/compat.js")).href
+  // The gateway's own manifest, so the desktop metadata states exactly what the gateway reports.
+  const { GATEWAY_COMPAT: compat } = await import(
+    pathToFileURL(join(runtime, "packages/gateway/dist/compat.js")).href
   );
-  const { LATEST_SCHEMA_VERSION } = await import(
-    pathToFileURL(join(runtime, "packages/gateway/dist/data/schema-version.js")).href
-  );
-  const compat = buildCompatManifest({
-    productVersion,
-    mainDbSchemaVersion: LATEST_SCHEMA_VERSION,
-  });
+  const migrations = compat?.stores?.mainDb?.migrations;
   if (
-    compat.productVersion !== productVersion ||
-    !Number.isSafeInteger(compat.stores?.mainDb?.version) ||
-    compat.stores.mainDb.version < 1
+    compat?.productVersion !== productVersion ||
+    compat.stores.mainDb.policy !== "keyed-migrations" ||
+    !Number.isSafeInteger(compat.stores.mainDb.version) ||
+    compat.stores.mainDb.version < 1 ||
+    !Number.isSafeInteger(migrations?.numberedHead) ||
+    !Number.isSafeInteger(migrations?.count) ||
+    (migrations.head !== null && typeof migrations.head !== "string")
   )
     throw new Error("Invalid embedded compatibility manifest");
   const metadata = {

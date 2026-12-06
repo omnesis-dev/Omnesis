@@ -19,7 +19,15 @@ export const desktopUpdateMetadataSchema = z
     compat: z.object({
       productVersion: z.string(),
       stores: z.object({
-        mainDb: z.object({ policy: z.literal("numbered-migrations"), version: generation }),
+        mainDb: z.object({
+          policy: z.literal("keyed-migrations"),
+          version: generation,
+          migrations: z.object({
+            numberedHead: generation,
+            head: z.string().min(1).max(200).nullable(),
+            count: generation,
+          }),
+        }),
         config: z.object({ policy: z.literal("in-place"), version: generation }),
       }),
       protocols: z.object({ ws: generation }),
@@ -154,9 +162,23 @@ function buildDesktopUpdatePlan(
     architecture: candidate.architecture,
     migration:
       candidate.compat.stores.mainDb.version > observed.mainDbVersion ||
+      knowsOtherMigrations(current, candidate) ||
       candidate.compat.stores.config.version > observed.configVersion,
     backupRequired: true,
     requiredFreeBytes,
     recovery: "resume-before-start-or-restore-backup-after-start",
   };
+}
+
+/**
+ * Keyed migrations leave `user_version` unchanged, so a candidate migrates the
+ * database when its list of keyed migrations differs from the running build's.
+ */
+function knowsOtherMigrations(
+  current: DesktopUpdateMetadata,
+  candidate: DesktopUpdateMetadata,
+): boolean {
+  const from = current.compat.stores.mainDb.migrations;
+  const to = candidate.compat.stores.mainDb.migrations;
+  return from.numberedHead !== to.numberedHead || from.head !== to.head || from.count !== to.count;
 }

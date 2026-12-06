@@ -638,18 +638,25 @@ describe("inert update compatibility metadata", () => {
         `packages/${name}/package.json`,
         JSON.stringify({ type: "module", version: "0.7.8" }),
       );
-    await put(
-      root,
-      "packages/core/dist/compat.js",
-      "export const buildCompatManifest = ({productVersion,mainDbSchemaVersion}) => ({productVersion,stores:{mainDb:{policy:'numbered-migrations',version:mainDbSchemaVersion}},protocols:{ws:3}});\n",
-    );
-    await put(
-      root,
-      "packages/gateway/dist/data/schema-version.js",
-      "export const LATEST_SCHEMA_VERSION = 17;\n",
+    const compat = (policy) =>
+      `export const GATEWAY_COMPAT = {productVersion:'0.7.8',stores:{mainDb:{policy:'${policy}',version:1000000,migrations:{numberedHead:225,head:'2026-01-01-example',count:1}},config:{policy:'in-place',version:2}},protocols:{ws:3}};\n`;
+    await put(root, "packages/gateway/dist/compat.js", compat("keyed-migrations"));
+    const numbered = await temporary();
+    for (const name of ["core", "gateway"])
+      await put(
+        numbered,
+        `packages/${name}/package.json`,
+        JSON.stringify({ type: "module", version: "0.7.8" }),
+      );
+    await put(numbered, "packages/gateway/dist/compat.js", compat("numbered-migrations"));
+    await expect(writeDesktopUpdateMetadata(numbered, "arm64", "0.7.8")).rejects.toThrow(
+      /Invalid embedded compatibility manifest/,
     );
     const metadata = await writeDesktopUpdateMetadata(root, "arm64", "0.7.8");
-    expect(metadata.compat.stores.mainDb.version).toBe(17);
+    expect(metadata.compat.stores.mainDb).toMatchObject({
+      policy: "keyed-migrations",
+      migrations: { count: 1 },
+    });
     expect(metadata.bundleIdentifier).toBe("dev.omnesis.desktop");
     expect(JSON.parse(await readFile(join(root, "desktop-update.json"), "utf8"))).toEqual(metadata);
     expect(

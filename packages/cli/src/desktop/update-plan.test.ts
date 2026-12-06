@@ -2,13 +2,19 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, test } from "vitest";
+import { buildCompatManifest } from "@omnesis/core";
 import {
   planDesktopUpdate,
   planDesktopCurrentApplicationReplacement,
   desktopUpdateMetadataSchema,
 } from "./update-plan.js";
 
-function metadata(productVersion: string, mainDb = 4, config = 2) {
+function metadata(
+  productVersion: string,
+  mainDb = 4,
+  config = 2,
+  migrations = { numberedHead: 225, head: "2026-01-01-example" as string | null, count: 1 },
+) {
   return {
     format: 1,
     bundleIdentifier: "dev.omnesis.desktop",
@@ -17,7 +23,7 @@ function metadata(productVersion: string, mainDb = 4, config = 2) {
     compat: {
       productVersion,
       stores: {
-        mainDb: { policy: "numbered-migrations", version: mainDb },
+        mainDb: { policy: "keyed-migrations", version: mainDb, migrations },
         config: { policy: "in-place", version: config },
       },
       protocols: { ws: 3 },
@@ -56,6 +62,30 @@ test("no-migration updates still protect provider state through mandatory recove
   const options = fixture();
   options.candidate = metadata("1.2.3");
   expect(planDesktopUpdate(options)).toMatchObject({ migration: false, backupRequired: true });
+});
+test("a candidate with another keyed migration list migrates although user_version is unchanged", () => {
+  const options = fixture();
+  options.candidate = metadata("1.2.3", 4, 2, {
+    numberedHead: 225,
+    head: "2026-02-01-later-example",
+    count: 2,
+  });
+  expect(planDesktopUpdate(options)).toMatchObject({ migration: true, backupRequired: true });
+});
+test("metadata built from the core compatibility manifest is accepted", () => {
+  const compat = buildCompatManifest({
+    productVersion: "1.2.3",
+    mainDbSchemaVersion: 1_000_000,
+    mainDbMigrations: { numberedHead: 225, head: "2026-01-01-example", count: 1 },
+  });
+  const parsed = desktopUpdateMetadataSchema.parse({
+    format: 1,
+    bundleIdentifier: "dev.omnesis.desktop",
+    productVersion: "1.2.3",
+    architecture: "arm64",
+    compat,
+  });
+  expect(parsed.compat.stores.mainDb.migrations.count).toBe(1);
 });
 test("observed newer database or configuration refuses downgrade even when product version increases", () => {
   const options = fixture();

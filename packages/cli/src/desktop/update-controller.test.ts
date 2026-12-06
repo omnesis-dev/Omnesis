@@ -34,7 +34,11 @@ function metadata(productVersion: string): DesktopUpdateMetadata {
     compat: {
       productVersion,
       stores: {
-        mainDb: { policy: "numbered-migrations", version: 4 },
+        mainDb: {
+          policy: "keyed-migrations",
+          version: 4,
+          migrations: { numberedHead: 225, head: null, count: 0 },
+        },
         config: { policy: "in-place", version: 2 },
       },
       protocols: { ws: 3 },
