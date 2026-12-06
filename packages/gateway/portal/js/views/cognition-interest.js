@@ -18,7 +18,7 @@ import { useState } from "preact/hooks";
 import { getBrainInterest, probeBrainInterest, undoTask } from "../api.js";
 import { DecisionList } from "../components/decision-card.js";
 import { internalKnowledgeHref } from "./knowledge-claim-markdown.js";
-import { BrainInactiveBanner, LoadState, Pill, cognitionPath, fmtRel, fmtTs, useLoader } from "./cognition.js";
+import { LoadState, Pill, cognitionPath, fmtRel, fmtTs, useLoader } from "./cognition.js";
 
 // ── Pure helpers (exported for tests) ────────────────────────────────
 
@@ -104,6 +104,15 @@ export function probeSections(result) {
 export const EMPTY_LEDGER_TEXT =
   "Accept or ignore a suggestion, or give a brief item a thumbs, to teach Omnesis what you care about.";
 
+/** Filters only the loaded ledger; server totals remain separate from this local result. */
+export function filterInterestSignals(signals, query = "", direction = "all") {
+  const search = query.trim().toLocaleLowerCase();
+  return signals.filter((signal) =>
+    (direction === "all" || (direction === "positive" ? signal.polarity === 1 : signal.polarity === -1)) &&
+    (!search || `${signal.text ?? ""} ${signal.note ?? ""} ${sourceLabel(signal.source)}`.toLocaleLowerCase().includes(search)),
+  );
+}
+
 // ── Panel ────────────────────────────────────────────────────────────
 
 function LookupProbe() {
@@ -166,6 +175,7 @@ function SignalRow({ signal, nowMs }) {
     <td>${sourceLabel(signal.source)}</td>
     <td class="cognition-interest-text">
       <span>${signal.text}</span>
+      <span class="brain-signal-mobile-origin">${signal.kind} · ${sourceLabel(signal.source)} · ${fmtRel(signal.createdAt, nowMs)} · ${signal.embedded ? "vector match available" : "word matching"}</span>
       ${signal.note && html`<div class="cognition-dim">“${signal.note}”</div>`}
     </td>
     <td title=${fmtTs(signal.createdAt)}>${fmtRel(signal.createdAt, nowMs)}</td>
@@ -227,13 +237,16 @@ function WithheldSection({ withheld, nowMs, onChanged }) {
 
 export function InterestTab() {
   const { data, error, loading, reload } = useLoader(() => getBrainInterest({ limit: 200 }), []);
+  const [section, setSection] = useState("signals");
+  const [query, setQuery] = useState("");
+  const [direction, setDirection] = useState("all");
   const nowMs = Date.now();
   const signals = data?.signals ?? [];
+  const filteredSignals = filterInterestSignals(signals, query, direction);
   const decisions = data?.decisions ?? [];
   const backlog = backlogLabel(data?.backlog);
   return html`<div class="cognition-interest">
-    <${BrainInactiveBanner} />
-    <${LoadState} loading=${loading} error=${error} />
+    <${LoadState} loading=${loading} error=${error} onRetry=${reload} />
     ${data && html`
       <p class="debug-sub cognition-interest-status" style="margin:0 0 12px;">
         <strong>${data.enabled ? "Interest ledger on" : "Interest ledger off"}</strong>
@@ -242,12 +255,15 @@ export function InterestTab() {
         ${backlog && html`<span class="cognition-interest-backlog"> · ${backlog}</span>`}
         <button type="button" class="btn-tiny" style="margin-left:8px;" onClick=${reload}>Refresh</button>
       </p>
-      <${WithheldSection} withheld=${data.withheld ?? []} nowMs=${nowMs} onChanged=${reload} />
-      <${LookupProbe} />
+      <nav class="brain-diagnostic-tabs" aria-label="Interest sections">
+        ${[["signals", "Signals", signals.length], ["decisions", "Gate decisions", decisions.length], ["withheld", "Withheld", (data.withheld ?? []).length], ["lookup", "Test a lookup", null]].map(([key, label, count]) => html`<button type="button" aria-pressed=${section === key} onClick=${() => setSection(key)}>${label}${count !== null && html`<span>${count}</span>`}</button>`)}
+      </nav>
+      <section class="brain-interest-panel" hidden=${section !== "signals"} aria-label="Interest signals">
+      <div class="brain-diagnostic-toolbar"><label class="brain-diagnostic-search">Search loaded signals<input type="search" value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} placeholder="Subject, reaction, or note" /></label><label>Direction<select value=${direction} onChange=${(event) => setDirection(event.currentTarget.value)}><option value="all">All reactions</option><option value="positive">Wanted / more</option><option value="negative">Not wanted / less</option></select></label><span>${filteredSignals.length} of ${signals.length} loaded</span></div>
       <h3 class="cognition-section">Signals (${signals.length}${data.counts && signals.length < data.counts.live + data.counts.superseded ? " newest" : ""})</h3>
-      ${signals.length === 0
-        ? html`<div class="debug-empty">${EMPTY_LEDGER_TEXT}</div>`
-        : html`<div class="portal-table-wrap" style="overflow-x:auto;">
+      ${filteredSignals.length === 0
+        ? html`<div class="debug-empty">${signals.length ? "No loaded signals match these filters." : EMPTY_LEDGER_TEXT}${signals.length > 0 && html`<button class="kn-button" onClick=${() => { setQuery(""); setDirection("all"); }}>Clear filters</button>`}</div>`
+        : html`<div class="portal-table-wrap brain-ledger-scroll" role="region" aria-label="Recorded interest signals" tabindex="0">
             <table class="debug-table cognition-interest-table">
               <thead>
                 <tr>
@@ -261,10 +277,12 @@ export function InterestTab() {
                 </tr>
               </thead>
               <tbody>
-                ${signals.map((signal) => html`<${SignalRow} key=${signal.id} signal=${signal} nowMs=${nowMs} />`)}
+                ${filteredSignals.map((signal) => html`<${SignalRow} key=${signal.id} signal=${signal} nowMs=${nowMs} />`)}
               </tbody>
             </table>
           </div>`}
+      </section>
+      <section class="brain-interest-panel" hidden=${section !== "decisions"} aria-label="Suggestion gate decisions">
       <h3 class="cognition-section">Suggestion gate decisions (${decisions.length})</h3>
       <p class="debug-sub" style="margin:0 0 8px;">
         How the decision model judged each new Brain suggestion against these reactions: withheld, suggested or adopted.
@@ -274,6 +292,9 @@ export function InterestTab() {
         showSubject=${false}
         emptyText="No suggestion has been judged yet. The gate asks only when the ledger holds something the suggestion resembles."
       />
+      </section>
+      <section class="brain-interest-panel" hidden=${section !== "withheld"} aria-label="Withheld suggestions"><${WithheldSection} withheld=${data.withheld ?? []} nowMs=${nowMs} onChanged=${reload} /></section>
+      <section class="brain-interest-panel" hidden=${section !== "lookup"} aria-label="Test an interest lookup"><${LookupProbe} /></section>
     `}
   </div>`;
 }

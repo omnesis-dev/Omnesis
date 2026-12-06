@@ -10,6 +10,7 @@ import { navigate } from "../lib/router.js";
 import { LoadMore } from "../components/load-more.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 import { Segmented } from "../components/segmented.js";
+import { BrainSplitView, InspectorClose, InspectorSections } from "./cognition-layout.js";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
 import { getKnowledgeStatus, getKnowledgeBatches, getKnowledgeBatch, getKnowledgeNode, getDocumentSummariesBulk } from "../api.js";
 import { knowledgeReferenceHref, knowledgePath, readable } from "./knowledge-reader.js";
@@ -18,7 +19,7 @@ import { summarizeMaintenance, batchStatusLabel, maintenanceTierLabel, maintenan
 const maintenancePath = (id) => `/portal/debug/brain/maintenance${id ? `/${encodeURIComponent(id)}` : ""}`;
 const timestamp = (value) => value == null ? "Not scheduled" : new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", year: "numeric" });
 function follow(event) {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (event.defaultPrevented || (event.button != null && event.button !== 0) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   navigate(event.currentTarget.getAttribute("href"));
 }
@@ -46,7 +47,7 @@ export function WaitingWork({ status, reason, tier }) {
         <td class="km-readiness">${row.readiness === "pending_content" ? "Awaiting content" : row.readiness === "derivation" ? "Processing document" : row.readiness === "awaiting_urgency" ? "Awaiting urgency verdict" : row.readiness ? "Awaiting retry" : "Scheduled"}
           ${row.nextDueAt != null && html`<time datetime=${new Date(row.nextDueAt).toISOString()}>Eligible ${timestamp(row.nextDueAt)}</time>`}
         </td>
-      </tr><tr class="km-work-explanation"><td colspan="3"><${PendingWorkDetails} key=${JSON.stringify([row.reason, row.tier, row.readiness])} group=${row} /></td></tr>`)}</tbody>
+      </tr><tr class="km-work-explanation"><td colspan="3"><${PendingWorkDetails} flat key=${JSON.stringify([row.reason, row.tier, row.readiness])} group=${row} /></td></tr>`)}</tbody>
     </table>` : html`<p class="km-clear">No inputs waiting.</p>`}
     ${(summary.assigned > 0 || summary.cascades > 0) && html`<div class="km-queue-followup">
       ${summary.assigned > 0 && html`<span>${summary.assigned} ${summary.assigned === 1 ? "input assigned" : "inputs assigned"} to batches</span>`}
@@ -55,7 +56,7 @@ export function WaitingWork({ status, reason, tier }) {
   </section>`;
 }
 /** One maintenance batch: its inputs, their outcomes and the checks behind them. Exported for tests. */
-export function BatchDetail({ id, summary }) {
+export function BatchDetail({ id, summary, closeHref }) {
   const [names, setNames] = useState({});
   const [references, setReferences] = useState({});
   const [state, setState] = useState({ loading: true });
@@ -89,15 +90,15 @@ export function BatchDetail({ id, summary }) {
     }).catch((error) => { if (alive) setState({ error: error.message }); });
     return () => { alive = false; };
   }, [id, retry]);
-  if (state.loading) return html`<div class="km-detail-state" role="status">Loading batch…</div>`;
-  if (state.error) return html`<div class="km-detail-state" role="alert"><p>This batch could not be loaded. ${state.error}</p><button class="kn-button" onClick=${() => setRetry((value) => value + 1)}>Retry</button></div>`;
+  if (state.loading) return html`<div class="km-detail-state" role="status">${closeHref && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${closeHref} /></div>`}Loading batch…</div>`;
+  if (state.error) return html`<div class="km-detail-state" role="alert">${closeHref && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${closeHref} /></div>`}<p>This batch could not be loaded. ${state.error}</p><button class="kn-button" onClick=${() => setRetry((value) => value + 1)}>Retry</button></div>`;
   const result = state.data;
   const frontier = result.frontier ?? [];
   const counts = frontier.reduce((all, item) => ({ ...all, [item.status]: (all[item.status] ?? 0) + 1 }), {});
   return html`<section class="kn-batch-detail km-detail" aria-label="Batch details">
     <header class="km-detail-header">
-      <div class="km-section-heading"><h2>Maintenance batch</h2><${BatchBadge} status=${result.status} /></div>
-      <${MaintenancePills} tier=${result.tier} reasons=${result.reasons ?? []} />
+      <div class="cognition-detail-titlebar"><h2>Maintenance batch</h2>${closeHref && html`<${InspectorClose} href=${closeHref} />`}</div>
+      <div class="km-detail-state-line"><${BatchBadge} status=${result.status} /><${MaintenancePills} tier=${result.tier} reasons=${result.reasons ?? []} /></div>
       ${summary && html`<p class="km-detail-date">Created ${timestamp(summary.createdAt)}${summary.finishedAt ? ` · Finished ${timestamp(summary.finishedAt)}` : ""}</p>`}
       ${result.runId ? html`<a class="km-transcript" href=${`/portal/debug/brain/runs/${encodeURIComponent(result.runId)}`}>View agent transcript ↗</a>` : html`<p class="kn-caption">No agent run assigned.</p>`}
     </header>
@@ -108,18 +109,28 @@ export function BatchDetail({ id, summary }) {
       <h3>Inputs and outcomes</h3>
       ${frontier.length > 0 ? html`<ul class="km-node-list">${frontier.map((item) => html`<li key=${`${item.nodeId}:${item.inputFingerprint}`}>
         <a href=${item.nodeId.startsWith("source:") ? knowledgeReferenceHref(item.nodeId) : knowledgePath(item.nodeId)}><${KnowledgeIcon} ...${references[item.nodeId] ?? {}} />${names[item.nodeId] ?? (item.nodeId.startsWith("source:") ? "Source document" : "Knowledge page")}</a>
-        <${DecisionContextDetails} key=${item.inputFingerprint} contextKey=${item.nodeId} title=${names[item.nodeId] ?? "Input checks"} decisions=${decisionsForFrontierItem(result.decisions?.items ?? [], frontier, item)} />
+        <${DecisionContextDetails} flat key=${item.inputFingerprint} contextKey=${item.nodeId} title=${names[item.nodeId] ?? "Input checks"} decisions=${decisionsForFrontierItem(result.decisions?.items ?? [], frontier, item)} />
         <span class=${`km-node-result ${item.status === "changed" ? "is-changed" : ""}`}>${resultLabel(item.status)}</span>
       </li>`)}</ul>` : html`<p class="kn-caption">No checks recorded for this batch.</p>`}
       ${(result.decisions?.items ?? []).some((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length)) && html`<${DecisionList} title="Other batch checks" decisions=${result.decisions.items.filter((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length))} audit=${result.decisions} />`}
     </div>
   </section>`;
 }
+export function MaintenanceBatchRow({ item, selectedId }) {
+  return html`<a class=${`km-batch-row ${selectedId === item.id ? "is-selected" : ""}`} key=${item.id}
+    href=${maintenancePath(item.id)} onClick=${follow} aria-current=${selectedId === item.id ? "page" : undefined}>
+    <strong class="km-batch-name" title=${item.id}>Batch ${item.id.slice(-8)}</strong>
+    <span class="km-batch-state"><${BatchBadge} status=${item.status} /></span>
+    <span class="km-batch-reasons"><${MaintenancePills} tier=${item.tier} reasons=${item.reasons ?? []} /></span>
+    <time>${timestamp(item.createdAt)}</time>
+  </a>`;
+}
 export function KnowledgeMaintenanceTab({ selectedId } = {}) {
   const pageRef = useRef(null);
   const listRef = useRef(null);
   const inspectorRef = useRef(null);
   const [refresh, setRefresh] = useState(0);
+  const [view, setView] = useState("batches");
   const [filter, setFilter] = useState("all");
   const [reason, setReason] = useState("");
   const [tier, setTier] = useState("");
@@ -143,40 +154,47 @@ export function KnowledgeMaintenanceTab({ selectedId } = {}) {
   }, [selectedId, state.loading]);
   const batches = page.items;
   const changeFilter = (setter, value) => { setter(value); if (selectedId) navigate(maintenancePath()); };
+  const activeView = selectedId ? "batches" : view;
+  const summary = state.status?.status === "fulfilled" ? summarizeMaintenance(state.status.value) : null;
+  const selectView = (next) => { setView(next); if (selectedId && next !== "batches") navigate(maintenancePath()); };
   return html`<div class="knowledge-library km-page" ref=${pageRef}>
-    <header class="kn-header"><div><h1>Maintenance</h1><p>Pending inputs and the batches that keep your knowledge up to date.</p></div>
-      <button class="kn-button" disabled=${state.loading} onClick=${() => setRefresh((value) => value + 1)}>Refresh</button>
+    <header class="kn-header"><div><h1>Maintenance</h1><p>Follow pending evidence into batches, outcomes, and the checks behind each change.</p></div>
+      <button class="kn-button" disabled=${state.loading || page.loading} onClick=${() => setRefresh((value) => value + 1)}>Refresh</button>
     </header>
-    <div class="km-filter" aria-label="Maintenance filters">
-          <label class="debug-operations-kind">Reason <select aria-label="Maintenance reason" value=${reason} onChange=${(event) => changeFilter(setReason, event.target.value)}><option value="">All reasons</option>${["change", "discovery", "review", "root", "upgrade"].map((value) => html`<option value=${value}>${maintenanceReasonLabel(value)}</option>`)}</select></label>
-          <label class="debug-operations-kind">Tier <select aria-label="Maintenance tier" value=${tier} onChange=${(event) => changeFilter(setTier, event.target.value)}><option value="">All tiers</option>${["immediate", "soon", "routine"].map((value) => html`<option value=${value}>${maintenanceTierLabel(value)}</option>`)}</select></label>
+    <div class="km-live-summary" aria-label="Maintenance queue summary across all work">
+      <span><strong>${summary ? summary.waiting : "—"}</strong> inputs waiting</span>
+      <span><strong>${summary ? summary.assigned : "—"}</strong> assigned to batches</span>
+      <span><strong>${summary ? summary.cascades : "—"}</strong> dependency updates</span>
+      <button class="kn-button" onClick=${() => selectView("pending")}>Inspect pending inputs</button>
     </div>
-    ${state.loading ? html`<p role="status">Loading maintenance…</p>` : html`
-      ${state.status.status === "fulfilled" ? html`<${WaitingWork} status=${state.status.value} reason=${reason} tier=${tier} />` : html`<p role="alert">Pending work could not be loaded. Refresh to try again.</p>`}
-      <section class="km-batches" aria-label="Maintenance batches">
-        <div class="km-section-heading"><div><h2>Maintenance batches</h2><p>${batches.length} loaded${page.isPartial ? " · More available" : ""}. A batch can group inputs with several reasons.</p></div></div>
-        <div class="km-filter">
-          <${Segmented} options=${[{value:"all",label:"All"},{value:"active",label:"Active"},{value:"history",label:"History"}]} value=${filter} onChange=${(value) => changeFilter(setFilter, value)} />
-
-        </div>
-        ${page.error ? html`<p role="alert">Batches could not be loaded. Refresh to try again.</p>` : html`
-          ${page.loading && html`<p role="status">Loading batches…</p>`}
-          <div class=${`km-workspace ${selectedId ? "has-selection" : ""}`}>
-            <nav class="km-batch-list" aria-label="Maintenance batch list" ref=${listRef} tabindex="-1">
-              ${batches.map((item) => html`<a class=${`km-batch-row ${selectedId === item.id ? "is-selected" : ""}`} key=${item.id}
-                href=${maintenancePath(item.id)} onClick=${follow} aria-current=${selectedId === item.id ? "true" : undefined}>
-                <div><strong>Maintenance batch</strong><${BatchBadge} status=${item.status} /></div>
-                <${MaintenancePills} tier=${item.tier} reasons=${item.reasons ?? []} />
-                <time>${timestamp(item.createdAt)}</time>
-              </a>`)}
-              ${!batches.length && !page.loading && html`<p class="km-list-empty">No batches match these filters.</p>`}
-              <${LoadMore} hasMore=${page.hasMore} loading=${page.loadingMore} error=${page.loadMoreError} onLoadMore=${page.loadMore} label="Load more batches" />
-            </nav>
-            <div class="km-inspector" ref=${inspectorRef} tabindex="-1" aria-label="Selected batch">
-              ${selectedId ? html`<a class="km-back" href=${maintenancePath()} onClick=${follow}>← Back to batches</a><${BatchDetail} key=${`${selectedId}:${refresh}`} id=${selectedId} summary=${batches.find((item) => item.id === selectedId)} />` : html`<div class="km-selection-empty"><span aria-hidden="true">↖</span><h3>Select a batch</h3><p>See which inputs were checked, what changed, and the agent transcript.</p></div>`}
-            </div>
-          </div>`}
-      </section>
-      <details class="km-advanced"><summary>Advanced</summary><${KnowledgeDecisionAudit} /></details>`}
+    ${state.status?.status === "rejected" && html`<div class="km-queue-error" role="alert"><span>Live queue status is unavailable. Batch history remains readable.</span><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>Retry queue status</button></div>`}
+    <div class="km-work-area-tabs">
+      <${InspectorSections} options=${[{value:"batches",label:"Batches"},{value:"pending",label:"Pending inputs",count:summary?.waiting},{value:"audit",label:"Decision audit"}]} value=${activeView} onChange=${selectView} />
+    </div>
+    ${activeView !== "audit" && html`<div class="km-filter" aria-label="Maintenance filters">
+      ${activeView === "batches" && html`<${Segmented} options=${[{value:"all",label:"All"},{value:"active",label:"Active"},{value:"history",label:"History"}]} value=${filter} onChange=${(value) => changeFilter(setFilter, value)} />`}
+      <label class="debug-operations-kind">Reason <select aria-label="Maintenance reason" value=${reason} onChange=${(event) => changeFilter(setReason, event.target.value)}><option value="">All reasons</option>${["change", "discovery", "review", "root", "upgrade"].map((value) => html`<option value=${value}>${maintenanceReasonLabel(value)}</option>`)}</select></label>
+      <label class="debug-operations-kind">Tier <select aria-label="Maintenance tier" value=${tier} onChange=${(event) => changeFilter(setTier, event.target.value)}><option value="">All tiers</option>${["immediate", "soon", "routine"].map((value) => html`<option value=${value}>${maintenanceTierLabel(value)}</option>`)}</select></label>
+    </div>`}
+    ${activeView === "pending" && (state.loading ? html`<p role="status">Loading pending inputs…</p>` : state.status.status === "fulfilled"
+      ? html`<${WaitingWork} status=${state.status.value} reason=${reason} tier=${tier} />`
+      : html`<div role="alert"><p>Pending work could not be loaded.</p><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>Retry</button></div>`)}
+    ${activeView === "batches" && html`<section class="km-batches" aria-label="Maintenance batches">
+      <p class="km-results-caption">${batches.length} batches${page.isPartial ? " · More available" : ""}. Open a batch to trace its inputs and outcomes.</p>
+      <${BrainSplitView} selected=${Boolean(selectedId)} className="km-workspace">
+        <nav class="km-batch-list" aria-label="Maintenance batch list" ref=${listRef} tabindex="-1">
+          <div class="km-batch-columns" aria-hidden="true"><span>Batch</span><span>State</span><span>Priority and reasons</span><span>Created</span></div>
+          ${page.error && html`<div class="km-list-empty" role="alert"><p>Batches could not be loaded.</p><button class="kn-button" onClick=${page.reload}>Retry</button></div>`}
+          ${page.loading && html`<p class="km-list-empty" role="status">Loading batches…</p>`}
+          ${batches.map((item) => html`<${MaintenanceBatchRow} key=${item.id} item=${item} selectedId=${selectedId} />`)}
+          ${!batches.length && !page.loading && !page.error && html`<div class="km-list-empty"><p>No batches match these filters.</p>${(filter !== "all" || reason || tier) && html`<button class="kn-button" onClick=${() => { setFilter("all"); setReason(""); setTier(""); if (selectedId) navigate(maintenancePath()); }}>Reset filters</button>`}</div>`}
+          <${LoadMore} hasMore=${page.hasMore} loading=${page.loadingMore} error=${page.loadMoreError} onLoadMore=${page.loadMore} label="Load more batches" />
+        </nav>
+        ${selectedId && html`<div class="km-inspector" ref=${inspectorRef} tabindex="-1" aria-label="Selected batch">
+          <${BatchDetail} closeHref=${maintenancePath()} key=${`${selectedId}:${refresh}`} id=${selectedId} summary=${batches.find((item) => item.id === selectedId)} />
+        </div>`}
+      </${BrainSplitView}>
+    </section>`}
+    ${activeView === "audit" && html`<section aria-label="Maintenance decision audit"><${KnowledgeDecisionAudit} flat /></section>`}
   </div>`;
 }

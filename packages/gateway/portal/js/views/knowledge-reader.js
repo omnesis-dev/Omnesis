@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { NodeReviewDetails } from "./knowledge-decision-context.js";
 import { html } from "htm/preact";
 import { annotationLifecycle } from "./knowledge-annotation-state.js";
 import { KnowledgeSubjectContext } from "./knowledge-subject-context.js";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
+import { getKnowledgeNodeDecisions } from "../api.js";
+import { DecisionList } from "../components/decision-card.js";
 import { Segmented } from "../components/segmented.js";
 import { KnowledgeClaimReader } from "./knowledge-claim-reader.js";
 import {
@@ -72,7 +73,7 @@ export function KnowledgeProse({ text, references = {} }) {
 export function KnowledgeContent({ node, references, onClaim, selectedClaim }) {
   const [mode, setMode] = useState("markdown");
   const claims = node.claims ?? [];
-  return html`<div class="kn-content-mode" role="group" aria-label="Content display">
+  return html`<section class="kn-document" aria-label="Document content"><div class="kn-content-mode brain-inspector-sections" role="group" aria-label="Content display">
       <${Segmented}
         options=${[{ value: "markdown", label: "Markdown" }, { value: "raw", label: "Raw" }]}
         value=${mode}
@@ -94,8 +95,27 @@ export function KnowledgeContent({ node, references, onClaim, selectedClaim }) {
         : html`<div class="kn-empty">
             <h3>This page is taking shape</h3>
             <p>Its first synthesis has not been written yet.</p>
-          </div>`}`;
+          </div>`}</section>`;
 }
+export function KnowledgeReviewDecisions({ node }) {
+  const [state, setState] = useState({ loading: true });
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setState({ loading: true });
+    getKnowledgeNodeDecisions(node.id).then(
+      (data) => { if (alive) setState({ data }); },
+      (error) => { if (alive) setState({ error: error?.message ?? String(error) }); },
+    );
+    return () => { alive = false; };
+  }, [node.id, node.revision, node.metadata?.nextReviewAt, refresh]);
+  return html`<section class="kn-review-decisions" aria-label="Review decisions">
+    <h3>Review decisions</h3>
+    <p class="kn-caption">Historical judgements for this page. Later scheduling changes may determine its next review date.</p>
+    ${state.loading ? html`<p role="status">Loading review decisions…</p>` : state.error ? html`<p role="alert">Review decisions could not be loaded. ${state.error}<button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>Retry review decisions</button></p>` : html`<${DecisionList} decisions=${state.data?.items ?? []} layout="full" showSubject=${false} emptyText="No review judgements recorded." />${state.data?.truncated && html`<p class="kn-caption">Additional recorded checks are not shown.</p>`}`}
+  </section>`;
+}
+
 export function KnowledgeDetail({
   node,
   history = [],
@@ -124,20 +144,20 @@ export function KnowledgeDetail({
   ];
   return html`<article class="kn-reader">
     <header class="kn-reader-header">
-      <div class="kn-eyebrow">
-        ${kindLabel(node.kind)} ${lifecycle.length ? lifecycle.map((label) => html`<span class="kn-badge">${label}</span>`) : html`<${KnowledgeBadge} value=${node.validity} />`}
-      </div>
-      ${!hideTitle && html`<h2>${node.title}</h2>`}
-      <${KnowledgeSubjectContext} node=${node} />
       ${headerContent}
-      ${["wiki", "root", "loop"].includes(node.kind) && html`<div class="kn-review-context"><span>${node.metadata?.nextReviewAt == null ? "Review timing: Automatic" : `Next review: ${new Date(node.metadata.nextReviewAt).toLocaleString()}`}</span><${NodeReviewDetails} node=${node} /></div>`}
+      ${!hideTitle && html`<h2>${node.title}</h2>`}
+      <div class="kn-reader-meta">
+        <span>${kindLabel(node.kind)}</span> ${lifecycle.length ? lifecycle.map((label) => html`<span class="kn-badge">${label}</span>`) : html`<${KnowledgeBadge} value=${node.validity} />`}
+      </div>
+      <${KnowledgeSubjectContext} node=${node} />
+      ${["wiki", "root", "loop"].includes(node.kind) && html`<div class="kn-review-context"><span>${node.metadata?.nextReviewAt == null ? "Review timing: Automatic" : `Next review: ${new Date(node.metadata.nextReviewAt).toLocaleString()}`}</span></div>`}
       <p class="kn-caption">
         ${`Updated ${dateLabel(node.updatedAt)}`}${claims.length && !lifecycle.length
           ? ` · ${verified} of ${claims.length} claims verified`
           : ""}
       </p>
     </header>
-    <div class="kn-tabs" aria-label="Page sections">
+    <div class="kn-tabs brain-inspector-sections" aria-label="Page sections">
       ${tabs.map(
         ([value, label]) =>
           html`<button
@@ -173,7 +193,7 @@ export function KnowledgeDetail({
           <h3>How this page evolved</h3>
           <p>
             Previous versions preserve context about earlier understanding. Showing changes for the latest 30
-            saved versions; expand a version to compare it with its predecessor.
+            saved versions; each comparison shows the changes from its predecessor.
           </p>
         </div>
         ${!history.length &&
@@ -221,6 +241,7 @@ ${JSON.stringify(
               : new Date(node.metadata.nextReviewAt).toLocaleString()}
           </dd>`}
         </dl>
+        ${["wiki", "root", "loop"].includes(node.kind) && html`<${KnowledgeReviewDecisions} key=${node.id} node=${node} />`}
         <section>
           <h4>Canonical fields and review metadata</h4>
           <pre class="kn-code">

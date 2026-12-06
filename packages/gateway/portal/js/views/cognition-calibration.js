@@ -61,19 +61,17 @@ export function formatClassCounts(classCounts) {
 export function FamilyCard({ family }) {
   const bins = occupiedBins(family);
   return html`
-    <section>
-      <h3 class="cognition-section">
-        ${familyDisplayName(family.family)} · ${family.labeled} labeled of ${family.total} · ECE
-        ${" "}${fmt2(family.ece)}
-      </h3>
+    <section class="brain-confidence-family">
+      <header class="brain-family-heading"><h2>${familyDisplayName(family.family)}</h2><span>${family.labeled} labeled / ${family.total} total</span></header>
+      <dl class="brain-confidence-measures"><div><dt>Expected calibration error</dt><dd>${fmt2(family.ece)}</dd></div><div><dt>Available confidence bands</dt><dd>${bins.length}</dd></div></dl>
       ${family.total > 0 &&
       html`<div class="debug-sub" style="margin: 0 0 8px;">
         ${formatClassCounts(family.classCounts)}
       </div>`}
       ${bins.length === 0
-        ? html`<div class="debug-empty">No labeled data yet.</div>`
+        ? html`<div class="debug-empty"><h4>No labeled data yet</h4><p>Recorded verification or feedback is needed to compare confidence with outcomes. Unlabeled notes are retained in the total above.</p></div>`
         : html`
-            <div class="portal-table-wrap" style="overflow-x:auto;">
+            <div class="portal-table-wrap brain-confidence-table" role="region" aria-label=${`${familyDisplayName(family.family)} reliability measurements`} tabindex="0">
               <table class="debug-table">
                 <thead>
                   <tr>
@@ -109,6 +107,7 @@ export function CalibrationTab() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
+  const [selectedFamily, setSelectedFamily] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -141,28 +140,24 @@ export function CalibrationTab() {
         Retry
       </button>
     </div>`;
-  if (loading) return html`<div class="debug-loading">Loading confidence and feedback…</div>`;
+  if (loading) return html`<div class="debug-loading" role="status">Loading confidence and feedback…</div>`;
 
   const families = report?.families ?? [];
+  const selected = families.find((family) => family.family === selectedFamily) ?? families[0];
   return html`
-    <div>
-      <p class="debug-sub" style="margin: 0 0 16px;">
-        This read-only report compares how confident the brain was with later verification and
-        feedback on annotations. It does not train the brain or change its decisions.
-        Verification and feedback are signals, not independent proof of correctness; wiki claims
-        are not included.
-      </p>
-      <p class="debug-sub">
-        ECE (expected calibration error) measures the average mismatch between confidence and
-        outcomes; lower means closer agreement. Gap is observed outcome minus stated confidence.
-        Small samples provide limited evidence.
-      </p>
-      <button class="btn-secondary" onClick=${() => setRefresh((value) => value + 1)}>
-        Refresh measurements
-      </button>
-      ${families.length === 0
-        ? html`<div class="debug-empty">No confidence or feedback data yet.</div>`
-        : families.map((f) => html`<${FamilyCard} key=${f.family} family=${f} />`)}
+    <div class="brain-confidence">
+      <div class="brain-diagnostic-toolbar"><p>Recorded confidence compared with later verification and feedback.</p><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>Refresh measurements</button></div>
+      ${families.length === 0 ? html`<div class="debug-empty"><h3>No confidence or feedback data yet</h3><p>Measurements appear when annotations receive verification or feedback. This report does not change Brain decisions.</p></div>` : html`
+        <div class="brain-confidence-workspace">
+          <nav class="brain-family-list" aria-label="Annotation families">
+            ${families.map((family) => html`<button type="button" aria-pressed=${family.family === selected.family} onClick=${() => setSelectedFamily(family.family)}><strong>${familyDisplayName(family.family)}</strong><span>${family.labeled} labeled / ${family.total} total</span><span>Calibration error <b>${fmt2(family.ece)}</b></span></button>`)}
+          </nav>
+          <div class="brain-confidence-inspector"><${FamilyCard} family=${selected} /></div>
+        </div>`}
+      <section class="brain-diagnostic-help" aria-label="How to read these measurements"><h2>How to read these measurements</h2>
+        <p>This read-only report compares how confident the brain was with later verification and feedback on annotations. It does not train the brain or change its decisions. Verification and feedback are signals, not independent proof of correctness; wiki claims are not included.</p>
+        <p>ECE (expected calibration error) measures the average mismatch between confidence and outcomes; lower means closer agreement. Gap is observed outcome minus stated confidence. Small samples provide limited evidence.</p>
+      </section>
     </div>
   `;
 }

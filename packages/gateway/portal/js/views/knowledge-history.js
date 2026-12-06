@@ -19,7 +19,6 @@ export function knowledgeRevisionText(revision) {
 }
 
 export function KnowledgeHistoryRevision({ revision, previous }) {
-  const [expanded, setExpanded] = useState(false);
   const [page, setPage] = useState(0);
   const placementStatus = revision.diff?.placementAssessment?.status;
   const placementLabel = placementStatus === "integrated" ? "connected"
@@ -37,9 +36,9 @@ export function KnowledgeHistoryRevision({ revision, previous }) {
       · ${revision.validity === "stale" ? "Needed review" : "Current when saved"}
       ${placementLabel ? ` · Placement: ${placementLabel}` : null}
     </p>
-    <details onToggle=${(event) => setExpanded(event.currentTarget.open)}>
-      <summary>${previous === null ? "Initial version" : `Changes from version ${revision.previousRevision}`}</summary>
-      ${expanded && (previous === undefined
+    <div class="kn-revision-diff">
+      <p class="kn-caption">${previous === null ? "Initial version" : `Changes from version ${revision.previousRevision}`}</p>
+      ${previous === undefined
         ? html`<p class="kn-caption">The preceding version is no longer available for comparison.</p>`
         : before === after
           ? html`<p class="kn-caption">No title or text changes in this version.</p>`
@@ -49,7 +48,7 @@ export function KnowledgeHistoryRevision({ revision, previous }) {
               page=${page}
               onPage=${setPage}
               label=${`Changes in version ${revision.revision}`}
-            />`)}
-    </details>
+            />`}
+    </div>
   </section>`;
 }

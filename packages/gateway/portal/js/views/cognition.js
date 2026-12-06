@@ -5,6 +5,9 @@
 // synthesis and evidence; operational views expose runs, lifecycle and controls.
 
 import { html } from "htm/preact";
+import { Fragment } from "preact";
+import { BrainSplitView, InspectorClose, InspectorSections } from "./cognition-layout.js";
+import { BrainOverview, BrainStatus } from "./cognition-overview.js";
 import { JsonCode } from "../components/json-code.js";
 import { AssistantMarkdown } from "../components/agent/assistant-markdown.js";
 import { runUsageLabel, TranscriptUsage } from "./cognition-run-usage.js";
@@ -59,6 +62,7 @@ export function annotate(target) {
 }
 
 const SECTIONS = [
+  { key: "overview", label: "Overview" },
   { key: "runs", label: "Runs" },
   { key: "notes", label: "Behavioral notes" },
   { key: "knowledge", label: "Knowledge" },
@@ -80,7 +84,7 @@ export function resolveSection(subTab) {
   if (subTab === "memory") return "notes";
   if (subTab === "loops") return "knowledge";
   if (subTab === "scheduled") return "runs";
-  return subTab && VALID_SECTIONS.has(subTab) ? subTab : "runs";
+  return subTab && VALID_SECTIONS.has(subTab) ? subTab : "overview";
 }
 
 export function cognitionPath(section, id) {
@@ -143,7 +147,7 @@ function cacheHitLabel(spendRow) {
 }
 
 export function Pill({ color, children }) {
-  return html`<span class="debug-pill" style=${`background:${color}25; color:${color}`}>${children}</span>`;
+  return html`<span class="debug-pill" style=${`--pill-color:${color}`}>${children}</span>`;
 }
 
 function loopStateColor(state) {
@@ -237,7 +241,10 @@ export function EntityId({ kind, id }) {
     class="cognition-id"
     href=${href}
     title=${`${kind}: ${id}`}
-    onClick=${(e) => { e.preventDefault(); navigate(href); }}
+    onClick=${(e) => {
+        if ((e.button != null && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault(); navigate(href);
+      }}
   >${["loop", "observation"].includes(kind) && html`<${KnowledgeIcon} kind=${kind} />`}${id}</a>`;
 }
 
@@ -261,7 +268,10 @@ function PersonChip({ person }) {
     class="cognition-person-chip"
     href=${href}
     title=${`person: ${id}`}
-    onClick=${(e) => { e.preventDefault(); navigate(href); }}
+    onClick=${(e) => {
+        if ((e.button != null && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault(); navigate(href);
+      }}
   >${person.name}</a>`;
 }
 
@@ -337,27 +347,24 @@ export function Field({ label, children }) {
 // The two-column master-detail frame shared by runs and observations.
 export function MasterDetail({ list, detail }) {
   return html`
-    <div class="cognition-master-detail">
+    <${BrainSplitView} selected=${!!detail} className="cognition-master-detail">
       <div class="cognition-list">${list}</div>
       <div class="cognition-detail">${detail}</div>
-    </div>
+    </${BrainSplitView}>
   `;
 }
 
-export function EmptyDetail({ noun }) {
-  return html`<div class="cognition-detail-empty debug-empty">
-    Select a ${noun} to read its details.
-  </div>`;
-}
-
-export function ListRow({ section, id, selected, children }) {
+export function ListRow({ section, id, selected, children, className = "" }) {
   const href = cognitionPath(section, id);
   return html`
     <a
-      class=${`cognition-row${selected ? " selected" : ""}`}
+      class=${`cognition-row${selected ? " selected" : ""} ${className}`.trim()}
       href=${href}
       aria-current=${selected ? "page" : undefined}
-      onClick=${(e) => { e.preventDefault(); navigate(href); }}
+      onClick=${(e) => {
+        if ((e.button != null && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault(); navigate(href);
+      }}
     >${children}</a>
   `;
 }
@@ -418,12 +425,12 @@ export function useAutoReload(reload, ms) {
  * not running" teaches nothing the notice has not already said — it just makes
  * an expected state look broken.
  */
-export function LoadState({ loading, error, suppressed }) {
+export function LoadState({ loading, error, suppressed, onRetry }) {
   if (error && !suppressed) {
     const detail = error instanceof Error ? error.message : String(error);
-    return html`<div class="debug-error">⚠️ ${detail}</div>`;
+    return html`<div class="debug-error" role="alert"><p>${detail}</p>${onRetry && html`<button class="kn-button" onClick=${onRetry}>Retry</button>`}</div>`;
   }
-  if (loading) return html`<div class="debug-loading">Loading…</div>`;
+  if (loading) return html`<div class="debug-loading" role="status">Loading…</div>`;
   return null;
 }
 
@@ -451,30 +458,11 @@ export function brainGateFromStatus(data) {
 // One shared poll of the gate verdict per mounted tab on the 60s gate
 // cadence, so a model removed mid-session flips the tab to the disabled
 // wording without a refresh.
-function useBrainGate() {
+export function useBrainGate() {
   const gate = useLoader(() => getStatus(), []);
   useAutoReload(gate.reload, 60_000);
   const { brainGate, brainBlocked } = brainGateFromStatus(gate.data);
   return { gate, brainGate, brainBlocked };
-}
-
-function BrainInactiveNotice({ gate }) {
-  return html`<div class="cognition-gate-notice">
-    <strong>Omnesis Brain is not running.</strong>
-    ${gate?.reason ?? "Showing stored history below — nothing is running."}
-    <a class="cognition-gate-action" href="/portal/settings/models">Open model settings →</a>
-  </div>`;
-}
-
-/**
- * Self-sufficient disabled-Brain banner: polls the gate itself and renders
- * the notice only while blocked, so list sections render it with no props
- * and no hook.
- */
-export function BrainInactiveBanner() {
-  const { brainGate, brainBlocked } = useBrainGate();
-  if (!brainBlocked) return null;
-  return html`<${BrainInactiveNotice} gate=${brainGate} />`;
 }
 
 // ── The pulse — one shared poll of the agent's live state ────────────
@@ -497,6 +485,7 @@ function useCognitionPulse() {
     upcoming: data?.upcomingRuns ?? [],
     recentSettled: data?.recentSettledRuns ?? [],
     queuedCount: counts.queuedRuns ?? 0,
+    bufferedWakeCount: counts.bufferedWakes ?? 0,
     upcomingCount: counts.upcomingRuns ?? 0,
     totalRunCount: counts.totalRuns ?? 0,
     openLoopCount: counts.openLoops ?? 0,
@@ -641,29 +630,24 @@ export function aggregateSpendByMechanism(rows) {
 function RunHealthSummary({ pulse }) {
   const spend = useLoader(() => getCognitionSpend({ days: 1 }), []);
   const mechanismSpend = useLoader(() => getCognitionMechanismSpend({ days: 14 }), []);
-  const { gate, brainGate, brainBlocked } = useBrainGate();
-  useAutoReload(gate.reload, 60_000);
   useAutoReload(spend.reload, 60_000);
   useAutoReload(mechanismSpend.reload, 60_000);
   const spendToday = spend.data?.items?.[0] ?? null;
   const spendByMechanism = aggregateSpendByMechanism(mechanismSpend.data?.rows ?? []);
-  return html`<section aria-label="Agent health and spend">
+  return html`<section class="brain-run-health" aria-label="Agent health and spend">
     <${LoadState} loading=${!pulse.ready && pulse.loading} error=${pulse.error || spend.error} />
-    ${brainBlocked && html`<${BrainInactiveNotice} gate=${brainGate} />`}
-    <div class="cognition-cards">
-      <${StatCard} label="Agent" value=${brainBlocked ? "Inactive" : pulse.running.length ? "Running" : pulse.queuedCount ? "Waking" : "Idle"}
-        sub=${`${pulse.running.length} running`} tone=${pulse.running.length ? "live" : null} />
-      <${StatCard} label="Queue" value=${pulse.queuedCount + pulse.upcomingCount}
-        sub=${`${pulse.queuedCount} due · ${pulse.upcomingCount} scheduled`} />
-      <${StatCard} label="Failed (24h)" value=${pulse.failed24hCount} sub="Inspect failed runs below" />
-      <${StatCard} label="Tokens today" value=${spendToday ? fmtTokens(spendToday.promptTokens + spendToday.completionTokens) : "0"}
-        sub=${spendToday ? `${spendToday.runs} runs${cacheHitLabel(spendToday)} · ${spendToday.day}` : "No spend recorded"} />
-    </div>
-      <details class="debug-operations-advanced">
-        <summary>Token breakdown · last 14 recorded days</summary>
+    <dl class="brain-run-metrics" aria-label="Run queue and usage">
+      <div><dt>Running</dt><dd>${pulse.ready && !pulse.error ? pulse.running.length : "—"}</dd></div>
+      <div><dt>Ready</dt><dd>${pulse.ready && !pulse.error ? pulse.queuedCount : "—"}</dd></div>
+      <div><dt>Scheduled</dt><dd>${pulse.ready && !pulse.error ? pulse.upcomingCount : "—"}</dd></div>
+      <div><dt>Failed · 24h</dt><dd>${pulse.ready && !pulse.error ? pulse.failed24hCount : "—"}</dd></div>
+      <div><dt>Tokens today</dt><dd title=${spendToday ? `${spendToday.runs} runs${cacheHitLabel(spendToday)} · ${spendToday.day}` : "No spend recorded"}>${spendToday ? fmtTokens(spendToday.promptTokens + spendToday.completionTokens) : spend.loading || spend.error ? "—" : "0"}</dd></div>
+    </dl>
+      <section class="brain-usage-breakdown" aria-label="Token breakdown">
+        <h3>Token breakdown <span>Last 14 recorded days</span></h3>
         <${LoadState} loading=${mechanismSpend.loading} error=${mechanismSpend.error} />
         ${!mechanismSpend.loading && spendByMechanism.length === 0
-          ? html`<div class="debug-empty">No spend recorded.</div>`
+          ? html`<p class="brain-usage-empty">No spend recorded.</p>`
           : html`
             <div class="debug-table-scroll" role="region" aria-label="Brain diagnostics table" tabindex="0"><table class="debug-table">
               <thead>
@@ -682,7 +666,7 @@ function RunHealthSummary({ pulse }) {
               </tbody>
             </table></div>
           `}
-      </details>
+      </section>
 
   </section>`;
 }
@@ -882,21 +866,11 @@ export function RunListRow({ run, selectedId, nowMs }) {
   const status = runDisplayStatus(run, nowMs);
   const time = runTimeLabel(run, nowMs);
   return html`
-    <${ListRow} section="runs" id=${run.id} selected=${run.id === selectedId}>
-      <div class="cognition-row-top">
-        <span class="cognition-row-pills">
-          ${status === "running" && html`<span class="cognition-live-dot" aria-hidden="true"></span>`}
-          <${Pill} color=${runStatusColor(status)}>${status}</${Pill}>
-          <span class="cognition-row-kind">${run.kind}</span>
-          <${GateMarker} verdict=${run.gateVerdict} />
-        </span>
-        <span class="cognition-row-time" title=${fmtTs(time.iso)}>${time.label}</span>
-      </div>
-      <div class="cognition-row-sub">${triggerSummary(run.trigger)}</div>
-      ${run.usage &&
-      html`<div class="cognition-row-tokens">
-        ${fmtTokens(run.usage.promptTokens + run.usage.completionTokens)} tok
-      </div>`}
+    <${ListRow} section="runs" id=${run.id} selected=${run.id === selectedId} className="brain-run-row">
+      <span class="brain-run-name">${run.kind.replaceAll("_", " ").replaceAll("-", " ")}<${GateMarker} verdict=${run.gateVerdict} /></span>
+      <span class="brain-run-trigger" title=${triggerSummary(run.trigger)}>${triggerSummary(run.trigger)}</span>
+      <span class="brain-run-state"><${Pill} color=${runStatusColor(status)}>${status}</${Pill}></span>
+      <span class="brain-run-time" title=${fmtTs(time.iso)}>${time.label}</span>
     </${ListRow}>
   `;
 }
@@ -904,11 +878,11 @@ export function RunListRow({ run, selectedId, nowMs }) {
 function RunsTab({ selectedId, pulse }) {
   const [view, setView] = useState("all");
   const [kind, setKind] = useState("all");
-  // The disabled-Brain banner below polls the gate itself.
   const {
     data: kindData,
     error: kindError,
     loading: kindsLoading,
+    reload: reloadKinds,
   } = useLoader(getCognitionRunKinds, []);
   const kindDefinitions = kindData?.items ?? [];
   const kindFilters = runKindFilterOptions(kindDefinitions);
@@ -936,9 +910,10 @@ function RunsTab({ selectedId, pulse }) {
   const listError = view === "running" ? pulse.error : page.error;
 
   const list = html`
-    <div>
+    <div class="brain-run-results">
+      <div class="brain-run-columns" aria-hidden="true"><span>Run type</span><span>Trigger</span><span>State</span><span>Time</span></div>
       ${runs.length === 0 && !listLoading && !listError
-        ? html`<div class="debug-empty" style="padding:16px;">No runs match these filters.</div>`
+        ? html`<div class="debug-empty"><h3>No runs match these filters</h3><p>Try another status or run type.</p>${(view !== "all" || kind !== "all") && html`<button class="btn-secondary" onClick=${() => { setView("all"); setKind("all"); if (selectedId) replaceRoute(cognitionPath("runs")); }}>Reset filters</button>`}</div>`
         : runs.map(
             (r) => html`<${RunListRow} key=${r.id} run=${r} selectedId=${selectedId} nowMs=${nowMs} />`,
           )}
@@ -969,31 +944,28 @@ function RunsTab({ selectedId, pulse }) {
         </label>
       </div>
       <${RunKindDescription} definition=${selectedKind} />
-      <${LoadState} loading=${listLoading || kindsLoading} error=${listError || kindError} />
-      <p class="debug-operations-count">${runs.length} ${view === "running" ? "running" : "loaded"} ${runs.length === 1 ? "run" : "runs"}</p>
-      ${selectedId && html`<a class="debug-operations-back" href=${cognitionPath("runs")} onClick=${(event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        navigate(cognitionPath("runs"));
-      }}>← Back to runs</a>`}
+      <${LoadState} loading=${listLoading || kindsLoading} error=${listError || kindError} onRetry=${() => { page.reload(); pulse.reload(); reloadKinds(); }} />
+      <p class="debug-operations-count">${runs.length} ${view === "running" ? "running" : ""} ${runs.length === 1 ? "run" : "runs"}</p>
       <${MasterDetail}
         list=${list}
-        detail=${selectedId ? html`<${RunDetail} id=${selectedId} />` : runs.length ? html`<${EmptyDetail} noun="run" />` : null}
+        detail=${selectedId ? html`<${RunDetail} key=${selectedId} id=${selectedId} />` : null}
       />
     </section>
   `;
 }
 
-function RunDetail({ id }) {
+export function RunDetail({ id }) {
+  const [tab, setTab] = useState("transcript");
   const { data, error, loading, reload } = useLoader(() => getCognitionRun(id), [id]);
   useAutoReload(reload, 10_000);
-  if (loading || error) return html`<div style="padding:8px;"><${LoadState} loading=${loading} error=${error} /></div>`;
+  if (loading || error) return html`<div class="cognition-detail-body"><div class="cognition-detail-titlebar"><${InspectorClose} href=${cognitionPath("runs")} label="Close run" /></div><${LoadState} loading=${loading} error=${error} onRetry=${reload} /></div>`;
   const { run, transcripts } = data;
   const decisions = data.decisions ?? [];
   const status = run ? runDisplayStatus(run) : null;
   return html`
     <div class="cognition-detail-body">
       <div class="cognition-detail-titlebar">
+        <${InspectorClose} href=${cognitionPath("runs")} label="Close run" />
         <h2 class="cognition-detail-title">${run?.kind ? run.kind.replaceAll("_", " ") : "Agent"} run</h2>
         ${annotate({ targetType: "agent_run", targetId: id, label: run ? `${run.kind} run ${id}` : `Run ${id}` })}
       </div>
@@ -1013,28 +985,36 @@ function RunDetail({ id }) {
               </div>`
             : ""}
           <${Field} label="Triggered by"><${TriggerDetail} trigger=${run.trigger} /></${Field}>
+        ` : html`<div class="debug-empty">The run row was pruned. Its retained transcript remains available.</div>`}
+      <div class="brain-inspector-tabs" aria-label="Run inspector sections">
+        <${InspectorSections} options=${[
+          { value: "transcript", label: "Transcript", count: transcripts.length },
+          { value: "decisions", label: "Decisions", count: decisions.length + (data.knowledgeDecisions?.length ?? 0) },
+          { value: "metadata", label: "Run details" },
+        ]} value=${tab} onChange=${setTab} />
+      </div>
+      ${tab === "metadata" && html`<section aria-label="Run details">
+        ${run && html`
           ${run.loopId && html`<${Field} label="Checks loop"><${EntityId} kind="loop" id=${run.loopId} /></${Field}>`}
           <${Field} label="Tokens">${runUsageLabel(run, transcripts)}</${Field}>
           <${Field} label="Enqueued">${fmtTs(run.enqueuedAt)}</${Field}>
-          ${status === "scheduled" || status === "retrying"
-            ? html`<${Field} label=${status === "retrying" ? "Retries at" : "Fires at"}>
-                ${fmtTs(run.nextAttemptAt)}
-                <span class="cognition-dim"> (${fmtRel(run.nextAttemptAt)})</span>
-              </${Field}>`
-            : ""}
+          ${["scheduled", "retrying"].includes(status) && html`<${Field} label=${status === "retrying" ? "Retries at" : "Fires at"}>${fmtTs(run.nextAttemptAt)}</${Field}>`}
           <${Field} label="Last attempt">${fmtTs(run.lastAttemptAt)}</${Field}>
           <${Field} label="Completed">${fmtTs(run.completedAt)}</${Field}>
-        `
-        : html`<div class="debug-empty" style="margin-bottom:12px;">The run row was pruned (retention window) — its transcript survives below.</div>`}
+        `}
 
       <${Field} label="Run ID"><span class="cognition-mono">${id}</span></${Field}>
         ${run && html`<${Field} label="Attempts">${run.attempts}</${Field}>
           <${Field} label="Dedupe key">${run.dedupeKey ? html`<code>${run.dedupeKey}</code>` : "—"}</${Field}>`}
-      ${decisions.length > 0 && html`<details class="cognition-decision-details"><summary>Admission and record checks (${decisions.length})</summary><${DecisionSection} decisions=${decisions} /></details>`}
-      <${DecisionList} title="Synthesis checks" decisions=${data.knowledgeDecisions} audit=${data.knowledgeDecisionAudit} />
-
-      <h3 class="cognition-section">Transcript${transcripts.length > 1 ? "s" : ""} (${transcripts.length})</h3>
-      <${TranscriptSlot} id=${id} transcripts=${transcripts} gated=${status === "gated"} />
+      </section>`}
+      ${tab === "decisions" && html`<section aria-label="Run decisions">
+        <${DecisionSection} decisions=${decisions} />
+        <${DecisionList} title="Synthesis checks" decisions=${data.knowledgeDecisions} audit=${data.knowledgeDecisionAudit} />
+        ${decisions.length === 0 && !(data.knowledgeDecisions?.length) && html`<p class="brain-empty">No admission or synthesis checks are recorded for this run.</p>`}
+      </section>`}
+      ${tab === "transcript" && html`<section aria-label="Run transcript">
+        <${TranscriptSlot} id=${id} transcripts=${transcripts} gated=${status === "gated"} />
+      </section>`}
     </div>
   `;
 }
@@ -1145,15 +1125,15 @@ function RawTranscriptBody({ t }) {
   `;
 }
 
-// A dimmed, collapsible reasoning block. The interactive view's `ThinkingBlock`
+// A dimmed reasoning section. The interactive view's `ThinkingBlock`
 // is a live-stream affordance that renders nothing once its turn has settled,
 // so a settled transcript needs its own always-showable rendering.
 function TranscriptThinking({ text }) {
   return html`
-    <details class="cognition-transcript-thinking" style="margin:4px 0;">
-      <summary style="cursor:pointer; color:var(--text-secondary); font-size:12px;">Thinking</summary>
+    <section class="cognition-transcript-thinking" style="margin:4px 0;" aria-label="Thinking">
+      <h4 style="color:var(--text-secondary); font-size:12px; font-weight:500; margin:0;">Thinking</h4>
       <div style="white-space:pre-wrap; color:var(--text-secondary); font-size:12px; margin-top:4px; padding-left:8px; border-left:2px solid var(--border-subtle,rgba(255,255,255,0.12));">${text}</div>
-    </details>
+    </section>
   `;
 }
 
@@ -1269,34 +1249,30 @@ export function ArtifactProvenance({ provenance }) {
 
 // ── Memory ───────────────────────────────────────────────────────────
 
-function BehavioralNotesTab() {
-  // The disabled-Brain banner below polls the gate itself.
+export function BehavioralNotesTab() {
+  const [mode, setMode] = useState("readable");
   const notes = useLoader(() => getCognitionNotes(), []);
   const notesText = notes.data?.content ?? "";
 
-  return html`
-    <div class="cognition-memory">
-      <${BrainInactiveBanner} />
-      <section style="margin-bottom:24px;">
-        <div class="cognition-detail-titlebar">
-          ${annotate({ targetType: "agent_notes", label: "Agent notes" })}
-        </div>
-        <p class="debug-sub" style="margin:0 0 10px;">
-          Standing preferences and lessons that guide how the agent works. Grounded subject knowledge belongs in the <a href="/portal/debug/brain/knowledge">Library</a>.
-        </p>
-        <${LoadState} loading=${notes.loading} error=${notes.error} />
-        ${!notes.loading && !notes.error && html`
-          <pre class="cognition-notes">${
-            notesText.length > 0 ? notesText : "(the notes file is empty)"}</pre>
-        `}
-      </section>
+  return html`<section class="cognition-memory" aria-label="Behavioral notes">
+    <div class="brain-notes-toolbar">
+      <${Segmented} options=${[{ value: "readable", label: "Readable" }, { value: "raw", label: "Raw text" }]} value=${mode} onChange=${setMode} />
+      <span>${notesText.length.toLocaleString()} characters</span>
+      <button class="kn-button" disabled=${notes.loading} onClick=${notes.reload}>Refresh notes</button>
+      ${annotate({ targetType: "agent_notes", label: "Agent notes" })}
     </div>
-  `;
+    <p class="debug-sub">Working preferences and lessons guide future runs. Subject knowledge and its evidence live in the <a href="/portal/debug/brain/knowledge">Library</a>.</p>
+    <${LoadState} loading=${notes.loading} error=${notes.error} onRetry=${notes.reload} />
+    ${!notes.loading && !notes.error && (notesText.length > 0
+      ? mode === "raw" ? html`<pre class="cognition-notes">${notesText}</pre>` : html`<div class="brain-notes-reader"><${AssistantMarkdown} text=${notesText} /></div>`
+      : html`<div class="brain-notes-empty"><h2>No behavioral notes yet</h2><p>Preferences and working lessons recorded by the Brain will appear here.</p></div>`)}
+  </section>`;
 }
 
 // ── Rail + root ──────────────────────────────────────────────────────
 
 const SECTION_INTROS = {
+  overview: ["Brain overview", "Understand what is happening now, then follow the work behind it."],
   runs: ["Agent runs", "Inspect decisions, scheduled work, transcripts, and costs."],
   notes: ["Behavioral notes", "Standing preferences and lessons used by the agent."],
   observations: [
@@ -1311,7 +1287,7 @@ const SECTION_INTROS = {
   bootstrap: ["Discovery", "Build knowledge from recent evidence and deliberately explore older history."],
 };
 
-export function CognitionView({ subTab, selectedId, developer = false } = {}) {
+export function CognitionView({ subTab, selectedId, developer = false, navigation } = {}) {
   // Mirror developer mode for the per-item annotate buttons rendered deep in
   // this page's detail panes (see `pageDevMode` / `annotate`). Synchronous,
   // before children render.
@@ -1320,9 +1296,12 @@ export function CognitionView({ subTab, selectedId, developer = false } = {}) {
   const pulse = useCognitionPulse();
 
   return html`
-    <div class="cognition-view">
+    <${Fragment}>
+    ${navigation && navigation(html`<${BrainStatus} pulse=${pulse} />`)}
+    <div class=${`cognition-view brain-workbench brain-section-${section}`}>
       ${SECTION_INTROS[section] && html`<header class="debug-section-heading"><h1>${SECTION_INTROS[section][0]}</h1><p>${SECTION_INTROS[section][1]}</p></header>`}
         <div class="cognition-content">
+          ${section === "overview" && html`<${BrainOverview} pulse=${pulse} />`}
           ${section === "knowledge" && html`<${KnowledgeTab} selectedId=${selectedId} developer=${developer} />`}
           ${section === "observations" && html`<${ObservationsTab} selectedId=${selectedId} />`}
           ${section === "maintenance" && html`<${KnowledgeMaintenanceTab} selectedId=${selectedId} />`}
@@ -1333,5 +1312,6 @@ export function CognitionView({ subTab, selectedId, developer = false } = {}) {
           ${section === "bootstrap" && html`<${BootstrapTab} />`}
         </div>
     </div>
+    </${Fragment}>
   `;
 }

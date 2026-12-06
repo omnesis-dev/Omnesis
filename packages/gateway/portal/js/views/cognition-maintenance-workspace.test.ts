@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { parseHTML } from "linkedom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const api = vi.hoisted(() => ({ getKnowledgeStatus: vi.fn(), getKnowledgeBatches: vi.fn(), getKnowledgeBatch: vi.fn(), getDocumentSummariesBulk: vi.fn(), getKnowledgePendingWork: vi.fn(), getKnowledgeDecisionAudit: vi.fn() }));
+vi.mock("../api.js", async (original) => ({ ...(await original<Record<string, unknown>>()), ...api }));
+// @ts-expect-error — portal modules are plain JavaScript.
+import { KnowledgeMaintenanceTab } from "./cognition-maintenance.js";
+let host: HTMLElement;
+beforeEach(() => {
+  for (const mock of Object.values(api)) mock.mockReset();
+  const dom = parseHTML("<html><body><main></main></body></html>");
+  Object.defineProperty(dom.window.HTMLElement.prototype, "getBoundingClientRect", { value: () => ({ width: 1200 }), configurable: true });
+  vi.stubGlobal("document", dom.document);
+  vi.stubGlobal("window", dom.window);
+  host = dom.document.querySelector("main") as unknown as HTMLElement;
+  api.getKnowledgeStatus.mockResolvedValue({ work: [{status:"pending",tier:"soon",reason:"review",count:4,readiness:"pending_content"}], cascades: {pending:2} });
+  api.getKnowledgeBatches.mockResolvedValue({ items: [{id:"batch_example",status:"completed",tier:"routine",reasons:["review"],createdAt:"2026-01-01T00:00:00Z"}], nextCursor:null });
+  api.getKnowledgeBatch.mockResolvedValue({ status:"completed",tier:"routine",reasons:["review"],frontier:[],decisions:{items:[]},runId:"run_example" });
+  api.getDocumentSummariesBulk.mockResolvedValue({docs:{}});
+  api.getKnowledgePendingWork.mockResolvedValue({items:[],nextCursor:null});
+  api.getKnowledgeDecisionAudit.mockResolvedValue({items:[],nextCursor:null});
+});
+afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+async function mount(selectedId: string | null = null) {
+  await act(async () => render(h(KnowledgeMaintenanceTab, { selectedId }), host));
+  for (let step = 0; step < 3; step++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+}
+async function click(label: string) {
+  const button = [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === label);
+  expect(button).toBeDefined();
+  await act(async () => button?.click());
+}
+it("shows queue state without placing pending-input details ahead of the batch catalogue", async () => {
+  await mount();
+  expect(host.querySelector('[aria-label="Maintenance queue summary across all work"]')?.textContent).toContain("4 inputs waiting");
+  expect(host.querySelector('[aria-label="Maintenance batch list"] a')?.getAttribute("href")).toBe("/portal/debug/brain/maintenance/batch_example");
+  expect(host.querySelector('[aria-label="Selected batch"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Pending work"]')).toBeNull();
+  await click("Inspect pending inputs");
+  expect(host.querySelector('[aria-label="Pending work"]')?.textContent).toContain("Awaiting content");
+  expect(host.querySelector('[aria-label="Maintenance batches"]')).toBeNull();
+  await click("Batches");
+  expect(host.querySelector('[aria-label="Maintenance batches"]')).not.toBeNull();
+});
+it("opens the selected batch with its outcome and transcript link even before another selection", async () => {
+  await mount("batch_example");
+  expect(host.querySelector('[aria-label="Selected batch"]')).not.toBeNull();
+  expect(host.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe("/portal/debug/brain/maintenance/batch_example");
+  expect(host.querySelector('[aria-label="Close details"]')?.getAttribute("href")).toBe("/portal/debug/brain/maintenance");
+  expect(host.querySelector('.km-transcript')?.getAttribute("href")).toBe("/portal/debug/brain/runs/run_example");
+});
+it("offers a scoped retry when the batch catalogue fails", async () => {
+  api.getKnowledgeBatches.mockRejectedValueOnce(new Error("Unavailable"));
+  await mount();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Batches could not be loaded");
+  await click("Retry");
+  await act(async () => { await Promise.resolve(); });
+  expect(api.getKnowledgeBatches).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('.km-batch-row')).not.toBeNull();
+});
+
+it("distinguishes unavailable queue telemetry from empty queue counts", async () => {
+  api.getKnowledgeStatus.mockRejectedValueOnce(new Error("Unavailable"));
+  await mount();
+  expect(host.querySelector('.km-queue-error')?.textContent).toContain("Live queue status is unavailable");
+  expect(host.querySelector('.km-live-summary')?.textContent).toContain("— inputs waiting");
+  expect(host.querySelector('.km-batch-row')).not.toBeNull();
+  await click("Retry queue status");
+  await act(async () => { await Promise.resolve(); });
+  expect(api.getKnowledgeStatus).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('.km-queue-error')).toBeNull();
+});
+
+it("shows the dedicated decision audit without another disclosure to open", async () => {
+  await mount();
+  await click("Decision audit");
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(host.querySelector('.km-flat-audit')).not.toBeNull();
+  expect(host.querySelector('.km-flat-audit details')).toBeNull();
+  expect(api.getKnowledgeDecisionAudit).toHaveBeenCalledOnce();
+});

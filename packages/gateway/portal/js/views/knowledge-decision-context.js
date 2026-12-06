@@ -2,29 +2,28 @@
 // Copyright (c) 2026 Adrien Conrath
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
-import { getKnowledgeNodeDecisions } from "../api.js";
 import { DecisionCard } from "../components/decision-card.js";
 
 
-/** Metadata is loaded only while this native contextual disclosure is open. */
-export function DecisionContextDetails({ contextKey, decisions = [], audit, load, note }) {
+/** Contextual checks load on demand; flat inspectors keep their checks visible. */
+export function DecisionContextDetails({ contextKey, decisions = [], audit, load, note, flat = false }) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState({});
+  const [retry, setRetry] = useState(0);
+  const visible = flat || open;
   useEffect(() => {
-    if (!open || !load) return undefined;
+    if (!visible || !load) return undefined;
     let alive = true;
     setState({ loading: true });
     load().then((data) => { if (alive) setState({ data }); }, () => { if (alive) setState({ error: true }); });
     return () => { alive = false; };
-  }, [open, contextKey]);
+  }, [visible, contextKey, retry]);
   const data = load ? state.data : { items: decisions, ...audit };
-  return html`<details class="cognition-decision-details km-input-decisions" onToggle=${(event) => setOpen(event.currentTarget.open)}>
-    <summary>Decision details</summary>
-    ${open && (load && state.loading ? html`<p role="status">Loading checks…</p>`
-      : load && state.error ? html`<p role="alert">Checks could not be loaded. Close and reopen to retry.</p>`
-        : html`${note && html`<p class="cognition-dim">${note}</p>`}${!(data?.items?.length) && html`<p class="cognition-dim">No recorded judgement for this context.</p>`}${(data?.items ?? []).map((decision) => html`<${DecisionCard} key=${decision.id} decision=${decision} layout="compact" showSubject=${false} />`)}${data?.truncated && html`<p class="cognition-dim">Additional recorded checks are not shown.</p>`}`)}
-  </details>`;
-}
-export function NodeReviewDetails({ node }) {
-  return html`<${DecisionContextDetails} key=${`${node.id}:${node.revision}:${node.metadata?.nextReviewAt}`} contextKey=${`${node.id}:${node.revision}:${node.metadata?.nextReviewAt}`} note="These are historical judgements for this page. Later scheduling changes may determine its current next review date." load=${() => getKnowledgeNodeDecisions(node.id)} />`;
+  const Container = flat ? "section" : "details";
+  return html`<${Container} class=${`km-input-decisions ${flat ? "km-flat-checks" : "cognition-decision-details"}`} onToggle=${(event) => setOpen(event.currentTarget.open)}>
+    ${flat ? html`<h4>Decision checks</h4>` : html`<summary>Decision details</summary>`}
+    ${visible && (load && state.loading ? html`<p role="status">Loading checks…</p>`
+      : load && state.error ? html`<p role="alert">Checks could not be loaded.</p><button class="kn-button" onClick=${() => setRetry((value) => value + 1)}>Retry checks</button>`
+        : html`${note && html`<p class="cognition-dim">${note}</p>`}${!(data?.items?.length) && html`<p class="cognition-dim">No recorded judgement for this context.</p>`}${(data?.items ?? []).map((decision) => html`<${DecisionCard} key=${decision.id} decision=${decision} layout=${flat ? undefined : "compact"} showSubject=${false} />`)}${data?.truncated && html`<p class="cognition-dim">Additional recorded checks are not shown.</p>`}`)}
+  </${Container}>`;
 }

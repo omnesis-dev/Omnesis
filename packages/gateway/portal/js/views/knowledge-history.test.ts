@@ -33,15 +33,15 @@ it("pairs the thirty displayed revisions with their exact predecessors, includin
   expect(knowledgeHistoryComparisons([revision(4), revision(2)])[0].previous).toBeUndefined();
   expect(knowledgeHistoryComparisons([revision(1)])[0].previous).toBeNull();
 });
-it("starts each diff collapsed and does not render the full snapshot or eagerly compute a diff", () => {
+it("shows revision comparisons directly without a disclosure", () => {
   const tree = KnowledgeHistoryRevision({ revision: revision(2), previous: revision(1) });
   const all = nodes(tree);
-  expect(all.find((node) => node.type === "details").props.open).toBeUndefined();
-  expect(all.some((node) => node.type === PrivacyPolicyDiff)).toBe(false);
-  expect(JSON.stringify(tree)).not.toContain("Draft 2");
+  expect(all.some((node) => node.type === "details")).toBe(false);
+  expect(all.some((node) => node.type === PrivacyPolicyDiff)).toBe(true);
+  expect(JSON.stringify(tree)).toContain("Draft 2");
 });
 it("reuses the existing paginated diff with previous-to-current text and title", () => {
-  state.values = [true, 1];
+  state.values = [1];
   const before = revision(1, "Earlier text");
   const after = { ...revision(2, "Revised text"), title: "Updated reference" };
   const diff = nodes(KnowledgeHistoryRevision({ revision: after, previous: before }))
@@ -53,16 +53,16 @@ it("reuses the existing paginated diff with previous-to-current text and title",
   expect(typeof diff.props.onPage).toBe("function");
 });
 it("treats the initial version as additions and missing predecessors honestly", () => {
-  state.values = [true, 0];
+  state.values = [0];
   const initial = nodes(KnowledgeHistoryRevision({ revision: revision(1), previous: null }));
   expect(initial.find((node) => node.type === PrivacyPolicyDiff).props.before).toBe("");
-  state.values = [true, 0];
+  state.values = [0];
   const missing = KnowledgeHistoryRevision({ revision: revision(5), previous: undefined });
   expect(nodes(missing).some((node) => node.type === PrivacyPolicyDiff)).toBe(false);
   expect(JSON.stringify(missing)).toContain("no longer available for comparison");
 });
 it("does not present unchanged content as additions", () => {
-  state.values = [true, 0];
+  state.values = [0];
   const tree = KnowledgeHistoryRevision({ revision: revision(2, "Same text"), previous: revision(1, "Same text") });
   expect(nodes(tree).some((node) => node.type === PrivacyPolicyDiff)).toBe(false);
   expect(JSON.stringify(tree)).toContain("No title or text changes");
@@ -73,7 +73,7 @@ it.each([
   ['<claim id="intro" refs="source:first">Same text.</claim>', '<claim id="intro" refs="source:second">Same text.</claim>'],
   ['[Detail](wiki:first)', '[Detail](wiki:second)'],
 ])("shows exact stored support and navigation edits despite identical readable text", (before, after) => {
-  state.values = [true, 0];
+  state.values = [0];
   const tree = KnowledgeHistoryRevision({
     previous: { ...revision(1, "Same text."), markdown: before },
     revision: { ...revision(2, "Same text."), markdown: after },
@@ -83,7 +83,7 @@ it.each([
   expect(diff.props.after).toContain(after);
 });
 it("includes title-only changes", () => {
-  state.values = [true, 0];
+  state.values = [0];
   const tree = KnowledgeHistoryRevision({
     previous: revision(1, "Same body"),
     revision: { ...revision(2, "Same body"), title: "Revised heading" },
@@ -98,7 +98,7 @@ it.each([
   ["integrated", "connected"],
   ["standalone", "standalone"],
   ["deferred", "deferred"],
-])("shows one compact %s placement judgment without expanding the diff", (status, label) => {
+])("shows one compact %s placement judgment alongside its comparison", (status, label) => {
   const current = revision(2);
   current.diff.placementAssessment = { status, batchId: "private-batch-marker", reason: "private-reason-marker" };
   const tree = KnowledgeHistoryRevision({ revision: current, previous: revision(1) });
@@ -109,8 +109,8 @@ it.each([
   expect(JSON.stringify(tree)).not.toContain("private-batch-marker");
   expect(JSON.stringify(tree)).not.toContain("private-reason-marker");
   expect(JSON.stringify(tree)).not.toContain("verified");
-  expect(all.find((node) => node.type === "details").props.open).toBeUndefined();
-  expect(all.some((node) => node.type === PrivacyPolicyDiff)).toBe(false);
+  expect(all.some((node) => node.type === "details")).toBe(false);
+  expect(all.some((node) => node.type === PrivacyPolicyDiff)).toBe(true);
 });
 it.each([undefined, { status: "unrecognized" }])("omits placement text without a recognized assessment", (assessment) => {
   const current = revision(2);

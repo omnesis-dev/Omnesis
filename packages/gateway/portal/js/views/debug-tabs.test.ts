@@ -24,7 +24,7 @@ vi.mock("../api.js", () => ({
 }));
 // The heavy tab bodies are not under test — each is covered by its own view.
 vi.mock("./graph.js", () => ({ GraphView: () => h("div", { class: "stub-graph" }) }));
-vi.mock("./cognition.js", () => ({ CognitionView: () => h("div", { class: "stub-cognition" }) }));
+vi.mock("./cognition.js", () => ({ CognitionView: ({ navigation }: { navigation: () => unknown }) => h("div", { class: "stub-cognition" }, navigation()) }));
 vi.mock("./doctor.js", () => ({ DoctorTab: () => h("div", { class: "stub-doctor" }) }));
 vi.mock("./data.js", () => ({ DataView: () => h("div", { class: "stub-data" }) }));
 vi.mock("./sql.js", () => ({ SqlView: () => h("div", { class: "stub-sql" }) }));
@@ -76,19 +76,19 @@ describe("Debug tab bar", () => {
   }
 
   function activeTabLabel(): string | undefined {
-    return host.querySelector('a[aria-current="page"]')?.textContent?.trim() ?? undefined;
+    return (host.querySelector(".debug-location strong") ?? host.querySelector(".config-tab.active"))?.textContent?.trim() ?? undefined;
   }
 
   test("renders the tab the route names", async () => {
     await mount({ tab: "graph", experimental: false });
-    expect(activeTabLabel()).toBe("Document graph");
+    expect(activeTabLabel()).toBe("Graph");
     expect(host.querySelector(".stub-graph")).not.toBeNull();
   });
 
   test("selecting another tab rewrites the path to that tab", async () => {
     await mount({ tab: "graph", experimental: false });
     await act(async () => {
-      tabLink("System").click();
+      tabLink("Health").click();
     });
     expect(navigate).toHaveBeenCalledWith("/portal/debug/doctor");
   });
@@ -100,7 +100,9 @@ describe("Debug tab bar", () => {
     });
     await mount({ tab: "graph", experimental: false });
     await act(async () => {
-      tabLink("Document graph").click();
+      const directory = host.querySelector<HTMLDetailsElement>(".debug-directory");
+      if (directory) directory.open = true;
+      tabLink("Graph").click();
     });
     expect(navigate).not.toHaveBeenCalled();
     expect(window.location.search).toBe("?node=fixture");
@@ -116,6 +118,8 @@ describe("Debug tab bar", () => {
     // While the two disagree, a click must still be able to repair the URL —
     // the no-op guard compares against the route, not the rendered tab.
     await act(async () => {
+      const directory = host.querySelector<HTMLDetailsElement>(".debug-directory");
+      if (directory) directory.open = true;
       tabLink("Tables").click();
     });
     expect(navigate).toHaveBeenCalledWith("/portal/debug/data");
@@ -123,7 +127,7 @@ describe("Debug tab bar", () => {
 
   test("the same route resolves to Cognition once experimental is on", async () => {
     await mount({ tab: "brain", experimental: true });
-    expect(activeTabLabel()).toBe("Agent runs");
+    expect(activeTabLabel()).toBe("Overview");
     expect(host.querySelector(".stub-cognition")).not.toBeNull();
   });
 

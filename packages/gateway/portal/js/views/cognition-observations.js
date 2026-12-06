@@ -12,8 +12,9 @@
 import { html } from "htm/preact";
 import { useState } from "preact/hooks";
 import { Segmented } from "../components/segmented.js";
+import { InspectorClose, InspectorSections } from "./cognition-layout.js";
 import { LoadMore } from "../components/load-more.js";
-import { navigate } from "../lib/router.js";
+import { navigate, replaceRoute } from "../lib/router.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 import {
   getCognitionMorningBrief,
@@ -23,9 +24,7 @@ import {
 } from "../api.js";
 import {
   ArtifactProvenance,
-  BrainInactiveBanner,
   DocList,
-  EmptyDetail,
   EntityId,
   Field,
   ListRow,
@@ -98,11 +97,10 @@ export function observationScoreParts(scores) {
   ];
 }
 
-/** "C 3/4 · T 2/3 · K 20%" — the compact score line a list row shows. */
+/** Named scores keep list rows readable without learning abbreviations. */
 export function observationScoreSummary(scores) {
   if (!scores) return "not scored";
-  const [c, t, k] = observationScoreParts(scores);
-  return `C ${c.value} · T ${t.value} · K ${k.value}`;
+  return observationScoreParts(scores).map((part) => `${part.label} ${part.value}`).join(" · ");
 }
 
 /** Where the brief message an observation shipped in opens; null when it never shipped. */
@@ -113,10 +111,18 @@ export function shippedMessageHref(observation) {
 
 function navigateTo(href) {
   return (e) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if ((e.button != null && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     navigate(href);
   };
+}
+
+/** A changed filter clears the selected inspector without adding a stale detail to browser history. */
+export function applyObservationFilterChange(selectedId, currentValue, nextValue, setValue) {
+  if (currentValue === nextValue) return false;
+  setValue(nextValue);
+  if (selectedId) replaceRoute(cognitionPath("observations"));
+  return true;
 }
 
 // ── Components ───────────────────────────────────────────────────────
@@ -130,13 +136,9 @@ const VIEWS = [
 export function ObservationsTab({ selectedId }) {
   const [view, setView] = useState("observations");
   return html`
-    <section class=${`debug-operations${selectedId ? " has-selection" : ""}`}>
-      <${BrainInactiveBanner} />
-      <div class="cognition-filters">
-        <${Segmented} options=${VIEWS} value=${selectedId ? "observations" : view} onChange=${(next) => {
-          setView(next);
-          if (selectedId) navigate(cognitionPath("observations"));
-        }} />
+    <section class=${`debug-operations cognition-observations${selectedId ? " has-selection" : ""}`}>
+        <div class="cognition-filters">
+        <${Segmented} options=${VIEWS} value=${selectedId ? "observations" : view} onChange=${(next) => applyObservationFilterChange(selectedId, selectedId ? "observations" : view, next, setView)} />
       </div>
       ${selectedId || view === "observations"
         ? html`<${ObservationList} selectedId=${selectedId} />`
@@ -157,20 +159,21 @@ function ObservationList({ selectedId }) {
   });
   const items = page.items;
   const nowMs = Date.now();
-  const list = html`<div>
+  const list = html`<div class="observation-results">
+    <div class="observation-columns" aria-hidden="true"><span>Observation</span><span>State</span><span>Latest scores</span><span>Created</span></div>
     ${page.loaded && items.length === 0
-      ? html`<div class="debug-empty" style="padding:16px;">No observations in this state.</div>`
+      ? html`<div class="debug-empty" style="padding:24px 16px;">
+          <p>${state === "all" ? "No observations recorded yet." : "No observations in this state."}</p>
+          ${state === "all"
+            ? html`<p>Agent runs add observations when they find something worth considering for the morning brief.</p>`
+            : html`<button type="button" class="btn-secondary" onClick=${() => applyObservationFilterChange(selectedId, state, "all", setState)}>Show all observations</button>`}
+        </div>`
       : items.map((o) => html`
-        <${ListRow} key=${o.id} section="observations" id=${o.id} selected=${o.id === selectedId}>
-          <div class="cognition-row-top">
-            <span class="cognition-row-pills">
-              <${Pill} color=${observationStateColor(o.state)}>${o.state}</${Pill}>
-              <span class="cognition-row-kind">${observationScoreSummary(o.scores ?? o.notedScores)}</span>
-            </span>
-            <span class="cognition-row-time" title=${fmtTs(o.createdAt)}>${fmtRel(o.createdAt, nowMs)}</span>
-          </div>
-          <div class="cognition-row-title">${o.summary || "Untitled observation"}</div>
-          ${o.closeReason && html`<div class="cognition-row-sub">${closeReasonLabel(o.closeReason)}</div>`}
+        <${ListRow} key=${o.id} section="observations" id=${o.id} selected=${o.id === selectedId} className="observation-row">
+          <span class="observation-row-summary"><strong>${o.summary || "Untitled observation"}</strong>${o.closeReason && html`<span>${closeReasonLabel(o.closeReason)}</span>`}</span>
+          <span class="observation-row-state"><${Pill} color=${observationStateColor(o.state)}>${o.state}</${Pill}></span>
+          <span class="observation-row-scores">${observationScoreSummary(o.scores ?? o.notedScores)}</span>
+          <time class="observation-row-time" title=${fmtTs(o.createdAt)}>${fmtRel(o.createdAt, nowMs)}</time>
         </${ListRow}>`)}
     <${LoadMore}
       hasMore=${page.hasMore}
@@ -182,15 +185,15 @@ function ObservationList({ selectedId }) {
   </div>`;
   return html`
     <div class="cognition-filters">
-      <${Segmented} options=${OBSERVATION_STATE_FILTERS} value=${state} onChange=${setState} />
+      <${Segmented} options=${OBSERVATION_STATE_FILTERS} value=${state} onChange=${(next) => applyObservationFilterChange(selectedId, state, next, setState)} />
     </div>
-    <${LoadState} loading=${page.loading} error=${page.error} />
-    ${selectedId && html`<a class="debug-operations-back" href=${cognitionPath("observations")} onClick=${navigateTo(cognitionPath("observations"))}>← Back to observations</a>`}
+    <div class="observation-result-count">${items.length} ${items.length === 1 ? "observation" : "observations"}${page.isPartial ? " · More available" : ""}</div>
+    <${LoadState} loading=${page.loading} error=${page.error} onRetry=${page.reload} />
     <${MasterDetail}
       list=${list}
       detail=${selectedId
-        ? html`<${ObservationDetail} id=${selectedId} />`
-        : items.length ? html`<${EmptyDetail} noun="observation" />` : null}
+        ? html`<${ObservationDetail} key=${selectedId} id=${selectedId} />`
+        : null}
     />
   `;
 }
@@ -224,34 +227,37 @@ function ClaimList({ claims }) {
  * Library embeds it (`embedded`, with the synthesis as `content`).
  */
 export function ObservationDetail({ id, content = null, embedded = false }) {
-  const { data, error, loading } = useLoader(() => getCognitionObservation(id), [id]);
-  if (loading || error) return html`<div style="padding:8px;"><${LoadState} loading=${loading} error=${error} /></div>`;
+  const [tab, setTab] = useState("content");
+  const { data, error, loading, reload } = useLoader(() => getCognitionObservation(id), [id]);
+  if (loading || error) return html`<div class="cognition-detail-body observation-inspector">${!embedded && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${cognitionPath("observations")} /></div>`}<${LoadState} loading=${loading} error=${error} onRetry=${reload} /></div>`;
   const { observation: o, relatedLoops, decisions, provenance } = data;
   const shippedHref = shippedMessageHref(o);
   return html`
-    <div class="cognition-detail-body">
+    <div class="cognition-detail-body observation-inspector">
       <div class="cognition-detail-titlebar">
         ${!embedded && html`<h2 class="cognition-detail-title">${o.summary || "(untitled)"}</h2>`}
         ${annotate({ targetType: "route", label: `Observation ${o.id}`, deepLink: cognitionPath("observations", o.id) })}
+        ${!embedded && html`<${InspectorClose} href=${cognitionPath("observations")} />`}
       </div>
       <div style="margin-bottom:12px;">
         <${Pill} color=${observationStateColor(o.state)}>${o.state}</${Pill}>
         ${o.closeReason && html`<span style="color:var(--text-secondary);">${closeReasonLabel(o.closeReason)}</span>`}
       </div>
-      ${content ?? html`<${Field} label="Why it matters">${o.why || "—"}</${Field}>`}
-      <${ScoresField} label="Latest scores" scores=${o.scores} />
-      <${ScoresField} label="Scores when noted" scores=${o.notedScores} />
+      <div class="observation-inspector-tabs">
+        <${InspectorSections} options=${[{value:"content",label:"Content"},{value:"evidence",label:"Evidence"},{value:"decisions",label:"Decisions",count:decisions?.length ?? 0},{value:"record",label:"Record"}]} value=${tab} onChange=${setTab} />
+      </div>
+      ${tab === "content" && html`<section aria-label="Observation content">
+        ${content ?? html`<div class="observation-reason"><h3>Why it matters</h3><p>${o.why || "No explanation was recorded."}</p></div>`}
+        <${ScoresField} label="Latest scores" scores=${o.scores} />
+
       <${Field} label="Shipped in">
         ${shippedHref
           ? html`<a href=${shippedHref} onClick=${navigateTo(shippedHref)}>Morning brief message</a>
               <span class="cognition-dim"> · ${fmtTs(o.shippedAt)}${o.shippedMessageId ? html` · <code>${o.shippedMessageId}</code>` : ""}</span>`
           : html`<span class="cognition-id-empty">not shipped</span>`}
       </${Field}>
-      <${Field} label="Window">
-        ${o.windowStart ? fmtTs(o.windowStart) : "from noting"} → ${o.relevantUntil ? fmtTs(o.relevantUntil) : "no end"}
-      </${Field}>
-      ${o.wouldPushAt && html`<${Field} label="Would have pushed">${fmtTs(o.wouldPushAt)}</${Field}>`}
-      ${o.userAction && html`<${Field} label="User action">${o.userAction}</${Field}>`}
+      </section>`}
+      ${tab === "evidence" && html`<section aria-label="Observation evidence">
       <${Field} label="Citations"><${DocList} docs=${o.citations} /></${Field}>
       <${Field} label="Claims"><${ClaimList} claims=${o.claims} /></${Field}>
       <${Field} label="Related loops">
@@ -261,17 +267,26 @@ export function ObservationDetail({ id, content = null, embedded = false }) {
             </span>`)}</span>`
           : html`<span class="cognition-id-empty">—</span>`}
       </${Field}>
+      </section>`}
+      ${tab === "record" && html`<section aria-label="Observation record">
+        <${ScoresField} label="Scores when noted" scores=${o.notedScores} />
+      <${Field} label="Window">
+        ${o.windowStart ? fmtTs(o.windowStart) : "from noting"} → ${o.relevantUntil ? fmtTs(o.relevantUntil) : "no end"}
+      </${Field}>
+      ${o.wouldPushAt && html`<${Field} label="Would have pushed">${fmtTs(o.wouldPushAt)}</${Field}>`}
+      ${o.userAction && html`<${Field} label="User action">${o.userAction}</${Field}>`}
       <${Field} label="Noted by run"><${EntityId} kind="run" id=${o.createdByRun} /></${Field}>
       <${Field} label="Why am I seeing this?"><${ArtifactProvenance} provenance=${provenance} /></${Field}>
       <${Field} label="User's own writing">${o.userAuthored ? "Yes — every citation is the user's" : "No"}</${Field}>
       <${Field} label="Created">${fmtTs(o.createdAt)}</${Field}>
       <${Field} label="Updated">${fmtTs(o.updatedAt)}</${Field}>
       ${o.closedAt && html`<${Field} label="Closed">${fmtTs(o.closedAt)}</${Field}>`}
+        <${Field} label="Id"><span class="cognition-mono">${o.id}</span></${Field}>
+      </section>`}
+      ${tab === "decisions" && html`<section aria-label="Observation decisions">
       <h3 class="cognition-section">Salience decisions (${decisions?.length ?? 0})</h3>
       <${DecisionList} decisions=${decisions ?? []} showSubject=${false} emptyText="No salience judgements recorded." />
-      <details class="debug-operations-advanced"><summary>Advanced</summary>
-        <${Field} label="Id"><span class="cognition-mono">${o.id}</span></${Field}>
-      </details>
+      </section>`}
     </div>
   `;
 }

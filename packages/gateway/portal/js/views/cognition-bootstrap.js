@@ -141,7 +141,7 @@ export function ProviderOutageBanner({ status }) {
   const outage = status?.providerOutage;
   if (!outage) return null;
   return html`
-    <div class="cognition-card" style="border-left: 3px solid var(--danger);">
+    <div class="cognition-card" style="color:var(--danger);">
       <div class="debug-card-label">Model backend</div>
       <div class="debug-card-value" style="color:var(--danger);">Failing</div>
       <div class="cognition-card-sub" style="margin-top:6px; line-height:1.5;">
@@ -203,7 +203,7 @@ export function StartControl({ status, backlog, busy, onStart, disabled = false 
   const remaining = backlog?.remaining;
   const days = etaDays({ ...status, state: "running" }, remaining);
   return html`
-    <div class="cognition-card" style="border-left: 3px solid var(--accent);">
+    <div class="cognition-card" style="color:var(--accent);">
       <div class="debug-card-label">Reviewing your history</div>
       <div class="cognition-card-sub" style="margin-top:6px; line-height:1.55;">
         ${typeof remaining === "number"
@@ -280,7 +280,7 @@ export function BudgetSection({ budget }) {
   if (!budget) return null;
   const uncapped = budget.dailyTokens == null && budget.dailyRuns == null;
   return html`
-    <section>
+    <section class="brain-discovery-budget">
       <h3 class="cognition-section">
         Budget
         <span class="cognition-section-sub">today · ${budget.day}</span>
@@ -288,7 +288,7 @@ export function BudgetSection({ budget }) {
       ${budget.exhausted &&
       html`<div
         class="cognition-card"
-        style="border-left: 3px solid var(--warning); margin-bottom:12px;"
+        style="color:var(--warning); margin-bottom:12px;"
       >
         <div class="debug-card-label">Paused</div>
         <div class="cognition-card-sub" style="margin-top:6px; line-height:1.5;">
@@ -313,7 +313,7 @@ export function BudgetSection({ budget }) {
       </div>
       ${budget.breakdown &&
       budget.breakdown.promptTokens > 0 &&
-      html`<table class="debug-table" style="margin-top:12px;">
+      html`<section class="brain-diagnostic-help" aria-label="Token breakdown and accounting"><h4>Token breakdown and accounting</h4><div class="brain-diagnostic-table-scroll"><table class="debug-table" style="margin-top:12px;">
           <tbody>
             <tr>
               <td>Read for the first time</td>
@@ -337,12 +337,12 @@ export function BudgetSection({ budget }) {
               </td>
             </tr>
           </tbody>
-        </table>
+        </table></div>
         <p class="debug-sub" style="margin: 8px 0 0;">
           The ceiling above counts every token the same, because a limit has to be predictable.
           These three do not cost the same, so a day whose cached share drops gets more expensive
           without the total moving much.
-        </p>`}
+        </p></section>`}
       ${uncapped &&
       html`<p class="debug-sub" style="margin: 10px 0 0;">
         No ceiling is set, so background cognition works through history for as long as there is
@@ -356,7 +356,7 @@ export function BudgetSection({ budget }) {
 export function StateBanner({ status }) {
   const color = stateColor(status.state);
   return html`
-    <div class="cognition-card" style=${`border-left: 3px solid ${color};`}>
+    <div class="cognition-card" style=${`color:${color};`}>
       <div class="debug-card-label">Lane state</div>
       <div class="debug-card-value" style=${`color:${color};`}>${stateLabel(status.state)}</div>
       <div class="cognition-card-sub" style="margin-top:6px; line-height:1.5;">
@@ -583,16 +583,16 @@ export function BoundarySection({ status }) {
 }
 
 /** Knowledge admission and coverage are different units from legacy datum runs. */
-export function KnowledgeInventoryMilestones({ inventory = [] }) {
+export function KnowledgeInventoryMilestones({ inventory = [], heading = true }) {
   return html`<section>
-    <h3 class="cognition-section">Initial import milestones</h3>
+    ${heading && html`<h3 class="cognition-section">Initial import milestones</h3>`}
     <p class="debug-sub">
       Coverage describes observed import revisions only. Import complete means the source finished
       sending its inventory, not that synthesis is complete. Interpretation and organization have
       separate outcomes; gated revisions were skipped.
     </p>
     ${inventory.length
-      ? html`<div class="portal-table-wrap" style="overflow-x:auto;">
+      ? html`<div class="portal-table-wrap brain-inventory-scroll" role="region" aria-label="Source import milestones" tabindex="0">
           <table class="debug-table">
             <thead>
               <tr>
@@ -657,89 +657,41 @@ export function KnowledgeBootstrapPanel({
   onToggle,
 }) {
   const admission = status.admission;
-  return html`<div>
-    <${KnowledgeHistoryTimeline} timeline=${timeline} loading=${timelineLoading}
-      error=${timelineError} onRefresh=${onRefreshTimeline}
-      phase=${timelinePhase} onPhaseChange=${onTimelinePhaseChange} />
-    ${blockedGate &&
-    html`<div class="cognition-gate-notice">
-      <strong>Omnesis Brain is not running.</strong> These are stored milestones.
-    </div>`}
+  return html`<div class="brain-discovery">
+    ${blockedGate && html`<p class="brain-discovery-stored">Stored discovery milestones. Starting historical admission requires a running Brain.</p>`}
     ${error && html`<div class="debug-error" role="alert">${error}</div>`}
-    ${pauseError &&
-    status.state === "unstarted" &&
-    html`<div class="debug-error" role="alert">${pauseError}</div>`}
-    <p class="debug-sub">
-      Historical discovery builds context across wikis, loops and annotations. New evidence
-      continues to be discovered when historical backfill is paused.
-    </p>
-    <div class="cognition-cards">
-      <${StateBanner} status=${status} />
-      <${ProviderOutageBanner} status=${status} />
-      <${StartControl}
-        status=${status}
-        busy=${starting}
-        onStart=${onStart}
-        disabled=${!!blockedGate}
-      />
-      <${PauseControl} status=${status} busy=${pausing} error=${pauseError} onToggle=${onToggle} />
+    ${pauseError && status.state === "unstarted" && html`<div class="debug-error" role="alert">${pauseError}</div>`}
+    <div class="brain-discovery-top">
+      <section class="brain-discovery-control" aria-label="Historical admission controls">
+        <${ProviderOutageBanner} status=${status} />
+        <${StateBanner} status=${status} />
+        <${StartControl} status=${status} busy=${starting} onStart=${onStart} disabled=${!!blockedGate} />
+        <${PauseControl} status=${status} busy=${pausing} error=${pauseError} onToggle=${onToggle} />
+        <p class="brain-discovery-links"><a href="/portal/debug/brain/maintenance">Inspect queued maintenance</a><a href="/portal/debug/brain/knowledge">Open knowledge library</a></p>
+      </section>
+      <${BudgetSection} budget=${budget} />
     </div>
-    <p>
-      <a href="/portal/debug/brain/maintenance">Inspect queued maintenance</a> ·
-      <a href="/portal/debug/brain/knowledge">Read the knowledge library</a>
-    </p>
-    <h3 class="cognition-section">Historical discovery admissions</h3>
-    <p class="debug-sub">
-      These counts are source revisions admitted for historical discovery. Several revisions may
-      share one maintenance run.
-      ${status.horizon &&
-      html`${" History is admitted back to "}<strong
-          >${new Date(status.horizon.notBefore).toLocaleDateString()}</strong
-        >${" ("}<code>brain.bootstrap.horizon</code>${"); older documents are not reviewed proactively."}`}
-      ${status.excludedSources?.length > 0 &&
-      html`${" The Brain never processes "}<strong>${status.excludedSources.join(", ")}</strong
-        >${" ("}<code>brain.excludedSources</code>${")."}`}
-    </p>
-    <div class="cognition-cards">
-      <${StatCard} label="Admitted today" value=${fmtCount(admission.today)} />
-      <${StatCard} label="Admitted overall" value=${fmtCount(admission.total)} />
-      <${StatCard} label="Waiting" value=${fmtCount(admission.pending)} />
-      <${StatCard} label="In maintenance batches" value=${fmtCount(admission.batched)} />
-      <${StatCard} label="Settled work items" value=${fmtCount(admission.completed)} />
+    <section class="brain-discovery-admission" aria-label="Historical discovery admissions">
+      <div class="brain-diagnostic-section-heading"><h2>Historical discovery admissions</h2><p>These are source revisions admitted for discovery; several revisions can share one maintenance run.</p></div>
+      <dl class="brain-admission-counts">${[["Admitted today", admission.today], ["Admitted overall", admission.total], ["Waiting", admission.pending], ["In maintenance batches", admission.batched], ["Settled work items", admission.completed]].map(([label, value]) => html`<div><dt>${label}</dt><dd>${fmtCount(value)}</dd></div>`)}</dl>
+    </section>
+    <${KnowledgeHistoryTimeline} timeline=${timeline} loading=${timelineLoading} error=${timelineError} onRefresh=${onRefreshTimeline} phase=${timelinePhase} onPhaseChange=${onTimelinePhaseChange} />
+    <section class="brain-diagnostic-help" aria-label="Admission scope and coverage rules"><h2>Admission scope and coverage rules</h2><p>Historical discovery builds context across wikis, loops and annotations. New evidence continues to be discovered when historical backfill is paused.</p>
+      ${status.horizon && html`<p>History is admitted back to <strong>${new Date(status.horizon.notBefore).toLocaleDateString()}</strong> (<code>brain.bootstrap.horizon</code>); older documents are not reviewed proactively.</p>`}
+      ${status.excludedSources?.length > 0 && html`<p>The Brain never processes <strong>${status.excludedSources.join(", ")}</strong> (<code>brain.excludedSources</code>).</p>`}
+      <p>Interpretation and organization are tracked separately for each source revision. Gated means deliberately skipped, not synthesized. An empty queue does not establish that the entire corpus has been reviewed.</p>
+    </section>
+    <div class="brain-discovery-diagnostics">
+      <section class="brain-diagnostic-section" aria-label="Source import diagnostics">
+        <header class="brain-diagnostic-section-heading"><h2>Source import diagnostics</h2><span>${(status.inventory ?? []).length} recorded milestones</span></header>
+        <${KnowledgeInventoryMilestones} inventory=${status.inventory ?? []} heading=${false} />
+      </section>
+      <section class="brain-diagnostic-section" aria-label="Coverage milestones">
+        <header class="brain-diagnostic-section-heading"><h2>Coverage milestones</h2><span>${(status.revisionCoverage ?? []).length} recorded outcomes</span></header>
+        ${(status.revisionCoverage ?? []).length === 0 ? html`<p class="debug-empty">No source revisions have recorded discovery outcomes yet.</p>` : html`<div class="brain-diagnostic-table-scroll"><table class="debug-table"><thead><tr><th>Phase</th><th>Outcome</th><th class="num">Revisions</th></tr></thead><tbody>${status.revisionCoverage.map((row) => html`<tr key=${row.phase + row.status}><td>${row.phase}</td><td>${row.status}</td><td class="num">${fmtCount(row.count)}</td></tr>`)}</tbody></table></div>`}
+        <p class="debug-sub">${fmtCount(status.conversion?.length ?? 0)} legacy record conversion cursors recorded. Conversion preserves existing records; it does not verify their claims.</p>
+      </section>
     </div>
-    <${KnowledgeInventoryMilestones} inventory=${status.inventory ?? []} />
-    <h3 class="cognition-section">Coverage milestones</h3>
-    <p class="debug-sub">
-      Interpretation and organization are tracked separately for each source revision. Gated means
-      deliberately skipped, not synthesized. An empty queue does not establish that the entire
-      corpus has been reviewed.
-    </p>
-    ${(status.revisionCoverage ?? []).length === 0 &&
-    html`<p>No source revisions have recorded discovery outcomes yet.</p>`}
-    <table class="debug-table">
-      <thead>
-        <tr>
-          <th>Phase</th>
-          <th>Outcome</th>
-          <th>Revisions</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${(status.revisionCoverage ?? []).map(
-          (row) =>
-            html`<tr key=${row.phase + row.status}>
-              <td>${row.phase}</td>
-              <td>${row.status}</td>
-              <td>${fmtCount(row.count)}</td>
-            </tr>`,
-        )}
-      </tbody>
-    </table>
-    <p class="debug-sub">
-      ${fmtCount(status.conversion?.length ?? 0)} legacy record conversion cursors recorded.
-      Conversion preserves existing records; it does not verify their claims.
-    </p>
-    <${BudgetSection} budget=${budget} />
   </div>`;
 }
 
@@ -942,7 +894,7 @@ export function BootstrapTab() {
     />`;
 
   return html`
-    <div>
+    <div class="brain-discovery brain-discovery-legacy">
       ${blockedGate
         ? html`<div class="cognition-gate-notice">
             <strong>Omnesis Brain is not running.</strong>
@@ -961,12 +913,6 @@ export function BootstrapTab() {
         // more use than an empty page.
         statusError && html`<div class="debug-error">⚠️ ${statusError}</div>`
       }
-      <${TimelineHero}
-        timeline=${timeline}
-        status=${status}
-        loading=${timelineLoading}
-        error=${timelineError}
-      />
       <div class="cognition-cards" style="margin-bottom:20px;">
         <${ProviderOutageBanner} status=${status} />
         <${StateBanner} status=${status} />
@@ -984,6 +930,12 @@ export function BootstrapTab() {
           onToggle=${togglePaused}
         />
       </div>
+      <${TimelineHero}
+        timeline=${timeline}
+        status=${status}
+        loading=${timelineLoading}
+        error=${timelineError}
+      />
       <${BacklogSection}
         status=${status}
         backlog=${backlog}
@@ -992,8 +944,9 @@ export function BootstrapTab() {
         onRefresh=${() => loadBacklog(true)}
       />
       <${BudgetSection} budget=${budget} />
-      <${PaceSection} status=${status} />
-      <${BoundarySection} status=${status} />
+      <section class="brain-diagnostic-section" aria-label="Pace and wake conditions"><h2>Pace and wake conditions</h2>
+        <${PaceSection} status=${status} /><${BoundarySection} status=${status} />
+      </section>
     </div>
   `;
 }
