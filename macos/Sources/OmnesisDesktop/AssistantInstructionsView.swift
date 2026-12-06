@@ -4,62 +4,69 @@
 import AppKit
 import SwiftUI
 
+/// Adding Omnesis to ChatGPT, in ChatGPT's own words for each control.
 struct DesktopChatGPTInstructions: View {
     let mcpURL: URL
     var body: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-                Text("1. Add Omnesis to ChatGPT").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                    .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            DesktopAssistantStep(number: 1) {
+                Text("Open ChatGPT plugins, select +, then Add custom MCP server.")
                 Link("Open ChatGPT plugins", destination: URL(string: "https://chatgpt.com/plugins")!).desktopTextLink()
                     .accessibilityIdentifier("assistant-plugins-link")
-                Text("In ChatGPT, select +, then Add custom MCP server.")
-                Text("Use Omnesis as the name. Paste this address into Server URL and choose OAuth authentication.")
-                HStack {
+            }
+            DesktopAssistantStep(number: 2) {
+                Text("Name it Omnesis, paste this address into Server URL and choose OAuth.")
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(mcpURL.absoluteString).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                    Spacer()
-                    Button("Copy address", systemImage: "doc.on.doc") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(mcpURL.absoluteString, forType: .string)
-                    }.accessibilityIdentifier("copy-mcp-address")
+                        .lineLimit(1).truncationMode(.middle)
+                    DesktopCopyButton(title: "Copy address", value: mcpURL.absoluteString).accessibilityIdentifier("copy-mcp-address")
                 }
-                Text("Select I understand and want to continue, then Create as a plugin. Complete the Omnesis sign-in that opens.")
-                Text("This secure address works at home and away. Keep one sign-in attempt open at a time.")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                Text(
-                    "If Add custom MCP server is missing, your account or workspace may not allow custom connections. Check ChatGPT’s requirements or ask your workspace owner."
-                )
+            }
+            DesktopAssistantStep(number: 3) {
+                Text("Select I understand and want to continue, then Create as a plugin, and finish the sign-in that opens.")
+            }
+            HStack(spacing: 4) {
+                Text("No Add custom MCP server?").foregroundStyle(DesktopTheme.secondary)
+                Link("ChatGPT connection requirements", destination: URL(
+                    string: "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt"
+                )!).desktopTextLink().accessibilityIdentifier("assistant-requirements-link")
+            }.font(DesktopDesignTokens.Typography.secondary)
+            Text("Other assistants have their own page on Assistants.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                Link(
-                    "ChatGPT connection requirements",
-                    destination: URL(string: "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt")!
-                ).desktopTextLink()
-                    .accessibilityIdentifier("assistant-requirements-link")
-                DisclosureGroup("Other assistants") {
-                    Text(
-                        "In your assistant’s connection settings, add a remote MCP server named Omnesis with the address above. Choose OAuth sign-in, then follow steps 2 and 3 here to approve only the information you want to share."
-                    )
-                    .padding(.top, DesktopDesignTokens.Space.small)
-                }
-            }.padding(DesktopDesignTokens.Space.medium).frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)
+        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
     }
 }
 
+/// The last step after allowing ChatGPT: install the plugin and mention it in a chat.
 struct DesktopChatGPTFinishInstructions: View {
     var body: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-                Text("4. Install and use Omnesis in ChatGPT").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                    .accessibilityAddTraits(.isHeader)
-                Text(
-                    "Finish the sign-in in ChatGPT. Open your personal plugins, select + on Omnesis to install it, then start a new Work chat and mention @Omnesis."
-                )
-                Link("Open my ChatGPT plugins", destination: URL(string: "https://chatgpt.com/plugins?view=personal")!).desktopTextLink()
-                    .accessibilityIdentifier("assistant-personal-plugins-link")
-                Text("For another assistant, return to its conversation and enable the Omnesis connection there.")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            }.padding(DesktopDesignTokens.Space.medium).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            Text("Install and use Omnesis in ChatGPT").font(DesktopDesignTokens.Typography.section).accessibilityAddTraits(.isHeader)
+            Text("In your personal plugins, select + on Omnesis, then start a new chat and mention @Omnesis.")
+                .fixedSize(horizontal: false, vertical: true)
+            Link("Open my ChatGPT plugins", destination: URL(string: "https://chatgpt.com/plugins?view=personal")!).desktopTextLink()
+                .accessibilityIdentifier("assistant-personal-plugins-link")
+        }
+        .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)
+        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+    }
+}
+
+struct DesktopAssistantStep<Content: View>: View {
+    let number: Int
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
+            Text("\(number)").font(DesktopDesignTokens.Typography.secondary.weight(.semibold))
+                .frame(width: 22, height: 22).background(DesktopTheme.accent.opacity(0.14), in: Circle())
+                .foregroundStyle(DesktopTheme.accent).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) { content() }
+                .font(DesktopDesignTokens.Typography.body).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

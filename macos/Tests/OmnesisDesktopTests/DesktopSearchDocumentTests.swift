@@ -21,7 +21,7 @@ final class DesktopSearchDocumentTests: XCTestCase {
         let suite = "dev.omnesis.document-render-tests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let hosting = NSHostingView(rootView: DesktopSearchView(context: store.apiContext).environment(store).omnesisTheme()
+        let hosting = NSHostingView(rootView: NavigationStack { DesktopSearchView(context: store.apiContext) }.environment(store).omnesisTheme()
             .defaultAppStorage(defaults).environment(\.desktopAppearanceOverride, .dark))
         hosting.sizingOptions = []
         hosting.autoresizingMask = [.width, .height]
@@ -57,7 +57,9 @@ final class DesktopSearchDocumentTests: XCTestCase {
         let status = try await fixture.status()
         XCTAssertEqual(status.documentReads, 1)
         XCTAssertEqual(status.unauthorized, 0)
-        let documentWindow = try XCTUnwrap(window.attachedSheet, "The full document must open in the actual native sheet")
+        XCTAssertNil(window.attachedSheet, "The full document opens inside the window, never as a sheet")
+        try await wait { (try? DesktopAccessibilityDriver.element("chat-document-content", in: hosting)) != nil }
+        let documentWindow = window
         let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots")
         try DesktopNativeColorReference.validateLogicalCanvas(NSColor(DesktopTheme.canvas), appearance: documentWindow.effectiveAppearance)
         let reference = try await DesktopNativeColorReference.capture(for: documentWindow, output: output)
@@ -89,15 +91,13 @@ final class DesktopSearchDocumentTests: XCTestCase {
         let paragraph = "This is the full indexed document, read through the authenticated library connection. The planning session will confirm the schedule and the first draft owner."
         let bodyText = try textElement(paragraph)
         let body = try DesktopAccessibilityDriver.element("chat-document-content", in: content)
-        let done = try DesktopAccessibilityDriver.element("chat-document-done", in: content)
-        XCTAssertTrue(done.isAccessibilityEnabled())
         XCTAssertTrue(try DesktopAccessibilityDriver.contains(paragraph, in: content))
         XCTAssertTrue(
             body.accessibilityFrame().contains(bodyText.accessibilityFrame()),
             "The actual paragraph must remain inside the document viewport"
         )
         let screen = try XCTUnwrap(documentWindow.screen)
-        let frames = [title.accessibilityFrame(), bodyText.accessibilityFrame(), done.accessibilityFrame(), body.accessibilityFrame()]
+        let frames = [title.accessibilityFrame(), bodyText.accessibilityFrame(), body.accessibilityFrame()]
         func rectangle(_ rect: NSRect) -> [String: CGFloat] {
             ["x": rect.minX, "y": rect.minY, "width": rect.width, "height": rect.height]
         }
@@ -127,12 +127,10 @@ final class DesktopSearchDocumentTests: XCTestCase {
         XCTAssertEqual(background.channels[3], 1, accuracy: 0.01)
         XCTAssertTrue(
             background.matches(reference.canvas),
-            "The real sheet must match an independent opaque native canvas through the same capture pipeline"
+            "The real page must match an independent opaque native canvas through the same capture pipeline"
         )
         // AX copy alone cannot certify that the captured title/body actually painted.
         try DesktopNativeColorReference.requireInk(bitmap, rect: mapped[0], ink: reference.ink)
         try DesktopNativeColorReference.requireInk(bitmap, rect: mapped[1], ink: reference.ink)
-        try DesktopAccessibilityDriver.press("chat-document-done", in: hosting)
-        try await wait { window.attachedSheet == nil }
     }
 }

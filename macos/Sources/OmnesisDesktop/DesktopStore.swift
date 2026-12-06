@@ -76,6 +76,12 @@ final class DesktopStore {
     let serverPower: DesktopMacServerPowerFlow
     let collectionAccess = DesktopCollectionAccessRegistry()
     let collectionHealth = DesktopSourceHealthMonitor()
+    /// Answers, assistants and devices waiting for the owner's decision.
+    let approvals = DesktopApprovalCenter()
+    var pendingApprovals: Int {
+        approvals.count
+    }
+
     private(set) var sourceContextRevision = 0 {
         didSet { prerequisiteMonitor?.reconcile() }
     }

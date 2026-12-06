@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import Omnesis
+import SwiftUI
+
+// MARK: - Choose a device
+
+/// Connect a device: one tile per kind of device, each opening its own short steps.
+struct DesktopAddDeviceView: View {
+    @Environment(DesktopStore.self) private var store
+    @State private var chosen: DesktopDeviceKind?
+
+    static let offered: [DesktopDeviceKind] = [.ios, .android, .collector, .browser, .portal, .cli]
+
+    static func detail(_ kind: DesktopDeviceKind) -> String {
+        switch kind {
+        case .ios: "Scan a code with the Omnesis app"
+        case .android: "Scan a code with the Omnesis app"
+        case .collector: "Another Mac or PC, to add its sources"
+        case .browser: "Save the pages you read"
+        case .portal: "Use your library in any browser"
+        case .cli: "For scripts and terminals"
+        case .integration, .agent: ""
+        }
+    }
+
+    var body: some View {
+        DesktopPage(title: "Connect a device", subtitle: "Choose what you want to connect.") {
+            DesktopTileGrid(minimum: 200) {
+                ForEach(Self.offered) { kind in
+                    DesktopIconTile(title: kind.title, detail: Self.detail(kind), art: DesktopIdentityArt(symbol: kind.symbol)) {
+                        chosen = kind
+                    }.accessibilityIdentifier("connect-device-\(kind.rawValue)")
+                }
+            }
+            DesktopSection(title: "Assistants like ChatGPT or Claude") {
+                DesktopListRow(
+                    title: "Connect an assistant",
+                    detail: "Let an AI assistant ask your library questions",
+                    art: DesktopIdentityArt(symbol: "sparkles"),
+                    action: { store.destination = .assistants }
+                )
+            }
+        }
+        .desktopPage(item: $chosen) { kind in
+            if kind.isPhone {
+                DesktopPhonePairingView(context: store.apiContext, kind: kind.rawValue).environment(store)
+            } else {
+                DesktopCodePairingView(kind: kind).environment(store)
+            }
+        }
+    }
+}
+
+// MARK: - Reconnect
+
+/// Reconnect a device that lost its connection, keeping its sources and history.
+struct DesktopReconnectDeviceView: View {
+    @Environment(DesktopStore.self) private var store
+    let device: DesktopDeviceRow
+
+    var body: some View {
+        if let kind = DesktopDeviceKind(rawValue: device.kind), kind.isPhone {
+            DesktopPhonePairingView(context: store.apiContext, kind: kind.rawValue, repairing: device).environment(store)
+        } else {
+            DesktopCodePairingView(kind: DesktopDeviceKind(rawValue: device.kind) ?? .collector, repairing: device).environment(store)
+        }
+    }
+}
+
+// MARK: - One-time code (computers, browsers, command line)
+
+@MainActor @Observable
+final class DesktopCodePairing {
+    var code: PendingPairing?
+    var failure: String?
+    var working = false
+    var needsBrowserConfirmation = false
+    private var issued: (code: String, context: DesktopAPIContext)?
+
+    init(code: PendingPairing? = nil) {
+        self.code = code
+    }
+
+    func create(kind: String, repairDeviceId: String?, context: DesktopAPIContext) async {
+        await withdraw()
+        working = true
+        failure = nil
+        needsBrowserConfirmation = false
+        defer { working = false }
+        do {
+            let pending = try await context.perform { try await $0.admin.createPairing(kind: kind, repairDeviceId: repairDeviceId) }
+            code = pending
+            issued = (pending.pairingCode, context)
+        } catch {
+            guard !DesktopPlainFailure.isCancellation(error) else { return }
+            if StepUpRefusal(error) == .required {
+                needsBrowserConfirmation = true
+                failure = "Your passkey is needed to connect a new device."
+            } else if StepUpRefusal(error) == .unavailable {
+                failure = "Your library’s security lock is on. Connect this device from the Mac that keeps your library."
+            } else {
+                failure = DesktopPlainFailure.message(error, fallback: "A code could not be created. Try again.")
+            }
+        }
+    }
+
+    /// Withdraws an unused code when the person leaves the page.
+    func withdraw() async {
+        guard let issued else { return }
+        self.issued = nil
+        code = nil
+        do {
+            try await issued.context.mutate("DELETE", "admin/devices/pair", body: ["pairingCode": issued.code])
+        } catch {
+            desktopLibraryLog.info("An unused pairing code will expire on its own: \(String(describing: error), privacy: .private)")
+        }
+    }
+}
+
+struct DesktopCodePairingView: View {
+    @Environment(DesktopStore.self) private var store
+    let kind: DesktopDeviceKind
+    var repairing: DesktopDeviceRow?
+    @State private var pairing: DesktopCodePairing
+    @State private var connections = DesktopConnections()
+
+    init(kind: DesktopDeviceKind, repairing: DesktopDeviceRow? = nil, pairing: DesktopCodePairing = DesktopCodePairing()) {
+        self.kind = kind
+        self.repairing = repairing
+        _pairing = State(initialValue: pairing)
+    }
+
+    /// The address another device uses: the secure Omnesis address when there is one, otherwise
+    /// this library's own address when it is reachable from elsewhere.
+    private var address: String? {
+        if let origin = connections.gatewayOrigin { return origin.absoluteString }
+        guard let url = store.api?.connection.url, url.scheme == "https",
+              !["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host ?? "") else { return nil }
+        return url.absoluteString
+    }
+
+    private var title: String {
+        if let repairing { return "Reconnect \(repairing.name)" }
+        switch kind {
+        case .collector: return "Connect another computer"
+        case .browser: return "Connect the browser extension"
+        case .portal: return "Use your library in a browser"
+        case .cli: return "Connect the command line"
+        default: return "Connect \(kind.title)"
+        }
+    }
+
+    private var steps: [String] {
+        let enter = repairing == nil ? "When it asks, enter the code below." : "When it asks to reconnect, enter the code below."
+        switch kind {
+        case .collector: return ["Install Omnesis on the other computer.", "Sign in with the same Omnesis account. It appears here for you to approve.", "If it asks for a code instead, enter the code below."]
+        case .browser: return ["Install the Omnesis extension in your browser.", "Open its options and enter your library’s address.", enter]
+        case .portal: return ["On the other computer, open your library’s address in a browser.", enter]
+        case .cli: return ["Install the Omnesis command line.", "Copy the command below, paste it into a terminal and press Return."]
+        default: return [enter]
+        }
+    }
+
+    var body: some View {
+        DesktopPage(title: title, width: DesktopDesignTokens.Layout.formWidth) {
+            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
+            DesktopRowGroup {
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    if index > 0 { DesktopRowSeparator() }
+                    HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
+                        Text("\(index + 1)").font(DesktopDesignTokens.Typography.secondary.weight(.semibold))
+                            .frame(width: 22, height: 22).background(DesktopTheme.accent.opacity(0.14), in: Circle())
+                            .foregroundStyle(DesktopTheme.accent)
+                        Text(step).font(DesktopDesignTokens.Typography.body).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }.padding(DesktopDesignTokens.Space.medium)
+                }
+            }
+            if kind == .collector || kind == .cli {
+                Link("How to install Omnesis", destination: URL(string: "https://omnesis.dev/docs/install")!).desktopTextLink()
+                    .font(DesktopDesignTokens.Typography.secondary)
+            }
+            if let failure = pairing.failure {
+                DesktopStatusCard(kind: .failed, title: failure) {
+                    if pairing.needsBrowserConfirmation, let origin = connections.gatewayOrigin {
+                        Button("Confirm it’s you") { store.openBrowser(origin.appendingPathComponent("portal/settings/devices")) }
+                            .buttonStyle(DesktopButtonStyle())
+                    }
+                    Button("Try again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
+                }
+            } else if let code = pairing.code {
+                codeCard(code)
+            } else {
+                DesktopLoadingRows(count: 1)
+            }
+        }
+        .task(id: store.apiContextEpoch) {
+            guard let context = store.apiContext else { return }
+            await connections.load(context: context)
+            if pairing.code == nil { await pairing.create(kind: kind.rawValue, repairDeviceId: repairing?.id, context: context) }
+        }
+        .onDisappear { Task { await pairing.withdraw() } }
+    }
+
+    private func create() {
+        store.apiContext?.run { scope in await pairing.create(kind: kind.rawValue, repairDeviceId: repairing?.id, context: scope) }
+    }
+
+    private func codeCard(_ code: PendingPairing) -> some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            if kind == .cli, let address {
+                Label("Your one-time command is ready", systemImage: "terminal").font(DesktopDesignTokens.Typography.body.weight(.medium))
+                DesktopCopyButton(title: "Copy command", value: "omnesis pair \(code.pairingCode) --gateway-url \(address)")
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Code").font(DesktopDesignTokens.Typography.metadata.weight(.medium)).foregroundStyle(DesktopTheme.secondary)
+                    HStack(spacing: DesktopDesignTokens.Space.medium) {
+                        Text(code.pairingCode).font(.system(size: 30, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                            .accessibilityIdentifier("pairing-code")
+                        DesktopCopyButton(title: "Copy", value: code.pairingCode)
+                    }
+                }
+                if let address {
+                    DesktopRowSeparator()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Your library’s address").font(DesktopDesignTokens.Typography.metadata.weight(.medium))
+                            .foregroundStyle(DesktopTheme.secondary)
+                        HStack(spacing: DesktopDesignTokens.Space.medium) {
+                            Text(address).font(.system(.body, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                            DesktopCopyButton(title: "Copy", value: address)
+                        }
+                    }
+                }
+            }
+            DesktopPairingExpiry(expiresAt: code.expiresAt) { create() }
+        }
+        .padding(DesktopDesignTokens.Space.regular)
+        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+    }
+}
+
+/// "Works for 9:41 more", turning into "This code expired" with a way to get a new one.
+struct DesktopPairingExpiry: View {
+    let expiresAt: Int64
+    let renew: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { timeline in
+            let remaining = Int((Double(expiresAt) / 1000 - timeline.date.timeIntervalSince1970).rounded(.down))
+            if remaining > 0 {
+                Label("Works for \(remaining / 60):\(String(format: "%02d", remaining % 60)) more, once", systemImage: "clock")
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+            } else {
+                HStack {
+                    Label("This code expired", systemImage: "clock.badge.exclamationmark").foregroundStyle(DesktopTheme.warning)
+                        .font(DesktopDesignTokens.Typography.secondary)
+                    Button("Get a new code", action: renew).buttonStyle(DesktopButtonStyle())
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Phones
+
+/// Connect (or reconnect) a phone: three steps beside a large code to scan. The page turns green
+/// by itself when a new phone joins.
+struct DesktopPhonePairingView: View {
+    @Environment(DesktopStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var connections = DesktopConnections()
+    @State private var pairing = DesktopPhonePairing()
+    @State private var baseline: Set<String>?
+    var context: DesktopAPIContext?
+    var kind = "ios"
+    var repairing: DesktopDeviceRow?
+
+    private var phoneName: String {
+        kind == "android" ? "Android phone" : "iPhone"
+    }
+
+    private var joined: DesktopDevice? {
+        guard let baseline else { return nil }
+        return pairing.observedPhones.first { !baseline.contains($0.id) }
+            ?? repairing.flatMap { device in pairing.observedPhones.first { $0.id == device.id && pairing.pending != nil } }
+    }
+
+    var body: some View {
+        let presentedPairing = pairing
+        DesktopPage(title: repairing.map { "Reconnect \($0.name)" } ?? "Connect your \(phoneName)") {
+            if let joined {
+                DesktopStatusCard(kind: .ready, title: "\(joined.name) is connected",
+                                  message: "It can now ask, search and add notes from anywhere.") {
+                    Button("Done") {
+                        presentedPairing.closePresentation()
+                        dismiss()
+                    }.buttonStyle(DesktopButtonStyle(primary: true))
+                }
+            }
+            HStack(alignment: .top, spacing: DesktopDesignTokens.Layout.wideMargin) {
+                steps.frame(maxWidth: 360, alignment: .leading)
+                codeArea.frame(maxWidth: .infinity)
+            }
+            .accessibilityElement(children: .contain).accessibilityIdentifier("phone-pairing-content")
+            HStack {
+                Button("Done") {
+                    presentedPairing.closePresentation()
+                    dismiss()
+                }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction).accessibilityIdentifier("phone-pairing-done")
+                Spacer()
+            }
+        }
+        .task(id: context?.id) {
+            pairing.kind = kind
+            pairing.repairDeviceId = repairing?.id
+            if let context { await connections.load(context: context) }
+        }
+        .onDisappear { presentedPairing.closePresentation() }
+        .onChange(of: pairing.pending?.pairingCode) {
+            if pairing.pending != nil, baseline == nil { baseline = Set(pairing.observedPhones.map(\.id)) }
+        }
+        .onChange(of: pairing.observedPhones.map(\.id)) { Task { await store.refresh() } }
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+            step(1, kind == "android" ? "Install Omnesis from Google Play." : "Install Omnesis on your iPhone.") {
+                if kind == "android" {
+                    Link("Join the Android test group", destination: URL(string: "https://groups.google.com/g/omnesis-alpha-testers")!)
+                        .desktopTextLink()
+                    Link("Get Omnesis on Google Play", destination: URL(string: "https://play.google.com/apps/testing/dev.omnesis.android")!)
+                        .desktopTextLink()
+                } else {
+                    Link("Get Omnesis for iPhone", destination: URL(string: "https://testflight.apple.com/join/KpMV6HTy")!).desktopTextLink()
+                }
+            }
+            step(2, repairing == nil ? "Open it and choose Scan a code." : "Open it and choose Reconnect.") { EmptyView() }
+            step(3, "Point the camera at the code.") { EmptyView() }
+            Text("The code works at home and away, once.")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .accessibilityIdentifier("phone-pairing-completion")
+        }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("phone-pairing-title")
+    }
+
+    private func step(_ number: Int, _ text: String, @ViewBuilder extra: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
+            Text("\(number)").font(DesktopDesignTokens.Typography.secondary.weight(.semibold))
+                .frame(width: 24, height: 24).background(DesktopTheme.accent.opacity(0.14), in: Circle())
+                .foregroundStyle(DesktopTheme.accent)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(text).font(DesktopDesignTokens.Typography.body).fixedSize(horizontal: false, vertical: true)
+                extra().font(DesktopDesignTokens.Typography.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var codeArea: some View {
+        let presentedPairing = pairing
+        VStack(spacing: DesktopDesignTokens.Space.medium) {
+            if let payload = pairing.payload, let pending = pairing.pending {
+                QRCodeView(payload: payload).accessibilityIdentifier("phone-pairing-qr")
+                DesktopPairingExpiry(expiresAt: pending.expiresAt) { create(presentedPairing) }
+            } else if let failure = pairing.failure ?? connections.failure {
+                VStack(spacing: DesktopDesignTokens.Space.medium) {
+                    Image(systemName: DesktopStatusKind.failed.symbol).font(.system(size: 28)).foregroundStyle(DesktopTheme.danger)
+                        .accessibilityHidden(true)
+                    Text(failure).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("phone-pairing-error")
+                    if pairing.needsBrowserConfirmation, let origin = connections.gatewayOrigin {
+                        Button("Confirm it’s you") { store.openBrowser(origin.appendingPathComponent("portal/settings/devices")) }
+                            .buttonStyle(DesktopButtonStyle())
+                    }
+                }.frame(maxWidth: 280)
+            } else if pairing.working || connections.loading {
+                ProgressView().controlSize(.large).frame(width: 248, height: 248)
+                    .accessibilityLabel("Preparing a secure connection…")
+            }
+            if pairing.payload == nil || pairing.failure != nil {
+                Button(pairing.failure == nil ? "Show the code" : "Try again") { create(presentedPairing) }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(pairing.working || connections.loading || context == nil)
+                    .accessibilityIdentifier("phone-pairing-create")
+            }
+        }
+        .frame(minWidth: 280, minHeight: 280)
+        .padding(DesktopDesignTokens.Space.regular)
+        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+    }
+
+    private func create(_ model: DesktopPhonePairing) {
+        if let context { model.requestCode(context: context, connections: connections) }
+    }
+}

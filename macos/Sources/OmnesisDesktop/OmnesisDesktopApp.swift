@@ -182,10 +182,12 @@ struct DesktopRootView: View {
             // Choosing another sidebar place starts that place fresh instead of under a pushed page.
             .id(store.destination ?? .ask)
         }.navigationSplitViewStyle(.balanced).navigationTitle("Omnesis")
+            .task(id: store.apiContextEpoch) { await store.approvals.watch(store.apiContext) }
     }
 
     private func sidebarRow(_ item: DesktopStore.Destination) -> some View {
         Label(item.rawValue, systemImage: item.symbol)
+            .badge(item == .assistants ? store.pendingApprovals : 0)
             .font(DesktopDesignTokens.Typography.navigation)
             .foregroundStyle(store.destination == item ? DesktopTheme.ink : DesktopTheme.secondary)
             .frame(minHeight: 34).tag(item)

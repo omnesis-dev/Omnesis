@@ -501,30 +501,31 @@ final class DesktopRenderTests: XCTestCase {
         }
     }
 
-    func testRevokedSourceHostNeedingPairingRemainsVisibleWithRepairInstructions() async throws {
+    func testRevokedSourceHostNeedingPairingRemainsVisibleWithReconnect() async throws {
         let store = DesktopStore.preview()
         store.devices = try JSONDecoder().decode([DesktopDevice].self, from: Data(
             #"[{"id":"repair-host","name":"Example laptop","kind":"collector","online":false,"revokedAt":1,"needsPairing":true},{"id":"second-repair-host","name":"Example tablet","kind":"ios","online":false,"revokedAt":1,"needsPairing":true},{"id":"retired-host","name":"Retired device fixture","kind":"collector","revokedAt":1,"needsPairing":false}]"#
                 .utf8
         ))
         try await DesktopSnapshotRenderer.render(
-            DesktopDevicesView().environment(store),
+            NavigationStack { DesktopDevicesView() }.environment(store),
             name: "devices-needs-pairing",
             size: CGSize(width: 860, height: 600)
         ) { hosting in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Example laptop", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Needs pairing", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Repair instructions", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Needs reconnecting", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("repair-host", in: hosting), "Device ids never reach the page")
             for name in ["Example laptop", "Example tablet"] {
                 let control = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: hosting).first {
-                    $0.accessibilityRole() == .button && $0.accessibilityLabel() == "Repair instructions for \(name)"
+                    $0.accessibilityRole() == .button && $0.accessibilityLabel() == "Reconnect \(name)"
                 })
                 XCTAssertTrue(control.isAccessibilityEnabled())
                 XCTAssertGreaterThan(control.accessibilityFrame().width, 0)
                 XCTAssertGreaterThan(control.accessibilityFrame().height, 0)
                 XCTAssertTrue(try XCTUnwrap(hosting.window).frame.contains(control.accessibilityFrame()))
             }
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Retired device fixture", in: hosting))
+            // A removed device sits apart, under Removed, where it can be forgotten.
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Removed", in: hosting))
         }
     }
 
@@ -533,11 +534,11 @@ final class DesktopRenderTests: XCTestCase {
     }
 
     func testSearchEmpty() async throws {
-        try await render(DesktopSearchView().environment(DesktopStore.preview()), name: "search-empty")
+        try await render(NavigationStack { DesktopSearchView() }.environment(DesktopStore.preview()), name: "search-empty")
     }
 
     func testDevicesEmpty() async throws {
-        try await render(DesktopDevicesView().environment(DesktopStore.preview()), name: "devices-empty")
+        try await render(NavigationStack { DesktopDevicesView(model: DesktopDevicesModel(loaded: true)) }.environment(DesktopStore.preview()), name: "devices-empty")
     }
 
     func testRemovalPreservesDataByDefault() async throws {
