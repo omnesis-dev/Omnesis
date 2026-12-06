@@ -321,3 +321,105 @@ describe("pull_image", () => {
     );
   });
 });
+
+function runLib(body, { env = {}, bin } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "install-isolation-"));
+  try {
+    return spawnSync(
+      "bash",
+      ["-c", `set -e; source "$1"; ${body}`, "fixture", resolve("scripts/install-e2e/lib.sh")],
+      {
+        env: {
+          ...process.env,
+          HOME: root,
+          E2E_WORK: join(root, "work"),
+          ...(bin ? { PATH: `${bin}:${process.env.PATH}` } : {}),
+          ...env,
+        },
+        encoding: "utf8",
+      },
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe("test-install isolation", () => {
+  const settings =
+    'node -e \'console.log(JSON.stringify(["OMNESIS_RUNTIME_MODE", "OMNESIS_TELEMETRY", "OMNESIS_TEST_INSTANCE"].map((k) => process.env[k] ?? null)))\'';
+
+  it("reaches a process started with a fresh environment, as sudo and env -i start one", () => {
+    const result = runLib(`/usr/bin/env -i PATH="$PATH" "\${ISOLATION_ENV[@]}" ${settings}`, {
+      env: { OMNESIS_TELEMETRY: "on", OMNESIS_TEST_INSTANCE: "0" },
+    });
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toEqual(["test", "off", "1"]);
+  });
+
+  function fakeDocker(gatewayEnv) {
+    const bin = mkdtempSync(join(tmpdir(), "install-fake-docker-"));
+    writeFileSync(
+      join(bin, "docker"),
+      `#!/bin/bash
+case "$1" in
+  ps) printf '%s\\n' "$*" >"${bin}/ps-args"; ${gatewayEnv === null ? "" : "echo c0ffee"} ;;
+  inspect) printf '%s\\n' ${(gatewayEnv ?? []).map((e) => `'${e}'`).join(" ")} ;;
+esac
+`,
+      { mode: 0o700 },
+    );
+    return bin;
+  }
+
+  it("passes a gateway container started with OMNESIS_TELEMETRY=off", () => {
+    const bin = fakeDocker(["OMNESIS_RUNTIME_MODE=test", "OMNESIS_TELEMETRY=off"]);
+    try {
+      const result = runLib("assert_container_telemetry_off /srv/omnesis-config 0.9.0", { bin });
+      expect(result.status).toBe(0);
+      expect(readFileSync(join(bin, "ps-args"), "utf8")).toContain(
+        "label=com.docker.compose.project.config_files=/srv/omnesis-config/docker-compose.yml",
+      );
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    [
+      "without the opt-out",
+      ["OMNESIS_RUNTIME_MODE=production", "OMNESIS_TELEMETRY=on"],
+      /does not run with OMNESIS_TELEMETRY=off/,
+    ],
+    ["missing", null, /no gateway container/],
+  ])("fails a gateway container %s", (_, gatewayEnv, message) => {
+    const bin = fakeDocker(gatewayEnv);
+    try {
+      const result = runLib("assert_container_telemetry_off /srv/omnesis-config 0.10.2", { bin });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(message);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a version it cannot read rather than skipping the check", () => {
+    const bin = fakeDocker(null);
+    try {
+      const result = runLib("assert_container_telemetry_off /srv/omnesis-config ''", { bin });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/cannot tell whether the installed version/);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it("passes a release from before telemetry without asking Docker", () => {
+    const bin = fakeDocker(null);
+    try {
+      const result = runLib("assert_container_telemetry_off /srv/omnesis-config 0.8.4", { bin });
+      expect(result.status).toBe(0);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+});

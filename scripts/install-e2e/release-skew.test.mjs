@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadDotEnv } from "@omnesis/config/dotenv";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   answerFor,
@@ -217,4 +218,68 @@ node -e 'console.log(JSON.stringify(Object.fromEntries(["OMNESIS_RUNTIME_MODE", 
       }
     },
   );
+});
+
+describe("the installed service's telemetry opt-out", () => {
+  // The installer's own functions that record the opt-out for the daemon.
+  const installer = readFileSync(new URL("../install.sh", import.meta.url), "utf8");
+  const between = (start, end) => {
+    const from = installer.indexOf(start);
+    expect(from).toBeGreaterThanOrEqual(0);
+    return installer.slice(from, installer.indexOf(end, from));
+  };
+  const functions = [
+    between("env_key_set() {", "\ndotenv_value() {"),
+    between("sync_path() {", "\nunset_env() {"),
+    between("docker_own_path() {", "\ndocker_runtime_identity() {"),
+    between("record_telemetry_notice() {", "\nmain() {"),
+  ].join("\n");
+
+  test("reaches a gateway started with a service manager's fresh environment", () => {
+    const home = mkdtempSync(join(tmpdir(), "install-skew-service-"));
+    try {
+      const script = fileURLToPath(new URL("./release-skew.sh", import.meta.url));
+      const source = readFileSync(script, "utf8");
+      const boundary = source.indexOf('\ncase "$MODE" in\n');
+      expect(boundary).toBeGreaterThan(0);
+      // The lane's real startup, then the installer recording what the
+      // gateway's service will read, as the gateway-host install does.
+      execFileSync(
+        "bash",
+        [
+          "-c",
+          source.slice(0, boundary) +
+            `
+${functions}
+warn() { printf '%s\\n' "$*" >&2; }
+CLIENT_ONLY=0 DOCKER=0
+record_telemetry_notice
+`,
+          script,
+          "native",
+        ],
+        {
+          env: {
+            ...process.env,
+            HOME: home,
+            CI: "1",
+            E2E_WORK: join(home, "work"),
+            OMNESIS_TELEMETRY: "on",
+            OMNESIS_TEST_INSTANCE: "0",
+          },
+          encoding: "utf8",
+          timeout: 10_000,
+        },
+      );
+      // A systemd or launchd unit starts the gateway without the lane's
+      // environment; the source launcher grants production runtime authority.
+      // The gateway fills its environment from the config directory's .env.
+      const configDir = join(home, ".config", "omnesis");
+      const service = { HOME: home, OMNESIS_RUNTIME_MODE: "production" };
+      loadDotEnv({ dir: configDir, env: service });
+      expect(service).toMatchObject({ OMNESIS_TELEMETRY: "off", OMNESIS_TEST_INSTANCE: "1" });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 });
