@@ -12,6 +12,8 @@ struct DesktopSearchView: View {
     @State private var query = ""
     @State private var results: [SearchResultItem] = []
     @State private var searching = false
+    @State private var searchTask: Task<Void, Never>?
+    @State private var searchAttempt: UUID?
     @State private var error: String?
     @State private var completedQuery: String?
     @State private var completedTerms: [String] = []
@@ -180,11 +182,14 @@ struct DesktopSearchView: View {
 
     private func toggle(_ type: String) {
         if selectedTypes.contains(type) { selectedTypes.remove(type) } else { selectedTypes.insert(type) }
-        if completedQuery != nil, !trimmedQuery.isEmpty { submit() }
+        // A search already shown or still running is repeated with the new choice of sources.
+        if completedQuery != nil || searching, !trimmedQuery.isEmpty { submit() }
     }
 
+    /// Starts a search, replacing one still running.
     private func submit() {
-        context?.run { _ in await search() }
+        searchTask?.cancel()
+        searchTask = context?.run { _ in await search() }
     }
 
     /// The query as typed, plus one `source:` token per chosen chip; several tokens OR together.
@@ -195,39 +200,27 @@ struct DesktopSearchView: View {
     private func search() async {
         guard let context, context.isCurrent else { return }
         let searched = trimmedQuery
-        guard !searched.isEmpty, !searching else { return }
+        guard !searched.isEmpty else { return }
+        let attempt = UUID()
+        searchAttempt = attempt
         searching = true
         error = nil
-        defer { searching = false }
+        defer { if searchAttempt == attempt { searching = false } }
         do {
             let text = Self.request(query: searched, types: selectedTypes)
             let response = try await context.perform { api in
                 let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
                 return try await client.search(text: text, limit: 30, verbose: false)
             }
-            guard !Task.isCancelled, context.isCurrent else { return }
+            guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent else { return }
             results = response.results
             completedQuery = searched
             completedTerms = DesktopHighlight.terms(searched)
         } catch {
-            guard !Task.isCancelled, context.isCurrent else { return }
+            guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent else { return }
             results = []
-            self.error = searchFailureMessage(error)
+            self.error = DesktopPlainFailure.message(error, fallback: "Search could not finish. Try again.")
         }
-    }
-
-    private func searchFailureMessage(_ error: Error) -> String {
-        if let gateway = error as? GatewayClient.Error {
-            switch gateway {
-            case .unauthorized: return "This connection is no longer authorized. Check your library connection."
-            case .forbidden: return "This connection does not have permission to search this library."
-            default: break
-            }
-            if let message = gateway.gatewayMessage,
-               !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return message }
-        }
-        desktopLibraryLog.error("Search failed: \(String(describing: error), privacy: .private)")
-        return "Search could not finish. Try again."
     }
 }
 

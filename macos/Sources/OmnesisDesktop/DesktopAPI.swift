@@ -185,6 +185,7 @@ struct DesktopDevice: Decodable, Identifiable {
     let name: String
     let kind: String
     let online: Bool?
+    let pairedAt: Double?
     let revokedAt: Double?
     let needsPairing: Bool?
 }

@@ -334,9 +334,9 @@ struct DesktopDeviceJoinCard: View {
     }
 
     private func decide(_ approve: Bool) {
-        Task {
+        store.apiContext?.run { scope in
             // A passkey the library asks for first is confirmed on its secure page.
-            if let page = await store.approvals.decideDevice(request, approve: approve) { store.openBrowser(page) }
+            if let page = await store.approvals.decideDevice(request, approve: approve, context: scope) { store.openBrowser(page) }
         }
     }
 }

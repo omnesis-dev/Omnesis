@@ -129,6 +129,8 @@ struct DesktopNotesView: View {
     @State private var model: DesktopNotesModel
     @State private var draft = ""
     @State private var draftID = UUID().uuidString
+    /// The text last sent under `draftID` without a confirmed save; retrying it reuses the id.
+    @State private var unconfirmedText: String?
     @State private var editing: String?
     @State private var editText = ""
     @State private var deleting: NoteEntry?
@@ -225,7 +227,14 @@ struct DesktopNotesView: View {
         .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
             .strokeBorder(composerFocused ? DesktopTheme.accent.opacity(0.6) : DesktopTheme.border))
-        .onChange(of: draft) { if !draft.isEmpty { model.justSaved = false } }
+        .onChange(of: draft) {
+            if !draft.isEmpty { model.justSaved = false }
+            // Different words make a different note: the id sent with the earlier text stays with it.
+            if let unconfirmedText, trimmedDraft != unconfirmedText {
+                self.unconfirmedText = nil
+                draftID = UUID().uuidString
+            }
+        }
     }
 
     private func save() {
@@ -233,8 +242,16 @@ struct DesktopNotesView: View {
         let text = trimmedDraft, id = draftID
         let deviceId = store.api?.connection.collectorDeviceId
         context.run { scope in
-            if await model.save(text: text, id: id, deviceId: deviceId, context: scope) {
-                draft = ""
+            let saved = await model.save(text: text, id: id, deviceId: deviceId, context: scope)
+            guard draftID == id else { return }
+            if saved {
+                // Words typed while the note was saving stay in the composer as the next note.
+                if trimmedDraft == text { draft = "" }
+                unconfirmedText = nil
+                draftID = UUID().uuidString
+            } else if trimmedDraft == text {
+                unconfirmedText = text
+            } else {
                 draftID = UUID().uuidString
             }
         }

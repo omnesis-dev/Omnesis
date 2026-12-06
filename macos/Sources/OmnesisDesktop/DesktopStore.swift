@@ -145,6 +145,7 @@ final class DesktopStore {
                 previousContext?.invalidate()
                 apiContextEpoch += 1
                 apiContext = api.map { DesktopAPIContext(api: $0, id: apiContextEpoch, predecessor: previousContext) }
+                approvals.follow(apiContext)
                 drainingAPIContext = api == nil ? previousContext : nil
                 verifiedReadScope = nil
                 sources = []
@@ -350,6 +351,7 @@ final class DesktopStore {
                 notifications: monitoringNotifications
             )
         }
+        approvals.pollsAutomatically = startRuntime
         if startRuntime { start() }
     }
 

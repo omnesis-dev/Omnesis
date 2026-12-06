@@ -74,28 +74,49 @@ struct DesktopReconnectDeviceView: View {
 
 @MainActor @Observable
 final class DesktopCodePairing {
-    var code: PendingPairing?
-    var failure: String?
-    var working = false
-    var needsBrowserConfirmation = false
-    private var issued: (code: String, context: DesktopAPIContext)?
+    private(set) var code: PendingPairing?
+    private(set) var failure: String?
+    private(set) var needsBrowserConfirmation = false
+    /// The attempt issuing a code now; a newer attempt, a closed page or another connection orphans it,
+    /// and an orphaned attempt withdraws whatever code it receives.
+    private var creating: UUID?
+    private var generation = UUID()
+    private var presentationClosed = false
+    private var issued: (code: String, api: DesktopAPI)?
+    private var shownContext: DesktopAPIContext?
 
     init(code: PendingPairing? = nil) {
         self.code = code
     }
 
+    var working: Bool {
+        creating != nil
+    }
+
+    /// Issues a fresh code through `context` in place of the current one. Does nothing while a code
+    /// is being issued or once the page has closed.
     func create(kind: String, repairDeviceId: String?, context: DesktopAPIContext) async {
+        guard creating == nil, !presentationClosed else { return }
+        let attempt = UUID()
+        generation = attempt
+        creating = attempt
+        defer { if creating == attempt { creating = nil } }
         await withdraw()
-        working = true
+        shownContext = context
         failure = nil
         needsBrowserConfirmation = false
-        defer { working = false }
         do {
-            let pending = try await context.perform { try await $0.admin.createPairing(kind: kind, repairDeviceId: repairDeviceId) }
+            let pending = try await context.perform(discard: { code, api in await Self.revoke(code.pairingCode, api: api) }) {
+                try await $0.admin.createPairing(kind: kind, repairDeviceId: repairDeviceId)
+            }
+            guard generation == attempt, !presentationClosed else {
+                await Self.revoke(pending.pairingCode, api: context.api)
+                return
+            }
             code = pending
-            issued = (pending.pairingCode, context)
+            issued = (pending.pairingCode, context.api)
         } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
+            guard generation == attempt, !DesktopPlainFailure.isCancellation(error) else { return }
             if StepUpRefusal(error) == .required {
                 needsBrowserConfirmation = true
                 failure = "Your passkey is needed to connect a new device."
@@ -107,13 +128,35 @@ final class DesktopCodePairing {
         }
     }
 
-    /// Withdraws an unused code when the person leaves the page.
-    func withdraw() async {
+    /// Drops what an earlier connection issued when the app's connection changes; its code is withdrawn.
+    func follow(_ context: DesktopAPIContext?) async {
+        guard let shownContext, shownContext !== context else { return }
+        self.shownContext = nil
+        generation = UUID()
+        creating = nil
+        failure = nil
+        needsBrowserConfirmation = false
+        await withdraw()
+    }
+
+    /// Closes the page for good: its code is withdrawn, and so is one that arrives later.
+    func close() async {
+        presentationClosed = true
+        generation = UUID()
+        creating = nil
+        await withdraw()
+    }
+
+    private func withdraw() async {
+        code = nil
         guard let issued else { return }
         self.issued = nil
-        code = nil
+        await Self.revoke(issued.code, api: issued.api)
+    }
+
+    private static func revoke(_ code: String, api: DesktopAPI) async {
         do {
-            try await issued.context.mutate("DELETE", "admin/devices/pair", body: ["pairingCode": issued.code])
+            try await api.mutate("DELETE", "admin/devices/pair", body: ["pairingCode": code])
         } catch {
             desktopLibraryLog.info("An unused pairing code will expire on its own: \(String(describing: error), privacy: .private)")
         }
@@ -198,11 +241,12 @@ struct DesktopCodePairingView: View {
             }
         }
         .task(id: store.apiContextEpoch) {
+            await pairing.follow(store.apiContext)
             guard let context = store.apiContext else { return }
             await connections.load(context: context)
             if pairing.code == nil { await pairing.create(kind: kind.rawValue, repairDeviceId: repairing?.id, context: context) }
         }
-        .onDisappear { Task { await pairing.withdraw() } }
+        .onDisappear { Task { await pairing.close() } }
     }
 
     private func create() {
@@ -274,7 +318,6 @@ struct DesktopPhonePairingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var connections = DesktopConnections()
     @State private var pairing = DesktopPhonePairing()
-    @State private var baseline: Set<String>?
     var context: DesktopAPIContext?
     var kind = "ios"
     var repairing: DesktopDeviceRow?
@@ -283,16 +326,10 @@ struct DesktopPhonePairingView: View {
         kind == "android" ? "Android phone" : "iPhone"
     }
 
-    private var joined: DesktopDevice? {
-        guard let baseline else { return nil }
-        return pairing.observedPhones.first { !baseline.contains($0.id) }
-            ?? repairing.flatMap { device in pairing.observedPhones.first { $0.id == device.id && pairing.pending != nil } }
-    }
-
     var body: some View {
         let presentedPairing = pairing
         DesktopPage(title: repairing.map { "Reconnect \($0.name)" } ?? "Connect your \(phoneName)") {
-            if let joined {
+            if let joined = pairing.joined {
                 DesktopStatusCard(kind: .ready, title: "\(joined.name) is connected",
                                   message: "It can now ask, search and add notes from anywhere.") {
                     Button("Done") {
@@ -320,10 +357,7 @@ struct DesktopPhonePairingView: View {
             if let context { await connections.load(context: context) }
         }
         .onDisappear { presentedPairing.closePresentation() }
-        .onChange(of: pairing.pending?.pairingCode) {
-            if pairing.pending != nil, baseline == nil { baseline = Set(pairing.observedPhones.map(\.id)) }
-        }
-        .onChange(of: pairing.observedPhones.map(\.id)) { Task { await store.refresh() } }
+        .onChange(of: pairing.joined?.id) { Task { await store.refresh() } }
     }
 
     private var steps: some View {

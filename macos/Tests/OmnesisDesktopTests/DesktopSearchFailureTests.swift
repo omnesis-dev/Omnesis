@@ -204,14 +204,15 @@ final class DesktopSearchFailureTests: XCTestCase {
         let epoch = mounted.store.apiContextEpoch
         let message = "The fictional notes index is being checked. Try the search again shortly."
         let fallback = "Search could not finish. Try again."
+        // The library's own wording never reaches the page; each failure reads as one plain sentence.
         let cases: [(status: Int, body: Any, expected: String)] = [
-            (500, ["error": message], message),
+            (500, ["error": message], fallback),
             (500, ["error": " \n\t"], fallback),
             (500, "<html>Invented upstream failure</html>", fallback),
             (500, ["diagnostic": "Invented private response detail"], fallback),
             (200, [:], fallback),
-            (401, ["error": "Invented refused message"], "This connection is no longer authorized. Check your library connection."),
-            (403, ["error": "Invented refused message"], "This connection does not have permission to search this library."),
+            (401, ["error": "Invented refused message"], "This Mac is no longer signed in to your library."),
+            (403, ["error": "Invented refused message"], "This Mac does not have permission to do that."),
         ]
         do {
             for (index, item) in cases.enumerated() {
@@ -253,6 +254,7 @@ final class DesktopSearchFailureTests: XCTestCase {
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains("Invented upstream failure", in: mounted.host))
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains("Invented private response detail", in: mounted.host))
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains("Invented refused message", in: mounted.host))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains(message, in: mounted.host))
                 let seen = try await control(fixture, path: "fixture-context-status", session: session)
                 XCTAssertEqual(seen.count, index + 1)
                 XCTAssertTrue(seen.allSatisfy { $0["method"] as? String == "POST" && $0["path"] as? String == "/search" })

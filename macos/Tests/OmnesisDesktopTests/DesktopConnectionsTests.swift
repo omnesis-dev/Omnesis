@@ -392,6 +392,149 @@ final class DesktopConnectionsTests: XCTestCase {
         }
     }
 
+    // MARK: Pairing: which phone joined, and every issued code withdrawn
+
+    private func phonePairingScript(roster: PhoneRoster, expiry: Int64) -> ScriptedDesktopHTTP {
+        ScriptedDesktopHTTP { request in
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/admin/devices"): return try roster.read()
+            case ("POST", "/admin/devices/pair"): return #"{"pairingCode":"invented-code","expiresAt":\#(expiry)}"#
+            case ("POST", "/admin/devices/pair-addresses"):
+                return #"{"platform":"ios","addresses":[{"gatewayUrl":"https://library.example.com","host":"library.example.com","label":"Omnesis","usable":true,"systemTrust":true,"kind":"relay"}],"recommendedUrl":"https://library.example.com"}"#
+            case ("POST", "/admin/devices/pair-qr"): return #"{"qrPayload":"invented-server-encoded-qr"}"#
+            case ("DELETE", "/admin/devices/pair"): return #"{"revoked":true}"#
+            default: throw URLError(.unsupportedURL)
+            }
+        }
+    }
+
+    func testOnlyAPhoneAbsentWhenTheCodeWasIssuedCountsAsJoined() async throws {
+        let expiry = Int64(Date().addingTimeInterval(600).timeIntervalSince1970 * 1000)
+        let roster = PhoneRoster(#"[{"id":"existing-phone","name":"Existing phone","kind":"ios","online":false,"pairedAt":1}]"#)
+        let fixture = try makeAPI(script: phonePairingScript(roster: roster, expiry: expiry))
+        defer { fixture.cleanup() }
+        let model = DesktopPhonePairing()
+        let context = DesktopAPIContext(api: fixture.api, id: 1)
+        try await model.start(context: context, gatewayOrigin: XCTUnwrap(URL(string: "https://library.example.com")))
+        XCTAssertNotNil(model.pending)
+        roster.set(#"[{"id":"existing-phone","name":"Existing phone","kind":"ios","online":true,"pairedAt":1},"# +
+            #"{"id":"other-kind","name":"Other tablet","kind":"android","online":true,"pairedAt":5}]"#)
+        await model.refreshPhones(context: context)
+        XCTAssertNil(model.joined, "A phone coming online, or a phone of another kind, did not use this code")
+        roster.set(#"[{"id":"existing-phone","name":"Existing phone","kind":"ios","online":true,"pairedAt":1},"# +
+            #"{"id":"new-phone","name":"Maya’s iPhone","kind":"ios","online":true,"pairedAt":9}]"#)
+        await model.refreshPhones(context: context)
+        XCTAssertEqual(model.joined?.id, "new-phone")
+        await model.cancel()
+    }
+
+    func testAFailedFirstRosterReadNeverMakesEveryPhoneNew() async throws {
+        let expiry = Int64(Date().addingTimeInterval(600).timeIntervalSince1970 * 1000)
+        let roster = PhoneRoster(nil)
+        let fixture = try makeAPI(script: phonePairingScript(roster: roster, expiry: expiry))
+        defer { fixture.cleanup() }
+        let model = DesktopPhonePairing()
+        let context = DesktopAPIContext(api: fixture.api, id: 1)
+        try await model.start(context: context, gatewayOrigin: XCTUnwrap(URL(string: "https://library.example.com")))
+        XCTAssertNotNil(model.pending)
+        roster.set(#"[{"id":"existing-phone","name":"Existing phone","kind":"ios","online":true,"pairedAt":1}]"#)
+        await model.refreshPhones(context: context)
+        await model.refreshPhones(context: context)
+        XCTAssertNil(model.joined)
+        roster.set(nil)
+        await model.refreshPhones(context: context)
+        XCTAssertEqual(model.observedPhones.map(\.id), ["existing-phone"], "A failed read keeps the last roster")
+        roster.set(#"[{"id":"existing-phone","name":"Existing phone","kind":"ios","online":true,"pairedAt":1},"# +
+            #"{"id":"new-phone","name":"Maya’s iPhone","kind":"ios","online":false,"pairedAt":9}]"#)
+        await model.refreshPhones(context: context)
+        XCTAssertEqual(model.joined?.id, "new-phone")
+        await model.cancel()
+    }
+
+    func testARepairedPhoneJoinsOnlyOnceItIsPairedAgain() async throws {
+        let expiry = Int64(Date().addingTimeInterval(600).timeIntervalSince1970 * 1000)
+        let roster = PhoneRoster(#"[{"id":"repair-phone","name":"Old iPhone","kind":"ios","online":true,"pairedAt":1,"revokedAt":3}]"#)
+        let fixture = try makeAPI(script: phonePairingScript(roster: roster, expiry: expiry))
+        defer { fixture.cleanup() }
+        let model = DesktopPhonePairing()
+        model.repairDeviceId = "repair-phone"
+        let context = DesktopAPIContext(api: fixture.api, id: 1)
+        try await model.start(context: context, gatewayOrigin: XCTUnwrap(URL(string: "https://library.example.com")))
+        roster.set(#"[{"id":"repair-phone","name":"Old iPhone","kind":"ios","online":true,"pairedAt":1,"revokedAt":3},"# +
+            #"{"id":"new-phone","name":"Maya’s iPhone","kind":"ios","online":true,"pairedAt":9}]"#)
+        await model.refreshPhones(context: context)
+        XCTAssertNil(model.joined, "Only the repaired phone completes a repair")
+        roster.set(#"[{"id":"repair-phone","name":"Old iPhone","kind":"ios","online":true,"pairedAt":12}]"#)
+        await model.refreshPhones(context: context)
+        XCTAssertEqual(model.joined?.id, "repair-phone")
+        await model.cancel()
+    }
+
+    private func codePairingScript(gate: AuthorizationResponseGate? = nil, entered: XCTestExpectation? = nil) -> ScriptedDesktopHTTP {
+        let expiry = Int64(Date().addingTimeInterval(600).timeIntervalSince1970 * 1000)
+        return ScriptedDesktopHTTP { request in
+            switch (request.httpMethod, request.url?.path) {
+            case ("POST", "/admin/devices/pair"):
+                entered?.fulfill()
+                try gate?.wait()
+                return #"{"pairingCode":"invented-computer-code","expiresAt":\#(expiry)}"#
+            case ("DELETE", "/admin/devices/pair"):
+                XCTAssertEqual(try Self.body(request)["pairingCode"] as? String, "invented-computer-code")
+                return #"{"revoked":true}"#
+            default: throw URLError(.unsupportedURL)
+            }
+        }
+    }
+
+    func testLeavingTheCodePageWithdrawsItsCode() async throws {
+        let script = codePairingScript()
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let model = DesktopCodePairing()
+        await model.create(kind: "collector", repairDeviceId: nil, context: DesktopAPIContext(api: fixture.api, id: 1))
+        XCTAssertEqual(model.code?.pairingCode, "invented-computer-code")
+        await model.close()
+        XCTAssertNil(model.code)
+        XCTAssertEqual(script.requests.filter { $0.httpMethod == "DELETE" }.count, 1)
+    }
+
+    func testACodeIssuedAfterThePageClosedIsWithdrawnAndASecondCreateWaits() async throws {
+        let gate = AuthorizationResponseGate()
+        let entered = expectation(description: "code request entered")
+        let script = codePairingScript(gate: gate, entered: entered)
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let model = DesktopCodePairing()
+        let context = DesktopAPIContext(api: fixture.api, id: 1)
+        let creating = Task { await model.create(kind: "collector", repairDeviceId: nil, context: context) }
+        await fulfillment(of: [entered], timeout: 2)
+        XCTAssertTrue(model.working)
+        await model.create(kind: "collector", repairDeviceId: nil, context: context)
+        XCTAssertEqual(script.requests.filter { $0.httpMethod == "POST" }.count, 1, "A create already running is not repeated")
+        await model.close()
+        gate.release()
+        await creating.value
+        XCTAssertNil(model.code)
+        XCTAssertFalse(model.working)
+        XCTAssertEqual(script.requests.filter { $0.httpMethod == "DELETE" }.count, 1, "The late code is withdrawn")
+        await model.create(kind: "collector", repairDeviceId: nil, context: context)
+        XCTAssertEqual(script.requests.filter { $0.httpMethod == "POST" }.count, 1, "A closed page issues no new code")
+    }
+
+    func testAnotherConnectionDropsTheShownCodeAndWithdrawsIt() async throws {
+        let script = codePairingScript()
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let model = DesktopCodePairing()
+        let first = DesktopAPIContext(api: fixture.api, id: 1)
+        await model.create(kind: "collector", repairDeviceId: nil, context: first)
+        await model.follow(first)
+        XCTAssertNotNil(model.code, "The same connection keeps its code")
+        await model.follow(DesktopAPIContext(api: fixture.api, id: 2))
+        XCTAssertNil(model.code)
+        XCTAssertEqual(script.requests.filter { $0.httpMethod == "DELETE" }.count, 1)
+    }
+
     private static let resource = URL(string: "https://library.example.com/mcp")!
     private static let authorizationOverview = AccessOverview(
         principals: [], sources: [AccessSourceInstance(id: "fixture-source", name: "Invented source")], policyFamilies: []
@@ -547,6 +690,24 @@ private final class PhoneRosterSequence: @unchecked Sendable {
         reads += 1
         return reads == 1 ? #"{"items":[]}"#
             : #"{"items":[{"id":"unrelated-phone","name":"Another phone","kind":"ios","online":true}]}"#
+    }
+}
+
+/// A device list the test changes between reads; nil makes the read fail.
+private final class PhoneRoster: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: String?
+    init(_ items: String?) {
+        self.items = items
+    }
+
+    func set(_ items: String?) {
+        lock.withLock { self.items = items }
+    }
+
+    func read() throws -> String {
+        guard let items = lock.withLock({ self.items }) else { throw URLError(.cannotConnectToHost) }
+        return #"{"items":\#(items)}"#
     }
 }
 

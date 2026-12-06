@@ -77,12 +77,23 @@ final class DesktopPhonePairing {
     var repairDeviceId: String?
     var pending: PendingPairing?
     var payload: String?
+    /// Phones of this kind that can use the library, online or not, as last read.
     private(set) var observedPhones: [DesktopDevice] = []
+    /// The phone that joined with this flow's code: a phone that was not there when the code was
+    /// issued or, for a repair, the repaired phone once it is paired again. Nil until that happens.
+    private(set) var joined: DesktopDevice?
     var failure: String?
     var working = false
     var needsBrowserConfirmation = false
     private var generation = UUID()
     private var observation: Task<Void, Never>?
+    private struct Pairing: Equatable {
+        let pairedAt: Double?
+        let revokedAt: Double?
+    }
+
+    /// Every phone of this kind as first read for this code, revoked ones included; nil until a read succeeds.
+    private var baseline: [String: Pairing]?
     private struct Issued { let code: String
         let api: DesktopAPI
     }
@@ -144,6 +155,8 @@ final class DesktopPhonePairing {
         payload = nil
         pending = nil
         observedPhones = []
+        baseline = nil
+        joined = nil
         failure = nil
         needsBrowserConfirmation = false
         working = true
@@ -215,19 +228,25 @@ final class DesktopPhonePairing {
         }
     }
 
-    /// The roster does not identify which one-time code a phone redeemed.
-    /// Keep it informational; only closing the flow withdraws our unused code.
+    /// Reads the phones of this kind. The roster does not say which code a phone redeemed, so a
+    /// phone counts as joined only when it differs from the first successful read for this code;
+    /// a failed read changes nothing.
     func refreshPhones(context: DesktopAPIContext) async {
         let current = generation
-        do {
-            let roster = try await context.perform { try await $0.devices() }
-            guard generation == current, !Task.isCancelled else { return }
-            observedPhones = roster.filter {
-                ($0.kind == "ios" || $0.kind == "android") && $0.online == true && $0.revokedAt == nil
-            }
-        } catch {
-            guard generation == current, !Task.isCancelled else { return }
-            observedPhones = []
+        guard let roster = try? await context.perform({ try await $0.devices() }),
+              generation == current, !Task.isCancelled else { return }
+        let phones = roster.filter { $0.kind == kind }
+        observedPhones = phones.filter { $0.revokedAt == nil }
+        let marks = Dictionary(phones.map { ($0.id, Pairing(pairedAt: $0.pairedAt, revokedAt: $0.revokedAt)) }) { first, _ in first }
+        guard let baseline else {
+            baseline = marks
+            return
+        }
+        guard joined == nil, issued != nil else { return }
+        if let repairDeviceId {
+            joined = observedPhones.first { $0.id == repairDeviceId && marks[$0.id] != baseline[$0.id] }
+        } else {
+            joined = observedPhones.first { baseline[$0.id] == nil }
         }
     }
 

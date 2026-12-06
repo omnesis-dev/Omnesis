@@ -7,50 +7,43 @@ import SwiftUI
 import UserNotifications
 
 /// Everything waiting for the owner's answer: answers an assistant may not receive until approved,
-/// assistants asking to connect and devices asking to join. The app keeps this current on its own
-/// while it runs, so the sidebar can show how many are waiting.
+/// assistants asking to connect and devices asking to join. The store hands it each new connection
+/// through `follow(_:)`; while the app runs (menu-bar item included, with or without a window) it
+/// polls that connection itself, so the sidebar badge and notifications stay current.
 @MainActor @Observable
 final class DesktopApprovalCenter {
     private(set) var answers: [PrivacyApprovalSummary] = []
     private(set) var connections: [AccessPendingRequest] = []
     private(set) var deviceRequests: [GatewayPairingApprovalRequest] = []
     private(set) var working: Set<String> = []
-    private(set) var loaded = false
     var failure: String?
 
+    /// Whether following a connection also polls it. Stores that do not start the runtime leave it off.
+    var pollsAutomatically = false
     /// Posts a notification for a newly waiting item; the text never carries what was asked.
     var notify: @MainActor (String) -> Void = DesktopApprovalCenter.postNotification
     private var seen: Set<String> = []
+    /// The kinds of item ("answer", "connection", "device") whose first list has arrived; what that
+    /// first list holds was already waiting, so it is never announced.
+    private var baselined: Set<String> = []
     private var context: DesktopAPIContext?
+    private var watchTask: Task<Void, Never>?
 
-    /// Shows these items as the current list, as a refresh would.
-    func apply(
-        answers: [PrivacyApprovalSummary],
-        connections: [AccessPendingRequest] = [],
-        deviceRequests: [GatewayPairingApprovalRequest] = []
-    ) {
-        self.answers = answers
-        self.connections = connections
-        self.deviceRequests = deviceRequests
-        loaded = true
-    }
-
-    var count: Int {
-        answers.count + connections.count + deviceRequests.count
-    }
-
-    /// Keeps the list current while `context` stays the app's connection: every few seconds while
-    /// something waits, every half minute otherwise.
-    func watch(_ context: DesktopAPIContext?) async {
-        guard let context else {
-            reset()
-            return
-        }
-        if self.context !== context { reset() }
+    /// Forgets everything learned through the previous connection and, when polling, keeps the list
+    /// current through `context` until the next one: every few seconds while something waits,
+    /// every half minute otherwise.
+    func follow(_ context: DesktopAPIContext?) {
+        watchTask?.cancel()
+        watchTask = nil
+        reset()
         self.context = context
-        while !Task.isCancelled, context.isCurrent {
-            await refresh(context: context)
-            do { try await Task.sleep(for: .seconds(count > 0 ? 5 : 30)) } catch { break }
+        guard pollsAutomatically, let context else { return }
+        watchTask = Task { [weak self] in
+            while !Task.isCancelled, context.isCurrent {
+                guard let self else { return }
+                await self.refresh(context: context)
+                do { try await Task.sleep(for: .seconds(self.count > 0 ? 5 : 30)) } catch { return }
+            }
         }
     }
 
@@ -58,9 +51,35 @@ final class DesktopApprovalCenter {
         answers = []
         connections = []
         deviceRequests = []
+        working = []
         seen = []
-        loaded = false
+        baselined = []
         failure = nil
+    }
+
+    /// Shows these lists as current, as a refresh would. A nil list was not read and keeps what is
+    /// shown. Expired items are left out, and an item is announced only when it appears after the
+    /// first list of its kind.
+    func apply(
+        answers: [PrivacyApprovalSummary]? = nil,
+        connections: [AccessPendingRequest]? = nil,
+        deviceRequests: [GatewayPairingApprovalRequest]? = nil,
+        now: Date = Date()
+    ) {
+        let millis = Int64(now.timeIntervalSince1970 * 1000)
+        if let answers { self.answers = answers.filter { $0.status == .pending && $0.expiresAt > millis } }
+        if let connections { self.connections = connections.filter { $0.expiresAt > millis } }
+        if let deviceRequests {
+            self.deviceRequests = deviceRequests.filter { $0.status == "pending" && $0.expiresAt > Double(millis) }
+        }
+        let supplied = Set([answers.map { _ in "answer" }, connections.map { _ in "connection" },
+                            deviceRequests.map { _ in "device" }].compactMap { $0 })
+        announceNewItems(quietKinds: supplied.subtracting(baselined))
+        baselined.formUnion(supplied)
+    }
+
+    var count: Int {
+        answers.count + connections.count + deviceRequests.count
     }
 
     func refresh(context: DesktopAPIContext) async {
@@ -71,28 +90,21 @@ final class DesktopApprovalCenter {
         async let devicePage: GatewayPairingApprovals? = try? await context.perform { try await $0.admin.pairingApprovals() }
         let (page, access, devices) = await (answerPage, overview, devicePage)
         guard !Task.isCancelled, context.isCurrent, self.context === context || self.context == nil else { return }
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        if let page { answers = page.approvals.filter { $0.status == .pending && $0.expiresAt > now } }
-        if let access { connections = (access.overview.pendingRequests ?? []).filter { $0.expiresAt > now } }
-        if let devices {
-            deviceRequests = devices.items.filter { $0.status == "pending" && $0.expiresAt > Double(now) }
-        }
-        announceNewItems()
-        loaded = true
+        apply(answers: page?.approvals, connections: access.map { $0.overview.pendingRequests ?? [] }, deviceRequests: devices?.items)
     }
 
-    private func announceNewItems() {
+    private func announceNewItems(quietKinds: Set<String>) {
         let current = Set(answers.map { "answer:\($0.id)" } + connections.map { "connection:\($0.id)" }
             + deviceRequests.map { "device:\($0.id)" })
-        let fresh = current.subtracting(seen)
-        if loaded, !fresh.isEmpty {
+        let fresh = current.subtracting(seen).filter { id in !quietKinds.contains { id.hasPrefix("\($0):") } }
+        if !fresh.isEmpty {
             let message = if fresh.count > 1 { "\(fresh.count) things are waiting for your approval." }
             else if let id = fresh.first, id.hasPrefix("device:") { "A device is asking to use your library." }
             else if let id = fresh.first, id.hasPrefix("connection:") { "An assistant is asking to connect to your library." }
             else { "An assistant is waiting for your approval to receive an answer." }
             notify(message)
         }
-        seen = current
+        seen.formUnion(current)
     }
 
     func decideAnswer(_ id: String, approve: Bool, context: DesktopAPIContext) async -> Bool {
@@ -118,8 +130,7 @@ final class DesktopApprovalCenter {
 
     /// Answers a device's request to join. Returns the library's secure page when the owner's
     /// passkey is needed first.
-    func decideDevice(_ request: GatewayPairingApprovalRequest, approve: Bool) async -> URL? {
-        guard let context, context.isCurrent else { return nil }
+    func decideDevice(_ request: GatewayPairingApprovalRequest, approve: Bool, context: DesktopAPIContext) async -> URL? {
         working.insert(request.requestId)
         defer { working.remove(request.requestId) }
         do {
@@ -130,8 +141,12 @@ final class DesktopApprovalCenter {
             return nil
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return nil }
-            if StepUpRefusal(error) == .required { return context.api.admin.approvalPage(requestId: request.requestId) }
+            if StepUpRefusal(error) == .required {
+                await refresh(context: context)
+                return context.api.admin.approvalPage(requestId: request.requestId)
+            }
             failure = DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. It may have expired.")
+            await refresh(context: context)
             return nil
         }
     }
@@ -188,7 +203,7 @@ struct DesktopApprovalsSection: View {
                         DesktopListRow(
                             title: "\(request.clientName) wants to connect",
                             detail: Self.expiry(request.expiresAt),
-                            art: DesktopAssistantBrand.art(for: request.clientName),
+                            art: DesktopAssistantBrand.art(for: nil),
                             status: (.attention, "Needs you"),
                             action: { openedConnection = request }
                         ).accessibilityIdentifier("approval-connection-\(request.id)")
@@ -217,22 +232,41 @@ struct DesktopApprovalsSection: View {
 
 @MainActor @Observable
 final class DesktopHeldAnswerModel {
-    var detail: PrivacyApprovalDetail?
-    var failure: String?
-    var decided: Bool?
+    private(set) var detail: PrivacyApprovalDetail?
+    private(set) var failure: String?
+    /// A model made with a detail shows only that detail and never reads one.
+    private let fixed: Bool
+    private var shownContext: DesktopAPIContext?
 
     init(detail: PrivacyApprovalDetail? = nil) {
         self.detail = detail
+        fixed = detail != nil
     }
 
-    func load(id: String, context: DesktopAPIContext) async {
+    /// Shows request `id` as read through `context`; what an earlier connection showed is dropped first.
+    func load(id: String, context: DesktopAPIContext?) async {
+        guard !fixed else { return }
+        if shownContext !== context {
+            detail = nil
+            failure = nil
+            shownContext = context
+        }
+        guard let context, detail == nil else { return }
         do {
-            detail = try await context.perform { try await DesktopApprovalCenter.privacy($0).getApproval(id: id) }
+            let read = try await context.perform { try await DesktopApprovalCenter.privacy($0).getApproval(id: id) }
+            guard shownContext === context else { return }
+            detail = read
             failure = nil
         } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
+            guard !DesktopPlainFailure.isCancellation(error), shownContext === context else { return }
             failure = DesktopPlainFailure.message(error, fallback: "This request could not be opened. It may have expired.")
         }
+    }
+
+    /// Whether the request can still be answered: it is waiting and has not expired.
+    func answerable(now: Date = Date()) -> Bool {
+        guard let detail else { return false }
+        return detail.status == .pending && Double(detail.expiresAt) / 1000 > now.timeIntervalSince1970
     }
 }
 
@@ -279,14 +313,12 @@ struct DesktopHeldAnswerView: View {
                         .accessibilityIdentifier("held-answer-deny")
                     Button("Approve") { decide(true) }.buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("held-answer-approve")
-                }.disabled(store.approvals.working.contains(approval.id))
+                }.disabled(store.approvals.working.contains(approval.id) || !model.answerable())
             } else if model.failure == nil {
                 DesktopLoadingRows(count: 2)
             }
         }
-        .task(id: store.apiContextEpoch) {
-            if model.detail == nil, let context = store.apiContext { await model.load(id: approval.id, context: context) }
-        }
+        .task(id: store.apiContextEpoch) { await model.load(id: approval.id, context: store.apiContext) }
     }
 
     private func decide(_ approve: Bool) {
