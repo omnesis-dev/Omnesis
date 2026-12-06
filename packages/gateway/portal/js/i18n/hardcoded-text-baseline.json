@@ -143,9 +143,8 @@
   "views/watches.js": 15,
   "views/watches/approval.js": 17,
   "views/watches/compile.js": 7,
-  "views/watches/delivery.js": 1,
   "views/watches/firing.js": 17,
-  "views/watches/installed.js": 37,
-  "views/watches/watch-hook.js": 26,
-  "views/watches/watch-instructions.js": 9
+  "views/watches/installed.js": 20,
+  "views/watches/watch-hook.js": 25,
+  "views/watches/watch-instructions.js": 5
 }
