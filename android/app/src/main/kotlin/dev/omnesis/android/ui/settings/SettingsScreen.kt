@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -313,6 +314,8 @@ fun SettingsContent(
     val c = OmTheme.colors
     var showUnpairConfirm by remember { mutableStateOf(false) }
     var showRepairConfirm by remember { mutableStateOf(false) }
+    var showRecovery by remember { mutableStateOf(false) }
+    var editingUrl by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -346,9 +349,16 @@ fun SettingsContent(
                 // then Re-pair / Unpair as compact actions (not standalone page links).
                 OmnesisCard(padding = OmSpacing.lg) {
                     KeyValue("Name", gateway.name)
-                    UrlEditor(gateway.url, onSaveUrl)
+                    UrlEditor(
+                        currentUrl = gateway.url,
+                        editable = gatewayRecoveryCopy(gateway.tlsMode).offersAddressEdit,
+                        editing = editingUrl,
+                        onEditingChange = { editingUrl = it },
+                        onChange = { showRecovery = true },
+                        onSave = onSaveUrl,
+                    )
                     Spacer(Modifier.height(OmSpacing.sm))
-                    ConnectionRowLabel(connection, gateway?.usesDirectRouting == true)
+                    ConnectionRowLabel(connection, gateway.usesDirectRouting, onFix = { showRecovery = true })
                     RowDivider()
                     if (labAvailable) {
                         NavigationRow("Omnesis Lab", onOpenLab)
@@ -459,14 +469,8 @@ fun SettingsContent(
         AlertDialog(
             onDismissRequest = { showRepairConfirm = false },
             containerColor = c.bgSecondary,
-            title = { Text("Re-pair with gateway?", color = c.textPrimary) },
-            text = {
-                Text(
-                    "This wipes the current token and starts a fresh pairing. Indexed data on " +
-                        "the gateway is untouched.",
-                    color = c.textSecondary,
-                )
-            },
+            title = { Text(REPAIR_CONFIRM_TITLE, color = c.textPrimary) },
+            text = { Text(REPAIR_CONFIRM_BODY, color = c.textSecondary) },
             confirmButton = {
                 TextButton(onClick = { showRepairConfirm = false; onRepair() }) {
                     Text("Re-pair", color = c.accent)
@@ -475,13 +479,63 @@ fun SettingsContent(
             dismissButton = { TextButton(onClick = { showRepairConfirm = false }) { Text("Cancel", color = c.accent) } },
         )
     }
+
+    if (showRecovery && gateway != null) {
+        GatewayRecoveryDialog(
+            copy = gatewayRecoveryCopy(gateway.tlsMode),
+            onEditAddress = { showRecovery = false; editingUrl = true },
+            // The dialog already explained what re-pairing does, so it starts without a second confirmation.
+            onRepair = { showRecovery = false; onRepair() },
+            onDismiss = { showRecovery = false },
+        )
+    }
 }
 
+/**
+ * One dialog for both ways into recovery: the address row's Change and the connection row's Fix
+ * connection. A pairing whose address may be edited offers the inline editor beside re-pairing.
+ */
 @Composable
-private fun UrlEditor(currentUrl: String, onSave: (String) -> String?) {
+internal fun GatewayRecoveryDialog(
+    copy: GatewayRecoveryCopy,
+    onEditAddress: () -> Unit,
+    onRepair: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val c = OmTheme.colors
-    var editing by remember { mutableStateOf(false) }
-    var draft by remember(currentUrl) { mutableStateOf(currentUrl) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.bgSecondary,
+        title = { Text(copy.title, color = c.textPrimary) },
+        text = { Text(copy.body, color = c.textSecondary) },
+        confirmButton = {
+            Row {
+                if (copy.offersAddressEdit) {
+                    TextButton(onClick = onEditAddress) { Text("Edit address", color = c.accent) }
+                }
+                TextButton(onClick = onRepair) { Text("Re-pair", color = c.accent) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = c.accent) } },
+    )
+}
+
+/**
+ * The gateway address. An [editable] address opens the inline editor; a system-trusted one offers
+ * Change, which [onChange] answers with the recovery dialog, because its credentials go only to
+ * the origin its certificate was verified for.
+ */
+@Composable
+private fun UrlEditor(
+    currentUrl: String,
+    editable: Boolean,
+    editing: Boolean,
+    onEditingChange: (Boolean) -> Unit,
+    onChange: () -> Unit,
+    onSave: (String) -> String?,
+) {
+    val c = OmTheme.colors
+    var draft by remember(currentUrl, editing) { mutableStateOf(currentUrl) }
     var error by remember { mutableStateOf<String?>(null) }
     if (!editing) {
         Row(Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -495,7 +549,11 @@ private fun UrlEditor(currentUrl: String, onSave: (String) -> String?) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { draft = currentUrl; error = null; editing = true }) { Text("Edit", color = c.accent) }
+            if (editable) {
+                TextButton(onClick = { draft = currentUrl; error = null; onEditingChange(true) }) { Text("Edit", color = c.accent) }
+            } else {
+                TextButton(onClick = onChange) { Text("Change address", color = c.accent) }
+            }
         }
     } else {
         Column(Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs)) {
@@ -517,10 +575,10 @@ private fun UrlEditor(currentUrl: String, onSave: (String) -> String?) {
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { editing = false }) { Text("Cancel", color = c.accent) }
+                TextButton(onClick = { error = null; onEditingChange(false) }) { Text("Cancel", color = c.accent) }
                 TextButton(onClick = {
                     error = onSave(draft)
-                    if (error == null) editing = false
+                    if (error == null) onEditingChange(false)
                 }, enabled = draft.isNotBlank()) {
                     Text("Save", color = c.accent)
                 }
@@ -731,9 +789,10 @@ private fun NavigationRow(label: String, onClick: () -> Unit, warning: Boolean =
 /**
  * Live device-socket state as an icon + title, ported from the iOS `GatewayConnectionRow`. A
  * temporary state says recovery is automatic; the wording comes from [GatewayConnectionStatus].
+ * Where pairing again can help, Fix connection calls [onFix].
  */
 @Composable
-private fun ConnectionRowLabel(connection: ConnectionState, routed: Boolean) {
+private fun ConnectionRowLabel(connection: ConnectionState, routed: Boolean, onFix: () -> Unit) {
     val c = OmTheme.colors
     val status = GatewayConnectionStatus.of(connection)
     val titleColor = when (status.tone) {
@@ -772,6 +831,14 @@ private fun ConnectionRowLabel(connection: ConnectionState, routed: Boolean) {
         }
         status.diagnostic?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+        }
+        if (status.offersRecovery) {
+            TextButton(
+                onClick = onFix,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = OmSpacing.xs),
+            ) {
+                Text("Fix connection", style = MaterialTheme.typography.bodyMedium, color = c.accent)
+            }
         }
     }
 }

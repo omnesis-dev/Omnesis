@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.home
 
+import dev.omnesis.android.session.ReconnectedNotice
 import dev.omnesis.android.notifications.NotificationApprovalKind
 import android.net.Uri
 import dev.omnesis.android.BuildConfig
@@ -118,7 +119,16 @@ fun HomeScaffold(
     vm: HomeViewModel = hiltViewModel(),
     nav: NavHostController = rememberNavController(),
     tailscaleJoins: TailscaleJoinRequestsViewModel = hiltViewModel(),
+    /** A re-pair that just landed here; shown above every screen until dismissed. */
+    reconnectedNotice: ReconnectedNotice? = null,
+    onDismissReconnectedNotice: () -> Unit = {},
 ) {
+    if (reconnectedNotice != null) {
+        LaunchedEffect(reconnectedNotice) {
+            delay(RECONNECTED_BANNER_MILLIS)
+            onDismissReconnectedNotice()
+        }
+    }
     val connection by vm.connection.collectAsStateWithLifecycle()
     val agentState by vm.agentState.collectAsStateWithLifecycle()
     val modelHealth by vm.modelHealth.collectAsStateWithLifecycle()
@@ -1161,6 +1171,7 @@ fun HomeScaffold(
             ),
             verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
         ) {
+            reconnectedNotice?.let { notice -> ReconnectedBanner(notice, onDismiss = onDismissReconnectedNotice) }
             val waitingOffer = accessPending.banner
             if (waitingOffer != null && currentRoute != ACCESS_AUTHORIZATION_ROUTE_PATTERN) {
                 AccessPendingRequestBanner(

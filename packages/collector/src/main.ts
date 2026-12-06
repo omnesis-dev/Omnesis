@@ -256,6 +256,11 @@ export function registerSourceUpdatedCommand(
  * disk only after the gateway boots. On a TLS cert error this loop re-runs
  * the trust flow so the freshly written `<configDir>/tls/cert.pem` gets
  * picked up instead of looping on an untrusted handshake forever.
+ *
+ * Each probe is bounded by `PROBE_TIMEOUT_MS`: a connection the gateway
+ * accepted but never answered would otherwise hold this loop forever, since
+ * an unanswered request neither succeeds nor fails. An abandoned probe counts
+ * as no answer, and the next attempt opens a fresh connection.
  */
 export async function waitForGateway(
   gatewayUrl: string,
@@ -274,7 +279,7 @@ export async function waitForGateway(
     const local = localGatewayRequestUrl(gatewayUrl, configDir);
     if (local !== gatewayUrl) {
       try {
-        const res = await fetch(`${local}/health`);
+        const res = await boundedProbe(`${local}/health`);
         if (res.ok) {
           log.info(
             `The gateway on this machine answers at ${local}; using it instead of ${gatewayUrl}`,
@@ -286,7 +291,7 @@ export async function waitForGateway(
       }
     }
     try {
-      const res = await fetch(`${gatewayUrl}/health`);
+      const res = await boundedProbe(`${gatewayUrl}/health`);
       // Access answers a refused request with its login page, a 200 that is
       // not the gateway; the gateway is only up when it answers itself.
       const refusal = await cloudflareAccessRefusal(`${gatewayUrl}/health`, res);
@@ -328,6 +333,24 @@ export async function waitForGateway(
       lastLog = Date.now();
     }
     await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+/**
+ * GET `url`, abandoned after `PROBE_TIMEOUT_MS` without an answer. The bound
+ * is a timer rather than `AbortSignal.timeout` so it runs on the same clock as
+ * the retry loops around it.
+ */
+async function boundedProbe(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error(`No answer from ${url} within ${PROBE_TIMEOUT_MS}ms`)),
+    PROBE_TIMEOUT_MS,
+  );
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
   }
 }
 

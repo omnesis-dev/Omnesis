@@ -3,7 +3,7 @@
 
 import "../packages/collector/src/e2e/synth-env.js";
 import Database from "better-sqlite3";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { SyntheticE2EHarness } from "../packages/collector/src/e2e/synth-harness.js";
 import {
   createOpenLoop,
@@ -44,6 +44,10 @@ test.afterEach(async () => {
 });
 const url = (path: string) => `${harness.gatewayUrl}${path}`;
 const token = () => harness.apiKey;
+
+async function openOutcomeActivity(page: Page) {
+  await expect(page.locator(".kn-loop-activity")).toBeVisible();
+}
 
 test("knowledge library, readable page, evidence, history and mobile navigation", async ({
   page,
@@ -289,17 +293,20 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
     db.close();
   }
   await page.reload();
-  await expect(page.getByText(/Your life at a glance/i).first()).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Knowledge pages" })).toContainText(
+    "Workshop supplies",
+  );
+  await expect(page.locator(".kn-home")).toHaveCount(0);
   await page.screenshot({
     path: info.outputPath("knowledge-desktop-library.png"),
     fullPage: true,
     animations: "disabled",
   });
   await page.goto(url("/portal/debug/brain/maintenance"));
-  await expect(page.getByRole("heading", { name: "Maintenance batches" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Maintenance batches" })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Maintenance batch list" })
-    .getByRole("link", { name: /Maintenance batch.*Soon/i })
+    .locator('a[href$="/browser-pending"]')
     .click();
   await expect(page).toHaveURL(/maintenance\/browser-pending$/);
   await page.reload();
@@ -311,16 +318,18 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
   });
   await page
     .getByRole("navigation", { name: "Maintenance batch list" })
-    .getByRole("link", { name: /Maintenance batch.*Immediate/i })
+    .locator('a[href$="/browser-completed"]')
     .click();
   await page.screenshot({
     path: info.outputPath("knowledge-maintenance-completed.png"),
     fullPage: true,
     animations: "disabled",
   });
-  await expect(page.getByRole("region", { name: "Pending work" })).toBeVisible();
   await expect(page.locator(".km-batch-list")).toBeVisible();
   await expect(page.locator(".km-batch-row")).toHaveCount(2);
+  await expect(page.locator(".km-live-summary")).toContainText("assigned to batches");
+  await page.getByRole("button", { name: /^Pending inputs/ }).click();
+  await expect(page.getByRole("region", { name: "Pending work" })).toBeVisible();
   await expect(page.locator(".km-queue")).toContainText("assigned to batches");
   await expect(page.locator(".kn-run-list")).toHaveCount(0);
   await page.screenshot({
@@ -328,14 +337,15 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
     fullPage: true,
     animations: "disabled",
   });
+  await page.getByRole("button", { name: "Batches", exact: true }).click();
   await page.getByRole("button", { name: /^History/ }).click();
   await expect(page.locator(".km-batch-row")).toHaveCount(1);
   await page.getByRole("button", { name: /^Active/ }).click();
   await expect(page.locator(".km-batch-row")).toHaveCount(1);
   await page.goto(url(route));
-  const search = page.getByRole("searchbox", { name: "Search loaded knowledge" });
+  const search = page.getByRole("searchbox", { name: "Search entries" });
   await search.fill("no-such-subject");
-  await expect(page.getByText("No matching pages", { exact: true })).toBeVisible();
+  await expect(page.getByText("No matching entries", { exact: true })).toBeVisible();
   await search.fill("workshop");
   await expect(page.locator(".kn-card-list")).toContainText("Prepare workshop materials");
   await page.evaluate(() => {
@@ -360,11 +370,13 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
   await expect(page.getByRole("region", { name: "Loop details" })).toBeVisible();
   await expect(page.locator(".kn-reader .kn-loop-context")).toHaveCount(1);
   await expect(page.locator(".kn-reading-pane > .kn-loop-context")).toHaveCount(0);
+  await openOutcomeActivity(page);
   await expect(page.locator(".kn-loop-activity")).toBeVisible();
   await expect(page.locator(".kn-loop-activity details")).toHaveCount(0);
   await expect(page.locator(".kn-loop-activity")).toContainText("Confidence");
   await page.getByRole("button", { name: "Raw", exact: true }).click();
   await expect(page.locator(".kn-raw-content")).toContainText('<claim id="outcome"');
+  await openOutcomeActivity(page);
   await expect(page.locator(".kn-loop-activity")).toBeVisible();
   await page.getByRole("button", { name: "Markdown", exact: true }).click();
 
@@ -604,14 +616,10 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
     "Version 2",
     "Version 1",
   ]);
-  await expect(page.locator(".kn-timeline details[open]")).toHaveCount(0);
-  await expect(page.locator(".kn-revision .kn-prose")).toHaveCount(0);
-  await expect(page.locator(".kn-revision .privacy-policy-diff")).toHaveCount(0);
+  await expect(page.locator(".kn-timeline details")).toHaveCount(0);
   const authoredRevision = page.locator(".kn-revision").filter({
     has: page.getByRole("heading", { name: "Version 2", exact: true }),
   });
-  await authoredRevision.locator("summary").click();
-  await expect(authoredRevision.locator("details")).toHaveAttribute("open", "");
   await expect(authoredRevision.getByRole("table", { name: "Changes in version 2" })).toBeVisible();
   await expect(authoredRevision.locator(".privacy-policy-diff-row--add").first()).toBeVisible();
   await expect(authoredRevision.locator(".privacy-policy-diff-row--same").first()).toBeVisible();
@@ -626,8 +634,7 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
       })
       .first(),
   ).toBeVisible();
-  await authoredRevision.locator("summary").click();
-  await expect(page.locator(".kn-timeline details[open]")).toHaveCount(0);
+  await expect(page.locator(".kn-timeline details")).toHaveCount(0);
   await page.screenshot({
     path: info.outputPath("knowledge-history.png"),
     fullPage: true,
@@ -656,7 +663,7 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
   await page.keyboard.press("Escape");
   await expect(navigation).toBeFocused();
   await expect(navigation).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("link", { name: /Back to library/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Close document" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
@@ -687,8 +694,8 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
     fullPage: true,
     animations: "disabled",
   });
-  await page.getByRole("link", { name: /Back to library/ }).click();
-  await expect(page.getByRole("searchbox", { name: "Search loaded knowledge" })).toBeVisible();
+  await page.getByRole("link", { name: "Close document" }).click();
+  await expect(page.getByRole("searchbox", { name: "Search entries" })).toBeVisible();
   await page.screenshot({
     path: info.outputPath("knowledge-mobile-library.png"),
     fullPage: true,
@@ -719,11 +726,17 @@ test("knowledge network failure offers a working retry", async ({ page }, info) 
   });
   await page.unroute("**/admin/brain/knowledge/library?*");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByRole("searchbox", { name: "Search loaded knowledge" })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Search entries" })).toBeVisible();
   await expect(page.getByText("Knowledge could not be loaded", { exact: true })).toHaveCount(0);
 });
 
 test("brain navigation remains usable across its existing sections", async ({ page }, info) => {
+  const watchOptIn = await fetch(`${harness.gatewayUrl}/admin/lab/watches`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${harness.apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled: true }),
+  });
+  expect(watchOptIn.ok).toBe(true);
   page.setDefaultTimeout(15_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -734,6 +747,9 @@ test("brain navigation remains usable across its existing sections", async ({ pa
     await page.goto(url(`/portal/debug/brain/${section}`));
     await expect(page.locator(".cognition-content")).toBeVisible();
     await expect(
+      page.getByRole("navigation", { name: "Debug areas" }).getByRole("link"),
+    ).toHaveText(["Health", "Metrics", "Jobs", "Watch runtime", "Tables", "SQL", "Graph", "Brain"]);
+    await expect(
       page
         .getByRole("navigation", { name: "Debug areas" })
         .getByRole("link", { name: "Brain", exact: true }),
@@ -743,25 +759,33 @@ test("brain navigation remains usable across its existing sections", async ({ pa
         .getByRole("navigation", { name: "Debug areas" })
         .getByRole("link", { name: "Knowledge", exact: true }),
     ).toHaveCount(0);
-    if (section === "overview" || section === "runs") {
+    if (section === "overview") {
+      await expect(page).toHaveURL(/brain\/overview$/);
+      await expect(
+        page.getByRole("heading", { name: "Brain overview", exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole("status", { name: "Live Brain status" })).toBeVisible();
+    }
+    if (section === "runs") {
       await expect(page).toHaveURL(/brain\/runs$/);
       await expect(page.getByRole("region", { name: "Agent health and spend" })).toBeVisible();
       await expect(
-        page.getByText("Token breakdown · last 14 recorded days", { exact: true }),
+        page.getByRole("region", { name: "Token breakdown", exact: true }),
       ).toBeVisible();
-      await expect(
-        page
-          .getByRole("navigation", { name: "Brain views" })
-          .getByRole("link", { name: "Activity", exact: true }),
-      ).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "Brain views" })).toBeHidden();
     }
     if (section === "memory" || section === "notes") {
       await expect(
         page.getByRole("heading", { name: "Behavioral notes", exact: true }),
       ).toBeVisible();
+      await page.getByText("Browse Brain", { exact: true }).click();
       await expect(
-        page.getByRole("link", { name: "Behavioral notes", exact: true }),
+        page
+          .getByRole("navigation", { name: "Brain views" })
+          .getByRole("link", { name: "Behavioral notes", exact: true }),
       ).toHaveAttribute("aria-current", "page");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("navigation", { name: "Brain views" })).toBeHidden();
       await expect(page.getByText("Consolidation store", { exact: true })).toHaveCount(0);
     }
 
@@ -984,6 +1008,11 @@ test("populated operational readers preserve mobile navigation", async ({ page }
       .poll(() => page.locator("body").evaluate((el) => getComputedStyle(el).fontFamily))
       .not.toContain("Times New Roman");
     await expect(page.locator(".cognition-content").getByText(/^Loading/)).toHaveCount(0);
+    await expect(page.locator(".debug-context-bar [aria-label='Live Brain status']")).toHaveCount(
+      1,
+    );
+    await expect(page.getByRole("button", { name: "Refresh status", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Activity refreshes every 15s", { exact: true })).toHaveCount(0);
     if (section === "loops") {
       await expect(page).toHaveURL(/knowledge\/browser-materials-loop\?kind=loop$/);
       await expect(page.getByRole("region", { name: "Loop details" })).toContainText("2027-01-15");
@@ -993,10 +1022,13 @@ test("populated operational readers preserve mobile navigation", async ({ page }
           .getByRole("heading", { name: "Prepare workshop materials", exact: true }),
       ).toBeVisible();
       await expect(page.locator(".kn-reader h2")).toHaveCount(1);
+      await openOutcomeActivity(page);
       await expect(page.locator(".kn-loop-activity")).toContainText(
         "Materials remain to be gathered.",
       );
+      await openOutcomeActivity(page);
       await expect(page.locator(".kn-loop-activity")).toContainText("Workshop preparation");
+      await openOutcomeActivity(page);
       await expect(page.locator(".kn-loop-activity")).toContainText("Scheduled checks (1)");
     }
     if (section === "observations")
@@ -1011,9 +1043,24 @@ test("populated operational readers preserve mobile navigation", async ({ page }
       animations: "disabled",
     });
     await page.setViewportSize({ width: 390, height: 844 });
+    if (section === "runs") {
+      await expect(page.locator(".brain-run-health")).toBeHidden();
+      await expect(page.locator(".cognition-filters")).toBeHidden();
+      await expect(page.locator(".cognition-detail-title")).toBeVisible();
+      expect(
+        await page
+          .locator(".cognition-detail-title")
+          .evaluate((element) => element.getBoundingClientRect().top),
+      ).toBeLessThan(600);
+    }
     await expect(
       page.getByRole("link", {
-        name: new RegExp(`Back to ${section === "loops" ? "library" : section}$`),
+        name:
+          section === "loops"
+            ? "Close document"
+            : section === "runs"
+              ? "Close run"
+              : "Close details",
       }),
     ).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -1026,7 +1073,12 @@ test("populated operational readers preserve mobile navigation", async ({ page }
     });
     await page
       .getByRole("link", {
-        name: new RegExp(`Back to ${section === "loops" ? "library" : section}$`),
+        name:
+          section === "loops"
+            ? "Close document"
+            : section === "runs"
+              ? "Close run"
+              : "Close details",
       })
       .click();
     await expect(page).toHaveURL(
@@ -1034,6 +1086,8 @@ test("populated operational readers preserve mobile navigation", async ({ page }
         ? /\/brain\/knowledge(?:\?kind=loop)?$/
         : new RegExp(`/brain/${section}$`),
     );
+    if (section === "runs")
+      await expect(page.getByRole("combobox", { name: "Run type" })).toBeVisible();
     if (section === "loops") {
       await page.getByRole("combobox", { name: "Knowledge type" }).selectOption("loop");
       await page.getByRole("combobox", { name: "Loop status" }).selectOption("active");
@@ -1054,6 +1108,7 @@ test("populated operational readers preserve mobile navigation", async ({ page }
           .getByRole("region", { name: "Loop details" })
           .getByRole("heading", { name: "Prepare name cards", exact: true }),
       ).toBeVisible();
+      await openOutcomeActivity(page);
       await expect(page.locator(".kn-loop-activity")).toContainText(
         "Write the workshop name cards.",
       );
@@ -1070,4 +1125,74 @@ test("populated operational readers preserve mobile navigation", async ({ page }
       });
     }
   }
+});
+
+test("mixed catalogue rows keep multi-line loop metadata inside their own clickable bounds", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const items = Array.from({ length: 18 }, (_, index) => ({
+    id: `catalogue-fixture-${index}`,
+    kind: index % 2 ? "loop" : "wiki",
+    title: index % 2 ? `Prepare fictional workshop ${index}` : `Fictional planning notes ${index}`,
+    plainText: "An invented project record with supporting notes.",
+    updatedAt: "2026-01-02T10:00:00.000Z",
+    validity: index % 3 ? "current" : "stale",
+    revision: 1,
+    meaningRevision: 1,
+    claims: [],
+    dependencies: [],
+    links: [],
+    metadata: {},
+    canonicalFields:
+      index % 2
+        ? {
+            state: "snoozed",
+            importance: 0.7,
+            deadline: {
+              type: "by",
+              date: "2027-02-10",
+              note: "After the equipment checklist is reviewed by the planning team",
+            },
+          }
+        : {},
+  }));
+  await page.route("**/admin/brain/knowledge/library?*", (request) =>
+    request.fulfill({ json: { items, pageInfo: { nextCursor: null } } }),
+  );
+  await page.route("**/admin/brain/knowledge/catalogue-fixture-0", (request) =>
+    request.fulfill({ json: items[0] }),
+  );
+  await page.route("**/admin/brain/knowledge/catalogue-fixture-0/history", (request) =>
+    request.fulfill({ json: { items: [] } }),
+  );
+  await page.goto(url(`/portal/?token=${encodeURIComponent(token())}`));
+  await expect(page.locator("nav.sidebar-nav")).toBeVisible();
+  await page.goto(url(`${route}/catalogue-fixture-0`));
+  await expect(page.locator(".kn-catalog-row")).toHaveCount(items.length);
+  const geometry = await page.locator(".kn-card-list").evaluate((list) => {
+    const rows = [...list.querySelectorAll<HTMLElement>(".kn-catalog-row")];
+    const overflow = rows.flatMap((row, index) => {
+      const bounds = row.getBoundingClientRect();
+      const next = rows[index + 1]?.getBoundingClientRect();
+      const childrenOutside = [...row.children].filter((child) => {
+        const childBounds = child.getBoundingClientRect();
+        return (
+          childBounds.height > 0 &&
+          (childBounds.top < bounds.top - 1 || childBounds.bottom > bounds.bottom + 1)
+        );
+      });
+      return childrenOutside.length || (next && bounds.bottom > next.top + 1)
+        ? [row.textContent]
+        : [];
+    });
+    return { overflow, needsScroll: list.scrollHeight > list.clientHeight };
+  });
+  expect(geometry.needsScroll).toBe(true);
+  expect(geometry.overflow).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath("knowledge-mixed-catalogue-bounds.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
 });

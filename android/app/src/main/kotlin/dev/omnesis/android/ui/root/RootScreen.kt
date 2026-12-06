@@ -4,6 +4,7 @@
 package dev.omnesis.android.ui.root
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -13,7 +14,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.session.ReconnectedNotice
+import dev.omnesis.android.session.ReconnectedNoticeDecision
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.session.reconnectedNoticeDecision
 import dev.omnesis.android.setup.flow.FirstRunDecision
 import dev.omnesis.android.setup.flow.PhoneSetupEntry
 import dev.omnesis.android.ui.home.HomeScaffold
@@ -47,6 +51,18 @@ class RootViewModel @Inject constructor(
         presentsFirstRun(appState)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, presentsFirstRun(session.state.value))
 
+    /**
+     * The re-pair confirmation the paired shell shows, decided against the same pairing state as
+     * [firstRunSetup] so it never appears over, or after, the setup that confirms instead.
+     */
+    val reconnectedNotice: StateFlow<ReconnectedNotice?> = combine(
+        session.reconnectedNotice,
+        session.state,
+        phoneSetup.record.completedForDeviceId,
+    ) { notice, appState, _ ->
+        notice.takeIf { reconnectedNoticeDecision(it != null, presentsFirstRun(appState)) == ReconnectedNoticeDecision.SHOW }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** Whether phone setup is presenting anywhere, including when reopened from Settings. */
     val setupPresenting: StateFlow<Boolean> = phoneSetup.gate.presenting
 
@@ -66,6 +82,8 @@ class RootViewModel @Inject constructor(
     fun grantRelayConsent() = session.allowRelayConsent()
 
     fun dismissRelayConsent() = session.dismissRelayConsent()
+
+    fun dismissReconnectedNotice() = session.dismissReconnectedNotice()
 }
 
 /** Top-level switch: the unpaired onboarding flow, first-run phone setup, or the paired home. */
@@ -75,9 +93,17 @@ fun RootScreen(vm: RootViewModel = hiltViewModel()) {
     val relayConsentPrompt by vm.relayConsentPrompt.collectAsStateWithLifecycle()
     val firstRunSetup by vm.firstRunSetup.collectAsStateWithLifecycle()
     val setupPresenting by vm.setupPresenting.collectAsStateWithLifecycle()
+    val reconnectedNotice by vm.reconnectedNotice.collectAsStateWithLifecycle()
     when (state) {
         is SessionManager.AppState.Unpaired -> UnpairedFlow()
-        is SessionManager.AppState.Paired -> if (firstRunSetup) FirstRunPhoneSetup() else HomeScaffold()
+        is SessionManager.AppState.Paired -> if (firstRunSetup) {
+            // Setup's own connected page confirms a re-pair that lands in it, so the notice is
+            // dropped once setup is on screen rather than kept for the shell that follows it.
+            LaunchedEffect(Unit) { vm.dismissReconnectedNotice() }
+            FirstRunPhoneSetup()
+        } else {
+            HomeScaffold(reconnectedNotice = reconnectedNotice, onDismissReconnectedNotice = vm::dismissReconnectedNotice)
+        }
     }
     if (relayConsentDialogVisible(firstRunSetup, setupPresenting)) {
         relayConsentPrompt?.let { prompt ->

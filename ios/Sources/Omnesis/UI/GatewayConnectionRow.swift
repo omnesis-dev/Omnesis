@@ -11,6 +11,9 @@ import SwiftUI
 struct GatewayConnectionRow: View {
     let state: DeviceSocket.ConnectionState
     var path: GatewayConnectionPath?
+    /// Opens the recovery choices; offered only when re-pairing is a likely
+    /// way out (`GatewayConnectionStatus.offersRecovery`).
+    var onFixConnection: (() -> Void)?
 
     var body: some View {
         let status = GatewayConnectionStatus(state)
@@ -33,6 +36,13 @@ struct GatewayConnectionRow: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if status.offersRecovery, let onFixConnection {
+                Button("Fix connection", action: onFixConnection)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .padding(.top, 2)
+                    .accessibilityHint("Shows how to reconnect if the gateway's address changed")
             }
         }
     }
@@ -99,7 +109,7 @@ enum GatewayConnectionRowPreviewStates {
 struct GatewayConnectionRowGallery: View {
     var body: some View {
         List(GatewayConnectionRowPreviewStates.all, id: \.name) { entry in
-            GatewayConnectionRow(state: entry.state)
+            GatewayConnectionRow(state: entry.state, onFixConnection: {})
         }
     }
 }

@@ -1391,6 +1391,55 @@ describe("MV3 background handoff", () => {
     ).toEqual({ eligible: true, skipPasswordForms: true });
   });
 
+  it("keeps an exclusion when a policy read sent before it answers after it", async () => {
+    let releaseRead: (() => void) | undefined;
+    let policy = policyBody();
+    let reads = 0;
+    const fetchImpl = vi.fn(
+      async (input: string, init: { method?: string; body?: string } = {}) => {
+        if (!input.includes("/web-capture-policy"))
+          return jsonResponse(200, { ingested: 0, deleted: 0 });
+        if (init.method === "GET") {
+          reads += 1;
+          // The read sees the settings as they were when it reached the gateway,
+          // and its answer is held until after the edit below has landed.
+          const seen = policy;
+          await new Promise<void>((resolve) => {
+            releaseRead = resolve;
+          });
+          return jsonResponse(200, seen);
+        }
+        const { domain } = JSON.parse(init.body ?? "{}") as { domain: string };
+        policy = policyBody({ excludedDomains: [domain], updatedAt: "2026-01-01T00:00:01.000Z" });
+        return jsonResponse(200, { policy, purged: 2 });
+      },
+    ) as unknown as typeof fetch;
+    const { listener, storage } = await startBackground(fetchImpl, {
+      [CAPTURE_POLICY_KEY]: cachedPolicy(policyBody(), Date.now() - CAPTURE_POLICY_TTL_MS - 1),
+    });
+
+    // A stale copy answers at once and starts a refresh in the background.
+    await sendMessage(listener, { type: "read-policy" }, optionsSender);
+    await vi.waitFor(() => expect(releaseRead).toBeDefined());
+    expect(
+      await sendMessage(
+        listener,
+        { type: "add-excluded-domain", input: "example.com", purge: true },
+        optionsSender,
+      ),
+    ).toEqual({ ok: true, purged: 2 });
+    releaseRead!();
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const cached = JSON.parse(String(storage[CAPTURE_POLICY_KEY])) as { policy: WebCapturePolicy };
+    expect(cached.policy.excludedDomains).toEqual(["example.com"]);
+    expect(await sendMessage(listener, { type: "read-policy" }, optionsSender)).toMatchObject({
+      policy: { excludedDomains: ["example.com"] },
+    });
+    expect(reads).toBe(1);
+  });
+
   it("answers from a stale copy at once while the gateway is unreachable", async () => {
     let policyReads = 0;
     const { listener } = await startBackground(
