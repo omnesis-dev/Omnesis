@@ -26,7 +26,12 @@ const source = defineSource({
   description: "Invented notes read from a folder",
   authType: "local",
   config: configSchema.object({
-    folder: configSchema.path({ label: "Folder", required: true, mustExist: "directory" }),
+    folder: configSchema.path({
+      label: "Folder",
+      required: true,
+      mustExist: "directory",
+      change: "next-sync",
+    }),
   }),
   create: async () => ({
     sync: async () => ({ documents: [], deletedExternalIds: [], cursor: {}, hasMore: false }),

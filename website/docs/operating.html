@@ -726,7 +726,10 @@ omnesis storage cancel JOB_ID --yes</pre>
           <code>syncInterval</code>.
           <code>omnesis config set /sources/default/syncInterval 10m</code> takes a JSON Pointer or
           a dot-path; <code>omnesis config edit</code> opens the file in <code>$EDITOR</code> and
-          validates it on save.
+          validates it on save. For one source, <code>omnesis sources settings</code> and the
+          source's <strong>Settings…</strong> in the portal edit the same entries and say what
+          changing each one does (see
+          <a href="sources#source-settings">Changing a source's settings</a>).
         </p>
         <p>
           <code>search.params</code> holds the ranking settings: how many candidates each search

@@ -135,7 +135,8 @@ function fixture(
       resync,
     } as unknown as SourceSettingsServiceDeps["sourceService"],
     collectorDescriptors: {
-      descriptorsFor: async () => (described ? [described] : []),
+      descriptorsFor: async () =>
+        (described ? [described] : []) as unknown as Readonly<Record<string, unknown>>[],
     },
     wsServer: {
       isConnected: (id: DeviceId) => online(id),

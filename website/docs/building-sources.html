@@ -278,8 +278,36 @@
           secret, and list fields produce both the form and the typed value passed to
           <code>create()</code>. Defaults must match their field types. Required whitespace is
           missing input, not a value. Host path checks run on each list element as well as scalar
-          paths. <code>advanced: true</code> omits a setting from the add form without removing it
-          from validation.
+          paths. <code>advanced: true</code> moves a setting under the add form's optional settings
+          without removing it from validation.
+        </p>
+        <p>
+          Every setting declares <code>change</code>, what saving a new value does once the source
+          exists, and the type checker and <code>runSourceConformance</code> refuse a setting
+          without it:
+        </p>
+        <ul>
+          <li>
+            <code>"fixed"</code> — the value defines the source, such as the account or workspace it
+            reads. It is chosen when the source is added and cannot be changed afterwards; another
+            value is another source.
+          </li>
+          <li>
+            <code>"next-sync"</code> — the next sync uses the new value and nothing already
+            collected depends on it, such as credentials, a page size or a folder path.
+          </li>
+          <li>
+            <code>"resync"</code> — the new value changes what a read produces, such as a filter or
+            what is extracted from each item. New items follow it; the owner is offered a resync in
+            place for the ones already collected.
+          </li>
+        </ul>
+        <p>
+          Omnesis gives every source its own settings beside the declared ones — the sync interval,
+          the age window, and, for a source that has attachments or previews, how they are read — so
+          a source does not declare them. Every setting is edited in one place in each client, while
+          adding the source and afterwards (see
+          <a href="sources#source-settings">Changing a source's settings</a>).
         </p>
         <p>
           Lists accept arrays or text; path lists split text on newlines, other lists on commas or

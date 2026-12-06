@@ -53,10 +53,9 @@ type Describable = Pick<
   | "hasAuthFlow"
   | "hasDiscover"
   | "settings"
-  | "pushBased"
   | "analyticsSchemas"
   | "documentPreviews"
-> & { provider: { id: string } };
+> & { provider: { id: string }; pushBased?: boolean };
 
 /** Build the description of one descriptor. Pure: everything comes from the descriptor. */
 export function describeSource(
