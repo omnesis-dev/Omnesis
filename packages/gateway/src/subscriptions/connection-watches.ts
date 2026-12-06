@@ -231,6 +231,8 @@ export type ConnectionWatchErrorCode =
   | "invalid"
   /** No such watch or firing belongs to this connection. */
   | "not_found"
+  /** The watch is still compiling, so only reading or deleting it can act on it yet. */
+  | "compiling"
   /** Watches are off, or this connection may not own watches right now. */
   | "unavailable";
 
@@ -1764,14 +1766,7 @@ export class ConnectionWatchService {
           "invalid",
           "This watch has ended, so it has no push stream to open.",
         );
-    } else if (
-      ![...this.compiles.values()].some(
-        (entry) =>
-          entry.settledAt === null &&
-          entry.watchId === watchId &&
-          keeperKey(entry.keeper) === keeperKey(keeper),
-      )
-    ) {
+    } else if (!this.isCompiling(keeper, watchId)) {
       throw new ConnectionWatchError("not_found", "No such watch.");
     }
     return this.mintTicket(keeper, watchId);
@@ -2260,9 +2255,26 @@ export class ConnectionWatchService {
   private owned(keeper: WatchKeeper, watchId: string): StoredWatch {
     const watch = this.deps.definitions.get(watchId);
     if (!watch || !ownedBy(watch, keeper)) {
+      if (this.isCompiling(keeper, watchId)) {
+        throw new ConnectionWatchError("compiling", "This watch is still compiling.");
+      }
       throw new ConnectionWatchError("not_found", "No such watch.");
     }
     return watch;
+  }
+
+  /** Whether this keeper has a create request for this watch id still compiling. */
+  private isCompiling(keeper: WatchKeeper, watchId: string): boolean {
+    const scope = keeperKey(keeper);
+    for (const entry of this.compiles.values()) {
+      if (
+        entry.settledAt === null &&
+        entry.watchId === watchId &&
+        keeperKey(entry.keeper) === scope
+      )
+        return true;
+    }
+    return false;
   }
 
   /** The last record each of this keeper's watches held, by watch. */

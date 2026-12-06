@@ -1369,6 +1369,29 @@ describe("a connected app's watches", () => {
     expect(h.definitions.store.get(started.watchId)?.status ?? "gone").not.toBe("active");
   });
 
+  it("says a watch is still compiling, not that it does not exist, to a change asked too early", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    const started = await h.service.start(
+      maya,
+      { condition: "A fictional invoice arrives.", idempotencyKey: "early" },
+      10,
+    );
+    if (started.status !== "compiling") throw new Error("expected a slow compile");
+    await expect(h.service.setPaused(maya, started.watchId, true)).rejects.toMatchObject({
+      code: "compiling",
+    });
+    await expect(h.service.testRoute(maya, started.watchId)).rejects.toMatchObject({
+      code: "compiling",
+    });
+    // Another connection is told nothing about it.
+    await expect(h.service.setPaused(jamie, started.watchId, true)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    release();
+    await vi.waitFor(() => expect(h.service.list(maya)).toHaveLength(1));
+  });
+
   it("answers with the watch it made when a later step of the create fails", async () => {
     const saveWatchInstructions = vi
       .spyOn(

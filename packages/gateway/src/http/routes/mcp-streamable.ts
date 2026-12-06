@@ -1601,6 +1601,10 @@ function asWatchToolError(error: unknown): unknown {
       return new McpWatchToolError(error.message);
     case "not_found":
       return new McpWatchToolError("No watch with that id belongs to this connection.");
+    case "compiling":
+      return new McpWatchToolError(
+        "This watch is still compiling, which usually takes one to several minutes. Check it with get_watch about once a minute and try again once it is no longer compiling.",
+      );
     case "unavailable":
       return new McpWatchToolError("Watches are not available for this connection right now.");
   }
