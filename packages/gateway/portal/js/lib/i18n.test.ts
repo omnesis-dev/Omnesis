@@ -107,6 +107,12 @@ describe("t", () => {
     expect(i18n.t("no.such.key")).toBe("no.such.key");
   });
 
+  test("tRich preserves non-string placeholder values", () => {
+    const marker = { node: "code" };
+    expect(i18n.tRich("no.such.key", { a: marker })).toEqual(["no.such.key"]);
+    expect(i18n.tRich("settings.language")).toEqual(["Language"]);
+  });
+
   test("names each language in its own language", () => {
     expect(i18n.localeName("en")).toBe("English");
     expect(i18n.localeName("it")).toBe("Italiano");

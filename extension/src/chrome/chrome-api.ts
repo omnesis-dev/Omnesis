@@ -55,7 +55,7 @@ declare global {
         documentIds: string[];
         contextTypes: string[];
       }): Promise<Array<{ windowId: number; tabId: number }>>;
-      const onInstalled: { addListener(callback: () => void): void };
+      const onInstalled: { addListener(callback: (details: { reason: string }) => void): void };
       interface MessageSender {
         id?: string;
         documentId?: string;
@@ -148,6 +148,10 @@ declare global {
         target: { tabId: number };
         func: () => T;
       }): Promise<Array<{ result?: T }>>;
+      function executeScript(details: {
+        target: { tabId: number; frameIds: number[] };
+        files: string[];
+      }): Promise<unknown[]>;
       interface RegisteredContentScript {
         id: string;
         matches: string[];
@@ -170,6 +174,7 @@ declare global {
         url?: string;
         title?: string;
         incognito?: boolean;
+        discarded?: boolean;
         active?: boolean;
       }
       function create(details: { url: string; active?: boolean }): Promise<Tab>;

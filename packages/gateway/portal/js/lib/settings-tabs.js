@@ -30,26 +30,28 @@
 // (`/portal/settings/models/<capability>`). Without it the router would have
 // to know one tab's shape by name.
 
+import { t } from "./i18n.js";
+
 const TABS = [
-  { key: "config", label: "Config" },
-  { key: "lab", label: "Omnesis Lab", experimental: true },
-  { key: "storage", label: "Storage" },
+  { key: "config", labelKey: "settings.tab.config" },
+  { key: "lab", labelKey: "settings.tab.lab", experimental: true },
+  { key: "storage", labelKey: "settings.tab.storage" },
   // Keyed `omnesis-md` rather than `omnesis.md`: the router's tab segment
   // pattern accepts lower-case letters and hyphens only, so a dot in the key
   // would make the tab unreachable by URL.
-  { key: "omnesis-md", label: "OMNESIS.md" },
-  { key: "models", label: "Models", ownsSection: true },
-  { key: "sweeps", label: "Sweeps", experimental: true },
-  { key: "access", label: "Access" },
-  { key: "policies", label: "Policies" },
-  { key: "devices", label: "Devices" },
-  { key: "connectivity", label: "Connectivity" },
-  { key: "account", label: "Omnesis account", parent: "connectivity" },
-  { key: "relay", label: "Omnesis relay", parent: "connectivity" },
-  { key: "host-tailscale", label: "Tailscale on this computer", parent: "connectivity" },
-  { key: "own-address", label: "Your own domain", parent: "connectivity" },
-  { key: "mcp", label: "MCP server", parent: "connectivity" },
-  { key: "tailscale", label: "Tailscale", tailscaleEmbed: true, parent: "connectivity" },
+  { key: "omnesis-md", labelKey: "settings.tab.omnesisMd" },
+  { key: "models", labelKey: "settings.tab.models", ownsSection: true },
+  { key: "sweeps", labelKey: "settings.tab.sweeps", experimental: true },
+  { key: "access", labelKey: "settings.tab.access" },
+  { key: "policies", labelKey: "settings.tab.policies" },
+  { key: "devices", labelKey: "settings.tab.devices" },
+  { key: "connectivity", labelKey: "settings.tab.connectivity" },
+  { key: "account", labelKey: "settings.tab.account", parent: "connectivity" },
+  { key: "relay", labelKey: "settings.tab.relay", parent: "connectivity" },
+  { key: "host-tailscale", labelKey: "settings.tab.hostTailscale", parent: "connectivity" },
+  { key: "own-address", labelKey: "settings.tab.ownAddress", parent: "connectivity" },
+  { key: "mcp", labelKey: "settings.tab.mcp", parent: "connectivity" },
+  { key: "tailscale", labelKey: "settings.tab.tailscale", tailscaleEmbed: true, parent: "connectivity" },
 ];
 
 /**
@@ -84,8 +86,8 @@ export function settingsTabAvailable(key, { tailscaleEmbed = false } = {}) {
 
 /** The tab set to render, in display order. */
 export function settingsTabs({ experimental = false, brain = experimental, labAvailable = false, tailscaleEmbed = false } = {}) {
-  return TABS.filter((t) => !t.parent && (!t.experimental || experimental) && (t.key !== "sweeps" || brain) && (t.key !== "lab" || labAvailable) && settingsTabAvailable(t.key, { tailscaleEmbed })).map(({ key, label }) => ({
+  return TABS.filter((t) => !t.parent && (!t.experimental || experimental) && (t.key !== "sweeps" || brain) && (t.key !== "lab" || labAvailable) && settingsTabAvailable(t.key, { tailscaleEmbed })).map(({ key, labelKey }) => ({
     key,
-    label,
+    label: t(labelKey),
   }));
 }

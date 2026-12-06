@@ -3,7 +3,7 @@
   "client": "chrome-extension",
   "productVersion": "0.9.0",
   "sourceRepository": "https://github.com/omnesis-dev/Omnesis",
-  "sourceAvailability": "on-request",
+  "sourceAvailability": "public",
   "supportContact": "contact@omnesis.dev",
   "minimumChromeVersion": "130",
   "pairingProtocol": 4,
