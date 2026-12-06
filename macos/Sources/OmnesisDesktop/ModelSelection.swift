@@ -276,7 +276,9 @@ enum DesktopAIProviderCatalog {
 
     private static func presetServices(_ overview: ModelsOverview) -> [DesktopAIProvider] {
         overview.presets
-            .filter { $0.defaultUrl != nil && $0.builtIn == nil && !featuredPresets.contains { featured in featured.id == $0.id } }
+            .filter { preset in
+                preset.defaultUrl != nil && preset.builtIn == nil && !featuredPresets.contains { $0.id == preset.id }
+            }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { preset in
                 DesktopAIProvider(
