@@ -19,6 +19,7 @@ import {
 } from "@omnesis/core";
 import {
   type DocumentInput,
+  type FilterListItem,
   type PersonMention,
   type ProviderId,
   type SourceId,
@@ -177,13 +178,28 @@ export function loadEvents(): EventEntry[] {
   );
   return eventsCache;
 }
+/** The calendar a fixture event sits on; one that names none is on the primary calendar. */
+function eventCalendar(e: EventEntry): { id: string; label: string } {
+  return { id: e.calendarId ?? "primary", label: e.calendarName ?? "Primary" };
+}
+
+/** The calendars the fixture's events sit on, as the real source lists calendars. */
+export function eventCalendarItems(entries: readonly EventEntry[]): FilterListItem[] {
+  const calendars = new Map<string, string>();
+  for (const entry of entries) {
+    const { id, label } = eventCalendar(entry);
+    if (!calendars.has(id)) calendars.set(id, label);
+  }
+  return [...calendars].map(([id, label]) => ({ id, label }));
+}
+
 export function mapEvent(
   e: EventEntry,
   ctx: { sourceId: SourceId; providerId: ProviderId },
 ): DocumentInput {
   const people: PersonMention[] = e.attendees.map((ref, i) => ({
     ...personMention(ref, "attendee"),
-    emails: [e.attendeeEmails[i]],
+    emails: [e.attendeeEmails[i]!.toLowerCase()],
   }));
   const content = `${e.title}\n\n${e.description}\n\nLocation: ${e.location}\nWhen: ${e.startTime} → ${e.endTime}`;
   return {
@@ -197,6 +213,7 @@ export function mapEvent(
       documentType: "event",
       people,
       extra: {
+        calendarId: eventCalendar(e).id,
         location: e.location,
         startTime: e.startTime,
         endTime: e.endTime,
@@ -227,8 +244,8 @@ export function mapEventRecord(e: EventEntry, sourceAccount: string): Record<str
   return {
     id: e.externalId,
     source_account: sourceAccount,
-    calendar_id: e.calendarId ?? "primary",
-    calendar_name: e.calendarName ?? "Primary",
+    calendar_id: eventCalendar(e).id,
+    calendar_name: eventCalendar(e).label,
     event_id: e.externalId,
     ical_uid: e.iCalUID ?? `${e.externalId}@calendar.example`,
     title: e.title,

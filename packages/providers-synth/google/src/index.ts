@@ -4,6 +4,7 @@
 import realGoogle, {
   DRIVE_FOLDERS_FIELD,
   GMAIL_LABELS_FIELD,
+  GOOGLE_CALENDAR_FIELD,
   GoogleCalendarSource,
 } from "@omnesis/provider-google";
 import { defineProvider, withFilterLists } from "@omnesis/source-sdk";
@@ -21,6 +22,7 @@ import { resolveAttachmentConfig } from "@omnesis/core";
 import {
   loadEmails,
   loadEvents,
+  eventCalendarItems,
   loadFiles,
   loadDriveFolders,
   loadContacts,
@@ -106,40 +108,43 @@ export default defineProvider<Record<string, never>>({
         async create({ accountId: sourceAccount, sourceId, providerId }) {
           const entries = loadEvents();
           const context = { sourceId, providerId };
-          return {
-            analyticsSchemas: [GOOGLE_CALENDAR_SCHEMA],
-            async sync(cursor: SynthCursor | null) {
-              return syncFromFixture(entries, cursor, (entry) => mapEvent(entry, context), {
-                sourceId,
-              });
+          return withFilterLists(
+            {
+              analyticsSchemas: [GOOGLE_CALENDAR_SCHEMA],
+              async sync(cursor: SynthCursor | null) {
+                return syncFromFixture(entries, cursor, (entry) => mapEvent(entry, context), {
+                  sourceId,
+                });
+              },
+              async syncStructured(
+                cursor: SynthCursor | null,
+              ): Promise<StructuredSyncResult<SynthCursor>> {
+                // Resolved per sync, never at create() time.
+                const { visible, snapshotAllowed } = impairEntries(
+                  entries,
+                  sourceId,
+                  (entry) => entry.externalId,
+                );
+                const snapshotIds = snapshotAllowed
+                  ? visible.map((entry) => entry.externalId)
+                  : undefined;
+                const { batch, newCursor, hasMore, isFinalPage } = pageFromFixture(visible, cursor);
+                return {
+                  analytics: {
+                    tableName: GOOGLE_CALENDAR_SCHEMA.tableName,
+                    records: batch.map((entry) => mapEventRecord(entry, String(sourceAccount))),
+                    schema: GOOGLE_CALENDAR_SCHEMA,
+                    presentIds: isFinalPage ? snapshotIds : undefined,
+                  },
+                  documents: batch.map((entry) => mapEvent(entry, context)),
+                  cursor: newCursor,
+                  hasMore,
+                  presentExternalIds: isFinalPage ? snapshotIds : undefined,
+                };
+              },
             },
-            async syncStructured(
-              cursor: SynthCursor | null,
-            ): Promise<StructuredSyncResult<SynthCursor>> {
-              // Resolved per sync, never at create() time.
-              const { visible, snapshotAllowed } = impairEntries(
-                entries,
-                sourceId,
-                (entry) => entry.externalId,
-              );
-              const snapshotIds = snapshotAllowed
-                ? visible.map((entry) => entry.externalId)
-                : undefined;
-              const { batch, newCursor, hasMore, isFinalPage } = pageFromFixture(visible, cursor);
-              return {
-                analytics: {
-                  tableName: GOOGLE_CALENDAR_SCHEMA.tableName,
-                  records: batch.map((entry) => mapEventRecord(entry, String(sourceAccount))),
-                  schema: GOOGLE_CALENDAR_SCHEMA,
-                  presentIds: isFinalPage ? snapshotIds : undefined,
-                },
-                documents: batch.map((entry) => mapEvent(entry, context)),
-                cursor: newCursor,
-                hasMore,
-                presentExternalIds: isFinalPage ? snapshotIds : undefined,
-              };
-            },
-          };
+            { [GOOGLE_CALENDAR_FIELD]: () => eventCalendarItems(entries) },
+          );
         },
       };
     }

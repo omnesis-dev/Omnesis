@@ -26,6 +26,17 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
  */
 export const GMAIL_OUTPUT_REVISION = 2;
 
+/**
+ * The output revision from which a Google Calendar event names its organizer
+ * and guests by lowercased address and says when Google left guests out.
+ * Every stored event already carries the id of its calendar, so the calendar
+ * filter reads records of any revision.
+ */
+export const GOOGLE_CALENDAR_OUTPUT_REVISION = 2;
+
+/** Profile path of the calendar a Google Calendar event belongs to. */
+export const GOOGLE_CALENDAR_FIELD = "extra.calendarId";
+
 /** The output revision from which a Drive record carries its folder ids. */
 export const GOOGLE_DRIVE_OUTPUT_REVISION = 2;
 
@@ -312,6 +323,21 @@ export const googleCalendarDocumentEventProfile: DocumentEventProfile = {
       allowedValues: ["default", "public", "private", "confidential"],
     },
     {
+      path: GOOGLE_CALENDAR_FIELD,
+      type: "string",
+      description:
+        "Google's own id for the calendar the event lives on: an address for a person's calendar, an opaque id for a secondary or subscribed one. An id stays the same when its calendar is renamed. The name is in `calendarName`.",
+      // A person's primary calendar has their address as its id.
+      identifiesPeople: true,
+      filter: {
+        capability: "membership",
+        minVersion: 0,
+        scope: "global",
+        noun: { one: "calendar", many: "calendars" },
+        picker: "search",
+      },
+    },
+    {
       path: "extra.calendarName",
       type: "string",
       // A primary calendar is named after its owner's address, and a calendar
@@ -328,6 +354,14 @@ export const googleCalendarDocumentEventProfile: DocumentEventProfile = {
         "Location text exactly as entered on the event: a room, a street address, or a meeting link. Absent when the event has none.",
     },
   ],
+  // An event involves its organizer and its guests, each by address. When
+  // Google leaves guests out of an event, the record lists one attendee with
+  // no address, so a filter treats who the event involves as unknown.
+  personFilter: {
+    minVersion: GOOGLE_CALENDAR_OUTPUT_REVISION,
+    roles: ["author", "attendee"],
+    identifiers: ["email", "domain"],
+  },
 };
 
 /**

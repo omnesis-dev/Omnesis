@@ -88,8 +88,11 @@
     }
   },
   "google-calendar": {
-    "revision": 1,
-    "filters": {}
+    "revision": 2,
+    "filters": {
+      "extra.calendarId": 0,
+      "people": 2
+    }
   },
   "google-contacts": {
     "revision": 1,

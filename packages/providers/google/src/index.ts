@@ -24,6 +24,8 @@ import { googleCredentialsSpec } from "./credentials-spec.js";
 import { googleBrokerSpec, type GoogleBrokerPurpose } from "./broker.js";
 import {
   GMAIL_OUTPUT_REVISION,
+  GOOGLE_CALENDAR_FIELD,
+  GOOGLE_CALENDAR_OUTPUT_REVISION,
   GOOGLE_DRIVE_OUTPUT_REVISION,
   gmailDocumentEventProfile,
   googleCalendarDocumentEventProfile,
@@ -58,6 +60,7 @@ export {
   gmailListedLabelIds,
   gmailRecordLabelIds,
 } from "./gmail-labels.js";
+export { GOOGLE_CALENDAR_FIELD } from "./document-event-profiles.js";
 export {
   DRIVE_FOLDERS_FIELD,
   driveFolderItems,
@@ -279,7 +282,7 @@ export default defineProvider<GoogleContext>({
         url: googleCalendarIconUrl,
       },
       contract: {
-        outputRevision: 1,
+        outputRevision: GOOGLE_CALENDAR_OUTPUT_REVISION,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
@@ -291,6 +294,7 @@ export default defineProvider<GoogleContext>({
         requires: ["state-envelope"],
       },
       documentEventProfile: googleCalendarDocumentEventProfile,
+      resyncCost: "This reads every event on every calendar again from Google.",
       async create(_options, ctx) {
         const source = new GoogleCalendarSource(
           authFor(ctx, "calendar"),
@@ -299,11 +303,14 @@ export default defineProvider<GoogleContext>({
         );
         // Event documents sync alongside the analytics dual-push: a
         // `google_calendar_events` table and the synthesized doc↔row edge.
-        return {
-          sync: (cursor) => source.sync(cursor),
-          syncStructured: (cursor) => source.syncStructured(cursor),
-          analyticsSchemas: source.analyticsSchemas,
-        };
+        return withFilterLists(
+          {
+            sync: (cursor) => source.sync(cursor),
+            syncStructured: (cursor) => source.syncStructured(cursor),
+            analyticsSchemas: source.analyticsSchemas,
+          },
+          { [GOOGLE_CALENDAR_FIELD]: () => source.listCalendarItems() },
+        );
       },
     },
     {
