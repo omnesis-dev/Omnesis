@@ -18,6 +18,9 @@
  * anchor is re-minted.
  */
 
+import { createHash, randomUUID } from "node:crypto";
+import { assertNever, createLogger } from "@omnesis/core";
+import { refusalSentence, type RefusalCode } from "@omnesis/watch";
 import {
   ownsWatchLifecycle,
   watchCompileEstimateIds,
@@ -25,9 +28,6 @@ import {
   type WatchLifecycleInstructions,
   type WatchLifecycleState,
 } from "../mcp/events/lifecycle.js";
-import { createHash, randomUUID } from "node:crypto";
-import { assertNever, createLogger } from "@omnesis/core";
-import { refusalSentence, type RefusalCode } from "@omnesis/watch";
 import { lastAnchorsOwnedBy, wakeDelivery, type AnchorRow } from "../watch/anchors.js";
 import { isSpentAnchorStatus, isStandingAnchorStatus } from "../watch/anchor-order.js";
 import { ANCHOR_CONNECTION_GONE_NOTE, isUnarmedNote, stoppedCause } from "../watch/health.js";
@@ -231,6 +231,16 @@ export class ConnectionWatchError extends Error {
     super(message);
   }
 }
+
+/** An instruction change waiting for the owner, as a watch row names it. */
+export interface WatchInstructionsChangeRef {
+  readonly id: string;
+  /** ISO time the agent asked. */
+  readonly requestedAt: string;
+}
+
+/** What the owner did to a connection's watch. */
+export type OwnerWatchChange = "paused" | "resumed" | "instructions";
 
 /** What waits for the owner's decision across Watches. */
 export interface OwnerPendingDecisions {
@@ -1087,13 +1097,12 @@ export class ConnectionWatchService {
       );
     }
     if (paused) {
-      const outcome = await pauses.pause(watchId, "agent");
-      // Omnesis holds it for another reason, which a pause does not replace:
-      // the record keeps the agent's wish, so the watch stays quiet once that
-      // hold lifts, until the sweep moves the pause onto the watch.
-      if (outcome === "stopped" && anchor.status === "active") {
-        await this.setAnchorStatus(keeper, anchor, "paused");
-      }
+      await pauses.pause(watchId, "agent");
+      // The record carries the agent's pause too: a gateway that reads the
+      // pause from the record alone still sees it, and where Omnesis holds the
+      // watch for another reason the record keeps the agent's wish once that
+      // hold lifts.
+      if (anchor.status === "active") await this.setAnchorStatus(keeper, anchor, "paused");
     } else {
       if (pausedBy(watch) === "owner") {
         throw new ConnectionWatchError(
@@ -1101,7 +1110,7 @@ export class ConnectionWatchService {
           "The user paused this watch in Omnesis; only they can resume it.",
         );
       }
-      // A record paused by an older gateway carries the pause there.
+      // The record carries the agent's pause beside the watch's.
       if (anchor.status === "paused") await this.setAnchorStatus(keeper, anchor, "active");
       const outcome = await pauses.resume(watchId, "agent");
       if (outcome === "owner-paused") {
@@ -1142,19 +1151,22 @@ export class ConnectionWatchService {
    * or decided a change of its instructions — from any surface: tell the
    * agent that keeps it. A watch no connection keeps has nobody to tell.
    */
-  async ownerChanged(watchId: string): Promise<void> {
+  async ownerChanged(watchId: string, change: OwnerWatchChange): Promise<void> {
     const keeper = this.keeperOf(watchId);
     const watch = this.deps.definitions.get(watchId);
     if (!keeper || !watch) return;
-    // A watch the owner runs again runs for its agent too, even where an
-    // older gateway held the agent's pause on its record.
-    const anchor = watch.status === "active" ? this.records(keeper).get(watchId) : undefined;
-    if (anchor?.status === "paused") await this.setAnchorStatus(keeper, anchor, "active");
+    // The owner resuming a watch resumes it for its agent too, so the agent's
+    // pause its record carries is lifted with it. Any other change leaves the
+    // record as it is.
+    if (change === "resumed" && watch.status === "active") {
+      const anchor = this.records(keeper).get(watchId);
+      if (anchor?.status === "paused") await this.setAnchorStatus(keeper, anchor, "active");
+    }
     await this.publishLifecycle(keeper, watch);
   }
 
   /** Instruction changes waiting for the owner, by watch, for the owner's list and pages. */
-  ownerInstructionChanges(): Map<string, { id: string; requestedAt: string }> {
+  ownerInstructionChanges(): Map<string, WatchInstructionsChangeRef> {
     const rows = this.deps.db
       .prepare<[], { watch_id: string; change_id: string; change_requested_at: number }>(
         `SELECT watch_id, change_id, change_requested_at FROM watch_instructions
@@ -1290,14 +1302,23 @@ export class ConnectionWatchService {
       "decidable",
       limit,
     );
+    // Only an approval for a watch is a decision about Watches; other
+    // subscriptions wait on the owner elsewhere.
+    let newWatches = 0;
     for (const approval of approvals) {
       const plan = getSubscriptionCompiledPlan(
         this.deps.db,
         approval.subscriptionId,
         approval.revision,
       );
-      if (plan && isWatchV2Plan(plan)) watchIds.add(plan.predicate.watchId);
+      if (plan && isWatchV2Plan(plan)) {
+        newWatches += 1;
+        watchIds.add(plan.predicate.watchId);
+      }
     }
+    // A change on a watch whose connection or keeper is gone cannot be
+    // decided; the sweep forgets it.
+    const now = this.now();
     const changes = this.deps.db
       .prepare<[number], { watch_id: string }>(
         "SELECT watch_id FROM watch_instructions WHERE change_id IS NOT NULL ORDER BY watch_id LIMIT ?",
@@ -1306,12 +1327,18 @@ export class ConnectionWatchService {
       .map((row) => row.watch_id)
       .filter((watchId) => {
         const watch = this.deps.definitions.get(watchId);
-        return watch !== null && watch !== undefined && watch.status !== "retired";
+        if (!watch || watch.status === "retired") return false;
+        const keeper = this.keeperOf(watchId);
+        return (
+          keeper !== null &&
+          connectionGrantLive(this.deps.db, keeper.grantId, now) &&
+          watchKeeperLive(this.deps.db, keeper.grantId, keeper.agent, now)
+        );
       });
     for (const watchId of changes) watchIds.add(watchId);
     return {
-      total: approvals.length + changes.length,
-      newWatches: approvals.length,
+      total: newWatches + changes.length,
+      newWatches,
       instructionChanges: changes.length,
       watchIds: [...watchIds],
     };
@@ -1765,8 +1792,9 @@ export class ConnectionWatchService {
     const holds: string[] = [];
     const resumes: Array<{ keeper: WatchKeeper; watch: StoredWatch }> = [];
     // Records an agent paused while the pause lived on the record alone. The
-    // watch kept matching then; the pause moves onto the watch.
-    const recordPauses: Array<{ keeper: WatchKeeper; anchor: AnchorRow }> = [];
+    // watch kept matching then; the pause is copied onto the watch, and the
+    // record keeps it too.
+    const recordPauses: Array<{ anchor: AnchorRow }> = [];
     const recordsOf = new Map<string, Map<string, AnchorRow>>();
     for (const watch of this.deps.definitions.list()) {
       const declared = wakeDelivery(watch.dsl);
@@ -1791,7 +1819,7 @@ export class ConnectionWatchService {
           recordsOf.set(key, records);
         }
         const anchor = records.get(watch.id);
-        if (anchor?.status === "paused") recordPauses.push({ keeper, anchor });
+        if (anchor?.status === "paused") recordPauses.push({ anchor });
       } else if (
         state === "live" &&
         watch.status === "paused" &&
@@ -1838,11 +1866,9 @@ export class ConnectionWatchService {
         );
       }
     }
-    for (const { keeper, anchor } of recordPauses) {
+    for (const { anchor } of recordPauses) {
       try {
-        if ((await this.deps.pauses?.pause(anchor.watchId, "agent")) === "paused") {
-          await this.setAnchorStatus(keeper, anchor, "active");
-        }
+        await this.deps.pauses?.pause(anchor.watchId, "agent");
       } catch (error) {
         log.warn(
           `could not move the pause of watch ${anchor.watchId} onto the watch: ${

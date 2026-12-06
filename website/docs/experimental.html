@@ -3167,8 +3167,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           that changed on its surface, and shows validation diagnostics inline if it no longer
           holds), use <strong>Re-stamp all</strong> on the Watches list, or run
           <code>omnesis watch restamp</code> to re-validate every watch and resume the ones that
-          still hold. This happens when the new data arrives, which can be hours or days after an
-          update.
+          still hold; a watch you or its agent paused on purpose stays paused. This happens when the
+          new data arrives, which can be hours or days after an update.
         </p>
         <p>
           A gateway that is stopping refuses new compiles with a 503 and gives running ones a short
@@ -3743,13 +3743,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <code>omnesis watch report</code> puts every stopped watch in one bucket:
           <code>drifted</code> (your sources changed under it: rewrite it, or
           <code>restamp</code> after review), <code>failed</code> (a node threw),
-          <code>held</code> (someone paused it) or <code>retired</code> (it finished, by its horizon
-          or a <code>once_ever</code> firing). A failed watch names the failure class:
-          <code>query</code> (its own SQL), <code>provider</code> (the judge or recall backend),
-          <code>budget</code> (one event needed more off-host rounds than allowed) or
-          <code>internal</code> (a defect). The failing event is retried on every pass, so the watch
-          stays stopped until you act; the message itself is in the trace, not in the status note,
-          because it can quote corpus content.
+          <code>held</code> (stopped and waiting for you) or <code>retired</code> (it finished, by
+          its horizon or a <code>once_ever</code> firing). A watch you or its agent paused on
+          purpose is not stopped: the report counts it separately as <code>paused</code> and raises
+          no alarm. A failed watch names the failure class: <code>query</code> (its own SQL),
+          <code>provider</code> (the judge or recall backend), <code>budget</code> (one event needed
+          more off-host rounds than allowed) or <code>internal</code> (a defect). The failing event
+          is retried on every pass, so the watch stays stopped until you act; the message itself is
+          in the trace, not in the status note, because it can quote corpus content.
         </p>
 
         <h3 id="watch-stopping">Pausing, resuming and removing</h3>

@@ -2920,9 +2920,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       testRoute: async (id) => (connectionWatches ? connectionWatches.ownerTestRoute(id) : null),
       reactivate: (id) => watchV2Engine.reactivate(id),
       pauses,
-      ownerChanged: async (id) => {
+      ownerChanged: async (id, change) => {
         portalSignals.publish("watches");
-        await connectionWatches?.ownerChanged(id);
+        await connectionWatches?.ownerChanged(id, change);
       },
       instructionChanges: () => connectionWatches?.ownerInstructionChanges() ?? new Map(),
       pendingDecisions: () =>

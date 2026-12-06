@@ -2259,7 +2259,7 @@ export function createServer(
       onDecided: (watchId) => {
         portalSignals.publish("watches");
         void connectionWatches()
-          ?.ownerChanged(watchId)
+          ?.ownerChanged(watchId, "instructions")
           .catch((error: unknown) => {
             log.warn(
               `Could not publish watch lifecycle: ${error instanceof Error ? error.message : String(error)}`,

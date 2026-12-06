@@ -47,11 +47,11 @@ const WATCH_LEDGER_PREDICATE =
   "e.event_type = 'mcp-tool-invoked' AND json_extract(e.detail, '$.capability') = 'watches'";
 
 /**
- * The watch audit rows this page reads, matched by the partial index
- * `idx_subscription_audit_firing_outcomes` so the read never walks the rest of
- * the trail.
+ * The predicate of the partial index `idx_subscription_audit_firing_outcomes`,
+ * stated in the query so SQLite reads through that index rather than walking
+ * the whole trail; the query narrows it to the follow-ups this page lists.
  */
-const FIRING_OUTCOME_PREDICATE = "a.event_type IN ('firing_handled', 'firing_followed_up')";
+const FIRING_OUTCOME_INDEX_TERM = "a.event_type IN ('firing_handled', 'firing_followed_up')";
 
 /**
  * The calls this page leaves out: `get_watch_ticket` is the Claude Code
@@ -135,11 +135,7 @@ export type WatchAgentActivity =
   | {
       id: string;
       at: number;
-      /**
-       * `followed_up`: no agent asked Omnesis about the firing, and the owner
-       * was told, for `reason`. `handled` is kept in the type for readers of an
-       * older page; this page no longer lists it.
-       */
+      /** No agent asked Omnesis about the firing, and the owner was told, for `reason`. */
       kind: "outcome";
       connection: WatchActivityConnection;
       outcome: WatchFiringOutcome;
@@ -164,7 +160,7 @@ export type WatchAgentActivity =
 export type WatchOwnerDecision = "instructions_approved" | "instructions_kept";
 
 /** What became of a firing after it was sent, in the activity timeline. */
-export type WatchFiringOutcome = "handled" | "followed_up";
+export type WatchFiringOutcome = "followed_up";
 
 export interface WatchActivityCursor {
   at: number;
@@ -299,7 +295,7 @@ export function listWatchAgentActivity(
                 json_extract(a.payload_json, '$.reason') AS reason, NULL AS channel
            FROM subscription_audit_events a
            JOIN mcp_events ev ON ev.firing_id = a.firing_id
-          WHERE ${FIRING_OUTCOME_PREDICATE}
+          WHERE ${FIRING_OUTCOME_INDEX_TERM}
             AND a.event_type = 'firing_followed_up'
             ${after ? "AND (a.created_at < @afterAt OR (a.created_at = @afterAt AND a.id < @afterId))" : ""}
           ORDER BY a.created_at DESC, a.id DESC
@@ -386,7 +382,7 @@ function activityFromRow(
       at: row.at,
       kind: "outcome",
       connection,
-      outcome: row.event_type === "firing_handled" ? "handled" : "followed_up",
+      outcome: "followed_up",
       reason:
         row.reason === "no_route" ||
         row.reason === "gave_up" ||

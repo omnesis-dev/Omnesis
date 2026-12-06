@@ -128,16 +128,6 @@ export function watchActivityDisplay(item) {
         }
       : null;
   if (item?.kind === "outcome") {
-    // Pages from an older gateway still list an agent asking about a firing
-    // here; a newer one leaves it to that question's Answer row.
-    if (item.outcome === "handled") {
-      return {
-        sentence: name ? `${agent} asked Omnesis about ${name} firing` : `${agent} asked Omnesis about a firing`,
-        chip: { label: "Handled", tone: "released" },
-        detail: null,
-        link: firingLink,
-      };
-    }
     return {
       sentence: name ? `Omnesis told you ${name} fired and no agent handled it` : "Omnesis told you no agent handled a firing",
       chip: { label: "Not handled", tone: "review" },

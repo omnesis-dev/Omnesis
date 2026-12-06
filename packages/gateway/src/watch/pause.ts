@@ -20,12 +20,11 @@
  * keeps its own recovery.
  */
 
-import { HELD_BY_OPERATOR } from "./health.js";
+import { HELD_BY_OPERATOR, PAUSED_BY_AGENT } from "./health.js";
 import type { WatchDefinitionStore, WatchStatus } from "./definitions.js";
 import type { WriteLease } from "./write-lease.js";
 
-/** The note a watch carries when the agent that keeps it paused it. */
-export const PAUSED_BY_AGENT = "paused by the agent that keeps it";
+export { PAUSED_BY_AGENT };
 
 /** The note a watch carries when its owner paused it. */
 export const PAUSED_BY_OWNER = HELD_BY_OPERATOR;

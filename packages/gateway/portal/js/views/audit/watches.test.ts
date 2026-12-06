@@ -170,25 +170,6 @@ describe("the owner's decision on an instruction change", () => {
 });
 
 describe("what became of a firing", () => {
-  test("an agent asking about it is handled, and links the firing", () => {
-    expect(
-      watchActivityDisplay({
-        kind: "outcome",
-        outcome: "handled",
-        reason: null,
-        connection,
-        watchId: "w1",
-        firingId: "sf_1",
-        subscriptionId: "sub_1",
-        watch: { watchId: "w1", condition: "A parcel ships", label: "Parcel" },
-      }),
-    ).toMatchObject({
-      sentence: "Assistant asked Omnesis about “Parcel” firing",
-      chip: { label: "Handled" },
-      link: { href: "/portal/watches/sub_1/firings/sf_1" },
-    });
-  });
-
   test("the owner being told says why", () => {
     expect(
       watchActivityDisplay({

@@ -44,11 +44,11 @@ import { WatchJournalStore } from "../../watch/store.js";
 import { WriteLease } from "../../watch/write-lease.js";
 import { getPersonNames } from "../../data/repositories/PersonRepository.js";
 import { watchDisclosure, watchDisclosureSummaries } from "../../watch/disclosure.js";
+import { PAUSED_BY_AGENT, PAUSED_BY_OWNER, watchPauses } from "../../watch/pause.js";
 import type { WatchLiveState, FailureClass } from "@omnesis/watch";
 import type { WatchStateResult } from "../../watch/engine-host.js";
 import type { PreviewWatchRequest, PreviewWatchResult } from "../../watch/authoring.js";
 import type { WatchV2RoutesDeps, WatchWorkflowOutcome } from "./watch.js";
-import { PAUSED_BY_AGENT, PAUSED_BY_OWNER, watchPauses } from "../../watch/pause.js";
 import type { EncryptedSqliteDatabase } from "../../sqlite-encryption.js";
 
 type Db = Database.Database;
@@ -67,6 +67,7 @@ let forgotten: string[];
 let reactivated: string[];
 let skippedToHead: string[];
 let ownerChanges: string[];
+let ownerChangeKinds: string[];
 /** The watch an instruction change waits on, if any. */
 let changeWaitsOn: string | null;
 let skipRequests: string[];
@@ -215,6 +216,7 @@ beforeEach(() => {
   reactivated = [];
   skippedToHead = [];
   ownerChanges = [];
+  ownerChangeKinds = [];
   changeWaitsOn = null;
   recordedFirings = [];
   recordedWorkflows = new Map();
@@ -312,8 +314,9 @@ beforeEach(() => {
       reactivate: (id) => reactivated.push(id),
       skipToHead: (id) => skippedToHead.push(id),
     }),
-    ownerChanged: (id) => {
+    ownerChanged: (id, change) => {
       ownerChanges.push(id);
+      ownerChangeKinds.push(change);
       return Promise.resolve();
     },
     instructionChanges: () =>
@@ -1386,6 +1389,59 @@ describe("holding and resuming", () => {
     expect(await res.text()).toContain("nothing a skip can move it past");
   });
 
+  test("resumes a watch paused on purpose from now, like the owner's resume", async () => {
+    for (const note of [PAUSED_BY_OWNER, PAUSED_BY_AGENT]) {
+      const id = await addWatch();
+      definitions.setStatus(id, "paused", note);
+      skippedToHead = [];
+      ownerChangeKinds = [];
+
+      const res = await req(`/admin/watch/watches/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "active" }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(definitions.get(id)).toMatchObject({ status: "active", note: null });
+      expect(skippedToHead, `a resume of a pause (${note}) read what arrived meanwhile`).toEqual([
+        id,
+      ]);
+      expect(ownerChangeKinds).toEqual(["resumed"]);
+    }
+  });
+
+  test("pauses a running watch as its owner, taking over the agent's pause", async () => {
+    const id = await addWatch();
+    const res = await req(`/admin/watch/watches/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "paused" }),
+    });
+    expect(res.status).toBe(200);
+    expect(definitions.get(id)).toMatchObject({ status: "paused", note: PAUSED_BY_OWNER });
+    expect(ownerChangeKinds).toEqual(["paused"]);
+
+    const agents = await addWatch();
+    definitions.setStatus(agents, "paused", PAUSED_BY_AGENT);
+    await req(`/admin/watch/watches/${agents}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "paused" }),
+    });
+    expect(definitions.get(agents)).toMatchObject({ status: "paused", note: PAUSED_BY_OWNER });
+  });
+
+  test("resumes a watch Omnesis stopped for a fault without moving it to the head", async () => {
+    const id = await addWatch();
+    definitions.setStatus(id, "paused", "drift: unknown-field:fictional_metric");
+    const res = await req(`/admin/watch/watches/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "active" }),
+    });
+    expect(res.status).toBe(200);
+    expect(definitions.get(id)).toMatchObject({ status: "active", note: null });
+    expect(reactivated).toEqual([id]);
+    expect(skippedToHead).toEqual([]);
+  });
+
   test("refuses a skip on a pause, which has nothing to skip", async () => {
     const id = await addWatch();
     const res = await req(`/admin/watch/watches/${id}`, {
@@ -1895,6 +1951,19 @@ describe("re-stamping after the ontology moves", () => {
     expect(
       (after.dsl as { watch: { ontology_fingerprint: string } }).watch.ontology_fingerprint,
     ).toBe(body.fingerprint);
+  });
+
+  test("re-stamps a watch paused on purpose but leaves it paused", async () => {
+    for (const note of [PAUSED_BY_OWNER, PAUSED_BY_AGENT]) {
+      const id = await addStale(`paused-${note === PAUSED_BY_OWNER ? "owner" : "agent"}`);
+      definitions.setStatus(id, "paused", note);
+      reactivated = [];
+
+      expect((await req("/admin/watch/restamp", { method: "POST" })).status).toBe(200);
+
+      expect(definitions.get(id)).toMatchObject({ status: "paused", note });
+      expect(reactivated).not.toContain(id);
+    }
   });
 
   test("refuses a watch that no longer validates, and leaves it alone", async () => {

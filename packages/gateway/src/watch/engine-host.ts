@@ -1353,7 +1353,11 @@ export class WatchEngineHost {
           body,
           authoredCopy: authored,
           condition: watch.nl_query?.replace(/\s+/g, " ").trim() || stored.name,
-          firedAt: this.deps.journal.observedAtOf(firing.seq) ?? firing.firedAt,
+          // When the change was noticed, which is when the watch spoke; the
+          // subject's own time can be months earlier.
+          firedAt:
+            this.state.firingNoticedAt(stored.id, firing.seq, firing.nodeId, firing.keyHash) ??
+            firing.firedAt,
           ...(watch.delivery.kind === "mcp-event" && watch.delivery.label !== undefined
             ? { label: watch.delivery.label }
             : {}),
