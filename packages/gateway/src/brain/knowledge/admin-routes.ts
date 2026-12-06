@@ -99,9 +99,9 @@ export function mountKnowledgeAdminRoutes(
       }),
     );
   });
-  app.get("/admin/brain/knowledge/status", scope.admin(), (c) => {
+  app.get("/admin/brain/knowledge/status", scope.admin(), async (c) => {
     requireVisible();
-    return c.json(query.status());
+    return c.json(await query.statusSnapshot());
   });
   app.get("/admin/brain/knowledge/batches", scope.admin(), (c) => {
     requireVisible();

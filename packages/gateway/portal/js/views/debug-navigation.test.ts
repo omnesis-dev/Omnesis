@@ -215,3 +215,21 @@ describe("contextual Debug navigation", () => {
     }
   });
 });
+
+
+it("returns to the overview through the parent breadcrumb", async () => {
+  const dom = parseHTML("<html><body><main></main></body></html>");
+  vi.stubGlobal("document", dom.document);
+  vi.stubGlobal("window", dom.window);
+  const root = dom.document.querySelector("main") as unknown as HTMLElement;
+  try {
+    await act(async () => render(h(DebugNavigation, { experimental: true, tab: "brain", cognitionTab: "runs" }), root));
+    const parent = root.querySelector<HTMLAnchorElement>(".debug-location a")!;
+    expect(parent.getAttribute("href")).toBe("/portal/debug/brain/overview");
+    await act(async () => { parent.dispatchEvent(new window.Event("click", { bubbles: true, cancelable: true })); });
+    expect(routing.navigate).toHaveBeenCalledWith("/portal/debug/brain/overview");
+  } finally {
+    await act(() => render(null, root));
+    vi.unstubAllGlobals();
+  }
+});
