@@ -8,7 +8,8 @@ import Foundation
 import SwiftUI
 import XCTest
 
-/// A long gateway Search message at the declared Library minimum, served over owned HTTP in both appearances.
+/// A very long gateway Search error at the declared Library minimum, served over owned HTTP in both appearances:
+/// the page shows only one plain sentence, and the query field and Search button stay in the window.
 @MainActor
 final class DesktopSearchLongErrorLayoutTests: XCTestCase {
     private struct Root: View {
@@ -29,10 +30,6 @@ final class DesktopSearchLongErrorLayoutTests: XCTestCase {
         throw URLError(.timedOut)
     }
 
-    private func descendants(_ view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap { descendants($0) }
-    }
-
     private func control(
         _ fixture: ScriptedAgentFixture, path: String, session: URLSession, routes: [String: Any]? = nil
     ) async throws
@@ -50,33 +47,6 @@ final class DesktopSearchLongErrorLayoutTests: XCTestCase {
         return path == "fixture-context-status" ? try XCTUnwrap(body["requests"] as? [[String: Any]]) : []
     }
 
-    private func settle(_ scroll: NSScrollView) async throws {
-        var previous: NSRect?, stable = 0
-        try await wait {
-            guard let document = scroll.documentView, scroll.contentView.bounds.height > 0,
-                  document.bounds.height > 0 else { return false }
-            let current = document.bounds
-            if current == previous { stable += 1 } else { stable = 0 }
-            previous = current
-            return stable >= 3
-        }
-    }
-
-    private func scroll(_ scroll: NSScrollView, toEnd: Bool, pixel: CGFloat) async throws {
-        let document = try XCTUnwrap(scroll.documentView)
-        let overflow = max(0, document.bounds.height - scroll.contentView.bounds.height)
-        let top = document.isFlipped ? document.bounds.minY : document.bounds.minY + overflow
-        let bottom = document.isFlipped ? document.bounds.minY + overflow : document.bounds.minY
-        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.origin.x, y: toEnd ? bottom : top))
-        scroll.reflectScrolledClipView(scroll.contentView)
-        try await settle(scroll)
-        XCTAssertEqual(scroll.contentView.bounds.origin.y, toEnd ? bottom : top, accuracy: pixel)
-    }
-
-    private func viewport(_ scroll: NSScrollView, window: NSWindow) -> NSRect {
-        window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil))
-    }
-
     private func assertFits(
         _ frame: NSRect, in container: NSRect, pixel: CGFloat, _ what: String,
         file: StaticString = #filePath, line: UInt = #line
@@ -90,7 +60,7 @@ final class DesktopSearchLongErrorLayoutTests: XCTestCase {
         )
     }
 
-    func testLongGatewaySearchMessageScrollsOnItsOwnWhileQueryAndSearchStayInTheWindow() async throws {
+    func testLongGatewaySearchErrorShowsOnlyThePlainSentenceWhileQueryAndSearchStayInTheWindow() async throws {
         let fixture = try await ScriptedAgentFixture.start(scriptName: "api-context-fixture.mjs")
         defer { fixture.stop() }
         let session = URLSession(configuration: .ephemeral)
@@ -99,6 +69,7 @@ final class DesktopSearchLongErrorLayoutTests: XCTestCase {
             "Invented guidance line \($0) of 40: the fictional notes index is checking its keyword shards, " +
                 "and search will answer again once that check has finished."
         }.joined(separator: "\n")
+        let fallback = "Search could not finish. Try again."
         let connection = try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
             "url": fixture.url.absoluteString, "token": "gui-fixture-token",
         ]))
@@ -127,54 +98,28 @@ final class DesktopSearchLongErrorLayoutTests: XCTestCase {
                 try DesktopAccessibilityDriver.press("library-search-submit", in: hosting)
                 try await self.wait {
                     let shown = try? DesktopAccessibilityDriver.element("library-search-error", in: hosting)
-                    return (shown?.accessibilityTextValue() ?? shown?.accessibilityLabel()) == message &&
+                    return (shown?.accessibilityTextValue() ?? shown?.accessibilityLabel()) == fallback &&
                         (try? DesktopAccessibilityDriver.element("library-search-submit", in: hosting).isAccessibilityEnabled()) == true
                 }
                 let requests = try await self.control(fixture, path: "fixture-context-status", session: session)
                 XCTAssertEqual(requests.count, sent + 1, "One press sends exactly one search")
                 XCTAssertEqual((requests.last?["body"] as? [String: Any])?["text"] as? String, query)
-
-                let scrolls = self.descendants(hosting).compactMap { $0 as? NSScrollView }.filter {
-                    $0.window === window && !$0.isHiddenOrHasHiddenAncestor
-                }
-                XCTAssertEqual(scrolls.count, 1, "The error owns the only scrolling surface; no empty results list remains")
-                let scroll = try XCTUnwrap(scrolls.first)
-                try await self.settle(scroll)
-                let document = try XCTUnwrap(scroll.documentView)
-                XCTAssertGreaterThan(document.bounds.height, scroll.contentView.bounds.height + pixel, "The message overflows")
-                XCTAssertLessThanOrEqual(document.bounds.width, scroll.contentView.bounds.width + pixel, "Text wraps")
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Invented guidance line", in: hosting),
+                               "The library's own wording never reaches the page")
 
                 let input = try DesktopAccessibilityDriver.element("library-search-input", in: hosting)
                 let submit = try DesktopAccessibilityDriver.element("library-search-submit", in: hosting)
-                let inputFrame = input.accessibilityFrame(), submitFrame = submit.accessibilityFrame()
+                let error = try DesktopAccessibilityDriver.element("library-search-error", in: hosting)
+                let inputFrame = input.accessibilityFrame(), errorFrame = error.accessibilityFrame()
                 self.assertFits(inputFrame, in: window.frame, pixel: pixel, "The query field")
-                self.assertFits(submitFrame, in: window.frame, pixel: pixel, "The Search button")
+                self.assertFits(submit.accessibilityFrame(), in: window.frame, pixel: pixel, "The Search button")
+                self.assertFits(errorFrame, in: window.frame, pixel: pixel, "The error sentence")
+                XCTAssertLessThanOrEqual(errorFrame.maxY, inputFrame.minY + pixel, "The error sits below the query field")
                 XCTAssertEqual(input.accessibilityTextValue(), query)
-
-                try await self.scroll(scroll, toEnd: false, pixel: pixel)
-                let start = self.viewport(scroll, window: window)
-                let errorTop = try DesktopAccessibilityDriver.element("library-search-error", in: hosting).accessibilityFrame()
-                XCTAssertGreaterThan(errorTop.height, start.height, "The complete message is taller than its viewport")
-                XCTAssertLessThanOrEqual(errorTop.maxY, start.maxY + pixel, "The message starts inside the viewport")
-                XCTAssertGreaterThan(errorTop.maxY, start.minY)
-                XCTAssertLessThanOrEqual(start.maxY, inputFrame.minY + pixel, "The message sits below the query field")
-
-                try await self.scroll(scroll, toEnd: true, pixel: pixel)
-                let end = self.viewport(scroll, window: window)
-                let errorEnd = try DesktopAccessibilityDriver.element("library-search-error", in: hosting).accessibilityFrame()
-                XCTAssertGreaterThanOrEqual(errorEnd.minY, end.minY - pixel, "The message's end is reachable")
-                XCTAssertLessThan(errorEnd.minY, end.maxY)
-                XCTAssertEqual(input.accessibilityFrame(), inputFrame, "The query field stays put while the message scrolls")
-                XCTAssertEqual(submit.accessibilityFrame(), submitFrame, "The Search button stays put while the message scrolls")
-                // Geometry is measured before any capture, so a capture refused by the session still
-                // leaves the layout evidence; the visual review then needs both captured ends.
-                try await self.scroll(scroll, toEnd: false, pixel: pixel)
+                // Geometry is measured before the capture, so a capture refused by the session still
+                // leaves the layout evidence.
                 try await DesktopSnapshotRenderer.captureOwnedWindow(
-                    window, output: output, name: "search-long-error-start", appearance: appearance, requireActive: true
-                )
-                try await self.scroll(scroll, toEnd: true, pixel: pixel)
-                try await DesktopSnapshotRenderer.captureOwnedWindow(
-                    window, output: output, name: "search-long-error-end", appearance: appearance, requireActive: true
+                    window, output: output, name: "search-long-error", appearance: appearance, requireActive: true
                 )
 
                 _ = try await self.control(fixture, path: "fixture-config", session: session, routes: [

@@ -312,6 +312,8 @@ final class DesktopSearchFailureTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let oldMessage = "The fictional previous library refused its search."
         let newMessage = "The fictional current library is checking its notes. Try again shortly."
+        // Neither library's own wording reaches the page; a failed search reads as this one sentence.
+        let fallback = "Search could not finish. Try again."
         begin(.oldConfigure)
         _ = try await control(first, path: "fixture-config", session: session, routes: [
             "POST /search": ["status": 500, "hold": true, "body": ["error": oldMessage]],
@@ -358,6 +360,7 @@ final class DesktopSearchFailureTests: XCTestCase {
             begin(.drainOld)
             await oldContext.drain()
             XCTAssertFalse(try DesktopAccessibilityDriver.contains(oldMessage, in: mounted.host))
+            XCTAssertFalse(try containsMessage(fallback, in: mounted), "The retired library's failure is never shown")
             let beforeCurrentSearch = try await control(second, path: "fixture-context-status", session: session)
             XCTAssertTrue(beforeCurrentSearch.isEmpty, "Replacing the context cannot submit the previous query")
             begin(.currentType)
@@ -370,9 +373,10 @@ final class DesktopSearchFailureTests: XCTestCase {
             begin(.currentPress)
             try DesktopAccessibilityDriver.press("library-search-submit", in: mounted.host)
             begin(.currentOutcome)
-            try await wait { self.fact((try? self.containsMessage(newMessage, in: mounted)) == true, .messagePresent) }
+            try await wait { self.fact((try? self.containsMessage(fallback, in: mounted)) == true, .messagePresent) }
             begin(.verify)
             XCTAssertFalse(try DesktopAccessibilityDriver.contains(oldMessage, in: mounted.host))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains(newMessage, in: mounted.host))
             XCTAssertTrue(mounted.store.apiContext === newContext && newContext.isCurrent)
             let oldRequests = try await control(first, path: "fixture-context-status", session: session)
             let newRequests = try await control(second, path: "fixture-context-status", session: session)
