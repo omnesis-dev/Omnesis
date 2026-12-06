@@ -97,6 +97,44 @@ final class DesktopSSELifetimeTests: XCTestCase {
         if let failure { throw failure }
     }
 
+    func testMissingAnswerModelIsNotAConnectionFailureAndTheStreamOpensOnceOneIsSet() async throws {
+        let fixture = try await ScriptedAgentFixture.start()
+        let chat = DesktopChat()
+        var owned: DesktopAPIContext?
+        let previous = DesktopActionRouter.shared.pending
+        DesktopActionRouter.shared.pending = nil
+        var failure: Error?
+        do {
+            try await fixture.setAgentEnabled(false)
+            let context = try context(fixture, id: 1)
+            owned = context
+            chat.attach(context.api, context: context)
+            try await wait { try await (fixture.status().eventRefusals ?? 0) >= 1 }
+            try await wait { chat.needsModel }
+            // Longer than the two-second reconnect delay: the refused stream is rechecked with the model.
+            try await Task.sleep(for: .seconds(3))
+            XCTAssertNil(chat.failure)
+            XCTAssertTrue(chat.needsModel)
+            let refused = try await fixture.status()
+            XCTAssertEqual(refused.eventRefusals, 1)
+            XCTAssertEqual(refused.streams, 0)
+            try await fixture.setAgentEnabled(true)
+            try await wait(seconds: 10) { try await fixture.status().streams == 1 }
+            XCTAssertFalse(chat.needsModel)
+            XCTAssertNil(chat.failure)
+            // The stream reopened only after the model check reported a usable model.
+            let opened = try await fixture.status()
+            XCTAssertEqual(opened.eventRefusals, 1)
+        } catch { failure = error }
+        owned?.invalidate()
+        await chat.stopAndJoin()
+        await owned?.drain()
+        fixture.writeEvidence(name: "sse-missing-model-status")
+        fixture.stop()
+        DesktopActionRouter.shared.pending = previous
+        if let failure { throw failure }
+    }
+
     private func context(_ fixture: ScriptedAgentFixture, id: UInt64, predecessor: DesktopAPIContext? = nil) throws -> DesktopAPIContext {
         let connection = try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
             "url": fixture.url.absoluteString, "token": "gui-fixture-token",
@@ -104,8 +142,8 @@ final class DesktopSSELifetimeTests: XCTestCase {
         return try DesktopAPIContext(api: DesktopAPI(connection: connection), id: id, predecessor: predecessor)
     }
 
-    private func wait(_ predicate: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
+    private func wait(seconds: Int = 5, _ predicate: () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < deadline {
             let ready = try await predicate()
             guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }

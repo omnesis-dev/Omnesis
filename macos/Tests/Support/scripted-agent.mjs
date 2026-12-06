@@ -13,7 +13,10 @@ let sends = 0,
   documentReads = 0,
   historyRequests = 0,
   unauthorized = 0,
+  eventRefusals = 0,
   sequence = 0;
+// Whether the scripted gateway has a usable answer model; without one it refuses the event stream.
+let agentEnabled = true;
 const messages = [];
 let partial = "";
 let busy = false,
@@ -104,6 +107,7 @@ const server = createServer(async (request, response) => {
       documentReads,
       historyRequests,
       unauthorized,
+      eventRefusals,
       streams: clients.size,
       messages,
     });
@@ -137,13 +141,17 @@ const server = createServer(async (request, response) => {
         },
       ],
     });
+  if (path === "/fixture-agent" && request.method === "POST") {
+    agentEnabled = JSON.parse(body || "{}").enabled === true;
+    return json({ enabled: agentEnabled });
+  }
   if (path === "/agent/model")
     return json({
       providerId: "fixture",
       providerLabel: "Scripted provider",
       modelName: "Fictional model",
-      available: true,
-      configured: true,
+      available: agentEnabled,
+      configured: agentEnabled,
     });
   if (path === "/agent/conversations") {
     historyRequests++;
@@ -176,6 +184,12 @@ const server = createServer(async (request, response) => {
     });
     finish("end_turn");
     return json({ completed: true });
+  }
+  if (path === "/agent/events" && !agentEnabled) {
+    eventRefusals++;
+    response.writeHead(503, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    response.end(JSON.stringify({ error: "SERVICE_UNAVAILABLE", message: "Agent disabled." }));
+    return;
   }
   if (path === "/agent/events") {
     response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });

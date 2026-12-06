@@ -411,10 +411,35 @@ final class DesktopChat {
             } catch is CancellationError { return }
             catch {
                 guard accepts(binding) else { return }
-                failure = "Your connection was interrupted. Reconnecting…"
+                if Self.refusedForModel(error) {
+                    // The gateway refuses the stream while no answer model can serve. The Ask view
+                    // already explains the model state, so this is not a connection failure.
+                    await checkModel(binding)
+                    guard accepts(binding) else { return }
+                    if needsModel {
+                        if failure == Self.interrupted { failure = nil }
+                        // Reopen the stream only once the model check reports a usable model.
+                        while needsModel {
+                            do { try await Task.sleep(for: Self.modelRecheckInterval) } catch { return }
+                            await checkModel(binding)
+                            guard accepts(binding) else { return }
+                        }
+                        continue
+                    }
+                }
+                failure = Self.interrupted
             }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
         }
+    }
+
+    static let interrupted = "Your connection was interrupted. Reconnecting…"
+    static let modelRecheckInterval: Duration = .seconds(5)
+
+    /// `/agent/events` answers 503 while the agent has no usable model.
+    static func refusedForModel(_ error: Error) -> Bool {
+        if case .serverError(status: 503, _) = error as? GatewayClient.Error { return true }
+        return false
     }
 
     private func consume(_ subscription: AgentEventSubscription, binding: Binding) async throws {

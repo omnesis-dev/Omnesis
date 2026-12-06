@@ -444,6 +444,7 @@ final class ScriptedAgentFixture {
         let historyRequests: Int
         let cancels: Int
         let unauthorized: Int
+        let eventRefusals: Int?
         let streams: Int
         let messages: [Message]
         struct Message: Codable {
@@ -535,15 +536,20 @@ final class ScriptedAgentFixture {
         return status
     }
 
+    func setAgentEnabled(_ enabled: Bool) async throws {
+        _ = try await request("fixture-agent", method: "POST", body: Data(#"{"enabled":\#(enabled)}"#.utf8))
+    }
+
     func complete() async throws {
         _ = try await request("fixture-complete", method: "POST")
         // Retain the observed terminal HTTP state even if a later accessibility check fails.
         _ = try await status()
     }
 
-    private func request(_ path: String, method: String) async throws -> Data {
+    private func request(_ path: String, method: String, body: Data? = nil) async throws -> Data {
         var request = URLRequest(url: url.appendingPathComponent(path))
         request.httpMethod = method
+        request.httpBody = body
         request.timeoutInterval = 3
         request.setValue("Bearer gui-fixture-token", forHTTPHeaderField: "Authorization")
         let (bytes, response) = try await session.data(for: request)
