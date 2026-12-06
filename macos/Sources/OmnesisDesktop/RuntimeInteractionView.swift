@@ -61,9 +61,16 @@ struct RuntimeInteractionView: View {
                 }
             }
             if interaction.kind == "compareCode" { comparison }
-            Button("Cancel") { store.cancelInteraction(interaction.id) }
-                .buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("runtime-prompt-cancel")
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                Button("Cancel") { store.cancelInteraction(interaction.id) }
+                    .buttonStyle(DesktopButtonStyle()).controlSize(.large).keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("runtime-prompt-cancel")
+                if interaction.kind == "compareCode" {
+                    Button("The Codes Match") { store.respond("approve", interactionID: interaction.id) }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                        .accessibilityIdentifier("runtime-prompt-approve")
+                }
+            }
         }
     }
 
@@ -78,9 +85,6 @@ struct RuntimeInteractionView: View {
             }
             Text("Approve only if your other device shows the same code.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            Button("The Codes Match") { store.respond("approve", interactionID: interaction.id) }
-                .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
-                .accessibilityIdentifier("runtime-prompt-approve")
         }
     }
 }

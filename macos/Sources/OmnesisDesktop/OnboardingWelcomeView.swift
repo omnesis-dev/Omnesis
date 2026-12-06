@@ -27,7 +27,7 @@ struct DesktopWelcomeStep: View {
                 Button("I already use Omnesis on another computer") {
                     store.command("connect", params: DesktopAccountIntent.existing.parameters(invite: "", termsAccepted: false))
                 }
-                .buttonStyle(.link).font(DesktopDesignTokens.Typography.secondary)
+                .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).font(DesktopDesignTokens.Typography.secondary)
                 .accessibilityIdentifier("find-library")
             }
         }
@@ -74,6 +74,7 @@ struct DesktopHomeChoiceStep: View {
                 ) { choice = .elsewhere }
                     .accessibilityIdentifier("home-elsewhere")
             }
+            .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 if let back {
                     Button("Back", action: back).buttonStyle(DesktopButtonStyle()).controlSize(.large)

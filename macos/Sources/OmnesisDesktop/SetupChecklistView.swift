@@ -74,7 +74,7 @@ struct DesktopSetupChecklist: View {
         } else if store.requiredSetupNeedsAction {
             DesktopStatusCard(
                 kind: .attention,
-                title: DesktopSetupRepair.bannerTitle(in: store),
+                title: DesktopSetupRepair.attentionTitle(in: store),
                 message: "Fix it below. Omnesis continues by itself."
             ).accessibilityIdentifier("setup-hero")
         } else {

@@ -86,36 +86,14 @@ final class DesktopRenderTests: XCTestCase {
             let window = try XCTUnwrap(hosting.window)
             XCTAssertTrue(window.frame.contains(add.accessibilityFrame()), "The actual Add-source button must remain inside the toolbar")
             XCTAssertTrue(add.accessibilityPerformPress())
+            // The picker is a page pushed in the same window, never a sheet.
             let presentationDeadline = ContinuousClock.now + .seconds(3)
-            while window.attachedSheet == nil, ContinuousClock.now < presentationDeadline {
+            while (try? DesktopAccessibilityDriver.contains("Finding available sources", in: hosting)) != true,
+                  ContinuousClock.now < presentationDeadline {
                 try await Task.sleep(for: .milliseconds(25))
             }
-            let pickerSheet = try XCTUnwrap(window.attachedSheet, "Add a source must present its actual picker sheet")
-            XCTAssertTrue(window.attachedSheet === pickerSheet)
-            XCTAssertTrue(pickerSheet.sheetParent === window)
-            let pickerContent = try XCTUnwrap(pickerSheet.contentView)
-            while ContinuousClock.now < presentationDeadline {
-                let doneReady = (try? DesktopAccessibilityDriver.elements(in: pickerContent))?.contains {
-                    $0.accessibilityRole() == .button && $0.accessibilityLabel() == "Done" && $0.isAccessibilityEnabled()
-                        && $0.accessibilityFrame().width > 0 && $0.accessibilityFrame().height > 0
-                        && pickerSheet.frame.contains($0.accessibilityFrame())
-                } == true
-                if doneReady, (try? DesktopAccessibilityDriver.contains("Finding available sources", in: pickerContent)) == true { break }
-                try await Task.sleep(for: .milliseconds(25))
-            }
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finding available sources", in: pickerContent))
-            let done = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: pickerContent).first {
-                $0.accessibilityRole() == .button && $0.accessibilityLabel() == "Done" && $0.isAccessibilityEnabled()
-            })
-            XCTAssertGreaterThan(done.accessibilityFrame().width, 0)
-            XCTAssertGreaterThan(done.accessibilityFrame().height, 0)
-            XCTAssertTrue(pickerSheet.frame.contains(done.accessibilityFrame()))
-            XCTAssertTrue(done.accessibilityPerformPress())
-            let dismissalDeadline = ContinuousClock.now + .seconds(3)
-            while window.attachedSheet != nil, ContinuousClock.now < dismissalDeadline {
-                try await Task.sleep(for: .milliseconds(25))
-            }
-            XCTAssertNil(window.attachedSheet, "The picker's actual Done action must dismiss its own sheet")
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finding available sources", in: hosting))
+            XCTAssertNil(window.attachedSheet, "Add a source pushes its picker as a page")
             try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title"])
             let review = try DesktopAccessibilityDriver.element("required-setup-action", in: hosting)
             XCTAssertTrue(review.isAccessibilityEnabled())

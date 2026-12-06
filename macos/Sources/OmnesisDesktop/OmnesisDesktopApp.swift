@@ -96,7 +96,7 @@ struct DesktopRootView: View {
             if store.requiredSetupNeedsAction, !store.requiredSetupReady {
                 DesktopStatusStrip(
                     kind: .attention,
-                    text: DesktopSetupRepair.bannerTitle(in: store),
+                    text: DesktopSetupRepair.attentionTitle(in: store),
                     actionTitle: "Open Setup",
                     identifier: "required-setup"
                 ) { store.destination = .setup }

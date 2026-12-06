@@ -31,7 +31,7 @@ struct DesktopOnboardingView: View {
             if store.launchingRuntime {
                 Button(store.cancellingStartup ? "Cancelling…" : "Cancel") {
                     Task { await store.cancelStartup() }
-                }.buttonStyle(.link).disabled(store.cancellingStartup).padding(.bottom, DesktopDesignTokens.Space.section)
+                }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent).disabled(store.cancellingStartup).padding(.bottom, DesktopDesignTokens.Space.section)
             }
         }
         .background(DesktopTheme.canvas)

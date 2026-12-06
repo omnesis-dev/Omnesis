@@ -72,7 +72,7 @@ enum DesktopSnapshotRenderer {
             XCTAssertEqual(hosting.bounds.size, size, "The capture must use the complete window content bounds")
             let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
             hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-            drawSplitViewPanes(of: hosting, into: bitmap)
+            drawListRows(of: hosting, into: bitmap)
             let center = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)
             XCTAssertEqual(center?.alphaComponent ?? 0, 1, accuracy: 0.01, "Snapshots must have an opaque background")
             let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
@@ -120,26 +120,31 @@ enum DesktopSnapshotRenderer {
         }
     }
 
-    /// A split view's sidebar pane sits in a floating glass container that `cacheDisplay` on the window
-    /// content skips, so a library render showed an empty panel where the navigation is. Each pane is
-    /// drawn again on its own over the raster, at its place in the window.
-    static func drawSplitViewPanes(of root: NSView, into bitmap: NSBitmapImageRep) {
-        func splitViews(_ view: NSView) -> [NSSplitView] {
-            (view as? NSSplitView).map { [$0] } ?? view.subviews.flatMap(splitViews)
+    /// The sidebar list sits in a floating glass container that `cacheDisplay` on the window content
+    /// skips, so a library render showed an empty panel where the navigation is. Each visible row of
+    /// every list is cached on its own and drawn where it sits, so offscreen renders show the real
+    /// navigation.
+    static func drawListRows(of root: NSView, into bitmap: NSBitmapImageRep) {
+        func tables(_ view: NSView) -> [NSTableView] {
+            (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
         }
-        let panes = splitViews(root).flatMap(\.arrangedSubviews).filter { !$0.isHiddenOrHasHiddenAncestor && $0.bounds.width > 1 }
-        guard !panes.isEmpty, let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return }
+        let visible = tables(root).filter { !$0.isHiddenOrHasHiddenAncestor && $0.numberOfRows > 0 }
+        guard !visible.isEmpty, let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return }
         let scale = CGFloat(bitmap.pixelsWide) / max(root.bounds.width, 1)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
         context.cgContext.scaleBy(x: scale, y: scale)
-        for pane in panes {
-            guard let paneBitmap = pane.bitmapImageRepForCachingDisplay(in: pane.bounds) else { continue }
-            pane.cacheDisplay(in: pane.bounds, to: paneBitmap)
-            var rect = pane.convert(pane.bounds, to: root)
-            // A bitmap context's origin is the bottom left.
-            if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
-            paneBitmap.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        for table in visible {
+            let range = table.rows(in: table.visibleRect)
+            for index in range.location ..< range.location + range.length {
+                guard let row = table.rowView(atRow: index, makeIfNecessary: false), !row.isHidden,
+                      let raster = row.bitmapImageRepForCachingDisplay(in: row.bounds) else { continue }
+                row.cacheDisplay(in: row.bounds, to: raster)
+                var rect = row.convert(row.bounds, to: root)
+                // A bitmap context's origin is the bottom left.
+                if root.isFlipped { rect.origin.y = root.bounds.height - rect.maxY }
+                raster.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
         }
         NSGraphicsContext.restoreGraphicsState()
     }

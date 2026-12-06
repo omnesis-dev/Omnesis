@@ -24,7 +24,14 @@ enum DesktopSetupRepair: Equatable {
         return nil
     }
 
-    /// The one thing to fix, in plain words, for the status strip, the Setup page and the menu bar.
+    /// What to say where something needs the person: the first repair, unless that one is still being
+    /// checked, in which case a later row is what needs them.
+    static func attentionTitle(in store: DesktopStore) -> String {
+        let title = bannerTitle(in: store)
+        return store.requiredSetupNeedsAction && title.hasSuffix("…") ? "Something on this Mac needs you" : title
+    }
+
+    /// The first repair in plain words, including while it is still being checked.
     static func bannerTitle(in store: DesktopStore) -> String {
         guard let repair = first(in: store) else {
             return store.requiredSetupNeedsAction ? "Something on this Mac needs you" : "Checking this Mac…"

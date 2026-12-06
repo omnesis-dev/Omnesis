@@ -83,7 +83,7 @@ struct DesktopWaitingStep: View {
                         .foregroundStyle(DesktopTheme.accent).symbolEffect(.variableColor.iterative, isActive: true))
                 ).accessibilityIdentifier("waiting-disconnected-summary")
                 if store.state.canChangeUnpreparedChoice {
-                    Button("Change setup choice") { store.command("status") }.buttonStyle(.link)
+                    Button("Change setup choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                         .font(DesktopDesignTokens.Typography.secondary)
                 }
             }

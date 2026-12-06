@@ -84,7 +84,7 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         guard !invalidated, statusItem != nil else { return }
         let state = DesktopLibraryStatus.of(store)
         if let status = commands[.status] {
-            status.title = state.needsPerson ? DesktopSetupRepair.bannerTitle(in: store) : state.label
+            status.title = state.needsPerson ? DesktopSetupRepair.attentionTitle(in: store) : state.label
             status.setAccessibilityLabel(status.title)
             status.image = Self.dot(state.kind)
             status.isEnabled = state.needsPerson

@@ -67,7 +67,7 @@ struct DesktopSignInStep: View {
                 Button(intent == .create ? "Already have an account? Sign in" : "New to Omnesis? Create an account") {
                     intent = intent == .create ? .existing : .create
                 }
-                .buttonStyle(.link).font(DesktopDesignTokens.Typography.secondary)
+                .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).font(DesktopDesignTokens.Typography.secondary)
                 .accessibilityIdentifier("account-intent-switch")
             }
         }
@@ -126,7 +126,7 @@ struct DesktopAccountProgressView: View {
                 otherDevice(code: code, url: other)
             }
             if !progress.finished {
-                Button("Cancel") { store.cancelAccountConnection() }.buttonStyle(.link)
+                Button("Cancel") { store.cancelAccountConnection() }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                     .font(DesktopDesignTokens.Typography.secondary)
                     .accessibilityIdentifier("account-step-cancel")
             }
