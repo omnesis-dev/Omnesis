@@ -49,7 +49,7 @@ final class DesktopRenderTests: XCTestCase {
         ) { hosting in
             let repairElement = try DesktopAccessibilityDriver.element("setup-review-storage", in: hosting)
             let repair = repairElement.accessibilityFrame()
-            XCTAssertEqual(repairElement.accessibilityLabel(), "Review storage")
+            XCTAssertEqual(repairElement.accessibilityLabel(), "Review Storage")
             XCTAssertGreaterThan(repair.width, 0)
             XCTAssertGreaterThan(repair.height, 0)
             let header = try DesktopAccessibilityDriver.element("settings-prerequisite-services", in: hosting)
@@ -59,7 +59,7 @@ final class DesktopRenderTests: XCTestCase {
             XCTAssertEqual(startupHeader.accessibilityLabel(), "Launch at sign-in · Required")
             let startupSection = startupHeader.accessibilityFrame()
             XCTAssertGreaterThan(repair.minY, startupSection.maxY, "The incomplete storage repair must precede healthy startup")
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Automatic sleep is off while plugged in", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Stays awake when plugged in", in: hosting))
         }
     }
 
@@ -117,12 +117,15 @@ final class DesktopRenderTests: XCTestCase {
             }
             XCTAssertNil(window.attachedSheet, "The picker's actual Done action must dismiss its own sheet")
             try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title"])
-            let review = try DesktopAccessibilityDriver.element("required-setup-review", in: hosting)
+            let review = try DesktopAccessibilityDriver.element("required-setup-action", in: hosting)
             XCTAssertTrue(review.isAccessibilityEnabled())
             XCTAssertTrue(review.accessibilityPerformPress())
             try await Task.sleep(for: .milliseconds(100))
             XCTAssertEqual(store.destination, .setup, "The visible required action must navigate through its real handler")
-            try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title"])
+            XCTAssertFalse(
+                try DesktopAccessibilityDriver.elements(in: hosting).contains { $0.accessibilityIdentifier() == "required-setup" },
+                "The Setup page shows the repair itself, so the strip steps aside"
+            )
             // Return through ordinary store navigation so both appearances cover the source list.
             store.destination = .sources
         }
@@ -284,7 +287,7 @@ final class DesktopRenderTests: XCTestCase {
             let startup = try DesktopAccessibilityDriver.element("settings-prerequisite-startup", in: hosting).accessibilityFrame()
             XCTAssertGreaterThan(services.minY, startup.maxY, "A mounted poll must not reorder prerequisite sections")
         }
-        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Collection needs more storage", in: hosting))
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("This Mac is almost out of space", in: hosting))
         try assertServicesFirst()
         for status in ["checking", "ready"] {
             store.state = state(status)
@@ -293,10 +296,10 @@ final class DesktopRenderTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
             if status == "checking" {
                 XCTAssertEqual(store.homeServices.storage, .checking)
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Checking space for collection", in: hosting))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Checking free space…", in: hosting))
             } else {
                 XCTAssertEqual(store.homeServices.storage, .ready)
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Storage is ready for collection", in: hosting))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Enough free space", in: hosting))
             }
             try assertServicesFirst()
         }
@@ -583,6 +586,93 @@ final class DesktopRenderTests: XCTestCase {
             DesktopStorageView(snapshot: snapshot).environment(DesktopStore.preview()),
             name: "storage-blocked-partial-cleanup"
         )
+    }
+
+    func testRecoveryWithoutAKeyOffersOneCreateAction() async throws {
+        let store = DesktopStore.preview()
+        store.recoveryStatus = try JSONDecoder().decode(
+            DesktopRecoveryStatus.self,
+            from: Data(#"{"available":true,"hasEnvelope":false,"envelopeValid":false}"#.utf8)
+        )
+        try await render(DesktopRecoveryView(loadStatus: false).environment(store), name: "recovery-none")
+    }
+
+    func testRecoveryDraftShowsThreeNumberedSteps() async throws {
+        let store = DesktopStore.preview()
+        store.recoveryDraft = try JSONDecoder().decode(DesktopRecoveryDraft.self, from: JSONSerialization.data(withJSONObject: [
+            "draftId": "example-draft", "expiresAt": Date().timeIntervalSince1970 * 1000 + 300_000,
+            "recoveryCode": "example-private-recovery-code", "envelope": ["example": true],
+        ]))
+        try await render(DesktopRecoveryView(loadStatus: false).environment(store), name: "recovery-draft")
+    }
+
+    func testRemovalFinished() async throws {
+        let store = DesktopStore.preview()
+        store.removalOutcome = try JSONDecoder().decode(
+            DesktopRemovalOutcome.self,
+            from: Data(#"{"status":"retired","data":"retained","keyring":"retained"}"#.utf8)
+        )
+        try await render(DesktopRemovalView().environment(store), name: "removal-finished")
+    }
+
+    func testWelcomeWithStartFailureKeepsOnePrimary() async throws {
+        let store = DesktopStore.preview()
+        store.failure = "This copy of Omnesis is missing its background service. Install the complete Omnesis app to continue."
+        try await render(DesktopRootView().environment(store), name: "welcome-start-failure")
+    }
+
+    func testOnboardingError() async throws {
+        let store = DesktopStore.preview()
+        store.state = DesktopState(phase: .error, message: "ECONNREFUSED 127.0.0.1:7600")
+        try await render(DesktopRootView().environment(store), name: "onboarding-error")
+    }
+
+    func testRetiredWaiting() async throws {
+        let store = DesktopStore.preview()
+        store.state = try JSONDecoder().decode(DesktopState.self, from: Data(
+            #"{"phase":"waiting","retired":true,"retirement":{"mode":"keep-data","phase":"complete"}}"#.utf8
+        ))
+        try await render(DesktopRootView().environment(store), name: "waiting-retired")
+    }
+
+    func testLocalWaiting() async throws {
+        let store = DesktopStore.preview()
+        store.state = try JSONDecoder().decode(DesktopState.self, from: Data(#"{"phase":"waiting","mode":"home"}"#.utf8))
+        try await render(DesktopRootView().environment(store), name: "waiting-home")
+    }
+
+    func testRuntimeQuestionDuringSetup() async throws {
+        let store = DesktopStore.preview()
+        store.interaction = try JSONDecoder().decode(RuntimeInteraction.self, from: JSONSerialization.data(withJSONObject: [
+            "id": "example-prompt", "kind": "compareCode", "code": "314159",
+            "message": "Check this code on Maya’s iPhone.",
+        ]))
+        try await render(DesktopRootView().environment(store), name: "runtime-question-onboarding")
+    }
+
+    func testSetupChecklistNeedsAttention() async throws {
+        let startup = DesktopAutomaticStartup(read: { .disabled }, register: {})
+        let power = DesktopMacServerPowerFlow(probe: { DesktopMacServerPowerObservation(status: .sleepEnabled) })
+        let store = DesktopStore(startRuntime: false, automaticStartup: startup, serverPower: power, nativeOwnerVerified: true)
+        let expiry = floor(Date().timeIntervalSince1970 * 1000) + 60000
+        store.state = try DesktopState(
+            phase: .ready,
+            mode: "home",
+            connection: JSONDecoder().decode(
+                DesktopConnection.self,
+                from: Data(#"{"url":"https://gateway.example.com","token":"fixture-only"}"#.utf8)
+            ),
+            encrypted: true,
+            installationId: "desktop-0000000000000001",
+            storageAdmission: .init(state: "ready", validUntil: expiry),
+            remoteRoute: .init(state: "ready", validUntil: expiry)
+        )
+        store.homeServices.receive(store.state)
+        startup.refresh()
+        await power.refresh()
+        try await render(DesktopSetupChecklist(loadStatus: false).environment(store), name: "setup-needs-attention")
+        store.destination = .sources
+        try await render(DesktopRootView().environment(store), name: "sources-with-setup-strip")
     }
 
     private func render(_ view: some View, name: String) async throws {

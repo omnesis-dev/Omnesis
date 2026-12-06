@@ -77,7 +77,7 @@ final class DesktopSetupBannerTests: XCTestCase {
         startup.refresh()
         await power.refresh()
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .startup)
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Automatic startup is required")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Turn on Open at Login")
         let hosting = NSHostingView(rootView: DesktopRootView().environment(store))
         hosting.frame = NSRect(x: 0, y: 0, width: 1000, height: 740)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -86,22 +86,22 @@ final class DesktopSetupBannerTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
-        try await waitForMessage("Automatic startup is required", in: hosting)
+        try await waitForMessage("Turn on Open at Login", in: hosting)
         startupProbe.status = .enabled
         startup.refresh()
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .power)
-        try await waitForMessage("Keep this Mac awake for your library", in: hosting)
+        try await waitForMessage("Keep this Mac awake", in: hosting)
         await powerProbe.set(.ready)
         await power.refresh()
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .storage)
-        try await waitForMessage("Collection needs more storage", in: hosting)
+        try await waitForMessage("This Mac is almost out of space", in: hosting)
         try await DesktopSnapshotRenderer.render(
             DesktopRootView().environment(store),
             name: "setup-first-repair-message",
             size: CGSize(width: 1000, height: 740)
         ) { rendered in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Collection needs more storage", in: rendered))
-            try DesktopAccessibilityDriver.press("required-setup-review", in: rendered)
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("This Mac is almost out of space", in: rendered))
+            try DesktopAccessibilityDriver.press("required-setup-action", in: rendered)
             XCTAssertEqual(store.destination, .setup)
             store.destination = .sources
         }
@@ -121,17 +121,17 @@ final class DesktopSetupBannerTests: XCTestCase {
         await power.refresh()
         store.state = try state(storage: "unavailable")
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .storage)
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Storage needs checking")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Free space couldn’t be checked")
         store.state = try state(storage: "blocked", expired: true)
         XCTAssertEqual(store.homeServices.storage, .unavailable)
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Storage needs checking")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Free space couldn’t be checked")
         store.state = try state(storage: "ready", route: "unavailable")
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .route)
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Your library’s remote connection needs checking")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Your other devices can’t reach this Mac")
         store.state = try state(storage: "blocked", identity: nil)
         XCTAssertTrue(store.state.canOpenLibrary)
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .connection)
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking this copy of Omnesis")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking this Mac…")
     }
 
     func testCheckingAndJoinedPrerequisitesDoNotBorrowHomeStorageOrPowerFailures() async throws {
@@ -146,16 +146,16 @@ final class DesktopSetupBannerTests: XCTestCase {
             monitorPrerequisites: false
         )
         store.state = try state(storage: "blocked", mode: "joined")
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking automatic startup")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking Open at Login…")
         probe.status = .approvalRequired
         startup.refresh()
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Approve automatic startup in Settings")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Allow Omnesis in Login Items")
         probe.status = .enabled
         startup.refresh()
         await power.refresh()
         XCTAssertNotEqual(DesktopSetupRepair.first(in: store), .power)
         XCTAssertNotEqual(DesktopSetupRepair.first(in: store), .storage)
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking this computer’s collection connection")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking this Mac…")
     }
 
     func testKnownCollectionDenialStaysSpecificUntilThatMembersActualRecovery() throws {
@@ -195,22 +195,22 @@ final class DesktopSetupBannerTests: XCTestCase {
         store.collectionAccess.configure(targets: [target], api: api, context: store.permissionContext)
         let flow = try XCTUnwrap(store.collectionAccess.flows[target.id])
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .access)
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking collection access")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking permissions…")
         flow.observeDenial(scopeDigest: String(repeating: "a", count: 64), checkedAt: "2026-01-01T00:00:00Z")
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Collection access needs attention")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Omnesis needs your permission")
         flow.invalidateEvidenceKeepingDenial()
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Collection access needs attention")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Omnesis needs your permission")
         store.collectionAccess.configure(targets: [target], api: api, context: store.permissionContext + ":older-metadata")
         XCTAssertTrue(flow.memberAccessProblem)
         XCTAssertEqual(
             DesktopSetupRepair.bannerTitle(in: store),
-            "Checking collection access",
+            "Checking permissions…",
             "An older scope cannot diagnose the current access check"
         )
         store.collectionAccess.configure(targets: [target], api: api, context: store.permissionContext)
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Collection access needs attention")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Omnesis needs your permission")
         flow.observeSuccessfulCollection()
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking collection access")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking permissions…")
         XCTAssertFalse(store.requiredSetupReady, "Collection recovery alone is not verification of every prerequisite")
     }
 }

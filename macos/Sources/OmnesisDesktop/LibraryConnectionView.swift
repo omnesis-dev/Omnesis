@@ -4,73 +4,79 @@
 import Omnesis
 import SwiftUI
 
+/// How the library's other devices reach this Mac. The page re-reads the connection every few seconds
+/// while it is open; Reconnect is the one action, offered only when the connection is not online.
 struct DesktopLibraryConnectionView: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var flow = DesktopLibraryConnectionFlow()
+
+    private var online: Bool {
+        flow.status?.tunnel?.state == "online"
+    }
 
     var body: some View {
         let context = store.apiContext
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.large) {
-                Text("Your library’s connection").font(DesktopDesignTokens.Typography.section).accessibilityAddTraits(.isHeader)
-                Text(
-                    "This connection lets your other devices reach the library on this Mac. Your local information remains available while the connection is repaired."
-                )
-                .foregroundStyle(DesktopTheme.secondary)
-                if store.state.mode != "home" {
-                    Text("Review this setting on your library server.").foregroundStyle(DesktopTheme.secondary)
-                } else {
-                    if let status = flow.status {
-                        LabeledContent("Account", value: CloudRelayPresentation.accountLinked(status) ? "Signed in" : "Sign-in needed")
-                        LabeledContent("Connection", value: status.tunnel?.state == "online" ? "Online" : "Not confirmed online")
-                        LabeledContent(
-                            "Connection protection",
-                            value: ["valid", "expiring"].contains(status.certificate?.state ?? "") ? "Certificate available" : "Needs checking"
-                        )
-                        if !CloudRelayPresentation.accountLinked(status) {
-                            Text("Your library’s account sign-in needs attention. Return to Setup to review it before reconnecting.")
-                                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                            Button("Review setup") { store.destination = .setup
-                                store.command("status")
-                                dismiss()
-                            }
-                            .buttonStyle(DesktopButtonStyle())
-                        }
+        DesktopPage(
+            title: "Connection to your devices",
+            subtitle: "Your phone and other computers reach your library on this Mac through this connection.",
+            width: DesktopDesignTokens.Layout.formWidth
+        ) {
+            if store.state.mode == "home" {
+                summary
+                if let status = flow.status {
+                    DesktopRowGroup {
+                        let linked = CloudRelayPresentation.accountLinked(status)
+                        DesktopChecklistRow(kind: linked ? .ready : .attention, title: linked ? "Signed in to your Omnesis account" :
+                            "Sign in to your Omnesis account again")
+                        DesktopRowSeparator()
+                        DesktopChecklistRow(kind: online ? .ready : .attention, title: online ? "Online" : "Not online")
+                        DesktopRowSeparator()
+                        let secured = ["valid", "expiring"].contains(status.certificate?.state ?? "")
+                        DesktopChecklistRow(kind: secured ? .ready : .working, title: secured ? "Secure address ready" :
+                            "Preparing your secure address…")
                     }
-                    if let failure = flow.failure { Text(failure).foregroundStyle(DesktopTheme.danger) }
-                    if flow.working { ProgressView("Checking the library connection…") }
-                    if flow.recheckRequested {
-                        Text("Reconnection was requested. Setup stays incomplete until Omnesis confirms that your library can be reached.")
-                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    }
-                    HStack {
-                        Button("Reconnect") {
-                            context?.run { scope in await flow.reconnect {
-                                guard store.state.mode == "home", scope.isCurrent else { return }
-                                store.command("status")
-                            } }
-                        }.buttonStyle(DesktopButtonStyle(primary: true))
-                            .disabled(flow.working || store.api == nil || flow.status
-                                .map { !CloudRelayPresentation.accountLinked($0) } != false)
-                            .accessibilityIdentifier("library-connection-reconnect")
-                        Button("Check again") { context?.run { scope in await flow.load()
-                            if scope.isCurrent { store.command("status") }
-                        } }
-                        .buttonStyle(DesktopButtonStyle()).disabled(flow.working || store.api == nil)
-                    }
+                } else if flow.failure == nil {
+                    DesktopLoadingRows(count: 3)
                 }
-                HStack { Spacer()
-                    Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
-                }
-            }.padding(DesktopDesignTokens.Space.section)
-        }.frame(width: 560).frame(maxHeight: 620)
-            .task(id: context?.id) {
-                flow.bind(store.state.mode == "home" ? context : nil)
+            } else {
+                DesktopStatusCard(kind: .off, title: "Managed on the Mac that keeps your library")
+            }
+        }
+        .task(id: context?.id) {
+            flow.bind(store.state.mode == "home" ? context : nil)
+            while !Task.isCancelled {
                 await flow.load()
+                do { try await Task.sleep(for: .seconds(online ? 30 : 5)) } catch { return }
             }
-            .onDisappear { flow.cancel()
-                if store.state.mode == "home", store.api != nil { store.command("status") }
+        }
+        .onDisappear { flow.cancel()
+            if store.state.mode == "home", store.api != nil { store.command("status") }
+        }
+    }
+
+    @ViewBuilder private var summary: some View {
+        let context = store.apiContext
+        if let status = flow.status, !CloudRelayPresentation.accountLinked(status) {
+            DesktopStatusCard(kind: .attention, title: "Your Omnesis account needs you", message: "Open Setup to sign in again.") {
+                Button("Open Setup") { store.destination = .setup }.buttonStyle(DesktopButtonStyle(primary: true))
             }
+        } else if flow.failure != nil || (flow.status != nil && !online) {
+            DesktopStatusCard(
+                kind: .attention,
+                title: flow.recheckRequested ? "Reconnecting…" : "Your devices can’t reach this Mac",
+                message: flow.recheckRequested ? "This can take a minute." : "Check that this Mac is online, then reconnect."
+            ) {
+                Button("Reconnect") {
+                    context?.run { scope in await flow.reconnect {
+                        guard store.state.mode == "home", scope.isCurrent else { return }
+                        store.command("status")
+                    } }
+                }.buttonStyle(DesktopButtonStyle(primary: true))
+                    .disabled(flow.working || store.api == nil)
+                    .accessibilityIdentifier("library-connection-reconnect")
+            }
+        } else if flow.status != nil {
+            DesktopStatusCard(kind: .ready, title: "Your devices can reach this Mac")
+        }
     }
 }

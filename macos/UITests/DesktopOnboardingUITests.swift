@@ -213,8 +213,8 @@ final class DesktopOnboardingUITests: XCTestCase {
         XCTAssertTrue(useThisMac.isEnabled, "Choosing Create is the decision; nothing asks again")
         XCTAssertFalse(app.buttons["find-library"].exists, "The choice already made leaves the screen")
         XCTAssertFalse(create.exists)
-        let warning = "A desktop Mac you leave powered on, such as a Mac mini, is a good home for your library. This Mac must stay awake and start Omnesis when you sign in. Setup will guide and verify those required settings. Your other devices use this Mac to search and ask questions. Moving your library to another computer is not available yet."
-        assertVisibleCopy(warning, identifier: "home-location-warning", in: app, timeout: 5)
+        XCTAssertTrue(app.descendants(matching: .any)["home-this-mac"].exists, "This Mac is one of the two choices")
+        XCTAssertTrue(app.descendants(matching: .any)["home-elsewhere"].exists)
         app.buttons["onboarding-back"].click()
         XCTAssertTrue(app.buttons["find-library"].waitForExistence(timeout: 5))
         XCTAssertTrue(create.exists)

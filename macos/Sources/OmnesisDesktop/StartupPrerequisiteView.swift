@@ -1,34 +1,75 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import ServiceManagement
 import SwiftUI
 
+/// Whether Omnesis opens when the person signs in, as one checklist row. It keeps itself current:
+/// while it is not ready it re-reads the system setting every few seconds, so returning from System
+/// Settings updates it without a button.
 struct DesktopStartupPrerequisiteView: View {
     @Environment(DesktopStore.self) private var store
+    var openLoginItems: () -> Void = { SMAppService.openSystemSettingsLoginItems() }
 
     var body: some View {
-        if store.applicationOwnership?.installation == .recoveredVersionInstallNeeded {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                Text("Finish installing the recovered app").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                    .accessibilityAddTraits(.isHeader)
-                Text(
-                    "Your recovered library remains available. Install the recovered app before confirming automatic startup for this version."
-                )
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                Button("Review installation recovery") { store.settingsTab = "updates"
-                    store.openSettings()
-                }
-                .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .installation))
-                .accessibilityIdentifier("application-installation-recovery")
-                Label("Automatic startup will be checked after installation", systemImage: "clock")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+        row.task(id: store.automaticStartup.ready) {
+            guard !store.automaticStartup.ready else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                store.automaticStartup.refresh()
             }
-        } else if !store.applicationInstallationCurrent, store.automaticStartup.ready {
-            Label("Automatic startup will be checked after this installed app is confirmed", systemImage: "clock")
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-        } else if store.applicationInstallationCurrent, store.automaticStartup.ready {
-            Label("Starts automatically when you sign in", systemImage: "checkmark.circle")
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.success)
-        } else { DesktopAutomaticStartupView(flow: store.automaticStartup, primaryAction: DesktopSetupRepair.first(in: store) == .startup) }
+        }
+    }
+
+    @ViewBuilder private var row: some View {
+        let flow = store.automaticStartup
+        let primary = DesktopSetupRepair.first(in: store) == .startup
+        if store.applicationOwnership?.installation == .recoveredVersionInstallNeeded {
+            DesktopChecklistRow(
+                kind: .attention,
+                title: "Finish installing Omnesis",
+                detail: "Your library is safe. Install the recovered app to continue."
+            ) {
+                Button("Review") { store.openSettings("updates") }
+                    .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .installation))
+                    .accessibilityIdentifier("application-installation-recovery")
+            }
+        } else if flow.ready, !store.applicationInstallationCurrent {
+            DesktopChecklistRow(kind: .working, title: "Checking Open at Login…")
+        } else if flow.ready {
+            DesktopChecklistRow(kind: .ready, title: "Opens when you sign in")
+        } else if flow.working {
+            DesktopChecklistRow(kind: .working, title: "Turning on Open at Login…")
+        } else {
+            switch flow.status {
+            case .needsCheck, .enabled:
+                DesktopChecklistRow(kind: .working, title: "Checking Open at Login…")
+            case .disabled:
+                DesktopChecklistRow(
+                    kind: .attention,
+                    title: "Open at Login is off",
+                    detail: flow.error == nil ? "Omnesis needs to open when you sign in to keep collecting." :
+                        "macOS didn’t turn it on. Try again, or turn it on in Login Items."
+                ) {
+                    Button("Turn On") { Task { await flow.enable() } }.buttonStyle(DesktopButtonStyle(primary: primary))
+                        .accessibilityIdentifier("startup-enable")
+                }
+            case .approvalRequired:
+                DesktopChecklistRow(
+                    kind: .attention,
+                    title: "Allow Omnesis in Login Items",
+                    detail: "Turn on Omnesis in System Settings."
+                ) {
+                    Button("Open Login Items", action: openLoginItems).buttonStyle(DesktopButtonStyle(primary: primary))
+                        .accessibilityIdentifier("startup-approve")
+                }
+            case .unavailable:
+                DesktopChecklistRow(
+                    kind: .attention,
+                    title: "Open Omnesis from Applications",
+                    detail: "Move Omnesis to your Applications folder and open it from there."
+                )
+            }
+        }
     }
 }

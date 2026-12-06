@@ -100,7 +100,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         let controller = DesktopStatusMenu(store: .preview(), actions: Probe().actions)
         controller.install()
         defer { controller.invalidate() }
-        for title in ["Ask Omnesis", "Search", "Sources", "Review setup", "Open Omnesis", "Settings…", "Quit Omnesis"] {
+        for title in ["Ask Omnesis", "Search", "Open Omnesis", "Settings…", "Quit Omnesis"] {
             let matches = controller.menu.items.filter { $0.title == title }
             XCTAssertEqual(matches.count, 1)
             let item = try XCTUnwrap(matches.first)
@@ -118,34 +118,29 @@ final class DesktopStatusMenuTests: XCTestCase {
         let controller = DesktopStatusMenu(store: store, actions: probe.actions)
         controller.install()
         defer { controller.invalidate() }
+        XCTAssertNil(controller.menu.item(withTitle: "Sources"))
+        XCTAssertNil(controller.menu.item(withTitle: "Review setup"))
         controller.menuWillOpen(controller.menu)
-        XCTAssertEqual(controller.menu.item(at: 0)?.title, "Ready")
-        XCTAssertEqual(controller.menu.item(withTitle: "Review setup")?.isHidden, true)
+        let status = try XCTUnwrap(controller.menu.item(at: 0))
+        XCTAssertEqual(status.title, "Ready")
+        XCTAssertNotNil(status.image, "The status item carries a coloured dot")
+        XCTAssertFalse(status.isEnabled, "A ready library is information only")
         probe.startup = .disabled
         store.automaticStartup.refresh()
         controller.menuWillOpen(controller.menu)
-        XCTAssertEqual(controller.menu.item(at: 0)?.title, "Setup needs attention")
-        XCTAssertEqual(controller.menu.item(withTitle: "Review setup")?.isHidden, false)
-        XCTAssertEqual(controller.menu.item(withTitle: "Review setup")?.isEnabled, true)
-        try press("Review setup", in: controller)
+        XCTAssertEqual(status.title, "Turn on Open at Login")
+        XCTAssertEqual(status.accessibilityLabel(), "Turn on Open at Login")
+        XCTAssertTrue(status.isEnabled)
+        controller.menu.performActionForItem(at: 0)
         XCTAssertEqual(store.destination, .setup)
         XCTAssertEqual(probe.main, 1)
         store.state = DesktopState(phase: .waiting, message: "An invented library is unavailable.")
         controller.menuNeedsUpdate(controller.menu)
-        XCTAssertEqual(controller.menu.item(at: 0)?.title, store.menuStatusLabel)
-        XCTAssertEqual(controller.menu.item(at: 1)?.title, "An invented library is unavailable.")
+        XCTAssertEqual(status.title, "Connecting…")
+        XCTAssertFalse(status.isEnabled)
+        XCTAssertFalse(controller.menu.items.contains { $0.title.contains("invented library") },
+                       "Raw runtime messages stay in the window and the log")
         XCTAssertEqual(controller.menu.item(withTitle: "Ask Omnesis")?.isEnabled, false)
-        XCTAssertEqual(controller.menu.item(withTitle: "Open Omnesis")?.isEnabled, true)
-        let fullMessage = "  \n" + String(repeating: "A fictional recovery message with details. \n", count: 8)
-        store.state = DesktopState(phase: .waiting, message: fullMessage)
-        controller.menuWillOpen(controller.menu)
-        let summary = try XCTUnwrap(controller.menu.item(at: 1)?.title)
-        XCTAssertLessThanOrEqual(summary.count, 80)
-        XCTAssertTrue(summary.hasPrefix("A fictional recovery message"))
-        XCTAssertTrue(summary.hasSuffix("…"))
-        XCTAssertFalse(summary.contains("\n"))
-        XCTAssertFalse(summary.contains("  "))
-        XCTAssertEqual(store.state.message, fullMessage, "The main window must retain the complete error message")
         XCTAssertEqual(controller.menu.item(withTitle: "Open Omnesis")?.isEnabled, true)
     }
 
@@ -156,28 +151,28 @@ final class DesktopStatusMenuTests: XCTestCase {
         let controller = DesktopStatusMenu(store: store, actions: probe.actions)
         controller.install()
         defer { controller.invalidate() }
-        for (title, destination) in [("Ask Omnesis", DesktopStore.Destination.ask), ("Search", .search), ("Sources", .sources)] {
+        for (title, destination) in [("Ask Omnesis", DesktopStore.Destination.ask), ("Search", .search)] {
             try press(title, in: controller)
             XCTAssertEqual(store.destination, destination)
         }
-        XCTAssertEqual(probe.main, 3)
+        XCTAssertEqual(probe.main, 2)
         try press("Settings…", in: controller)
         XCTAssertEqual(probe.settings, 1)
         try press("Quit Omnesis", in: controller)
         XCTAssertEqual(probe.quit, 1)
         // Simulate a queued menu action after its earlier enabled projection became stale.
         store.state = DesktopState(phase: .waiting)
-        try press("Search", in: controller)
-        XCTAssertEqual(probe.main, 3)
-        XCTAssertEqual(store.destination, .sources)
+        try press("Ask Omnesis", in: controller)
+        XCTAssertEqual(probe.main, 2)
+        XCTAssertEqual(store.destination, .search)
         try press("Open Omnesis", in: controller)
-        XCTAssertEqual(probe.main, 4)
+        XCTAssertEqual(probe.main, 3)
         let queuedItem = try XCTUnwrap(controller.menu.item(withTitle: "Open Omnesis"))
         let queuedAction = try XCTUnwrap(queuedItem.action)
         controller.invalidate()
         XCTAssertNil(queuedItem.action)
         XCTAssertTrue(NSApp.sendAction(queuedAction, to: controller, from: queuedItem))
-        XCTAssertEqual(probe.main, 4, "A queued owned action cannot dispatch after its controller is invalidated")
+        XCTAssertEqual(probe.main, 3, "A queued owned action cannot dispatch after its controller is invalidated")
     }
 
     func testDelegateInstallsOnceForEitherConfigurationLaunchOrderWithoutRootAppearance() throws {

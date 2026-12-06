@@ -9,7 +9,7 @@ import XCTest
 
 @MainActor
 final class DesktopMacServerGuidanceTests: XCTestCase {
-    func testSetupShowsHostPowerGuidanceOnlyForTheMacKeepingTheLibrary() async throws {
+    func testSetupOffersPowerStepsOnlyWhileTheLibrarysMacNeedsThem() async throws {
         for (powerName, powerStatus) in [("configured", DesktopMacServerPowerObservation.Status.ready), ("needs-setup", .sleepEnabled)] {
             for role in ["home", "joined"] {
                 let store = DesktopStore(
@@ -25,13 +25,14 @@ final class DesktopMacServerGuidanceTests: XCTestCase {
                 store.state = try JSONDecoder().decode(
                     DesktopState.self, from: Data(#"{"phase":"ready","mode":"\#(role)","encrypted":true}"#.utf8)
                 )
+                await store.serverPower.refresh()
                 try await DesktopSnapshotRenderer.render(
                     DesktopSetupChecklist(loadStatus: false).environment(store),
                     name: "mac-server-setup-\(role)-\(powerName)", size: CGSize(width: 900, height: 720)
                 ) { view in
                     let offersGuide = try DesktopAccessibilityDriver.elements(in: view)
                         .contains { $0.accessibilityIdentifier() == "mac-server-steps" }
-                    XCTAssertEqual(offersGuide, role == "home")
+                    XCTAssertEqual(offersGuide, role == "home" && powerStatus != .ready, "Steps appear only while the library's Mac needs them")
                 }
             }
         }

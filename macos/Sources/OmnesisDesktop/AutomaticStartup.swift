@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import AppKit
+import Foundation
 import Observation
 import ServiceManagement
-import SwiftUI
 
 @MainActor @Observable
 final class DesktopAutomaticStartup {
@@ -97,73 +96,5 @@ final class DesktopAutomaticStartup {
         remember(installation) // Record before invoking the OS so revocation is never silently overridden.
         if status == .enabled || status == .approvalRequired { return }
         await enable()
-    }
-}
-
-struct DesktopAutomaticStartupView: View {
-    let flow: DesktopAutomaticStartup
-    var primaryAction = true
-    var openSettings: () -> Void = { SMAppService.openSystemSettingsLoginItems() }
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            Label("Automatic startup · Required", systemImage: flow.ready ? "checkmark.circle" : "power")
-                .font(DesktopDesignTokens.Typography.body.weight(.medium))
-                .foregroundStyle(flow.ready ? DesktopTheme.success : DesktopTheme.ink)
-            Text("Automatically start Omnesis after you sign in so collection can resume.")
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            switch flow.status {
-            case .enabled: Text("Enabled in macOS").font(DesktopDesignTokens.Typography.secondary)
-            case .approvalRequired:
-                Text("Waiting for your approval in System Settings. Setup is not complete yet.")
-                    .font(DesktopDesignTokens.Typography.secondary)
-                Button("Approve in Login Items", action: openSettings).buttonStyle(DesktopButtonStyle(primary: primaryAction))
-                    .accessibilityIdentifier("startup-approve")
-            case .disabled:
-                Text("Automatic startup is off. Enable it to complete setup.").font(DesktopDesignTokens.Typography.secondary)
-                Button("Enable automatic startup") { Task { await flow.enable() } }.buttonStyle(DesktopButtonStyle(primary: primaryAction))
-                    .accessibilityIdentifier("startup-enable")
-            case .needsCheck: Text("Checking automatic startup…").font(DesktopDesignTokens.Typography.secondary)
-            case .unavailable:
-                Text("This copy could not verify automatic startup. Reopen the installed Omnesis app, then check again.")
-                    .font(DesktopDesignTokens.Typography.secondary)
-            }
-            if flow.working { ProgressView("Requesting automatic startup…").controlSize(.small) }
-            if let error = flow.error { Text(error).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.danger) }
-            Button("Check again") { flow.refresh() }.buttonStyle(DesktopButtonStyle()).disabled(flow.working)
-                .accessibilityIdentifier("startup-check")
-        }.disabled(flow.working).onAppear { flow.refresh() }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification, object: NSApp)) { _ in
-                flow.refresh()
-            }
-    }
-}
-
-/// Available before a runtime connection or an installation identity exists.
-/// Only an explicit user action can register the installed app here.
-struct DesktopStartupRepairView: View {
-    let flow: DesktopAutomaticStartup
-    let retry: () -> Void
-    var openSettings: () -> Void = { SMAppService.openSystemSettingsLoginItems() }
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            Text("Finish background setup").font(DesktopDesignTokens.Typography.section).accessibilityAddTraits(.isHeader)
-            Text(explanation)
-                .foregroundStyle(DesktopTheme.secondary)
-                .accessibilityIdentifier("startup-repair-explanation")
-            DesktopAutomaticStartupView(flow: flow, openSettings: openSettings)
-            Button("Retry background connection", action: retry).buttonStyle(DesktopButtonStyle(primary: flow.ready))
-                .disabled(flow.working).accessibilityIdentifier("startup-runtime-retry")
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var explanation: String {
-        switch flow.status {
-        case .enabled:
-            "Automatic startup is enabled. Retry the background connection to continue. These controls do not create or replace a library."
-        case .approvalRequired, .disabled:
-            "Automatic startup is required and has not been enabled or approved. Review it in macOS, then retry the background connection. These controls do not create or replace a library."
-        case .needsCheck, .unavailable:
-            "Automatic startup is required. Check its status before retrying the background connection. These controls do not create or replace a library."
-        }
     }
 }

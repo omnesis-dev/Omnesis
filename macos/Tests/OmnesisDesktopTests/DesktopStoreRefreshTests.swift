@@ -325,20 +325,20 @@ final class DesktopStoreRefreshTests: XCTestCase {
             name: "setup-all-required-ready",
             size: CGSize(width: 900, height: 720)
         ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Required setup is complete on this Mac", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Add your first source", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("You’re all set", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Add your sources", in: view))
         }
         store.settingsTab = "general"
         try await DesktopSnapshotRenderer.render(
             DesktopSettingsView().environment(store), name: "settings-all-required-ready", size: CGSize(width: 720, height: 640)
         ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Starts automatically when you sign in", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Opens when you sign in", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Closing a window leaves Omnesis open", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains(
                 "Collection still needs source access and a working background connection",
                 in: view
             ))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Automatic sleep is off while plugged in", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Stays awake when plugged in", in: view))
         }
         let epoch = String(repeating: "a", count: 64)
         bridge.onApplicationOwnership?(.init(
@@ -358,8 +358,8 @@ final class DesktopStoreRefreshTests: XCTestCase {
             name: "setup-recovered-install-needed",
             size: CGSize(width: 900, height: 720)
         ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Automatic startup will be checked after installation", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Starts automatically when you sign in", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish installing Omnesis", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Opens when you sign in", in: view))
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("application-installation-recovery", in: view))
         }
         bridge.onApplicationOwnership?(.init(

@@ -6,167 +6,198 @@ import DesktopCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The recovery key: whether one is saved, how to create or replace it in three steps, and how to
+/// restore access with one.
 struct DesktopRecoveryView: View {
     var loadStatus = true
     @Environment(DesktopStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var importing = false
     @State private var importFile: BridgeValue?
     @State private var importFileName: String?
     @State private var importCode = ""
-    @State private var replaceExisting = false
+    @State private var confirmReplace = false
     @State private var revealed = false
     @State private var fileSaved = false
     @State private var codeSaved = false
     @State private var keptSeparately = false
     @State private var error: String?
-    @State private var bodyHeight: CGFloat?
-    private static let maximumBodyHeight: CGFloat = 360
+
     var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            Text("Recovery protection").font(DesktopDesignTokens.Typography.pageTitle).accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("recovery-protection-title")
-            ScrollView {
-                recoveryContent.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-                    .background(GeometryReader { geometry in
-                        Color.clear.preference(key: RecoveryProtectionBodyHeight.self, value: geometry.size.height)
-                    })
+        DesktopPage(
+            title: importing ? "Restore with a recovery file" : "Recovery key",
+            subtitle: importing ? "Use the recovery file and code you saved for this library." :
+                "Lets you unlock a backup if this Mac’s key is ever lost.",
+            width: DesktopDesignTokens.Layout.formWidth
+        ) {
+            content
+            if let message = error ?? store.failure {
+                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: message, libraryOpen: true))
+                    .accessibilityIdentifier("recovery-protection-error")
             }
-            .scrollBounceBehavior(.basedOnSize)
-            // Reserve room for the heading and dismissal action in a small window.
-            .frame(height: min(bodyHeight ?? Self.maximumBodyHeight, Self.maximumBodyHeight))
-            .onPreferenceChange(RecoveryProtectionBodyHeight.self) { height in
-                if let height, height.isFinite, height >= 0 { bodyHeight = height }
+        }
+        .accessibilityIdentifier("recovery-protection-content")
+        .task(id: store.recoveryDraft?.draftId) {
+            guard let draft = store.recoveryDraft else { return }
+            let remaining = max(0, draft.expiresAt / 1000 - Date().timeIntervalSince1970)
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            while store.busy {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
-            .accessibilityIdentifier("recovery-protection-content")
-            HStack {
-                Spacer()
-                Button(store.recoverySaved ? "Done" : "Cancel") {
-                    if importing, store.busy { store.command("cancel") }
-                    importCode = ""
-                    cancel()
-                    dismiss()
-                }.disabled(store.busy && !importing).keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("recovery-protection-dismiss")
-            }
-        }.buttonStyle(DesktopButtonStyle()).padding(DesktopDesignTokens.Space.section).frame(width: 520)
-            .fixedSize(horizontal: false, vertical: true)
-            .interactiveDismissDisabled(store.busy)
-            .task(id: store.recoveryDraft?.draftId) {
-                guard let draft = store.recoveryDraft else { return }
-                let remaining = max(0, draft.expiresAt / 1000 - Date().timeIntervalSince1970)
-                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
-                while store.busy {
-                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                }
-                guard store.recoveryDraft?.draftId == draft.draftId else { return }
-                store.command("recoveryCancel", params: ["draftId": .string(draft.draftId)])
-                store.recoveryDraft = nil
-                revealed = false
-                fileSaved = false
-                codeSaved = false
-                error = "This recovery draft expired. Prepare another before confirming."
-            }
-            .onAppear { if loadStatus { store.command("recoveryStatus") } }
-            .onAppear { store.recoveryImportOutcome = nil }
-            .onDisappear { importCode = ""
-                importFile = nil
-                cancel()
-            }
+            guard store.recoveryDraft?.draftId == draft.draftId else { return }
+            store.command("recoveryCancel", params: ["draftId": .string(draft.draftId)])
+            store.recoveryDraft = nil
+            revealed = false
+            fileSaved = false
+            codeSaved = false
+            error = "That took longer than five minutes, so nothing was changed. Start again when you’re ready."
+        }
+        .onAppear { if loadStatus { store.command("recoveryStatus") } }
+        .onAppear { store.recoveryImportOutcome = nil }
+        .onDisappear { importCode = ""
+            importFile = nil
+            if importing, store.busy { store.command("cancel") }
+            cancelDraft()
+        }
+        .alert("Replace your recovery key?", isPresented: $confirmReplace) {
+            Button("Replace") { prepare(replacing: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("New backups use the new key. Keep your old file and code for older backups.")
+        }
     }
 
-    private var recoveryContent: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            if let outcome = store.recoveryImportOutcome, outcome.verified {
-                Label(
-                    outcome.status == "restored" ? "Library access restored" : "This Mac already has the matching protection",
-                    systemImage: "checkmark.shield"
+    @ViewBuilder private var content: some View {
+        if let outcome = store.recoveryImportOutcome, outcome.verified {
+            DesktopStatusCard(
+                kind: .ready,
+                title: outcome.status == "restored" ? "Access to your library is restored" : "This Mac already has this key",
+                message: "Keep your recovery file and code in their separate safe places."
+            ) {
+                Button("Reconnect") { store.command("connect") }.buttonStyle(DesktopButtonStyle(primary: true))
+            }
+        } else if importing {
+            restore
+        } else if store.recoverySaved {
+            DesktopStatusCard(kind: .ready, title: "Your recovery key is saved", message: "Keep the file and the code in separate safe places.")
+        } else if let draft = store.recoveryDraft {
+            create(draft)
+        } else if let status = store.recoveryStatus {
+            if status.available { overview(status) } else {
+                DesktopStatusCard(
+                    kind: .off,
+                    title: "Managed on \(store.state.homeName ?? "the Mac that keeps your library")",
+                    message: "Open Omnesis on that Mac to create or replace its recovery key."
                 )
-                Text(
-                    "The library’s recovery key and required encryption protection have been checked. Keep your recovery file and code in their separate safe places."
-                )
-                Button("Reconnect to your library") { store.command("connect")
-                    dismiss()
+            }
+        } else {
+            DesktopLoadingRows(count: 2)
+        }
+    }
+
+    @ViewBuilder private func overview(_ status: DesktopRecoveryStatus) -> some View {
+        if status.hasEnvelope, status.envelopeValid {
+            DesktopStatusCard(kind: .ready, title: "Your recovery key is saved") {
+                Button("Replace…") { confirmReplace = true }.buttonStyle(DesktopButtonStyle()).disabled(store.busy)
+            }
+        } else if status.hasEnvelope {
+            DesktopStatusCard(kind: .attention, title: "Your recovery key couldn’t be checked", message: "Create a new one to be safe.") {
+                Button("Create New Key") { prepare(replacing: true) }.buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
+            }
+        } else {
+            DesktopStatusCard(kind: .attention, title: "No recovery key yet", message: "It takes a minute and protects your backups.") {
+                Button("Create Recovery Key") { prepare(replacing: false) }.buttonStyle(DesktopButtonStyle(primary: true))
+                    .disabled(store.busy)
+            }
+        }
+        DesktopRowGroup {
+            DesktopListRow(
+                title: "Restore with a recovery file",
+                detail: "If this Mac lost access to its library",
+                art: DesktopIdentityArt(symbol: "key"),
+                action: { store.recoveryImportOutcome = nil
+                    importing = true
                 }
-            } else if importing {
-                Text(
-                    "Choose the recovery file for the library already stored on this Mac, then enter its code. Keep the file and code in their separate safe places afterward."
-                )
-                Button("Choose recovery file…") { chooseRecoveryFile() }.disabled(store.busy)
-                if let importFileName { LabeledContent("Selected file", value: importFileName) }
-                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
-                    Text("Recovery code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-                        .accessibilityIdentifier("recovery-import-code-label")
-                    SecureField("Recovery code", text: $importCode).privacySensitive().disabled(store.busy)
-                        .accessibilityIdentifier("recovery-import-code")
+            )
+        }
+    }
+
+    private func create(_ draft: DesktopRecoveryDraft) -> some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopRowGroup {
+                DesktopChecklistRow(kind: fileSaved ? .ready : .attention, title: "1. Save the recovery file") {
+                    Button(fileSaved ? "Save Again…" : "Save File…") { saveEnvelope(draft) }
+                        .buttonStyle(DesktopButtonStyle(primary: !fileSaved)).disabled(store.busy)
                 }
-                Button("Restore library access") {
-                    guard let importFile else { return }
-                    store.command("recoveryImport", params: ["envelope": importFile, "recoveryCode": .string(importCode)])
-                    importCode = ""
-                }.buttonStyle(DesktopButtonStyle(primary: true))
-                    .disabled(importFile == nil || importCode.isEmpty || importCode.count > 512 || store.busy)
-                Button("Back") { importCode = ""
-                    importing = false
-                }.disabled(store.busy)
-            } else if store.recoverySaved {
-                Label("Recovery protection saved", systemImage: "checkmark.shield")
-                Text(
-                    "Keep your recovery file and its code in separate safe places. Both are needed to unlock a backup if this Mac’s key is lost."
-                )
-            } else if let draft = store.recoveryDraft {
-                Text(
-                    "Save both items before confirming. This draft expires after five minutes. Your current recovery protection stays in place until you confirm."
-                )
-                Button("Save recovery file…") { saveEnvelope(draft) }.disabled(store.busy)
-                if fileSaved { Label("Recovery file saved", systemImage: "checkmark") }
-                Button(revealed ? "Hide recovery code" : "Reveal recovery code") { revealed.toggle() }
-                    .accessibilityIdentifier("recovery-protection-reveal")
-                if revealed { Text(draft.recoveryCode).font(.body.monospaced()).privacySensitive()
-                    .accessibilityIdentifier("recovery-protection-code")
+                DesktopRowSeparator()
+                DesktopChecklistRow(kind: codeSaved ? .ready : .attention, title: "2. Save the code somewhere else") {
+                    Button(revealed ? "Hide Code" : "Show Code") { revealed.toggle() }.buttonStyle(DesktopButtonStyle())
+                        .accessibilityIdentifier("recovery-protection-reveal")
+                    Button("Save Code…") { saveCode(draft) }
+                        .buttonStyle(DesktopButtonStyle(primary: fileSaved && !codeSaved)).disabled(store.busy)
                 }
-                Button("Save code separately…") { saveCode(draft) }.disabled(store.busy)
-                if codeSaved { Label("Recovery code saved", systemImage: "checkmark") }
-                Toggle("I have kept the code separate from the recovery file", isOn: $keptSeparately)
-                Button("Confirm recovery protection") {
-                    guard !draft.expired else { error = "This draft expired. Close this window and create another."
+                if revealed {
+                    Text(draft.recoveryCode).font(.system(size: 15, design: .monospaced)).textSelection(.enabled).privacySensitive()
+                        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, DesktopDesignTokens.Space.medium)
+                        .padding(.leading, 32)
+                        .accessibilityIdentifier("recovery-protection-code")
+                }
+                DesktopRowSeparator()
+                DesktopChecklistRow(kind: keptSeparately ? .ready : .attention, title: "3. Keep them apart") {
+                    Toggle("I keep the code apart from the file", isOn: $keptSeparately).toggleStyle(.checkbox)
+                }
+            }
+            HStack {
+                Text("Your current key stays in place until you confirm.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                Spacer()
+                Button("Confirm") {
+                    guard !draft.expired else {
+                        error = "That took longer than five minutes, so nothing was changed. Start again when you’re ready."
                         return
                     }
                     store.command("recoveryCommit", params: ["draftId": .string(draft.draftId)])
-                }.buttonStyle(DesktopButtonStyle(primary: true)).disabled(!fileSaved || !codeSaved || !keptSeparately || store.busy)
-                    .accessibilityIdentifier("recovery-protection-confirm")
-            } else if let status = store.recoveryStatus {
-                if status.available {
-                    Text(
-                        "Recovery protection lets you unlock an encrypted backup if this Mac’s key is lost. It does not make a copy of your library. Save a backup separately."
-                    )
-                    if status.hasEnvelope {
-                        Text(status
-                            .envelopeValid ? "Recovery protection already exists." : "An existing recovery file could not be validated.")
-                        Toggle("Replace the existing recovery protection", isOn: $replaceExisting)
-                        Text(
-                            "Future backups will include the new recovery file. Keep older codes for older backups. Replacement does not invalidate recovery files or codes you saved before."
-                        )
-                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    }
-                    Button("Restore access with a recovery file…") {
-                        store.recoveryImportOutcome = nil
-                        importing = true
-                    }.disabled(store.busy)
-                    Button("Prepare recovery protection") {
-                        store.command("recoveryPrepare", params: ["replaceExisting": .bool(replaceExisting)])
-                    }.disabled(store.busy || (status.hasEnvelope && !replaceExisting))
-                } else {
-                    Text(
-                        "Recovery protection belongs to your library server. Use Omnesis Desktop’s recovery settings there, or the server’s command-line recovery tools."
-                    )
-                    if let name = store.state.homeName { LabeledContent("Library server", value: name) }
                 }
-            } else { ProgressView("Checking recovery protection…") }
-            if let message = error ?? store.failure { Text(message).foregroundStyle(DesktopTheme.danger)
-                .accessibilityIdentifier("recovery-protection-error")
+                .buttonStyle(DesktopButtonStyle(primary: true))
+                .disabled(!fileSaved || !codeSaved || !keptSeparately || store.busy)
+                .accessibilityIdentifier("recovery-protection-confirm")
             }
         }
+    }
+
+    private var restore: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopRowGroup {
+                DesktopChecklistRow(kind: importFile == nil ? .attention : .ready, title: importFileName ?? "Choose your recovery file") {
+                    Button(importFile == nil ? "Choose File…" : "Change…") { chooseRecoveryFile() }
+                        .buttonStyle(DesktopButtonStyle(primary: importFile == nil)).disabled(store.busy)
+                }
+            }
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                Text("Recovery code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                    .accessibilityIdentifier("recovery-import-code-label")
+                SecureField("Recovery code", text: $importCode).textFieldStyle(.roundedBorder).controlSize(.large)
+                    .privacySensitive().disabled(store.busy)
+                    .accessibilityIdentifier("recovery-import-code")
+            }
+            HStack {
+                Button("Back") { importCode = ""
+                    importing = false
+                }.buttonStyle(DesktopButtonStyle()).disabled(store.busy)
+                Spacer()
+                Button("Restore Access") {
+                    guard let importFile else { return }
+                    store.command("recoveryImport", params: ["envelope": importFile, "recoveryCode": .string(importCode)])
+                    importCode = ""
+                }
+                .buttonStyle(DesktopButtonStyle(primary: true))
+                .disabled(importFile == nil || importCode.isEmpty || importCode.count > 512 || store.busy)
+            }
+        }
+    }
+
+    private func prepare(replacing: Bool) {
+        error = nil
+        store.command("recoveryPrepare", params: ["replaceExisting": .bool(replacing)])
     }
 
     private func chooseRecoveryFile() {
@@ -182,21 +213,26 @@ struct DesktopRecoveryView: View {
         } catch {
             importFile = nil
             importFileName = nil
-            self.error = "Choose a valid Omnesis recovery JSON file smaller than 16 KiB."
+            self.error = "That isn’t an Omnesis recovery file. Choose the file you saved."
         }
     }
 
     private func saveEnvelope(_ draft: DesktopRecoveryDraft) {
-        do { fileSaved = try save(draft.envelopeData(), name: "Omnesis-recovery.json", type: .json) }
-        catch { self.error = error.localizedDescription }
+        do { fileSaved = try save(draft.envelopeData(), name: "Omnesis-recovery.json", type: .json) || fileSaved }
+        catch { report(error) }
     }
 
     private func saveCode(_ draft: DesktopRecoveryDraft) {
-        do { codeSaved = try save(Data((draft.recoveryCode + "\n").utf8), name: "Omnesis-recovery-code.txt", type: .plainText) }
-        catch { self.error = error.localizedDescription }
+        do { codeSaved = try save(Data((draft.recoveryCode + "\n").utf8), name: "Omnesis-recovery-code.txt", type: .plainText) || codeSaved }
+        catch { report(error) }
     }
 
-    private func cancel() {
+    private func report(_ failure: Error) {
+        DesktopFailureNotice.record(failure.localizedDescription)
+        error = "That file couldn’t be saved there. Choose another place."
+    }
+
+    private func cancelDraft() {
         if let draft = store.recoveryDraft, !store.busy {
             store.command("recoveryCancel", params: ["draftId": .string(draft.draftId)])
             store.recoveryDraft = nil
@@ -219,13 +255,5 @@ struct DesktopRecoveryView: View {
             file.discard()
             throw error
         }
-    }
-}
-
-private struct RecoveryProtectionBodyHeight: PreferenceKey {
-    static let defaultValue: CGFloat? = nil
-    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
-        guard let next = nextValue() else { return }
-        value = value.map { max($0, next) } ?? next
     }
 }

@@ -12,13 +12,11 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         let quit: @MainActor () -> Void
     }
 
-    private enum Command: Int { case ask, search, sources, review, open, settings, quit }
+    private enum Command: Int { case status, ask, search, open, settings, quit }
     let menu = NSMenu(title: "Omnesis")
     private(set) var statusItem: NSStatusItem?
     private let store: DesktopStore
     private let actions: Actions
-    private let status = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let message = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var commands: [Command: NSMenuItem] = [:]
     private var invalidated = false
 
@@ -28,13 +26,11 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         super.init()
         menu.autoenablesItems = false
         menu.delegate = self
-        menu.addItem(status)
-        menu.addItem(message)
+        add("", .status)
         menu.addItem(.separator())
         add("Ask Omnesis", .ask)
         add("Search", .search)
-        add("Sources", .sources)
-        add("Review setup", .review)
+        menu.addItem(.separator())
         add("Open Omnesis", .open)
         add("Settings…", .settings)
         menu.addItem(.separator())
@@ -82,22 +78,40 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         if menu === self.menu { refresh() }
     }
 
+    /// The first item is the library's state with a coloured dot. When something needs the person it
+    /// names that thing and opens Setup; otherwise it is information only.
     private func refresh() {
         guard !invalidated, statusItem != nil else { return }
-        status.title = store.menuStatusLabel
-        status.isEnabled = false
-        let summary = (store.state.message ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        message.title = summary.count > 80 ? String(summary.prefix(79)) + "…" : summary
-        message.isHidden = message.title.isEmpty
-        message.isEnabled = false
-        for command in [Command.ask, .search, .sources] {
+        let state = DesktopLibraryStatus.of(store)
+        if let status = commands[.status] {
+            status.title = state.needsPerson ? DesktopSetupRepair.bannerTitle(in: store) : state.label
+            status.setAccessibilityLabel(status.title)
+            status.image = Self.dot(state.kind)
+            status.isEnabled = state.needsPerson
+        }
+        for command in [Command.ask, .search] {
             commands[command]?.isEnabled = store.state.canOpenLibrary
         }
-        commands[.review]?.isHidden = !store.state.canOpenLibrary || store.requiredSetupReady
-        commands[.review]?.isEnabled = store.state.canOpenLibrary && !store.requiredSetupReady
         for command in [Command.open, .settings, .quit] {
             commands[command]?.isEnabled = true
         }
+    }
+
+    private static func dot(_ kind: DesktopStatusKind) -> NSImage {
+        let color: NSColor = switch kind {
+        case .ready: .systemGreen
+        case .working: .systemBlue
+        case .attention: .systemOrange
+        case .failed: .systemRed
+        case .paused, .off: .systemGray
+        }
+        let image = NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 
     private func add(_ title: String, _ command: Command) {
@@ -112,10 +126,9 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
     @objc private func invoke(_ sender: NSMenuItem) {
         guard !invalidated, statusItem != nil, let command = Command(rawValue: sender.tag), commands[command] === sender else { return }
         switch command {
+        case .status: show(.setup)
         case .ask: show(.ask)
         case .search: show(.search)
-        case .sources: show(.sources)
-        case .review: show(.setup)
         case .open: actions.openMain()
         case .settings: actions.openSettings()
         case .quit: actions.quit()
