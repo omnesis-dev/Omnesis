@@ -20,7 +20,7 @@ healthy, from one native window.
 
 The Mac app hosts the user's Omnesis library on this Mac, or connects this Mac to a library on
 another computer. It offers what the web portal and the phone apps offer, in a native window: Ask,
-Search, Sources, Devices, Assistants and Settings. Collection runs in the background; the window is
+Search, Sources, People, Tell Omnesis, Devices, Assistants, Audit, Setup and Settings. Collection runs in the background; the window is
 how people see what is happening and fix what needs them.
 
 ## Capabilities and Constraints

@@ -9,8 +9,10 @@ adaptive surfaces, one blue accent, real source icons and careful type.
 
 - **One window.** The app has one `Window` scene. There is no separate Settings window, and no
   sheet that reads as a second window. ⌘, opens the Settings page in the main window.
-- **Sidebar:** Ask, Search, Sources, Devices, Assistants, then Settings at the bottom. The sidebar
-  footer shows the library's state as a coloured dot and two or three words.
+- **Sidebar:** Ask, Search, Sources, People, Tell Omnesis, Devices, Assistants, Audit and Setup, then
+  Settings at the bottom. Assistants carries a badge while an answer or a connection waits for the
+  person, and the app posts a notification when a new one arrives. The sidebar footer shows the
+  library's state as a coloured dot and two or three words.
 - **Detail pages push inside the content area.** Opening a source, a document, adding a source,
   repairing access or reviewing a backup pushes a page onto the content area's navigation stack
   (`desktopPage(isPresented:)` / `desktopPage(item:)`), with a back button in the toolbar. Use these
