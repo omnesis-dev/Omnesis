@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Foundation
+import Observation
+
+/// The four ledgers behind the Audit timeline, each paged on its own.
+///
+/// A ledger the gateway does not have (404: a gateway from before Direct
+/// transcripts or before watch activity, or one with Watches off) is
+/// unavailable rather than failed: it contributes nothing, its kind leaves
+/// the selector, and every other ledger renders as usual. A ledger that
+/// fails keeps its error to itself for the same reason.
+@MainActor
+@Observable
+final class AuditTimelineModel {
+    struct Page<Item: Sendable>: Sendable {
+        let items: [Item]
+        let nextCursor: String?
+    }
+
+    /// How each ledger is read. Reviews and activity are nil when the gateway
+    /// has no Watches feature, so they are never asked.
+    struct Loaders: Sendable {
+        var answers: @Sendable (_ cursor: String?) async throws -> Page<PrivacyExchangePresentation>
+        var direct: @Sendable (_ limit: Int) async throws -> [DirectAuditSessionSummary]
+        var reviews: (@Sendable (_ cursor: String?) async throws -> Page<PrivacySubscriptionApprovalSummary>)?
+        var activity: (@Sendable (_ cursor: String?) async throws -> Page<WatchAgentActivity>)?
+    }
+
+    struct Stream {
+        var entries: [AuditTimelineEntry] = []
+        var paging = CursorPagingState()
+        var loaded = false
+        var error: Error?
+        var unavailable = false
+        /// A Direct list that came back at its limit: older sessions exist
+        /// that no page can fetch.
+        var capped = false
+
+        var partial: Bool {
+            paging.countIsPartial || capped
+        }
+    }
+
+    /// The Direct list has no cursor; it returns this many newest sessions.
+    static let directLimit = 100
+    static let pageSize = 50
+
+    private let loaders: Loaders
+    private(set) var streams: [AuditTimelineSource: Stream] = [:]
+
+    init(loaders: Loaders) {
+        self.loaders = loaders
+    }
+
+    #if DEBUG
+    /// A model already holding what each ledger returned, for previews.
+    init(preview streams: [AuditTimelineSource: Stream], loaders: Loaders = .unavailable) {
+        self.loaders = loaders
+        self.streams = streams
+    }
+    #endif
+
+    /// The ledgers this gateway is asked for.
+    var sources: [AuditTimelineSource] {
+        var sources: [AuditTimelineSource] = [.answer, .direct]
+        if loaders.reviews != nil { sources.append(.reviews) }
+        if loaders.activity != nil { sources.append(.watches) }
+        return sources
+    }
+
+    func stream(_ source: AuditTimelineSource) -> Stream {
+        streams[source] ?? Stream()
+    }
+
+    /// The kinds the selector offers: a kind whose every ledger is
+    /// unavailable is not one this gateway can show.
+    var kinds: [AuditTimelineKind] {
+        let present = sources.filter { !stream($0).unavailable }
+        return AuditTimelineKind.allCases.filter { kind in
+            kind == .all || present.contains { $0.kind == kind }
+        }
+    }
+
+    /// Every exchange loaded, newest first, for the reviews pinned on top.
+    var exchanges: [PrivacyExchangePresentation] {
+        stream(.answer).entries.compactMap {
+            if case .answer(let exchange) = $0.value { exchange } else { nil }
+        }
+    }
+
+    func activeSources(for kind: AuditTimelineKind) -> [AuditTimelineSource] {
+        sources.filter { (kind == .all || $0.kind == kind) && !stream($0).unavailable }
+    }
+
+    func window(for kind: AuditTimelineKind) -> AuditTimelineWindow {
+        auditTimelineWindow(activeSources(for: kind).map { source in
+            let state = stream(source)
+            return AuditTimelineStream(
+                source: source,
+                entries: state.entries,
+                hasMore: state.paging.canLoadMore,
+                partial: state.partial
+            )
+        })
+    }
+
+    /// Every agent named anywhere in what is loaded.
+    var agents: [String] {
+        auditTimelineAgents(sources.flatMap { stream($0).entries })
+    }
+
+    func isLoaded(_ kind: AuditTimelineKind) -> Bool {
+        activeSources(for: kind).allSatisfy { stream($0).loaded }
+    }
+
+    // MARK: Loading
+
+    /// Reads the first page of every ledger at once.
+    func refresh() async {
+        await withTaskGroup(of: Void.self) { group in
+            for source in sources {
+                group.addTask { await self.refresh(source) }
+            }
+        }
+    }
+
+    func refresh(_ source: AuditTimelineSource) async {
+        var state = stream(source)
+        let request = state.paging.beginRefresh()
+        streams[source] = state
+        do {
+            let (entries, next, capped) = try await firstPage(source)
+            state = stream(source)
+            guard state.paging.owns(request) else { return }
+            state.paging.finishRefresh(request, nextCursor: next)
+            state.entries = entries
+            state.capped = capped
+            state.error = nil
+            state.unavailable = false
+            state.loaded = true
+            streams[source] = state
+        } catch {
+            state = stream(source)
+            guard state.paging.owns(request) else { return }
+            state.paging.failRefresh(request)
+            if (error as? GatewayClient.Error) == .notFound {
+                state = Stream(loaded: true, unavailable: true)
+            } else {
+                state.error = privacyRefreshFailure(previous: state.error, caught: error)
+                state.loaded = true
+            }
+            streams[source] = state
+        }
+    }
+
+    /// Reads the next page of every ledger the window is waiting on.
+    func loadOlder(for kind: AuditTimelineKind) async {
+        let next = window(for: kind).next
+        await withTaskGroup(of: Void.self) { group in
+            for source in next {
+                group.addTask { await self.loadMore(source) }
+            }
+        }
+    }
+
+    private func loadMore(_ source: AuditTimelineSource) async {
+        var state = stream(source)
+        guard let request = state.paging.beginLoadMore() else { return }
+        streams[source] = state
+        do {
+            let (entries, next, received) = try await page(source, cursor: request.cursor)
+            state = stream(source)
+            guard state.paging.owns(request) else { return }
+            let known = Set(state.entries.map(\.id))
+            let fresh = entries.filter { !known.contains($0.id) }
+            state.entries.append(contentsOf: fresh)
+            state.paging.finishLoadMore(request, nextCursor: next, madeProgress: received)
+            streams[source] = state
+        } catch {
+            state = stream(source)
+            state.paging.failLoadMore(request, error: error)
+            streams[source] = state
+        }
+    }
+
+    private func firstPage(_ source: AuditTimelineSource) async throws
+        -> (entries: [AuditTimelineEntry], next: String?, capped: Bool) {
+        if source == .direct {
+            let sessions = try await loaders.direct(Self.directLimit)
+            return (sessions.map(AuditTimelineEntry.direct), nil, sessions.count >= Self.directLimit)
+        }
+        let (entries, next, _) = try await page(source, cursor: nil)
+        return (entries, next, false)
+    }
+
+    /// One page of a cursor-paged ledger. `received` says whether the page
+    /// carried any row at all, before the timeline dropped any of them, which
+    /// is what tells a cursor that advances from one that stalls.
+    private func page(_ source: AuditTimelineSource, cursor: String?) async throws
+        -> (entries: [AuditTimelineEntry], next: String?, received: Bool) {
+        switch source {
+        case .answer:
+            let page = try await loaders.answers(cursor)
+            return (page.items.map(AuditTimelineEntry.answer), page.nextCursor, !page.items.isEmpty)
+        case .reviews:
+            guard let load = loaders.reviews else { throw GatewayClient.Error.notFound }
+            let page = try await load(cursor)
+            return (page.items.map(AuditTimelineEntry.review), page.nextCursor, !page.items.isEmpty)
+        case .watches:
+            guard let load = loaders.activity else { throw GatewayClient.Error.notFound }
+            let page = try await load(cursor)
+            let shown = page.items.filter(auditTimelineShowsActivity).map(AuditTimelineEntry.activity)
+            return (shown, page.nextCursor, !page.items.isEmpty)
+        case .direct:
+            return ([], nil, false)
+        }
+    }
+}
+
+extension AuditTimelineModel.Loaders {
+    /// Loaders for a gateway this app cannot reach: every ledger unavailable.
+    static var unavailable: Self {
+        Self(
+            answers: { _ in throw GatewayClient.Error.notFound },
+            direct: { _ in throw GatewayClient.Error.notFound },
+            reviews: nil,
+            activity: nil
+        )
+    }
+
+    /// The paired gateway's ledgers. Reviews and activity are read only
+    /// where the gateway offers Watches.
+    static func gateway(privacy: PrivacyClient, watches: WatchesClient?, watchesEnabled: Bool) -> Self {
+        let pageSize = AuditTimelineModel.pageSize
+        var loaders = Self(
+            answers: { cursor in
+                let page = try await privacy.listExchangeFeed(limit: pageSize, cursor: cursor)
+                return AuditTimelineModel.Page(items: page.exchanges, nextCursor: page.nextCursor)
+            },
+            direct: { limit in try await privacy.listDirectSessions(limit: limit) },
+            reviews: nil,
+            activity: nil
+        )
+        guard watchesEnabled else { return loaders }
+        loaders.reviews = { cursor in
+            let page = try await privacy.listSubscriptionApprovals(status: nil, limit: pageSize, cursor: cursor)
+            return AuditTimelineModel.Page(items: page.approvals, nextCursor: page.nextCursor)
+        }
+        if let watches {
+            loaders.activity = { cursor in
+                let page = try await watches.listAgentActivity(limit: pageSize, cursor: cursor)
+                return AuditTimelineModel.Page(items: page.items, nextCursor: page.nextCursor)
+            }
+        }
+        return loaders
+    }
+}

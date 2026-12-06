@@ -200,6 +200,17 @@ export class WatchJournalStore {
     return { seq: row.seq, observedAtMs: Number.isFinite(at) ? at : null };
   }
 
+  /** When the journal observed the event at `seq`, or null for one it does not hold. */
+  observedAtOf(seq: number): string | null {
+    return (
+      this.db
+        .prepare<[number], { observed_at: string }>(
+          "SELECT observed_at FROM watch_events WHERE seq = ?",
+        )
+        .get(seq)?.observed_at ?? null
+    );
+  }
+
   /**
    * The first sequence observed at or after an instant, or `head + 1` when
    * nothing has been.

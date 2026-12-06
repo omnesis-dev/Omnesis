@@ -2251,10 +2251,21 @@ export function createServer(
       isEnabled: () => labFeatureEnabled(db, "watches"),
       connectionWatches: opts.connectionWatches,
     });
+    const connectionWatches = opts.connectionWatches;
     mountWatchInstructionsRoutes(app, {
       writer: w,
-      connectionWatches: opts.connectionWatches,
+      connectionWatches,
       isEnabled: () => labFeatureEnabled(db, "watches"),
+      onDecided: (watchId) => {
+        portalSignals.publish("watches");
+        void connectionWatches()
+          ?.ownerChanged(watchId)
+          .catch((error: unknown) => {
+            log.warn(
+              `Could not publish watch lifecycle: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
+      },
     });
     if (opts.mcpEventsTransport) {
       mountConnectionHookRoutes(app, {
@@ -2353,6 +2364,16 @@ export function createServer(
     onDecided: () => {
       portalSignals.publish("answers");
       portalSignals.publish("watches");
+      // A decision on a watch or on its instructions reaches the agent that
+      // keeps it; the hook does not say which watch, so every one is checked.
+      void opts
+        ?.connectionWatches?.()
+        ?.publishLifecycleChanges()
+        .catch((error: unknown) => {
+          log.warn(
+            `Could not publish watch lifecycle: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
     },
   });
   mountSubscriptionRoutes(app, {

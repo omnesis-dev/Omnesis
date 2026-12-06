@@ -146,7 +146,7 @@ const GENERAL_CAPABILITIES = {
  * The general capabilities plus the experimental wire features an
  * authenticated app decides about. `recordings`: the chunked
  * conversation-recording routes, served once Recordings is on in Omnesis Lab
- * and a transcriber is wired.
+ * and a transcriber is wired. The watch capabilities, once Watches is on.
  */
 function appCapabilities(
   transcriberWired: boolean,
@@ -155,6 +155,11 @@ function appCapabilities(
   return {
     ...GENERAL_CAPABILITIES,
     ...(lab.recordings && transcriberWired ? { recordings: { min: 1, max: 1 } } : {}),
+    // The owner's pause and resume (`POST /admin/watch/watches/:id/pause|resume`),
+    // and `X-Omnesis-App-Step-Up` on watch approvals.
+    ...(lab.watches
+      ? { watchOwnerPause: { min: 1, max: 1 }, watchApprovalStepUp: { min: 1, max: 1 } }
+      : {}),
   };
 }
 

@@ -789,6 +789,20 @@ extension AdminClient {
         }
         return data
     }
+
+    /// One of the agent logos the portal serves (`AgentBrandMark.portalImage`):
+    /// an SVG or a PNG, refused when the gateway answers anything else.
+    public func agentLogo(path: String) async throws -> Data {
+        guard path.range(of: "^portal/img/agents/[a-z0-9-]+\\.(svg|png)$", options: .regularExpression) != nil else {
+            throw GatewayClient.Error.invalidURL
+        }
+        let (data, response) = try await dispatch(method: "GET", path: "/\(path)", body: nil)
+        let type = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+        guard type.hasPrefix("image/svg+xml") || type.hasPrefix("image/png") else {
+            throw GatewayClient.Error.invalidResponse
+        }
+        return data
+    }
 }
 
 extension AdminClient: GatewayPairingApproving {}

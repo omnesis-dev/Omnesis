@@ -273,7 +273,7 @@ export function recordAnswerEgress(
       },
       now: input.now,
     });
-    return { response, responseJson };
+    return { response, responseJson, firstEgress: true as const };
   })();
 }
 

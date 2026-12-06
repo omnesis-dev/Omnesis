@@ -371,6 +371,13 @@ class SessionManager @Inject constructor(
      */
     private val _tailscaleEmbed = MutableStateFlow(false)
     val tailscaleEmbed: StateFlow<Boolean> = _tailscaleEmbed.asStateFlow()
+
+    /**
+     * Whether approving a watch request should say this app runs the passkey step-up: the gateway
+     * guards watch approvals and lets this app confirm on its own page.
+     */
+    private val _watchApprovalStepUp = MutableStateFlow(false)
+    val watchApprovalStepUp: StateFlow<Boolean> = _watchApprovalStepUp.asStateFlow()
     @Volatile private var tailscaleJoinNotified = false
 
     /** A `tailscale-join` notification was opened: only a gateway with its own Tailscale device sends one. */
@@ -594,6 +601,7 @@ class SessionManager @Inject constructor(
         _developerEnabled.value = false
         tailscaleJoinNotified = false
         _tailscaleEmbed.value = false
+        _watchApprovalStepUp.value = false
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
         _taskConversationsAvailable.value = false
@@ -977,6 +985,7 @@ class SessionManager @Inject constructor(
         }
         _developerEnabled.value = status.developer
         _tailscaleEmbed.value = status.tailscaleEmbed || tailscaleJoinNotified
+        _watchApprovalStepUp.value = status.watchApprovalStepUp
         val tasksWereAvailable = _tasksAvailable.value
         _tasksAvailable.value = status.tasksAvailable
         if (!_tasksAvailable.value) TaskWidgetUpdates.tasksDisabled(applicationContext)

@@ -22,6 +22,7 @@ import {
   ownsWatchLifecycle,
   watchCompileEstimateIds,
   watchFiringEstimate,
+  type WatchLifecycleInstructions,
   type WatchLifecycleState,
 } from "../mcp/events/lifecycle.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -30,6 +31,7 @@ import { refusalSentence, type RefusalCode } from "@omnesis/watch";
 import { lastAnchorsOwnedBy, wakeDelivery, type AnchorRow } from "../watch/anchors.js";
 import { isSpentAnchorStatus, isStandingAnchorStatus } from "../watch/anchor-order.js";
 import { ANCHOR_CONNECTION_GONE_NOTE, isUnarmedNote, stoppedCause } from "../watch/health.js";
+import { pausedBy, type WatchPauses } from "../watch/pause.js";
 import { claudeTaskAllowsAsk, getWatchHook, type WatchHook } from "../mcp/events/watch-hook.js";
 import { encodeCursor } from "../mcp/events/protocol.js";
 import { liveTicketHolders, type TicketRevokedReason } from "../mcp/events/stream-store.js";
@@ -56,7 +58,11 @@ import {
   validateConnectionFiringAnswerAuthority,
   type ConnectionFiringAnswerAuthority,
 } from "./connection-firing-authority.js";
-import { getSubscriptionCompiledPlan, subscriptionOwnerIdForGrant } from "./store-queries.js";
+import {
+  getSubscriptionCompiledPlan,
+  listSubscriptionApprovals,
+  subscriptionOwnerIdForGrant,
+} from "./store-queries.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
 import {
   getWatchInstructions,
@@ -158,6 +164,8 @@ export interface ConnectionWatchView {
   deliverTo: { kind: "claude_task"; triggerId: string; confirmed: boolean } | null;
   /** Why the gateway stopped it, when `status` is `held`. */
   heldReason?: string;
+  /** Who declined it, when `status` is `denied` and that is known. */
+  deniedBy?: "user" | "privacy_policy";
   /** The thread the agent named when it asked, carried in every firing. */
   thread: string | null;
   /** What the agent said to do when the watch fires, as approved. */
@@ -224,6 +232,17 @@ export class ConnectionWatchError extends Error {
   }
 }
 
+/** What waits for the owner's decision across Watches. */
+export interface OwnerPendingDecisions {
+  total: number;
+  /** New watches waiting for the owner's approval. */
+  newWatches: number;
+  /** Changes of a watch's instructions an agent asked for. */
+  instructionChanges: number;
+  /** The watches those decisions are about. */
+  watchIds: string[];
+}
+
 /** A task an Answer about one of this connection's firings started. */
 export interface ConnectionFiringTask {
   firingId: string;
@@ -287,6 +306,16 @@ export interface ConnectionWatchServiceDeps {
     watchId: string;
     changeId: string;
   }) => Promise<void>;
+  /**
+   * Tell the owner's surfaces that what waits for their decision changed: an
+   * agent asked to change a watch's instructions, or withdrew a change.
+   */
+  readonly onOwnerDecisionsChanged?: () => void;
+  /**
+   * Pause and resume a watch's definition, which is what the runtime reads.
+   * Absent where no runtime runs watches; pausing then refuses.
+   */
+  readonly pauses?: WatchPauses;
   /** Whether Watches is enabled in Omnesis Lab. */
   readonly enabled: () => boolean;
   /**
@@ -1021,8 +1050,12 @@ export class ConnectionWatchService {
   }
 
   /**
-   * Pause or resume a watch. A paused watch's firings are not carried; resuming
-   * needs the approval it already had to still stand.
+   * Pause or resume a watch at its agent's request.
+   *
+   * The pause is held on the watch itself, so a paused watch matches nothing
+   * and the owner's surfaces read the same state the agent does. Resuming
+   * continues from now. An agent cannot resume a watch its owner paused, and
+   * resuming needs the approval it already had to still stand.
    *
    * Resuming also re-arms a watch Omnesis held because its record could not be
    * made — watches were off on the connection for a while, say — once the
@@ -1046,18 +1079,94 @@ export class ConnectionWatchService {
         "Only an approved watch can be paused or resumed.",
       );
     }
-    const status = paused ? "paused" : "active";
-    if (anchor.status !== status) {
-      try {
-        await this.subscriptionService().update(subscriptionCaller(caller), anchor.subscriptionId, {
-          expectedRevision: anchor.revision,
-          status,
-        });
-      } catch (error) {
-        throw mapSubscriptionError(error);
+    const pauses = this.deps.pauses;
+    if (!pauses) {
+      throw new ConnectionWatchError(
+        "unavailable",
+        "Watches cannot be paused on this gateway now.",
+      );
+    }
+    if (paused) {
+      const outcome = await pauses.pause(watchId, "agent");
+      // Omnesis holds it for another reason, which a pause does not replace:
+      // the record keeps the agent's wish, so the watch stays quiet once that
+      // hold lifts, until the sweep moves the pause onto the watch.
+      if (outcome === "stopped" && anchor.status === "active") {
+        await this.setAnchorStatus(keeper, anchor, "paused");
+      }
+    } else {
+      if (pausedBy(watch) === "owner") {
+        throw new ConnectionWatchError(
+          "conflict",
+          "The user paused this watch in Omnesis; only they can resume it.",
+        );
+      }
+      // A record paused by an older gateway carries the pause there.
+      if (anchor.status === "paused") await this.setAnchorStatus(keeper, anchor, "active");
+      const outcome = await pauses.resume(watchId, "agent");
+      if (outcome === "owner-paused") {
+        throw new ConnectionWatchError(
+          "conflict",
+          "The user paused this watch in Omnesis; only they can resume it.",
+        );
       }
     }
-    return this.viewOne(keeper, watch);
+    const latest = this.deps.definitions.get(watchId) ?? watch;
+    await this.publishLifecycle(keeper, latest);
+    return this.viewOne(keeper, latest);
+  }
+
+  /** Move a watch's record to `active` or `paused`, as the connection that keeps it. */
+  private async setAnchorStatus(
+    keeper: WatchKeeper,
+    anchor: AnchorRow,
+    status: "active" | "paused",
+  ): Promise<void> {
+    try {
+      await this.subscriptionService().update(
+        {
+          kind: "connection",
+          grantId: keeper.grantId,
+          ...(keeper.agent ? { agent: keeper.agent } : {}),
+        },
+        anchor.subscriptionId,
+        { expectedRevision: anchor.revision, status },
+      );
+    } catch (error) {
+      throw mapSubscriptionError(error);
+    }
+  }
+
+  /**
+   * The owner changed one of a connection's watches — paused or resumed it,
+   * or decided a change of its instructions — from any surface: tell the
+   * agent that keeps it. A watch no connection keeps has nobody to tell.
+   */
+  async ownerChanged(watchId: string): Promise<void> {
+    const keeper = this.keeperOf(watchId);
+    const watch = this.deps.definitions.get(watchId);
+    if (!keeper || !watch) return;
+    // A watch the owner runs again runs for its agent too, even where an
+    // older gateway held the agent's pause on its record.
+    const anchor = watch.status === "active" ? this.records(keeper).get(watchId) : undefined;
+    if (anchor?.status === "paused") await this.setAnchorStatus(keeper, anchor, "active");
+    await this.publishLifecycle(keeper, watch);
+  }
+
+  /** Instruction changes waiting for the owner, by watch, for the owner's list and pages. */
+  ownerInstructionChanges(): Map<string, { id: string; requestedAt: string }> {
+    const rows = this.deps.db
+      .prepare<[], { watch_id: string; change_id: string; change_requested_at: number }>(
+        `SELECT watch_id, change_id, change_requested_at FROM watch_instructions
+          WHERE change_id IS NOT NULL`,
+      )
+      .all();
+    return new Map(
+      rows.map((row) => [
+        row.watch_id,
+        { id: row.change_id, requestedAt: new Date(row.change_requested_at).toISOString() },
+      ]),
+    );
   }
 
   /**
@@ -1113,6 +1222,10 @@ export class ConnectionWatchService {
         );
       });
     }
+    // Either way what waits for the owner may have changed: a change that
+    // says what the approved version says withdraws one that waited.
+    this.deps.onOwnerDecisionsChanged?.();
+    await this.publishLifecycle(keeper, watch);
     return this.viewOne(keeper, watch);
   }
 
@@ -1161,6 +1274,47 @@ export class ConnectionWatchService {
         change: null,
       }
     );
+  }
+
+  /**
+   * What waits for the owner's decision across Watches: new watches waiting
+   * for approval and instruction changes agents asked for, with the watches
+   * they are about. Each kind is read up to `limit`.
+   */
+  ownerPendingDecisions(limit = 100): OwnerPendingDecisions {
+    const watchIds = new Set<string>();
+    const approvals = listSubscriptionApprovals(
+      this.deps.db,
+      "pending",
+      this.now(),
+      "decidable",
+      limit,
+    );
+    for (const approval of approvals) {
+      const plan = getSubscriptionCompiledPlan(
+        this.deps.db,
+        approval.subscriptionId,
+        approval.revision,
+      );
+      if (plan && isWatchV2Plan(plan)) watchIds.add(plan.predicate.watchId);
+    }
+    const changes = this.deps.db
+      .prepare<[number], { watch_id: string }>(
+        "SELECT watch_id FROM watch_instructions WHERE change_id IS NOT NULL ORDER BY watch_id LIMIT ?",
+      )
+      .all(limit)
+      .map((row) => row.watch_id)
+      .filter((watchId) => {
+        const watch = this.deps.definitions.get(watchId);
+        return watch !== null && watch !== undefined && watch.status !== "retired";
+      });
+    for (const watchId of changes) watchIds.add(watchId);
+    return {
+      total: approvals.length + changes.length,
+      newWatches: approvals.length,
+      instructionChanges: changes.length,
+      watchIds: [...watchIds],
+    };
   }
 
   /**
@@ -1262,26 +1416,7 @@ export class ConnectionWatchService {
   async publishLifecycleChanges(): Promise<void> {
     for (const watch of this.deps.definitions.list()) {
       const keeper = this.keeperOf(watch.id);
-      if (!keeper) continue;
-      const view = this.viewOne(keeper, watch);
-      const state: WatchLifecycleState =
-        view.status === "pending_approval"
-          ? "awaiting_approval"
-          : view.status === "active"
-            ? "approved"
-            : view.status === "denied"
-              ? "denied"
-              : view.status === "paused" || view.status === "held"
-                ? "paused"
-                : "ended";
-      await this.lifecycle(
-        keeper,
-        watch.id,
-        state,
-        view.label ?? view.condition,
-        state === "denied" ? "The owner or privacy policy declined this watch." : undefined,
-        view.approvalId,
-      );
+      if (keeper) await this.publishLifecycle(keeper, watch);
     }
     void this.deps
       .notifyPendingApprovals?.()
@@ -1290,6 +1425,61 @@ export class ConnectionWatchService {
           "Could not queue owner watch approvals; the pending decisions remain available in Watches",
         ),
       );
+  }
+
+  /**
+   * Record where one watch stands now on its keeper's event log, unless that
+   * is what the log already says. The plugin following the watch learns of
+   * each transition from it, without a model turn.
+   */
+  private async publishLifecycle(keeper: WatchKeeper, watch: StoredWatch): Promise<void> {
+    const current = this.viewOne(keeper, watch);
+    const instructions = this.instructionsStanding(watch.id);
+    const { state, reason } = lifecycleOf(current, pausedBy(watch), instructions);
+    await this.deps.writeGate.recordWatchLifecycle?.({
+      ...keeper,
+      watchId: watch.id,
+      state,
+      label: current.label ?? current.condition,
+      ...(reason ? { reason } : {}),
+      ...(current.approvalId ? { approvalId: current.approvalId } : {}),
+      ...(instructions ? { instructions } : {}),
+      now: this.now(),
+    });
+  }
+
+  /**
+   * Where a watch's instructions stand: a change waiting for the owner, or
+   * the owner's latest decision on one; null when nobody asked for a change.
+   */
+  private instructionsStanding(watchId: string): WatchLifecycleInstructions | null {
+    if (getWatchInstructions(this.deps.db, watchId)?.change) return "pending";
+    // Read through the decisions' partial index, which holds only these rows.
+    const decided = this.deps.db
+      .prepare<[string], { event_type: string }>(
+        `SELECT event_type FROM access_audit_events
+          WHERE event_type IN ('watch-instructions-change-approved', 'watch-instructions-change-kept')
+            AND json_extract(detail, '$.watchId') = ?
+          ORDER BY occurred_at DESC, id DESC LIMIT 1`,
+      )
+      .get(watchId);
+    if (!decided) return null;
+    return decided.event_type === "watch-instructions-change-approved" ? "approved" : "kept";
+  }
+
+  /** Who declined a watch's record, from its latest denied approval. */
+  private deniedBy(subscriptionId: string): ConnectionWatchView["deniedBy"] | undefined {
+    const row = this.deps.db
+      .prepare<[string], { resolved_by: string | null; resolved_by_hook: number }>(
+        `SELECT resolved_by, resolved_by_hook FROM subscription_approvals
+          WHERE subscription_id = ? AND status = 'denied'
+          ORDER BY resolved_at DESC, id DESC LIMIT 1`,
+      )
+      .get(subscriptionId);
+    if (!row) return undefined;
+    if (row.resolved_by_hook === 1) return "user";
+    if (row.resolved_by === "policy") return "privacy_policy";
+    return row.resolved_by === null ? undefined : "user";
   }
 
   private standing(keeper: WatchKeeper, watch: StoredWatch): boolean {
@@ -1388,7 +1578,7 @@ export class ConnectionWatchService {
    * A reader-side check of everything the firing's disclosure rests on, made
    * at the moment of asking: the firing belongs to a record this connection
    * owns, the connection may still own watches, the record is active on the
-   * revision that fired, its approval stands, the firing was not blocked, and
+   * revision that fired and its watch is not paused, its approval stands, the firing was not blocked, and
    * every document it named still exists. Anything else is `not_found` for a
    * firing the connection does not own and `unavailable` for one it does.
    */
@@ -1404,8 +1594,18 @@ export class ConnectionWatchService {
       this.now(),
     );
     switch (result.outcome) {
-      case "authorized":
+      case "authorized": {
+        // A watch paused on purpose answers nothing about its firings until
+        // it is resumed, as a record paused for it did.
+        const watch = this.deps.definitions.get(result.authority.watchId);
+        if (watch && pausedBy(watch) !== null) {
+          throw new ConnectionWatchError(
+            "unavailable",
+            "This firing can no longer be asked about.",
+          );
+        }
         return result.authority;
+      }
       case "not_found":
         throw new ConnectionWatchError("not_found", "No such firing.");
       case "unavailable":
@@ -1564,6 +1764,10 @@ export class ConnectionWatchService {
     const keepers = new Map<string, "gone" | "held" | "live">();
     const holds: string[] = [];
     const resumes: Array<{ keeper: WatchKeeper; watch: StoredWatch }> = [];
+    // Records an agent paused while the pause lived on the record alone. The
+    // watch kept matching then; the pause moves onto the watch.
+    const recordPauses: Array<{ keeper: WatchKeeper; anchor: AnchorRow }> = [];
+    const recordsOf = new Map<string, Map<string, AnchorRow>>();
     for (const watch of this.deps.definitions.list()) {
       const declared = wakeDelivery(watch.dsl);
       if (declared?.kind !== "connection") continue;
@@ -1580,7 +1784,15 @@ export class ConnectionWatchService {
       }
       if (state === "gone") removals.add(watch.id);
       else if (state === "held" && watch.status === "active") holds.push(watch.id);
-      else if (
+      else if (state === "live" && watch.status === "active" && this.deps.pauses) {
+        let records = recordsOf.get(key);
+        if (records === undefined) {
+          records = this.records(keeper);
+          recordsOf.set(key, records);
+        }
+        const anchor = records.get(watch.id);
+        if (anchor?.status === "paused") recordPauses.push({ keeper, anchor });
+      } else if (
         state === "live" &&
         watch.status === "paused" &&
         watch.note === ANCHOR_CONNECTION_GONE_NOTE &&
@@ -1621,6 +1833,19 @@ export class ConnectionWatchService {
       } catch (error) {
         log.warn(
           `could not resume watch ${watch.id} of a connection whose watches are on again: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    for (const { keeper, anchor } of recordPauses) {
+      try {
+        if ((await this.deps.pauses?.pause(anchor.watchId, "agent")) === "paused") {
+          await this.setAnchorStatus(keeper, anchor, "active");
+        }
+      } catch (error) {
+        log.warn(
+          `could not move the pause of watch ${anchor.watchId} onto the watch: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );
@@ -1845,9 +2070,12 @@ export class ConnectionWatchService {
             )
             .get(anchor.subscriptionId, anchor.revision)
         : null;
+    const deniedBy =
+      anchor && result.status === "denied" ? this.deniedBy(anchor.subscriptionId) : undefined;
     return {
       ...result,
       ...(approval ? { approvalId: approval.id } : {}),
+      ...(deniedBy ? { deniedBy } : {}),
     };
   }
 
@@ -2060,6 +2288,7 @@ const HELD_REASONS = {
   drifted:
     "Omnesis paused it because the data it reads changed shape; the user can resume it in Omnesis.",
   unminted: "Omnesis could not finish setting it up; resuming it tries again.",
+  owner: "The user paused it in Omnesis; only they can resume it.",
   other: "Omnesis paused it.",
 } as const;
 
@@ -2074,6 +2303,14 @@ function statusOf(
   watch: StoredWatch,
   recordStatus: string | null,
 ): Pick<ConnectionWatchView, "status" | "heldReason"> {
+  // A pause somebody chose. The agent's own reads as paused, which it can
+  // undo; the owner's holds the watch until the owner resumes it.
+  const paused = pausedBy(watch);
+  if (paused !== null && recordStatus !== null && !isSpentAnchorStatus(recordStatus)) {
+    return paused === "agent"
+      ? { status: "paused" }
+      : { status: "held", heldReason: HELD_REASONS.owner };
+  }
   switch (stoppedCause(watch, false)) {
     case "retired":
       return { status: "expired" };
@@ -2104,6 +2341,64 @@ function statusOf(
     default:
       return { status: "held", heldReason: HELD_REASONS.unminted };
   }
+}
+
+/** The sentence a lifecycle event carries for where a watch's instructions stand. */
+const INSTRUCTIONS_REASONS: Record<WatchLifecycleInstructions, string> = {
+  pending: "A change of its instructions waits for the owner's approval.",
+  approved: "The owner approved its new instructions.",
+  kept: "The owner kept its current instructions.",
+};
+
+/**
+ * The lifecycle state and reason an agent's plugin is told for a watch, from
+ * the view its agent reads. Every reason is a fixed sentence.
+ */
+export function lifecycleOf(
+  view: Pick<ConnectionWatchView, "status" | "heldReason" | "deniedBy">,
+  paused: "owner" | "agent" | null,
+  instructions: WatchLifecycleInstructions | null,
+): { state: WatchLifecycleState; reason?: string } {
+  const reasons: string[] = [];
+  let state: WatchLifecycleState;
+  switch (view.status) {
+    case "pending_approval":
+      state = "awaiting_approval";
+      break;
+    case "active":
+      state = "approved";
+      break;
+    case "denied":
+      state = "denied";
+      reasons.push(
+        view.deniedBy === "user"
+          ? "The owner declined this watch."
+          : view.deniedBy === "privacy_policy"
+            ? "The privacy policy declined this watch."
+            : "The owner or privacy policy declined this watch.",
+      );
+      break;
+    case "paused":
+      state = "paused";
+      reasons.push("Paused at the agent's request.");
+      break;
+    case "held":
+      state = "paused";
+      reasons.push(
+        paused === "owner" ? "The owner paused it." : (view.heldReason ?? HELD_REASONS.other),
+      );
+      break;
+    case "revoked":
+    case "expired":
+      state = "ended";
+      break;
+    default:
+      return assertNever(view.status);
+  }
+  if (instructions && state !== "denied" && state !== "ended") {
+    reasons.push(INSTRUCTIONS_REASONS[instructions]);
+  }
+  return reasons.length ? { state, reason: reasons.join(" ") } : { state };
 }
 
 /**

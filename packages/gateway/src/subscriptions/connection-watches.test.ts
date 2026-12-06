@@ -41,6 +41,7 @@ import {
 } from "../watch/health.js";
 import { beginAnswerTask, completeAnswerTask } from "../privacy/store.js";
 import { InFlightRequests } from "../watch/in-flight-requests.js";
+import { PAUSED_BY_AGENT, PAUSED_BY_OWNER, watchPauses } from "../watch/pause.js";
 import { validateConnectionFiringAnswerAuthority } from "./connection-firing-authority.js";
 import { CONNECTION_REVOKED_REASON } from "./store-connection-mutations.js";
 import {
@@ -121,6 +122,10 @@ interface Harness {
   reviews: Array<{ instructions?: unknown }>;
   /** The instruction changes the owner was told about. */
   instructionChanges: Array<{ watchId: string; changeId: string }>;
+  /** Watches resumed from the journal's head, in order. */
+  skippedToHead: string[];
+  /** How often the owner's surfaces were told their decisions changed. */
+  decisionsChanged: number;
 }
 
 function seedConnection(
@@ -221,6 +226,8 @@ function setup(
     routeTests: [] as string[],
     reviews: [],
     instructionChanges: [],
+    skippedToHead: [],
+    decisionsChanged: 0,
   } as Partial<Harness> as Harness;
   harness.subscriptions = new SubscriptionService({
     db,
@@ -346,6 +353,15 @@ function setup(
       harness.routeTests.push(input.watchId);
       return Promise.resolve([{ host: "hooks.example.com", delivered: true }]);
     },
+    pauses: watchPauses({
+      definitions: holdStore,
+      writes: { run: (fn) => fn() },
+      reactivate: () => {},
+      skipToHead: (watchId) => harness.skippedToHead.push(watchId),
+    }),
+    onOwnerDecisionsChanged: () => {
+      harness.decisionsChanged += 1;
+    },
     enabled: () => harness.enabled,
     now: () => harness.now,
   });
@@ -369,6 +385,26 @@ async function fire(h: Harness, watchId: string, key: string, label?: string) {
     ...(label === undefined ? {} : { label }),
     firedAt: h.now,
   });
+}
+
+function anchorStatus(h: Harness, watchId: string): string | undefined {
+  const anchor = h.anchors.anchorFor(watchId);
+  return anchor
+    ? h.db
+        .prepare<[string], { status: string }>("SELECT status FROM subscriptions WHERE id = ?")
+        .get(anchor.subscriptionId)?.status
+    : undefined;
+}
+
+/** The latest lifecycle event a watch's keeper was told. */
+function lastLifecycle(h: Harness, watchId: string): Record<string, unknown> | undefined {
+  const row = h.db
+    .prepare<[string], { data_json: string }>(
+      `SELECT data_json FROM mcp_events WHERE watch_id = ? AND event_name = 'omnesis.watch.lifecycle'
+        ORDER BY sequence DESC LIMIT 1`,
+    )
+    .get(watchId);
+  return row ? (JSON.parse(row.data_json) as Record<string, unknown>) : undefined;
 }
 
 function events(h: Harness, grantId: string) {
@@ -638,16 +674,103 @@ describe("a connected app's watches", () => {
     expect(h.service.get(maya, mine.watchId).status).toBe("active");
   });
 
-  it("pauses and resumes a watch through its record", async () => {
+  it("pauses and resumes the watch itself, which the owner's surfaces read", async () => {
     const view = await createApproved(h, maya, {
       condition: "A readout lands.",
       idempotencyKey: "k",
     });
 
     expect((await h.service.setPaused(maya, view.watchId, true)).status).toBe("paused");
-    expect((await fire(h, view.watchId, "1")).fired).toBe(false);
+    expect(h.definitions.watches.get(view.watchId)).toMatchObject({
+      status: "paused",
+      note: PAUSED_BY_AGENT,
+    });
+    // The record is untouched: the definition, which the runtime reads, holds the pause.
+    expect(anchorStatus(h, view.watchId)).toBe("active");
+    expect(lastLifecycle(h, view.watchId)).toMatchObject({
+      state: "paused",
+      reason: "Paused at the agent's request.",
+    });
+
     expect((await h.service.setPaused(maya, view.watchId, false)).status).toBe("active");
-    expect((await fire(h, view.watchId, "2")).fired).toBe(true);
+    expect(h.definitions.watches.get(view.watchId)).toMatchObject({ status: "active", note: null });
+    // Resumed from now: what arrived while it was paused is passed over.
+    expect(h.skippedToHead).toEqual([view.watchId]);
+    expect(lastLifecycle(h, view.watchId)).toMatchObject({ state: "approved" });
+    expect(lastLifecycle(h, view.watchId)).not.toHaveProperty("reason");
+  });
+
+  it("never lets an agent resume a watch its owner paused", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    await h.service.setPaused(maya, view.watchId, true);
+    // The owner pausing a watch its agent paused takes the pause over.
+    h.definitions.store.setStatus(view.watchId, "paused", PAUSED_BY_OWNER);
+    await h.service.ownerChanged(view.watchId);
+
+    expect(h.service.get(maya, view.watchId)).toMatchObject({
+      status: "held",
+      heldReason: "The user paused it in Omnesis; only they can resume it.",
+    });
+    expect(lastLifecycle(h, view.watchId)).toMatchObject({
+      state: "paused",
+      reason: "The owner paused it.",
+    });
+    await expect(h.service.setPaused(maya, view.watchId, false)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    expect(h.definitions.watches.get(view.watchId)?.status).toBe("paused");
+    expect(h.skippedToHead).toEqual([]);
+  });
+
+  it("moves a pause an older gateway kept on the record onto the watch", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    h.db.prepare("UPDATE subscriptions SET status = 'paused'").run();
+    expect(h.service.get(maya, view.watchId).status).toBe("paused");
+
+    await h.service.sweepRevokedConnections();
+
+    expect(h.definitions.watches.get(view.watchId)).toMatchObject({
+      status: "paused",
+      note: PAUSED_BY_AGENT,
+    });
+    expect(anchorStatus(h, view.watchId)).toBe("active");
+    expect(h.service.get(maya, view.watchId).status).toBe("paused");
+    expect((await h.service.setPaused(maya, view.watchId, false)).status).toBe("active");
+  });
+
+  it("lets the owner's resume lift a pause an older gateway kept on the record", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    h.db.prepare("UPDATE subscriptions SET status = 'paused'").run();
+
+    await h.service.ownerChanged(view.watchId);
+
+    expect(anchorStatus(h, view.watchId)).toBe("active");
+    expect(h.service.get(maya, view.watchId).status).toBe("active");
+  });
+
+  it("refuses to answer about a firing while its watch is paused", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    await fire(h, view.watchId, "1");
+    const [event] = events(h, "grant-maya");
+    expect(() => h.service.authorizeFiringAnswer(maya, event!.firing_id)).not.toThrow();
+    await h.service.setPaused(maya, view.watchId, true);
+    expect(() => h.service.authorizeFiringAnswer(maya, event!.firing_id)).toThrow(
+      expect.objectContaining({ code: "unavailable" }),
+    );
+    await h.service.setPaused(maya, view.watchId, false);
+    expect(() => h.service.authorizeFiringAnswer(maya, event!.firing_id)).not.toThrow();
   });
 
   it("deletes a watch: its record is revoked and its definition removed", async () => {
@@ -990,7 +1113,9 @@ describe("a connected app's watches", () => {
     const failed = held(nodeFailedNote("fictional-node", "timeout"));
     expect(failed.heldReason).toBe("Omnesis paused it.");
     expect(JSON.stringify(failed)).not.toContain("fictional-node");
-    expect(held("held by an operator").heldReason).toBe("Omnesis paused it.");
+    expect(held("held by an operator").heldReason).toBe(
+      "The user paused it in Omnesis; only they can resume it.",
+    );
   });
 
   it("counts only the watches that still stand against the limit", async () => {
@@ -2186,6 +2311,101 @@ describe("a watch's instructions", () => {
     expect(h.service.get(maya, view.watchId)).toMatchObject({
       instructions: INSTRUCTIONS,
       instructionsChange: null,
+    });
+  });
+
+  it("tells the agent's plugin and the owner's surfaces where a change stands", async () => {
+    const view = await createApproved(h, maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+      instructions: INSTRUCTIONS,
+    });
+    expect(lastLifecycle(h, view.watchId)).not.toHaveProperty("instructions");
+    const told = h.decisionsChanged;
+    await h.service.changeInstructions(maya, view.watchId, {
+      instructions: "Archive the readout instead.",
+    });
+    expect(h.decisionsChanged).toBe(told + 1);
+    expect(lastLifecycle(h, view.watchId)).toMatchObject({
+      state: "approved",
+      instructions: "pending",
+      reason: "A change of its instructions waits for the owner's approval.",
+    });
+    const change = getWatchInstructions(h.db, view.watchId)!.change!;
+    expect(h.service.ownerInstructionChanges().get(view.watchId)).toEqual({
+      id: change.id,
+      requestedAt: new Date(change.requestedAt).toISOString(),
+    });
+    expect(h.service.ownerPendingDecisions()).toEqual({
+      total: 1,
+      newWatches: 0,
+      instructionChanges: 1,
+      watchIds: [view.watchId],
+    });
+
+    decide(view.watchId, "approve");
+    await h.service.ownerChanged(view.watchId);
+    expect(lastLifecycle(h, view.watchId)).toMatchObject({
+      state: "approved",
+      instructions: "approved",
+      reason: "The owner approved its new instructions.",
+    });
+    expect(h.service.ownerPendingDecisions().total).toBe(0);
+
+    h.now += 1;
+    await h.service.changeInstructions(maya, view.watchId, { instructions: "Something else." });
+    decide(view.watchId, "keep");
+    await h.service.ownerChanged(view.watchId);
+    expect(lastLifecycle(h, view.watchId)).toMatchObject({
+      instructions: "kept",
+      reason: "The owner kept its current instructions.",
+    });
+  });
+
+  it("says who declined a watch: the owner, or the privacy policy", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    h.db
+      .prepare(
+        "INSERT OR IGNORE INTO devices (id, name, kind, paired_at) VALUES ('device-owner', 'Owner phone', 'ios', 1)",
+      )
+      .run();
+    const [approval] = h.subscriptions.listApprovals();
+    await h.subscriptions.resolveApproval(
+      { deviceId: "device-owner", tokenId: null },
+      approval!.id,
+      "deny",
+    );
+    await h.service.publishLifecycleChanges();
+    expect(h.service.get(maya, view.watchId)).toMatchObject({
+      status: "denied",
+      deniedBy: "user",
+    });
+    expect(lastLifecycle(h, view.watchId)).toMatchObject({
+      state: "denied",
+      reason: "The owner declined this watch.",
+    });
+
+    h.db.prepare("UPDATE subscription_approvals SET resolved_by = 'policy'").run();
+    await h.service.publishLifecycleChanges();
+    expect(h.service.get(maya, view.watchId).deniedBy).toBe("privacy_policy");
+    expect(lastLifecycle(h, view.watchId)).toMatchObject({
+      reason: "The privacy policy declined this watch.",
+    });
+  });
+
+  it("counts new watches waiting for the owner among the pending decisions", async () => {
+    const view = await h.service.create(maya, {
+      condition: "A readout lands.",
+      idempotencyKey: "k",
+    });
+    expect(h.service.ownerPendingDecisions()).toEqual({
+      total: 1,
+      newWatches: 1,
+      instructionChanges: 0,
+      watchIds: [view.watchId],
     });
   });
 

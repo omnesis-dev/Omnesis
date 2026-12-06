@@ -895,10 +895,11 @@ fun HomeScaffold(
                         nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}")
                     },
                     onOpenDirectSession = { nav.navigate(directAuditSessionRoute(it)) },
+                    onOpenWatch = { nav.navigate("watches/${Uri.encode(it)}") },
                     onOpenSettings = openSettings,
                 )
             }
-            // One Direct transcript session, opened from the Audit screen's Direct tab.
+            // One Direct transcript session, opened from a Direct row of the Audit timeline.
             composable(
                 route = "privacy/direct/sessions/{sessionId}",
                 arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),

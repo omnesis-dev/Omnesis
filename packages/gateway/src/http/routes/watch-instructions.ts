@@ -36,6 +36,8 @@ export interface WatchInstructionsRoutesDeps {
   writer: Pick<WriteGate, "decideWatchInstructionsChange">;
   connectionWatches: () => ConnectionWatchService | undefined;
   isEnabled: () => boolean;
+  /** The owner decided a change: tell the owner's surfaces and the agent that keeps the watch. */
+  onDecided?: (watchId: string) => void;
   now?: () => number;
 }
 
@@ -61,7 +63,11 @@ export function mountWatchInstructionsRoutes(
   deps: WatchInstructionsRoutesDeps,
 ): void {
   const now = deps.now ?? Date.now;
-  const stepUp = requireStepUp();
+  // Approving the agent's change loosens what a firing tells it to do;
+  // keeping the current instructions does not.
+  const stepUp = requireStepUp(
+    (body) => (body as { decision?: unknown } | null)?.decision === "keep",
+  );
 
   const stateOf = (watchId: string): WatchInstructionsState => {
     const service = deps.isEnabled() ? deps.connectionWatches() : undefined;
@@ -100,6 +106,7 @@ export function mountWatchInstructionsRoutes(
       log.info(
         `Watch ${watchId} instructions change ${result.outcome === "approved" ? "approved" : "declined"} by the owner`,
       );
+      deps.onDecided?.(watchId);
       return c.json(document(result.state));
     },
   );

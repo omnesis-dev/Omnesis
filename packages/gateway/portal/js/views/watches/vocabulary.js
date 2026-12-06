@@ -229,6 +229,37 @@ export function displayedWatchStatus(watch) {
 }
 
 /**
+ * The change to a watch's instructions waiting for the owner, as the watch
+ * payload announces it, or null. A gateway that does not announce one sends no
+ * field, and the watch's own page still reads the change from its instructions.
+ */
+export function watchPendingInstructionChange(watch) {
+  const change = watch?.instructionsChange;
+  return change && typeof change === "object" && typeof change.id === "string" && change.id.length > 0
+    ? change
+    : null;
+}
+
+/** Whether something on this watch waits for the owner's decision: the watch itself, or a change to it. */
+export function watchNeedsDecision(watch) {
+  return watch?.disclosure?.status === "pending_approval" || watchPendingInstructionChange(watch) !== null;
+}
+
+/**
+ * Whether the gateway serves the owner's pause and resume routes in the version
+ * this portal speaks, read from `/status`'s `capabilities` (`watchOwnerPause`).
+ */
+export function supportsWatchOwnerPause(capabilities) {
+  const range = capabilities?.watchOwnerPause;
+  return Number.isInteger(range?.min) && Number.isInteger(range?.max) && range.min <= 1 && range.max >= 1;
+}
+
+/** Whether a watch is in a state its owner can pause or resume: running, or paused. */
+export function watchPausable(watch) {
+  return watch?.status === "active" || watch?.status === "paused";
+}
+
+/**
  * One installed watch, bare or inside a `{ watch }` envelope.
  *
  * The three fields checked are the three the surface cannot do without: the id
@@ -477,21 +508,6 @@ export function watchInstant(value) {
   if (typeof value !== "string") return null;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : null;
-}
-
-/**
- * Whether two of those instants name the same second.
- *
- * A firing carries the subject's time and the moment the journal noticed it.
- * They are the same instant for most watches, so printing both on every row
- * would be noise; they diverge only for a watch about something that already
- * had a date of its own — a calendar entry created in June and moved today.
- */
-export function watchInstantsAgree(left, right) {
-  const a = watchInstant(left);
-  const b = watchInstant(right);
-  if (a === null || b === null) return left === right;
-  return Math.floor(a / 1000) === Math.floor(b / 1000);
 }
 
 /**

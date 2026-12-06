@@ -302,7 +302,12 @@ export interface WatchNotification {
    * it is what an agent opening a conversation about the firing is briefed on.
    */
   readonly condition: string;
-  /** Semantic time of the firing — what a wake records as the instant. */
+  /**
+   * When the watch fired, as agents and the owner are told it: when the
+   * journal saw the event that caused it. An update to an older document fires
+   * at the update, not at the document's own time. Falls back to the firing's
+   * semantic time where no journal event caused it.
+   */
   readonly firedAt: string;
   /**
    * The short name a connected app gave its watch, for the event it is told
@@ -535,6 +540,16 @@ export class WatchEngineHost {
   /** Let a watch run again after it was held. */
   reactivate(watchId: string): void {
     this.state.setActive(watchId, true);
+  }
+
+  /**
+   * Move a watch's cursor to the journal's head, so it resumes with what
+   * arrives from now on rather than with what arrived while it was paused.
+   * Synchronous and lease-free: the caller runs it in the same turn as the
+   * resume it belongs to.
+   */
+  skipToHead(watchId: string): void {
+    this.state.advanceCursor(watchId, this.deps.journal.head());
   }
 
   /** Nominations waiting on judge budget, for the shadow report. */
@@ -1338,7 +1353,7 @@ export class WatchEngineHost {
           body,
           authoredCopy: authored,
           condition: watch.nl_query?.replace(/\s+/g, " ").trim() || stored.name,
-          firedAt: firing.firedAt,
+          firedAt: this.deps.journal.observedAtOf(firing.seq) ?? firing.firedAt,
           ...(watch.delivery.kind === "mcp-event" && watch.delivery.label !== undefined
             ? { label: watch.delivery.label }
             : {}),

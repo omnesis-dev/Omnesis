@@ -12,6 +12,7 @@ import {
   formatPrivacyDate,
   formatPrivacyTimeOfDay,
   privacyDateTimeAttribute,
+  StatusMark,
 } from "../shared/privacy-vocabulary.js";
 
 /** What each call did, and how to say it when the call did not go through. */
@@ -19,7 +20,7 @@ const CALL_LABELS = {
   create_watch: ["created a watch", "tried to create a watch"],
   list_watches: ["listed its watches", "tried to list its watches"],
   get_watch: ["read a watch", "tried to read a watch"],
-  update_watch: ["paused or resumed a watch", "tried to pause or resume a watch"],
+  update_watch: ["changed a watch", "tried to change a watch"],
   delete_watch: ["deleted a watch", "tried to delete a watch"],
   test_watch_route: ["sent a test of a watch's route", "tried to send a test of a watch's route"],
   "events/list": ["listed the events it can subscribe to", "tried to list the events it can subscribe to"],
@@ -40,6 +41,12 @@ const FOLLOW_UP_REASONS = {
   gave_up: "Omnesis could not deliver it.",
   unhandled: "No agent asked about it within 30 minutes.",
   session_closed: "The app that receives it was away for 10 minutes.",
+};
+
+/** The owner's decision on an instruction change, as the row says it. */
+const DECISIONS = {
+  instructions_approved: ["You approved", "new instructions for"],
+  instructions_kept: ["You kept", "the current instructions for"],
 };
 
 /** How a watch is named in a sentence: its label, else the agent's own condition. */
@@ -104,6 +111,15 @@ export function watchActivityDisplay(item) {
     };
   }
   const name = watchName(item?.watch);
+  if (item?.kind === "decision") {
+    const [verb, what] = DECISIONS[item.decision] ?? DECISIONS.instructions_kept;
+    return {
+      sentence: `${verb} ${what} ${name ?? "a watch"}, which ${agent} asked to change`,
+      chip: null,
+      detail: null,
+      link: watchLink(item.watchId),
+    };
+  }
   const firingLink =
     item?.subscriptionId && item?.firingId
       ? {
@@ -112,6 +128,8 @@ export function watchActivityDisplay(item) {
         }
       : null;
   if (item?.kind === "outcome") {
+    // Pages from an older gateway still list an agent asking about a firing
+    // here; a newer one leaves it to that question's Answer row.
     if (item.outcome === "handled") {
       return {
         sentence: name ? `${agent} asked Omnesis about ${name} firing` : `${agent} asked Omnesis about a firing`,
@@ -130,12 +148,23 @@ export function watchActivityDisplay(item) {
   if (item?.kind === "unsent") {
     return {
       sentence: name
-        ? `${name} fired, but ${agent} had no webhook for it`
-        : `A watch fired, but ${agent} had no webhook for it`,
+        ? `${name} fired, but nothing could reach ${agent}`
+        : `A watch fired, but nothing could reach ${agent}`,
       chip: { label: "Not sent", tone: "failed" },
-      detail: "The agent never subscribed to this watch's events, so nothing was sent.",
+      detail: "The agent had no webhook and no open session for this watch, so nothing was sent.",
       link: firingLink,
     };
+  }
+  if (item?.kind === "delivery" && item.channel === "stream") {
+    const sentence = name ? `Omnesis told ${agent} that ${name} fired` : `Omnesis told ${agent} a watch fired`;
+    switch (item.status) {
+      case "delivered":
+        return { sentence, chip: { label: "Delivered", tone: "released" }, detail: "to its session", link: firingLink };
+      case "abandoned":
+        return { sentence, chip: { label: "Not delivered", tone: "failed" }, detail: "Its session never collected it.", link: firingLink };
+      default:
+        return { sentence, chip: { label: "Waiting", tone: "waiting" }, detail: "for its session to collect it", link: firingLink };
+    }
   }
   const sentence =
     item?.deliveryKind === "terminated"
@@ -177,9 +206,7 @@ export function watchActivityDisplay(item) {
 }
 
 function Chip({ chip }) {
-  return chip
-    ? html`<span class=${`privacy-chip privacy-chip--${chip.tone}`}>${chip.label}</span>`
-    : null;
+  return chip ? html`<${StatusMark} tone=${chip.tone} label=${chip.label} />` : null;
 }
 
 export function ActivityRow({ item }) {

@@ -35,6 +35,7 @@ import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
 import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
+import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import type { Db } from "./types.js";
 
@@ -231,6 +232,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "publish watch owner prompts only after privacy policy settlement",
     invalidatesSourceCursors: false,
     up: addWatchApprovalNotificationReadiness,
+  },
+  {
+    key: "2026-12-06-watch-decision-audit",
+    description: "index owner decisions on watch instruction changes for the Audit page",
+    invalidatesSourceCursors: false,
+    up: createWatchDecisionAuditIndex,
   },
 ];
 

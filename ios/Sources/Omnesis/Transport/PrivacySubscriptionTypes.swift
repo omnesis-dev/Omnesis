@@ -44,6 +44,28 @@ func resolveSubscriptionApprovalAndReconcile(
     }
 }
 
+/// What a refused watch decision asks of the owner when the refusal is a
+/// passkey step-up: the plain "Request failed" would not say what to do.
+func subscriptionStepUpGuidance(_ error: Error) -> String? {
+    StepUpRefusal(error).map { "\($0.title). \($0.message)" }
+}
+
+/// The approve button's words: a passkey the gateway will ask for is named
+/// before the owner taps (the same words on Android).
+func watchApprovalButtonLabel(confirmsTask: Bool, stepUpRequired: Bool) -> String {
+    if stepUpRequired { return "Approve with passkey" }
+    return confirmsTask ? "Approve watch and task" : "Approve watch"
+}
+
+/// Whether approving will ask this app for the owner's passkey. Asked only of
+/// a gateway that guards watch approvals (`supported`); anything else, or a
+/// failed read, says no — the gateway's own 428 still asks when it must.
+func watchApprovalStepUpRequired(_ client: PrivacyClient, supported: Bool) async -> Bool {
+    guard supported else { return false }
+    let page = try? await client.listSubscriptionApprovals(status: "pending", limit: 1, appStepUp: true)
+    return page?.stepUpRequired ?? false
+}
+
 enum PrivacySubscriptionRevokeOutcome {
     case accepted(PrivacySubscriptionDetail)
     case reconciled(PrivacySubscriptionDetail)
@@ -393,19 +415,25 @@ public struct PrivacySubscriptionApprovalsEnvelope: Decodable, Equatable, Sendab
     public let approvals: [PrivacySubscriptionApprovalSummary]
     public let nextCursor: String?
     public let totalCount: Int
+    /// Approving will ask for the owner's passkey. The gateway says so only
+    /// to an app that asked with `X-Omnesis-App-Step-Up`; false from a
+    /// gateway that does not guard watch approvals.
+    public let stepUpRequired: Bool
 
     public init(
         approvals: [PrivacySubscriptionApprovalSummary],
         nextCursor: String?,
-        totalCount: Int
+        totalCount: Int,
+        stepUpRequired: Bool = false
     ) {
         self.approvals = approvals
         self.nextCursor = nextCursor
         self.totalCount = totalCount
+        self.stepUpRequired = stepUpRequired
     }
 
     private enum CodingKeys: String, CodingKey {
-        case approvals, nextCursor, totalCount
+        case approvals, nextCursor, totalCount, stepUpRequired
     }
 
     public init(from decoder: Decoder) throws {
@@ -417,6 +445,7 @@ public struct PrivacySubscriptionApprovalsEnvelope: Decodable, Equatable, Sendab
         nextCursor = try container.decodeIfPresent(String.self, forKey: .nextCursor)
         totalCount = try container.decodeIfPresent(Int.self, forKey: .totalCount)
             ?? approvals.count
+        stepUpRequired = (try? container.decodeIfPresent(Bool.self, forKey: .stepUpRequired)) ?? false
     }
 }
 

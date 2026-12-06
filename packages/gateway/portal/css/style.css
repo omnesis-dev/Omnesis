@@ -6960,13 +6960,34 @@ p.devices-pair-expiry {
 }
 
 .watch-indicator {
-  padding: 1px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 20px;
+  padding: 0 8px;
   border: 1px solid var(--border-subtle, rgb(255 255 255 / 12%));
   border-radius: 999px;
   color: var(--text-muted);
-  font-size: 10.5px;
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 1;
   white-space: nowrap;
+}
+
+/* An agent's logo inside an indicator: the size of the text's cap height, on
+   its centre line, and never wider than the gap it sits in. */
+.watch-indicator .privacy-caller-logo,
+.watch-indicator .privacy-feed-device {
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  margin-left: -1px;
+}
+
+.watch-indicator .privacy-caller-logo img,
+.watch-indicator .privacy-caller-logo svg {
+  display: block;
+  width: 12px;
+  height: 12px;
 }
 
 /*
@@ -7001,22 +7022,6 @@ p.devices-pair-expiry {
 .watch-indicator.is-verdict {
   border-color: color-mix(in srgb, var(--warning) 50%, transparent);
   color: var(--warning);
-}
-
-/*
- * The disclosure a watch carries, when it wakes an agent. Set apart from the
- * runtime sections above it because it answers a different question — not what
- * the watch does, but what it is allowed to say and to whom.
- */
-.watch-disclosure {
-  border-left: 2px solid var(--border-subtle, rgb(255 255 255 / 12%));
-  padding-left: 14px;
-}
-
-/* The note explaining what a firing may disclose, and the grid of record facts
- * under it, are separate statements — without this they read as one run-on. */
-.watch-disclosure .privacy-subscription-note {
-  margin-bottom: 14px;
 }
 
 /*
@@ -7099,17 +7104,60 @@ p.devices-pair-expiry {
   flex-direction: column;
 }
 
-/* A request is the one row on this page that wants an answer, so it is the one
-   row that is tinted. Everything below it is a fact; this is a question. */
-.watch-list .privacy-approval-row {
-  border-left: 2px solid var(--accent);
+/* What waits for the owner — a new watch, or a change to one — is tinted, and
+   only that. Everything below it is a fact; these are questions. */
+.watch-list .privacy-approval-row,
+.watch-list .watch-row-needs-decision {
   padding-left: 12px;
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.watch-list .watch-row-needs-decision:hover,
+.watch-list .watch-row-needs-decision:focus-visible {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+/* The sidebar's attention mark with its words: accent, not a warning colour,
+   because nothing is wrong — something is asked. */
+.watch-needs-approval {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.watch-needs-approval .attention-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .watch-list .privacy-approval-row:hover,
 .watch-list .privacy-approval-row:focus-visible {
   background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+/* On a phone a watch row is read top to bottom: the request in full, then its
+   facts, then its status, so nothing is clipped and the row never pushes the
+   page wider than the screen. */
+@media (max-width: 520px) {
+  .watch-list .privacy-approval-row,
+  .watch-list .privacy-conversation-row {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 6px;
+    padding-right: 12px;
+  }
+  .watch-list .privacy-conversation-row:not(.watch-row-needs-decision) { padding-left: 6px; }
+  .watch-list .privacy-approval-main strong,
+  .watch-list .privacy-conversation-main strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .watch-list .privacy-conversation-meta { display: none; }
 }
 
 /* Recordings (experimental): recorded conversations, their speakers and chunks. */
@@ -7462,6 +7510,19 @@ p.devices-pair-expiry {
 /* The quotable half of a failure: Omnesis code, then the provider's own
    disposition. Set quieter than the sentence above it — this is for a bug
    report, not for reading. */
+.privacy-feed-watch-firing { color: var(--text-muted); }
+
+/* Which watch firing an exchange was about, above its telling. */
+.privacy-exchange-watch-firing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0 0 var(--space-3);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
 .privacy-feed-failure {
   padding: 0 5px;
   border: 1px solid var(--border-light);
@@ -7868,6 +7929,21 @@ p.devices-pair-expiry {
 .privacy-status--waiting .privacy-status-dot {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--privacy-waiting);
+}
+.privacy-status--failed .privacy-status-dot { background: var(--privacy-failed); }
+
+/* A status that asks the owner to look takes the review colour on its label as
+   well as its mark; it stays a mark, not a badge. */
+.privacy-status--review { color: var(--privacy-review); }
+.privacy-status--review .privacy-status-dot { background: var(--privacy-review); }
+
+/* A status this build cannot read, or one with no review behind it: a dashed
+   ring, unlike every settled mark. */
+.privacy-status--unknown .privacy-status-dot {
+  background: transparent;
+  box-shadow: none;
+  outline: 1px dashed var(--privacy-waiting);
+  outline-offset: -1px;
 }
 
 /* ── Actors: one fixed glyph each, always quieter than its label ──────────── */
@@ -19093,17 +19169,13 @@ pre.watch-pane-code.sql-static {
 .watch-match-links { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; }
 .watch-match-links .watch-firing-record { margin: 0; min-height: 32px; font-size: 13px; }
 .watch-match-delivery-help { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
-.watch-firing-about, .watch-match-delivery-note { color: var(--text-secondary); }
+.watch-match-delivery-note { color: var(--text-secondary); }
 .watch-firing-evidence.is-flat { display: flex; flex-direction: column; align-items: flex-start; margin: 0; padding: 0; border: none; gap: 8px; }
 .watch-match-row .watch-firing-evidence .doc-chip { max-width: 100%; margin: 0; padding: 0; border: none; background: none; font-size: 15px; line-height: 1.6; align-items: baseline; }
 .watch-match-row .doc-chip-title { white-space: normal; overflow-wrap: anywhere; }
 .watch-matches-empty { padding: 40px 0; }
 .watch-matches-empty strong { color: var(--text-primary); font-size: 16px; font-weight: 600; }
 .watch-matches-empty p { max-width: 60ch; margin-top: 8px; color: var(--text-secondary); line-height: 1.6; }
-.watch-settings-description { max-width: 75ch; line-height: 1.7; }
-.watch-settings-record-links, .watch-settings-actions { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-top: 14px; }
-.watch-settings-record-links .watch-link { min-height: 32px; display: inline-flex; align-items: center; }
-.watch-settings-management { margin-top: 28px; }
 @media (max-width: 720px) {
   .privacy-subscription-detail .privacy-detail-header h1 { font-size: 21px; }
   .watch-match-row { flex-direction: column; gap: 8px; padding: 18px 0; }
@@ -20863,42 +20935,14 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   font-size: 13px;
 }
 
-/* A connected app's watch: its route, Send test, and latest firings. */
-.watch-delivery-test {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin: 8px 0 12px;
-}
-.watch-delivery-test .privacy-item-status { white-space: normal; }
-.watch-delivery-firings {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.watch-delivery-firings li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0;
-  border-top: 1px solid var(--border);
-}
-.watch-delivery-firings li:first-child { border-top: none; }
 
-/* A watch's own hook, "Deliver to a URL", inside its Delivery section. */
+/* A watch's own hook, "Your own address" in Delivery settings. */
 .watch-hook {
   display: grid;
-  gap: 8px;
-  margin: 4px 0 14px;
-  padding: 12px 0;
-  border-top: 1px solid var(--border-light);
-  border-bottom: 1px solid var(--border-light);
+  gap: 10px;
   font-size: 13px;
 }
 .watch-hook-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
-.watch-hook-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .watch-hook-kind { color: var(--text-secondary); font-size: 12px; }
 .watch-hook-url { overflow-wrap: anywhere; min-width: 0; }
 .watch-hook-note,
@@ -20936,26 +20980,16 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   border-bottom: 1px solid var(--border-light);
   font-size: 13px;
 }
-.watch-instructions-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.watch-instructions-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .watch-instructions-version { display: grid; gap: 6px; }
 .watch-instructions-text {
   margin: 0;
-  padding: 8px 12px;
-  border-left: 3px solid var(--border);
+  padding: 10px 12px;
   background: var(--bg-secondary);
-  border-radius: 0 6px 6px 0;
+  border-radius: var(--radius-md);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .watch-instructions-facts { margin: 0; color: var(--text-secondary); font-size: 12.5px; }
-.watch-instructions-change {
-  display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
 .watch-instructions--approval {
   max-width: 640px;
   margin: 0 0 16px;
@@ -21054,7 +21088,6 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 }
 
 /* Watch configuration has its own view; replay evidence stays visible. */
-.watch-delivery-settings { margin-top: 24px; }
 .watch-firing-estimate { display: block; margin: 24px 0; }
 .watch-firing-estimate .privacy-section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .watch-firing-estimate p { margin: 8px 0; }
@@ -21063,3 +21096,135 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .watch-replay-samples .doc-chip { font-size: 13px; }
 .watch-replay-samples ul { display: flex; flex-wrap: wrap; gap: 8px 16px; list-style: none; padding: 0; }
 .watch-request-dismiss { margin: 0 12px 12px; }
+
+/* ── A watch's page: header controls, decisions, Delivery settings ───────── */
+
+/* Status, Pause/Resume and the overflow menu sit together at the header's end;
+   on a phone they wrap under the title as one row. */
+.watch-detail-header { align-items: flex-start; }
+.watch-detail-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+.watch-detail-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.watch-detail-status.success .watch-setting-dot { background: var(--success); }
+.watch-detail-status.warning .watch-setting-dot { background: var(--warning); }
+.watch-pause-button { min-height: var(--control-height-compact); padding: 4px 14px; }
+@media (max-width: 720px) {
+  .watch-detail-header { flex-direction: column; gap: var(--space-3); }
+  .watch-detail-controls { width: 100%; }
+  .watch-detail-controls .row-action-menu { margin-left: auto; }
+}
+
+/* A decision the watch waits on: the one tinted block on the page, above the
+   tabs, so it is found without opening either of them. */
+.watch-decision {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 var(--space-5);
+  padding: var(--space-5);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-light));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface, transparent));
+}
+.watch-decision-head { display: grid; gap: 6px; justify-items: start; }
+.watch-decision-head h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; text-wrap: balance; }
+.watch-decision-lede { margin: 0; max-width: 70ch; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
+.watch-decision-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-4);
+}
+.watch-decision-version { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.watch-decision-version h3 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.watch-decision-version.is-proposed h3 { color: var(--accent); }
+.watch-decision-version .watch-instructions-text {
+  background: var(--bg-primary);
+  box-shadow: inset 0 0 0 1px var(--border-light);
+}
+.watch-decision-version.is-proposed .watch-instructions-text {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.watch-decision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.watch-decision-actions .watch-link { margin-left: var(--space-2); font-size: 13px; }
+
+/* Delivery settings: groups of labelled rows, read down the label column. */
+.watch-settings { display: grid; gap: var(--space-6); margin-top: var(--space-5); }
+.watch-settings-group h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+.watch-setting-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+  padding: 14px 0;
+  border-top: 1px solid var(--border-light);
+}
+.watch-setting-label {
+  padding-top: 1px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.watch-setting-value {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.watch-setting-value p { margin: 0; max-width: 72ch; }
+.watch-setting-detail { color: var(--text-secondary); font-size: 12.5px; }
+.watch-setting-detail.is-attention { color: var(--accent); }
+.watch-setting-state { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; }
+.watch-setting-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.watch-setting-state.success .watch-setting-dot { background: var(--success); }
+.watch-setting-state.warning .watch-setting-dot { background: var(--warning); }
+.watch-setting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
+.watch-setting-actions .privacy-item-status { white-space: normal; }
+.watch-setting-links { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.watch-setting-name { font-size: 12.5px; }
+.watch-estimate { display: grid; gap: 4px; }
+.watch-estimate .watch-replay-samples { margin-top: 8px; }
+@media (max-width: 720px) {
+  .watch-setting-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+
+/* Why one firing matched, under its evidence. */
+.watch-match-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.watch-match-document { color: var(--text-primary); overflow-wrap: anywhere; }
+.watch-match-when { font-variant-numeric: tabular-nums; }
+.watch-match-condition { color: var(--text-muted); overflow-wrap: anywhere; }
+.watch-estimate-caveat { color: var(--text-secondary); font-size: 12.5px; }

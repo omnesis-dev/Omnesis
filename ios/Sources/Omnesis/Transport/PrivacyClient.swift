@@ -127,17 +127,30 @@ public final class PrivacyClient: Sendable {
         return try decodeOrThrow(PrivacyApprovalResolution.self, from: data)
     }
 
+    /// Watch requests, newest first. A nil `status` lists every status.
+    /// `appStepUp` tells the gateway this app runs the passkey step-up, so
+    /// `stepUpRequired` says whether approving will ask for it; send it only
+    /// where the gateway advertises `watchApprovalStepUp`.
     public func listSubscriptionApprovals(
-        status: String = "pending",
+        status: String? = "pending",
         limit: Int = 50,
-        cursor: String? = nil
+        cursor: String? = nil,
+        appStepUp: Bool = false
     ) async throws
         -> PrivacySubscriptionApprovalsEnvelope {
-        var path = "/admin/privacy/subscription-approvals?status=\(queryEncode(status))&limit=\(limit)"
+        var path = "/admin/privacy/subscription-approvals?limit=\(limit)"
+        if let status {
+            path += "&status=\(queryEncode(status))"
+        }
         if let cursor {
             path += "&cursor=\(queryEncode(cursor))"
         }
-        let (data, _) = try await dispatch(method: "GET", path: path, body: nil)
+        let (data, _) = try await dispatch(
+            method: "GET",
+            path: path,
+            body: nil,
+            headers: appStepUp ? Self.appStepUpHeaders : [:]
+        )
         return try decodeOrThrow(PrivacySubscriptionApprovalsEnvelope.self, from: data)
     }
 
@@ -156,8 +169,19 @@ public final class PrivacyClient: Sendable {
     /// agent supplied in the same decision, with the connection the request
     /// names as the one allowed to ask; send it only for a request that shows
     /// a task waiting, which only a gateway that understands it shows.
-    public func approveSubscription(id: String, confirmTask: Bool = false) async throws {
-        try await resolveSubscriptionApproval(id: id, decision: "approve", confirmTask: confirmTask)
+    ///
+    /// Approving lets an agent watch the owner's data, so a gateway with a
+    /// confirmed passkey asks for it first (428 `STEP_UP_REQUIRED`) — of an
+    /// app only when the app says it can confirm (`X-Omnesis-App-Step-Up`).
+    /// `stepUp` sends that and runs the confirmation on the gateway's page,
+    /// then sends the decision again; pass it only where the gateway
+    /// advertises `watchApprovalStepUp`. Declining never asks.
+    public func approveSubscription(
+        id: String,
+        confirmTask: Bool = false,
+        stepUp: GatewayStepUp.Confirm? = nil
+    ) async throws {
+        try await resolveSubscriptionApproval(id: id, decision: "approve", confirmTask: confirmTask, stepUp: stepUp)
     }
 
     public func denySubscription(id: String) async throws {
@@ -299,7 +323,8 @@ public final class PrivacyClient: Sendable {
     private func resolveSubscriptionApproval(
         id: String,
         decision: String,
-        confirmTask: Bool = false
+        confirmTask: Bool = false,
+        stepUp: GatewayStepUp.Confirm? = nil
     ) async throws {
         struct TaskConfirmation: Encodable {}
         struct Body: Encodable {
@@ -310,13 +335,25 @@ public final class PrivacyClient: Sendable {
         let body = try encoder.encode(
             Body(decision: decision, confirmTask: confirmTask ? TaskConfirmation() : nil)
         )
-        _ = try await dispatch(method: "POST", path: path, body: body)
+        _ = try await dispatch(
+            method: "POST",
+            path: path,
+            body: body,
+            headers: stepUp == nil ? [:] : Self.appStepUpHeaders,
+            stepUp: stepUp
+        )
     }
+
+    /// Says this app runs the passkey step-up, which is what lets the gateway
+    /// guard a watch approval from it.
+    static let appStepUpHeaders = ["X-Omnesis-App-Step-Up": "1"]
 
     private func dispatch(
         method: String,
         path: String,
-        body: Data?
+        body: Data?,
+        headers: [String: String] = [:],
+        stepUp: GatewayStepUp.Confirm? = nil
     ) async throws
         -> (Data, HTTPURLResponse) {
         guard let requestURL = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
@@ -332,14 +369,22 @@ public final class PrivacyClient: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await session.data(for: request)
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        let (data, response) = if let stepUp {
+            try await GatewayStepUp(request: { [session] in try await session.data(for: $0) }, confirm: stepUp)
+                .send(request)
+        } else {
+            try await session.data(for: request)
+        }
         guard let http = response as? HTTPURLResponse else {
             throw GatewayClient.Error.invalidResponse
         }
         switch http.statusCode {
         case 200 ... 299: return (data, http)
         case 401: throw GatewayClient.Error.unauthorized
-        case 403: throw GatewayClient.Error.forbidden
+        case 403: throw StepUpRefusal.forbidden(data)
         case 404: throw GatewayClient.Error.notFound
         default:
             throw GatewayClient.Error.serverError(

@@ -58,6 +58,8 @@ struct PrivacySubscriptionApprovalDetailView: View {
     @State private var busy: String?
     @State private var gate = PrivacyApprovalRequestGate()
     @State private var loadedClient: PrivacyClient?
+    /// Approving will ask for the owner's passkey on the gateway's page.
+    @State private var stepUpRequired = false
     private let isPreview: Bool
 
     init(approvalId: String, onResolved: @escaping () -> Void) {
@@ -71,9 +73,11 @@ struct PrivacySubscriptionApprovalDetailView: View {
         previewDetail: PrivacySubscriptionApprovalDetail? = nil,
         previewLoading: Bool = false,
         previewLoadError: Error? = nil,
-        previewActionError: Error? = nil
+        previewActionError: Error? = nil,
+        previewStepUpRequired: Bool = false
     ) {
         self.approvalId = previewDetail?.id ?? "preview-subscription-approval"
+        self._stepUpRequired = State(initialValue: previewStepUpRequired)
         self.onResolved = {}
         self._detail = State(initialValue: previewDetail)
         self._loading = State(initialValue: previewLoading)
@@ -142,7 +146,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         metadata(detail)
                         if let actionError {
                             Label(
-                                "Request failed: \(GatewayErrorView.classify(actionError).title)",
+                                subscriptionActionFailure(actionError),
                                 systemImage: "exclamationmark.triangle"
                             )
                             .scaledFont(size: 12)
@@ -272,13 +276,19 @@ struct PrivacySubscriptionApprovalDetailView: View {
                     if busy == "approve" {
                         ProgressView()
                     } else {
-                        Text(confirmsTask ? "Approve watch and task" : "Approve watch")
+                        Text(watchApprovalButtonLabel(confirmsTask: confirmsTask, stepUpRequired: stepUpRequired))
                     }
                 }
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(busy != nil)
+            if stepUpRequired {
+                Text("Approving opens your gateway's own page, where your passkey confirms it.")
+                    .scaledFont(size: 12)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             Button("Don’t allow", role: .destructive) {
                 Task { await resolve(approve: false) }
@@ -314,6 +324,10 @@ struct PrivacySubscriptionApprovalDetailView: View {
             detail = loaded
             loadedClient = client
             loadError = nil
+            stepUpRequired = await watchApprovalStepUpRequired(
+                client,
+                supported: store.watchApprovalStepUpEnabled
+            )
         } catch {
             if gate.owns(request), store.privacy === client { loadError = error }
         }
@@ -337,7 +351,11 @@ struct PrivacySubscriptionApprovalDetailView: View {
             let outcome = try await resolveSubscriptionApprovalAndReconcile(
                 resolve: {
                     if approve {
-                        try await client.approveSubscription(id: approvalId, confirmTask: confirmTask)
+                        try await client.approveSubscription(
+                            id: approvalId,
+                            confirmTask: confirmTask,
+                            stepUp: store.watchApprovalStepUpEnabled ? StepUpSystemBrowser.confirm : nil
+                        )
                     } else {
                         try await client.denySubscription(id: approvalId)
                     }
@@ -357,13 +375,30 @@ struct PrivacySubscriptionApprovalDetailView: View {
                 dismiss()
             case .failed(let error, let latest):
                 if let latest { detail = latest }
-                actionError = error
+                // Closing the passkey page is a choice, not a failure.
+                actionError = (error as? GatewayStepUpError) == .cancelled ? nil : error
             }
         } catch is CancellationError {
             return
         } catch {
             if gate.owns(request), store.privacy === client { actionError = error }
         }
+    }
+}
+
+/// Why a decision did not go through.
+func subscriptionActionFailure(_ error: Error) -> String {
+    subscriptionStepUpGuidance(error) ?? "Request failed: \(GatewayErrorView.classify(error).title)"
+}
+
+@available(iOS 17.0, *)
+extension AppStore {
+    /// Whether approving a watch request should tell the gateway this app
+    /// runs the passkey step-up. False until `/status` has been read, and on
+    /// a gateway that does not guard watch approvals, which then sees exactly
+    /// the requests an older app sends.
+    var watchApprovalStepUpEnabled: Bool {
+        statusSnapshot?.capabilities.supportsWatchApprovalStepUp ?? false
     }
 }
 
@@ -391,6 +426,17 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
 #Preview("Subscription approval - pending") {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalDetail)
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - passkey") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalDetail,
+            previewStepUpRequired: true
+        )
     }
     .environment(AppStore.preview())
     .omnesisColorScheme()

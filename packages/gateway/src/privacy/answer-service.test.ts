@@ -154,6 +154,7 @@ describe("AnswerService", () => {
     );
     const notify = vi.fn(async () => undefined);
     const held = vi.fn();
+    const egressed = vi.fn();
     const service = new AnswerService({
       db,
       writeGate: options.writeGate ?? directWriteGate(db),
@@ -166,13 +167,14 @@ describe("AnswerService", () => {
       },
       notifyApproval: notify,
       onApprovalHeld: held,
+      onEgressRecorded: egressed,
       now: options.now ?? (() => 1_000),
       idGen: (kind) => `${kind}-${++id}`,
       maxConcurrentPerOwner: options.maxConcurrentPerOwner,
       maxConcurrentTotal: options.maxConcurrentTotal,
       escalationCooldownMs: options.escalationCooldownMs,
     });
-    return { service, candidates, reviewer, notify, held };
+    return { service, candidates, reviewer, notify, held, egressed };
   }
 
   const request = {
@@ -221,6 +223,16 @@ describe("AnswerService", () => {
       const duplicate = await service.answerCandidate(request, candidate);
       expect(duplicate).toEqual(response);
       expect(reviewer).toHaveBeenCalledOnce();
+    });
+
+    it("tells the owner's surfaces once, when the answer first leaves", async () => {
+      const { service, egressed } = makeService([{ decision: "allow" }]);
+      const response = await service.answerCandidate(request, candidate);
+      expect(egressed).not.toHaveBeenCalled();
+      await service.recordEgress(response.taskId, request.ownerId, "/mcp");
+      expect(egressed).toHaveBeenCalledOnce();
+      await service.recordEgress(response.taskId, request.ownerId, "/mcp");
+      expect(egressed).toHaveBeenCalledOnce();
     });
 
     it("rechecks a reduced explanation and releases only the reduced text", async () => {
