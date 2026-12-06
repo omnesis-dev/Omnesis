@@ -147,7 +147,6 @@ struct DesktopSourcesView: View {
             }
             ForEach(rows.filter { $0.status?.needsPerson == true }) { row in problemCard(row) }
             DesktopRowList(items: rows) { row in sourceRow(row) }
-                .accessibilityIdentifier("sources-list")
             if !store.sourceRemovals.isEmpty { removals }
             suggestions
         }
@@ -247,6 +246,8 @@ struct DesktopSourcesView: View {
         .contextMenu { actions(for: row.source) }
         // The row is one combined accessibility element, so its actions are offered as named actions on it.
         .accessibilityActions { actions(for: row.source) }
+        // The row holds its own menu, so it is a container that needs its name and state said for it.
+        .accessibilityLabel([row.name, label ?? row.status?.label].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("source-row-\(row.source.id)")
     }
 

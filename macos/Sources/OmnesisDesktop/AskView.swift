@@ -335,10 +335,12 @@ private struct DesktopAskContent: View {
                         } else if let prior, candidate.sameSize(as: prior) {
                             // Only the position moved, so the reader scrolled: by wheel or keyboard.
                             if candidate.contentEnd != prior.contentEnd { following = atEnd }
-                        } else if following, !atEnd {
+                        } else if following {
                             // The layout changed under a reader who follows the latest message. The position binding
-                            // may already name the bottom, so only an explicit scroll keeps the end in view.
-                            pinning = true
+                            // may already name the bottom, so only an explicit scroll keeps the end in view, and it is
+                            // made even when this measurement reads as the end: rows not yet measured can make the
+                            // scroll view's own end differ from it.
+                            pinning = !atEnd
                             proxy.scrollTo("chat-bottom", anchor: .bottom)
                         }
                     }
