@@ -337,6 +337,7 @@ struct AccessWatchesChoice: View {
     var body: some View {
         let keeps = decisions.watches != .off
         let blocked = !keeps && !decisions.answerReadsEverySource
+        AccessSectionHeading("Watches")
         VStack(alignment: .leading, spacing: AccessUI.cardGap) {
             Button { decisions.setWatches(keeps ? .off : .policy) } label: {
                 AccessOptionCard(

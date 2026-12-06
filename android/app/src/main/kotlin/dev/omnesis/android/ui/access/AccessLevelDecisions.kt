@@ -232,6 +232,7 @@ internal fun AccessReleaseQuestion(draft: AccessLevelDraft, overview: AccessOver
 private fun AccessWatchesChoice(draft: AccessLevelDraft, update: (AccessLevelDraft) -> Unit) {
     val keeps = draft.watches != AccessWatchApproval.OFF
     val blocked = !keeps && !draft.answerReadsEverySource
+    AccessSectionHeading("Watches", Modifier.padding(top = 24.dp))
     AccessOptions {
         AccessToggleChoice("Let agents keep watches", if (blocked) WATCHES_BLOCKED_DETAIL else WATCHES_DETAIL, keeps, locked = blocked) {
             update(draft.withWatches(if (it) AccessWatchApproval.POLICY else AccessWatchApproval.OFF))
