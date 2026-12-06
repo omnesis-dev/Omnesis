@@ -135,6 +135,18 @@ enum DesktopSnapshotRenderer {
         NSGraphicsContext.current = context
         context.cgContext.scaleBy(x: scale, y: scale)
         for table in visible {
+            // cacheDisplay skips the glass sidebar container and leaves a blank placeholder, so paint an opaque
+            // sidebar panel in the window's appearance before the rows.
+            if let scroll = table.enclosingScrollView {
+                var column = scroll.convert(scroll.bounds, to: root)
+                column = NSRect(x: 0, y: 0, width: column.maxX + 8, height: root.bounds.height)
+                root.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    NSColor.windowBackgroundColor.setFill()
+                    column.fill()
+                    NSColor.windowBackgroundColor.blended(withFraction: 0.05, of: .labelColor)?.setFill()
+                    NSBezierPath(roundedRect: column.insetBy(dx: 8, dy: 8), xRadius: 18, yRadius: 18).fill()
+                }
+            }
             let range = table.rows(in: table.visibleRect)
             for index in range.location ..< range.location + range.length {
                 guard let row = table.rowView(atRow: index, makeIfNecessary: false), !row.isHidden,
