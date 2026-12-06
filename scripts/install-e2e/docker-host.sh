@@ -146,6 +146,7 @@ endgroup
 serving
 PUBLISHED_TAG="$(sed -n 's/^OMNESIS_IMAGE_TAG=//p' "$CONFIG_DIR/.env")"
 log "installed image tag $PUBLISHED_TAG"
+assert_container_telemetry_off "$CONFIG_DIR" "$("$OMNESIS" --version </dev/null | tr -d '\r')"
 if [ -n "$PREFETCHED_TAG" ] && [ "$PREFETCHED_TAG" != "$PUBLISHED_TAG" ]; then
   printf '::notice::the installer chose %s, not the prefetched %s (a release published during the run)\n' "$PUBLISHED_TAG" "$PREFETCHED_TAG"
 fi
@@ -171,6 +172,7 @@ else
 fi
 endgroup
 serving
+assert_container_telemetry_off "$CONFIG_DIR" "$("$OMNESIS" --version </dev/null | tr -d '\r')"
 note_present || die "the note did not survive the re-run"
 [ "$(collector_id)" = "$DEVICE_BEFORE" ] || die "the collector came back as another device"
 
@@ -200,7 +202,7 @@ endgroup
 if [ "$SCENARIO" = linux ]; then
   group "A sudo install beside this one is refused"
   set +e
-  sudo env HOME=/root sh "$E2E_ROOT/scripts/install.sh" "${COMMON[@]}" --port 7700 --build </dev/null 2>&1 | redact >"$E2E_WORK/sudo-beside.log"
+  sudo env HOME=/root "${ISOLATION_ENV[@]}" sh "$E2E_ROOT/scripts/install.sh" "${COMMON[@]}" --port 7700 --build </dev/null 2>&1 | redact >"$E2E_WORK/sudo-beside.log"
   BESIDE_STATUS=${PIPESTATUS[0]}
   set -e
   [ "$BESIDE_STATUS" != 0 ] || die "a sudo install beside this one was not refused"
@@ -219,9 +221,10 @@ endgroup
 
 if [ "$SCENARIO" = linux ]; then
   group "A fresh sudo install"
-  sudo env HOME=/root sh "$E2E_ROOT/scripts/install.sh" "${COMMON[@]}" --build </dev/null 2>&1 | redact ||
+  sudo env HOME=/root "${ISOLATION_ENV[@]}" sh "$E2E_ROOT/scripts/install.sh" "${COMMON[@]}" --build </dev/null 2>&1 | redact ||
     die "the sudo install failed"
   ROOT_CONFIG=/root/.config/omnesis
+  assert_container_telemetry_off "$ROOT_CONFIG" "$(sudo env HOME=/root /root/.local/bin/omnesis --version </dev/null | tr -d '\r')"
   for RECORD in host-network host-disk-encryption; do
     [ "$(sudo stat -c '%a %u:%g' "$ROOT_CONFIG/$RECORD")" = "600 10001:10001" ] ||
       die "$ROOT_CONFIG/$RECORD is $(sudo stat -c '%a %u:%g' "$ROOT_CONFIG/$RECORD"), expected 600 10001:10001"
