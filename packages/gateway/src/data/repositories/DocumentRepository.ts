@@ -14,7 +14,10 @@ import {
   SnapshotParamsChangedError,
   type SnapshotParamsBinding,
 } from "../../absence/snapshot-binding.js";
-import type { MembershipInventoryPage, MembershipInventoryContext } from "@omnesis/source-sdk";
+import type { MembershipInventoryPage, MembershipInventoryContext,
+  DocumentTemporalProjectionSpec,
+  SourceWatermark,
+  SyncCursor } from "@omnesis/source-sdk";
 import { assertImportWindowAuthority } from "../../absence/import-window.js";
 import {
   recordSourceInventoryPage,
@@ -35,6 +38,7 @@ import { extractPeopleFromMetadata, type DocumentProjection } from "../document-
 import { documentsMetadataCodec, type DocumentsMetadata } from "../json-columns.js";
 import { applyDeclaredEdges } from "../../domain/EdgeDeclarationWriter.js";
 import { reviewBrainArtifactsForDeletedDocs } from "../../brain/source-deletion-review.js";
+import { recordDocumentDeletions } from "../document-deletions.js";
 import { sourcePrefixPredicate } from "../source-addressing.js";
 import { getPendingSourcePage } from "./PendingSourcePageRepository.js";
 import {
@@ -73,11 +77,6 @@ import type Database from "better-sqlite3";
 import type { UrlCanonicalizerSpec, EdgeDeclaration } from "@omnesis/core";
 
 const log = createLogger("gateway:documents");
-import type {
-  DocumentTemporalProjectionSpec,
-  SourceWatermark,
-  SyncCursor,
-} from "@omnesis/source-sdk";
 import type { DocumentInput } from "@omnesis/types";
 import type {
   ListDocumentsOptions,
@@ -816,6 +815,12 @@ export function deleteDocuments(
         matches.map((row) => row.id),
         Date.now(),
       );
+      recordDocumentDeletions(
+        db,
+        `d.provider_id = ? AND d.source_id = ? AND d.stream_id = ? AND d.external_id IN (${placeholders})`,
+        [providerId, sourceId, streamId, ...chunk],
+        Date.now(),
+      );
       db.prepare(
         `DELETE FROM documents WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND external_id IN (${placeholders})`,
       ).run(providerId, sourceId, streamId, ...chunk);
@@ -880,6 +885,7 @@ export function deleteDocumentsByIds(db: Db, documentIds: readonly string[]): st
         matches.map((row) => row.id),
         Date.now(),
       );
+      recordDocumentDeletions(db, `d.id IN (${placeholders})`, chunk, Date.now());
       db.prepare(`DELETE FROM documents WHERE id IN (${placeholders})`).run(...chunk);
       return matches;
     })();

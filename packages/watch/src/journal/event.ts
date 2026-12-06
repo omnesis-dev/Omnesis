@@ -92,7 +92,11 @@ const personMentionSchema = z
   .strict();
 
 /**
- * `doc.event` — a document arrived or changed.
+ * `doc.event` — a document arrived, changed, or was deleted by its source.
+ *
+ * A `deleted` event describes the document as it last stood: by the time the
+ * event is written the document is gone, so the title, metadata and people are
+ * the last ones it had and there is no body or index behind it to consult.
  *
  * `metadata` carries profile-declared fields only. A journal that shipped
  * whatever the source happened to write would let a watch depend on a field no
@@ -100,7 +104,7 @@ const personMentionSchema = z
  */
 const docEventSchema = z
   .object({
-    op: z.enum(["created", "updated"]),
+    op: z.enum(["created", "updated", "deleted"]),
     docId: z.uuid(),
     sourceId: z.string().min(1),
     providerId: z.string().min(1),

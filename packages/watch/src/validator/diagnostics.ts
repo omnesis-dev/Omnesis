@@ -113,6 +113,8 @@ export const WATCH_DIAGNOSTIC_CODES = [
   "LEXICAL_TERM_FLOOD_PRONE",
   "EXACT_LEXICAL_WITH_JUDGEMENT",
   "LEXICAL_TERM_COMMON",
+  /** A deletion's lexical terms can only meet its title: the body went with it. */
+  "LEXICAL_DELETED_TITLE_ONLY",
 
   // --- Lints (warnings) --------------------------------------------------
   "LINT_LLM_BEHIND_FAST_TIMER",

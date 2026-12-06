@@ -1,0 +1,14 @@
+{
+  "valid": true,
+  "diagnostics": [
+    {
+      "code": "LEXICAL_DELETED_TITLE_ONLY",
+      "severity": "warning",
+      "path": "/watch/nodes/0/filter/event/0",
+      "message": "A deleted document has only its title left, so on a deletion the lexical terms match the title alone, never the body.",
+      "details": {
+        "op": "deleted"
+      }
+    }
+  ]
+}
