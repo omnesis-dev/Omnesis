@@ -436,7 +436,7 @@ final class DesktopIntentsTests: XCTestCase {
                 await opening.value
                 XCTAssertNil(chat.sessionId)
                 XCTAssertNil(chat.conversationId)
-                XCTAssertTrue(chat.rows.isEmpty)
+                XCTAssertFalse(chat.hasTranscript)
                 XCTAssertTrue(chat.input == question)
                 XCTAssertFalse(chat.opening)
                 XCTAssertNotNil(DesktopActionRouter.shared.pending)
@@ -453,7 +453,14 @@ final class DesktopIntentsTests: XCTestCase {
         let observation = RetirementObservation()
         observation.phase = .currentQuestion
         observation.questionReadiness = .sendNotEnabled
-        observation.question = .init(inputFound: true, input: .prior, editor: .expected, editorInWindow: true, pending: .absent, currentContext: true)
+        observation.question = .init(
+            inputFound: true,
+            input: .prior,
+            editor: .expected,
+            editorInWindow: true,
+            pending: .absent,
+            currentContext: true
+        )
         for _ in 0 ..< 5000 {
             observation.requestStarted(.status)
             observation.requestReturned()
@@ -764,7 +771,10 @@ private final class IntentHarness {
         let observed = try await requests(fixture)
         XCTAssertFalse(observed.contains { $0.path.hasPrefix("/documents/") })
         XCTAssertFalse(observed.contains { $0.path.contains("/messages") })
-        XCTAssertTrue(observed.allSatisfy { $0.method == "GET" || ($0.method == "POST" && $0.path == "/agent/sessions") })
+        // Opening a draft may read and create a session, and mark a shown conversation read; it never sends.
+        XCTAssertTrue(observed.allSatisfy {
+            $0.method == "GET" || ($0.method == "POST" && ($0.path == "/agent/sessions" || $0.path.hasSuffix("/seen")))
+        })
         if !allowingHistoryOpen {
             XCTAssertTrue(observed.filter { $0.path == "/agent/sessions" }.allSatisfy { $0.body?["resumeFromId"] == nil })
         }

@@ -15,9 +15,9 @@ final class DesktopAnswerTextTests: XCTestCase {
         let prepared = try XCTUnwrap(DesktopPreparedAnswer(raw).inline[raw])
         let baseline = try AttributedString(markdown: raw, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
         XCTAssertEqual(String(prepared.characters), String(baseline.characters))
-        XCTAssertEqual(prepared.runs.compactMap(\.link), [
-            try XCTUnwrap(URL(string: "https://example.org/fictional-plan")),
-            try XCTUnwrap(URL(string: "https://example.com/fictional-note")),
+        XCTAssertEqual(prepared.runs.compactMap(\.link), try [
+            XCTUnwrap(URL(string: "https://example.org/fictional-plan")),
+            XCTUnwrap(URL(string: "https://example.com/fictional-note")),
         ])
         XCTAssertTrue(prepared.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
         XCTAssertTrue(prepared.runs.contains { $0.inlinePresentationIntent?.contains(.emphasized) == true })
@@ -27,13 +27,17 @@ final class DesktopAnswerTextTests: XCTestCase {
         }
         // Undo only the visual cue, proving every other parsed attribute is retained.
         var withoutUnderlines = prepared
-        for run in prepared.runs where run.link != nil { withoutUnderlines[run.range].underlineStyle = nil }
+        for run in prepared.runs where run.link != nil {
+            withoutUnderlines[run.range].underlineStyle = nil
+        }
         XCTAssertEqual(withoutUnderlines, baseline)
     }
 
-    func testEveryProseBlockStylesLinksWhileFencedCodeRemainsLiteral() throws {
+    func testEveryProseBlockStylesLinksWhileFencedCodeRemainsLiteral() {
         let code = "[literal code](https://example.com/fictional-code)"
-        let raw = "# [Heading](https://example.com/heading)\n\n[Paragraph](https://example.com/paragraph)\n\n- [Bullet](https://example.com/bullet)\n1. [Numbered](https://example.com/numbered)\n> [Quote](https://example.com/quote)\n\n```text\n" + code + "\n```"
+        let raw =
+            "# [Heading](https://example.com/heading)\n\n[Paragraph](https://example.com/paragraph)\n\n- [Bullet](https://example.com/bullet)\n1. [Numbered](https://example.com/numbered)\n> [Quote](https://example.com/quote)\n\n```text\n" +
+            code + "\n```"
         let prepared = DesktopPreparedAnswer(raw)
         XCTAssertEqual(prepared.blocks, [
             .heading("[Heading](https://example.com/heading)"),
@@ -41,7 +45,7 @@ final class DesktopAnswerTextTests: XCTestCase {
             .bullet("[Bullet](https://example.com/bullet)"),
             .numbered("1", "[Numbered](https://example.com/numbered)"),
             .quote("[Quote](https://example.com/quote)"),
-            .code(code),
+            .code(code, language: "text"),
         ])
         XCTAssertEqual(prepared.inline.count, 5)
         for value in prepared.inline.values {

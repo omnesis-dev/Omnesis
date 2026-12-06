@@ -31,7 +31,7 @@ extension AgentToolResult {
 /// Presentation only: the canonical transcript remains intact for history and
 /// clients that do not render clarification controls.
 @available(iOS 17.0, *)
-func conversationPresentedParts(
+public func conversationPresentedParts(
     _ parts: [AgentPart], controls: ConversationControls?, activityDismissed: Bool = false, dismissedToolCallIds: Set<String> = []
 )
     -> [AgentPart] {
@@ -73,9 +73,9 @@ func conversationPresentedParts(
 
 /// Late activity from an interrupted assistant message stays dismissed even
 /// after the next queued user message starts a new turn.
-struct ConversationActivityDismissal {
-    private(set) var messageIds: Set<String> = []
-    private(set) var toolCallIds: Set<String> = []
+public struct ConversationActivityDismissal {
+    public private(set) var messageIds: Set<String> = []
+    public private(set) var toolCallIds: Set<String> = []
     private var awaitingUserMessage = false
 
     mutating func begin(messageIds: [String], toolCallIds: [String] = []) {

@@ -16,7 +16,39 @@ final class AnswerPresentationTests: XCTestCase {
                 .numbered("2", "Next"), .quote("Note"), .code("not executed"),
             ]
         )
-        XCTAssertEqual(DesktopAnswerBlock.parse("```swift\nlet x = 1\n```\n\nDone"), [.code("let x = 1"), .paragraph("Done")])
+        XCTAssertEqual(
+            DesktopAnswerBlock.parse("```swift\nlet x = 1\n```\n\nDone"),
+            [.code("let x = 1", language: "swift"), .paragraph("Done")]
+        )
+    }
+
+    func testTablesNestedListsMultiLineQuotesAndRules() {
+        let source = """
+        | Item | Owner | Due |
+        | --- | :---: | ---: |
+        | Draft outline | Maya Reeves | 3 March |
+        | Review | Jamie Lopez |
+
+        - Budget
+          - Venue estimate
+            1. Confirm the date
+        > The outline is ready
+        > for the planning session.
+
+        ---
+        """
+        XCTAssertEqual(DesktopAnswerBlock.parse(source), [
+            .table(
+                header: ["Item", "Owner", "Due"],
+                rows: [["Draft outline", "Maya Reeves", "3 March"], ["Review", "Jamie Lopez", ""]]
+            ),
+            .bullet("Budget"), .bullet("Venue estimate", depth: 1), .numbered("1", "Confirm the date", depth: 2),
+            .quote("The outline is ready\nfor the planning session."), .rule,
+        ])
+    }
+
+    func testAPipeLineWithoutASeparatorStaysProseWhileItStreams() {
+        XCTAssertEqual(DesktopAnswerBlock.parse("| Item | Owner |"), [.paragraph("| Item | Owner |")])
     }
 
     func testAnswerLinksCannotOpenLocalFilesOrExecuteSchemes() throws {

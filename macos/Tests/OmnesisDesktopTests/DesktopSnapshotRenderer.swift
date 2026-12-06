@@ -431,7 +431,7 @@ enum DesktopSnapshotRenderer {
             "required-setup-label",
             "required-setup-review",
             "library-brand-title",
-            "chat-history-refresh",
+            "chat-history-new",
         ] {
             if let element = elements.first(where: { $0.accessibilityIdentifier() == identifier }) {
                 banner[identifier] = ["present": true, "frameInScreen": rectangle(element.accessibilityFrame())]

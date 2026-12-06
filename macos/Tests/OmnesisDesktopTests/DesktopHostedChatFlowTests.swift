@@ -111,12 +111,12 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         )
         XCTAssertTrue(try DesktopAccessibilityDriver.contains("Conversations", in: hosting))
         XCTAssertEqual(
-            try DesktopAccessibilityDriver.element("chat-history-refresh", in: hosting).accessibilityLabel(), "Refresh history"
+            try DesktopAccessibilityDriver.element("chat-history-new", in: hosting).accessibilityLabel(), "New conversation"
         )
         stage = "checking setup banner reserves space above the brand and history controls"
         DesktopSnapshotRenderer.assertOwnedWindowChrome(window)
         try DesktopSnapshotRenderer.writeOwnedLayoutFacts(window, name: "hosted-history-banner")
-        try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title", "chat-history-refresh"])
+        try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title", "chat-history-new"])
         try await capture(window, name: "hosted-chat-history")
         stage = "closing conversation history"
         try DesktopAccessibilityDriver.press("chat-history", in: hosting)
@@ -241,7 +241,7 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         stage = "labelling the interrupted answer"
         try await wait { try DesktopAccessibilityDriver.contains("Response stopped", in: hosting) }
         let status = try await fixture.status()
-        XCTAssertGreaterThanOrEqual(status.creates, 2, "Completed answers must reload the persisted conversation")
+        XCTAssertEqual(status.creates, 1, "Answers update the open conversation in place; it is created once")
         XCTAssertEqual(status.sends, 2, "No automatic resend may duplicate a user's message")
         XCTAssertEqual(status.cancels, 1)
         XCTAssertEqual(status.unauthorized, 0)

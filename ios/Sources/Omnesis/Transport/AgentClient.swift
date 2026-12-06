@@ -242,7 +242,8 @@ public final class AgentClient: Sendable {
     /// transcripts, newest first.
     public func listConversationPage(
         limit: Int = 50,
-        cursor: String? = nil
+        cursor: String? = nil,
+        query search: String? = nil
     ) async throws
         -> ConversationListPage {
         var components = URLComponents()
@@ -250,6 +251,9 @@ public final class AgentClient: Sendable {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let cursor, !cursor.isEmpty {
             query.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        if let search, !search.isEmpty {
+            query.append(URLQueryItem(name: "q", value: search))
         }
         components.queryItems = query
         let path = components.string ?? "/agent/conversations"

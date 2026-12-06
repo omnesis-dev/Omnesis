@@ -40,7 +40,7 @@ final class DesktopSSELifetimeTests: XCTestCase {
             XCTAssertFalse(old.isCurrent)
             XCTAssertTrue(current.isCurrent)
             XCTAssertEqual(chat.input, "Keep this invented local draft.")
-            XCTAssertTrue(chat.rows.isEmpty)
+            XCTAssertFalse(chat.hasTranscript)
             await chat.stopAndJoin()
             try await wait { try await second.status().streams == 0 }
             for fixture in [first, second] {

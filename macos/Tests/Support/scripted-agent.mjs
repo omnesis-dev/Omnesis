@@ -29,12 +29,68 @@ const reference = {
   snippet: "The outline separates confirmed decisions from questions for the planning session.",
   url: "https://example.com/fictional-evidence",
   unitName: "notes",
+  ts: Date.parse("2026-01-01T12:00:00Z"),
 };
+// Further invented documents the scripted search finds alongside the cited one.
+const related = [
+  {
+    documentId: "fictional-agenda",
+    sourceType: "example",
+    sourceId: "example:mail",
+    title: "Planning session agenda",
+    snippet: "Maya Reeves proposed a short review before the wider group sees the draft.",
+    ts: Date.parse("2026-01-02T09:30:00Z"),
+  },
+  {
+    documentId: "fictional-schedule",
+    sourceType: "example",
+    sourceId: "example:calendar",
+    title: "Draft review · Thursday",
+    snippet: "A 30-minute review with the project group.",
+    ts: Date.parse("2026-01-03T15:00:00Z"),
+  },
+];
+// The search each answer runs before it writes, as the transcript stores it.
+const searchStep = (turn) => [
+  {
+    role: "assistant",
+    parts: [
+      {
+        kind: "thinking",
+        text: "Looking for the project outline and anything about its next step.",
+      },
+      {
+        kind: "tool_use",
+        toolCallId: `search-${turn}`,
+        tool: "search_documents",
+        args: { query: "fictional project outline" },
+      },
+    ],
+  },
+  {
+    role: "user",
+    parts: [
+      {
+        kind: "tool_result",
+        toolCallId: `search-${turn}`,
+        result: {
+          kind: "search.results",
+          query: "fictional project outline",
+          durationMs: 42,
+          results: [reference, ...related],
+        },
+      },
+    ],
+  },
+];
 const emit = (type, payload) => {
   const id = ++sequence;
   for (const client of clients)
     client.write(`id: ${id}\ndata: ${JSON.stringify({ type, payload })}\n\n`);
 };
+// The rest of the first answer, streamed when the test completes it and saved exactly as shown.
+const completion =
+  " This is the saved answer.\n\n## What matters\n\n- The **fictional project** is ready for review.\n- Its next step is a short planning session.\n\n[Read the source](https://example.com/fictional-evidence)\n\n## A practical next step\n\nThe outline separates the decisions that are ready from the questions that still need a conversation. Start by reviewing the proposed schedule, then agree who will write the first draft. The notes do not record a final deadline, so it would be better to confirm one than assume it is fixed.\n\nThe [planning note](https://example.org/fictional-plan) also suggests keeping the initial review small. A short session can settle the remaining choices before the wider group sees the draft.\n\n```text\nExample reference: PROJECT-42\n```";
 function finish(reason) {
   if (!busy) return;
   busy = false;
@@ -48,30 +104,66 @@ function finish(reason) {
           model: "fictional-scripted",
         }
       : null;
+  messages.push(...searchStep(sends));
   if (reason === "end_turn") {
-    messages.push({
-      role: "user",
-      parts: [
-        {
-          kind: "tool_result",
-          toolCallId: "citation-one",
-          result: { kind: "annotate.recorded", documentId: reference.documentId, ref: reference },
-        },
-      ],
+    const quote =
+      "The outline separates confirmed decisions from questions for the planning session.";
+    emit("agent.tool.start", {
+      sessionId: "fixture-session",
+      messageId: `assistant-${sends}`,
+      toolCallId: "citation-one",
+      tool: "annotate",
+      args: { documentId: reference.documentId, quote },
     });
+    emit("agent.tool.result", {
+      sessionId: "fixture-session",
+      messageId: `assistant-${sends}`,
+      toolCallId: "citation-one",
+      result: {
+        kind: "annotate.recorded",
+        documentId: reference.documentId,
+        ref: reference,
+        quote,
+      },
+      durationMs: 3,
+    });
+    messages.push(
+      {
+        role: "assistant",
+        parts: [
+          {
+            kind: "tool_use",
+            toolCallId: "citation-one",
+            tool: "annotate",
+            args: { documentId: reference.documentId, quote },
+          },
+        ],
+      },
+      {
+        role: "user",
+        parts: [
+          {
+            kind: "tool_result",
+            toolCallId: "citation-one",
+            result: {
+              kind: "annotate.recorded",
+              documentId: reference.documentId,
+              ref: reference,
+              quote,
+            },
+          },
+        ],
+      },
+    );
     emit("agent.citation", {
       sessionId: "fixture-session",
       messageId: `assistant-${sends}`,
       toolCallId: "citation-one",
       ref: reference,
+      quote: "The outline separates confirmed decisions from questions for the planning session.",
     });
   }
-  const persisted =
-    reason === "end_turn"
-      ? partial +
-        " This is the saved answer.\n\n## What matters\n\n- The **fictional project** is ready for review.\n- Its next step is a short planning session.\n\n[Read the source](https://example.com/fictional-evidence)\n\n## A practical next step\n\nThe outline separates the decisions that are ready from the questions that still need a conversation. Start by reviewing the proposed schedule, then agree who will write the first draft. The notes do not record a final deadline, so it would be better to confirm one than assume it is fixed.\n\nThe [planning note](https://example.org/fictional-plan) also suggests keeping the initial review small. A short session can settle the remaining choices before the wider group sees the draft.\n\n```text\nExample reference: PROJECT-42\n```"
-      : partial;
-  messages.push({ role: "assistant", parts: [{ kind: "text", text: persisted }] });
+  messages.push({ role: "assistant", parts: [{ kind: "text", text: partial }] });
   emit("agent.message.end", {
     sessionId: "fixture-session",
     messageId: `assistant-${sends}`,
@@ -175,12 +267,11 @@ const server = createServer(async (request, response) => {
     });
   }
   if (path === "/fixture-complete" && request.method === "POST") {
-    const rest = " fixture has one item.";
-    partial += rest;
+    partial += completion;
     emit("agent.text.delta", {
       sessionId: "fixture-session",
       messageId: `assistant-${sends}`,
-      delta: rest,
+      delta: completion,
     });
     finish("end_turn");
     return json({ completed: true });
@@ -217,7 +308,11 @@ const server = createServer(async (request, response) => {
       eventCursor: sequence,
       messages:
         busy && partial
-          ? [...messages, { role: "assistant", parts: [{ kind: "text", text: partial }] }]
+          ? [
+              ...messages,
+              ...searchStep(sends),
+              { role: "assistant", parts: [{ kind: "text", text: partial }] },
+            ]
           : messages,
     });
   }
@@ -242,6 +337,33 @@ const server = createServer(async (request, response) => {
       emit("agent.message.start", {
         sessionId: "fixture-session",
         messageId: `assistant-${sends}`,
+      });
+      const live = { sessionId: "fixture-session", messageId: `assistant-${sends}` };
+      emit("agent.thinking.delta", {
+        ...live,
+        delta: "Looking for the project outline and anything about its next step.",
+      });
+      emit("agent.tool.input_start", {
+        ...live,
+        toolCallId: `search-${sends}`,
+        tool: "search_documents",
+      });
+      emit("agent.tool.start", {
+        ...live,
+        toolCallId: `search-${sends}`,
+        tool: "search_documents",
+        args: { query: "fictional project outline" },
+      });
+      emit("agent.tool.result", {
+        ...live,
+        toolCallId: `search-${sends}`,
+        result: {
+          kind: "search.results",
+          query: "fictional project outline",
+          durationMs: 42,
+          results: [reference, ...related],
+        },
+        durationMs: 42,
       });
       partial = sends === 1 ? "The fictional" : "Another fictional";
       emit("agent.text.delta", {
