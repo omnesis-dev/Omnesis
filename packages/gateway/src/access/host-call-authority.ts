@@ -158,7 +158,8 @@ export function intersectCapabilities(
     const release = commonRelease(present);
     if (release) {
       // Watches need Answer over every source without filters, as a level's own rule does.
-      const everySource = sources.sourceMode === "all" && (filters.scopePolicies?.length ?? 0) === 0;
+      const everySource =
+        sources.sourceMode === "all" && (filters.scopePolicies?.length ?? 0) === 0;
       result.push({
         capability,
         ...sources,

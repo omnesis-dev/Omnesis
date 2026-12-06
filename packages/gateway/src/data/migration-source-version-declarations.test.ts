@@ -50,7 +50,9 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 test("is the migration at its slot", () => {
-  expect(KEYED_MIGRATIONS.find((m) => m.key === "2026-12-06-source-version-declarations")?.up).toBe(addSourceVersionDeclarations);
+  expect(KEYED_MIGRATIONS.find((m) => m.key === "2026-12-06-source-version-declarations")?.up).toBe(
+    addSourceVersionDeclarations,
+  );
 });
 
 test("existing rows keep their data and gain empty declarations, and it runs twice", () => {

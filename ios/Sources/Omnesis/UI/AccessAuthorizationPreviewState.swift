@@ -151,15 +151,15 @@ struct AccessAuthorizationPreviewState {
             // A gateway with Omnesis Lab's Watches on, Answer over every
             // source, and the box checked: the privacy policy decides each
             // watch, or the owner does.
-            form.watchesOffered = true
-            form.answerSources.setMode(.all, knownSourceIds: available)
-            form.watches = mode == .watchesAsk ? .ask : .policy
-            step = mode == .watchesReview ? .review : .data
+            level.offerWatches = true
+            level.draft.setBoundary(.init(mode: .all, sourceIds: []), capability: "answer", authoringEnabled: true)
+            level.setWatches(mode == .watchesAsk ? .ask : .policy)
+            step = mode == .watchesReview ? .review : .release
         case .watchesBlocked:
-            // Answer still narrower than every source, so the box waits.
-            form.watchesOffered = true
-            form.answerSources.allowAll(available)
-            step = .data
+            // Answer allows today's sources but not new ones, so the box waits.
+            level.offerWatches = true
+            allowEverySource()
+            step = .release
         case .conflict:
             actionError = GatewayClient.Error.serverError(status: 409, body: #"{"error":"invalid-selection"}"#)
             actionChoiceRefresh = .refreshed

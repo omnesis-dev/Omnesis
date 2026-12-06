@@ -25,7 +25,9 @@ const columns = (): string[] =>
   (db.pragma("table_info(source_inventories)") as { name: string }[]).map((row) => row.name);
 
 test("is the migration at its slot", () => {
-  expect(KEYED_MIGRATIONS.find((m) => m.key === "2026-12-06-inventory-full-read")?.up).toBe(addInventoryFullRead);
+  expect(KEYED_MIGRATIONS.find((m) => m.key === "2026-12-06-inventory-full-read")?.up).toBe(
+    addInventoryFullRead,
+  );
 });
 
 test("adds the column, leaves existing enumerations without a full read, and runs twice", () => {

@@ -65,7 +65,9 @@ const counts = (): unknown[] =>
     .all();
 
 test("is the migration at its slot", () => {
-  expect(KEYED_MIGRATIONS.find((m) => m.key === "2026-12-06-source-version")?.up).toBe(addSourceVersion);
+  expect(KEYED_MIGRATIONS.find((m) => m.key === "2026-12-06-source-version")?.up).toBe(
+    addSourceVersion,
+  );
 });
 
 test("existing rows read as stored before versions were, and it runs twice", () => {

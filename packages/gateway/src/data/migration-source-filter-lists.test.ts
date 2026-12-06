@@ -32,7 +32,9 @@ function shape(handle: Database.Database): unknown {
 }
 
 test("is registered as a keyed migration", () => {
-  expect(KEYED_MIGRATIONS.find((migration) => migration.key === "2026-12-06-source-filter-lists")?.up).toBe(addSourceFilterLists);
+  expect(
+    KEYED_MIGRATIONS.find((migration) => migration.key === "2026-12-06-source-filter-lists")?.up,
+  ).toBe(addSourceFilterLists);
 });
 
 test("creates the three tables and the parent index, and running it again changes nothing", () => {

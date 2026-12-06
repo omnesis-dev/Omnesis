@@ -152,7 +152,13 @@ describe("intersectCapabilities", () => {
     };
     const [answer] = intersectCapabilities([
       [rule("answer", "all", [], { watches: "ask" as const })],
-      [rule("answer", "all", [], { watches: "ask" as const, filterRevision: 2, scopePolicies: [filter] })],
+      [
+        rule("answer", "all", [], {
+          watches: "ask" as const,
+          filterRevision: 2,
+          scopePolicies: [filter],
+        }),
+      ],
     ]);
     expect(answer?.scopePolicies).toHaveLength(1);
     expect(answer?.watches).toBe("off");

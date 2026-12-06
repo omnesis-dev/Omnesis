@@ -13482,11 +13482,6 @@
       "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
     },
     {
-      "value": "Missing Continue",
-      "paths": ["packages/gateway/portal/js/views/access/grant-wizard.test.ts"],
-      "reason": "title-case prose or a protocol, product or invented fixture name in a test; not corpus data"
-    },
-    {
       "value": "Lab Watches",
       "paths": [
         "packages/gateway/src/access/store-levels.test.ts",
