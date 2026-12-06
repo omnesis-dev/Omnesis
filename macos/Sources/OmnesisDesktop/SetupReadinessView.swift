@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import SwiftUI
 
 /// Everything this Mac needs, one row each, on one surface. Rows that are fine say so in a few words;
