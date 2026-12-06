@@ -20,7 +20,7 @@ enum DesktopApplicationTrash {
         try startup.turnOffForRemoval()
         let result = try await NSWorkspace.shared.recycle([app])
         guard result[app] != nil else { throw CocoaError(.fileWriteUnknown) }
-        NSApp.terminate(nil)
+        DesktopApplicationTermination.request()
     }
 
     private static func identity(_ app: URL) throws -> [UInt64] {

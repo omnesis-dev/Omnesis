@@ -77,7 +77,7 @@ final class BackgroundService {
         }
         guard !closing, preparationGate.accepts(operation) else { throw CancellationError() }
         control = try DesktopBackgroundControlServer(binding: prepared.2.binding, released: {
-            Task { @MainActor in NSApp.terminate(nil) }
+            Task { @MainActor in DesktopApplicationTermination.request() }
         }) { [weak self] request, peer, deadline in
             guard let self else { throw DesktopBackgroundLaunchProtocol.Failure.invalidFrame }
             return await self.handle(request, peer: peer, deadline: deadline)
@@ -303,7 +303,7 @@ final class BackgroundService {
         guard presenter === selected, originGeneration == event, selected.isCurrent(event: eventGeneration) else { return }
         guard matches, selected.isVerified else {
             if await shutdown(until: ContinuousClock.now.advanced(by: .seconds(80))) == .confirmed {
-                NSApp.terminate(nil)
+                DesktopApplicationTermination.request()
             }
             return
         }

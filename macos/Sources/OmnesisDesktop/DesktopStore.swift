@@ -832,7 +832,7 @@ final class DesktopStore {
                 let value = try await DesktopUpdateInteraction.respond(to: prompt, installer: installer)
                 try Task.checkCancellation()
                 command("respond", params: ["interactionId": .string(prompt.id), "value": value])
-                if prompt.kind == "openPreviousDesktopApplication" { NSApp.terminate(nil) }
+                if prompt.kind == "openPreviousDesktopApplication" { DesktopApplicationTermination.request() }
             } catch {
                 command("cancel", params: ["interactionId": .string(prompt.id)])
                 failure = error.localizedDescription

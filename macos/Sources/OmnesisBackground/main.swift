@@ -28,7 +28,7 @@ final class BackgroundDelegate: NSObject, NSApplicationDelegate {
                 try? await BackgroundMainApplication.openIfNeeded(mainBundle)
             } catch {
                 DesktopDiagnostics.background.error("Background service preparation failed: \(String(describing: error), privacy: .public)")
-                NSApp.terminate(nil)
+                DesktopApplicationTermination.request()
             }
         }
     }
@@ -58,7 +58,7 @@ final class BackgroundDelegate: NSObject, NSApplicationDelegate {
         case .shutdown:
             // A restored app uses a fresh helper on Retry; this frozen owner never reopens admission.
             // The termination delegate joins its exact daemon, discovery and retirement owners first.
-            NSApp.terminate(nil)
+            DesktopApplicationTermination.request()
         }
     }
 
@@ -89,7 +89,7 @@ final class BackgroundDelegate: NSObject, NSApplicationDelegate {
                 guard retirement === child else { return }
                 retirement = nil
                 service?.registerRetirement(nil)
-                if result.clean { if !terminating { NSApp.terminate(nil) } }
+                if result.clean { if !terminating { DesktopApplicationTermination.request() } }
                 else { retryRetirement() }
             } catch { retryRetirement() }
         }
