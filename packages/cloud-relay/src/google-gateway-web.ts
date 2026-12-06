@@ -29,6 +29,8 @@ const callbackPath = "/admin/cloud-relay/google/callback";
 const clearCookie = `${cookieName}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 export interface GatewayGoogleWebOptions {
   env(): NodeJS.ProcessEnv;
+  /** Decrypts the public TLS key when the gateway keeps it encrypted at rest. */
+  configDir?: string;
   callbackOrigins?(): GoogleBrowserCallbackOrigins;
   metadataFile: string;
   fetch?: typeof fetch;
