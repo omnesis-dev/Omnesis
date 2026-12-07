@@ -41,17 +41,26 @@ struct DesktopModelObservation: Equatable {
 struct DesktopAskView: View {
     @Environment(DesktopStore.self) private var store
     private let initialChat: DesktopChat?
+    private let initialNavigation: AskNavigation?
     private let scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
 
-    @MainActor init(initialChat: DesktopChat? = nil, scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)? = nil) {
+    @MainActor init(
+        initialChat: DesktopChat? = nil,
+        initialNavigation: AskNavigation? = nil,
+        scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)? = nil
+    ) {
         self.initialChat = initialChat
+        self.initialNavigation = initialNavigation
         self.scrollObservation = scrollObservation
     }
 
     var body: some View {
         let context = store.apiContext
-        DesktopAskContent(context: context, chat: initialChat ?? store.askChat(for: context), scrollObservation: scrollObservation)
-            .id(context.map(ObjectIdentifier.init))
+        DesktopAskContent(
+            context: context, chat: initialChat ?? store.askChat(for: context), navigation: initialNavigation,
+            scrollObservation: scrollObservation
+        )
+        .id(context.map(ObjectIdentifier.init))
     }
 }
 
@@ -65,7 +74,7 @@ private struct DesktopAskContent: View {
     /// This page's claim on the chat, so a page SwiftUI replaced cannot detach it from its successor.
     @State private var presence = UUID()
     @State private var artwork = DesktopSourceArtwork()
-    @State private var navigation = AskNavigation()
+    @State private var navigation: AskNavigation
     @State private var showHistory = false
     @FocusState private var composerFocused: Bool
     @State private var scrollGeometry: DesktopChatScrollGeometry?
@@ -83,10 +92,12 @@ private struct DesktopAskContent: View {
     @MainActor init(
         context: DesktopAPIContext?,
         chat: DesktopChat,
+        navigation: AskNavigation?,
         scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
     ) {
         self.context = context
         self.chat = chat
+        _navigation = State(initialValue: navigation ?? AskNavigation())
         self.scrollObservation = scrollObservation
     }
 
@@ -198,8 +209,9 @@ private struct DesktopAskContent: View {
             guard let context, context.isCurrent, store.apiContext === context else { return }
             chat.attach(context.api, context: context)
             async let art: Void = artwork.load(from: context.api)
-            // Checked once here and on every Settings change; the conversation stream checks again while none can answer.
-            await chat.checkModel(context.api)
+            // Checked once here and on every Settings change, sharing the check binding started; the conversation
+            // stream checks again while none can answer.
+            await chat.checkModel(context.api, revision: store.modelConfigurationRevision)
             // Settings' rule decides which services carry a maker's logo.
             if let logoId = chat.model.flatMap({ DesktopProviderMark.logoId($0.providerId) }) {
                 await artwork.loadProviderMark(logoId, from: context.api)
@@ -488,7 +500,10 @@ struct AskModelHeader: View {
         HStack(spacing: 6) {
             if let logoId = DesktopProviderMark.logoId(model.providerId),
                let mark = artwork.providerMark(logoId, dark: colorScheme == .dark) {
-                Image(nsImage: mark).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 12, height: 12)
+                Image(nsImage: mark).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(
+                    width: 12,
+                    height: 12
+                )
             } else {
                 Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold))
             }
@@ -595,7 +610,8 @@ struct DesktopChatScrollGeometry: Equatable, Sendable {
 /// Tells the transcript when the reader starts and stops scrolling it by hand: a trackpad or Magic Mouse gesture, or
 /// dragging the scroller. Placed inside the scroll view's content so it finds that scroll view and no other.
 ///
-/// It also keeps the end of the transcript in view while it grows. The transcript's document can reach its new height after SwiftUI has measured the content and scrolled to the
+/// It also keeps the end of the transcript in view while it grows. The transcript's document can reach its new height after SwiftUI has
+/// measured the content and scrolled to the
 /// end, and SwiftUI then reports nothing further, which leaves the newest text below the window. So while the reader
 /// follows the latest message, every change in the document's height scrolls the scroll view itself to its end.
 private struct AskLiveScroll: NSViewRepresentable {

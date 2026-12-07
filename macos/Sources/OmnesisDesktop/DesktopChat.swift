@@ -40,6 +40,8 @@ final class DesktopChat {
     private(set) var modelCheckFailure: String?
     /// The running model check, the only one whose result is kept.
     private var modelCheckID: UUID?
+    /// The Settings revision the page last asked to have checked. A check running for it already answers it.
+    private var checkedRevision: Int?
     private(set) var lastAnswerStopped = false
     var needsModel: Bool {
         model.map { !$0.configured || !$0.available } ?? false
@@ -238,8 +240,16 @@ final class DesktopChat {
         }
     }
 
+    /// Makes sure the model is being checked, as when the app comes back to the front: a check already running is
+    /// enough, so the page never asks the library twice at once.
     @discardableResult func requestModelCheck(in context: DesktopAPIContext?) -> Task<Void, Never>? {
         guard let binding = currentBinding, binding.context === context else { return nil }
+        return ensureModelCheck(binding)
+    }
+
+    /// The running check for this binding, or a new one when none is running.
+    @discardableResult private func ensureModelCheck(_ binding: Binding) -> Task<Void, Never>? {
+        if let running = modelCheckID, let task = work[running]?.task { return task }
         return startModelCheck(binding)
     }
 
@@ -293,6 +303,7 @@ final class DesktopChat {
             prepareLocalDraft(question: nil)
             model = nil
             modelCheckFailure = nil
+            checkedRevision = nil
             cursor = nil
         }
         guard let binding = currentBinding else { return }
@@ -430,11 +441,18 @@ final class DesktopChat {
     /// Checks the model again and waits for that check to end.
     func checkModel(_ api: DesktopAPI) async {
         guard let binding = currentBinding, binding.api === api else { return }
-        await checkModel(binding)
+        await startModelCheck(binding)?.value
     }
 
-    private func checkModel(_ binding: Binding) async {
-        await startModelCheck(binding)?.value
+    /// Checks the model for one revision of the Settings that choose it, and waits for that check to end. The check
+    /// binding the page started already answers the first revision asked about, and a check running for the same
+    /// revision answers it again; a newer revision always gets a check of its own, since what it changed may not
+    /// be in an earlier answer.
+    func checkModel(_ api: DesktopAPI, revision: Int) async {
+        guard let binding = currentBinding, binding.api === api else { return }
+        let joins = checkedRevision == nil || checkedRevision == revision
+        checkedRevision = revision
+        await (joins ? ensureModelCheck(binding) : startModelCheck(binding))?.value
     }
 
     private func fetchModel(_ binding: Binding, check: UUID) async {
@@ -578,7 +596,9 @@ final class DesktopChat {
             // reopening the stream, so choosing a model anywhere shows on this page within a few seconds.
             guard await waitForUsableModel(binding) else { return }
             do {
-                let position = cursor
+                // Before this stream has seen an event, the open conversation's snapshot says where to resume, so
+                // nothing said between opening the conversation and connecting is lost.
+                let position = cursor ?? snapshotCursor.map(String.init)
                 try await perform(binding) { [self] api in
                     let subscription = api.agent.eventSubscription(lastEventId: position)
                     try await withTaskCancellationHandler {
@@ -592,15 +612,16 @@ final class DesktopChat {
                         await subscription.join()
                     } onCancel: { subscription.cancel() }
                 }
+                // The library closed the stream, as it does when a newly chosen model takes over the
+                // conversation: reconnect quietly to the one that answers now.
                 guard accepts(binding) else { return }
-                failure = "Reconnecting to your conversation…"
             } catch is CancellationError { return }
             catch {
                 guard accepts(binding) else { return }
                 if Self.refusedForModel(error) {
                     // The gateway refuses the stream while no answer model can serve. The Ask view
                     // already explains the model state, so this is not a connection failure.
-                    await checkModel(binding)
+                    await ensureModelCheck(binding)?.value
                     guard accepts(binding) else { return }
                     if needsModel {
                         if failure == Self.interrupted { failure = nil }
@@ -613,20 +634,27 @@ final class DesktopChat {
         }
     }
 
-    /// Checks the model every few seconds while none can answer or the check itself failed. False once this
-    /// binding is no longer current.
+    /// Checks the model every few seconds while none can answer or the check itself failed, and goes on as soon
+    /// as any check finds one, such as the one choosing a model in Settings starts. False once this binding is no
+    /// longer current.
     private func waitForUsableModel(_ binding: Binding) async -> Bool {
+        var lastCheck = ContinuousClock.now
         while needsModel || modelCheckFailure != nil {
-            do { try await Task.sleep(for: Self.modelRecheckInterval) } catch { return false }
+            do { try await Task.sleep(for: Self.modelWaitPoll) } catch { return false }
             guard accepts(binding) else { return false }
-            await checkModel(binding)
-            guard accepts(binding) else { return false }
+            guard needsModel || modelCheckFailure != nil else { break }
+            if ContinuousClock.now - lastCheck >= Self.modelRecheckInterval {
+                await ensureModelCheck(binding)?.value
+                lastCheck = ContinuousClock.now
+                guard accepts(binding) else { return false }
+            }
         }
         return true
     }
 
     static let interrupted = "Your connection was interrupted. Reconnecting…"
     static let modelRecheckInterval: Duration = .seconds(5)
+    static let modelWaitPoll: Duration = .milliseconds(200)
 
     /// `/agent/events` answers 503 while the agent has no usable model.
     static func refusedForModel(_ error: Error) -> Bool {
@@ -637,6 +665,7 @@ final class DesktopChat {
     private func consume(_ subscription: AgentEventSubscription, binding: Binding) async throws {
         for try await item in subscription.stream {
             guard accepts(binding) else { return }
+            if failure == Self.interrupted { failure = nil }
             if let id = item.id { cursor = id }
             if let sequence = item.id.flatMap(Int.init), let snapshotCursor, sequence <= snapshotCursor { continue }
             if case .resync = item.event {

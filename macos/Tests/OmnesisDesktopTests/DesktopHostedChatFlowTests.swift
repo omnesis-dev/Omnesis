@@ -444,6 +444,9 @@ final class ScriptedAgentFixture {
         let cancels: Int
         let unauthorized: Int
         let eventRefusals: Int?
+        let streamRefusals: Int?
+        /// The Last-Event-ID each stream connection sent, in order; empty when it sent none.
+        let resumeIds: [String]?
         let streams: Int
         let messages: [Message]
         struct Message: Codable {
@@ -537,6 +540,16 @@ final class ScriptedAgentFixture {
 
     func setAgentEnabled(_ enabled: Bool) async throws {
         _ = try await request("fixture-agent", method: "POST", body: Data(#"{"enabled":\#(enabled)}"#.utf8))
+    }
+
+    /// While closed, every stream connection fails as an unreachable library does.
+    func setStreamsOpen(_ open: Bool) async throws {
+        _ = try await request("fixture-streams", method: "POST", body: Data(#"{"open":\#(open)}"#.utf8))
+    }
+
+    /// Ends every open stream, as the library does when a newly chosen model takes over.
+    func endStreams() async throws {
+        _ = try await request("fixture-end-streams", method: "POST")
     }
 
     func complete() async throws {

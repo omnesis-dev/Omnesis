@@ -650,6 +650,34 @@ final class DesktopAskStateTests: XCTestCase {
         }
     }
 
+    func testOpeningAskChecksTheModelOnceAndEachSettingsChangeChecksAgain() async throws {
+        AskModelFixtureProtocol.modelAvailable = true
+        AskModelFixtureProtocol.modelStatus = 200
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AskModelFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let connection = try JSONDecoder().decode(
+            DesktopConnection.self,
+            from: Data(#"{"url":"http://localhost","token":"fixture-token"}"#.utf8)
+        )
+        let api = try DesktopAPI(connection: connection, sessionOverride: session)
+        let chat = DesktopChat()
+        let before = AskModelFixtureProtocol.modelGets
+        // The page binds the chat, comes to the front and asks for the model of the current Settings, all at once.
+        chat.attach(api)
+        defer { chat.detach() }
+        let frontmost = chat.requestModelCheck(in: nil)
+        await chat.checkModel(api, revision: 0)
+        await frontmost?.value
+        XCTAssertEqual(AskModelFixtureProtocol.modelGets - before, 1, "Opening Ask must ask the library for its model once")
+        XCTAssertFalse(chat.checkingModel)
+        XCTAssertFalse(chat.needsModel)
+        await chat.checkModel(api, revision: 1)
+        XCTAssertEqual(AskModelFixtureProtocol.modelGets - before, 2, "A Settings change must check the model again")
+        XCTAssertFalse(chat.checkingModel)
+    }
+
     func testFailedModelCheckDoesNotInventAnUnconfiguredModelOrSendAQuestion() async throws {
         AskModelFixtureProtocol.modelStatus = 503
         AskModelFixtureProtocol.posts = 0
