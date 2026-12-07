@@ -97,6 +97,17 @@ export class ConflictError extends HttpError {
   }
 }
 
+/**
+ * A change a managing program depends on, refused (`MANAGED_SETTING`). The detail names who
+ * manages the installation so a client can say where to make the change instead.
+ */
+export class ManagedSettingError extends HttpError {
+  constructor(message: string, by: string) {
+    super(409, "MANAGED_SETTING", message, { by });
+    this.name = "ManagedSettingError";
+  }
+}
+
 /** A mutable ordering changed while the client was walking a keyset page. */
 export class StalePageCursorError extends HttpError {
   constructor() {

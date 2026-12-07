@@ -153,6 +153,7 @@ import { mountPortalRoutes } from "./http/routes/portal.js";
 import { mountPortalHandoffRoutes } from "./http/routes/portal-handoff.js";
 import { devicePathObservation } from "./http/device-path-observation.js";
 import { mountAdminRoutes } from "./http/routes/admin.js";
+import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { mountDirectCandidateRoutes } from "./http/routes/direct-candidates.js";
 import { mountDeviceEnrollmentRoutes } from "./http/routes/device-enrollment.js";
 import { mountCloudPairingRoutes } from "./http/routes/cloud-pairing.js";
@@ -711,6 +712,11 @@ export function createServer(
      */
     configDir?: string;
     /**
+     * What a managing program declared it depends on. Defaults to the declaration in
+     * `configDir`, so a test gateway with no config dir is never managed.
+     */
+    managedInstallation?: ManagedInstallationService;
+    /**
      * The gateway's last measured on-disk footprint, for `/status` and the
      * doctor. Optional so test gateways need not walk a config dir.
      */
@@ -842,6 +848,8 @@ export function createServer(
   },
 ) {
   const app = strictRoute(new Hono<AppEnv>());
+  const managedInstallation =
+    opts?.managedInstallation ?? ManagedInstallationService.forConfigDir(opts?.configDir);
   const portalSignals = opts?.portalSignals ?? new PortalSignals();
   // The connectivity choices that belong to no single way in. Every gateway has them: the owner's
   // own domain and Tailscale already on the computer need neither optional feature.
@@ -1744,6 +1752,7 @@ export function createServer(
 
   // Status block 1: /health, /config, /admin/config*, /status
   mountStatusRoutes(app, {
+    managedInstallation,
     storageProtection: opts?.storageProtection,
     tailscaleEmbed: !!opts?.tailscaleEmbed,
     getLabStatus: () => labService.flags(),
@@ -2022,6 +2031,7 @@ export function createServer(
   // Admin block (metrics, devices, tokens, sources core, sync/status,
   // sources/auth, /oauth/callback, /devices/pair).
   mountAdminRoutes(app, {
+    managedInstallation,
     db,
     writeGate: w,
     accessService,

@@ -22,6 +22,7 @@ import type { SchedulerMetricsSnapshot } from "../../../scheduler/index.js";
 import type { StatusCache } from "../../services/StatusCache.js";
 import type { SourceService } from "../../services/SourceService.js";
 import type { DeviceService } from "../../services/DeviceService.js";
+import type { ManagedInstallationService } from "../../services/ManagedInstallationService.js";
 import type { PushRegistrationService } from "../../services/PushRegistrationService.js";
 import type { DoctorService } from "../../services/DoctorService.js";
 import type { DeviceDoctorService } from "../../services/DeviceDoctorService.js";
@@ -43,6 +44,8 @@ export const log = createLogger("gateway:http").child("routes:admin");
 export type TlsLifecyclePort = Pick<TlsLifecycleService, "snapshot" | "activateFromDisk" | "renew">;
 
 export interface AdminRoutesDeps {
+  /** Refuses the changes that would break a program managing this installation. */
+  managedInstallation?: ManagedInstallationService;
   cloudRelayManagement?: import("@omnesis/cloud-relay").CloudRelayManagement;
   db: Db;
   writeGate: WriteGate;
