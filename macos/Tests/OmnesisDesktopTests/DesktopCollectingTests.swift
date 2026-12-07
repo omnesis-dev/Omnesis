@@ -147,6 +147,22 @@ final class DesktopCollectingTests: XCTestCase {
         }
     }
 
+    func testAComputerWithoutTheAppGetsOneInstallCommandThatAsksForTheCode() async throws {
+        let address = "https://g-example.relay.example.com"
+        XCTAssertEqual(
+            DesktopCollectorInstallCommand.command(address: address),
+            "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url https://g-example.relay.example.com"
+        )
+        XCTAssertFalse(DesktopCollectorInstallCommand.command(address: address).contains("--code"), "The code stays out of shell history")
+        try await DesktopSnapshotRenderer.render(
+            DesktopCollectorInstallCommand(address: address).environment(DesktopStore.preview()).frame(width: 560).padding(32),
+            name: "pairing-install-command", size: CGSize(width: 640, height: 260)
+        ) { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("pairing-install-command", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("On a computer without the app", in: view))
+        }
+    }
+
     // MARK: Fixtures
 
     private func state(_ json: String) throws -> DesktopState {
