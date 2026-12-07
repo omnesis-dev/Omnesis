@@ -66,7 +66,9 @@ struct DesktopLibraryStack<Root: View>: View {
     var body: some View {
         NavigationStack(path: $navigator.path) {
             root.navigationDestination(for: DesktopLibraryRoute.self) { route in
-                DesktopLibraryPage(route: route)
+                // Set on the page itself: in the split view's detail column a pushed page does not
+                // inherit the environment set around the stack.
+                DesktopLibraryPage(route: route).environment(\.desktopLibraryNavigator, navigator)
             }
         }
         .environment(\.desktopLibraryNavigator, navigator)
@@ -85,7 +87,7 @@ private struct DesktopLibraryPage: View {
     let route: DesktopLibraryRoute
 
     var body: some View {
-        page.desktopPushedPage { navigator?.back(from: route) }
+        page.desktopPushedPage(inFront: navigator?.path.last == route) { navigator?.back(from: route) }
     }
 
     @ViewBuilder private var page: some View {

@@ -471,21 +471,20 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
-        navigationDestination(isPresented: isPresented) {
-            content().desktopPushedPage { isPresented.wrappedValue = false }
-        }
-        .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
-            if wasShown, !isShown { onDismiss?() }
-        }
+        modifier(DesktopPagePresenter(isPresented: isPresented, page: content))
+            .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
+                if wasShown, !isShown { onDismiss?() }
+            }
     }
 
     /// The look and Back keys every pushed page shares: Escape and Command-[ go back, beside the
-    /// window's own back button.
-    func desktopPushedPage(back: @escaping () -> Void) -> some View {
+    /// window's own back button. Only the page in front takes the keys; the stack keeps the pages
+    /// under it alive, and their keys would otherwise answer first.
+    func desktopPushedPage(inFront: Bool = true, back: @escaping () -> Void) -> some View {
         omnesisTheme().buttonStyle(DesktopButtonStyle())
-            .onExitCommand(perform: back)
+            .onExitCommand(perform: inFront ? back : nil)
             .background {
-                Button("Back", action: back).keyboardShortcut("[", modifiers: .command)
+                Button("Back", action: back).keyboardShortcut("[", modifiers: .command).disabled(!inFront)
                     .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
             }
     }
@@ -499,6 +498,24 @@ extension View {
         // stack does not see a new destination each time the presenting page is drawn again.
         desktopPage(isPresented: item.desktopPagePresented, onDismiss: onDismiss) {
             if let value = item.wrappedValue { content(value).id(value.id) }
+        }
+    }
+}
+
+/// A page pushed by a flag. It carries the library navigator of the page that presents it: in the
+/// split view's detail column a pushed page does not inherit the environment set around the stack.
+/// Library pages opened by value always sit above these pages, so while any is open this page is
+/// not in front.
+private struct DesktopPagePresenter<Page: View>: ViewModifier {
+    @Environment(\.desktopLibraryNavigator) private var navigator
+    let isPresented: Binding<Bool>
+    let page: () -> Page
+
+    func body(content: Content) -> some View {
+        content.navigationDestination(isPresented: isPresented) {
+            page()
+                .desktopPushedPage(inFront: navigator?.path.isEmpty ?? true) { isPresented.wrappedValue = false }
+                .environment(\.desktopLibraryNavigator, navigator)
         }
     }
 }
