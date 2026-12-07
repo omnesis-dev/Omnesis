@@ -6,7 +6,7 @@ import Foundation
 @testable import OmnesisDesktop
 import XCTest
 
-/// An invented library for the Sources pages: eight source types with their own icons, five
+/// An invented library for the Sources pages: nine source types with their own icons, five
 /// sources, one Mac, and a scripted library that answers the requests those pages make.
 enum SourceRenderFixtures {
     /// Invented 64-pixel icons, drawn for these tests.
@@ -29,16 +29,20 @@ enum SourceRenderFixtures {
             return #"{"id":"\#(id)","name":"\#(name)","description":"\#(description)","hasAuthFlow":\#(auth),"hasDiscover":false,"devices":[{"id":"local","name":"Maya’s MacBook Pro"}],"icon":{"imageDataUri":"\#(icon)"}\#(extra)}"#
         }
         return "[" + [
-            entry("mail", "Mail", "Email from your mail accounts", #","provider":{"id":"example-mail","name":"Example Mail"},"unitName":"emails","params":[{"name":"folders","label":"Folders to collect","type":"string","placeholder":"Inbox, Sent"}]"#, auth: true),
-            entry("messages", "Messages", "Texts and chats on this Mac", #","unitName":"messages","permissionRequirements":\#(fullDiskAccess)"#),
-            entry("notes", "Notes", "Notes on this Mac", #","unitName":"notes""#),
-            entry("calendar", "Calendar", "Events from your calendars", #","provider":{"id":"example-calendar","name":"Example Calendar"},"unitName":"events""#, auth: true),
-            entry("files", "Files", "Documents in a folder you choose", #","unitName":"files""#),
+            entry("mail", "Mail", "Email from your mail accounts", #","provider":{"id":"example-mail","name":"Example Mail"},"unitName":"emails","catalogRank":1,"params":[{"name":"folders","label":"Folders to collect","type":"string","placeholder":"Inbox, Sent"}]"#, auth: true),
+            entry("messages", "Messages", "Texts and chats on this Mac", #","unitName":"messages","catalogRank":2,"permissionRequirements":\#(fullDiskAccess)"#),
+            entry("notes", "Notes", "Notes on this Mac", #","unitName":"notes","catalogRank":3"#),
+            entry("calendar", "Calendar", "Events from your calendars", #","provider":{"id":"example-calendar","name":"Example Calendar"},"unitName":"events","catalogRank":4"#, auth: true),
+            entry("files", "Files", "Documents in a folder you choose", #","unitName":"files","catalogRank":5"#),
             entry("health", "Health", "Activity and sleep from your phone", #","pushBased":true,"setupGuide":"phone-app","unitName":"days""#),
             entry("bookmarks", "Bookmarks", "Pages you saved to read later", #","experimental":true"#),
-            entry("tasks", "Tasks", "To-dos from your task lists", #","provider":{"id":"example-tasks","name":"Example Tasks"},"unitName":"tasks""#, auth: true),
+            entry("tasks", "Tasks", "To-dos from your task lists", #","provider":{"id":"example-tasks","name":"Example Tasks"},"unitName":"tasks","catalogRank":6"#, auth: true),
+            entry("web", "Web Pages", "Pages you read in your browser", #","pushBased":true,"catalogRank":7,"unitName":"pages","setupGuide":"browser-extension","setupGuideContent":\#(browserGuide)"#),
         ].joined(separator: ",") + "]"
     }
+
+    /// The browser extension's guide as its descriptor declares it, with an invented store address.
+    static let browserGuide = #"{"version":1,"title":"Install the browser extension","paragraphs":["Install the extension in your browser, then pair it with this library."],"links":[{"label":"Install browser extension","url":"https://store.example.com/omnesis-capture"}],"note":"The extension uses its own limited access.","pairing":{"deviceKind":"browser","label":"Already installed? Pair it"}}"#
 
     static func source(_ id: String, _ type: String, account: String, enabled: Bool = true, config: String = #"{"params":{}}"#) -> String {
         #"{"id":"\#(id)","type":"\#(type)","accountId":"\#(account)","enabled":\#(enabled),"deviceId":"local","members":["local"],"resyncModes":["in-place","from-scratch"],"config":\#(config)}"#
@@ -72,9 +76,11 @@ enum SourceRenderFixtures {
         return try rows.map { try JSONDecoder().decode(DesktopSourceHealth.self, from: Data($0.utf8)) }
     }
 
-    static let counts = DesktopSourceCounts(items: [
-        "mail:maya": 18_204, "messages:local": 52_310, "notes:local": 412, "calendar:maya": 2_964, "files:projects": 1_087,
-    ])
+    static let counts = DesktopSourceCounts(
+        items: ["mail:maya": 18_204, "messages:local": 52_310, "notes:local": 412, "calendar:maya": 2_964, "files:projects": 1_087],
+        latestActivity: ["mail:maya": Date().addingTimeInterval(-1800), "notes:local": Date().addingTimeInterval(-7200)],
+        indexed: ["mail:maya": 87, "messages:local": 100, "notes:local": 100, "calendar:maya": 100]
+    )
 
     static let recentJSON = #"{"kind":"documents","documents":["# + [
         ("Q4 budget review", 1800), ("Your marathon entry is confirmed", 7200), ("Invoice from Studio Northstar", 26000),
@@ -89,9 +95,9 @@ enum SourceRenderFixtures {
     }
 
     /// A library on a private host name that answers every request the Sources pages make.
-    static func library(permission: String = "denied") throws -> (api: DesktopAPI, close: () -> Void) {
+    static func library(permission: String = "denied", sources: String = sourcesJSON) throws -> (api: DesktopAPI, close: () -> Void) {
         let host = "sources-render-\(UUID().uuidString.lowercased()).example.com"
-        let sources = sourcesJSON, devices = devicesJSON, descriptors = descriptorsJSON(), recent = recentJSON
+        let sources = sources, devices = devicesJSON, descriptors = descriptorsJSON(), recent = recentJSON
         let access = Self.permission(permission)
         let mailSource = source("mail:maya", "mail", account: "maya.reeves@example.com", config: #"{"params":{"folders":"Inbox, Sent"}}"#)
         let revision = String(repeating: "a", count: 64)

@@ -49,9 +49,12 @@ tiles and 40pt in page headers.
 
 - Collections people choose from (add a source, choose a model provider) are a searchable grid of
   icon tiles: icon, name, and a check or state when already set up.
-- Collections people monitor (sources, devices, assistants) are rows: icon, name, one quiet
-  detail line, a status badge, and a trailing actions menu (`ellipsis.circle`). Selecting a row
-  opens its detail page.
+- Collections people monitor (devices, assistants) are rows: icon, name, one quiet detail line, a
+  status badge, and a trailing actions menu (`ellipsis.circle`). Selecting a row opens its detail
+  page.
+- Sources is a table with the browser's columns (source, state, items, searchable, last collected,
+  newest item, collected by) in a stable order, with the same actions menu on each row and on a
+  right click. Narrow windows drop the least needed columns first.
 
 ## Copy
 

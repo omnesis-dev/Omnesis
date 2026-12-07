@@ -17,9 +17,29 @@ enum DesktopAddSourceCatalog {
     }
 
     /// Push-based types appear only when they carry a guide that explains how to connect them.
+    /// Types come in the order their descriptors ask for (what most people have first), then by name.
     static func choices(_ descriptors: [DesktopDescriptor]) -> [DesktopDescriptor] {
-        descriptors.filter { $0.hasCompanionGuide || $0.pushBased != true }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        descriptors.filter { $0.hasCompanionGuide || $0.pushBased != true }.sorted { lhs, rhs in
+            switch (lhs.catalogRank, rhs.catalogRank) {
+            case let (left?, right?) where left != right: return left < right
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+        }
+    }
+
+    /// The first types to suggest to someone with no sources: the ranked, stable ones. A library whose
+    /// descriptors rank nothing suggests its stable types by name.
+    static func suggestions(_ descriptors: [DesktopDescriptor], limit: Int = 8) -> [DesktopDescriptor] {
+        let stable = choices(descriptors).filter { $0.experimental != true }
+        let ranked = stable.filter { $0.catalogRank != nil }
+        return Array((ranked.isEmpty ? stable : ranked).prefix(limit))
+    }
+
+    /// The type whose own guide pairs a browser extension, read from what the descriptor declares.
+    static func browserCapture(_ descriptors: [DesktopDescriptor]) -> DesktopDescriptor? {
+        descriptors.first { SourceCompanionGuide.read($0)?.pairing?.deviceKind == "browser" }
     }
 
     static func group(_ descriptor: DesktopDescriptor) -> Group {

@@ -224,6 +224,38 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
     let unitName: String?
     /// Which count headlines this source: "documents" or "analytics"; absent, the count heuristic decides.
     let primaryCount: String?
+    /// Where the descriptor asks to be suggested to a person adding a source: lower comes first.
+    let catalogRank: Int?
+    /// A one-time import of older history the source offers, as a form its fields describe.
+    let historyImport: HistoryImport?
+
+    struct HistoryImport: Decodable, Equatable {
+        let label: String
+        let description: String
+        let fields: [Field]
+
+        struct Field: Decodable, Equatable, Identifiable {
+            struct Option: Decodable, Equatable { let value: String
+                let label: String
+            }
+
+            struct Condition: Decodable, Equatable { let field: String
+                let equals: String
+            }
+
+            let key: String
+            let label: String
+            /// "file", "directory", "secret", "string" or "select".
+            let type: String
+            let required: Bool?
+            let help: String?
+            let options: [Option]?
+            let when: Condition?
+            var id: String {
+                key
+            }
+        }
+    }
 
     struct Icon: Decodable, Equatable {
         let imageDataUri: String?

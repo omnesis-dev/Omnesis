@@ -9,6 +9,9 @@ import os
 struct DesktopSourceCounts: Equatable {
     var items: [String: Int] = [:]
     var latestActivity: [String: Date] = [:]
+    /// How much of each source search can already find, 0–100. Absent while the library has nothing
+    /// of that source to index, or does not index at all.
+    var indexed: [String: Int] = [:]
 
     static let empty = DesktopSourceCounts()
 
@@ -36,7 +39,18 @@ extension DesktopAPI {
             let analyticsCountByType: [String: Int]?
             let latestActivityBySource: [String: Activity]?
         }
+        struct IndexStats: Decodable {
+            struct Source: Decodable {
+                let gatewayDocs: Int?
+                let percentIndexed: Double?
+            }
+
+            let enabled: Bool?
+            let bySource: [String: Source]?
+        }
         let status: Status = try await request("GET", "status")
+        // Indexing is a detail of the table; a library that can't say leaves the column empty.
+        let index: IndexStats? = try? await request("GET", "index/stats")
         var counts = DesktopSourceCounts()
         for source in sources {
             let analytics = status.analyticsCountByType?[source.id] ?? status.analyticsCountByType?[source.type]
@@ -48,6 +62,10 @@ extension DesktopAPI {
             )
             if let stamp = status.latestActivityBySource?[source.id]?.latestActivityAt,
                let date = DesktopSourceText.date(stamp) { counts.latestActivity[source.id] = date }
+            if let index, index.enabled != false, let stats = index.bySource?[source.id],
+               (stats.gatewayDocs ?? 0) > 0, let percent = stats.percentIndexed {
+                counts.indexed[source.id] = Int(min(max(percent, 0), 100).rounded(.down))
+            }
         }
         return counts
     }
