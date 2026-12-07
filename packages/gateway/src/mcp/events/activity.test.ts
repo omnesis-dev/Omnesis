@@ -330,6 +330,71 @@ describe("agent watch activity", () => {
     expect(third.next).toBeNull();
   });
 
+  it("lists only one watch's rows when asked, however much other activity came after them", () => {
+    webhook("sub_one", "https://hooks.example.com/omnesis");
+    call("create_watch", NOW + 1, "watches", { watchId: "watch-1" });
+    delivered("sub_one", NOW + 2);
+    db.prepare(
+      `INSERT INTO access_audit_events (id, event_type, principal_id, grant_id, detail, occurred_at)
+       VALUES ('decision-1', 'watch-instructions-change-approved', 'principal-a', 'grant-a', ?, ?)`,
+    ).run(JSON.stringify({ watchId: "watch-1" }), NOW + 3);
+    db.prepare(
+      `INSERT INTO subscription_firings
+         (id, subscription_id, revision, workflow_id, index_event_key, status, fired_at,
+          delivery_route, routed_at)
+       VALUES ('firing-2', 'sub-other', 1, 'workflow-2', 'firing-2', 'delivered', ?, 'plugin', ?)`,
+    ).run(NOW + 4, NOW + 4);
+    db.prepare(
+      `INSERT INTO mcp_events (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id, data_json, occurred_at, created_at)
+       VALUES ('grant-a', ?, 'evt_other', 'sub-other', 'firing-2', 'watch-2', '{}', ?, ?)`,
+    ).run(WATCH_FIRED_EVENT, NOW + 4, NOW + 4);
+    for (let index = 0; index < 30; index += 1) {
+      call("update_watch", NOW + 10 + index, "watches", { watchId: "watch-2" });
+    }
+
+    expect(
+      listWatchAgentActivity(db, { limit: 5 }).items.every(
+        (item) => item.kind === "call" && item.subject?.watchId === "watch-2",
+      ),
+    ).toBe(true);
+    const first = listWatchAgentActivity(db, { limit: 2, watchId: "watch-1" });
+    expect(first.items.map((item) => item.kind)).toEqual(["decision", "delivery"]);
+    const second = listWatchAgentActivity(db, { limit: 2, watchId: "watch-1", after: first.next! });
+    expect(second.items).toEqual([
+      expect.objectContaining({ kind: "call", method: "create_watch" }),
+    ]);
+    expect(second.next).toBeNull();
+    expect(listWatchAgentActivity(db, { limit: 50, watchId: "watch-2" }).items).toHaveLength(31);
+    expect(listWatchAgentActivity(db, { limit: 50, watchId: "nothing" }).items).toEqual([]);
+  });
+
+  it("reads one watch's rows through indexes keyed by the watch", () => {
+    const plan = (sql: string) =>
+      (
+        db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all({ watchId: "watch-1" }) as Array<{
+          detail: string;
+        }>
+      )
+        .map((row) => row.detail)
+        .join(" ");
+    expect(
+      plan(`SELECT id FROM access_audit_events e
+             WHERE e.event_type = 'mcp-tool-invoked' AND json_extract(e.detail, '$.capability') = 'watches'
+               AND json_extract(e.detail, '$.subject.watchId') = @watchId
+             ORDER BY e.occurred_at DESC, e.id DESC LIMIT 5`),
+    ).toContain("idx_access_audit_events_watch_calls_by_watch");
+    expect(
+      plan(`SELECT id FROM access_audit_events e
+             WHERE e.event_type IN ('watch-instructions-change-approved', 'watch-instructions-change-kept')
+               AND json_extract(e.detail, '$.watchId') = @watchId
+             ORDER BY e.occurred_at DESC, e.id DESC LIMIT 5`),
+    ).toContain("idx_access_audit_events_watch_decisions_by_watch");
+    expect(
+      plan(`SELECT event_id FROM mcp_events ev WHERE ev.watch_id = @watchId
+             ORDER BY ev.created_at DESC LIMIT 5`),
+    ).toContain("idx_mcp_events_watch");
+  });
+
   it("reads watch ledger rows through the partial index", () => {
     const plan = db
       .prepare(

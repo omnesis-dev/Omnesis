@@ -9653,7 +9653,8 @@
         "evals/universes/default/agent-demos/privacy-member-reference.jsonl",
         "packages/collector/src/e2e/approval-hook.e2e.test.ts",
         "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
-        "packages/collector/src/e2e/restart-durability.e2e.test.ts"
+        "packages/collector/src/e2e/restart-durability.e2e.test.ts",
+        "packages/collector/src/e2e/watch-events-stream.e2e.test.ts"
       ],
       "reason": "reviewed invented privacy-approval fixture"
     },
@@ -12801,6 +12802,21 @@
       "value": "Expected Failure",
       "paths": ["scripts/ci/verify-ios-e2e-results.test.mjs"],
       "reason": "Public xcresulttool TestResult enum value, not a person's name."
+    },
+    {
+      "value": "Main Thread",
+      "paths": ["scripts/ci/gradlew.test.mjs"],
+      "reason": "Part of the name Robolectric gives the thread that runs a test, in a JVM thread dump, not a person's name."
+    },
+    {
+      "value": "Native Method",
+      "paths": ["scripts/ci/gradlew.test.mjs"],
+      "reason": "How a JVM thread dump marks a native frame, not a person's name."
+    },
+    {
+      "value": "Gradle Test Executor",
+      "paths": ["scripts/ci/gradlew.test.mjs"],
+      "reason": "The name Gradle gives a forked test JVM, not a person's name."
     },
     {
       "value": "User-Agent Discord",

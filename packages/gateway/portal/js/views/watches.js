@@ -36,7 +36,10 @@ import { usePortalSignal } from "../lib/portal-signals.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 import { errorMessage, privacyCollection } from "./shared/privacy-vocabulary.js";
 import { SubscriptionApprovalList, SubscriptionApprovalRoute } from "./watches/approval.js";
-import { PrivacySubscriptionFiringRoute } from "./watches/firing.js";
+import { WatchFiringRoute } from "./watches/firing.js";
+import { WatchBreadcrumbs } from "./watches/breadcrumbs.js";
+import { WATCHES_PATH, watchPageHref } from "../lib/watch-paths.js";
+import { CompilingWatchRoute, compilingWatchDocument, findCompilingRequest } from "./watches/compiling.js";
 import { InstalledWatchList, InstalledWatchRoute } from "./watches/installed.js";
 import {
   installedWatchDocument,
@@ -322,8 +325,11 @@ export function WatchesDashboard() {
  */
 export async function resolveWatchDetail(watchId) {
   try {
-    const watch = installedWatchDocument(await getWatchV2Watch(watchId));
+    const payload = await getWatchV2Watch(watchId);
+    const watch = installedWatchDocument(payload);
     if (watch) return { kind: "installed", watch };
+    const compiling = compilingWatchDocument(payload);
+    if (compiling) return { kind: "compiling", watch: compiling };
   } catch {
     // Not the runtime's, or a runtime that could not say. Either way the
     // subscription store is the other place this id can live.
@@ -335,10 +341,18 @@ export async function resolveWatchDetail(watchId) {
   } catch {
     // Neither store claims it.
   }
+  // A request still compiling on a gateway that cannot read one back as a
+  // watch: its page is drawn from the list of requests.
+  try {
+    const compiling = await findCompilingRequest(watchId);
+    if (compiling) return { kind: "compiling", watch: compiling };
+  } catch {
+    // No list of requests to look in.
+  }
   return { kind: "unknown" };
 }
 
-function WatchDetailRoute({ watchId }) {
+function WatchDetailRoute({ watchId, tab = "activity", seq = null }) {
   // `null` while neither store has been asked yet.
   const [resolved, setResolved] = useState(null);
   const generation = useRef(0);
@@ -356,24 +370,26 @@ function WatchDetailRoute({ watchId }) {
 
   if (resolved === null) {
     return html`<div class="privacy-view">
-      <a class="doc-back" href="/portal/watches" onClick=${(event) => {
-        event.preventDefault();
-        navigate("/portal/watches");
-      }}>${t("content.watches.backLink")}</a>
+      <${WatchBreadcrumbs} trail=${[{ label: null }]} />
       <${Loading} label=${t("content.watches.loadingWatch")} />
     </div>`;
   }
   if (resolved.kind === "installed") {
-    return html`<${InstalledWatchRoute} watch=${resolved.watch} />`;
+    return html`<${InstalledWatchRoute} watch=${resolved.watch} tab=${tab} seq=${seq} />`;
+  }
+  if (resolved.kind === "compiling") {
+    // The compile ends on this page: the watch it made replaces it in place.
+    return html`<${CompilingWatchRoute}
+      watch=${resolved.watch}
+      onSettled=${(watch) => setResolved({ kind: "installed", watch })}
+      onGone=${() => replaceRoute(WATCHES_PATH)}
+    />`;
   }
   if (resolved.kind === "owned-by") {
-    return html`<${WatchRedirect} watchId=${resolved.watchId} />`;
+    return html`<${WatchRedirect} href=${watchPageHref(resolved.watchId, tab, seq)} />`;
   }
   return html`<div class="privacy-view">
-    <a class="doc-back" href="/portal/watches" onClick=${(event) => {
-      event.preventDefault();
-      navigate("/portal/watches");
-    }}>${t("content.watches.backLink")}</a>
+    <${WatchBreadcrumbs} trail=${[{ label: t("content.watches.noWatchTitle") }]} />
     <div class="privacy-empty-state">
       <strong>${t("content.watches.noWatchTitle")}</strong>
       <span>${t("content.watches.noWatchBody")}</span>
@@ -382,16 +398,16 @@ function WatchDetailRoute({ watchId }) {
 }
 
 /**
- * Send a subscription address to the watch it is about.
+ * Send a subscription address to the watch it is about, on the same tab.
  *
  * Replaces rather than pushes: the old address is not a place, so a reader who
  * goes back should land where they came from rather than bounce through here
  * again.
  */
-function WatchRedirect({ watchId }) {
+function WatchRedirect({ href }) {
   useEffect(() => {
-    replaceRoute(`/portal/watches/${encodeURIComponent(watchId)}`);
-  }, [watchId]);
+    replaceRoute(href);
+  }, [href]);
   return html`<div class="privacy-view"><${Loading} label=${t("content.watches.openingWatch")} /></div>`;
 }
 
@@ -399,7 +415,10 @@ export function WatchesView({
   watchApprovalId = null,
   watchId = null,
   watchFiringId = null,
+  watchRecordId = null,
   watchCompileId = null,
+  watchTab = "activity",
+  watchSeq = null,
 }) {
   if (watchCompileId) {
     return html`<${WatchCompileRoute} key=${watchCompileId} runId=${watchCompileId} />`;
@@ -408,14 +427,15 @@ export function WatchesView({
     return html`<${SubscriptionApprovalRoute} key=${watchApprovalId} approvalId=${watchApprovalId} />`;
   }
   if (watchId && watchFiringId) {
-    return html`<${PrivacySubscriptionFiringRoute}
+    return html`<${WatchFiringRoute}
       key=${`${watchId}:${watchFiringId}`}
-      subscriptionId=${watchId}
+      ownerId=${watchId}
       firingId=${watchFiringId}
+      recordId=${watchRecordId}
     />`;
   }
   if (watchId) {
-    return html`<${WatchDetailRoute} key=${watchId} watchId=${watchId} />`;
+    return html`<${WatchDetailRoute} key=${watchId} watchId=${watchId} tab=${watchTab} seq=${watchSeq} />`;
   }
   return html`<${WatchesDashboard} />`;
 }

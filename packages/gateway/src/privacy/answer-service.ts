@@ -51,6 +51,7 @@ import type Database from "better-sqlite3";
 import type { WriteGate } from "../write-gate.js";
 import type { PrivacyPolicyStore } from "./policy-store.js";
 import type {
+  ApprovedWatchFiringContext,
   PrivacyReviewPolicyFamily,
   PrivacyReviewer,
   PrivacyReviewResult,
@@ -465,6 +466,7 @@ export class AnswerService {
                 : {}),
               workflowPurpose: task.workflowPurpose,
               currentQuestion: request.question,
+              ...approvedWatchFiringOf(request),
               approvalMode: request.approvalMode ?? "allow",
               signal: request.signal,
             },
@@ -583,6 +585,8 @@ export class AnswerService {
       policyFamilyId?: string;
       workflowPurpose: string;
       currentQuestion: string;
+      /** What the approved watch's firing this question is about already disclosed. */
+      approvedWatchFiring?: ApprovedWatchFiringContext;
       approvalMode: "allow" | "never";
       signal?: AbortSignal;
     },
@@ -615,6 +619,7 @@ export class AnswerService {
         priorExternalConversation: reviewHistory.messages,
         cumulativeDisclosure,
         reviewStage: "initial",
+        ...(input.approvedWatchFiring ? { approvedWatchFiring: input.approvedWatchFiring } : {}),
       },
       input.signal,
       { ...(profiler ? { profiler } : {}), rateLimitPatience: BACKGROUND_RATE_LIMIT_PATIENCE },
@@ -635,6 +640,7 @@ export class AnswerService {
         input.approvalMode,
         input.policyFamilyId,
         profiler,
+        input.approvedWatchFiring,
       );
     } catch (err) {
       if (!(err instanceof AnswerStoreError) || err.code !== "disclosure_changed") throw err;
@@ -670,6 +676,7 @@ export class AnswerService {
     approvalMode: "allow" | "never" = "allow",
     policyFamilyId?: string,
     profiler?: AnswerProfiler,
+    approvedWatchFiring?: ApprovedWatchFiringContext,
   ): Promise<AnswerResponse> {
     const now = this.now();
     if (result.decision === "allow") {
@@ -755,6 +762,7 @@ export class AnswerService {
         priorExternalConversation,
         cumulativeDisclosure,
         reviewStage: "reduction",
+        ...(approvedWatchFiring ? { approvedWatchFiring } : {}),
       },
       signal,
       { ...(profiler ? { profiler } : {}), rateLimitPatience: BACKGROUND_RATE_LIMIT_PATIENCE },
@@ -1376,4 +1384,24 @@ function idPrefix(kind: Parameters<NonNullable<AnswerServiceDeps["idGen"]>>[0]):
     default:
       return assertNever(kind);
   }
+}
+
+/**
+ * What an approved watch's firing already told the agent asking about it, for
+ * the privacy reviewer. A request carries a firing only once the firing's
+ * authority admitted it: the asker is the agent that keeps the watch, and the
+ * watch fired because the user approved it. Nothing for any other request.
+ */
+export function approvedWatchFiringOf(
+  request: Pick<AnswerRequest, "subscriptionFiringId" | "evidenceDocumentIds" | "firingEvidence">,
+): { approvedWatchFiring?: ApprovedWatchFiringContext } {
+  if (!request.subscriptionFiringId) return {};
+  const documentIds =
+    request.firingEvidence?.kind === "documents"
+      ? request.firingEvidence.documentIds
+      : request.evidenceDocumentIds;
+  if (documentIds && documentIds.length > 0) {
+    return { approvedWatchFiring: { evidence: "documents", documentIds: [...documentIds] } };
+  }
+  return request.firingEvidence ? { approvedWatchFiring: { evidence: "condition" } } : {};
 }

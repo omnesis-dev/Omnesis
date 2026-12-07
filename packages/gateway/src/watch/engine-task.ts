@@ -522,8 +522,8 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     judge,
     documentText:
       options.documentText ??
-      ((document, terms) =>
-        Promise.resolve(readWatchDocumentText(options.ontologyDb, document, terms))),
+      ((document, terms, match) =>
+        Promise.resolve(readWatchDocumentText(options.ontologyDb, document, terms, match))),
     recall: new LiveRecall({ indexDb: options.indexDb, embedder: options.getEmbedder }),
     ontology: {
       db: options.ontologyDb,

@@ -734,7 +734,8 @@ export function ioGateFromScheduler(scheduler: Scheduler): IoGate {
     knowledgeArcs: (inputs, bound) => call("io.knowledgeArcs", [[...inputs], bound]),
     knowledgeDiscoveryBacklog: (options) => call("io.knowledgeDiscoveryBacklog", [options]),
     watchPeopleDirectory: (knownHash) => call("io.watchPeopleDirectory", [knownHash]),
-    watchDocumentText: (document, terms) => call("io.watchDocumentText", [document, [...terms]]),
+    watchDocumentText: (document, terms, match = "token") =>
+      call("io.watchDocumentText", [document, [...terms], match]),
     watchDocumentHistories: (requests) => call("io.watchDocumentHistories", [[...requests]]),
     sqliteTableStats: (tableName) => call("io.sqliteTableStats", [tableName]),
     bootstrapCorpusByMonth: (recencyFloor, todayIso) =>

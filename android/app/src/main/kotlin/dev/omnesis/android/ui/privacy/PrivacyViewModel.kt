@@ -23,11 +23,13 @@ import dev.omnesis.android.transport.dto.PrivacyReviewerHealth
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalsEnvelope
 import dev.omnesis.android.transport.dto.WatchAgentActivity
+import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.appendUnique
 import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.common.gatewayErrorDetail
 import dev.omnesis.android.ui.common.prependUnique
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -115,6 +117,12 @@ data class PrivacyUiState(
     val watchActivityLoaded: Boolean = false,
     /** The gateway has no activity ledger (404: an older gateway, or Watches off there). */
     val watchActivityUnavailable: Boolean = false,
+    /**
+     * Watches whose agent asked to change what they do when they fire, waiting for the owner.
+     * Pinned beside the watch requests; each is decided on its watch's page. Empty on a gateway
+     * without them.
+     */
+    val instructionChanges: List<WatchRecordDto> = emptyList(),
 
     val reviewerHealth: PrivacyReviewerHealth? = null,
     val error: Throwable? = null,
@@ -269,6 +277,7 @@ class PrivacyViewModel @Inject constructor(
     private val requestGate = PrivacyRequestGate()
     private var subscriptionsGeneration = 0L
     private var activityGeneration = 0L
+    private var instructionChangesGeneration = 0L
 
     /** Agent logos fetched from the paired gateway, by [AgentLogo.key]. */
     val logos = agentLogos.logos
@@ -280,6 +289,7 @@ class PrivacyViewModel @Inject constructor(
                 if (lab.watches == _state.value.watchesEnabled) return@collect
                 _state.value = _state.value.copy(watchesEnabled = lab.watches)
                 refreshWatchActivity()
+                refreshInstructionChanges()
             }
         }
         viewModelScope.launch {
@@ -302,7 +312,10 @@ class PrivacyViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            subscriptionResolutionBus.changed.collect { refreshSubscriptions() }
+            subscriptionResolutionBus.changed.collect {
+                refreshSubscriptions()
+                refreshInstructionChanges()
+            }
         }
     }
 
@@ -315,7 +328,35 @@ class PrivacyViewModel @Inject constructor(
     fun load(showLoadingIndicator: Boolean = true) {
         refreshSubscriptions()
         refreshWatchActivity()
+        refreshInstructionChanges()
         refreshActivity(showLoadingIndicator = showLoadingIndicator)
+    }
+
+    /**
+     * Read which watches have an instruction change waiting, from the listing every watch row
+     * comes from. Best effort: a gateway without Watches or without the marker has none, and any
+     * other failure keeps the last answer.
+     */
+    private fun refreshInstructionChanges() {
+        val generation = ++instructionChangesGeneration
+        if (!_state.value.watchesEnabled) {
+            _state.value = _state.value.copy(instructionChanges = emptyList())
+            return
+        }
+        viewModelScope.launch {
+            val watches = try {
+                session.requireSession().watches.list()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                if (generation == instructionChangesGeneration && error is GatewayException.NotFound) {
+                    _state.value = _state.value.copy(instructionChanges = emptyList())
+                }
+                return@launch
+            }
+            if (generation != instructionChangesGeneration) return@launch
+            _state.value = _state.value.copy(instructionChanges = watches.filter { it.instructionsChange != null })
+        }
     }
 
     /**

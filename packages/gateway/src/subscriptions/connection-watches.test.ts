@@ -289,10 +289,17 @@ function setup(
     forget: () => {},
     journal: { head: () => 10 } as unknown as AuthorWatchDeps["journal"],
     ontology: () => Promise.resolve({ fingerprint: "fp" } as unknown as Ontology),
-    compile: async ({ request }) => {
+    compile: async ({ request, observe }) => {
       harness.compileCalls += 1;
       if (harness.noCompiler) return { status: "no-model" as const };
+      // What a real compile tells its observer: its run, the prompt, then how it ended.
+      observe?.begin(`run_fake_${harness.compileCalls}`);
+      observe?.event({
+        type: "agent.user.message",
+        payload: { sessionId: "fake", userMessageId: "u1", text: request },
+      });
       if (harness.compileGate) await harness.compileGate;
+      observe?.settled(harness.compileRefusal ? "refused" : "compiled");
       if (harness.compileRefusal)
         return {
           status: "refused" as const,
@@ -1268,19 +1275,24 @@ describe("a connected app's watches", () => {
         condition: "A fictional invoice arrives.",
         label: "Invoices",
         purpose: "File invoices as they come.",
+        instructions: "  Add each invoice to the ledger.  ",
+        prefer: "fresh_run",
         idempotencyKey: "slow",
       },
       10,
     );
     if (started.status !== "compiling") throw new Error("expected a slow compile");
+    // While it compiles, the watch reads back what was asked and a route still to come.
     expect(h.service.read(maya, started.watchId)).toMatchObject({
       watchId: started.watchId,
       status: "compiling",
       condition: "A fictional invoice arrives.",
       label: "Invoices",
       purpose: "File invoices as they come.",
+      instructions: "Add each invoice to the ledger.",
+      prefer: "fresh_run",
       firingCount: 0,
-      route: { kind: "none" },
+      route: { kind: "pending" },
     });
     expect(h.service.listAll(maya)).toEqual([
       expect.objectContaining({ watchId: started.watchId, status: "compiling" }),
@@ -1289,14 +1301,91 @@ describe("a connected app's watches", () => {
     expect(() => h.service.read(jamie, started.watchId)).toThrow(
       expect.objectContaining({ code: "not_found" }),
     );
+    const requestedAt = h.service.read(maya, started.watchId).createdAt;
+    expect(requestedAt).toBe(new Date(h.now).toISOString());
 
+    // The compile takes minutes; the watch stays dated by the request.
+    h.now += 5 * 60_000;
     release();
     await vi.waitFor(() =>
       expect(h.service.read(maya, started.watchId).status).toBe("pending_approval"),
     );
+    expect(h.service.read(maya, started.watchId).createdAt).toBe(requestedAt);
     expect(h.service.listAll(maya)).toEqual([
       expect.objectContaining({ watchId: started.watchId, status: "pending_approval" }),
     ]);
+  });
+
+  it("shows the owner a request while it compiles, live, until it is a watch", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    const started = await h.service.start(
+      maya,
+      {
+        condition: "A fictional invoice arrives.",
+        label: "Invoices",
+        instructions: "Add each invoice to the ledger.",
+        idempotencyKey: "live",
+      },
+      10,
+    );
+    if (started.status !== "compiling") throw new Error("expected a slow compile");
+    // The compiling list names the id the watch will keep.
+    expect(h.service.compiling()).toEqual([
+      expect.objectContaining({ requestId: "live", watchId: started.watchId }),
+    ]);
+    expect(h.service.ownerCompiling(started.watchId)).toMatchObject({
+      id: started.watchId,
+      name: "Invoices",
+      status: "compiling",
+      addedAt: new Date(h.now).toISOString(),
+      condition: "A fictional invoice arrives.",
+      instructions: "Add each invoice to the ledger.",
+      requestId: "live",
+      externalAgent: expect.objectContaining({ displayName: expect.any(String) }),
+      compile: { runId: "run_fake_1", startedAt: h.now },
+    });
+    const heard: string[] = [];
+    h.service.liveCompiles.subscribe(started.watchId, (signal) =>
+      heard.push(signal.kind === "done" ? `done:${signal.done.watchStatus}` : signal.entry.kind),
+    );
+    expect(h.service.liveCompiles.read(started.watchId)?.entries).toEqual([
+      expect.objectContaining({ seq: 1, kind: "request", text: "A fictional invoice arrives." }),
+    ]);
+
+    release();
+    await vi.waitFor(() => expect(heard).toEqual(["done:pending_approval"]));
+    expect(h.service.liveCompiles.read(started.watchId)).toMatchObject({
+      state: "done",
+      outcome: "compiled",
+      watchStatus: "pending_approval",
+    });
+    // A watch now: the owner reads the watch itself, not the request.
+    expect(h.service.ownerCompiling(started.watchId)).toBeNull();
+  });
+
+  it("ends the live view of a request refused while compiling with its refusal", async () => {
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    h.compileRefusal = "A fictional compiler explanation that stays private.";
+    const started = await h.service.start(
+      maya,
+      { condition: "A fictional invoice arrives.", idempotencyKey: "live-refused" },
+      10,
+    );
+    if (started.status !== "compiling") throw new Error("expected a slow compile");
+    release();
+    await vi.waitFor(() =>
+      expect(h.service.liveCompiles.read(started.watchId)).toMatchObject({
+        state: "done",
+        outcome: "refused",
+        watchStatus: "refused",
+      }),
+    );
+    expect(h.service.ownerCompiling(started.watchId)).toMatchObject({
+      status: "refused",
+      refusedReason: expect.any(String),
+    });
   });
 
   it("reads a request refused while compiling as refused, with its reason", async () => {
@@ -2304,6 +2393,18 @@ describe("delivery tickets for a connection's push stream", () => {
       .get();
     expect(firing).toEqual({ delivery_route: "plugin", delivered_at: null });
     expect(h.service.ownerDelivery(view.watchId)?.firings.map((f) => f.state)).toEqual(["sending"]);
+    // It waits for a session, and none has connected yet.
+    expect(h.service.ownerDelivery(view.watchId)).toMatchObject({
+      route: { kind: "stream", open: false },
+      lastConnectedAt: null,
+    });
+    const ticketId = h.db.prepare<[], { id: string }>("SELECT id FROM mcp_event_tickets").get()!.id;
+    h.db
+      .prepare(
+        "INSERT INTO mcp_event_streams (id, access_grant_id, ticket_id, watch_id, opened_at, closed_at) VALUES ('st-gone', 'grant-maya', ?, ?, ?, ?)",
+      )
+      .run(ticketId, view.watchId, NOW - 60_000, NOW - 30_000);
+    expect(h.service.ownerDelivery(view.watchId)?.lastConnectedAt).toBe(NOW - 30_000);
     // Nothing is queued for a webhook.
     expect(h.db.prepare("SELECT COUNT(*) AS n FROM mcp_event_deliveries").get()).toEqual({ n: 0 });
   });
@@ -2679,8 +2780,12 @@ describe("a watch's instructions", () => {
     });
     await h.service.changeInstructions(maya, view.watchId, { instructions: "Something else." });
     expect(h.service.ownerPendingDecisions().instructionChanges).toBe(1);
+    expect(h.service.ownerInstructionChanges().has(view.watchId)).toBe(true);
 
     h.db.prepare("UPDATE access_grants SET revoked_at = ? WHERE id = 'grant-maya'").run(h.now);
+
+    // The owner's list and pages leave it out as the count does.
+    expect(h.service.ownerInstructionChanges().has(view.watchId)).toBe(false);
 
     expect(h.service.ownerPendingDecisions()).toEqual({
       total: 0,

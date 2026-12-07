@@ -56,6 +56,7 @@ import {
   type DocEvent,
   type JournalDocument,
   type JournalEvent,
+  type LexicalMatch,
   type Ontology,
   type RecallScorer,
   type TraceRecord,
@@ -452,8 +453,12 @@ export async function preflight(
     recall: deps.recall,
     ...(deps.documentText
       ? {
-          documentText: async (document: DocEvent, terms: readonly string[]) => {
-            const text = await deps.documentText!(document, terms);
+          documentText: async (
+            document: DocEvent,
+            terms: readonly string[],
+            match?: LexicalMatch,
+          ) => {
+            const text = await deps.documentText!(document, terms, match);
             if (text === null)
               unavailableBodies.add(`${document.docId}:${document.contentHash ?? ""}`);
             return text;

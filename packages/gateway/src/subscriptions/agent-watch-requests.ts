@@ -37,6 +37,8 @@ type Requester = { kind: "connection"; grantId: string } | { kind: "device"; dev
 export interface AgentWatchRequest {
   /** The compile run's id, or the client's request id while still compiling. */
   id: string;
+  /** While compiling: the id the watch will keep, whose page shows the compile live. */
+  watchId?: string;
   status: "compiling" | "refused" | "failed";
   condition: string;
   label: string | null;
@@ -121,6 +123,7 @@ export function listAgentWatchRequests(
   return [
     ...compiling.map((entry): AgentWatchRequest => ({
       id: entry.requestId,
+      watchId: entry.watchId,
       status: "compiling",
       condition: entry.condition,
       label: entry.label,

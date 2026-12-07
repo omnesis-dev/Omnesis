@@ -46,6 +46,13 @@ interface ClaudeNode {
    */
   logicalParentId?: string;
   /**
+   * The last message a compaction kept, from its boundary's
+   * `compactMetadata.preservedSegment.tailUuid`. Claude Code can name as
+   * `logicalParentId` a message it compacted away without ever writing it to
+   * the file; the conversation then continues from this one instead.
+   */
+  keptTailId?: string;
+  /**
    * The main-chain message that was the conversation's tip when this
    * compaction boundary was first written. Claude Code usually names the same
    * message as `logicalParentId`, but it can instead name a message it carries
@@ -68,9 +75,14 @@ interface ClaudeNode {
 /**
  * Claude Code writes session-adjacent state into the same JSONL files as the
  * conversation tree. These records deliberately have no UUID/parent edge and
- * must not participate in transcript validation or leaf selection. Keep this
- * allowlist explicit so an unknown record shape still makes reconciliation
- * fail closed instead of silently dropping conversation data.
+ * must not participate in transcript validation or leaf selection.
+ *
+ * Claude Code adds new kinds of such records often. A record of a type not
+ * named here is still skipped when it has the same shape — see
+ * `isUnplacedBookkeeping` — so this list is not what keeps new releases
+ * readable. What it decides is narrower: a file made only of these records is
+ * a recognised metadata-only file, while a file made only of unknown records
+ * is not recognised as anything and fails closed.
  */
 const NON_TREE_RECORD_TYPES = new Set([
   "agent-name",
@@ -131,6 +143,30 @@ const NON_TREE_RECORD_TYPES = new Set([
   "worktree-state",
 ]);
 
+/** Record types that always belong to the conversation tree. */
+const CONVERSATION_RECORD_TYPES = new Set(["user", "assistant", "system", "attachment"]);
+
+/**
+ * A record of a type this parser does not know that has no place in the
+ * conversation tree: no `uuid`, no `parentUuid`, and no `message` body. The
+ * transcript is read only by walking parent edges between tree records, so
+ * such a record can contribute nothing to it whatever it holds; failing the
+ * file closed on it would only stop deletions being reconciled across the
+ * whole sessions root until someone named the new type here. A record that
+ * carries any of those fields, or claims a conversation type, still goes
+ * through the tree checks and fails closed if it is damaged.
+ */
+function isUnplacedBookkeeping(entry: Entry): boolean {
+  return (
+    typeof entry.type === "string" &&
+    entry.type.length > 0 &&
+    !CONVERSATION_RECORD_TYPES.has(entry.type) &&
+    !Object.hasOwn(entry, "uuid") &&
+    !Object.hasOwn(entry, "parentUuid") &&
+    !Object.hasOwn(entry, "message")
+  );
+}
+
 function record(value: unknown): Entry | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Entry)
@@ -188,6 +224,10 @@ function nodeFromEntry(entry: Entry): ClaudeNode | null {
     entry.logicalParentUuid.length > 0
   ) {
     node.logicalParentId = entry.logicalParentUuid;
+    const kept = record(record(entry.compactMetadata)?.preservedSegment);
+    if (typeof kept?.tailUuid === "string" && kept.tailUuid.length > 0) {
+      node.keptTailId = kept.tailUuid;
+    }
   }
   if (node.sidechain) return node;
 
@@ -283,13 +323,19 @@ function parentGraphIsValid(nodes: Map<string, ClaudeNode>): boolean {
  * it. A bridge naming a message written after it points into the
  * continuation — following it loops back to the boundary — so the history
  * instead ends at the conversation's tip as the boundary found it. A bridge
- * whose message is absent is returned unresolved, which fails the file closed.
+ * whose message is absent continues from the last message the compaction
+ * kept, when the boundary names one written before it; otherwise it is
+ * returned unresolved, which fails the file closed.
  */
 function continuationBefore(node: ClaudeNode, nodes: Map<string, ClaudeNode>): string | null {
   const bridge = node.logicalParentId;
   if (bridge === undefined) return null;
   const target = nodes.get(bridge);
-  if (!target || target.order < node.order) return bridge;
+  if (!target) {
+    const kept = node.keptTailId === undefined ? undefined : nodes.get(node.keptTailId);
+    return kept && kept.order < node.order ? kept.id : bridge;
+  }
+  if (target.order < node.order) return bridge;
   return node.precedingLeaf ?? bridge;
 }
 
@@ -314,6 +360,7 @@ async function parseClaudeCodeSession(
   // as the file stays unchanged, so forever.
   let sawSessionState = false;
   let onlySessionState = true;
+  let sawUnknownBookkeeping = false;
   const retain = createLocalAgentSessionRetentionGuard();
 
   const read = await readJsonLines(
@@ -364,9 +411,14 @@ async function parseClaudeCodeSession(
         selectedLeaf = entry.leafUuid;
         return;
       }
+      if (isUnplacedBookkeeping(entry)) {
+        sawUnknownBookkeeping = true;
+        return;
+      }
       // Everything from here is read as part of the conversation tree, so the
-      // file is no longer only session-adjacent state — including a record
-      // whose type the parser does not know, which keeps failing closed below.
+      // file is no longer only session-adjacent state — including a
+      // tree-shaped record whose type the parser does not know, which keeps
+      // failing closed below.
       onlySessionState = false;
       if (
         !Object.hasOwn(entry, "parentUuid") ||
@@ -398,6 +450,7 @@ async function parseClaudeCodeSession(
         node.id,
         node.parentId ?? undefined,
         node.logicalParentId,
+        node.keptTailId,
         node.cwd,
         node.branch,
         node.text,
@@ -421,6 +474,14 @@ async function parseClaudeCodeSession(
     },
     options,
   );
+
+  // Skipping unknown bookkeeping is safe only beside records this parser
+  // recognises. A file holding nothing else could be a transcript in a format
+  // it cannot read, and reading that as an empty conversation would remove
+  // every document taken from it before.
+  if (sawUnknownBookkeeping && !sawSessionState && nodes.size === 0) {
+    structurallyComplete = false;
+  }
 
   if (!sessionId) {
     return {

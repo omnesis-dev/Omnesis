@@ -121,6 +121,13 @@ data class StatusSnapshot(
     val watchApprovalStepUp: Boolean
         get() = appStepUp && speaks("watchApprovalStepUp", 1)
 
+    /**
+     * The gateway takes an app's decision on a change an agent asked for to a watch's instructions
+     * (`POST /admin/watch/watches/:id/instructions/decide`). Absent where only its portal decides.
+     */
+    val watchInstructionsDecide: Boolean
+        get() = speaks("watchInstructionsDecide", 1)
+
     /** Whether the capability [name] advertises a version range that includes [version]. */
     private fun speaks(name: String, version: Int): Boolean {
         val range = ((capabilities as? JsonObject)?.get(name) as? JsonObject) ?: return false

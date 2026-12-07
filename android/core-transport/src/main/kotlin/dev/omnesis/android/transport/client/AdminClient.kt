@@ -586,7 +586,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
                 put("limit", limit.coerceIn(1, 50).toString())
                 cursor?.let { put("cursor", it) }
             },
-            if (appStepUp) APP_STEP_UP_HEADERS else emptyMap(),
+            if (appStepUp) GatewayStepUp.APP_HEADERS else emptyMap(),
         )
 
     /**
@@ -631,7 +631,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         )
         val request = http.newRequest(
             http.urlForSegments(listOf("admin", "privacy", "subscription-approvals", id, "resolve")),
-        ).apply { if (confirm != null) APP_STEP_UP_HEADERS.forEach { (name, value) -> header(name, value) } }
+        ).apply { if (confirm != null) GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
             .post(body.toRequestBody(JSON_MEDIA)).build()
         if (confirm == null) http.execute(request) else GatewayStepUp(http, confirm).send(request)
     }
@@ -1065,9 +1065,6 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
         /** Pretty-printer for the free-form debug payload (display only, never re-sent). */
         val DEBUG_PRETTY = Json(OmnesisJson) { prettyPrint = true }
-
-        /** Says this app runs the passkey step-up, which lets the gateway guard a watch approval from it. */
-        val APP_STEP_UP_HEADERS = mapOf("X-Omnesis-App-Step-Up" to "1")
 
         /**
          * Percent-encode one URL path segment (parity with the iOS client's

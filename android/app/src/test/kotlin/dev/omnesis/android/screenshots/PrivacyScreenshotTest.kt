@@ -61,6 +61,9 @@ import dev.omnesis.android.transport.dto.PrivacySubscriptionWorkflow
 import dev.omnesis.android.transport.dto.PrivacyWatchFiringEstimate
 import dev.omnesis.android.transport.dto.PrivacyWatchFiringSample
 import dev.omnesis.android.transport.dto.PrivacyWatchInstructions
+import dev.omnesis.android.transport.dto.WatchRecordDto
+import dev.omnesis.android.transport.dto.WatchInstructionsChangeRef
+import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.PrivacyWatchPrefer
 import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
 import dev.omnesis.android.transport.dto.SerializedDescriptor
@@ -2092,4 +2095,37 @@ class PrivacyScreenshotTest {
     @Test
     fun privacy_subscription_approval_passkey_dark() =
         capture("privacy_subscription_approval_passkey_dark", true) { passkeyApproval() }
+
+    /**
+     * A watch whose agent asked to change what it does when it fires waits beside a request for a
+     * new watch; the card opens the watch's page, where the change is decided.
+     */
+    private val instructionChangeState by lazy {
+        timelineState.copy(
+            subscriptionApprovals = listOf(watchRequest),
+            instructionChanges = listOf(
+                WatchRecordDto(
+                    id = "watch-invoices",
+                    name = "invoice-due",
+                    status = "active",
+                    request = "Tell me when an invoice I have not paid reaches its due date.",
+                    disclosure = WatchDisclosureDto(
+                        authoredBy = "integration",
+                        subscriptionId = "subscription-example",
+                        status = "active",
+                        integrationName = "Hermes",
+                    ),
+                    instructionsChange = WatchInstructionsChangeRef("change-example", "2026-03-02T09:15:00.000Z"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun privacy_audit_instruction_change_dark() =
+        capture("privacy_audit_instruction_change_dark", true) { timeline(state = instructionChangeState) }
+
+    @Test
+    fun privacy_audit_instruction_change_light() =
+        capture("privacy_audit_instruction_change_light", false) { timeline(state = instructionChangeState) }
 }

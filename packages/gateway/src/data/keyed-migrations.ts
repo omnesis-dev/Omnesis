@@ -36,6 +36,7 @@ import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
 import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
 import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
+import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
 import type { Db } from "./types.js";
@@ -247,6 +248,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "index owner decisions on watch instruction changes for the Audit page",
     invalidatesSourceCursors: false,
     up: createWatchDecisionAuditIndex,
+  },
+  {
+    key: "2026-12-07-watch-activity-by-watch",
+    description: "index connection events, watch calls and decisions by watch for the Audit filter",
+    invalidatesSourceCursors: false,
+    up: createWatchActivityByWatchIndexes,
   },
 ];
 

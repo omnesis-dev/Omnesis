@@ -1561,7 +1561,7 @@ export class SubscriptionService {
    */
   getFiring(subscriptionId: string, firingId: string): TrustedSubscriptionFiringDetail {
     this.getTrusted(subscriptionId);
-    const firing = getSubscriptionFiring(this.deps.db, subscriptionId, firingId);
+    const firing = getSubscriptionFiring(this.deps.db, subscriptionId, firingId, this.now());
     if (!firing) {
       throw new SubscriptionServiceError("not_found", "Subscription firing not found.");
     }

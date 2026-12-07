@@ -162,6 +162,9 @@ let recordedFirings: ReturnType<WatchV2RoutesDeps["firings"]> = [];
  */
 let recordedWorkflows = new Map<string, WatchWorkflowOutcome>();
 let recordedDeliveries: ReturnType<WatchV2RoutesDeps["deliveries"]> = [];
+let recordedReceipts: ReturnType<NonNullable<WatchV2RoutesDeps["connectionReceipts"]>> = new Map();
+/** Connected apps' requests not yet a watch, by the id their watch will keep. */
+let compilingRequests = new Map<string, { status: string }>();
 let corpus = new Map<string, { id: string; title: string; sourceId: string }>();
 /** What the route asked the engine to fire, and what the engine answered. */
 let fireRequests: Array<{ watchId: string; input: unknown }> = [];
@@ -221,6 +224,8 @@ beforeEach(() => {
   recordedFirings = [];
   recordedWorkflows = new Map();
   recordedDeliveries = [];
+  recordedReceipts = new Map();
+  compilingRequests = new Map();
   corpus = new Map();
   skipRequests = [];
   fireRequests = [];
@@ -260,6 +265,8 @@ beforeEach(() => {
     ontology: { db, analyticsDb: null, semanticallyIndexed: () => true },
     firings: () => recordedFirings,
     deliveries: () => recordedDeliveries,
+    connectionReceipts: () => recordedReceipts,
+    compilingWatch: (id) => compilingRequests.get(id) ?? null,
     evidenceDocuments: (ids) => ids.flatMap((id) => corpus.get(id) ?? []),
     firingCount: () => recordedFirings.length,
     // Only the keys the route asked about, like the real reader: a map holding
@@ -991,6 +998,67 @@ describe("reading a trace", () => {
       undefined,
     );
     expect(body.firings[1]?.delivery).toMatchObject({ kind: "agent-wake", delivered: 1 });
+  });
+
+  test("calls a connection's firing delivered once its app received it", async () => {
+    const id = await addWatch();
+    const firing = {
+      nodeId: "mail",
+      keyHash: "k1:0",
+      firedAt: "2026-05-04T09:15:00.000Z",
+      noticedAt: null,
+      payload: {},
+      documentIds: [],
+      forced: false,
+    };
+    recordedFirings = [21, 22, 23, 24].map((seq) => ({ ...firing, seq }));
+    recordedDeliveries = recordedFirings.map(({ seq }) => ({
+      seq,
+      nodeId: "mail",
+      keyHash: "k1:0",
+      kind: "mcp-event",
+      attempted: 1,
+      // Handed to the watch's record, which is all the watch layer knows.
+      delivered: 1,
+      error: null,
+      degraded: null,
+      at: "2026-05-04T09:15:01.000Z",
+    }));
+    const key = (seq: number) => `${id}:${seq}:mail:k1:0`;
+    const receipt = { gaveUpAt: null };
+    recordedReceipts = new Map([
+      [key(21), { ...receipt, state: "sending", deliveredAt: null, handledAt: null }],
+      [key(22), { ...receipt, state: "delivered", deliveredAt: 1_000, handledAt: null }],
+      [key(23), { ...receipt, state: "handled", deliveredAt: 1_000, handledAt: 2_000 }],
+      // Recorded before receipts were kept: the old meaning stands.
+      [key(24), { ...receipt, state: "untracked", deliveredAt: null, handledAt: null }],
+    ]);
+
+    const body = (await (await req(`/admin/watch/watches/${id}/firings`)).json()) as {
+      firings: { delivery?: { delivered: number; received?: Record<string, unknown> } }[];
+    };
+    expect(body.firings.map((f) => f.delivery?.delivered)).toEqual([0, 1, 1, 1]);
+    expect(body.firings[0]?.delivery?.received).toEqual({
+      state: "sending",
+      receivedAt: null,
+      askedAt: null,
+      gaveUpAt: null,
+    });
+    expect(body.firings[2]?.delivery?.received).toMatchObject({
+      state: "handled",
+      receivedAt: 1_000,
+      askedAt: 2_000,
+    });
+    expect(body.firings[3]?.delivery).not.toHaveProperty("received");
+  });
+
+  test("reads a connected app's request still compiling under the id its watch will keep", async () => {
+    compilingRequests.set("watch-compiling", { status: "compiling" });
+    const res = await req("/admin/watch/watches/watch-compiling");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ watch: { status: "compiling" } });
+    // Only the page itself: what a running watch has is not there yet.
+    expect((await req("/admin/watch/watches/watch-compiling/trace")).status).toBe(404);
   });
 
   test("404s an id that is not a watch", async () => {

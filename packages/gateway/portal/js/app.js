@@ -934,6 +934,7 @@ function App() {
               watchesAvailable=${lab.watches === true}
               directSessionId=${route.directSessionId ?? null}
               watchReviewId=${route.watchReviewId ?? null}
+              auditWatchId=${route.auditWatchId ?? null}
               waitingAnswers=${attention.answers.count}
             />`
           : route.view === "recordings" && lab.recordings
@@ -943,10 +944,13 @@ function App() {
               watchApprovalId=${route.watchApprovalId}
               watchId=${route.watchId}
               watchFiringId=${route.watchFiringId}
+              watchRecordId=${route.watchRecordId ?? null}
               watchCompileId=${route.watchCompileId ?? null}
+              watchTab=${route.watchTab ?? "activity"}
+              watchSeq=${route.watchSeq ?? null}
             />`
           : route.view === "debug"
-          ? html`<${DebugView} tab=${route.tab} graphParams=${route.graph} dataParams=${route.data} sqlParams=${route.sql} experimental=${experimental} lab=${lab} developer=${developer} cognitionTab=${route.cognitionTab} cognitionId=${route.cognitionId} calendarId=${route.calendarId} watchDebugId=${route.watchDebugId} watchDebugSeq=${route.watchDebugSeq} />`
+          ? html`<${DebugView} tab=${route.tab} graphParams=${route.graph} dataParams=${route.data} sqlParams=${route.sql} experimental=${experimental} lab=${lab} developer=${developer} cognitionTab=${route.cognitionTab} cognitionId=${route.cognitionId} calendarId=${route.calendarId} />`
           : route.view === "agent"
           ? html`<${AgentView} convoId=${route.convoId} experimental=${experimental} developer=${developer} />`
           : html`<${SearchView} initialQuery=${route.query || ""} />`

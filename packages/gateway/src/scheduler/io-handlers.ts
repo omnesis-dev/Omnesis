@@ -159,6 +159,7 @@ import {
 } from "../transcribe/vocabulary/storage.js";
 import { ioReadHandlers } from "./read-port.js";
 import { IO_READS } from "./io-read-ports.js";
+import type { LexicalMatch } from "@omnesis/watch";
 import type { DocEvent } from "@omnesis/watch/journal";
 import type { SearchResultItem } from "../search/types.js";
 import type { IoIndexHandlers } from "./io-index-handlers.js";
@@ -226,8 +227,12 @@ export const ioHandlers = {
   // The Watch ontology's person directory, re-read on every evaluation pass:
   // the whole people table, mapped and hashed. The rows come back only when
   // the hash differs from the caller's.
-  "io.watchDocumentText": (db: Db, document: DocEvent, terms: string[]) =>
-    readWatchDocumentText(db, document, terms),
+  "io.watchDocumentText": (
+    db: Db,
+    document: DocEvent,
+    terms: string[],
+    match: LexicalMatch = "token",
+  ) => readWatchDocumentText(db, document, terms, match),
   "io.watchPeopleDirectory": (db: Db, knownHash: string | null) =>
     readPeopleDirectory(db, knownHash),
   // One catalog table's row count and MIN/MAX timestamps for the periodic

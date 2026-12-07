@@ -16,6 +16,7 @@ import {
   type HostWatchAgent,
 } from "../../subscriptions/host-watch-agent.js";
 import { connectionWatchReceivers } from "../../subscriptions/watch-route.js";
+import { ANSWER_DECIDED_EVENT } from "./answer-decided.js";
 import { WATCH_LIFECYCLE_EVENT, watchLifecycleEventData } from "./lifecycle.js";
 import { EVENTS_ERROR, WATCH_FIRED_EVENT } from "./protocol.js";
 import { newWebhookMessageId } from "./webhook-signing.js";
@@ -201,7 +202,8 @@ const EVENT_SELECT = `
     LEFT JOIN subscription_firings f ON f.id = e.firing_id
     LEFT JOIN subscriptions s ON s.id = e.subscription_id
    WHERE e.access_grant_id = ?
-     AND (e.event_name = ? OR (? = 1 AND e.event_name = '${WATCH_LIFECYCLE_EVENT}'))
+     AND (e.event_name = ? OR (? = 1 AND e.event_name = '${WATCH_LIFECYCLE_EVENT}')
+       OR (? = 1 AND e.event_name = '${ANSWER_DECIDED_EVENT}'))
      AND e.sequence > ?
      AND (? IS NULL OR e.watch_id = ?)
      AND ((e.firing_id IS NOT NULL AND ${hostWatchAgentSql("s")})
@@ -248,6 +250,8 @@ export function keeperEventsAfter(
     after: number;
     limit: number;
     includeLifecycle?: boolean;
+    /** Also the owner's decisions on Answers the keeper held about its firings. */
+    includeAnswers?: boolean;
   },
 ): McpEventRow[] {
   return db
@@ -256,6 +260,7 @@ export function keeperEventsAfter(
       input.grantId,
       WATCH_FIRED_EVENT,
       input.includeLifecycle ? 1 : 0,
+      input.includeAnswers ? 1 : 0,
       input.after,
       input.watchId,
       input.watchId,
@@ -433,6 +438,7 @@ export function subscribeWebhook(db: Db, input: WebhookSubscribeInput): WebhookS
       .all(
         input.grantId,
         input.name,
+        0,
         0,
         resolved.start,
         input.watchId,

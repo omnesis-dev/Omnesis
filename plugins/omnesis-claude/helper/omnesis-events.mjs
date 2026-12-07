@@ -18,6 +18,9 @@
  *   "approvalId","refusalAnswerTaskId","instructions","cursor"}` when the
  *   watch's lifecycle moved (compiling, approval, pause, an instruction
  *   change, its end); optional fields are left out when absent;
+ * - `{"type":"answer","watchId","eventId","taskId","decision","cursor"}` when
+ *   the owner approved or denied an Answer about one of the watch's firings
+ *   that was held for approval;
  * - `{"type":"cursor","watchId","cursor"}` when the position to resume from
  *   moved without a firing (null: start again at the log's head);
  * - `{"type":"stopped","watchId","reason"}` when the gateway refuses the
@@ -35,6 +38,7 @@ import { pathToFileURL } from "node:url";
 import { canonicalResource } from "./resource-url.mjs";
 
 export const EVENT = "omnesis.watch.fired";
+export const ANSWER_DECIDED_EVENT = "omnesis.answer.decided";
 export const PROTOCOL_VERSION = "2026-07-28";
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 const USER_AGENT = "omnesis-watches-plugin/1";
@@ -106,6 +110,7 @@ function requestBody(stream) {
     params: {
       name: EVENT,
       includeLifecycle: true,
+      includeAnswers: true,
       arguments: { watchId: stream.watchId },
       ...(stream.cursor ? { cursor: stream.cursor } : {}),
       heartbeatMs: REQUESTED_HEARTBEAT_MS,
@@ -237,6 +242,27 @@ function handleMessage({ message, stream, emit, now }) {
         return ["refused", "denied", "ended"].includes(data.state)
           ? { outcome: "stopped", reason: data.state }
           : undefined;
+      }
+      if (params.name === ANSWER_DECIDED_EVENT) {
+        if (
+          typeof params.cursor !== "string" ||
+          typeof params.eventId !== "string" ||
+          typeof data.taskId !== "string" ||
+          (data.decision !== "approved" && data.decision !== "denied")
+        ) {
+          return undefined;
+        }
+        stream.cursor = params.cursor;
+        stream.reportedAt = now();
+        emit({
+          type: "answer",
+          watchId: typeof data.watchId === "string" ? data.watchId : stream.watchId,
+          eventId: params.eventId,
+          taskId: data.taskId,
+          decision: data.decision,
+          cursor: params.cursor,
+        });
+        return undefined;
       }
       if (typeof params.cursor !== "string" || typeof data.firingId !== "string") return undefined;
       stream.cursor = params.cursor;
