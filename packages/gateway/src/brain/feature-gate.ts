@@ -164,6 +164,7 @@ export interface BriefsRunQueueBootDeps {
   interest?: InterestLookup;
   /** The operator's `OMNESIS.md`, re-read per run. Absent without a config dir. */
   getOperatorInstructions?: () => string;
+  getLocale?: () => import("@omnesis/core/i18n").SupportedLocale;
   /** Directory run transcripts persist under (created on demand). */
   transcriptsDir: string;
   /** Register the owned transcript facade for closure after scheduled work drains. */
@@ -573,6 +574,7 @@ export async function bootBriefs(deps: {
         ...(rq.getOperatorInstructions
           ? { getOperatorInstructions: rq.getOperatorInstructions }
           : {}),
+        ...(rq.getLocale ? { getLocale: rq.getLocale } : {}),
         ...(rq.activeDerivationStages ? { activeDerivationStages: rq.activeDerivationStages } : {}),
         ...(rq.clock ? { clock: rq.clock } : {}),
         log,

@@ -58,6 +58,7 @@ import {
 import { scope } from "../scope.js";
 import { validateJson } from "../validate.js";
 import { requireStepUp } from "../step-up.js";
+import { resolveRequestLocale } from "../../i18n/index.js";
 import { clientIp } from "./admin/internals.js";
 import {
   applyConsentHeaders,
@@ -326,7 +327,13 @@ export function mountOAuthAuthorizationRoutes(
       // being gone is the ordinary end of a ten-minute window, and the page
       // owes them that sentence rather than the API's error envelope.
       applyConsentHeaders(c, nonce);
-      return c.html(renderConsentGonePage({ nonce }), 404);
+      return c.html(
+        renderConsentGonePage({
+          nonce,
+          locale: resolveRequestLocale(c.req.header("accept-language")),
+        }),
+        404,
+      );
     }
     const auth = c.get("auth");
     const canApprove =
@@ -352,6 +359,7 @@ export function mountOAuthAuthorizationRoutes(
         handle,
         request,
         nonce,
+        locale: resolveRequestLocale(c.req.header("accept-language")),
       }),
     );
   });
@@ -380,8 +388,14 @@ export function mountOAuthAuthorizationRoutes(
         applyConsentHeaders(c, nonce);
         return c.html(
           result.error === "already-decided"
-            ? renderConsentFinishedPage({ nonce })
-            : renderConsentGonePage({ nonce }),
+            ? renderConsentFinishedPage({
+                nonce,
+                locale: resolveRequestLocale(c.req.header("accept-language")),
+              })
+            : renderConsentGonePage({
+                nonce,
+                locale: resolveRequestLocale(c.req.header("accept-language")),
+              }),
           status,
         );
       }

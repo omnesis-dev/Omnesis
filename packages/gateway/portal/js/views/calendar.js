@@ -32,6 +32,7 @@ import {
   MentionSection,
 } from "./calendar-agenda.js";
 import { CalendarEntryDetail } from "./calendar-detail.js";
+import { t } from "../lib/i18n.js";
 export { CALENDAR_KINDS } from "../lib/time-index-labels.js";
 export {
   calendarDateLabel,
@@ -54,10 +55,10 @@ const UPCOMING_DAYS = 399;
 const UPCOMING_KINDS = [...MOMENT_KINDS];
 const LOCAL_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const ZOOMS = [
-  { value: "week", label: "Week" },
-  { value: "month", label: "Month" },
-  { value: "day", label: "Day" },
-  { value: "upcoming", label: "Upcoming" },
+  { value: "week", get label() { return t("content.calendar.zoomWeek"); } },
+  { value: "month", get label() { return t("content.calendar.zoomMonth"); } },
+  { value: "day", get label() { return t("content.calendar.zoomDay"); } },
+  { value: "upcoming", get label() { return t("content.calendar.zoomUpcoming"); } },
 ];
 function addDays(date, amount) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + amount);
@@ -140,7 +141,7 @@ function periodTitle(zoom, anchor, days) {
       month: "long",
       year: "numeric",
     });
-  if (zoom === "upcoming") return "Deadlines, expiries and reminders";
+  if (zoom === "upcoming") return t("content.calendar.upcomingTitle");
   const first = days[0];
   const last = days.at(-1);
   const left = first.toLocaleDateString([], { day: "numeric", month: "short" });
@@ -361,9 +362,9 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
 
   const mentionsHidden = result.coverage?.mentions?.unworthyHidden === true;
   return html`<div class="calendar-view">
-    ${mentionsHidden && html`<p class="debug-sub">Dates in mail judged not worth recording are hidden.</p>`}
+    ${mentionsHidden && html`<p class="debug-sub">${t("content.calendar.mentionsHiddenNote")}</p>`}
     <div class="calendar-toolbar">
-      <div class="calendar-zoom" role="group" aria-label="Calendar view">
+      <div class="calendar-zoom" role="group" aria-label=${t("content.calendar.viewAria")}>
         ${ZOOMS.map(
           (item) =>
             html`<button
@@ -378,7 +379,7 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
       </div>
       ${zoom !== "upcoming" &&
       html`<div class="calendar-period-controls">
-        <button type="button" aria-label="Previous period" onClick=${() => step(-1)}>‹</button>
+        <button type="button" aria-label=${t("content.calendar.previousPeriod")} onClick=${() => step(-1)}>‹</button>
         <button
           type="button"
           onClick=${() => {
@@ -387,22 +388,22 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
             setSelectedDay(localDayKey(now));
           }}
         >
-          Today
+          ${t("content.calendar.today")}
         </button>
-        <button type="button" aria-label="Next period" onClick=${() => step(1)}>›</button>
+        <button type="button" aria-label=${t("content.calendar.nextPeriod")} onClick=${() => step(1)}>›</button>
       </div>`}
     </div>
     <${CalendarFilters} preferences=${preferences} onChange=${setPreferences} />
     <h2 class="calendar-period-title">${periodTitle(zoom, anchor, days)}</h2>
-    ${loading && html`<div class="debug-loading">Loading calendar…</div>`}
+    ${loading && html`<div class="debug-loading">${t("content.calendar.loadingCalendar")}</div>`}
     ${queryError && html`<div class="debug-error">⚠️ ${queryError}</div>`}
-    ${detailLoading && html`<div class="debug-loading">Loading calendar entry…</div>`}
+    ${detailLoading && html`<div class="debug-loading">${t("content.calendar.loadingEntry")}</div>`}
     ${detailError && html`<div class="debug-error">⚠️ ${detailError}</div>`}
     ${!loading &&
     !queryError &&
     result.capped &&
     html`<div class="debug-sub calendar-capped">
-      Showing the first ${result.items.length} entries — narrow the view to see them all.
+      ${t("content.calendar.cappedNote", { count: result.items.length })}
     </div>`}
     ${!loading &&
     !queryError &&
@@ -427,8 +428,8 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
           onClick=${() => setShowAllBanners((shown) => !shown)}
         >
           ${showAllBanners
-            ? "Show fewer spanning entries"
-            : `Show ${bannerFacts.length - BANNER_PREVIEW} more spanning entries`}
+            ? t("content.calendar.showFewerBanners")
+            : t("content.calendar.showMoreBanners", { count: bannerFacts.length - BANNER_PREVIEW })}
         </button>`}
       </div>`}
       ${zoom !== "upcoming" &&
@@ -482,8 +483,8 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
       ${zoom === "upcoming" &&
       (upcoming.length === 0
         ? html`<div class="calendar-upcoming-empty">
-            <span>✓</span><strong>No matching due items</strong>
-            <p>No deadlines, expiries, or reminders in this window match the selected filters.</p>
+            <span>✓</span><strong>${t("content.calendar.emptyTitle")}</strong>
+            <p>${t("content.calendar.emptyBody")}</p>
           </div>`
         : html`<div class="calendar-upcoming">
             <div class="calendar-upcoming-cards">

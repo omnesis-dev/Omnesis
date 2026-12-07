@@ -545,6 +545,7 @@ export interface CognitionRuntimeDeps {
    * one without a restart. Absent on a gateway with no config directory.
    */
   getOperatorInstructions?: () => string;
+  getLocale?: () => import("@omnesis/core/i18n").SupportedLocale;
   clock?: Clock;
   log: Logger;
 }
@@ -1071,6 +1072,7 @@ export async function createCognitionRuntime(
           annotationsEnabled: annotationsOn,
           selfPersonId: annotationsOn ? fetchSelfPersonId(deps.db) : null,
           operatorInstructions: deps.getOperatorInstructions?.() ?? "",
+          locale: deps.getLocale?.(),
         }) + renderKnowledgeRootContext(deps.db, settings.knowledge.rootMaxChars)
       );
     },

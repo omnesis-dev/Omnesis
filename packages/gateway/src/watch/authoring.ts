@@ -388,20 +388,25 @@ export type AuthorWatchResult =
    */
   | { readonly status: "unarmed"; readonly watch: StoredWatch }
   /**
-   * The request cannot be honoured as asked, and no retry of it will help.
-   *
-   * One request reaches this: a caller's key already names a watch, and the
-   * same call asks to rewrite a *different* one. Honouring the key would
+   * The request cannot be honoured as asked, and no unchanged retry of it
+   * will help. `reason` says which collision it was: `disabled` when Watches
+   * are off in Omnesis Lab (or were turned off while it compiled), and
+   * `request_key` when a caller's key already names a watch and the same call
+   * asks to rewrite a *different* one. Honouring the key would
    * silently arm the watch the key names and skip the rewrite entirely;
    * honouring the rewrite would move somebody else's key onto it. Only the
    * caller can say which watch they meant.
    *
-   * Unreachable from any caller today — no surface passes both a key and a
-   * `replaces` — and here because the alternative to a guard is that whichever
+   * The `request_key` collision is unreachable from any caller today — no
+   * surface passes both a key and a `replaces` — and here because the alternative to a guard is that whichever
    * surface grows that combination does the wrong half of it, silently, and
    * nothing in the request or the answer would say so.
    */
-  | { readonly status: "conflict"; readonly because: string }
+  | {
+      readonly status: "conflict";
+      readonly reason: "disabled" | "request_key";
+      readonly because: string;
+    }
   /** The model did not finish in time. Asking again may well work. */
   | { readonly status: "timed-out" }
   | { readonly status: "no-compiler" };
@@ -577,7 +582,11 @@ export async function authorWatch(
   input: AuthorWatchRequest,
 ): Promise<AuthorWatchResult> {
   if (deps.enabled && !deps.enabled())
-    return { status: "conflict", because: "Watches are disabled in Omnesis Lab." };
+    return {
+      status: "conflict",
+      reason: "disabled",
+      because: "Watches are disabled in Omnesis Lab.",
+    };
   // Every compile goes through here, whether or not anything can share it: a
   // stop has to know what is running, and a count that saw only the shareable
   // ones would report zero while the operator's own compile ran.
@@ -627,6 +636,7 @@ async function authorOneWatch(
       );
       return {
         status: "conflict",
+        reason: "request_key",
         because: "this request key already belongs to a different watch",
       };
     }
@@ -685,6 +695,7 @@ async function authorOneWatch(
     if (!installed)
       return {
         status: "conflict",
+        reason: "disabled",
         because: "Watches were disabled in Omnesis Lab while compiling.",
       };
   } catch (error) {

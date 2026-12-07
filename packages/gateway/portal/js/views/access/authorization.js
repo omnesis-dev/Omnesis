@@ -13,6 +13,7 @@
 // owner chose.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { decideAccessAuthorization } from "../../api.js";
@@ -36,7 +37,7 @@ import { ApprovalWizard, CONNECTION_STEP } from "./approval-wizard.js";
 import { useLevelDecisionMemory, useNewLevelWalk } from "./level-decisions.js";
 import { directFollowsAnswer, directMirrorsAnswer } from "./level-flow-state.js";
 import { LevelReview } from "./level-review.js";
-import { LEVEL_NAME_TAKEN_MESSAGE, NEW_LEVEL } from "./name-fields.js";
+import { levelNameTakenMessage, NEW_LEVEL } from "./name-fields.js";
 import { PageHeader } from "./page-header.js";
 import {
   connectionEntries,
@@ -87,29 +88,29 @@ export function buildAuthorizationSelection(approval) {
   };
 }
 
-export function authorizationEndpointLabel(value, localLabel = "Requesting device") {
+export function authorizationEndpointLabel(value, localLabel = t("access.auth.requestingDevice")) {
   try {
     const url = new URL(value);
     if (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return localLabel;
     return url.host;
   } catch {
-    return "Unknown destination";
+    return t("access.auth.unknownDestination");
   }
 }
 
 export function authorizationStatusNotice(status) {
   switch (status) {
     case "approved":
-      return "Access was approved from another device. The MCP client can finish connecting.";
+      return t("access.auth.status.approved");
     case "denied":
-      return "This access request was denied from another device.";
+      return t("access.auth.status.denied");
     case "code-issued":
     case "complete":
-      return "This connection was already completed.";
+      return t("access.auth.status.completed");
     case "expired":
-      return "This authorization request expired.";
+      return t("access.auth.status.expired");
     default:
-      return "This request is no longer waiting for a decision.";
+      return t("access.auth.status.default");
   }
 }
 
@@ -119,7 +120,7 @@ export function authorizationStatusNotice(status) {
  * choices are reloaded, and the review starts over from the Connection step.
  */
 const REFRESH_REFUSALS = new Set(["stale-revision", "inactive-grant", "invalid-selection"]);
-const REFRESHED_MESSAGE = "Access choices changed. Review the refreshed request.";
+const REFRESHED_MESSAGE = () => t("access.auth.refreshedMessage");
 
 /**
  * The sentence for each refusal the authorization routes answer with as a
@@ -129,13 +130,11 @@ const REFRESHED_MESSAGE = "Access choices changed. Review the refreshed request.
  * before it comes here.
  */
 const AUTHORIZATION_ERROR_MESSAGES = {
-  "not-found": "This authorization request no longer exists.",
-  expired: "This authorization request expired. Start the connection again.",
-  "already-decided": "This authorization request was already completed.",
-  "client-completes":
-    "This client collects its own authorization code; there is nothing to finish from here.",
-  "oauth-not-configured":
-    "The MCP client could not finish connecting: OAuth needs an address for the gateway. Set one up in Settings, Connectivity and try again.",
+  get "not-found"() { return t("access.auth.err.notFound"); },
+  get expired() { return t("access.auth.err.expired"); },
+  get "already-decided"() { return t("access.auth.err.alreadyDecided"); },
+  get "client-completes"() { return t("access.auth.err.clientCompletes"); },
+  get "oauth-not-configured"() { return t("access.auth.err.oauthNotConfigured"); },
 };
 
 /**
@@ -356,7 +355,7 @@ export function RequestReview({
   // A taken level name is the owner's to fix by typing another, so the refusal
   // goes as soon as they do.
   const changeChoice = (patch) => {
-    if ("levelName" in patch && error === LEVEL_NAME_TAKEN_MESSAGE) setError("");
+    if ("levelName" in patch && error === t("access.nameFields.levelTaken")) setError("");
     setChoice((current) => ({ ...current, ...patch }));
   };
   const updateRules = (next) =>
@@ -413,7 +412,7 @@ export function RequestReview({
     setLinkDirect(directMirrorsAnswer(reloaded.rules));
     walk.reset();
     setStep(CONNECTION_STEP);
-    setError(REFRESHED_MESSAGE);
+    setError(REFRESHED_MESSAGE());
     setStale(false);
     setBusy(false);
   }
@@ -448,11 +447,11 @@ export function RequestReview({
       if (refusal === "level-name-taken") {
         walk.reset();
         setStep(CONNECTION_STEP);
-        setError(LEVEL_NAME_TAKEN_MESSAGE);
+        setError(levelNameTakenMessage());
         setBusy(false);
         return;
       }
-      setError(authorizationErrorMessage(error, "The authorization decision could not be saved."));
+      setError(authorizationErrorMessage(error, t("access.auth.saveError")));
       setBusy(false);
     } finally {
       inFlightRef.current = false;

@@ -45,6 +45,7 @@
 // New Access work belongs in one of those modules, not here.
 
 import { html } from "htm/preact";
+import { t, tRich } from "../lib/i18n.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   completeAccessAuthorization,
@@ -105,7 +106,7 @@ export { effectiveAccessState } from "./access/shared.js";
 const EMPTY_OVERVIEW = { principals: [], levels: [], oauth: null };
 const ACCESS_ROUTE = "/portal/settings/access";
 const NEW_LEVEL_ROUTE = "/portal/settings/access/levels/new";
-const UNLOADABLE_APPROVAL_MESSAGE = "This approval could not be loaded. Reload the page.";
+const UNLOADABLE_APPROVAL_MESSAGE = () => t("access.view.unloadableApproval");
 // How often the open inventory page re-reads the overview for what no signal
 // covers, such as when a connection was last used.
 const INVENTORY_REFRESH_MS = 60_000;
@@ -213,7 +214,7 @@ export function AccessView({
     } catch (error) {
       if (!current() || background) return null;
       setOverviewReady(false);
-      setError(errorMessage(error, "Agent access could not be loaded."));
+      setError(errorMessage(error, t("access.view.loadError")));
       return null;
     } finally {
       if(current()) setLoading(false);
@@ -256,10 +257,10 @@ export function AccessView({
       return null;
     } catch (error) {
       if (error?.serverMessage === "already-decided") {
-        setDone("The client has already finished connecting. You can close this window.");
+        setDone(t("access.view.alreadyFinished"));
         return null;
       }
-      return authorizationErrorMessage(error, "The MCP client could not finish connecting.");
+      return authorizationErrorMessage(error, t("access.view.mcpFinishError"));
     }
   }
 
@@ -319,7 +320,7 @@ export function AccessView({
       })
       .catch((error) => {
         if (!cancelled) {
-          setError(authorizationErrorMessage(error, "The authorization request could not be loaded."));
+          setError(authorizationErrorMessage(error, t("access.view.authLoadError")));
         }
       })
       .finally(() => {
@@ -363,12 +364,12 @@ export function AccessView({
     }
     setNotice(
       decision === "approve"
-        ? "Access approved. The MCP client can finish connecting."
+        ? t("access.view.approvedNotice")
         : decision === "deny"
-          ? "Access request denied."
+          ? t("access.view.deniedNotice")
           : decision === "expired"
-            ? "This authorization request expired before it could be saved."
-            : "This authorization request was already resolved elsewhere.",
+            ? t("access.view.expiredNotice")
+            : t("access.view.resolvedElsewhereNotice"),
     );
     replaceRoute(ACCESS_ROUTE);
     await refresh();
@@ -384,15 +385,15 @@ export function AccessView({
     try {
       await renameAccessPrincipal(entry.id, name);
       setError("");
-      setNotice(`“${entry.name}” is now “${name}”.`);
+      setNotice(t("access.view.renamedNotice", { oldName: entry.name, newName: name }));
       await refresh();
       return true;
     } catch (error) {
       if (error?.status === 404) {
-        setError("This connection no longer exists.");
+        setError(t("access.view.connectionNotFound"));
         await refresh({ background: true });
       } else {
-        setError(errorMessage(error, "The connection could not be renamed."));
+        setError(errorMessage(error, t("access.view.connectionRenameError")));
       }
       return false;
     }
@@ -403,21 +404,21 @@ export function AccessView({
     try {
       await updateAccessLevel(level.id, { expectedRevision: level.revision, name });
       setError("");
-      setNotice(`“${level.name}” is now “${name}”.`);
+      setNotice(t("access.view.renamedNotice", { oldName: level.name, newName: name }));
       await refresh();
       return true;
     } catch (error) {
       const refusal = error?.serverMessage;
       if (error?.status === 404) {
-        setError("This access level no longer exists.");
+        setError(t("access.view.levelNotFound"));
         await refresh({ background: true });
       } else if (refusal === "level-name-taken") {
-        setError(LEVEL_NAME_TAKEN_MESSAGE);
+        setError(t("access.nameFields.levelTaken"));
       } else if (refusal === "stale-revision") {
-        setError("This access level changed elsewhere. Review it and try the new name again.");
+        setError(t("access.view.levelRenameStale"));
         await refresh({ background: true });
       } else {
-        setError(errorMessage(error, "The access level could not be renamed."));
+        setError(errorMessage(error, t("access.view.levelRenameError")));
       }
       return false;
     }
@@ -456,22 +457,22 @@ export function AccessView({
       const result = await revokeAccess("principal", entry.id);
       if (!result.revoked) {
         setRemoval(null);
-        setError("This connection was already removed.");
+        setError(t("access.view.alreadyRemoved"));
         await refresh({ background: true });
         return;
       }
-      let message = `“${entry.name}” removed.`;
+      let message = t("access.view.removedConnection", { name: entry.name });
       let levelFailure = "";
       if (level && alsoDeleteLevel) {
         try {
           await deleteAccessLevel(level.id);
-          message = `“${entry.name}” and its access level “${level.name}” removed.`;
+          message = t("access.view.removedWithLevel", { name: entry.name, level: level.name });
         } catch (error) {
           if (error?.serverMessage === "level-in-use") {
-            levelFailure = `The access level “${level.name}” is still used by another connection or an integration, so it was kept.`;
+            levelFailure = t("access.view.levelKeptInUse", { level: level.name });
           } else {
             message = "";
-            levelFailure = `“${entry.name}” removed. Its access level “${level.name}” could not be deleted.`;
+            levelFailure = t("access.view.levelDeleteFailed", { name: entry.name, level: level.name });
           }
         }
       }
@@ -481,7 +482,7 @@ export function AccessView({
       if (levelFailure) setError(levelFailure);
     } catch (error) {
       setRemoval(null);
-      setError(errorMessage(error, "The connection could not be removed."));
+      setError(errorMessage(error, t("access.view.removeConnectionError")));
       await refresh({ background: true });
     } finally {
       inFlightRef.current = false;
@@ -496,7 +497,7 @@ export function AccessView({
     try {
       await deleteAccessLevel(levelDeletion.id);
       setLevelDeletion(null);
-      setNotice(`Access level “${levelDeletion.name}” deleted.`);
+      setNotice(t("access.view.levelDeletedNotice", { name: levelDeletion.name }));
       await refresh();
     } catch (error) {
       setLevelDeletion(null);
@@ -529,13 +530,13 @@ export function AccessView({
       const levelName = target.newLevel?.name ?? levels.find((level) => level.id === target.levelId)?.name ?? "";
       setMoving(null);
       setError("");
-      setNotice(`“${entry.name}” now uses “${levelName}”.`);
+      setNotice(t("access.view.movedNotice", { name: entry.name, level: levelName }));
       await refresh();
     } catch (error) {
       const refusal = error?.serverMessage;
       if (error?.status === 404) {
         setMoving(null);
-        setError("This connection no longer exists.");
+        setError(t("access.view.connectionNotFound"));
         await refresh({ background: true });
         return;
       }
@@ -545,12 +546,12 @@ export function AccessView({
         ...current,
         busy: false,
         error: refusal === "level-name-taken"
-          ? LEVEL_NAME_TAKEN_MESSAGE
+          ? t("access.nameFields.levelTaken")
           : refusal === "inactive-grant"
-            ? "That access level no longer exists."
+            ? t("access.view.levelNoLongerExists")
             : stale
-              ? "Access choices changed. Review the refreshed choices and try again."
-              : errorMessage(error, "The connection could not be moved."),
+              ? t("access.view.choicesChanged")
+              : errorMessage(error, t("access.view.moveError")),
       });
     } finally {
       inFlightRef.current = false;
@@ -567,7 +568,7 @@ export function AccessView({
 
   if (completing) {
     return html`<div class="access-view access-detail-state">
-      <p class="loading" role="status">Returning to the MCP client…</p>
+      <p class="loading" role="status">${t("access.view.returningToClient")}</p>
     </div>`;
   }
 
@@ -579,15 +580,15 @@ export function AccessView({
     return html`<div class="access-view access-detail-state">
       <${BackButton} onClick=${backToAccess} />
       ${detailLoading || loading
-        ? html`<p class="loading">Loading access details…</p>`
-        : html`<p class="access-error" role="alert">${error || "This access detail is no longer available."}</p>`}
+        ? html`<p class="loading">${t("access.view.loadingDetails")}</p>`
+        : html`<p class="access-error" role="alert">${error || t("access.view.detailUnavailable")}</p>`}
     </div>`;
   }
 
   if (authorizationId && matchingRequest && !pending.connection) {
     return html`<div class="access-view access-detail-state">
       <${BackButton} onClick=${backToAccess} />
-      <p class="access-error" role="alert">${UNLOADABLE_APPROVAL_MESSAGE}</p>
+      <p class="access-error" role="alert">${UNLOADABLE_APPROVAL_MESSAGE()}</p>
     </div>`;
   }
 
@@ -617,7 +618,7 @@ export function AccessView({
         onCreated=${async (level) => {
           await refresh();
           setError("");
-          setNotice(`Access level “${level.name}” created.`);
+          setNotice(t("access.view.levelCreatedNotice", { name: level.name }));
         }}
       />
     </div>`;
@@ -643,12 +644,12 @@ export function AccessView({
         onSaved=${async () => {
           await refresh();
           setError("");
-          setNotice("Access level updated. Its connections receive the new permissions when they refresh.");
+          setNotice(t("access.view.levelUpdatedNotice"));
         }}
         onConflict=${async () => {
           await refresh();
           setNotice("");
-          setError("This access level changed elsewhere. Your update was not applied; review the current permissions and try again.");
+          setError(t("access.view.levelUpdateConflict"));
         }}
         onGone=${async () => { await refresh(); }}
       />
@@ -676,16 +677,16 @@ export function AccessView({
       ${notice && html`<p class="access-notice" role="status" tabindex="-1" ref=${noticeRef}>${notice}</p>`}
       <header class="access-header">
         <div>
-          <h2 ref=${accessHeadingRef} tabIndex="-1">Agent access</h2>
+          <h2 ref=${accessHeadingRef} tabIndex="-1">${t("access.view.title")}</h2>
           <p>
             Who may read your data or save notes, and under which policy.
             ${" "}${activeConnectionCount} active connection${activeConnectionCount === 1 ? "" : "s"}.
           </p>
         </div>
         <div class="access-actions">
-          ${overviewReady && html`<button type="button" class="btn-secondary" onClick=${() => navigate(NEW_LEVEL_ROUTE)}>New access level</button>`}
+          ${overviewReady && html`<button type="button" class="btn-secondary" onClick=${() => navigate(NEW_LEVEL_ROUTE)}>${t("access.view.newLevelBtn")}</button>`}
           ${overviewReady && overview.oauth && !accessListIsEmpty(entries, levels)
-            ? html`<button type="button" class="btn-primary" onClick=${openConnect}>Connect an agent</button>`
+            ? html`<button type="button" class="btn-primary" onClick=${openConnect}>${t("access.view.connectAgentBtn")}</button>`
             : null}
           <${ApprovalHookEntry} />
         </div>
@@ -693,15 +694,15 @@ export function AccessView({
 
       ${overviewReady && leadsWithLocalAddress(overview.oauth)
         ? html`<div class="access-oauth-blocker" role="status">
-            <strong>Local agents can connect.</strong>
-            <span>Use Connect an agent for clients running on the gateway’s machine or, once you allow it there, on your home network.
-              To connect from anywhere else, give the gateway an address in${" "}
-              <a href=${connectivityHref} onClick=${(event) => { event.preventDefault(); navigate(connectivityHref); }}>Settings, Connectivity</a>.${" "}
+            <strong>${t("access.view.localAgentsTitle")}</strong>
+            <span>${tRich("access.view.localAgentsIntro", {
+                link: html`<a href=${connectivityHref} onClick=${(event) => { event.preventDefault(); navigate(connectivityHref); }}>${t("access.view.settingsConnectivity")}</a>`,
+              })}${" "}
               ${hostedHint
-                ? html`This can be a private network address. ${hostedHint.map((part) => typeof part === "string"
+                ? html`${t("access.view.localAgentsPrivateHint")} ${hostedHint.map((part) => typeof part === "string"
                     ? part
                     : html`<a href=${part.route} onClick=${(event) => { event.preventDefault(); navigate(part.route); }}>${part.text}</a>`)}`
-                : "This can be a private network address; ChatGPT, Claude apps, Grok bot and Muse need an Internet-reachable address."}
+                : t("access.view.localAgentsDefaultHint")}
             </span>
           </div>`
         : null}
@@ -709,15 +710,14 @@ export function AccessView({
       ${!overviewReady || overview.oauth
         ? null
         : html`<div class="access-oauth-blocker" role="status">
-            <strong>OAuth is not available yet.</strong>
+            <strong>${t("access.view.oauthNotAvailableTitle")}</strong>
             <span>
-              Agents on the gateway’s machine can sign in over a loopback address.
-              Connecting from another machine needs a configured Gateway public URL.
-              Give the gateway an address in${" "}
-              <a
-                href=${connectivityHref}
-                onClick=${(event) => { event.preventDefault(); navigate(connectivityHref); }}
-              >Settings, Connectivity</a>, then reload this page.
+              ${tRich("access.view.oauthNotAvailableBody", {
+                link: html`<a
+                  href=${connectivityHref}
+                  onClick=${(event) => { event.preventDefault(); navigate(connectivityHref); }}
+                >${t("access.view.settingsConnectivity")}</a>`,
+              })}
             </span>
           </div>`}
 
@@ -728,7 +728,7 @@ export function AccessView({
       ${error && html`<p class="access-error" role="alert">${error}</p>`}
 
       ${loading
-        ? html`<div class="loading"><div class="spinner"></div><span>Loading agent access…</span></div>`
+        ? html`<div class="loading"><div class="spinner"></div><span>${t("access.view.loading")}</span></div>`
         : html`<${AccessList}
             entries=${entries}
             levels=${levels}
@@ -794,9 +794,9 @@ export function AccessView({
 
       <${ConfirmModal}
         open=${Boolean(removal)}
-        title=${`Remove “${removal?.entry.name ?? ""}”?`}
+        title=${t("access.view.removeTitle", { name: removal?.entry.name ?? "" })}
         body=${removal
-          ? html`<p>Its sign-in stops working immediately.</p>
+          ? html`<p>${t("access.view.removeBody")}</p>
               ${removal.level
                 ? html`<label class="access-confirm-check">
                     <input
@@ -805,11 +805,11 @@ export function AccessView({
                       disabled=${confirming}
                       onChange=${(event) => setAlsoDeleteLevel(event.currentTarget.checked)}
                     />
-                    <span>${`Also delete the access level “${removal.level.name}”`}</span>
+                    <span>${t("access.view.alsoDeleteLevel", { name: removal.level.name })}</span>
                   </label>`
                 : null}`
           : ""}
-        confirmLabel=${confirming ? "Removing…" : "Remove"}
+        confirmLabel=${confirming ? t("access.view.removing") : t("access.view.remove")}
         destructive
         confirmDisabled=${confirming}
         cancelDisabled=${confirming}

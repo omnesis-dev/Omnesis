@@ -10,6 +10,7 @@
 
 import { html } from "htm/preact";
 import { useEffect, useRef } from "preact/hooks";
+import { t } from "../lib/i18n.js";
 
 /**
  * @param {object} props
@@ -20,7 +21,7 @@ import { useEffect, useRef } from "preact/hooks";
  * @param {boolean} [props.disabled]  holds every step while the flow is busy.
  */
 export function StepNav({ items, onSelect, disabled = false }) {
-  return html`<nav class="access-wizard-steps" aria-label="Progress">
+  return html`<nav class="access-wizard-steps" aria-label=${t("content.stepNav.progressAria")}>
     ${items.map((item, index) => html`<button type="button" key=${item.key}
         class=${item.current ? "is-current" : item.complete ? "is-complete" : ""}
         aria-current=${item.current ? "step" : undefined}

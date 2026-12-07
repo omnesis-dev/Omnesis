@@ -40,6 +40,7 @@ import {
 } from "../lib/cloud-relay-api.js";
 import { AccountConnect, ExistingAccountNotice } from "./remote-access/account-step.js";
 import { ACCOUNT_PAGE } from "./remote-access/manage.js";
+import { t, tRich } from "../lib/i18n.js";
 
 /**
  * The one state the page is in, from the gateway's status. Order matters: an
@@ -84,10 +85,8 @@ function displayUrl(safe) {
   return `${url.host}${url.pathname === "/" ? "" : url.pathname}`;
 }
 
-const TURN_OFF_TIP =
-  "Stops access from outside your home network. This gateway keeps its address and stays in your Omnesis account. You can turn it back on at any time.";
-const TURN_ON_TIP =
-  "Makes this gateway reachable from outside your home network again, at the same address.";
+const TURN_OFF_TIP = () => t("access.relay.turnOffTip");
+const TURN_ON_TIP = () => t("access.relay.turnOnTip");
 
 /**
  * A button with a tooltip: `title` for a pointer, and the same text as the
@@ -110,42 +109,42 @@ function Hero({ status, phase, busy, run }) {
   const copy = {
     connected: remoteReady
       ? {
-          title: html`Connected as <span class="relay-hostname">${hostname ?? "your gateway"}</span>`,
-          lede: "Your devices can reach this gateway from anywhere. Traffic is encrypted end to end, and the keys never leave this gateway.",
+          title: tRich("access.relay.connectedAs", { hostname: html`<span class="relay-hostname">${hostname ?? t("access.relay.yourGateway")}</span>` }),
+          lede: t("access.relay.connectedLede"),
         }
       : {
-          title: "Remote access isn't ready",
-          lede: "Your gateway is connected to the relay, but its public address isn't ready. Devices on your home network keep working.",
+          title: t("access.relay.notReadyTitle"),
+          lede: t("access.relay.notReadyLede"),
         },
     reconnecting: {
-      title: "Reconnecting…",
-      lede: "Devices on your home network keep working. Devices away from home reconnect when the connection returns.",
+      title: t("access.relay.reconnectingTitle"),
+      lede: t("access.relay.reconnectingLede"),
     },
     disconnected: {
-      title: "Disconnected",
+      title: t("access.relay.disconnectedTitle"),
       lede: status?.tunnel?.lastError
         ? relayError(status.tunnel.lastError)
-        : "Remote access dropped. Devices on your home network keep working.",
+        : t("access.relay.disconnectedLede"),
       action: html`<button
         type="button"
         class="btn-primary"
         disabled=${disabled || !status?.can?.reconnect}
         onClick=${() => run("reconnect")}
       >
-        ${busy === "reconnect" ? "Reconnecting…" : "Reconnect"}
+        ${busy === "reconnect" ? t("access.relay.reconnectingBtn") : t("access.relay.reconnectBtn")}
       </button>`,
     },
     off: {
-      title: "Remote access is off",
-      lede: "This gateway keeps its address. Turn remote access back on to reach it from anywhere.",
+      title: t("access.relay.offTitle"),
+      lede: t("access.relay.offLede"),
       action: html`<${TipButton}
         id="relay-turn-on-tip"
-        tip=${TURN_ON_TIP}
+        tip=${TURN_ON_TIP()}
         class="btn-primary"
         disabled=${disabled || !status?.can?.enable}
         onClick=${() => run("enable", {})}
       >
-        ${busy === "enable" ? "Turning on…" : "Turn on"}
+        ${busy === "enable" ? t("access.relay.turningOnBtn") : t("access.relay.turnOnBtn")}
       <//>`,
     },
   }[phase];
@@ -182,20 +181,20 @@ export function Waiting({ connect, busy, run }) {
           target="_blank"
           rel="noopener noreferrer"
           onClick=${(event) => openInConnectWindow(event, `${url}${OPENED_BY_PORTAL}`)}
-          >Open security check</a
+          >${t("access.relay.openSecurityCheck")}</a
         >`}
         <button type="button" class="relay-quiet" disabled=${Boolean(busy) && busy !== "refresh"} onClick=${() => run("connect/cancel", {})}>
-          ${busy === "connect/cancel" ? "Cancelling…" : "Cancel"}
+          ${busy === "connect/cancel" ? t("access.relay.cancellingBtn") : t("access.relay.cancelBtn")}
         </button>
       </div>
-      <p class="relay-hint">${url ? `Security check at ${new URL(url).host}. This page continues automatically once it finishes.` : "The security check link is unavailable. Cancel and try connecting again."}</p>
-      ${relayClock(connect.verification.expiresAt) && html`<p class="relay-hint">Complete by ${relayClock(connect.verification.expiresAt)}.</p>`}
+      <p class="relay-hint">${url ? t("access.relay.securityCheckAt", { host: new URL(url).host }) : t("access.relay.securityCheckUnavailable")}</p>
+      ${relayClock(connect.verification.expiresAt) && html`<p class="relay-hint">${t("access.relay.completeBy", { time: relayClock(connect.verification.expiresAt) })}</p>`}
     </div>`;
   }
   const authorizeUrl = relayHttpsUrl(connect.authorizeUrl);
   // Named for what the person chose: the relay's page opens on that choice.
   const signInLabel =
-    connect.intent === "create" ? "Create your Omnesis account" : "Sign in to your Omnesis account";
+    connect.intent === "create" ? t("access.relay.createAccount") : t("access.relay.signInAccount");
   const connectUrl = relayHttpsUrl(connect.connectUrl);
   // The relay's short address is only shown; the link itself stays on the relay's own page.
   const shownUrl = relayHttpsUrl(connect.connectShortUrl) ?? connectUrl;
@@ -225,7 +224,7 @@ export function Waiting({ connect, busy, run }) {
         disabled=${disabled}
         onClick=${() => run("connect/cancel", {})}
       >
-        ${busy === "connect/cancel" ? "Cancelling…" : "Cancel"}
+        ${busy === "connect/cancel" ? t("access.relay.cancellingBtn") : t("access.relay.cancelBtn")}
       </button>
     </div>
     ${
@@ -233,16 +232,16 @@ export function Waiting({ connect, busy, run }) {
       code &&
       html`<div class="relay-elsewhere">
         <p>
-          Or on another device, visit${" "}
+          ${t("access.relay.elsewherePrefix")}${" "}
           <a href=${connectUrl} target="_blank" rel="noopener noreferrer"
             >${displayUrl(shownUrl)}</a
-          >${" and enter"}
+          >${t("access.relay.elsewhereAndEnter")}
         </p>
         <p class="relay-code-line">
           <code class="relay-code">${code}</code>
-          <${CopyIconButton} text=${code} class="relay-copy" title="Copy code" />
+          <${CopyIconButton} text=${code} class="relay-copy" title=${t("access.relay.copyCodeTitle")} />
         </p>
-        ${expires && html`<p class="relay-hint">The code works until ${expires}.</p>`}
+        ${expires && html`<p class="relay-hint">${t("access.relay.codeWorksUntil", { time: expires })}</p>`}
       </div>`
     }
   </div>`;
@@ -266,7 +265,7 @@ function ManageAccountLink({ serviceUrl }) {
     target="_blank"
     rel="noopener noreferrer"
   >
-    Manage your account
+    ${t("access.relay.manageAccount")}
   </a>`;
 }
 
@@ -277,8 +276,8 @@ function ManageAccountLink({ serviceUrl }) {
  */
 /** Unlinking is confirmed first, in these words, wherever it is offered. */
 export const UNLINK_CONFIRM = {
-  title: "Unlink this gateway from your Omnesis account?",
-  body: "This gateway leaves your Omnesis account. It can no longer be reached from outside your home network, and devices can no longer join by signing in. Devices already paired keep working on your home network.",
+  get title() { return t("access.relay.unlinkTitle"); },
+  get body() { return t("access.relay.unlinkBody"); },
 };
 
 function Unlink({ operation, disabled, busy, run }) {
@@ -290,7 +289,7 @@ function Unlink({ operation, disabled, busy, run }) {
       disabled=${disabled}
       onClick=${() => setAsking(true)}
     >
-      Unlink this gateway
+      ${t("access.relay.unlinkTrigger")}
     </button>`;
   return html`<div class="relay-confirm" role="group" aria-labelledby="relay-unlink-title">
     <p class="relay-row-value" id="relay-unlink-title">${UNLINK_CONFIRM.title}</p>
@@ -305,10 +304,10 @@ function Unlink({ operation, disabled, busy, run }) {
           setAsking(false);
         }}
       >
-        ${busy === operation ? "Unlinking…" : "Unlink"}
+        ${busy === operation ? t("access.relay.unlinkingBtn") : t("access.relay.unlinkBtn")}
       </button>
       <button type="button" class="relay-quiet" disabled=${disabled} onClick=${() => setAsking(false)}>
-        Cancel
+        ${t("access.relay.cancelBtn")}
       </button>
     </div>
   </div>`;
@@ -318,12 +317,12 @@ function AccountRow({ status, busy, run }) {
   const account = status.account;
   const disabled = Boolean(busy) && busy !== "refresh";
   if (account?.activated || account?.configured || account?.linked || account?.pendingUnlink) {
-    return html`<${Row} label="This gateway">
+    return html`<${Row} label=${t("access.relay.thisGatewayRow")}>
       <p class="relay-row-value">
         ${
           account.linked
-            ? "This gateway is linked to your Omnesis account."
-            : "This gateway is not linked to an Omnesis account."
+            ? t("access.relay.accountLinked")
+            : t("access.relay.accountNotLinked")
         }
       </p>
       ${
@@ -331,8 +330,8 @@ function AccountRow({ status, busy, run }) {
         html`<p class="relay-hint">
           ${
             account.pendingUnlink
-              ? "Unlinked here. Your Omnesis account updates when the connection returns."
-              : "Link it to find this gateway when you sign in on a new device. QR pairing works without an account."
+              ? t("access.relay.pendingUnlinkHint")
+              : t("access.relay.linkHint")
           }
         </p>`
       }
@@ -347,7 +346,7 @@ function AccountRow({ status, busy, run }) {
             disabled=${disabled}
             onClick=${() => run("account/link")}
           >
-            Connect to your Omnesis account
+            ${t("access.relay.connectAccountBtn")}
           </button>`
         }
         ${
@@ -367,14 +366,14 @@ function AccountRow({ status, busy, run }) {
   const google = status.google;
   const linkOrigin = relayHttpsUrl(google.linkOrigin);
   const linkHere = !linkOrigin || new URL(linkOrigin).origin === window.location?.origin;
-  return html`<${Row} label="This gateway">
+  return html`<${Row} label=${t("access.relay.thisGatewayRow")}>
     <p class="relay-row-value">
-      ${google.linked ? "This gateway is linked with Google." : "This gateway is not linked with Google."}
+      ${google.linked ? t("access.relay.googleLinked") : t("access.relay.googleNotLinked")}
     </p>
     ${
       !google.linked &&
       html`<p class="relay-hint">
-        Connect with Google to find this gateway on your other devices. QR pairing works without it.
+        ${t("access.relay.googleHint")}
       </p>`
     }
     <div class="relay-actions relay-row-actions">
@@ -395,10 +394,10 @@ function AccountRow({ status, busy, run }) {
                 height="20"
                 alt=""
                 aria-hidden="true"
-              />Connect with Google
+              />${t("access.relay.connectWithGoogle")}
             </button>`
           : html`<a class="relay-link" href=${new URL("/portal/settings/account", linkOrigin).href}
-              >Connect with Google on the gateway's address</a
+              >${t("access.relay.connectGoogleOnGateway")}</a
             >`)
       }
       ${
@@ -431,7 +430,7 @@ function accountShown(status) {
 function AccountSection({ status, busy, run }) {
   if (!accountShown(status)) return null;
   return html`<section class="relay-section" aria-labelledby="relay-account-title">
-    <h3 class="relay-section-title" id="relay-account-title">Account</h3>
+    <h3 class="relay-section-title" id="relay-account-title">${t("access.relay.sectionAccount")}</h3>
     <div class="relay-rows">
       <${AccountRow} status=${status} busy=${busy} run=${run} />
     </div>
@@ -440,16 +439,15 @@ function AccountSection({ status, busy, run }) {
 
 /** One line on why the address cannot be used right now, or null once it is ready. */
 function addressState(status) {
-  if (!status.enabled) return "Not reachable while remote access is off.";
+  if (!status.enabled) return t("access.relay.addrOff");
   if (status.publicMcp.ready) return null;
   if (status.tunnel?.state !== "online")
-    return "Not reachable while this gateway is disconnected from the relay.";
-  if (status.publicMcp.lastError) return "This address does not answer right now.";
-  return "Checking that this address answers. This takes up to a minute after the gateway connects.";
+    return t("access.relay.addrDisconnected");
+  if (status.publicMcp.lastError) return t("access.relay.addrNoAnswer");
+  return t("access.relay.addrChecking");
 }
 
-const PORTAL_HINT =
-  "Your portal is now reachable at this link from anywhere, not only at home. A new browser asks you to sign in with your Omnesis account.";
+const PORTAL_HINT = () => t("access.relay.portalHint");
 
 /** This gateway's portal at its public address, which works away from home too. */
 function portalUrl(status) {
@@ -464,13 +462,13 @@ function RemoteAccess({ status, busy, run }) {
   const portal = address ? portalUrl(status) : null;
   const disabled = Boolean(busy) && busy !== "refresh";
   return html`<section class="relay-section" aria-labelledby="relay-remote-access-title">
-    <h3 class="relay-section-title" id="relay-remote-access-title">Remote access</h3>
+    <h3 class="relay-section-title" id="relay-remote-access-title">${t("access.relay.sectionRemoteAccess")}</h3>
     <div class="relay-rows">
       ${
         portal &&
         html`<${Row}
-          label="Portal"
-          action=${html`<${CopyIconButton} text=${portal} class="relay-copy" title="Copy portal link" />`}
+          label=${t("access.relay.rowPortal")}
+          action=${html`<${CopyIconButton} text=${portal} class="relay-copy" title=${t("access.relay.copyPortalTitle")} />`}
         >
           <p class="relay-row-value relay-portal">
             <a href=${portal} target="_blank" rel="noopener noreferrer">${displayUrl(portal)}</a>
@@ -478,65 +476,69 @@ function RemoteAccess({ status, busy, run }) {
           ${
             // Until the address answers, the line under the address says why.
             !addressHint &&
-            html`<p class="relay-hint">${PORTAL_HINT}</p>`
+            html`<p class="relay-hint">${PORTAL_HINT()}</p>`
           }
         <//>`
       }
       ${
         address &&
         html`<${Row}
-          label="Address"
-          action=${html`<${CopyIconButton} text=${address} class="relay-copy" title="Copy address" />`}
+          label=${t("access.relay.rowAddress")}
+          action=${html`<${CopyIconButton} text=${address} class="relay-copy" title=${t("access.relay.copyAddressTitle")} />`}
         >
           <p class="relay-row-value relay-mono relay-address">${address}</p>
           ${addressHint && html`<p class="relay-hint">${addressHint}</p>`}
         <//>`
       }
       <${Row}
-        label="Status"
+        label=${t("access.relay.rowStatus")}
         action=${
           // While it is off, the headline's own button turns it on.
           status.enabled &&
           html`<${TipButton}
             id="relay-turn-off-tip"
-            tip=${TURN_OFF_TIP}
+            tip=${TURN_OFF_TIP()}
             class="relay-quiet"
             disabled=${disabled || !status.can?.disable}
             onClick=${() => run("disable")}
           >
-            ${busy === "disable" ? "Turning off…" : "Turn off"}
+            ${busy === "disable" ? t("access.relay.turningOffBtn") : t("access.relay.turnOffBtn")}
           <//>`
         }
       >
-        <p class="relay-row-value">${status.enabled ? "On" : "Off"}</p>
+        <p class="relay-row-value">${status.enabled ? t("access.relay.statusOn") : t("access.relay.statusOff")}</p>
       <//>
     </div>
   </section>`;
 }
 
 /** Where a trusted sign-in came from, in the words `omnesis cloud trusted-sign-ins` uses. */
-const SIGN_IN_SOURCES = {
-  "link-page": "Used to connect this gateway",
-  approval: "Trusted when you approved a device",
-  "native-app": "Trusted when you approved a device that signed in in the app",
-  endorsed: "Added to your account later, vouched for by a sign-in trusted here",
-  countersigned: "Already on your account, vouched for by one of your passkeys",
-};
-const CONFIRMED_VIA = {
-  "gateway-origin": "Confirmed on this gateway",
-  "android-app": "Confirmed in the Android app",
-  "native-google-approval": "Confirmed when you approved a device",
-  "admin-app-google": "Confirmed from an Omnesis app",
-};
+function signInSources() {
+  return {
+    "link-page": t("access.relay.signInSource.linkPage"),
+    approval: t("access.relay.signInSource.approval"),
+    "native-app": t("access.relay.signInSource.nativeApp"),
+    endorsed: t("access.relay.signInSource.endorsed"),
+    countersigned: t("access.relay.signInSource.countersigned"),
+  };
+}
+function confirmedVia() {
+  return {
+    "gateway-origin": t("access.relay.confirmedVia.gatewayOrigin"),
+    "android-app": t("access.relay.confirmedVia.androidApp"),
+    "native-google-approval": t("access.relay.confirmedVia.nativeGoogleApproval"),
+    "admin-app-google": t("access.relay.confirmedVia.adminAppGoogle"),
+  };
+}
 
 /**
  * What a sign-in on record means for a new device here: confirmed (and how), a passkey the owner
  * can still use once on this gateway (`waiting`), or one whose devices wait.
  */
 function signInState(signIn, waiting) {
-  if (signIn.via) return CONFIRMED_VIA[signIn.via] ?? "Confirmed";
-  if (waiting) return "Waiting for you to use it once on this gateway";
-  return "Not confirmed on this gateway yet: devices that sign in with it wait for your OK";
+  if (signIn.via) return confirmedVia()[signIn.via] ?? t("access.relay.confirmed");
+  if (waiting) return t("access.relay.signInWaiting");
+  return t("access.relay.signInNotConfirmed");
 }
 
 /** The labels the Omnesis account page gives a passkey it adds, which already read as a name. */
@@ -549,10 +551,10 @@ const DEFAULT_PASSKEY_LABEL = /^Passkey(?: on (?:iPhone|iPad|Android|Mac|Windows
  * decides nothing.
  */
 function signInName(signIn) {
-  if (signIn.type !== "passkey") return "Google account";
+  if (signIn.type !== "passkey") return t("access.relay.googleAccount");
   const label = typeof signIn.label === "string" ? signIn.label.trim() : "";
-  if (!label) return "Passkey";
-  return DEFAULT_PASSKEY_LABEL.test(label) ? label : `Passkey “${label}”`;
+  if (!label) return t("access.relay.passkey");
+  return DEFAULT_PASSKEY_LABEL.test(label) ? label : t("access.relay.passkeyNamed", { label });
 }
 
 /** A day to show, or nothing for a time from before 2001, which is no real time. */
@@ -611,17 +613,17 @@ function SignInList({ enrollment, confirmable, actions, ready, busy, run, reques
             (day(other.addedAt) === day(signIn.addedAt) ||
               day(other.createdAt ?? other.addedAt) === added),
         );
-        const detail = [added && `added ${added}`, twin && `ending ${String(signIn.id).slice(-4)}`]
+        const detail = [added && t("access.relay.addedDate", { date: added }), twin && t("access.relay.endingId", { suffix: String(signIn.id).slice(-4) })]
           .filter(Boolean)
           .join(" · ");
         const source = signIn.source
-          ? (SIGN_IN_SOURCES[signIn.source] ?? "Source not recorded")
+          ? (signInSources()[signIn.source] ?? t("access.relay.sourceNotRecorded"))
           : undefined;
         const waiting = confirmable && signIn.type === "passkey" && !signIn.via;
         return html`<li class="relay-sign-in" key=${`${signIn.type}:${signIn.id}`}>
           <span
             class="relay-row-value"
-            title=${`${signIn.type === "passkey" ? "Passkey" : "Google account"} ${signIn.id}${day(signIn.addedAt) && `, on this gateway since ${day(signIn.addedAt)}`}`}
+            title=${`${signIn.type === "passkey" ? t("access.relay.passkey") : t("access.relay.googleAccount")} ${signIn.id}${day(signIn.addedAt) ? t("access.relay.onGatewaySince", { date: day(signIn.addedAt) }) : ""}`}
           >
             ${name}${detail && html`<span class="relay-hint">${` · ${detail}`}</span>`}
           </span>
@@ -661,7 +663,7 @@ function SignIns({ enrollment, reminder, onFinish, held, ...list }) {
   const hasSignIns = (enrollment.trustedSignIns ?? []).length + (enrollment.confirmedSignIns ?? []).length > 0;
   if (!showReminder && !hasSignIns) return null;
   return html`<section class="relay-section" aria-labelledby="relay-sign-ins-title">
-    <h3 class="relay-section-title" id="relay-sign-ins-title">Sign-ins on your account</h3>
+    <h3 class="relay-section-title" id="relay-sign-ins-title">${t("access.relay.sectionSignIns")}</h3>
     ${showReminder && html`<${SetupReminder} onFinish=${onFinish} />`}
     <${SignInList}
       enrollment=${enrollment}
@@ -675,7 +677,7 @@ function Skeleton() {
   return html`<section
     class="relay-hero relay-hero-plain relay-skeleton"
     aria-busy="true"
-    aria-label="Loading your Omnesis account"
+    aria-label=${t("access.relay.loadingAria")}
   >
     <div class="relay-hero-text">
       <span class="relay-skeleton-line relay-skeleton-title"></span>
@@ -783,10 +785,10 @@ export function RelayView({
       <section class="relay-hero">
         <${Dot} tone="danger" />
         <div class="relay-hero-text">
-          <h2 class="relay-headline">Couldn't load your Omnesis account</h2>
-          <p class="relay-lede" role="alert">${error || "Check the connection and try again."}</p>
+          <h2 class="relay-headline">${t("access.relay.loadErrorTitle")}</h2>
+          <p class="relay-lede" role="alert">${error || t("access.relay.loadErrorDefault")}</p>
           <div class="relay-actions relay-hero-action">
-            <button type="button" class="btn-secondary" onClick=${() => run()}>Try again</button>
+            <button type="button" class="btn-secondary" onClick=${() => run()}>${t("access.relay.tryAgain")}</button>
           </div>
         </div>
       </section>
@@ -814,19 +816,18 @@ export function RelayView({
         <section class="relay-hero relay-hero-plain">
           <div class="relay-hero-text">
             ${phase === "unavailable"
-              ? html`<h2 class="relay-headline">The Omnesis relay isn't available</h2>
+              ? html`<h2 class="relay-headline">${t("access.relay.unavailableTitle")}</h2>
                   <p class="relay-lede">
                     ${status.serviceError
                       ? relayError(status.serviceError)
-                      : "This installation is not set up for Omnesis accounts. Direct connections and QR pairing keep working."}
+                      : t("access.relay.unavailableLede")}
                   </p>`
-              : html`<h2 class="relay-headline">The Omnesis relay needs an Omnesis account</h2>
+              : html`<h2 class="relay-headline">${t("access.relay.needsAccountTitle")}</h2>
                   <p class="relay-lede">
-                    Once this gateway is linked to your account, the relay can reach it from any network,
-                    with nothing to install.
+                    ${t("access.relay.needsAccountLede")}
                   </p>
                   <div class="relay-actions relay-hero-action">
-                    <button type="button" class="btn-secondary" onClick=${() => navigate(ACCOUNT_PAGE)}>Set up your account</button>
+                    <button type="button" class="btn-secondary" onClick=${() => navigate(ACCOUNT_PAGE)}>${t("access.relay.setupAccountBtn")}</button>
                   </div>`}
           </div>
         </section>
@@ -864,17 +865,13 @@ export function RelayView({
     ${
       status.notice === "account-deleted" &&
       html`<p role="status" class="relay-notice">
-        Your Omnesis account was deleted, so this gateway is no longer linked to it and has no
-        address outside your home network. Devices already paired keep working at home. You can
-        link this gateway to another account.
+        ${t("access.relay.accountDeletedNotice")}
       </p>`
     }
     ${
       status.notice === "gateway-removed" &&
       html`<p role="status" class="relay-notice">
-        This gateway was unlinked from your Omnesis account on the account page, so it has no
-        address outside your home network. Nothing on it was deleted, and devices already paired
-        keep working at home. Connect it again to reach it from anywhere.
+        ${t("access.relay.gatewayRemovedNotice")}
       </p>`
     }
     ${!established && problemBox}

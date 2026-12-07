@@ -12,6 +12,7 @@ import { buildBuiltinTools, UnsupportedSearchFilterError } from "@omnesis/agent"
 import { docRefSchema, type ToolResult } from "@omnesis/core";
 import { DirectMcpService, DIRECT_MCP_TOOL_NAMES } from "../../agent/direct-mcp.js";
 import { recordMcpToolInvocationAudit } from "../../access/store.js";
+import { AccessAuthorityChangedError } from "../../access/service.js";
 import { runSchemaSetup } from "../../data/schema.js";
 import {
   ANSWER_MCP_COMBINED_INSTRUCTIONS,
@@ -2453,5 +2454,207 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
     const recovered = await connect(app, directToken);
     closeables.push(recovered.client, recovered.transport);
     expect(recovered.client.getInstructions()).toContain("Recovered fictional catalogue.");
+  });
+
+  describe("create_watch for a watch that exists, whatever happens after", () => {
+    const COMPILING = {
+      status: "compiling" as const,
+      requestId: "fictional-request-1",
+      watchId: "watch-compiling",
+    };
+
+    async function createWith(
+      options: Parameters<typeof appFixture>[1],
+      userAgent?: string,
+    ): Promise<{
+      result: Awaited<ReturnType<Client["callTool"]>>;
+      instructions: string;
+      recordMcpToolInvocation: ReturnType<typeof appFixture>["recordMcpToolInvocation"];
+    }> {
+      const built = appFixture(service(), options);
+      closeables.push(built.runtime);
+      const { client, transport } = await connect(
+        built.app,
+        watchesToken,
+        "2026-07-28",
+        DECLARES_EVENTS,
+        userAgent,
+      );
+      closeables.push(client, transport);
+      const result = await client.callTool({
+        name: "create_watch",
+        arguments: { condition: "A fictional invoice arrives.", requestId: "fictional-request-1" },
+      });
+      return {
+        result,
+        instructions: client.getInstructions() ?? "",
+        recordMcpToolInvocation: built.recordMcpToolInvocation,
+      };
+    }
+
+    it("answers with the compiling watch when the bearer expired while the create ran", async () => {
+      // The production failure: a create waits on its compile, the
+      // connection's short-lived access token expires meanwhile, and the
+      // ledger's live-authority check then refused the already-made watch's
+      // answer with a generic error, unlogged and unrecorded.
+      const { result, recordMcpToolInvocation } = await createWith({
+        connectionWatches: { start: async () => COMPILING } as unknown as ConnectionWatchService,
+        recordMcpToolInvocation: async (input) => {
+          if (input.requireActiveAuthority) throw new AccessAuthorityChangedError();
+        },
+      });
+
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      expect(result.structuredContent).toEqual(COMPILING);
+      expect(JSON.stringify(result.content)).toContain("Watch watch-compiling is compiling.");
+      expect(recordMcpToolInvocation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tool: "create_watch",
+          outcome: "ok",
+          requireActiveAuthority: false,
+          subject: { watchId: "watch-compiling", compiling: true },
+        }),
+      );
+    });
+
+    it("answers with the watch, and logs, when its call cannot be recorded at all", async () => {
+      const { result } = await createWith({
+        connectionWatches: { start: async () => COMPILING } as unknown as ConnectionWatchService,
+        recordMcpToolInvocation: async () => {
+          throw new Error("Fictional ledger outage.");
+        },
+      });
+
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({ watchId: "watch-compiling" });
+    });
+
+    it("records an unexpected failure before any watch exists as a failed call", async () => {
+      const { result, recordMcpToolInvocation } = await createWith({
+        connectionWatches: {
+          start: async () => {
+            throw new Error("Fictional writer failure.");
+          },
+        } as unknown as ConnectionWatchService,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).not.toContain("Fictional writer failure.");
+      expect(recordMcpToolInvocation).toHaveBeenCalledWith(
+        expect.objectContaining({ tool: "create_watch", outcome: "failed" }),
+      );
+    });
+
+    it("still releases a delivery ticket only while the call's authority holds", async () => {
+      const built = appFixture(service(), {
+        connectionWatches: {
+          issueTicket: async (_caller: unknown, watchId: string) => ({
+            watchId,
+            ticket: `omtk_${"d".repeat(43)}`,
+            cursor: "c1_1_fictional",
+          }),
+        } as unknown as ConnectionWatchService,
+        recordMcpToolInvocation: async (input) => {
+          if (input.requireActiveAuthority) throw new AccessAuthorityChangedError();
+        },
+      });
+      closeables.push(built.runtime);
+      const { client, transport } = await connect(
+        built.app,
+        watchesToken,
+        "2026-07-28",
+        undefined,
+        "claude-code/2.1.334 (external, cli)",
+      );
+      closeables.push(client, transport);
+      const result = await client.callTool({
+        name: "get_watch_ticket",
+        arguments: { watchId: "watch-7" },
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).not.toContain("omtk_");
+    });
+
+    it("tells any client to follow the compile with get_watch, and only the plugin's session that its plugin follows it", async () => {
+      const generic = await createWith({
+        connectionWatches: { start: async () => COMPILING } as unknown as ConnectionWatchService,
+      });
+      const genericText = JSON.stringify(generic.result.content);
+      expect(genericText).toContain("get_watch");
+      expect(genericText).toContain("one to several minutes");
+      expect(genericText).not.toContain("plugin");
+      expect(generic.instructions).toContain("Check it with get_watch about once a minute");
+      expect(generic.instructions).not.toContain("plugin follows");
+      expect(generic.instructions).not.toContain("omnesis watches wait");
+
+      const plugin = await createWith(
+        {
+          connectionWatches: {
+            start: async () => COMPILING,
+          } as unknown as ConnectionWatchService,
+        },
+        "claude-code/2.1.334 (external, cli)",
+      );
+      expect(JSON.stringify(plugin.result.content)).toContain(
+        "The plugin follows compilation and approval automatically",
+      );
+      expect(plugin.instructions).toContain("the plugin follows its lifecycle");
+      expect(plugin.instructions).toContain("omnesis watches wait");
+    });
+  });
+
+  describe("a watch request the service cannot honour as asked", () => {
+    async function pauseFailingWith(error: ConnectionWatchError) {
+      const built = appFixture(service(), {
+        connectionWatches: {
+          setPaused: async () => {
+            throw error;
+          },
+        } as unknown as ConnectionWatchService,
+      });
+      closeables.push(built.runtime);
+      const { client, transport } = await connect(
+        built.app,
+        watchesToken,
+        "2026-07-28",
+        DECLARES_EVENTS,
+      );
+      closeables.push(client, transport);
+      return client.callTool({
+        name: "update_watch",
+        arguments: { watchId: "watch-fictional", paused: true },
+      });
+    }
+
+    it("tells the agent why, in the service's own sentence", async () => {
+      const result = await pauseFailingWith(
+        new ConnectionWatchError("conflict", "Only an approved watch can be paused or resumed."),
+      );
+      expect(result.isError).toBe(true);
+      const text = JSON.stringify(result.content);
+      expect(text).toContain("Only an approved watch can be paused or resumed.");
+      expect(text).not.toContain("requestId");
+    });
+
+    it("keeps the request id sentence for a request id that names another watch", async () => {
+      const result = await pauseFailingWith(
+        new ConnectionWatchError(
+          "request_conflict",
+          "This request id already names a different watch.",
+        ),
+      );
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(
+        "This requestId already names a different watch. Use a new requestId.",
+      );
+    });
+
+    it("says a watch still compiling cannot change yet", async () => {
+      const result = await pauseFailingWith(
+        new ConnectionWatchError("compiling", "This watch is still compiling."),
+      );
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("This watch is still compiling");
+    });
   });
 });

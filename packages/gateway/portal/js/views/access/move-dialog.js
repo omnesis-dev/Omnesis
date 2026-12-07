@@ -8,6 +8,7 @@
 // level creates one that copies the permissions the connection has now.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
 
 import { Modal } from "../../components/modal.js";
@@ -57,11 +58,11 @@ export function MoveConnectionDialog({ entry, levels, overview, busy = false, er
       : { levelId: chosen.id, expectedLevelRevision: chosen.revision });
   };
 
-  return html`<${Modal} open title="Move to another access level" subtitle=${entry.name} onClose=${busy ? () => {} : onClose}>
+  return html`<${Modal} open title=${t("access.move.title")} subtitle=${entry.name} onClose=${busy ? () => {} : onClose}>
     <form class="access-dialog-form" onSubmit=${submit}>
       <p class="access-dialog-note">${LEVEL_HELPER}</p>
       <fieldset class="access-choice-list" disabled=${busy}>
-        <legend class="sr-only">${`Access level for ${entry.name}`}</legend>
+        <legend class="sr-only">${t("access.move.legend", { name: entry.name })}</legend>
         ${others.map((level) => html`<${LevelChoice}
           key=${level.id}
           radioName=${radioName}
@@ -82,15 +83,15 @@ export function MoveConnectionDialog({ entry, levels, overview, busy = false, er
         />
       </fieldset>
       ${chosen
-        ? html`<p class="access-dialog-note">${`${entry.name} will get the permissions of ${chosen.name}.`}</p>`
+        ? html`<p class="access-dialog-note">${t("access.move.willGet", { name: entry.name, level: chosen.name })}</p>`
         : null}
       ${selected === NEW_LEVEL
-        ? html`<p class="access-dialog-note">${`“${entry.name}” will keep its current permissions on the new access level.`}</p>`
+        ? html`<p class="access-dialog-note">${t("access.move.willKeep", { name: entry.name })}</p>`
         : null}
       ${error ? html`<p class="access-error" role="alert">${error}</p>` : null}
       <div class="access-dialog-actions">
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${onClose}>Cancel</button>
-        <button type="submit" class="btn-primary" disabled=${busy || !ready}>${busy ? "Moving…" : "Move"}</button>
+        <button type="button" class="btn-secondary" disabled=${busy} onClick=${onClose}>${t("access.move.cancel")}</button>
+        <button type="submit" class="btn-primary" disabled=${busy || !ready}>${busy ? t("access.move.moving") : t("access.move.move")}</button>
       </div>
     </form>
   </${Modal}>`;

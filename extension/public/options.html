@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Omnesis — Browser settings</title>
+    <title data-i18n="chrome.options.docTitle">Omnesis — Browser settings</title>
     <link rel="stylesheet" href="ui.css" />
   </head>
   <body class="options-page">
@@ -12,57 +12,85 @@
         <img class="brand-logo" src="icons/icon-128.png" alt="" />
         <div>
           <div class="brand-title">Omnesis</div>
-          <div class="brand-sub">Browser capture</div>
+          <div class="brand-sub" data-i18n="chrome.brandSub">Browser capture</div>
         </div>
       </header>
 
-      <h1 id="options-title" class="page-title">Connect to Omnesis</h1>
-      <p id="options-description" class="page-description">
+      <h1 id="options-title" class="page-title" data-i18n="chrome.options.titleConnect">
+        Connect to Omnesis
+      </h1>
+      <p id="options-description" class="page-description" data-i18n="chrome.options.descConnect">
         Create a Browser extension pairing code in Settings → Devices on your gateway.
       </p>
 
       <p id="setup-gateway" class="setup-destination" hidden></p>
       <aside id="tailscale-guidance" class="connection-guidance" hidden>
-        <h2>Using Tailscale?</h2>
+        <h2 data-i18n="chrome.options.tailscaleTitle">Using Tailscale?</h2>
         <p>
-          This looks like a Tailscale address. For a private gateway, install or open Tailscale on
-          this computer and connect to the same Tailscale network as your gateway. Then try again
-          with the same pairing code.
-          <a href="https://tailscale.com/download" target="_blank" rel="noreferrer"
+          <span data-i18n="chrome.options.tailscaleP1"
+            >This looks like a Tailscale address. For a private gateway, install or open Tailscale
+            on this computer and connect to the same Tailscale network as your gateway. Then try
+            again with the same pairing code.</span
+          >
+          <a
+            href="https://tailscale.com/download"
+            target="_blank"
+            rel="noreferrer"
+            data-i18n="chrome.options.tailscaleInstall"
             >Install Tailscale</a
           >.
         </p>
-        <p>
+        <p data-i18n="chrome.options.tailscaleP2">
           If it still fails, check that the gateway is online and that Chrome trusts its HTTPS
           certificate.
         </p>
       </aside>
 
       <div id="paired" class="paired" style="display: none">
-        <p class="ok-line">Connected to <strong id="paired-gateway"></strong></p>
-        <p class="muted">Browser capture only</p>
+        <p class="ok-line">
+          <span data-i18n="chrome.options.connectedToPrefix">Connected to </span
+          ><strong id="paired-gateway"></strong>
+        </p>
+        <p class="muted" data-i18n="chrome.options.captureOnly">Browser capture only</p>
         <details class="connection-permissions">
-          <summary>Connection details</summary>
-          <p class="hint">Capture scope: <span id="paired-scopes"></span></p>
+          <summary data-i18n="chrome.popup.connectionDetails">Connection details</summary>
+          <p class="hint">
+            <span data-i18n="chrome.options.captureScopePrefix">Capture scope: </span
+            ><span id="paired-scopes"></span>
+          </p>
         </details>
         <div id="capture-permission-missing" class="status status-error" hidden>
-          <p>Chrome is not allowing Omnesis to watch HTTPS pages.</p>
-          <button id="grant-capture-permission" type="button">Grant HTTPS page access</button>
+          <p data-i18n="chrome.options.chromeNotWatching">
+            Chrome is not allowing Omnesis to watch HTTPS pages.
+          </p>
+          <button id="grant-capture-permission" type="button" data-i18n="chrome.options.grantHttps">
+            Grant HTTPS page access
+          </button>
         </div>
-        <button id="unpair" class="secondary" type="button">Unpair</button>
+        <button id="unpair" class="secondary" type="button" data-i18n="chrome.options.unpair">
+          Unpair
+        </button>
       </div>
 
       <div id="onboarding-connect">
-        <section class="manual-connection" aria-label="Connect with a pairing code">
+        <section
+          class="manual-connection"
+          data-i18n-attr="aria-label:chrome.options.connectManualAria"
+          aria-label="Connect with a pairing code"
+        >
           <form id="pair-form">
             <details class="pairing-help">
-              <summary>Where to get a pairing code</summary>
+              <summary data-i18n="chrome.options.wherePairingCode">
+                Where to get a pairing code
+              </summary>
               <p class="hint">
-                Create one in your gateway’s portal or run
+                <span data-i18n="chrome.options.wherePairingCodePrefix"
+                  >Create one in your gateway’s portal or run
+                </span>
                 <code>omnesis devices pair --kind browser</code>.
               </p>
             </details>
-            <label for="gateway-url">Gateway URL</label>
+            <label for="gateway-url" data-i18n="chrome.options.gatewayUrlLabel">Gateway URL</label>
             <input
               id="gateway-url"
               type="text"
@@ -71,94 +99,143 @@
               placeholder="https://gateway.example.ts.net:7600"
               required
             />
-            <p class="hint">
+            <p class="hint" data-i18n="chrome.options.gatewayUrlHint">
               Use a browser-trusted HTTPS hostname. IP addresses and untrusted certificates are not
               supported.
             </p>
 
-            <label for="pairing-code">Pairing code</label>
+            <label for="pairing-code" data-i18n="chrome.options.pairingCodeLabel"
+              >Pairing code</label
+            >
             <input
               id="pairing-code"
               type="text"
               autocomplete="off"
+              data-i18n-attr="placeholder:chrome.options.pairingCodePlaceholder"
               placeholder="10-character code"
               required
             />
 
-            <button id="pair-submit" type="submit">Continue</button>
+            <button id="pair-submit" type="submit" data-i18n="chrome.options.continue">
+              Continue
+            </button>
           </form>
         </section>
 
-        <section id="account-pairing" aria-label="Connect with an Omnesis account">
-          <h2>Have an Omnesis account?</h2>
-          <p class="hint">Accounts are invite-only. Sign in with Google or a passkey.</p>
-          <button id="account-sign-in" class="secondary" type="button">Sign in to Omnesis</button>
+        <section
+          id="account-pairing"
+          data-i18n-attr="aria-label:chrome.options.connectAccountAria"
+          aria-label="Connect with an Omnesis account"
+        >
+          <h2 data-i18n="chrome.options.haveAccount">Have an Omnesis account?</h2>
+          <p class="hint" data-i18n="chrome.options.accountHint">
+            Accounts are invite-only. Sign in with Google or a passkey.
+          </p>
+          <button
+            id="account-sign-in"
+            class="secondary"
+            type="button"
+            data-i18n="chrome.options.signIn"
+          >
+            Sign in to Omnesis
+          </button>
 
           <p id="account-status" class="status" role="status" aria-live="polite" hidden></p>
           <div id="account-gateways" hidden>
-            <h2>Choose your gateway</h2>
+            <h2 data-i18n="chrome.options.chooseGateway">Choose your gateway</h2>
             <div id="account-gateway-list" class="account-gateway-list"></div>
           </div>
           <div id="account-verification" class="status status-info" hidden>
-            <p>
+            <p data-i18n="chrome.options.verifyDevicePrompt">
               Open Omnesis on a device you already use and approve this browser only if its code
               matches:
             </p>
             <p id="account-verification-code" class="account-verification-code"></p>
-            <p id="account-verification-state">Waiting for your approval…</p>
-            <button id="account-confirm" type="button" hidden>Codes match — continue</button>
+            <p id="account-verification-state" data-i18n="chrome.options.waitingApproval">
+              Waiting for your approval…
+            </p>
+            <button id="account-confirm" type="button" data-i18n="chrome.options.codesMatch" hidden>
+              Codes match — continue
+            </button>
           </div>
-          <button id="account-cancel" class="secondary" type="button" hidden>Cancel sign-in</button>
-          <p class="hint setup-lifecycle">Keep this tab open until setup is complete.</p>
+          <button
+            id="account-cancel"
+            class="secondary"
+            type="button"
+            data-i18n="chrome.options.cancelSignIn"
+            hidden
+          >
+            Cancel sign-in
+          </button>
+          <p class="hint setup-lifecycle" data-i18n="chrome.options.keepTabOpen">
+            Keep this tab open until setup is complete.
+          </p>
         </section>
       </div>
 
       <form id="capture-setup-form" hidden>
-        <label for="profile-label">Chrome profile name</label>
+        <label for="profile-label" data-i18n="chrome.options.profileLabelInput"
+          >Chrome profile name</label
+        >
         <input
           id="profile-label"
           type="text"
           autocomplete="off"
           maxlength="120"
+          data-i18n-attr="placeholder:chrome.options.profilePlaceholder"
           placeholder="Personal"
           form="capture-setup-form"
           required
         />
-        <p class="hint">
+        <p class="hint" data-i18n="chrome.options.profileHint">
           Use the name shown in Chrome’s profile menu. It identifies this profile’s captures.
         </p>
-        <button id="save-profile-label" class="secondary" type="button" hidden>
+        <button
+          id="save-profile-label"
+          class="secondary"
+          type="button"
+          data-i18n="chrome.options.saveProfileName"
+          hidden
+        >
           Save profile name
         </button>
-        <div id="profile-label-missing" class="status status-error" hidden>
+        <div
+          id="profile-label-missing"
+          class="status status-error"
+          data-i18n="chrome.options.profileMissing"
+          hidden
+        >
           Add this Chrome profile's name so new captures include a human-readable profile label.
         </div>
 
         <div id="capture-disclosure" class="settings-section">
           <div class="capture-disclosure">
-            <h2>Browser capture</h2>
-            <p>
+            <h2 data-i18n="chrome.options.disclosureTitle">Browser capture</h2>
+            <p data-i18n="chrome.options.disclosureP1">
               Omnesis captures the readable content, URL and title of HTTPS pages you read, along
               with visit times, focused dwell time and this Chrome profile’s name. This can include
               pages you’re signed in to. Captures go only to the gateway you choose.
             </p>
-            <p>
+            <p data-i18n="chrome.options.disclosureP2">
               Page screenshots are off unless enabled in Settings. When enabled, they save the
               visible part of each captured page without redaction.
             </p>
             <p>
-              Incognito windows, sign-in pages and excluded sites are never captured. You can pause
-              capture, exclude sites or unpair at any time.
+              <span data-i18n="chrome.options.disclosureP3Prefix"
+                >Incognito windows, sign-in pages and excluded sites are never captured. You can
+                pause capture, exclude sites or unpair at any time.</span
+              >
               <a
                 href="https://omnesis.dev/browser-extension-privacy-policy"
                 target="_blank"
                 rel="noreferrer"
+                data-i18n="chrome.options.privacyPolicy"
                 >Privacy policy</a
               >.
             </p>
             <details class="capture-details">
-              <summary>Storage and privacy</summary>
-              <p>
+              <summary data-i18n="chrome.options.storageSummary">Storage and privacy</summary>
+              <p data-i18n="chrome.options.storageBody">
                 Capture starts after a page stays focused for at least five seconds. Captures wait
                 in a bounded local retry queue. The gateway credential, stable browser device ID,
                 queue and recent delivery status are stored locally in this Chrome profile. Capture
@@ -168,20 +245,33 @@
             </details>
             <label class="consent" for="capture-consent">
               <input id="capture-consent" type="checkbox" form="capture-setup-form" required />
-              I understand and want to start browser capture.
+              <span data-i18n="chrome.options.captureConsent"
+                >I understand and want to start browser capture.</span
+              >
             </label>
           </div>
         </div>
 
         <div id="capture-setup-actions" class="btn-row setup-actions">
-          <button id="capture-start" type="submit">Start capturing</button>
-          <button id="setup-back" class="secondary" type="button">Back</button>
+          <button id="capture-start" type="submit" data-i18n="chrome.options.startCapturing">
+            Start capturing
+          </button>
+          <button id="setup-back" class="secondary" type="button" data-i18n="chrome.options.back">
+            Back
+          </button>
         </div>
       </form>
 
       <div id="unpaired-capture-access" class="status status-info" hidden>
-        <p>Chrome page access is still granted, but capture is inactive while unpaired.</p>
-        <button id="revoke-capture-access" class="secondary" type="button">
+        <p data-i18n="chrome.options.unpairedAccessWarn">
+          Chrome page access is still granted, but capture is inactive while unpaired.
+        </p>
+        <button
+          id="revoke-capture-access"
+          class="secondary"
+          type="button"
+          data-i18n="chrome.options.removeHttpsAccess"
+        >
           Remove HTTPS page access
         </button>
       </div>
@@ -190,13 +280,13 @@
     </main>
 
     <main id="settings-exclusions" class="card" hidden>
-      <h2>Excluded sites</h2>
-      <p class="muted">
+      <h2 data-i18n="chrome.options.excludedSitesTitle">Excluded sites</h2>
+      <p class="muted" data-i18n="chrome.options.excludedSitesDesc">
         These sites are never captured. Subdomains are included, and exclusions apply to every
         browser connected to this gateway.
       </p>
       <form id="exclusion-form" hidden>
-        <label for="exclusion-input">Add a domain</label>
+        <label for="exclusion-input" data-i18n="chrome.options.addDomainLabel">Add a domain</label>
         <input
           id="exclusion-input"
           type="text"
@@ -206,16 +296,20 @@
         />
         <label class="consent" for="exclusion-purge">
           <input id="exclusion-purge" type="checkbox" />
-          Also delete the pages already captured from this domain
+          <span data-i18n="chrome.options.exclusionPurge"
+            >Also delete the pages already captured from this domain</span
+          >
         </label>
-        <button type="submit">Exclude domain</button>
+        <button type="submit" data-i18n="chrome.options.excludeDomainBtn">Exclude domain</button>
       </form>
       <ul id="exclusions" class="exclusions"></ul>
-      <p id="exclusions-empty" class="hint">No domains excluded yet.</p>
+      <p id="exclusions-empty" class="hint" data-i18n="chrome.options.exclusionsEmpty">
+        No domains excluded yet.
+      </p>
 
       <section class="settings-section" aria-labelledby="screenshots-title">
-        <h2 id="screenshots-title">Page screenshots</h2>
-        <p class="muted">
+        <h2 id="screenshots-title" data-i18n="chrome.options.screenshotsTitle">Page screenshots</h2>
+        <p class="muted" data-i18n="chrome.options.screenshotsDesc">
           When this is on, every browser paired to your gateway also saves a screenshot of the
           visible part of each page it captures, and Omnesis shows it as the page's preview.
           Screenshots are not redacted the way captured text is: whatever the page shows on screen
@@ -225,9 +319,15 @@
         </p>
         <label class="consent" for="screenshots-toggle">
           <input id="screenshots-toggle" type="checkbox" disabled />
-          Save a screenshot of each page
+          <span data-i18n="chrome.popup.screenshotsLabel">Save a screenshot of each page</span>
         </label>
-        <button id="allow-screenshots" class="secondary" type="button" hidden>
+        <button
+          id="allow-screenshots"
+          class="secondary"
+          type="button"
+          data-i18n="chrome.options.allowScreenshotsBrowser"
+          hidden
+        >
           Allow screenshots in this browser
         </button>
         <p id="screenshots-hint" class="hint"></p>
@@ -235,7 +335,7 @@
     </main>
 
     <div id="notes-entry" class="controls" hidden>
-      <button id="tell-omnesis" type="button">Tell Omnesis</button>
+      <button id="tell-omnesis" type="button" data-i18n="chrome.tellOmnesis">Tell Omnesis</button>
       <p id="notes-entry-hint" class="hint" role="status"></p>
     </div>
     <script type="module" src="options.js"></script>

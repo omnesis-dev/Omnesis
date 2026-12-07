@@ -29,6 +29,7 @@ import {
 } from "../../api.js";
 import { CopyBlock } from "../../components/copy-button.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
+import { t } from "../../lib/i18n.js";
 import { errorMessage, timestamp } from "../access/shared.js";
 
 /** The address a Claude task is fired at, as a placeholder. */
@@ -39,43 +40,43 @@ export function watchHookFacts(hook) {
   if (!hook) return [];
   const facts = [];
   if (hook.awaitingOwner) {
-    facts.push("Supplied by the agent; it receives nothing until you confirm it.");
+    facts.push(t("content.watches.hook.awaitingOwnerFact"));
   } else if (hook.suspended) {
-    facts.push("Suspended after a day of failed deliveries. Save it again to resume.");
+    facts.push(t("content.watches.hook.suspendedFact"));
   }
   if (!hook.awaitingOwner) {
-    facts.push(hook.lastDeliveryAt ? `Last delivery ${timestamp(hook.lastDeliveryAt)}` : "Nothing delivered yet");
+    facts.push(hook.lastDeliveryAt ? t("content.watches.hook.lastDeliveryFact", { date: timestamp(hook.lastDeliveryAt) }) : t("content.watches.hook.nothingDeliveredFact"));
   }
-  if (hook.lastError) facts.push(`Last error: ${hook.lastError}`);
-  if (hook.previousSecretSigning) facts.push("The previous secret also signs until a day after it was replaced.");
+  if (hook.lastError) facts.push(t("content.watches.hook.lastErrorFact", { error: hook.lastError }));
+  if (hook.previousSecretSigning) facts.push(t("content.watches.hook.prevSecretFact"));
   return facts;
 }
 
 /** The hook's name in a sentence: the task's trigger id, or the webhook's host. */
 export function watchHookName(hook) {
-  return hook?.format === "claude_task" ? `the Claude task ${hook.triggerId}` : `the webhook at ${hook?.host}`;
+  return hook?.format === "claude_task" ? t("content.watches.hook.nameClaudeTask", { id: hook.triggerId }) : t("content.watches.hook.nameWebhook", { host: hook?.host });
 }
 
 /** What one test's result says. */
 export function watchHookTestMessage(hook, result) {
   if (!result) return "";
   const name = watchHookName(hook);
-  if (result.delivered) return `Test accepted by ${name}.`;
-  const why = result.status ? `it answered HTTP ${result.status}` : (result.failure ?? "it could not be reached").replaceAll("_", " ");
-  return `Test not accepted by ${name}: ${why}.`;
+  if (result.delivered) return t("content.watches.hook.testAccepted", { name });
+  const why = result.status ? t("content.watches.hook.testHttpStatus", { status: result.status }) : (result.failure ? result.failure.replaceAll("_", " ") : t("content.watches.hook.testUnreachable"));
+  return t("content.watches.hook.testRejected", { name, why });
 }
 
 /** The name of the connection allowed to ask, or of the watch's own when the hook names none. */
 export function askConnectionName(hook, choices) {
-  if (!hook?.askGrantId) return "this watch's connection";
-  return choices.find((choice) => choice.grantId === hook.askGrantId)?.name ?? "a connection that is no longer connected";
+  if (!hook?.askGrantId) return t("content.watches.hook.thisWatchConnectionLower");
+  return choices.find((choice) => choice.grantId === hook.askGrantId)?.name ?? t("content.watches.hook.disconnectedConnection");
 }
 
 function AskConnectionSelect({ id, choices, value, onChange, disabled }) {
   return html`<label class="watch-hook-field" for=${id}>
-    <span>Connection that may ask Omnesis about each firing</span>
+    <span>${t("content.watches.approval.askConnectionLabel")}</span>
     <select id=${id} value=${value} disabled=${disabled} onChange=${(event) => onChange(event.currentTarget.value)}>
-      <option value="">This watch's connection</option>
+      <option value="">${t("content.watches.approval.thisWatchConnection")}</option>
       ${choices.map((choice) => html`<option key=${choice.grantId} value=${choice.grantId}>${choice.name}</option>`)}
     </select>
   </label>`;
@@ -149,31 +150,31 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
       setToken("");
       if (saved?.secret) setSecret(saved.secret);
       return "";
-    }, "The hook could not be saved.");
+    }, t("content.watches.hook.saveError"));
 
   const rotate = () =>
     run(async () => {
       const rotated = await rotateWatchHookSecret(watchId);
       setSecret(rotated?.secret ?? "");
-      return "The hook has a new signing secret. The previous one keeps signing for a day.";
-    }, "The secret could not be replaced.");
+      return t("content.watches.hook.rotatedNotice");
+    }, t("content.watches.hook.rotateError"));
 
   const confirm = () =>
     run(async () => {
       await confirmWatchHook(watchId, askGrantId);
       return "";
-    }, "The task could not be confirmed.");
+    }, t("content.watches.hook.confirmError"));
 
   const sendTest = (hook) =>
-    run(async () => watchHookTestMessage(hook, (await testWatchHook(watchId))?.result), "The test could not be sent.");
+    run(async () => watchHookTestMessage(hook, (await testWatchHook(watchId))?.result), t("content.watches.hook.sendTestError"));
 
   const remove = () =>
     run(async () => {
       setConfirmRemove(false);
       setSecret("");
       await removeWatchHook(watchId);
-      return "The hook is removed. Firings take the watch's other routes again.";
-    }, "The hook could not be removed.");
+      return t("content.watches.hook.removedNotice");
+    }, t("content.watches.hook.removeError"));
 
   if (!state.loaded || !state.available) return null;
   const { hook, askConnections } = state;
@@ -196,18 +197,18 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
     }}
   >
     <fieldset class="watch-hook-formats" disabled=${busy}>
-      <legend>Format</legend>
+      <legend>${t("content.watches.hook.formatLegend")}</legend>
       <label>
         <input type="radio" name=${`watch-hook-format-${watchId}`} checked=${format === "signed"} onChange=${() => setFormat("signed")} />
-        Signed webhook
+        ${t("content.watches.hook.formatSigned")}
       </label>
       <label>
         <input type="radio" name=${`watch-hook-format-${watchId}`} checked=${format === "claude_task"} onChange=${() => setFormat("claude_task")} />
-        Claude scheduled task
+        ${t("content.watches.hook.formatClaudeTask")}
       </label>
     </fieldset>
     <label class="watch-hook-field">
-      <span>${format === "signed" ? "Address" : "API trigger address"}</span>
+      <span>${format === "signed" ? t("content.watches.hook.addressLabel") : t("content.watches.hook.triggerAddressLabel")}</span>
       <input
         type="url"
         inputmode="url"
@@ -221,7 +222,7 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
     </label>
     ${format === "claude_task"
       ? html`<label class="watch-hook-field">
-            <span>API token</span>
+            <span>${t("content.watches.hook.apiTokenLabel")}</span>
             <input
               type="password"
               autocomplete="off"
@@ -239,17 +240,15 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
             disabled=${busy}
           />
           <p class="watch-hook-note">
-            The task is told the watch and firing ids only. To learn what the watch saw, it calls
-            ask_omnesis with the firing id through the connection chosen here.
+            ${t("content.watches.hook.claudeTaskNote")}
           </p>`
       : html`<p class="watch-hook-note">
-          Each firing is a Standard Webhooks POST signed with a secret shown once after saving. A
-          private or Tailscale address may use plain http.
+          ${t("content.watches.hook.signedNote")}
         </p>`}
     <div class="watch-hook-actions">
-      <button type="submit" class="btn-secondary" disabled=${busy || !ready}>${hook ? "Save" : "Deliver here"}</button>
+      <button type="submit" class="btn-secondary" disabled=${busy || !ready}>${hook ? t("content.watches.hook.save") : t("content.watches.hook.deliverHere")}</button>
       ${hook || editing
-        ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setEditing(false)}>Cancel</button>`
+        ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setEditing(false)}>${t("content.watches.hook.cancel")}</button>`
         : null}
     </div>
   </form>`;
@@ -260,7 +259,7 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
         None. Firings can also go to an address of yours: a signed webhook or a Claude scheduled task.
       </p>
       <div class="watch-hook-actions">
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => startEditing(null)}>Deliver to a URL…</button>
+        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => startEditing(null)}>${t("content.watches.hook.deliverToUrlEllipsis")}</button>
       </div>`;
   } else if (editing) {
     body = form;
@@ -274,23 +273,23 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
         disabled=${busy}
       />
       <div class="watch-hook-actions">
-        <button type="button" class="btn-primary" disabled=${busy} onClick=${confirm}>Confirm task</button>
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmRemove(true)}>Remove</button>
+        <button type="button" class="btn-primary" disabled=${busy} onClick=${confirm}>${t("content.watches.hook.confirmTask")}</button>
+        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmRemove(true)}>${t("content.watches.hook.remove")}</button>
       </div>`;
   } else {
     body = html`<p class="watch-hook-facts">${watchHookFacts(hook).join(" · ")}</p>
       ${hook.format === "claude_task"
-        ? html`<p class="watch-hook-facts">${`Asks Omnesis through ${askConnectionName(hook, askConnections)}.`}</p>`
+        ? html`<p class="watch-hook-facts">${t("content.watches.hook.asksThrough", { name: askConnectionName(hook, askConnections) })}</p>`
         : null}
       <div class="watch-hook-actions">
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => sendTest(hook)}>Send test</button>
+        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => sendTest(hook)}>${t("content.watches.delivery.sendTest")}</button>
         <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => startEditing(hook)}>
-          ${hook.suspended ? "Resume or change…" : "Change…"}
+          ${hook.suspended ? t("content.watches.hook.resumeOrChange") : t("content.watches.hook.change")}
         </button>
         ${hook.format === "signed"
-          ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${rotate}>New secret</button>`
+          ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${rotate}>${t("content.watches.hook.newSecret")}</button>`
           : null}
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmRemove(true)}>Remove</button>
+        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmRemove(true)}>${t("content.watches.hook.remove")}</button>
       </div>`;
   }
 
@@ -306,18 +305,18 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
     ${body}
     ${secret
       ? html`<div class="watch-hook-secret" role="status">
-          <p><strong>Signing secret.</strong> Give it to the receiver now: it is not shown again. The receiver checks each firing's Standard Webhooks signature with it.</p>
-          <${CopyBlock} text=${secret} title="Copy the signing secret" />
-          <button type="button" class="btn-secondary" onClick=${() => setSecret("")}>Done</button>
+          <p><strong>${t("content.watches.hook.secretTitle")}</strong>${t("content.watches.hook.secretBody")}</p>
+          <${CopyBlock} text=${secret} title=${t("content.watches.hook.copySecretTitle")} />
+          <button type="button" class="btn-secondary" onClick=${() => setSecret("")}>${t("content.watches.hook.done")}</button>
         </div>`
       : null}
     ${notice && html`<p class="access-notice" role="status">${notice}</p>`}
     ${error && html`<p class="access-error" role="alert">${error}</p>`}
     <${ConfirmModal}
       open=${confirmRemove}
-      title="Remove this watch's hook?"
-      body=${html`<p>Its firings take the watch's other routes again${hook?.format === "signed" ? ", and the receiver's signing secret stops working" : ""}.</p>`}
-      confirmLabel="Remove hook"
+      title=${t("content.watches.hook.removeModalTitle")}
+      body=${html`<p>${t("content.watches.hook.removeModalPrefix")}${hook?.format === "signed" ? t("content.watches.hook.removeModalSignedSuffix") : ""}.</p>`}
+      confirmLabel=${t("content.watches.hook.removeModalBtn")}
       destructive
       onConfirm=${remove}
       onCancel=${() => setConfirmRemove(false)}

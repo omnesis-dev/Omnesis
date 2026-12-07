@@ -12,14 +12,15 @@ import { html } from "htm/preact";
 import { useState } from "preact/hooks";
 import { CloudPairingRequests } from "./cloud-pairing-requests.js";
 import { TailscaleJoinRequests } from "./tailscale-join-requests.js";
+import { t } from "../lib/i18n.js";
 
 export function WaitingDevices({ tailscaleEmbed = false }) {
   const [cloudCount, setCloudCount] = useState(0);
   const [tailscaleCount, setTailscaleCount] = useState(0);
   // Nothing waiting is the normal case: with no card, error or notice inside, the
   // section is empty and takes no room.
-  return html`<section class="cloud-pairing-requests" aria-label="Devices waiting for your OK">
-    ${cloudCount + tailscaleCount > 0 && html`<h2 class="devices-group-title">Waiting for your OK</h2>`}
+  return html`<section class="cloud-pairing-requests" aria-label=${t("access.waiting.ariaLabel")}>
+    ${cloudCount + tailscaleCount > 0 && html`<h2 class="devices-group-title">${t("access.waiting.title")}</h2>`}
     <${CloudPairingRequests} onCount=${setCloudCount} />
     ${tailscaleEmbed && html`<${TailscaleJoinRequests} onCount=${setTailscaleCount} />`}
   </section>`;

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 import { sourceIcon, sourceLabel, docTypeLabel } from "../lib/format.js";
 
 export function FacetPanel({ results, onFilter }) {
@@ -24,7 +25,7 @@ export function FacetPanel({ results, onFilter }) {
   return html`
     <div class="facets-sidebar">
       <div class="facet-section">
-        <div class="facet-title">By Type</div>
+        <div class="facet-title">${t("content.facets.byType")}</div>
         ${typeFacets.map(([type, count]) => html`
           <div class="facet-item" onClick=${() => onFilter("type", type)}>
             <span>${docTypeLabel(type)}</span>
@@ -33,7 +34,7 @@ export function FacetPanel({ results, onFilter }) {
         `)}
       </div>
       <div class="facet-section">
-        <div class="facet-title">By Source</div>
+        <div class="facet-title">${t("content.facets.bySource")}</div>
         ${sourceFacets.map(([src, count]) => html`
           <div class="facet-item" onClick=${() => onFilter("source", src)}>
             <span>${sourceIcon(src)} ${sourceLabel(src)}</span>

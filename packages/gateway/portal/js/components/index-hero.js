@@ -8,6 +8,7 @@
 import { html } from "htm/preact";
 import { useEffect, useId, useRef } from "preact/hooks";
 import { IndexerWarmingCard } from "./indexer-warming-card.js";
+import { t, tRich } from "../lib/i18n.js";
 
 function fmtNumber(n) {
   if (n == null) return "—";
@@ -27,9 +28,9 @@ function fmtDateShort(iso) {
 function fmtTimeAgo(iso) {
   if (!iso) return "—";
   const ms = Date.now() - new Date(iso).getTime();
-  if (ms < 60_000) return `${Math.floor(ms / 1000)}s ago`;
-  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ago`;
-  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h ago`;
+  if (ms < 60_000) return t("content.indexHero.secondsAgo", { n: Math.floor(ms / 1000) });
+  if (ms < 3_600_000) return t("content.indexHero.minutesAgo", { n: Math.floor(ms / 60_000) });
+  if (ms < 86_400_000) return t("content.indexHero.hoursAgo", { n: Math.floor(ms / 3_600_000) });
   return fmtDateShort(iso);
 }
 
@@ -68,7 +69,7 @@ export function DiskUsageStat({ readout }) {
   if (readout.stores.length === 0) {
     return html`
       <span class="overview-stat">
-        <strong>${fmtBytes(readout.totalBytes)}</strong> on disk
+        ${tRich("content.indexHero.onDisk", { bytes: html`<strong>${fmtBytes(readout.totalBytes)}</strong>` })}
       </span>
     `;
   }
@@ -79,7 +80,7 @@ export function DiskUsageStat({ readout }) {
       aria-describedby=${popoverId}
       onKeyDown=${(e) => e.key === "Escape" && e.currentTarget.blur()}
     >
-      <strong>${fmtBytes(readout.totalBytes)}</strong> on disk
+      ${tRich("content.indexHero.onDisk", { bytes: html`<strong>${fmtBytes(readout.totalBytes)}</strong>` })}
       <span class="overview-disk-popover" id=${popoverId} role="tooltip">
         ${readout.stores.map((store) => html`
           <span class="overview-disk-row" key=${store.id}>
@@ -91,7 +92,7 @@ export function DiskUsageStat({ readout }) {
           </span>
         `)}
         <span class="overview-disk-row overview-disk-total">
-          <span class="overview-disk-label">Total</span>
+          <span class="overview-disk-label">${t("content.indexHero.total")}</span>
           <span class="overview-disk-value">${fmtBytes(readout.totalBytes)}</span>
         </span>
       </span>
@@ -107,9 +108,9 @@ const ETA_WINDOW_MS = 5 * 60_000;
 const ETA_MAX_SAMPLES = 200;
 
 function fmtDuration(ms) {
-  if (ms <= 0) return "< 1m";
+  if (ms <= 0) return t("content.indexHero.lessThan1m");
   const mins = Math.floor(ms / 60_000);
-  if (mins < 1) return "< 1m";
+  if (mins < 1) return t("content.indexHero.lessThan1m");
   if (mins < 60) return `~${mins}m`;
   const hours = Math.floor(mins / 60);
   const remMins = mins % 60;
@@ -146,12 +147,12 @@ function useIndexerEta(totalIndexed, totalDocs) {
   if (totalIndexed == null || totalDocs == null || totalIndexed >= totalDocs) return null;
 
   const samples = samplesRef.current;
-  if (samples.length < 2) return "estimating…";
+  if (samples.length < 2) return t("content.indexHero.estimating");
 
   const oldest = samples[0];
   const newest = samples[samples.length - 1];
   const elapsed = newest.ts - oldest.ts;
-  if (elapsed < 4000) return "estimating…";
+  if (elapsed < 4000) return t("content.indexHero.estimating");
 
   const progress = newest.indexed - oldest.indexed;
   if (progress <= 0) {
@@ -159,7 +160,7 @@ function useIndexerEta(totalIndexed, totalDocs) {
       const remaining = totalDocs - newest.indexed;
       return fmtDuration(remaining / lastRateRef.current);
     }
-    return "estimating…";
+    return t("content.indexHero.estimating");
   }
 
   const rate = progress / elapsed;
@@ -196,11 +197,11 @@ export function OverviewBar({ stats, summary }) {
       <div class="overview-bar tone-partial">
         <div class="overview-pill">
           <span class="overview-pill-dot"></span>
-          <span class="overview-pill-text">STARTING</span>
+          <span class="overview-pill-text">${t("content.indexHero.pillStarting")}</span>
         </div>
         <div class="overview-stats">
           <span class="overview-stat overview-stat-muted">
-            Indexer worker is loading the embedding model…
+            ${t("content.indexHero.loadingModel")}
           </span>
         </div>
       </div>
@@ -226,8 +227,8 @@ export function OverviewBar({ stats, summary }) {
 
   const tone = state === "disabled" ? "off" : isComplete ? "ok" : "partial";
   const pillText = state === "disabled"
-    ? "INDEXER OFF"
-    : isComplete ? "UP TO DATE" : "INDEXING";
+    ? t("content.indexHero.pillOff")
+    : isComplete ? t("content.indexHero.pillUpToDate") : t("content.indexHero.pillIndexing");
 
   // Prefer the gateway's server-computed ETA: it tracks a rolling
   // docs/sec rate across the worker's lifetime, so it's available on the
@@ -250,44 +251,44 @@ export function OverviewBar({ stats, summary }) {
         <span class="overview-pill-dot"></span>
         <span class="overview-pill-text">${pillText}</span>
         ${state !== "disabled" && html`<span class="overview-pill-pct">${pct}%</span>`}
-        ${eta && !isComplete && html`<span class="overview-pill-eta">ETA ${eta}</span>`}
+        ${eta && !isComplete && html`<span class="overview-pill-eta">${t("content.indexHero.eta", { eta })}</span>`}
       </div>
       <div class="overview-stats">
         <span class="overview-stat">
-          <strong>${fmtNumber(summary?.totalSources)}</strong> sources
+          ${tRich("content.indexHero.statSources", { count: html`<strong>${fmtNumber(summary?.totalSources)}</strong>` })}
         </span>
         ${summary?.syncing > 0 && html`
           <span class="overview-stat overview-stat-syncing">
-            <span class="overview-stat-dot"></span><strong>${summary.syncing}</strong> syncing
+            <span class="overview-stat-dot"></span>${tRich("content.indexHero.statSyncing", { count: html`<strong>${summary.syncing}</strong>` })}
           </span>
         `}
         ${summary?.errors > 0 && html`
           <span class="overview-stat overview-stat-error">
-            <strong>${summary.errors}</strong> ${summary.errors === 1 ? "error" : "errors"}
+            ${tRich("content.indexHero.statErrors", { count: html`<strong>${summary.errors}</strong>`, noun: t(summary.errors === 1 ? "content.indexHero.errorSingular" : "content.indexHero.errorPlural") })}
           </span>
         `}
         <span class="overview-stat">
-          <strong>${fmtNumber(totalDocs)}</strong> docs${indexedOrErrored < totalDocs ? html` <span class="overview-stat-sub">(${fmtNumber(totalIndexed)} indexed)</span>` : ""}
+          ${tRich("content.indexHero.statDocs", { count: html`<strong>${fmtNumber(totalDocs)}</strong>` })}${indexedOrErrored < totalDocs ? html` <span class="overview-stat-sub">${t("content.indexHero.statIndexedSub", { count: fmtNumber(totalIndexed) })}</span>` : ""}
         </span>
         <span class="overview-stat">
-          <strong>${fmtNumber(totalChunks)}</strong> chunks
+          ${tRich("content.indexHero.statChunks", { count: html`<strong>${fmtNumber(totalChunks)}</strong>` })}
         </span>
         ${stats.totalDegraded > 0 && html`
           <span
             class="overview-stat overview-stat-muted"
-            title="Documents indexed with some chunks truncated to fit the embedder's token window or dropped because they were unembeddable"
+            title=${t("content.indexHero.degradedTitle")}
           >
-            <strong>${fmtNumber(stats.totalDegraded)}</strong> degraded${(stats.totalTruncatedChunks > 0 || stats.totalDroppedChunks > 0) ? html` <span class="overview-stat-sub">(${fmtNumber(stats.totalTruncatedChunks)} truncated, ${fmtNumber(stats.totalDroppedChunks)} dropped)</span>` : ""}
+            ${tRich("content.indexHero.statDegraded", { count: html`<strong>${fmtNumber(stats.totalDegraded)}</strong>` })}${(stats.totalTruncatedChunks > 0 || stats.totalDroppedChunks > 0) ? html` <span class="overview-stat-sub">${t("content.indexHero.statDegradedSub", { truncated: fmtNumber(stats.totalTruncatedChunks), dropped: fmtNumber(stats.totalDroppedChunks) })}</span>` : ""}
           </span>
         `}
         <${DiskUsageStat} readout=${diskUsageReadout(summary)} />
         <span class="overview-stat overview-stat-muted">
-          last indexed <strong>${fmtTimeAgo(stats.watermark)}</strong>
+          ${tRich("content.indexHero.lastIndexed", { when: html`<strong>${fmtTimeAgo(stats.watermark)}</strong>` })}
         </span>
       </div>
       ${stats.model && html`
         <div class="overview-model">
-          <span class="overview-model-label">Embedding model</span>
+          <span class="overview-model-label">${t("content.indexHero.embeddingModel")}</span>
           <code class="overview-model-path">${stats.model.name}</code>
         </div>
       `}

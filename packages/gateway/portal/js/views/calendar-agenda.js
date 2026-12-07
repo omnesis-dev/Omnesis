@@ -5,6 +5,7 @@ import { html } from "htm/preact";
 import { sourceIconUrl } from "../lib/format.js";
 import { MOMENT_KINDS, kindMeta } from "../lib/time-index-labels.js";
 import { TimeIndexPills } from "../components/time-index-pills.js";
+import { t } from "../lib/i18n.js";
 import {
   formatTime,
   dayKeyInTimeZone,
@@ -63,7 +64,7 @@ export function CalendarEntryRow({
           ${time && html`<span>${time}</span>`}
           ${!mention && icon && html`<img class="source-icon" src=${icon} alt="" />`}
           ${!mention && ids.length > 0 &&
-          html`<span title="Linked supporting documents">▤ ${ids.length}</span>`}
+          html`<span title=${t("content.calendarAgenda.linkedDocsTitle")}>▤ ${ids.length}</span>`}
         </span>`}
       </span>
     </button>
@@ -73,12 +74,12 @@ export function CalendarEntryRow({
 
 export function CalendarFilters({ preferences, onChange }) {
   return html`<div class="calendar-filters">
-    <div class="calendar-origin-filters" role="group" aria-label="Filter by origin">
+    <div class="calendar-origin-filters" role="group" aria-label=${t("content.calendarAgenda.filterAria")}>
       ${[
-        { value: "all", label: "All" },
-        { value: "projection", label: "Source" },
-        { value: "annotation", label: "Agent" },
-        { value: "mention", label: "Mentions" },
+        { value: "all", label: t("content.calendarAgenda.originAll") },
+        { value: "projection", label: t("content.calendarAgenda.originSource") },
+        { value: "annotation", label: t("content.calendarAgenda.originAgent") },
+        { value: "mention", label: t("content.calendarAgenda.originMentions") },
       ].map(
         (item) =>
           html`<button
@@ -126,15 +127,13 @@ export function MentionSection({
   const deadlineCount = entries.filter((entry) => entry.kind === "deadline").length;
   return html`<details key=${`${id}-${expanded}`} class="calendar-mentions" open=${expanded}>
     <summary>
-      Date mentions <span>${entries.length}</span>
+      ${t("content.calendarAgenda.mentionsSummary")} <span>${entries.length}</span>
       ${deadlineCount > 0 &&
       html`<span class="calendar-possible-deadlines"
-        >${deadlineCount} possible deadline${deadlineCount === 1 ? "" : "s"}</span
+        >${t("content.calendarAgenda.possibleDeadlines", { count: deadlineCount, noun: t(deadlineCount === 1 ? "content.calendarAgenda.deadlineSingular" : "content.calendarAgenda.deadlinePlural") })}</span
       >`}
     </summary>
-    <p class="debug-sub">
-      Dates found in document text; they may not describe an event or an obligation.
-    </p>
+    <p class="debug-sub">${t("content.calendarAgenda.mentionsHint")}</p>
     <div class="calendar-mention-documents">
       ${groups.map((group) => {
         const doc = documents[group.documentId];
@@ -182,28 +181,28 @@ export function DaySection({
     <header>
       <span class="calendar-day-number">${day.getDate()}</span>
       <span>${day.toLocaleDateString([], { weekday: "short", month: "short" })}</span>
-      ${key === today && html`<span class="calendar-today-label">Today</span>`}
+      ${key === today && html`<span class="calendar-today-label">${t("content.calendarAgenda.todayLabel")}</span>`}
     </header>
     <div class="calendar-day-entries">
       ${entries.length === 0
         ? null
         : html`
             <${EntryGroup}
-              label="Timed"
+              label=${t("content.calendarAgenda.groupTimed")}
               entries=${groups.timed}
               documents=${documents}
               timeZone=${timeZone}
               onOpen=${onOpen}
             />
             <${EntryGroup}
-              label="All day & due"
+              label=${t("content.calendarAgenda.groupAllDay")}
               entries=${groups.allDay}
               documents=${documents}
               timeZone=${timeZone}
               onOpen=${onOpen}
             />
             <${EntryGroup}
-              label="Activities & visits"
+              label=${t("content.calendarAgenda.groupActivity")}
               entries=${groups.activity}
               documents=${documents}
               timeZone=${timeZone}
@@ -225,7 +224,7 @@ export function DaySection({
 export function MonthGrid({ days, anchor, byDay, selectedDay, onSelectDay }) {
   return html`<div class="calendar-month-wrap">
     <div class="calendar-weekdays">
-      ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => html`<span>${day}</span>`)}
+      ${["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((k) => html`<span>${t(`content.calendarAgenda.${k}`)}</span>`)}
     </div>
     <div class="calendar-month-grid">
       ${days.map((day) => {
@@ -237,7 +236,7 @@ export function MonthGrid({ days, anchor, byDay, selectedDay, onSelectDay }) {
           type="button"
           class=${`calendar-month-day${day.getMonth() !== anchor.getMonth() ? " outside" : ""}${key === selectedDay ? " selected" : ""}${key === localDayKey(new Date()) ? " today" : ""}`}
           onClick=${() => onSelectDay(key)}
-          aria-label=${`${day.toLocaleDateString()}, ${facts.length} records and interpretations, ${mentions} date mentions`}
+          aria-label=${t("content.calendarAgenda.monthDayAria", { date: day.toLocaleDateString(), facts: facts.length, mentions })}
         >
           <span class="calendar-month-number">${day.getDate()}</span>
           <span class="calendar-month-marks"

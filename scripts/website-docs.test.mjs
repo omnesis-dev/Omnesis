@@ -40,6 +40,15 @@ const blogPages = readdirSync(BLOG).filter((f) => f.endsWith(".html"));
 const blogHtml = Object.fromEntries(
   blogPages.map((f) => [`blog/${f}`, readFileSync(join(BLOG, f), "utf8")]),
 );
+// Translated pages live under a language folder (`website/it/`), each with its
+// landing page and optionally a docs landing page.
+const localizedHtml = Object.fromEntries(
+  readdirSync(WEBSITE, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && /^[a-z]{2}$/.test(d.name))
+    .flatMap((d) => ["", "docs/"].map((sub) => `/${d.name}/${sub}`))
+    .filter((route) => existsSync(join(WEBSITE, route, "index.html")))
+    .map((route) => [route, readFileSync(join(WEBSITE, route, "index.html"), "utf8")]),
+);
 const sharedChromePages = [
   ...docPages,
   "../mobile-privacy-policy.html",
@@ -709,6 +718,7 @@ describe("website hosting", () => {
         .map((f) => (f === "index.html" ? "/" : `/${f.replace(".html", "")}`)),
       ...docPages.map(slug),
       ...blogPages.map((f) => (f === "index.html" ? "/blog/" : `/blog/${f.replace(".html", "")}`)),
+      ...Object.keys(localizedHtml),
     ];
     expect([...listed].sort()).toEqual([...pages].sort());
     const indexable = Object.entries(publicHtml).filter(([f]) => f !== "404.html");
@@ -716,6 +726,7 @@ describe("website hosting", () => {
       ...indexable.map(([, p]) => p),
       ...docPages.map((f) => html[f]),
       ...Object.values(blogHtml),
+      ...Object.values(localizedHtml),
     ]) {
       expect(page).not.toMatch(/<meta[^>]*name="robots"[^>]*noindex/);
     }

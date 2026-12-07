@@ -7,17 +7,18 @@ import { TimeIndexPills } from "../components/time-index-pills.js";
 import { CALENDAR_KINDS, ORIGIN_LABELS } from "../lib/time-index-labels.js";
 import { DevAnnotateButton } from "../components/dev-annotate-button.js";
 import { sourceIconUrl } from "../lib/format.js";
+import { t } from "../lib/i18n.js";
 import {
   calendarDateLabel,
   evidenceDocumentIds,
 } from "./calendar-model.js";
 
 const PRECISION_LABELS = {
-  instant: "Exact time",
-  day: "Calendar day",
-  month: "Month",
-  year: "Year",
-  range: "Date range",
+  get instant() { return t("content.calendarDetail.precisionInstant"); },
+  get day() { return t("content.calendarDetail.precisionDay"); },
+  get month() { return t("content.calendarDetail.precisionMonth"); },
+  get year() { return t("content.calendarDetail.precisionYear"); },
+  get range() { return t("content.calendarDetail.precisionRange"); },
 };
 
 export function evidenceSourceId(document) {
@@ -31,17 +32,17 @@ function EvidenceLink({ evidence }) {
     ${icon
       ? html`<img class="source-icon" src=${icon} alt="" />`
       : html`<span class="calendar-evidence-fallback" aria-hidden="true">▤</span>`}
-    <span>${doc?.title ?? "Open supporting document"}</span>
+    <span>${doc?.title ?? t("content.calendarDetail.openSupportingDoc")}</span>
   </a>`;
 }
 
 function whyHere(entry, timeZone) {
   const date = calendarDateLabel(entry, timeZone);
   if (entry.origin === "mention") {
-    return `This document contains a date expression resolved to ${date}. It may not describe an event or an obligation.`;
+    return t("content.calendarDetail.whyMention", { date });
   }
   if (entry.origin === "annotation") {
-    return `The agent recorded this interpretation for ${date}. Check the supporting information to understand its basis.`;
+    return t("content.calendarDetail.whyAnnotation", { date });
   }
   return null;
 }
@@ -78,7 +79,7 @@ export function CalendarEntryDetail({
             : new Date(entry.start).toLocaleString([], { timeZone })
         }</span>
         <span>${PRECISION_LABELS[entry.precision] ?? entry.precision}</span>
-        ${entry.allDay && html`<span>${entry.origin === "mention" ? "Date only" : "All day"}</span>`}
+        ${entry.allDay && html`<span>${entry.origin === "mention" ? t("content.calendarDetail.dateOnly") : t("content.calendarDetail.allDay")}</span>`}
         <span>${entry.status}</span>
         ${
           developer &&
@@ -88,7 +89,7 @@ export function CalendarEntryDetail({
             developer=${true}
           />`
         }
-        <button type="button" class="modal-close calendar-detail-close" aria-label="Close" onClick=${onClose}>✕</button>
+        <button type="button" class="modal-close calendar-detail-close" aria-label=${t("content.calendarDetail.closeLabel")} onClick=${onClose}>✕</button>
       </div>
       ${showProvenance && html`<section class="calendar-provenance">
         ${entry.origin === "annotation"
@@ -99,17 +100,17 @@ export function CalendarEntryDetail({
           : entry.origin === "projection" ? html`<p class="calendar-record-label">${entry.label}</p>` : null}
         ${entry.origin !== "projection" && html`<p>${whyHere(entry, timeZone)}</p>`}
         ${mention && html`<blockquote class="calendar-mentioned-quote">${mention.text}</blockquote>`}
-        ${mention?.relative && html`<p class="debug-sub">This relative expression was resolved using the document's own date, rather than today's date.</p>`}
+        ${mention?.relative && html`<p class="debug-sub">${t("content.calendarDetail.relativeResolvedNote")}</p>`}
         ${annotation?.rationale && annotation.rationale !== entry.label && html`<p>${annotation.rationale}</p>`}
       </section>`}
-      ${annotation?.confidence != null && html`<p class="debug-sub">Agent confidence: ${Math.round(annotation.confidence * 100)}%</p>`}
+      ${annotation?.confidence != null && html`<p class="debug-sub">${t("content.calendarDetail.agentConfidence", { pct: Math.round(annotation.confidence * 100) })}</p>`}
       ${
         evidence.length > 0
           ? html`<section>
               <h3>
                 ${entry.origin === "mention"
-                  ? "Document containing this phrase"
-                  : "Supporting documents"}
+                  ? t("content.calendarDetail.docContainingPhrase")
+                  : t("content.calendarDetail.supportingDocsHeading")}
               </h3>
               <div class="calendar-evidence-list">
                 ${evidence.map(
@@ -128,21 +129,17 @@ export function CalendarEntryDetail({
                 )}
               </div>
               ${evidenceLoading &&
-              html`<p class="debug-sub" role="status">Loading supporting passages…</p>`}
+              html`<p class="debug-sub" role="status">${t("content.calendarDetail.loadingPassages")}</p>`}
               ${evidenceError &&
-              html`<p class="debug-sub" role="status">
-                Supporting passages could not be loaded. You can still open the documents above.
-              </p>`}
+              html`<p class="debug-sub" role="status">${t("content.calendarDetail.passagesLoadError")}</p>`}
             </section>`
-          : html`<p class="debug-sub">No supporting document is linked to this entry.</p>`
+          : html`<p class="debug-sub">${t("content.calendarDetail.noSupportingDoc")}</p>`
       }
       ${
         relatedEntries.length > 0 &&
         html`<section class="calendar-related-entries">
-          <h3>Related entries</h3>
-          <p class="debug-sub">
-            Explicitly linked source records and agent interpretations. Entries stay separate.
-          </p>
+          <h3>${t("content.calendarDetail.relatedEntriesHeading")}</h3>
+          <p class="debug-sub">${t("content.calendarDetail.relatedHint")}</p>
           ${relatedEntries.map(
             (related) =>
               html`<button

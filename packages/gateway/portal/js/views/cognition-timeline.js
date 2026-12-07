@@ -38,6 +38,7 @@
  */
 
 import { html } from "htm/preact";
+import { t, tRich } from "../lib/i18n.js";
 
 /**
  * The bands drawn in the chart: the lane's own population.
@@ -57,42 +58,42 @@ import { html } from "htm/preact";
 const CHART_BANDS = [
   {
     key: "reviewed",
-    label: "Reviewed",
+    get label() { return t("debug.timeline.bandReviewed"); },
     color: "var(--success)",
-    hint: "The lane read these and recorded what it found.",
+    get hint() { return t("debug.timeline.hintReviewed"); },
   },
   {
     key: "gated",
-    label: "Skipped by the decision model",
+    get label() { return t("debug.timeline.bandGated"); },
     color: "var(--type-event)",
-    hint: "The decision model judged these not worth a background-agent run, so they are covered without the agent reading them.",
+    get hint() { return t("debug.timeline.hintGated"); },
   },
   {
     key: "failed",
-    label: "Given up on",
+    get label() { return t("debug.timeline.bandFailed"); },
     color: "var(--danger)",
-    hint: "Repeated failures exhausted the retries. These are permanently skipped.",
+    get hint() { return t("debug.timeline.hintFailed"); },
   },
   {
     key: "owed",
-    label: "Still to read",
+    get label() { return t("debug.timeline.bandOwed"); },
     color: "var(--accent)",
-    hint: "A date still ahead was found in these, which is what makes a document worth reading — the lane just has not reached them yet.",
+    get hint() { return t("debug.timeline.hintOwed"); },
   },
   {
     key: "unscanned",
-    label: "Not looked at yet",
+    get label() { return t("debug.timeline.bandUnscanned"); },
     color: "var(--warning)",
-    hint: "Date extraction has not run on these, so it is not yet known whether they are worth reading.",
+    get hint() { return t("debug.timeline.hintUnscanned"); },
   },
 ];
 
 /** Shown in the legend only — see the note on CHART_BANDS. */
 const DISCARDED_BAND = {
   key: "discarded",
-  label: "Nothing ahead",
+  get label() { return t("debug.timeline.bandDiscarded"); },
   color: "var(--border)",
-  hint: "Scanned, and carrying no date still in the future. Not the lane's business — and usually the great majority of a corpus, which is why a library of 170,000 documents leaves a backlog of a few thousand.",
+  get hint() { return t("debug.timeline.hintDiscarded"); },
 };
 
 const LEGEND_BANDS = [...CHART_BANDS, DISCARDED_BAND];
@@ -160,7 +161,7 @@ export function frontierMonth(months) {
 
 function pretty(month) {
   const [y, mo] = String(month).split("-");
-  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((m) => t(`content.knowledge.month${m}`));
   return `${names[Number(mo) - 1] ?? mo} ${y}`;
 }
 
@@ -187,7 +188,7 @@ function MonthColumn({ m }) {
   const height = total > 0 ? 100 : 0;
   const title = [
     pretty(m.month),
-    `${fmt(monthCorpusTotal(m))} documents`,
+    t("debug.timeline.documentsCount", { count: fmt(monthCorpusTotal(m)) }),
     ...LEGEND_BANDS.filter((b) => (m[b.key] ?? 0) > 0).map((b) => `${b.label}: ${fmt(m[b.key])}`),
   ].join("\n");
   return html`
@@ -209,15 +210,15 @@ function MonthColumn({ m }) {
 export function TimelineHero({ timeline, status, loading, error }) {
   if (error && !timeline) {
     return html`<section class="cognition-card">
-      <div class="debug-card-label">History</div>
+      <div class="debug-card-label">${t("debug.timeline.historyLabel")}</div>
       <div class="debug-err" style="margin-top:6px;">${error}</div>
     </section>`;
   }
   if (!timeline) {
     return html`<section class="cognition-card">
-      <div class="debug-card-label">History</div>
+      <div class="debug-card-label">${t("debug.timeline.historyLabel")}</div>
       <div class="debug-sub" style="margin-top:6px;">
-        ${loading ? "Reading the shape of your corpus…" : "Not measured yet."}
+        ${loading ? t("debug.timeline.readingCorpus") : t("debug.timeline.notMeasuredYet")}
       </div>
     </section>`;
   }
@@ -228,17 +229,17 @@ export function TimelineHero({ timeline, status, loading, error }) {
     <section class="cognition-timeline">
       <div class="tl-head">
         <div>
-          <div class="debug-card-label">History</div>
+          <div class="debug-card-label">${t("debug.timeline.historyLabel")}</div>
           <div class="tl-headline">
             ${frontier
-              ? html`Read back to <strong>${pretty(frontier)}</strong>`
-              : html`Nothing read yet`}
+              ? tRich("debug.timeline.readBackTo", { date: html`<strong>${pretty(frontier)}</strong>` })
+              : t("debug.timeline.nothingReadYet")}
           </div>
         </div>
         <div class="tl-summary">
-          ${fmt(totals.owed)} still to read
+          ${t("debug.timeline.stillToRead", { count: fmt(totals.owed) })}
           ${totals.unscanned > 0 &&
-          html`<span class="tl-caveat"> · ${fmt(totals.unscanned)} not looked at yet</span>`}
+          html`<span class="tl-caveat">${t("debug.timeline.unscannedCaveat", { count: fmt(totals.unscanned) })}</span>`}
         </div>
       </div>
 
@@ -247,7 +248,7 @@ export function TimelineHero({ timeline, status, loading, error }) {
       </div>
       <div class="tl-axis">
         <span>${months.length > 0 ? pretty(months[0].month) : ""}</span>
-        <span class="tl-now">now →</span>
+        <span class="tl-now">${t("debug.timeline.nowArrow")}</span>
       </div>
 
       <div class="tl-legend">
@@ -259,9 +260,7 @@ export function TimelineHero({ timeline, status, loading, error }) {
         )}
       </div>
       ${status?.state === "unstarted" &&
-      html`<p class="debug-sub" style="margin:10px 0 0;">
-        This is what the Brain would work through. Nothing has been read yet.
-      </p>`}
+      html`<p class="debug-sub" style="margin:10px 0 0;">${t("debug.timeline.unstartedNote")}</p>`}
     </section>
   `;
 }

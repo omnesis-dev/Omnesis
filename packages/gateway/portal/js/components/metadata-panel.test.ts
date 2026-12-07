@@ -219,14 +219,14 @@ describe("MetadataPanel — sections", () => {
     const values = nodes.filter((node) => node.class.startsWith("meta-value")).map((node) => node.text);
     expect(values).toContain("Conversation");
     expect(values.some((text) => text.endsWith(" · +1 (555) 010-0123"))).toBe(true);
-    expect(values).toContain("14 March 2026, 09:12");
+    expect(values).toContain("March 14, 2026, 09:12");
     expect(values).toContain("0f6c2a1e-6b8d-4e43-9c2a-5d1e7b3f9a10");
     expect(values).toContain("day:invented-chat:2026-03-14");
   });
 
   test("a stored type and a moment read in plain words", () => {
     expect(documentTypeLabel("chat-day")).toBe("Chat day");
-    expect(formatTimestamp(new Date(2026, 2, 14, 18, 40).toISOString())).toBe("14 March 2026, 18:40");
+    expect(formatTimestamp(new Date(2026, 2, 14, 18, 40).toISOString())).toBe("March 14, 2026, 18:40");
     expect(formatTimestamp("not a date")).toBe("not a date");
   });
 });

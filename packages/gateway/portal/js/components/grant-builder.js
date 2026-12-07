@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { useRef } from "preact/hooks";
+import { t } from "../lib/i18n.js";
 import { copyRuleFilters } from "./source-filter-state.js";
 import {
   capabilityName,
@@ -29,25 +30,25 @@ export function AnswerWatches({ rule, everySource, disabled, onChange, idPrefix 
   const blocked = !everySource && !on;
   const helpId = `${idPrefix}-watches-help`;
   return html`<fieldset class="grant-builder-watches" disabled=${disabled}>
-    <legend>Watches</legend>
+    <legend>${t("access.grant.watchesLegend")}</legend>
     <label class="grant-builder-release-choice" for=${`${idPrefix}-watches`}>
       <input id=${`${idPrefix}-watches`} type="checkbox" checked=${on} disabled=${blocked}
         aria-describedby=${helpId}
         onChange=${(event) => onChange(withWatches(rule, event.currentTarget.checked ? "policy" : "off"))} />
-      <span><strong>Let agents keep watches</strong><small id=${helpId}>${blocked
-        ? `${WATCHES_NEED_ANSWER_MESSAGE} Allow every source above and choose “Allow it automatically” for new sources.`
-        : "An agent can ask Omnesis to tell it when something happens."}</small></span>
+      <span><strong>${t("access.grant.letAgentsKeepWatches")}</strong><small id=${helpId}>${blocked
+        ? t("access.grant.watchesBlockedHelp", { prefix: WATCHES_NEED_ANSWER_MESSAGE })
+        : t("access.grant.watchesHelp")}</small></span>
     </label>
-    ${on && html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label="Who approves each watch">
+    ${on && html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label=${t("access.grant.whoApprovesWatch")}>
       <label>
         <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "policy"}
           onChange=${() => onChange(withWatches(rule, "policy"))} />
-        <span><strong>Follow the privacy policy</strong><small>Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</small></span>
+        <span><strong>${t("access.grant.followPrivacyPolicy")}</strong><small>${t("access.grant.followPrivacyPolicyHelp")}</small></span>
       </label>
       <label>
         <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "ask"}
           onChange=${() => onChange(withWatches(rule, "ask"))} />
-        <span><strong>Ask me for every watch</strong><small>Nothing an agent creates starts watching until you approve it.</small></span>
+        <span><strong>${t("access.grant.askEveryWatch")}</strong><small>${t("access.grant.askEveryWatchHelp")}</small></span>
       </label>
     </div>`}
   </fieldset>`;
@@ -103,7 +104,7 @@ export function CapabilityPicker({ value, onChange, policies = [], disabled = fa
       detail: "Search and read matching original records from allowed sources.",
       // Sits inside the card's own description and turns red once the card is
       // chosen, so the consequence is loudest exactly when it applies.
-      warning: "Direct is not protected by a privacy policy.",
+      warning: t("access.grant.capDirectWarning"),
       risk: true,
     },
     {

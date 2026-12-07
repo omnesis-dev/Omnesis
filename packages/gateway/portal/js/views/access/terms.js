@@ -7,6 +7,7 @@
 // the same way wherever they are shown.
 
 import { html } from "htm/preact";
+import { t, tRich } from "../../lib/i18n.js";
 
 import {
   CAPABILITIES,
@@ -41,7 +42,7 @@ function policySummary(policyId, policies) {
   const href = policyEditorPath(policyId);
   return html`<a
     href=${href}
-    aria-label=${`Policy: ${name}`}
+    aria-label=${t("access.terms.policyAria", { name })}
     onClick=${(event) => { event.preventDefault(); navigate(href); }}
   >${name}</a>`;
 }
@@ -55,11 +56,15 @@ function policySummary(policyId, policies) {
  */
 function laneReach(rule, overview) {
   const connected = (overview.sources ?? []).filter((source) => source.available !== false);
-  if (connected.length === 0) return "No connected sources";
+  if (connected.length === 0) return t("access.terms.noConnectedSources");
   const allowed = connected.filter((source) => isSourceAllowed(rule, sourceId(source))).length;
-  if (allowed === 0) return "No sources";
-  const reach = allowed < connected.length ? `${allowed} of ${connected.length} sources` : blocksNewSources(rule) ? `All ${connected.length} sources` : "All sources";
-  return rule.scopePolicies?.length ? `${reach} · filtered content` : reach;
+  if (allowed === 0) return t("access.terms.noSources");
+  const reach = allowed < connected.length
+    ? t("access.terms.someOfSources", { allowed, total: connected.length })
+    : blocksNewSources(rule)
+      ? t("access.terms.allCountSources", { total: connected.length })
+      : t("access.terms.allSources");
+  return rule.scopePolicies?.length ? t("access.terms.reachFiltered", { reach }) : reach;
 }
 
 /** The reach of the reading capabilities, or where Answer and Direct disagree, that too. Null for Notes alone. */
@@ -69,12 +74,12 @@ export function reachSummary(rules, overview) {
     .map((capability) => laneReach(rules[capability], overview));
   if (phrases.length === 0) return null;
   const distinct = [...new Set(phrases)];
-  return distinct.length === 1 ? distinct[0] : `${distinct[0]} · varies`;
+  return distinct.length === 1 ? distinct[0] : t("access.terms.varies", { first: distinct[0] });
 }
 
 /** How an Answer's replies are released, in the words the review uses. */
 export function answerPrivacySummary(rule, policies) {
-  if (rule.release.mode === "unreviewed") return "No privacy review";
+  if (rule.release.mode === "unreviewed") return t("access.terms.noPrivacyReview");
   const policy = findPolicyFamily(policies, rule.release.policyFamilyId);
   return policyFamilyName(policy);
 }
@@ -95,16 +100,16 @@ function readingDetails(capability, rule, overview) {
   const retainedAllowed = retained.filter((source) => isSourceAllowed(rule, sourceId(source))).length;
   const unreviewed = capability === "answer" && rule.release.mode === "unreviewed";
   return html`
-    <span class="access-reach-cell"><span class="sr-only">Sources: </span>${laneReach(rule, overview)}</span>
+    <span class="access-reach-cell"><span class="sr-only">${t("access.terms.sourcesSr")}</span>${laneReach(rule, overview)}</span>
     ${capability === "direct"
       ? null
       : unreviewed
-        ? html`${" · "}<span class="access-unreviewed">No privacy review</span>`
-        : html`${" · "}Privacy review: ${policySummary(rule.release.policyFamilyId, overviewPolicies(overview))}`}
-    ${" · "}New sources: ${blocksNewSources(rule) ? "Blocked" : "Automatic"}
+        ? html`${" · "}<span class="access-unreviewed">${t("access.terms.noPrivacyReview")}</span>`
+        : html`${" · "}${tRich("access.terms.privacyReviewWith", { policy: policySummary(rule.release.policyFamilyId, overviewPolicies(overview)) })}`}
+    ${" · "}${blocksNewSources(rule) ? t("access.terms.newSourcesBlocked") : t("access.terms.newSourcesAutomatic")}
     ${capability === "answer" && keepsWatches({ answer: rule }) ? ` · ${watchesApprovalPhrase(rule)}` : null}
     ${retained.length > 0
-      ? ` · Retained: ${retainedAllowed} allowed, ${retained.length - retainedAllowed} blocked`
+      ? t("access.terms.retainedCounts", { allowed: retainedAllowed, blocked: retained.length - retainedAllowed })
       : null}`;
 }
 
@@ -119,7 +124,7 @@ function readingDetails(capability, rule, overview) {
 export function AccessTerms({ rules, overview }) {
   return html`<table class="access-terms-table">
     <thead>
-      <tr><th scope="col">Capability</th><th scope="col">Permission</th><th scope="col">Details</th></tr>
+      <tr><th scope="col">${t("access.terms.colCapability")}</th><th scope="col">${t("access.terms.colPermission")}</th><th scope="col">${t("access.terms.colDetails")}</th></tr>
     </thead>
     <tbody>
       ${CAPABILITIES.map((capability) => {
@@ -129,12 +134,12 @@ export function AccessTerms({ rules, overview }) {
           <th scope="row"><${CapabilityPill} capability=${capability} off=${!rule} /></th>
           <td class="access-term-permission"><span
             class=${`access-permission${rule ? " is-granted" : ""}${unreviewed ? " is-unreviewed" : ""}`}
-            title=${unreviewed ? "Answers are released without privacy review" : undefined}
-          ><${PermissionGlyph} granted=${Boolean(rule)} />${rule ? "Allowed" : "Not granted"}</span></td>
+            title=${unreviewed ? t("access.terms.unreviewedTitle") : undefined}
+          ><${PermissionGlyph} granted=${Boolean(rule)} />${rule ? t("access.terms.allowed") : t("access.terms.notGranted")}</span></td>
           <td class="access-term-details">${!rule
             ? html`<span aria-hidden="true">—</span>`
             : capability === "notes"
-              ? "Saved under the agent’s name."
+              ? t("access.terms.notesDetail")
               : readingDetails(capability, rule, overview)}</td>
         </tr>`;
       })}

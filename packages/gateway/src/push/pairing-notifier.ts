@@ -2,34 +2,44 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger } from "@omnesis/core";
+import { DEFAULT_LOCALE, type SupportedLocale } from "@omnesis/core/i18n";
+import { gt, type GatewayI18nKey } from "../i18n/index.js";
 import type { DeviceEnrollmentSignIn, DeviceId, DeviceKind, DeviceRecord } from "@omnesis/types";
 import type { NotificationPublisher } from "./broadcast.js";
 
 const log = createLogger("gateway:pairing:push");
 
 /** The name a joining device chose for itself, kept to one short line. */
-function bannerName(name: string): string {
+function bannerName(name: string): string | null {
   const line = name.replace(/\p{C}+/gu, " ").trim();
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line || "A device";
+  if (!line) return null;
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
 /**
  * What the banner calls a device: the name it chose, else what kind of device it is. Both come
  * from the device, so they only describe it; the code on the approval screen is the check.
  */
-function deviceLabel(name: string | undefined, kind: string | undefined): string {
+function deviceLabel(
+  name: string | undefined,
+  kind: string | undefined,
+  locale: SupportedLocale,
+): string {
   const named = bannerName(name ?? "");
-  if (named !== "A device" || !kind) return named;
-  return Object.hasOwn(KIND_LABELS, kind) ? KIND_LABELS[kind]! : named;
+  if (named) return named;
+  if (kind && Object.hasOwn(KIND_LABEL_KEYS, kind)) {
+    return gt(locale, KIND_LABEL_KEYS[kind]!);
+  }
+  return gt(locale, "push.deviceFallback");
 }
 
 // What to call a device that sent no printable name of its own.
-const KIND_LABELS: Record<string, string> = {
-  ios: "An iOS device",
-  android: "An Android device",
-  collector: "A collector",
-  cli: "A command-line client",
-  portal: "A browser",
+const KIND_LABEL_KEYS: Record<string, GatewayI18nKey> = {
+  ios: "push.kind.ios",
+  android: "push.kind.android",
+  collector: "push.kind.collector",
+  cli: "push.kind.cli",
+  portal: "push.kind.portal",
 };
 
 /** Only already authorized administrators may be prompted to review device enrollment. */
@@ -38,6 +48,7 @@ export class PairingNotifier {
     private readonly publisher: NotificationPublisher,
     private readonly devices: () => DeviceRecord[],
     private readonly administrators: () => readonly DeviceId[],
+    private readonly locale: () => SupportedLocale = () => DEFAULT_LOCALE,
   ) {}
 
   /**
@@ -69,8 +80,10 @@ export class PairingNotifier {
       await this.publisher.publish(
         {
           kind: "device-joined",
-          title: "New device connected",
-          body: `${deviceLabel(joined.name, joined.kind)} connected to your gateway. Not you? Tap to remove it.`,
+          title: gt(this.locale(), "push.pairing.joinedTitle"),
+          body: gt(this.locale(), "push.pairing.joinedBody", {
+            device: deviceLabel(joined.name, joined.kind, this.locale()),
+          }),
           // Opens that device, where it can be removed.
           data: { deviceId: joined.deviceId },
           collapseId: `device-joined:${joined.deviceId}`,
@@ -113,8 +126,10 @@ export class PairingNotifier {
       await this.publisher.publish(
         {
           kind: "device-pairing",
-          title: "Is this you?",
-          body: `${deviceLabel(request.name, request.kind)} wants to connect to your gateway. Tap to review.`,
+          title: gt(this.locale(), "push.pairing.requestTitle"),
+          body: gt(this.locale(), "push.pairing.requestBody", {
+            device: deviceLabel(request.name, request.kind, this.locale()),
+          }),
           data: { requestId: request.requestId },
           collapseId: `device-pairing:${request.requestId}`,
         },

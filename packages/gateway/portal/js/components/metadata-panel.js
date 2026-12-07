@@ -7,6 +7,8 @@ import { sourceAccountOf } from "../lib/source-id.js";
 import { AnnotationList, OmnesisSparkle } from "./annotation-list.js";
 import { cursorPageBoundaryState, LoadMore } from "./load-more.js";
 import { DocumentFilterDetails } from "./document-filter-details.js";
+import { t } from "../lib/i18n.js";
+import { formatDate, formatTime } from "../lib/locale-format.js";
 
 export function MetadataPanel({
   document: doc,
@@ -39,19 +41,19 @@ export function MetadataPanel({
 
   return html`
     <div class="meta-panel">
-      <div class="meta-panel-title">Metadata</div>
+      <div class="meta-panel-title">${t("content.metadata.title")}</div>
 
-      <section class="meta-section" aria-label="Document">
-        <div class="meta-section-title">Document</div>
+      <section class="meta-section" aria-label=${t("content.metadata.sectionDocument")}>
+        <div class="meta-section-title">${t("content.metadata.sectionDocument")}</div>
         ${meta.documentType && html`
           <div class="meta-row">
-            <span class="meta-key">Type</span>
+            <span class="meta-key">${t("content.metadata.type")}</span>
             <span class="meta-value meta-value-text">${documentTypeLabel(meta.documentType)}</span>
           </div>
         `}
         ${doc.source_id && html`
           <div class="meta-row">
-            <span class="meta-key">Source</span>
+            <span class="meta-key">${t("content.metadata.source")}</span>
             <span class="meta-value meta-value-text" title=${doc.source_id}
               >${[sourceLabel(doc.source_id), account].filter(Boolean).join(" · ")}</span
             >
@@ -59,26 +61,26 @@ export function MetadataPanel({
         `}
         ${doc.stream_id && html`
           <div class="meta-row meta-row-block meta-row-device">
-            <span class="meta-key">Device</span>
+            <span class="meta-key">${t("content.metadata.device")}</span>
             <span class="meta-value meta-value-text" title=${doc.stream_id}>${doc.device_name || doc.stream_id}</span>
           </div>
         `}
         ${meta.sourceUrl && html`
           <div class="meta-row meta-row-block">
-            <span class="meta-key">URL</span>
+            <span class="meta-key">${t("content.metadata.url")}</span>
             <span class="meta-value meta-value-text" title=${meta.sourceUrl}>${truncateUrl(meta.sourceUrl)}</span>
           </div>
         `}
         ${meta.relevanceScore != null && html`
           <div class="meta-row">
-            <span class="meta-key">Relevance</span>
+            <span class="meta-key">${t("content.metadata.relevance")}</span>
             <span class="meta-value meta-value-text">${(meta.relevanceScore * 100).toFixed(0)}%</span>
           </div>
         `}
         ${meta.tags && meta.tags.length > 0 && html`
           <div class="meta-row meta-row-block">
-            <span class="meta-key">Tags</span>
-            <div>${meta.tags.map((t) => html`<span class="tag-pill">${t}</span>`)}</div>
+            <span class="meta-key">${t("content.metadata.tags")}</span>
+            <div>${meta.tags.map((tag) => html`<span class="tag-pill">${tag}</span>`)}</div>
           </div>
         `}
         ${groupByRole(meta.people ?? []).map(([role, persons]) => html`
@@ -94,40 +96,40 @@ export function MetadataPanel({
       <${DocumentFilterDetails} details=${filterDetails} />
 
       ${(doc.source_created_at || doc.source_updated_at) && html`
-        <section class="meta-section" aria-label="Timestamps">
-          <div class="meta-section-title">Timestamps</div>
+        <section class="meta-section" aria-label=${t("content.metadata.sectionTimestamps")}>
+          <div class="meta-section-title">${t("content.metadata.sectionTimestamps")}</div>
           ${doc.source_created_at && html`
             <div class="meta-row">
-              <span class="meta-key">Created</span>
+              <span class="meta-key">${t("content.metadata.created")}</span>
               <span class="meta-value meta-value-text" title=${timeAgo(doc.source_created_at)}>${formatTimestamp(doc.source_created_at)}</span>
             </div>
           `}
           ${doc.source_updated_at && html`
             <div class="meta-row">
-              <span class="meta-key">Updated</span>
+              <span class="meta-key">${t("content.metadata.updated")}</span>
               <span class="meta-value meta-value-text" title=${timeAgo(doc.source_updated_at)}>${formatTimestamp(doc.source_updated_at)}</span>
             </div>
           `}
         </section>
       `}
 
-      <section class="meta-section" aria-label="Identifiers">
-        <div class="meta-section-title">Identifiers</div>
+      <section class="meta-section" aria-label=${t("content.metadata.sectionIdentifiers")}>
+        <div class="meta-section-title">${t("content.metadata.sectionIdentifiers")}</div>
         <div class="meta-row meta-row-block">
-          <span class="meta-key">Document ID</span>
-          <span class="meta-value doc-id-copy" onClick=${copyId} title="Click to copy">${doc.id}</span>
+          <span class="meta-key">${t("content.metadata.documentId")}</span>
+          <span class="meta-value doc-id-copy" onClick=${copyId} title=${t("content.metadata.copyTitle")}>${doc.id}</span>
         </div>
         ${doc.external_id && html`
           <div class="meta-row meta-row-block">
-            <span class="meta-key">External ID</span>
+            <span class="meta-key">${t("content.metadata.externalId")}</span>
             <span class="meta-value">${doc.external_id}</span>
           </div>
         `}
       </section>
 
       ${extraFields.length > 0 && html`
-        <section class="meta-section" aria-label="Extras">
-          <div class="meta-section-title">Extras</div>
+        <section class="meta-section" aria-label=${t("content.metadata.sectionExtras")}>
+          <div class="meta-section-title">${t("content.metadata.sectionExtras")}</div>
           ${extraFields.map(([k, v]) => html`
             <div class="meta-row meta-row-block">
               <span class="meta-key">${k}</span>
@@ -145,7 +147,7 @@ export function MetadataPanel({
         <div class="meta-enriched">
           <div class="meta-enriched-title">
             ${OmnesisSparkle}
-            <span>Enriched by Omnesis</span>
+            <span>${t("content.metadata.enrichedBy")}</span>
           </div>
           ${(extractedDates ?? []).map((d) => html`
             <div class="meta-enriched-date">
@@ -159,7 +161,7 @@ export function MetadataPanel({
             loading=${annotationBoundary.loading}
             error=${annotationBoundary.error}
             onLoadMore=${annotationBoundary.onLoadMore}
-            label="Load more observations"
+            label=${t("content.metadata.loadMoreObservations")}
           />
         </div>
       `}
@@ -167,8 +169,8 @@ export function MetadataPanel({
   `;
 }
 
-const MOD_LABELS = { before: "before", after: "after", since: "since", until: "until" };
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MOD_LABELS = { get before() { return t("content.metadata.modBefore"); }, get after() { return t("content.metadata.modAfter"); }, get since() { return t("content.metadata.modSince"); }, get until() { return t("content.metadata.modUntil"); } };
+const MONTH_KEYS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((m) => `content.knowledge.month${m}`);
 
 /**
  * Render a canonical extracted date — "YYYY", "YYYY-MM", or "YYYY-MM-DD" — at
@@ -180,7 +182,8 @@ export function formatIsoDate(v) {
   if (!m) return v;
   const [, y, mo, d] = m;
   if (!mo) return y;
-  const monName = MONTHS[parseInt(mo, 10) - 1] ?? mo;
+  const monthKey = MONTH_KEYS[parseInt(mo, 10) - 1];
+  const monName = monthKey ? t(monthKey) : mo;
   if (!d) return `${monName} ${y}`;
   return `${monName} ${parseInt(d, 10)}, ${y}`;
 }
@@ -209,12 +212,12 @@ function groupByRole(people) {
 }
 
 function roleLabel(role) {
-  const labels = {
-    sender: "Sender", author: "Author", recipient: "Recipients",
-    attendee: "Attendees", participant: "Participants", owner: "Owner",
-    contact: "Contact", mentioned: "Mentioned",
+  const keys = {
+    sender: "content.metadata.roleSender", author: "content.metadata.roleAuthor", recipient: "content.metadata.roleRecipient",
+    attendee: "content.metadata.roleAttendee", participant: "content.metadata.roleParticipant", owner: "content.metadata.roleOwner",
+    contact: "content.metadata.roleContact", mentioned: "content.metadata.roleMentioned",
   };
-  return labels[role] || role;
+  return keys[role] ? t(keys[role]) : role;
 }
 
 function formatPerson(p) {
@@ -223,7 +226,7 @@ function formatPerson(p) {
   if (p.emails && p.emails.length) parts.push("<" + p.emails.join(", ") + ">");
   if (p.phones && p.phones.length) parts.push(p.phones.join(", "));
   if (p.lids && p.lids.length) parts.push("lid:" + p.lids.join(", "));
-  return parts.join(" ") || "(unknown)";
+  return parts.join(" ") || t("content.metadata.unknownPerson");
 }
 
 /** "Conversation" for a stored "conversation" or "chat-day": a type in words, capitalised. */
@@ -232,13 +235,13 @@ export function documentTypeLabel(type) {
   return words ? `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}` : "";
 }
 
-/** "14 March 2026, 09:12": a moment the owner reads exactly, in local time. */
+/** "March 14, 2026, 09:12" in English: a moment the owner reads exactly, in local time and the active language. */
 export function formatTimestamp(value) {
   const date = new Date(typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value);
   if (Number.isNaN(date.getTime())) return String(value);
-  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(date);
-  const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
-  return `${day}, ${time}`;
+  const day = formatDate(date, { day: "numeric", month: "long", year: "numeric" });
+  const time = formatTime(date, { hour: "2-digit", minute: "2-digit", hour12: false });
+  return t("content.metadata.timestamp", { day, time });
 }
 
 function truncateUrl(url) {

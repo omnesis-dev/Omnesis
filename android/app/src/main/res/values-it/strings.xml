@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Omnesis</string>
+    <string name="tile_tell_brain">Omnesis</string>
+    <!-- A Quick Settings tile's second line is about ten characters wide; a longer one scrolls. -->
+    <string name="tile_subtitle_ready">Parla</string>
+    <string name="tile_subtitle_unpaired">Non associato</string>
+    <!-- What a screen reader says for the tile, where there is room for the whole sentence. -->
+    <string name="tile_description_ready">Parla con Omnesis</string>
+    <string name="tile_description_unpaired">Apri Omnesis per associare</string>
+    <string name="shortcut_voice_short">Omnesis</string>
+    <string name="shortcut_voice_long">Parla con Omnesis</string>
+    <string name="shortcut_tell_brain_short">Dillo a Omnesis</string>
+    <string name="shortcut_tell_brain_long">Dì qualcosa a Omnesis</string>
+    <string name="shortcut_ask_omnesis_short">Chiedi a Omnesis</string>
+    <string name="shortcut_ask_omnesis_long">Fai una domanda a Omnesis</string>
+    <!-- The tooltip and screen-reader text of the shield after a confidential backend or model name. -->
+    <string name="confidential_inference_explanation">Inferenza riservata: le richieste sono cifrate verso un\'enclave hardware verificata dal gateway prima dell\'invio, così il provider non può leggere i tuoi dati.</string>
+
+    <!-- Custom App Action query patterns are matched after the app invocation phrase. -->
+    <string-array name="assistant_ask_query_patterns">
+        <item>chiedi $question</item>
+        <item>rispondi $question</item>
+        <item>domanda $question</item>
+    </string-array>
+    <string-array name="assistant_capture_query_patterns">
+        <item>nota $note</item>
+        <item>salva $note</item>
+        <item>cattura $note</item>
+        <item>ricorda $note</item>
+        <item>salva una nota $note</item>
+    </string-array>
+
+    <!-- Settings & Language -->
+    <string name="settings_title">Impostazioni</string>
+    <string name="settings_done">Fine</string>
+    <string name="settings_section_notifications">Notifiche</string>
+    <string name="settings_section_permissions">Permessi</string>
+    <string name="settings_permissions_resolved">Questa sorgente non segnala più il problema di permessi che ha aperto le Impostazioni.</string>
+    <string name="settings_section_delivery">Invio</string>
+    <string name="settings_section_gateway">Gateway</string>
+    <string name="settings_gateway_name">Nome</string>
+    <string name="settings_gateway_url">URL</string>
+    <string name="settings_gateway_url_edit">Modifica</string>
+    <string name="settings_gateway_url_placeholder">https://gateway.local:7600</string>
+    <string name="settings_cancel">Annulla</string>
+    <string name="settings_save">Salva</string>
+    <string name="settings_nav_lab">Omnesis Lab</string>
+    <string name="settings_nav_models">Configura modelli</string>
+    <string name="settings_nav_devices">Configura dispositivi</string>
+    <string name="settings_nav_policies">Criteri</string>
+    <string name="settings_nav_account">Account Omnesis</string>
+    <string name="settings_nav_access">Accesso</string>
+    <string name="settings_nav_mcp">Autorizza connessione MCP</string>
+    <string name="settings_action_repair">Riassocia al gateway</string>
+    <string name="settings_action_unpair">Disassocia</string>
+    <string name="settings_section_sources">Sorgenti</string>
+    <string name="settings_section_appearance">Aspetto</string>
+    <string name="settings_appearance_system">Sistema</string>
+    <string name="settings_appearance_light">Chiaro</string>
+    <string name="settings_appearance_dark">Scuro</string>
+    <string name="settings_appearance_hint">Chiaro, Scuro o segui le impostazioni di sistema. Scuro è predefinito.</string>
+    <string name="settings_section_language">Lingua</string>
+    <string name="settings_language_auto">Auto</string>
+    <string name="settings_language_hint">Segui la lingua di sistema oppure scegli English o Italiano.</string>
+    <string name="settings_section_voice">Voce</string>
+    <string name="settings_voice_transcribe">Trascrivi note vocali nel gateway</string>
+    <string name="settings_voice_blocked_fallback">Le note Dillo a Omnesis mantengono la trascrizione locale finché il trascrittore del gateway non è disponibile.</string>
+    <string name="settings_voice_error">Impossibile modificare l\'impostazione: %1$s</string>
+    <string name="settings_voice_hint">Se abilitato, l\'audio grezzo viene inviato al gateway per la trascrizione. La trascrizione locale di orologio/telefono resta inviata come fallback.</string>
+    <string name="settings_section_about">Informazioni</string>
+    <string name="settings_about_version">Versione</string>
+    <string name="settings_about_build">Build</string>
+    <string name="settings_about_wire_protocol">Protocollo wire</string>
+    <string name="settings_about_privacy_policy">Informativa sulla privacy</string>
+    <string name="settings_unpair_title">Disassociare questo dispositivo?</string>
+    <string name="settings_unpair_message">Dovrai scansionare di nuovo il codice di associazione dal gateway per riconnetterti. I dati indicizzati sul gateway non vengono toccati.</string>
+    <string name="settings_repair_confirm">Riassocia</string>
+    <string name="settings_models_attention_cd">Le capacità del modello richiedono attenzione</string>
+</resources>

@@ -6,6 +6,7 @@
 
 import { html } from "htm/preact";
 import { Fragment } from "preact";
+import { t } from "../../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { expectedFilterRevisions } from "../../components/source-filter-state.js";
@@ -22,7 +23,7 @@ import {
 import { LevelFlow } from "./level-flow.js";
 import { useLevelExitGuard } from "./level-exit-guard.js";
 import { directMirrorsAnswer, sameDecision } from "./level-flow-state.js";
-import { LEVEL_NAME_TAKEN_MESSAGE, LevelNameField, validNewLevelName } from "./name-fields.js";
+import { levelNameTakenMessage, LevelNameField, validNewLevelName } from "./name-fields.js";
 import { PageHeader } from "./page-header.js";
 import {
   accessRules,
@@ -198,7 +199,7 @@ export function LevelEditorPage({
         setStale(true);
         setError(CHANGED_ELSEWHERE_MESSAGE);
       } else if (error?.serverMessage === "level-name-taken") {
-        setError(LEVEL_NAME_TAKEN_MESSAGE);
+        setError(levelNameTakenMessage());
       } else if (error?.status === 404) {
         await onGone();
       } else if (error?.serverMessage === "level-in-use") {
@@ -206,7 +207,7 @@ export function LevelEditorPage({
           "Integrations on this access level ask it for answers. Put them on another level before removing Answer.",
         );
       } else {
-        setError(errorMessage(error, "The access level could not be updated."));
+        setError(errorMessage(error, t("access.levelEditor.updateError")));
       }
     } finally {
       inFlightRef.current = false;
@@ -354,7 +355,7 @@ export function NewLevelPage({ overview, offerWatches = false, onCreated, onClos
       if (!mounted.current) return;
       setError(
         error?.serverMessage === "level-name-taken"
-          ? LEVEL_NAME_TAKEN_MESSAGE
+          ? levelNameTakenMessage()
           : error?.serverMessage === "invalid-selection"
             ? error.serverDetail || INVALID_SELECTION_MESSAGE
             : errorMessage(error, "The access level could not be created."),
