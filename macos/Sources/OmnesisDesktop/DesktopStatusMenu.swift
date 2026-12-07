@@ -33,10 +33,10 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
     private var watchTask: Task<Void, Never>?
     private(set) var model: DesktopStatusMenuModel?
 
-    init(store: DesktopStore, actions: Actions, pause: DesktopCollectionPause = DesktopCollectionPause()) {
+    init(store: DesktopStore, actions: Actions, pause: DesktopCollectionPause? = nil) {
         self.store = store
         self.actions = actions
-        self.pause = pause
+        self.pause = pause ?? DesktopCollectionPause()
         super.init()
         menu.autoenablesItems = false
         menu.delegate = self

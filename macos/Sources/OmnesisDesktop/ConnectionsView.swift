@@ -77,7 +77,9 @@ struct DesktopAssistantsView: View {
     @State private var renaming: DesktopAssistantEntry?
     @State private var newName = ""
     @State private var actionFailure: String?
-    private let marks = DesktopAssistantMarks.shared
+    private var marks: DesktopAssistantMarks {
+        .shared
+    }
 
     @MainActor init(context: DesktopAPIContext?, connections: DesktopConnections? = nil) {
         self.context = context
