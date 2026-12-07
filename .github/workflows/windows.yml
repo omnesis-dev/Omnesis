@@ -137,8 +137,9 @@ jobs:
         run: node scripts/ci/build-windows-usearch.mjs
 
       - name: Record runner resources during the unit lane
-        # A hosted runner starved of memory loses its connection and takes the
-        # job log with it. Sample the machine to a file reported below.
+        # A hosted runner that loses its connection takes the job log with it.
+        # Sample memory, disk, DNS answers and the largest processes to a file
+        # reported below, so a completed run shows its headroom.
         if: ${{ matrix.lane == 'unit' }}
         run: |
           $samples = Join-Path $env:RUNNER_TEMP 'omnesis-resources.log'
