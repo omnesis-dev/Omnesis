@@ -2431,7 +2431,10 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       });
 
       expect(result.isError, JSON.stringify(result)).not.toBe(true);
-      expect(result.structuredContent).toEqual(COMPILING);
+      expect(result.structuredContent).toEqual({
+        ...COMPILING,
+        next: expect.stringContaining("get_watch (watchId watch-compiling)"),
+      });
       expect(JSON.stringify(result.content)).toContain("Watch watch-compiling is compiling.");
       expect(recordMcpToolInvocation).toHaveBeenCalledWith(
         expect.objectContaining({

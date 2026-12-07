@@ -2691,6 +2691,91 @@ enum PreviewMocks {
         ),
     ]
 
+    /// A change an agent asked for to what its watch does when it fires,
+    /// waiting for the owner. Invented wording.
+    static let watchInstructionChange = WatchInstructionChangePresentation(
+        agentName: "Fictional OpenClaw integration",
+        state: WatchInstructionsState(
+            current: PrivacyWatchInstructions(
+                instructions: "Remind me in this conversation two days before the invoice is due.",
+                prefer: .sameConversation
+            ),
+            change: WatchInstructionsChange(
+                id: "change-example",
+                proposed: PrivacyWatchInstructions(
+                    instructions: "File the invoice under Bills, then draft a payment reminder for me to review.",
+                    prefer: .freshRun
+                ),
+                requestedAt: Date(timeIntervalSinceNow: -3600)
+            )
+        )
+    )
+
+    /// An agent asking to drop its instructions altogether.
+    static let watchInstructionRemoval = WatchInstructionChangePresentation(
+        agentName: "Fictional OpenClaw integration",
+        state: WatchInstructionsState(
+            current: PrivacyWatchInstructions(instructions: "Summarise the invoice for me.", prefer: nil),
+            change: WatchInstructionsChange(id: "change-removal", proposed: nil, requestedAt: nil)
+        )
+    )
+
+    /// The owner tapped Approve and the gateway has not answered yet.
+    static var watchInstructionChangeDeciding: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.deciding = .approve
+        return presentation
+    }
+
+    /// The decision did not go through; the change still waits.
+    static var watchInstructionChangeFailed: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.message = watchInstructionsFailure(URLError(.notConnectedToInternet))
+        return presentation
+    }
+
+    /// The agent asked for another change while the owner read the first one.
+    static var watchInstructionChangeSuperseded: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.state = WatchInstructionsState(
+            current: presentation.state.current,
+            change: WatchInstructionsChange(
+                id: "change-newer",
+                proposed: PrivacyWatchInstructions(
+                    instructions: "Draft a payment reminder for me to review; do not file anything.",
+                    prefer: .sameConversation
+                ),
+                requestedAt: Date(timeIntervalSinceNow: -120)
+            )
+        )
+        presentation.message = watchInstructionsSuperseded
+        return presentation
+    }
+
+    /// The change was decided elsewhere (the portal, another phone) meanwhile.
+    static var watchInstructionChangeAlreadyDecided: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.state = WatchInstructionsState(current: presentation.state.current, change: nil)
+        presentation.message = watchInstructionsAlreadyDecided
+        return presentation
+    }
+
+    /// The invoice watch with an instruction change waiting, as the listing marks it.
+    static let watchWithInstructionChange = WatchRecord(
+        id: "w-invoice",
+        name: "invoice-due",
+        status: "active",
+        firings: 5,
+        note: nil,
+        request: "Tell me when an invoice I have not paid reaches its due date.",
+        delivery: "agent-wake",
+        disclosure: watchDisclosureSummary,
+        instructionsChange: WatchInstructionsChangeRef(
+            id: "change-example",
+            requestedAt: Date(timeIntervalSinceNow: -3600).ISO8601Format()
+        )
+    )
+
     /// What the listing carries about a watch that wakes an agent: who asked,
     /// which record authorises it, where that record stands, and whom it wakes.
     static let watchDisclosureSummary = WatchDisclosure(

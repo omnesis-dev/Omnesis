@@ -97,7 +97,11 @@ export function useWatchInstructions(watchId, { onDecided = () => {} } = {}) {
     inFlightRef.current = true;
     setBusy(decision);
     try {
-      const value = await decideWatchInstructions(watchId, change.id, decision);
+      // Keeping the current version never needs the passkey; approving does
+      // where the gateway says so on the change (`stepUpRequired`).
+      const value = await decideWatchInstructions(watchId, change.id, decision, {
+        stepUpAnnounced: decision === "approve" && change.stepUpRequired === true,
+      });
       generation.current += 1;
       setState({ loaded: true, available: true, value });
       setError("");
@@ -149,7 +153,9 @@ export function WatchInstructionChangeCard({ agentName, instructions }) {
     </div>
     <div class="watch-decision-actions">
       <button type="button" class="btn-primary" disabled=${Boolean(busy)} onClick=${() => decide("approve")}>
-        ${busy === "approve" ? t("watches.instructions.approving") : t("watches.instructions.approve")}
+        ${busy === "approve"
+          ? t("watches.instructions.approving")
+          : change.stepUpRequired === true ? t("watches.decision.approveWithPasskey") : t("watches.instructions.approve")}
       </button>
       <button type="button" class="btn-secondary" disabled=${Boolean(busy)} onClick=${() => decide("keep")}>
         ${busy === "keep" ? t("watches.instructions.keeping") : t("watches.instructions.keep")}

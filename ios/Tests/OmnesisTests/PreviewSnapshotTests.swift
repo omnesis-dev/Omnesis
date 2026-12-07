@@ -11901,3 +11901,88 @@ extension PreviewSnapshotTests {
         )
     }
 }
+
+extension PreviewSnapshotTests {
+    /// An agent asked to change what its watch does when it fires: the
+    /// decision at the top of the watch's page, the current instructions
+    /// beside the proposed ones, and the owner's two answers.
+    func testWatchDetailInstructionChange() {
+        snapshot(
+            NavigationStack {
+                WatchDetailContent(
+                    watch: PreviewMocks.watchWithInstructionChange,
+                    firings: PreviewMocks.watchFirings,
+                    firingSeq: nil,
+                    loading: false,
+                    loadError: nil,
+                    onRetry: {},
+                    disclosure: PreviewMocks.watchDisclosure,
+                    disclosed: true,
+                    instructionChange: PreviewMocks.watchInstructionChange
+                )
+                .navigationTitle("invoice-due")
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "344-watch-detail-instruction-change",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The same decision where approving asks for the owner's passkey, a
+    /// change that removes the instructions on a gateway that decides only in
+    /// its portal, and the line left once it is approved.
+    func testWatchInstructionChangeCardStates() {
+        var passkey = PreviewMocks.watchInstructionChange
+        passkey.stepUpRequired = true
+        var portalOnly = PreviewMocks.watchInstructionRemoval
+        portalOnly.decidable = false
+        portalOnly.portalURL = URL(string: "https://gateway.example.test:7942/portal/watches/w-invoice")
+        var approved = PreviewMocks.watchInstructionChange
+        approved.state = WatchInstructionsState(current: approved.state.change?.proposed, change: nil)
+        approved.decided = .approve
+        let view = ScrollView {
+            VStack(spacing: Theme.Spacing.lg) {
+                WatchInstructionChangeCard(presentation: passkey)
+                WatchInstructionChangeCard(presentation: portalOnly)
+                WatchInstructionChangeCard(presentation: approved)
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "345-watch-instruction-change-states", size: CGSize(width: 393, height: 1700))
+    }
+
+    /// A decision on its way, one that did not go through, a change the agent
+    /// replaced while the owner read it, and one decided elsewhere.
+    func testWatchInstructionChangeCardOutcomes() {
+        let view = ScrollView {
+            VStack(spacing: Theme.Spacing.lg) {
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeDeciding)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeFailed)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeSuperseded)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided)
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1550))
+    }
+
+    /// Privacy's watch requests: a watch whose agent asked to change its
+    /// instructions waits beside a request for a new watch.
+    func testPrivacyWatchRequestsInstructionChange() {
+        let view = NavigationStack {
+            ScrollView {
+                PrivacyWatchRequestsSection(
+                    previewApprovals: [PreviewMocks.subscriptionApproval],
+                    previewInstructionChanges: [PreviewMocks.watchWithInstructionChange]
+                )
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.md)
+            }
+            .background(Theme.bgPrimary)
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "346-privacy-watch-requests-instruction-change", size: CGSize(width: 393, height: 600))
+    }
+}

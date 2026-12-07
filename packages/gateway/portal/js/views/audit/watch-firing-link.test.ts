@@ -85,7 +85,7 @@ describe("rendered", () => {
     await mount(h(ExchangeWatchFiring, { exchange: EXCHANGE }));
     expect(getWatchV2Watch).toHaveBeenCalledWith("watch-1");
     expect(container.textContent).toContain("About the “tell me when a supplier says a shipment will be late” firing");
-    expect(container.querySelector("a")?.getAttribute("href")).toBe("/portal/watches/sub-1/firings/firing-1");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("/portal/watches/watch-1/firings/firing-1?record=sub-1");
   });
 
   test("without a watch to read, or when it cannot be read, it still links the firing", async () => {

@@ -9597,7 +9597,8 @@
         "evals/universes/default/agent-demos/privacy-member-reference.jsonl",
         "packages/collector/src/e2e/approval-hook.e2e.test.ts",
         "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
-        "packages/collector/src/e2e/restart-durability.e2e.test.ts"
+        "packages/collector/src/e2e/restart-durability.e2e.test.ts",
+        "packages/collector/src/e2e/watch-events-stream.e2e.test.ts"
       ],
       "reason": "reviewed invented privacy-approval fixture"
     },

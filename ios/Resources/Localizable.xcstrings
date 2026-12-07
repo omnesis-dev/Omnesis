@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ wants to change what a watch does when it fires": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ vuole cambiare cosa fa un watch quando si attiva"
+          }
+        }
+      }
+    },
+    "%@ wants to change what happens when this watch fires": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ vuole cambiare cosa succede quando questo watch si attiva"
+          }
+        }
+      }
+    },
     "About": {
       "localizations": {
         "it": {
@@ -21,6 +41,46 @@
         }
       }
     },
+    "Approve change": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approva modifica"
+          }
+        }
+      }
+    },
+    "Approve with passkey": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approva con passkey"
+          }
+        }
+      }
+    },
+    "Approved. Firings now follow the new instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approvata. Le attivazioni ora seguono le nuove istruzioni."
+          }
+        }
+      }
+    },
+    "Approving opens your gateway's own page, where your passkey confirms it.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per approvare si apre la pagina del tuo gateway, dove confermi con la tua passkey."
+          }
+        }
+      }
+    },
     "Ask": {
       "localizations": {
         "it": {
@@ -37,6 +97,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chiedi a Omnesis"
+          }
+        }
+      }
+    },
+    "Asked %@. Until you approve, firings keep using the current instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiesta %@. Finché non approvi, le attivazioni continuano a usare le istruzioni attuali."
           }
         }
       }
@@ -151,6 +221,26 @@
         }
       }
     },
+    "Keep current": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantieni le attuali"
+          }
+        }
+      }
+    },
+    "Kept the current instructions. The agent's change was dropped.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Istruzioni attuali mantenute. La modifica dell'agente è stata scartata."
+          }
+        }
+      }
+    },
     "Language": {
       "localizations": {
         "it": {
@@ -181,12 +271,32 @@
         }
       }
     },
+    "No instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna istruzione."
+          }
+        }
+      }
+    },
     "Notifications": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Notifiche"
+          }
+        }
+      }
+    },
+    "Now": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ora"
           }
         }
       }
@@ -207,6 +317,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Account Omnesis"
+          }
+        }
+      }
+    },
+    "Open in the portal": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri nel portale"
           }
         }
       }
@@ -261,6 +381,16 @@
         }
       }
     },
+    "Proposed": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proposta"
+          }
+        }
+      }
+    },
     "Re-pair": {
       "localizations": {
         "it": {
@@ -277,6 +407,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Riabbina al gateway"
+          }
+        }
+      }
+    },
+    "Remove the instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi le istruzioni."
           }
         }
       }
@@ -351,12 +491,52 @@
         }
       }
     },
+    "The agent": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'agente"
+          }
+        }
+      }
+    },
+    "The agent asked for another change since. This is what waits now.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nel frattempo l'agente ha chiesto un'altra modifica. Questa è quella in attesa ora."
+          }
+        }
+      }
+    },
+    "This change was already decided.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su questa modifica è già stata presa una decisione."
+          }
+        }
+      }
+    },
     "Unpair": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Disabbina"
+          }
+        }
+      }
+    },
+    "Until you approve, firings keep using the current instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finché non approvi, le attivazioni continuano a usare le istruzioni attuali."
           }
         }
       }
@@ -381,12 +561,42 @@
         }
       }
     },
+    "Waiting for you": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ti aspetta"
+          }
+        }
+      }
+    },
     "Wire protocol": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Protocollo wire"
+          }
+        }
+      }
+    },
+    "Your decision could not be saved. Refresh and try again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile salvare la tua decisione. Aggiorna e riprova."
+          }
+        }
+      }
+    },
+    "Your gateway takes this decision only in its web portal. Open the watch there to decide.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo gateway accetta questa decisione solo nel suo portale web. Apri lì il watch per decidere."
           }
         }
       }

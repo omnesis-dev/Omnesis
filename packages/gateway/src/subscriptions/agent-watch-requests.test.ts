@@ -60,6 +60,7 @@ describe("agents' watch requests that are not a watch yet", () => {
         {
           grantId: "grant-a",
           requestId: "req-1",
+          watchId: "watch-parcel",
           condition: "A fictional parcel ships.",
           label: "Parcel",
           startedAt: NOW - 5_000,
@@ -73,6 +74,8 @@ describe("agents' watch requests that are not a watch yet", () => {
       ["run_refused", "refused"],
     ]);
     expect(requests[0]).toMatchObject({
+      // The page the compiling request opens: its watch's, under the id it will keep.
+      watchId: "watch-parcel",
       compileRunId: null,
       label: "Parcel",
       externalAgent: { displayName: "Assistant" },
@@ -153,6 +156,7 @@ describe("agents' watch requests that are not a watch yet", () => {
           {
             grantId: "grant-a",
             requestId: "retry",
+            watchId: "watch-retry",
             condition: "A status update arrives.",
             label: null,
             startedAt: NOW - 1000,

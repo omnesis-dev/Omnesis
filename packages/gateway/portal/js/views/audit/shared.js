@@ -90,10 +90,21 @@ export function privacyOutcomeDisplay(outcome) {
   return { tone: OUTCOME_TONE[outcome], label, known: true };
 }
 
+/**
+ * A released answer the agent has not collected yet, said by who released it:
+ * "Approved" when the owner did, "Released" when the policy did. Either way it
+ * waits for the agent (`waitingOn: "agent"`), never for the owner.
+ */
+function readyLabel(exchange, recipient) {
+  return exchange?.userDecision === "approved"
+    ? t("access.audit.shared.readyFor", { recipient })
+    : t("access.audit.shared.releasedFor", { recipient });
+}
+
 export function privacyExchangeOutcomeDisplay(exchange) {
   const display = privacyOutcomeDisplay(exchange?.outcome);
   const recipient = externalAgentReference(exchange);
-  if (exchange?.outcome === "ready") return { ...display, label: t("access.audit.shared.readyFor", { recipient }) };
+  if (exchange?.outcome === "ready") return { ...display, label: readyLabel(exchange, recipient) };
   if (exchange?.outcome === "shared") return { ...display, label: t("access.audit.shared.sharedWith", { recipient }) };
   if (exchange?.outcome === "shared_with_reductions") {
     return { ...display, label: t("access.audit.shared.sharedWithReduced", { recipient }) };
@@ -147,12 +158,12 @@ export function privacyFeedFilterMatches(filter, exchange) {
  *
  * Every row opens with the caller's name — "Atlas Desk asked" — so an outcome
  * that names the recipient again spends the row's width restating the word
- * beside it. Only the three labels that interpolate a recipient are shortened;
- * every other outcome already says the one thing it has to say.
+ * beside it. The shared labels are shortened; a released answer keeps the
+ * recipient, because "waiting" alone does not say who it waits for, and a row
+ * that reads as waiting on the owner after the owner approved it misleads.
  */
 function feedOutcomeLabel(outcome) {
   switch (outcome) {
-    case "ready": return t("access.audit.shared.feedReady");
     case "shared": return t("access.audit.shared.feedShared");
     case "shared_with_reductions": return t("access.audit.shared.feedSharedReduced");
     default: return null;

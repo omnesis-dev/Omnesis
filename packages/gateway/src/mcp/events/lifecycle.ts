@@ -78,7 +78,11 @@ export function recordWatchLifecycle(db: Db, input: WatchLifecycleInput): void {
       "SELECT data_json FROM mcp_events WHERE access_grant_id = ? AND watch_id = ? AND event_name = ? ORDER BY sequence DESC LIMIT 1",
     )
     .get(input.grantId, input.watchId, WATCH_LIFECYCLE_EVENT);
-  const data = JSON.stringify(watchLifecycleEventData(input));
+  // A transition written without a label (a watch the owner removed, read
+  // back only by id) carries the label of the watch's previous one, so every
+  // notice names the watch the way its agent knows it.
+  const label = input.label?.trim() ? input.label : priorLabel(prior?.data_json);
+  const data = JSON.stringify(watchLifecycleEventData({ ...input, label }));
   if (prior?.data_json === data) return;
   db.prepare(
     `INSERT INTO mcp_events
@@ -94,6 +98,16 @@ export function recordWatchLifecycle(db: Db, input: WatchLifecycleInput): void {
     input.now,
     ...hostWatchAgentColumns(input.agent),
   );
+}
+
+function priorLabel(dataJson: string | undefined): string | null {
+  if (dataJson === undefined) return null;
+  try {
+    const label = watchLifecycleEventData(JSON.parse(dataJson))["label"];
+    return typeof label === "string" && label.trim() ? label : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A receipt proves only lifecycle ownership, never authority to read evidence. */

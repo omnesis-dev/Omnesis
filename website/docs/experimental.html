@@ -2973,7 +2973,23 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
                   <code>lexical</code> terms matched against title and full body, or both) selects
                   candidates for a <code>judge</code>. When <code>lexical.exact</code> is true, the
                   literal match is the entire condition and fires without a judge call; omit
-                  <code>semantic</code> and <code>judge</code> for that predicate.
+                  <code>semantic</code> and <code>judge</code> for that predicate. A watch with a
+                  lexical arm fires at most once per document: an edit that adds a match fires,
+                  later edits of that document do not. <code>lexical.match</code> is
+                  <code>token</code> or <code>phrase</code> for literal terms (case and punctuation
+                  ignored), or <code>regex</code> when each term is a regular expression, such as
+                  <code>INV-\d{4,6}</code>: JavaScript syntax, always case-insensitive, matched
+                  anywhere in the title and the first million characters of the body.
+                  Backreferences, lookaround and <code>^</code>/<code>$</code> are refused, as are
+                  patterns longer than 200 characters, larger than 100 positions once counts like
+                  <code>{2,5}</code> are written out, with so many alternatives or optional parts
+                  that they need more than 300 steps per character, that repeat a part reading no
+                  text (an empty group or <code>\b</code>), or able to match empty text; an arm
+                  holds at most 10 patterns. The matcher reads each character once with a bounded
+                  amount of work, and a search that runs past its step limit on text built to defeat
+                  it stops and counts as no match for that document, with a warning in the gateway
+                  log, so a pattern cannot stall the gateway. A gateway older than regex support
+                  refuses such a watch, and pauses one it already stores.
                 </td>
               </tr>
               <tr>
@@ -3367,9 +3383,13 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         </p>
         <p>
           A request appears on the Watches page as soon as an agent makes it: while it compiles,
-          then as an approval or a watch. A request the compiler could not turn into a watch stays
-          listed for a day with the reason, and opening it shows the compiler's transcript. Every
-          watch's page links to how it was compiled; none of this needs the Brain.
+          then as an approval or a watch. Opening a request while it compiles follows the compile as
+          it happens: the request, each reply from the compiler and each correction it was asked to
+          make. The page turns into the watch, or the refusal, when the compile ends. This live view
+          is kept in memory for 15 minutes after the compile, and leaves out an oversized step. A
+          request the compiler could not turn into a watch stays listed for a day with the reason,
+          and opening it shows the compiler's transcript. Every watch's page links to how it was
+          compiled; none of this needs the Brain.
         </p>
         <p>
           When you turn on <strong>Let agents keep watches</strong>, you choose who decides each
@@ -3423,7 +3443,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <strong>Approve change</strong> and <strong>Keep current</strong>. Until you approve, the
           watch keeps firing with the version you approved, and <code>get_watch</code> shows the
           change as waiting. Approving replaces the current version; keeping it drops the change.
-          The change is decided on the watch's page in the portal.
+          The change is decided on the watch's page in the portal or in an updated iOS or Android
+          app. On a gateway that asks for your passkey, approving a change asks for it wherever you
+          approve; keeping the current version never does.
         </p>
         <p>
           To be woken, the agent registers a webhook with <code>events/subscribe</code>, or holds a
@@ -3493,7 +3515,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           the connection's hook, or none. A watch's page shows the route and its latest firings,
           each one sending, delivered (a webhook accepted it, or a push stream sent it), handled
           (the agent asked Omnesis about it), not delivered (every try failed) or with nowhere to
-          go. <strong>Send test</strong> on that page, like the agent's own
+          go. For a watch a connected app keeps, the page names the app: a firing still on its way
+          reads <strong>Waiting for</strong> the app, with when a session of it was last connected,
+          and one the app's open push stream or webhook took reads <strong>Received by</strong> the
+          app, with the time. <strong>Send test</strong> on that page, like the agent's own
           <code>test_watch_route</code>, posts a signed test event marked
           <code>test: true</code>
           through the route and reports what each webhook answered; tests of one watch are at least
@@ -3577,6 +3602,17 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           prompt, including a link to the approval. Approval updates this status without waking the
           model; refusal, denial and firing wake it. Agents must not poll the tools or ask you to
           return and confirm that you approved.
+        </p>
+        <p>
+          When Claude asks Answer about a firing and the answer is held for your approval, the
+          session is told once you decide: the plugin submits a prompt such as
+          <code
+            >The owner approved the held Omnesis answer about watch new mail; call get_answer_status
+            taskId=… to read the outcome.</code
+          >
+          The notice carries only the decision and the task; Claude reads the answer itself with
+          <code>get_answer_status</code>. Only a push stream that asks for these decisions receives
+          them; webhooks do not.
         </p>
         <p>
           A process monitor can instead run

@@ -13,6 +13,7 @@ import { cancelOpenWebhookDeliveries } from "../mcp/events/store.js";
 import {
   UNHANDLED_AFTER_MS,
   claimFiringFollowUps,
+  connectionFiringDelivery,
   firingDeliveryState,
   recentConnectionFiringDeliveries,
   recordConnectionEventSettled,
@@ -346,6 +347,51 @@ describe("following up firings that wait on a closed push stream", () => {
     expect(
       claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS, limit: 10 }).map((f) => f.reason),
     ).toEqual(["unhandled"]);
+  });
+
+  it("reads, for the firing's page, whether the app received it and when it was last connected", () => {
+    db.prepare(
+      "UPDATE subscriptions SET access_grant_id = 'grant-a', integration_device_id = NULL WHERE id = 'sub-1'",
+    ).run();
+    streamFiring("f1", NOW);
+    const read = (now: number) =>
+      connectionFiringDelivery(db, { firingId: "f1", watchId: "watch-1", now });
+    // Nobody connected yet: it waits, and no session was ever seen.
+    expect(read(NOW + 1)).toMatchObject({
+      state: "sending",
+      route: "plugin",
+      routedAt: NOW,
+      grantId: "grant-a",
+      deliveredAt: null,
+      streamOpen: false,
+      lastConnectedAt: null,
+    });
+    // A session for another watch is not this watch's.
+    stream({ openedAt: NOW, closedAt: NOW + 5, watchId: "watch-2" });
+    expect(read(NOW + 6)?.lastConnectedAt).toBeNull();
+    stream({ openedAt: NOW, closedAt: NOW + 7, watchId: "watch-1" });
+    expect(read(NOW + 8)).toMatchObject({ streamOpen: false, lastConnectedAt: NOW + 7 });
+    // A session that receives every watch, open now.
+    stream({ openedAt: NOW + 9, closedAt: null });
+    recordFiringDelivered(db, "f1", NOW + 9);
+    expect(read(NOW + 10)).toMatchObject({
+      state: "delivered",
+      deliveredAt: NOW + 9,
+      streamOpen: true,
+      lastConnectedAt: NOW + 10,
+    });
+    recordFiringHandled(db, "f1", NOW + 11);
+    expect(read(NOW + 12)).toMatchObject({ state: "handled", handledAt: NOW + 11 });
+    // A firing no connection's route took has no such record.
+    firing("legacy", NOW);
+    expect(connectionFiringDelivery(db, { firingId: "legacy", watchId: "watch-1", now: NOW })).toBe(
+      null,
+    );
+    // A webhook firing has no session to speak of.
+    firing("hooked", NOW, { route: "webhook" });
+    expect(
+      connectionFiringDelivery(db, { firingId: "hooked", watchId: "watch-1", now: NOW }),
+    ).toMatchObject({ route: "webhook", streamOpen: null, lastConnectedAt: null });
   });
 
   it("takes a shorter wait when a test names one", () => {

@@ -148,6 +148,12 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
   "unknown-person": ["PERSON_UNKNOWN"],
   "source-connected-but-unwatchable": ["SOURCE_NOT_WATCHABLE"],
   "unknown-source": ["SOURCE_UNKNOWN"],
+  "regex-patterns-a-linear-matcher-refuses": [
+    "REGEX_INVALID",
+    "REGEX_MATCHES_EMPTY",
+    "REGEX_TOO_COMPLEX",
+    "REGEX_UNSUPPORTED",
+  ],
   "unreachable-node": ["NODE_UNREACHABLE_FROM_SINK"],
 };
 

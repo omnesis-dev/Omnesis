@@ -1258,8 +1258,10 @@ export const getWatchInstructions = (watchId) =>
  * `keep` leaves the current ones. Names the change read, so a newer one is
  * never decided unseen.
  */
-export const decideWatchInstructions = (watchId, changeId, decision) =>
-  request("POST", watchInstructionsPath(watchId, "/decide"), { body: { changeId, decision } });
+// Approving may need the owner's passkey first (428 STEP_UP_REQUIRED, run by
+// `apiFetch`); `stepUpAnnounced` when the button already said so.
+export const decideWatchInstructions = (watchId, changeId, decision, { stepUpAnnounced = false } = {}) =>
+  request("POST", watchInstructionsPath(watchId, "/decide"), { body: { changeId, decision }, stepUpAnnounced });
 
 /** Clear a person's default, so a host agent no grant names gets nothing again. */
 export const clearHostAgentDefault = (connectionId, person) =>
@@ -1664,6 +1666,18 @@ const watchV2Request = (method, path, opts = {}) =>
 
 export const listWatchV2Watches = () => watchV2Request("GET", "/admin/watch/watches");
 
+// The runtime as a whole: whether it is evaluating, the journal position,
+// compiles, the judge and today's delivery allowance.
+export const getWatchV2Report = () => watchV2Request("GET", "/admin/watch/report");
+
+// A connected app's watch while it compiles: the transcript so far, and the
+// address of its live feed (server-sent events: snapshot, entry, done, beat).
+// Both answer 404 where the gateway holds no live transcript for the watch.
+export const getWatchV2Compile = (watchId) =>
+  watchV2Request("GET", `/admin/watch/watches/${encodeURIComponent(watchId)}/compile`);
+export const watchV2CompileEventsUrl = (watchId) =>
+  `/admin/watch/watches/${encodeURIComponent(watchId)}/compile/events`;
+
 // Agents' watch requests that are not a watch yet: compiling, or not compiled.
 export const listWatchAgentRequests = () => watchV2Request("GET", "/admin/watch/agents/requests");
 
@@ -1679,9 +1693,13 @@ export const getWatchCompileTranscript = (runId, fileName) =>
 // What connected agents did with watches (Audit → Watches). Ids, outcomes and
 // webhook hosts only.
 export const listWatchAgentWebhooks = () => watchV2Request("GET", "/admin/watch/agents/webhooks");
-export const listWatchAgentActivity = ({ limit = 50, cursor = null } = {}) =>
+// `watchId` narrows the timeline to one watch on the gateway, paged like the
+// whole timeline; the page then echoes `watchId` at its top level. A page
+// without the echo is the whole timeline (an older gateway ignores the
+// parameter), and the caller narrows the rows itself.
+export const listWatchAgentActivity = ({ limit = 50, cursor = null, watchId = null } = {}) =>
   watchV2Request("GET", "/admin/watch/agents/activity", {
-    query: { limit, ...(cursor ? { cursor } : {}) },
+    query: { limit, ...(cursor ? { cursor } : {}), ...(watchId ? { watchId } : {}) },
   });
 
 // How many decisions watches wait on the owner for: new watches and changes to

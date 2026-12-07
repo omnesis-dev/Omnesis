@@ -5,8 +5,8 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { parseRoute } from "./router.js";
 
-function route(pathname: string) {
-  vi.stubGlobal("location", { pathname, search: "" });
+function route(pathname: string, search = "") {
+  vi.stubGlobal("location", { pathname, search });
   return parseRoute();
 }
 
@@ -87,9 +87,18 @@ describe("Privacy portal routes", () => {
   });
 
   test("the Watches tab is addressable, and not mistaken for a watch", () => {
-    expect(route("/portal/audit/watches")).toEqual({ ...dashboard, watchesTab: true });
-    expect(route("/portal/audit/watches/")).toEqual({ ...dashboard, watchesTab: true });
+    expect(route("/portal/audit/watches")).toEqual({ ...dashboard, watchesTab: true, auditWatchId: null });
+    expect(route("/portal/audit/watches/")).toEqual({ ...dashboard, watchesTab: true, auditWatchId: null });
     expect(route("/portal/audit/watches/extra").view).not.toBe("privacy");
+  });
+
+  test("the Watches tab can be narrowed to one watch, which a watch's page links to", () => {
+    expect(route("/portal/audit/watches", "?watch=watch%2Fexample")).toEqual({
+      ...dashboard,
+      watchesTab: true,
+      auditWatchId: "watch/example",
+    });
+    expect(route("/portal/audit/watches", "?watch=").auditWatchId).toBeNull();
   });
 
   test("one watch review is addressable under the Watches tab", () => {
@@ -167,6 +176,8 @@ describe("Watches portal routes", () => {
       watchApprovalId: null,
       watchId: "watch/example",
       watchFiringId: null,
+      watchTab: "activity",
+      watchSeq: null,
     });
     expect(route("/portal/watches/approvals/approval%2Fexample")).toEqual({
       view: "watches",
@@ -194,12 +205,28 @@ describe("Watches portal routes", () => {
     });
   });
 
+  test("a firing's address keeps the record that holds it", () => {
+    expect(route("/portal/watches/watch-1/firings/firing-1", "?record=sub%2F1")).toEqual({
+      view: "watches",
+      watchApprovalId: null,
+      watchId: "watch-1",
+      watchFiringId: "firing-1",
+      watchRecordId: "sub/1",
+    });
+    expect(route("/portal/audit/subscriptions/watch-1/firings/firing-1", "?record=sub-1")).toMatchObject({
+      watchRecordId: "sub-1",
+      redirectTo: "/portal/watches/watch-1/firings/firing-1?record=sub-1",
+    });
+  });
+
   test("the retired privacy paths resolve to the same page and say where it moved", () => {
     expect(route("/portal/audit/subscriptions/watch%2Fexample")).toEqual({
       view: "watches",
       watchApprovalId: null,
       watchId: "watch/example",
       watchFiringId: null,
+      watchTab: "activity",
+      watchSeq: null,
       redirectTo: "/portal/watches/watch%2Fexample",
     });
     expect(route("/portal/audit/subscription-approvals/approval%2Fexample")).toEqual({
@@ -225,6 +252,28 @@ describe("Watches portal routes", () => {
       watchFiringId: "firing/example",
       redirectTo: "/portal/watches/watch%2Fexample/firings/firing%2Fexample",
     });
+  });
+
+  test("each tab of a watch's page is addressable, and Activity is the bare path", () => {
+    for (const tab of ["instructions", "delivery", "technical"]) {
+      expect(route(`/portal/watches/watch%2Fexample/${tab}`)).toMatchObject({
+        watchId: "watch/example",
+        watchTab: tab,
+        watchSeq: null,
+      });
+      expect(route(`/portal/watches/watch%2Fexample/${tab}`).redirectTo).toBeUndefined();
+    }
+    expect(route("/portal/watches/watch%2Fexample/activity")).toMatchObject({
+      watchTab: "activity",
+      redirectTo: "/portal/watches/watch%2Fexample",
+    });
+  });
+
+  test("only the Technical tab addresses a journal event, negatives and all", () => {
+    expect(route("/portal/watches/w/technical/412")).toMatchObject({ watchTab: "technical", watchSeq: 412 });
+    expect(route("/portal/watches/w/technical/-3")).toMatchObject({ watchTab: "technical", watchSeq: -3 });
+    expect(route("/portal/watches/w/technical/nope").view).not.toBe("watches");
+    expect(route("/portal/watches/w/instructions/4").view).not.toBe("watches");
   });
 
   test("a canonical watch path carries no redirect", () => {

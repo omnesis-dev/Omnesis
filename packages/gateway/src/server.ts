@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { matchedRoutes } from "hono/route";
 import {
@@ -208,6 +208,7 @@ import { mountInstructionsRoutes } from "./http/routes/instructions.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
 import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
 import { mountMcpWatchActivityRoutes } from "./http/routes/mcp-watch-activity.js";
+import { mountWatchCompileLiveRoutes } from "./http/routes/watch-compile-live.js";
 import { mountConnectionHookRoutes } from "./http/routes/connection-hooks.js";
 import { mountWatchHookRoutes } from "./http/routes/watch-hooks.js";
 import { mountWatchInstructionsRoutes } from "./http/routes/watch-instructions.js";
@@ -1837,24 +1838,21 @@ export function createServer(
 
   // Portal block (redirect, source-meta, login/logout/session, SPA static)
   // Ahead of the portal's own routes, whose `/portal/*` fallback serves the page.
-  mountPortalSignalRoutes(app, portalSignals, {
-    // A stream lives only as long as what opened it: a portal session that is
-    // still current, or a token that is still active.
-    stillAuthorized: (c) => {
-      const auth = c.get("auth");
-      if (auth.authMethod === "portal-session") {
-        const sessionId = getSessionCookie(c.req.header("Cookie"), cookieName);
-        return (
-          sessionId !== null &&
-          sessionId !== undefined &&
-          lookupSession(db, sessionId).info !== null
-        );
-      }
-      if (auth.authMethod === "bearer" && auth.tokenId && auth.deviceId)
-        return isTokenActive(db, auth.tokenId, auth.deviceId);
-      return false;
-    },
-  });
+  // A stream lives only as long as what opened it: a portal session that is
+  // still current, or a token that is still active.
+  const streamStillAuthorized = (c: Context<AppEnv>): boolean => {
+    const auth = c.get("auth");
+    if (auth.authMethod === "portal-session") {
+      const sessionId = getSessionCookie(c.req.header("Cookie"), cookieName);
+      return (
+        sessionId !== null && sessionId !== undefined && lookupSession(db, sessionId).info !== null
+      );
+    }
+    if (auth.authMethod === "bearer" && auth.tokenId && auth.deviceId)
+      return isTokenActive(db, auth.tokenId, auth.deviceId);
+    return false;
+  };
+  mountPortalSignalRoutes(app, portalSignals, { stillAuthorized: streamStillAuthorized });
   mountPortalRoutes(app, {
     db,
     portalRoot: join(import.meta.dirname, "..", "portal"),
@@ -2250,6 +2248,12 @@ export function createServer(
       db,
       isEnabled: () => labFeatureEnabled(db, "watches"),
       connectionWatches: opts.connectionWatches,
+    });
+    const watchesForCompiles = opts.connectionWatches;
+    mountWatchCompileLiveRoutes(app, {
+      isEnabled: () => labFeatureEnabled(db, "watches"),
+      transcripts: () => watchesForCompiles()?.liveCompiles ?? null,
+      stillAuthorized: streamStillAuthorized,
     });
     const connectionWatches = opts.connectionWatches;
     mountWatchInstructionsRoutes(app, {
