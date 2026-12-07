@@ -1832,6 +1832,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
             e.OMNESIS_ACME_KEY_FILE!,
             e.OMNESIS_ACME_ACCOUNT_KEY_FILE!,
             `${e.OMNESIS_ACME_ACCOUNT_KEY_FILE!}.dns-broker.json`,
+            join(this.directory, "caa-observed.json"),
             this.registeredFile,
           ])
             await this.admitted(() => rm(file, { force: true }));

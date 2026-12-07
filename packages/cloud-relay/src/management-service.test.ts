@@ -2855,7 +2855,9 @@ test("a broker the operator requires must answer, and a custom domain never asks
 
 test("CAA drift raises the incident hold, which the owner acknowledges on the gateway", async () => {
   const account = "https://acme-v02.api.letsencrypt.org/acme/acct/42";
-  let issue = [`letsencrypt.org; validationmethods=dns-01; accounturi=${account}`];
+  const bound = [`letsencrypt.org; validationmethods=dns-01; accounturi=${account}`];
+  // The resolver still serves the absence it cached before the record was published.
+  let issue: string[] = [];
   const held = vi.fn();
   const f = fixture({
     env: {
@@ -2885,6 +2887,9 @@ test("CAA drift raises the incident hold, which the owner acknowledges on the ga
   await manager.configure(input);
   await manager.enable();
   await idle();
+  await monitor.checkCaa();
+  expect((await manager.status()).incidentHold).toBeUndefined();
+  issue = bound;
   await monitor.checkCaa();
   expect((await manager.status()).incidentHold).toBeUndefined();
   // Someone with write access to the zone points the name at another ACME account.
