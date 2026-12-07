@@ -182,6 +182,7 @@ async function inputs() {
   );
   await put(join(shellApp, "Contents/Info.plist"), plist("dev.omnesis.desktop", "Omnesis"));
   await put(join(shellApp, "Contents/MacOS/Omnesis"), macho(), 0o700);
+  await put(join(shellApp, "Contents/Resources/Metadata.appintents/extract.actionsdata"), "{}");
   const helper = join(shellApp, "Contents/Library/LoginItems/OmnesisBackground.app");
   await put(
     join(helper, "Contents/Info.plist"),

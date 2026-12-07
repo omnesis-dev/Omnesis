@@ -66,6 +66,13 @@ export async function assembleApp({
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
+    // Xcode writes the App Intents metadata Spotlight and Siri read the Ask Omnesis shortcut from; a shell
+    // without it would install an app that never appears in either.
+    const intents = await lstat(join(shellApp, "Contents/Resources/Metadata.appintents")).catch(
+      () => null,
+    );
+    if (!intents?.isDirectory())
+      throw new Error("Prebuilt shell is missing its App Intents metadata (Metadata.appintents)");
     await inventoryBundle(shellApp, architecture);
   }
   runtime = resolve(runtime);

@@ -520,7 +520,14 @@ describe("prebuilt native shell integration", () => {
       "Contents/Library/LoginItems/OmnesisBackground.app/Contents/MacOS/OmnesisBackground",
       thin("arm64"),
     );
+    await put(shellApp, "Contents/Resources/Metadata.appintents/extract.actionsdata", "{}");
     await assembleApp({ ...options, executable: undefined, shellApp });
+    expect(
+      await readFile(
+        join(options.output, "Contents/Resources/Metadata.appintents/extract.actionsdata"),
+        "utf8",
+      ),
+    ).toBe("{}");
     expect(await readFile(join(options.output, "Contents/Info.plist"), "utf8")).toContain(
       "NSContactsUsageDescription",
     );
@@ -536,6 +543,19 @@ describe("prebuilt native shell integration", () => {
     expect(nestedCodeBundles(await inventoryBundle(options.output, "arm64"))).toContain(
       "Contents/Library/LoginItems/OmnesisBackground.app",
     );
+  });
+});
+
+describe("prebuilt native shell intents metadata", () => {
+  test("a shell without it is refused, since Spotlight and Siri would never list the shortcut", async () => {
+    const options = await inputs();
+    const shellApp = join(options.root, "shell/Omnesis.app");
+    await put(shellApp, "Contents/MacOS/Omnesis", thin("arm64"));
+    await put(shellApp, "Contents/Info.plist", appPlist(options.version));
+    await expect(assembleApp({ ...options, executable: undefined, shellApp })).rejects.toThrow(
+      /Metadata\.appintents/,
+    );
+    await expect(access(options.output)).rejects.toThrow();
   });
 });
 

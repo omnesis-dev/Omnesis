@@ -133,6 +133,7 @@ async function builderInputs() {
   await put(join(runtime, "desktop-runtime.json"), JSON.stringify(manifest));
   await put(join(shellApp, "Contents/Info.plist"), plist("dev.omnesis.desktop", "Omnesis"));
   await put(join(shellApp, "Contents/MacOS/Omnesis"), thin(), 0o700);
+  await put(join(shellApp, "Contents/Resources/Metadata.appintents/extract.actionsdata"), "{}");
   await put(
     join(shellApp, "Contents/Library/LoginItems/OmnesisBackground.app/Contents/Info.plist"),
     plist("dev.omnesis.desktop.background", "OmnesisBackground"),
