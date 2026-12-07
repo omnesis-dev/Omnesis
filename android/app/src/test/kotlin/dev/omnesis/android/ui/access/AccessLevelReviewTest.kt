@@ -36,10 +36,11 @@ class AccessLevelReviewTest {
         val state = overview.copy(levels = listOf(level))
         return AccessLevelDraft.opening(level, state) to state
     }
+    private fun markWord(mark: FilterItemMark) = when (mark) { FilterItemMark.ADDED -> "Added"; FilterItemMark.REMOVED -> "Removed" }
     private fun List<AccountChangePart>.shape(): List<String> = map { part -> when (part) {
         is AccountChangePart.Side -> (if (part.after) "After " else "Before ") + part.share.status
         is AccountChangePart.Items -> (when (part.after) { false -> "under Before"; true -> "under After"; null -> "merged" }) + ": " +
-            part.items.joinToString { (it.ref.id ?: it.ref.label!!) + (it.mark?.let { mark -> " " + mark.label } ?: "") }
+            part.items.joinToString { (it.ref.id ?: it.ref.label!!) + (it.mark?.let { mark -> " " + markWord(mark) } ?: "") }
     } }
     private fun AccessLevelDraft.layout(capability: AccessCapability, state: AccessOverview): Map<String, List<String>> =
         changedAccounts(capability, state).associate { it.sourceId to accountChangeParts(it.before, it.after).shape() }
