@@ -93,7 +93,7 @@ enum DesktopStepUpMessage {
         case .cancelled?, .notConfirmed?:
             return "Your passkey is needed to connect a new \(device). Try again to confirm it’s you."
         case .unavailable?:
-            return "Your library’s security lock is on. Connect this \(device) from the Mac that keeps your library."
+            return "Your library’s security lock is on. Connect this \(device) from the computer that keeps your library."
         case .unexpectedResponse?:
             return nil
         case nil:
@@ -101,7 +101,7 @@ enum DesktopStepUpMessage {
         }
         switch StepUpRefusal(error) {
         case .required?: return "Your passkey is needed to connect a new \(device). Try again to confirm it’s you."
-        case .unavailable?: return "Your library’s security lock is on. Connect this \(device) from the Mac that keeps your library."
+        case .unavailable?: return "Your library’s security lock is on. Connect this \(device) from the computer that keeps your library."
         default: return nil
         }
     }

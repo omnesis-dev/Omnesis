@@ -59,7 +59,7 @@ final class DesktopPhonePairingFailureTests: XCTestCase {
             (
                 403,
                 ["code": "STEP_UP_UNAVAILABLE", "error": "Do not display this server replacement."],
-                "Your library’s security lock is on. Connect this phone from the Mac that keeps your library."
+                "Your library’s security lock is on. Connect this phone from the computer that keeps your library."
             ),
         ]
         for (index, item) in cases.enumerated() {

@@ -634,7 +634,7 @@ test("joined status waits on missing/revoked identity and closes only its own pr
   expect(await f.run("status")).toMatchObject({
     phase: "waiting",
     message:
-      "Check that Omnesis is running on the computer that keeps your library, then try again.",
+      "Make sure the computer that keeps your library is on and connected to the internet. Omnesis reconnects by itself.",
   });
   expect(f.transport.close).toHaveBeenCalledOnce();
   expect(await f.run("status")).toMatchObject({ phase: "ready" });
@@ -1026,7 +1026,7 @@ test("strict pairing refusals expose fixed protection remediation and no arbitra
   expect(state).toMatchObject({
     phase: "error",
     encrypted: false,
-    message: expect.stringContaining("Protect the library's storage"),
+    message: expect.stringContaining("Turn on encrypted storage there"),
   });
   expect(JSON.stringify(state)).not.toContain("invented-private-server-detail");
   expect(f.deps.startDaemon).not.toHaveBeenCalled();

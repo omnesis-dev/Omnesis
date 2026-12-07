@@ -56,7 +56,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
         try await render(DesktopOnboardingView().environment(store), "waiting-home") { view in
             XCTAssertEqual(try self.title(in: view), "Starting your library")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Starting your library on this Mac", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Open Omnesis on the computer that keeps", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Waiting for the computer that keeps", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Change setup choice", in: view))
             XCTAssertTrue(try self.buttons(in: view).isEmpty, "Starting needs nothing from the person")
         }
@@ -66,7 +66,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
         let store = try store(#"{"phase":"waiting"}"#)
         try await render(DesktopOnboardingView().environment(store), "waiting-unprepared") { view in
             XCTAssertEqual(try self.title(in: view), "Looking for your library")
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Open Omnesis on the computer that keeps your library", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for the computer that keeps your library", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Change setup choice", in: view))
             let names = try self.buttons(in: view)
             for refresh in ["Look again", "Check again", "Retry", "Refresh"] {

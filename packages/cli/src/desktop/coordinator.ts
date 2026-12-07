@@ -88,6 +88,12 @@ const desktopStoppedState: DesktopState = {
   stopped: true,
   message: "Omnesis is stopped on this Mac.",
 };
+/**
+ * What a join that found no library needs from the computer that keeps it, which may run the app,
+ * the command-line install or a container.
+ */
+export const desktopLibraryNotFoundMessage =
+  "The computer that keeps your library must be connected to the same Omnesis account, with its library encrypted. If it uses the command line, run omnesis cloud connect on it.";
 const searchModelStorageMessage = `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`;
 
 /** Native views receive verified state; credentials stay on the private bridge and scoped files. */
@@ -488,8 +494,7 @@ export class DesktopCoordinator {
     if (input.mode === "joined" && !existing)
       return {
         phase: "waiting",
-        message:
-          "Set up Omnesis on the computer that will keep your library, then choose Find my library.",
+        message: desktopLibraryNotFoundMessage,
       };
     await this.deps.prepareInstall(this.profile, {
       mode: input.mode,
@@ -615,7 +620,7 @@ export class DesktopCoordinator {
         this.firstHomeOffered = true;
         return {
           phase: "chooseHome",
-          message: "Choose the computer that will keep your Omnesis library.",
+          message: desktopLibraryNotFoundMessage,
         };
       }
       install = await this.deps.prepareInstall(this.profile, {
@@ -815,7 +820,7 @@ export class DesktopCoordinator {
         ...(nearby ? { nearby } : {}),
         ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
         message:
-          "Check that Omnesis is running on the computer that keeps your library, then try again.",
+          "Make sure the computer that keeps your library is on and connected to the internet. Omnesis reconnects by itself.",
       };
     }
     const protection = await this.deps.remoteProtection(this.transport!, pairing, signal);
@@ -829,8 +834,8 @@ export class DesktopCoordinator {
         encrypted: false,
         message:
           protection === "unprotected"
-            ? "Protect the library's storage on its home computer before connecting this Mac."
-            : "The home computer could not prove its storage is protected. Open or update Omnesis there, then try again.",
+            ? "The library on the computer that keeps it isn't encrypted. Turn on encrypted storage there, then connect this Mac."
+            : "The computer that keeps your library couldn't confirm its storage is encrypted. Update Omnesis on that computer, then try again.",
       };
     }
     const removed = await this.currentLifecycleBlock();

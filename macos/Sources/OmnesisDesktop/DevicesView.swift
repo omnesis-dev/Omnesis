@@ -184,7 +184,7 @@ final class DesktopDevicesModel {
 
     static func failure(_ error: Error, fallback: String) -> String {
         if StepUpRefusal(error) == .required { return "Confirm it’s you on your library’s secure page, then try again." }
-        if StepUpRefusal(error) == .unavailable { return "Your library’s security lock is on. Make this change on the Mac that keeps your library." }
+        if StepUpRefusal(error) == .unavailable { return "Your library’s security lock is on. Make this change on the computer that keeps your library." }
         if case .refusal(409, _, _)? = error as? DesktopAPIError { return "Another device already has that name." }
         return DesktopPlainFailure.message(error, fallback: fallback)
     }

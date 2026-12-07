@@ -88,8 +88,8 @@ struct DesktopWaitingStep: View {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                 DesktopStatusCard(
                     kind: .working,
-                    title: "Open Omnesis on the computer that keeps your library",
-                    message: "This Mac connects by itself as soon as it finds it.",
+                    title: "Waiting for the computer that keeps your library",
+                    message: "Make sure it’s on and connected to the same Omnesis account. This Mac connects by itself as soon as it finds it.",
                     // A still icon: this screen can stay up for hours, and an endless symbol animation keeps
                     // the main thread redrawing for as long as it is shown.
                     icon: AnyView(Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 20, weight: .medium))
