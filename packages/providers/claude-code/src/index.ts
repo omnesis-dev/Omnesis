@@ -415,8 +415,9 @@ async function parseClaudeCodeSession(
         return;
       }
       // Everything from here is read as part of the conversation tree, so the
-      // file is no longer only session-adjacent state — including a record
-      // whose type the parser does not know, which keeps failing closed below.
+      // file is no longer only session-adjacent state — including a
+      // tree-shaped record whose type the parser does not know, which keeps
+      // failing closed below.
       onlySessionState = false;
       if (
         !Object.hasOwn(entry, "parentUuid") ||
