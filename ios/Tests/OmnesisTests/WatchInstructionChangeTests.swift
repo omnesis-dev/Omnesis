@@ -53,8 +53,8 @@ final class WatchInstructionChangeTests: XCTestCase {
             try JSONDecoder().decode(GatewayCapabilities.self, from: Data(json.utf8))
         }
         XCTAssertTrue(gatewayTakesWatchInstructionsDecision(nil))
-        XCTAssertTrue(gatewayTakesWatchInstructionsDecision(try capabilities(#"{"watchInstructionsDecide":{"min":1,"max":1}}"#)))
-        XCTAssertFalse(gatewayTakesWatchInstructionsDecision(try capabilities("{}")))
+        try XCTAssertTrue(gatewayTakesWatchInstructionsDecision(capabilities(#"{"watchInstructionsDecide":{"min":1,"max":1}}"#)))
+        try XCTAssertFalse(gatewayTakesWatchInstructionsDecision(capabilities("{}")))
     }
 
     func testTheChangeSaysWhetherApprovingAsksForThePasskey() throws {
@@ -209,12 +209,12 @@ final class WatchInstructionChangeTests: XCTestCase {
         XCTAssertFalse(watchInstructionsDecidedOnlyInPortal(GatewayClient.Error.notFound))
     }
 
-    func testThePortalLinkOpensTheWatchAndCarriesNoCredential() {
+    func testThePortalLinkOpensTheWatchAndCarriesNoCredential() throws {
         XCTAssertEqual(
             watchPortalURL(baseURL: baseURL, watchId: "w invoice/1")?.absoluteString,
             "https://gateway.example.test:17600/portal/watches/w%20invoice%2F1"
         )
-        let withQuery = URL(string: "https://gateway.example.test:17600/?token=omn_secret")!
+        let withQuery = try XCTUnwrap(URL(string: "https://gateway.example.test:17600/?token=omn_secret"))
         XCTAssertEqual(
             watchPortalURL(baseURL: withQuery, watchId: "w-1")?.absoluteString,
             "https://gateway.example.test:17600/portal/watches/w-1"
