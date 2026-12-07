@@ -2028,7 +2028,10 @@ describe("createLocalAgentSessionSource", () => {
           code: "session-files-unreadable",
           severity: "info",
           count: 1,
-          message: expect.stringContaining("damaged.jsonl"),
+          message: "1 session file could not be read in full",
+          remediation: expect.objectContaining({
+            summary: expect.stringContaining("damaged.jsonl"),
+          }),
         }),
       ]);
 

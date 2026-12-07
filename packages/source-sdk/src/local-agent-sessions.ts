@@ -363,7 +363,8 @@ function unreadableFilesIssue(
   const shown = names.slice(0, UNREADABLE_FILES_NAMED);
   const unnamed = keys.length - shown.length;
   const listed =
-    shown.length === 0 ? "" : `: ${shown.join(", ")}${unnamed > 0 ? ` and ${unnamed} more` : ""}`;
+    shown.length === 0 ? "" : ` (${shown.join(", ")}${unnamed > 0 ? ` and ${unnamed} more` : ""})`;
+  const counted = keys.length === 1 ? "1 session file" : `${keys.length} session files`;
   return {
     code: "session-files-unreadable",
     scope: "item",
@@ -371,9 +372,15 @@ function unreadableFilesIssue(
     count: keys.length,
     subject: "Session files",
     severity: "info",
-    message:
-      `${keys.length === 1 ? "1 session file" : `${keys.length} session files`} could not be read in full${listed}. ` +
-      "What could be read is kept and the rest of the source syncs normally; the unreadable records are not in Omnesis.",
+    message: `${counted} could not be read in full`,
+    remediation: {
+      summary: `Part of ${keys.length === 1 ? "it is" : "them is"} damaged${listed}; those records are not in Omnesis`,
+      steps: [
+        "What could be read is kept, and the rest of the source, deletions included, syncs normally.",
+        "Nothing needs doing. Deleting a transcript you no longer need clears it from this note.",
+      ],
+      restartRequired: false,
+    },
   };
 }
 

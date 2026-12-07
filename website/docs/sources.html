@@ -1169,7 +1169,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           The collector accepts at most 10,000 transcript files per source. It rejects a file above
           1 GiB before or after decompression. It also rejects a daily document above 16 MiB. One
           session can contain at most 4,000 daily documents, and one source can track at most
-          100,000 daily documents. A rejected file does not delete its last indexed documents.
+          100,000 daily documents. A rejected file does not delete its last indexed documents. A
+          partly damaged transcript keeps the days its readable part covers, sessions deleted beside
+          it are still removed, and the source shows a note naming the damaged files.
         </p>
         <div class="table-wrap">
           <table>
