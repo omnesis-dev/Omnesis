@@ -35,6 +35,10 @@ const NODE_TAR_8_ONLY = [
   "GHSA-98v3-7xjr-fg83",
   "GHSA-xm6h-2993-3ch9",
   "GHSA-9hmx-4f52-v64x",
+  // Quadratic path reservation for deep or long linkpaths happens only while
+  // async extract() unpacks an archive, which the path below never starts.
+  "GHSA-5qxq-cgm8-6j7r",
+  "GHSA-343g-5v7x-x325",
   // Allocation before decompression checks and buffering after EOF require
   // archive parsing; the Node-API-only path documented below never starts it.
   "GHSA-9239-v992-p74f",
