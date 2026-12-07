@@ -428,7 +428,11 @@ struct DesktopPhonePairingView: View {
     private var codeArea: some View {
         let presentedPairing = pairing
         VStack(spacing: DesktopDesignTokens.Space.medium) {
-            if let payload = pairing.payload, let pending = pairing.pending {
+            if pairing.joined != nil {
+                // The code did its job (the card above says so): no new one is made.
+                Image(systemName: DesktopStatusKind.ready.symbol).font(.system(size: 48)).foregroundStyle(DesktopTheme.success)
+                    .frame(width: 248, height: 248).accessibilityHidden(true)
+            } else if let payload = pairing.payload, let pending = pairing.pending {
                 QRCodeView(payload: payload).accessibilityIdentifier("phone-pairing-qr")
                 DesktopPairingExpiry(expiresAt: pending.expiresAt) { create(presentedPairing, renewal: true) }
             } else if let failure = pairing.failure ?? (pairing.preparing ? nil : connections.failure) {
