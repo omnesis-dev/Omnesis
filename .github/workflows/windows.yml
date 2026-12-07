@@ -76,14 +76,14 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: TEMPORARY probe PID reuse
-        if: ${{ matrix.lane == 'unit' }}
-        run: ./scripts/ci/probe-pid-reuse.ps1
-
       - name: Keep this job off production Omnesis services
         id: production-network
         shell: bash
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+
+      - name: TEMPORARY probe DNS proxy
+        if: ${{ matrix.lane == 'unit' }}
+        run: ./scripts/ci/probe-pid-reuse.ps1
 
       - name: Verify fixed source revision
         env:

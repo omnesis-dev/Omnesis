@@ -364,12 +364,19 @@ export function windowsE2EFiles(text, exists = existsSync) {
   return [...selected];
 }
 
+/**
+ * The full unit lane is two jobs on separate hosted runners. One runner took
+ * 100–150 minutes for it and sometimes lost its connection partway through;
+ * see the workflow for the measured cause.
+ */
+const LANE_SHARDS = { unit: /^[12]\/2$/u, e2e: /^[1-4]\/4$/u };
+
 /** Every entry is argv for Node, never a command interpreted by a shell. */
 export function windowsCheckTasks(lane, shard, files = []) {
   if (files.length && (lane !== "e2e" || shard !== undefined))
     throw new Error("Selected Windows E2E files require the unsharded E2E lane");
-  if (shard !== undefined && (lane !== "e2e" || !/^[1-4]\/4$/u.test(shard))) {
-    throw new Error("Only the E2E lane takes --shard=N/4, with N from 1 to 4");
+  if (shard !== undefined && !(LANE_SHARDS[lane] ?? /^$/u).test(shard)) {
+    throw new Error("Only the unit lane takes --shard=N/2 and the E2E lane --shard=N/4");
   }
   switch (lane) {
     case "focused":
@@ -383,9 +390,11 @@ export function windowsCheckTasks(lane, shard, files = []) {
           "scripts/run-check.mjs",
           "unit",
           ...INSTALLER_TEST_EXCLUSIONS.flatMap(({ pattern }) => ["--exclude", pattern]),
+          ...(shard ? [`--shard=${shard}`] : []),
         ],
-        // The generic unit runner keeps the script smoke phase separate.
-        ["scripts/run-check.mjs", "smoke"],
+        // The generic unit runner keeps the script smoke phase separate; a
+        // sharded lane runs it once, in the shard that skips the typecheck.
+        ...(shard === undefined || shard === "2/2" ? [["scripts/run-check.mjs", "smoke"]] : []),
       ];
     case "adapters":
       return [
@@ -427,10 +436,10 @@ export async function runWindowsCheckTasks(
 async function main(args) {
   const [lane, ...options] = args;
   if (options.some((option) => option !== "--list" && !option.startsWith("--shard="))) {
-    throw new Error("Expected --list or --shard=N/4, with N from 1 to 4");
+    throw new Error("Expected --list or --shard=N/M");
   }
   if (options.filter((option) => option.startsWith("--shard=")).length > 1) {
-    throw new Error("Pass one E2E shard");
+    throw new Error("Pass one shard");
   }
   const shard = options.find((option) => option.startsWith("--shard="))?.slice("--shard=".length);
   const files = windowsE2EFiles(process.env.OMNESIS_WINDOWS_E2E_FILES ?? "");
