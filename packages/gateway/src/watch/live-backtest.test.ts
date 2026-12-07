@@ -94,6 +94,20 @@ describe("what the loop is told about a live replay", () => {
     });
   });
 
+  it("bounds the rate had every unreadable body matched, when the replay could bound it", () => {
+    const replay = report({
+      nodes: [node("first", 18), node("second", 9)],
+      firings: 3,
+      unavailableBodyRevisions: 2,
+      unavailableBodyCeiling: 6,
+    });
+    expect(loopBacktestFrom(replay, "bounded")?.firingEstimate).toMatchObject({
+      perDay: 30 / 90,
+      unavailableRevisions: 2,
+      ceilingPerDay: 36 / 90,
+    });
+  });
+
   it("divides by the window the replay consumed, not the one it asked for", async () => {
     // The rates the concern is computed from all hang off this. A ninety-day
     // request that the journal could only answer for twelve is a twelve-day

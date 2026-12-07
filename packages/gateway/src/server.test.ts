@@ -529,6 +529,7 @@ describe("health endpoint", () => {
         watchApprovalStepUp: { min: 1, max: 1 },
         watchInstructionsDecide: { min: 1, max: 1 },
         watchCompileTranscript: { min: 1, max: 1 },
+        watchTaskConfirm: { min: 1, max: 1 },
         browserNotes: { min: 1, max: 1 },
         browserFind: { min: 1, max: 2 },
         browserFindSuggest: { min: 1, max: 1 },

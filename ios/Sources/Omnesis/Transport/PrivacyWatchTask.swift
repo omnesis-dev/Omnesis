@@ -86,12 +86,95 @@ struct PrivacyWatchTaskCopy: Equatable {
     let asker: String
     let state: String
 
-    init(_ task: PrivacyWatchTaskDestination) {
+    /// `requestPending`: the watch request still waits, and approving it
+    /// confirms the task. `answerable`: once it is decided, the page offers the
+    /// owner's answers on a task still waiting; a gateway that takes them only
+    /// in its portal sends the owner there.
+    init(_ task: PrivacyWatchTaskDestination, requestPending: Bool = true, answerable: Bool = false) {
         explanation = "Each firing fires the Claude task \(task.triggerId). The task is told the watch "
             + "and firing ids only, and asks Omnesis about the firing through one connection."
         asker = "Asks Omnesis through \(task.askConnectionName ?? "this watch's connection")."
-        state = task.awaitingOwner
-            ? "Approving the watch confirms the task. Until then it receives nothing."
-            : "Confirmed."
+        state = if !task.awaitingOwner {
+            "Confirmed."
+        } else if requestPending {
+            "Approving the watch confirms the task. Until then it receives nothing."
+        } else if answerable {
+            String(localized: "Waiting for you to confirm it. Until then it receives nothing.")
+        } else {
+            String(localized: "Waiting for you to confirm it in your gateway's web portal. Until then it receives nothing.")
+        }
+    }
+}
+
+/// The owner's two answers to a Claude task waiting on a watch whose request
+/// is no longer pending.
+public enum PrivacyWatchTaskAction: Sendable {
+    /// The task receives the watch's firings from now on.
+    case confirm
+    /// The watch delivers nothing to the task; the agent's suggestion is dropped.
+    case remove
+}
+
+/// Whether the watch request's page offers the two answers on its task: only
+/// for a task still waiting, once the request itself is decided (while it is
+/// pending, approving it confirms the task in the same decision), and only on
+/// a gateway that takes this app's answer. An older gateway, or a status not
+/// read yet, shows the task without them.
+func watchTaskActionsOffered(
+    task: PrivacyWatchTaskDestination?,
+    requestStatus: String,
+    capabilities: GatewayCapabilities?
+) -> Bool {
+    guard let task, task.awaitingOwner, requestStatus != "pending" else { return false }
+    return capabilities?.supportsWatchTaskConfirm ?? false
+}
+
+/// What an answer that did not go through says, or nil when there is nothing
+/// to say: closing the passkey page is the owner changing their mind.
+func watchTaskActionFailure(_ error: Error?) -> String? {
+    guard let error else { return nil }
+    if (error as? GatewayStepUpError) == .cancelled { return nil }
+    if let guidance = subscriptionStepUpGuidance(error) { return guidance }
+    if case GatewayClient.Error.notFound = error {
+        return String(localized: "This task no longer waits for you.")
+    }
+    return String(localized: "Your decision could not be saved. Refresh and try again.")
+}
+
+extension WatchesClient {
+    /// `POST /admin/watch/watches/:id/hook/confirm` — confirm the Claude task
+    /// an agent supplied as the watch's destination. A nil `askGrantId` keeps
+    /// the connection the agent named as the one allowed to ask about firings.
+    ///
+    /// Confirming lets a firing reach the task, so the gateway asks for the
+    /// owner's passkey first (428 `STEP_UP_REQUIRED`); the request says this
+    /// app confirms (`X-Omnesis-App-Step-Up`) and runs `stepUp` on the
+    /// gateway's page when asked. 404 when no task waits.
+    public func confirmWatchTask(
+        watchId: String,
+        askGrantId: String? = nil,
+        stepUp: @escaping GatewayStepUp.Confirm
+    ) async throws {
+        struct Body: Encodable {
+            let askGrantId: String?
+        }
+        let path = "/admin/watch/watches/\(percentEncode(watchId))/hook/confirm"
+        let body = try JSONEncoder().encode(Body(askGrantId: askGrantId))
+        _ = try await dispatch(
+            method: "POST",
+            path: path,
+            body: body,
+            headers: PrivacyClient.appStepUpHeaders,
+            stepUp: stepUp
+        )
+    }
+
+    /// `DELETE /admin/watch/watches/:id/hook` — remove the watch's Claude
+    /// task, which is how the owner declines one an agent supplied. Removing
+    /// only narrows what the watch delivers, so it never asks for a passkey.
+    /// 404 when the watch has none.
+    public func removeWatchTask(watchId: String) async throws {
+        let path = "/admin/watch/watches/\(percentEncode(watchId))/hook"
+        _ = try await dispatch(method: "DELETE", path: path)
     }
 }

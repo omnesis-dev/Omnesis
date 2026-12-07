@@ -403,11 +403,19 @@ export function proposeWatchHook(
  */
 export function confirmWatchHook(
   db: Db,
-  input: { watchId: string; askGrantId: string; actorTokenId: string | null; now: number },
+  input: {
+    watchId: string;
+    askGrantId: string;
+    /** When set, only this task is confirmed: a replaced one is left waiting. */
+    hookId?: string;
+    actorTokenId: string | null;
+    now: number;
+  },
 ): WatchHook | null {
   return db.transaction((): WatchHook | null => {
     const existing = liveHookRow(db, input.watchId);
     if (!existing || existing.awaiting_owner !== 1) return null;
+    if (input.hookId !== undefined && existing.id !== input.hookId) return null;
     db.prepare(
       `UPDATE mcp_event_subscriptions
           SET awaiting_owner = 0, ask_grant_id = ?, updated_at = ?
@@ -439,11 +447,23 @@ export function confirmWatchHook(
  */
 export function removeWatchHook(
   db: Db,
-  input: { watchId: string; reason: string; actorTokenId: string | null; now: number },
+  input: {
+    watchId: string;
+    reason: string;
+    /** When set, only this task, and only while it waits for the owner, is removed. */
+    awaitingHookId?: string;
+    actorTokenId: string | null;
+    now: number;
+  },
 ): boolean {
   return db.transaction((): boolean => {
     const existing = liveHookRow(db, input.watchId);
     if (!existing) return false;
+    if (
+      input.awaitingHookId !== undefined &&
+      (existing.id !== input.awaitingHookId || existing.awaiting_owner !== 1)
+    )
+      return false;
     terminate(db, existing, input.reason, input.now);
     const principal = db
       .prepare<[string], { principal_id: string }>(
@@ -535,6 +555,28 @@ export function watchHookApprovalDestination(
     askConnectionName:
       hook.askGrantId === null ? null : (askConnection(db, hook.askGrantId, now)?.name ?? null),
   };
+}
+
+/** Most agent-supplied tasks read for the approval hook in one pass. */
+const AWAITING_TASKS_LIMIT = 500;
+
+/** Watches whose agent-supplied Claude task waits for the owner, oldest first. A read. */
+export function watchesWithTaskAwaitingOwner(db: Db): string[] {
+  return db
+    .prepare<[number], { watch_id: string }>(
+      `SELECT watch_id FROM mcp_event_subscriptions
+        WHERE terminated_at IS NULL AND awaiting_owner = 1 AND watch_id IS NOT NULL
+        ORDER BY created_at, id
+        LIMIT ?`,
+    )
+    .all(AWAITING_TASKS_LIMIT)
+    .map((row) => row.watch_id);
+}
+
+/** The name of the connection a watch's hook belongs to, when it is still live. A read. */
+export function watchHookConnectionName(db: Db, watchId: string, now: number): string | null {
+  const row = liveHookRow(db, watchId);
+  return row ? (askConnection(db, row.access_grant_id, now)?.name ?? null) : null;
 }
 
 /** Whether a connection may be named as the one allowed to ask: a live one. */

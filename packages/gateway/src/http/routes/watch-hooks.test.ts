@@ -93,7 +93,15 @@ beforeEach(() => {
     throw error;
   });
   app.use("*", async (c, next) => {
-    if (c.req.header("X-Test-Portal") === "yes") {
+    if (c.req.header("X-Test-App") === "yes") {
+      c.set("auth", {
+        authMethod: "bearer",
+        deviceId: null,
+        credentialDeviceId: null,
+        tokenId: TokenId("00000000-0000-4000-8000-000000000002"),
+        scopes: [Scope("admin")],
+      } as never);
+    } else if (c.req.header("X-Test-Portal") === "yes") {
       c.set("auth", {
         authMethod: "portal-session",
         deviceId: null,
@@ -232,6 +240,32 @@ describe("a watch's hook, from its watch page", () => {
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.hook).toMatchObject({ awaitingOwner: false, askGrantId: otherGrantId });
     expect((await call("POST", "/confirm", {})).status).toBe(404);
+  });
+
+  test("lets an app confirm or remove an agent's task with its admin token", async () => {
+    const asApp = async (method: string, path: string, body?: unknown) => {
+      const response = await app.request(`${ORIGIN}/admin/watch/watches/watch-1/hook${path}`, {
+        method,
+        headers: { "Content-Type": "application/json", "X-Test-App": "yes" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return { status: response.status, body: (await response.json()) as Record<string, any> };
+    };
+    proposeWatchHook(db, {
+      grantId,
+      watchId: "watch-1",
+      url: TRIGGER,
+      token: TOKEN,
+      purpose: null,
+      now: NOW,
+    });
+    expect(
+      (await asApp("PUT", "", { format: "signed", url: "https://receiver.example.com/x" })).status,
+    ).toBe(403);
+    const confirmed = await asApp("POST", "/confirm", {});
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body.hook).toMatchObject({ awaitingOwner: false, askGrantId: grantId });
+    expect(await asApp("DELETE", "")).toEqual({ status: 200, body: { removed: true } });
   });
 
   test("is removed, and is only a connection watch's", async () => {

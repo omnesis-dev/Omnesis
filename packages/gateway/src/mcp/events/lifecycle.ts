@@ -41,6 +41,8 @@ export interface WatchLifecycleInput {
     basis: "firings" | "nominations";
     samples: readonly { seq: number }[];
     unavailableRevisions?: number;
+    /** The rate had every unreadable revision matched; absent when unbounded. */
+    ceilingPerDay?: number;
     shortWindowDays?: number;
   };
   now: number;
@@ -178,6 +180,18 @@ export function keptWatchLifecycle(
     label: typeof data["label"] === "string" ? data["label"] : null,
     firstAt: first.occurred_at,
   };
+}
+
+/** The label of a watch's latest lifecycle receipt: its label, or its condition. A read. */
+export function latestWatchLabel(db: Db, watchId: string): string | null {
+  const row = db
+    .prepare<[string, string], { data_json: string }>(
+      "SELECT data_json FROM mcp_events WHERE watch_id = ? AND event_name = ? ORDER BY created_at DESC, sequence DESC LIMIT 1",
+    )
+    .get(watchId, WATCH_LIFECYCLE_EVENT);
+  if (!row) return null;
+  const label = (JSON.parse(row.data_json) as { label?: unknown }).label;
+  return typeof label === "string" ? label : null;
 }
 
 export function watchFiringEstimate(

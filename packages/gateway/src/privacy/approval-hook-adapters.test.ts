@@ -29,7 +29,9 @@ import {
   listPrivacyAuditEvents,
   getPrivacyAuditEvent,
 } from "./store.js";
-import { createApprovalHookAdapters } from "./approval-hook-adapters.js";
+import { createApprovalHookAdapters, firingEstimateReview } from "./approval-hook-adapters.js";
+import { createWatchTaskApprovalHookAdapter } from "./approval-hook-watch-task.js";
+import type { SubscriptionApprovalDetail } from "@omnesis/types";
 import type { PrivacyReviewRecord } from "@omnesis/types/privacy";
 import type { ApprovalHookAdapter } from "./approval-hook.js";
 
@@ -53,8 +55,10 @@ describe("approval hook domain adapters", () => {
   let subscriptions: SubscriptionService;
   let adapters: ApprovalHookAdapter[];
   let deviceId: string;
+  let estimate: SubscriptionApprovalDetail["firingEstimate"] | null;
 
   beforeEach(() => {
+    estimate = null;
     db = new Database(":memory:");
     db.pragma("foreign_keys = ON");
     runSchemaSetup(db);
@@ -74,6 +78,7 @@ describe("approval hook domain adapters", () => {
         return current && hasWatchInstructions(current) ? current : null;
       },
       watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, now),
+      watchFiringEstimate: () => estimate,
     });
     deviceId = createDevice(db, {
       name: "Fictional request service",
@@ -400,5 +405,139 @@ describe("approval hook domain adapters", () => {
     expect(await adapter.list()).toEqual([]);
     expect(await adapter.get(id)).toBeNull();
     await expect(adapter.resolve(id, "approve", pending)).rejects.toThrow("disabled");
+  });
+
+  it("delivers a watch request that needs the owner, with the app's warning, and lets the hook approve it", async () => {
+    estimate = {
+      watchId: "wat_fictional",
+      perDay: 0,
+      basis: "firings",
+      samples: [],
+      unavailableRevisions: 2,
+      autoApprovedPerDay: 10,
+      requiresOwnerApproval: true,
+    };
+    const { adapter, id } = await holdWatch(true);
+    const pending = (await adapter.list())[0]!;
+    expect(pending.id).toBe(id);
+    expect(pending.disclosure).toMatchObject({
+      firingEstimate: { perDay: 0, unavailableRevisions: 2, requiresOwnerApproval: true },
+    });
+    expect(pending.review?.text).toContain(
+      "Expected activity: Rarely: it would not have fired in recent history. Some older documents could not be read, so this is a rough guess. Needs your approval: how often it would fire is unknown, because 2 older document revisions could not be read",
+    );
+    expect((await adapter.get(id))?.id).toBe(id);
+    await adapter.resolve(id, "approve", pending);
+    expect(subscriptions.getApproval(id)).toMatchObject({ status: "approved", resolvedBy: "hook" });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM subscription_grants").get()).toEqual({ n: 1 });
+  });
+
+  it("explains each reason a firing estimate needs the owner", () => {
+    const base = { watchId: "w", samples: [], autoApprovedPerDay: 10 } as const;
+    expect(
+      firingEstimateReview({ ...base, perDay: 24, basis: "firings", requiresOwnerApproval: true }),
+    ).toBe(
+      "Expected activity: About 24 a day, judging by recent history. Needs your approval: it would fire more often than the automatic approval limit of 10 a day.",
+    );
+    expect(
+      firingEstimateReview({
+        ...base,
+        perDay: null,
+        basis: "firings",
+        requiresOwnerApproval: true,
+      }),
+    ).toBe(
+      "Expected activity: There is not enough history yet to say how often it would fire. Needs your approval: how often it would fire is unknown.",
+    );
+    expect(
+      firingEstimateReview({
+        ...base,
+        perDay: 2,
+        basis: "nominations",
+        unavailableRevisions: 1,
+        ceilingPerDay: 12.5,
+        requiresOwnerApproval: true,
+      }),
+    ).toBe(
+      "Expected activity: Up to about 2 a day, judging by recent history. It fires only on a real match, so likely fewer. Some older documents could not be read, so this is a rough guess. Needs your approval: 1 older document revision could not be read; had they all matched, it could fire about 12.5 a day, more than the automatic approval limit of 10 a day.",
+    );
+    expect(
+      firingEstimateReview({
+        ...base,
+        perDay: 0.5,
+        basis: "firings",
+        unavailableRevisions: 2,
+        ceilingPerDay: 0.6,
+        requiresOwnerApproval: false,
+      }),
+    ).toBe(
+      "Expected activity: About 0.5 a day, judging by recent history. Some older documents could not be read, so this is a rough guess.",
+    );
+  });
+
+  describe("agent-supplied Claude task", () => {
+    async function proposeTask() {
+      await holdWatch(true);
+      proposeWatchHook(db, {
+        grantId: "grant-fixture",
+        watchId: "wat_fictional",
+        url: "https://api.anthropic.com/v1/claude_code/routines/trig_fixture/fire",
+        token: "fictional-task-credential",
+        purpose: null,
+        now,
+      });
+      return createWatchTaskApprovalHookAdapter({
+        db,
+        writeGate: writer,
+        isWatchesEnabled: () => enabled,
+        now: () => now,
+      });
+    }
+
+    it("is its own approval: approve confirms it for the connection the agent named", async () => {
+      const adapter = await proposeTask();
+      const pending = (await adapter.list())[0]!;
+      expect(pending.kind).toBe("watch-task");
+      expect(pending.review?.title).toBe("Confirm Claude task");
+      expect(pending.review?.text).toContain("trig_fixture");
+      expect(pending.review?.text).toContain("Fictional connected app may ask about them");
+      expect(JSON.stringify(pending)).not.toContain("fictional-task-credential");
+      expect((await adapter.get(pending.id))?.id).toBe(pending.id);
+      await adapter.resolve(pending.id, "approve", pending);
+      expect(getWatchHook(db, "wat_fictional", now)).toMatchObject({
+        awaitingOwner: false,
+        askGrantId: "grant-fixture",
+      });
+      expect(await adapter.list()).toEqual([]);
+      expect(await adapter.get(pending.id)).toBeNull();
+      await expect(adapter.resolve(pending.id, "approve", pending)).rejects.toThrow(
+        "no longer waiting",
+      );
+    });
+
+    it("deny removes the waiting task and leaves the watch", async () => {
+      const adapter = await proposeTask();
+      const pending = (await adapter.list())[0]!;
+      await adapter.resolve(pending.id, "deny", pending);
+      expect(getWatchHook(db, "wat_fictional", now)).toBeNull();
+    });
+
+    it("refuses a task that was replaced or confirmed in the app, and respects the Lab opt-out", async () => {
+      const adapter = await proposeTask();
+      const pending = (await adapter.list())[0]!;
+      await writer.confirmWatchHook({
+        watchId: "wat_fictional",
+        askGrantId: "grant-fixture",
+        actorTokenId: null,
+        now,
+      });
+      await expect(adapter.resolve(pending.id, "deny", pending)).rejects.toThrow(
+        "no longer waiting",
+      );
+      expect(getWatchHook(db, "wat_fictional", now)?.awaitingOwner).toBe(false);
+      enabled = false;
+      expect(await adapter.list()).toEqual([]);
+      await expect(adapter.resolve(pending.id, "approve", pending)).rejects.toThrow("disabled");
+    });
   });
 });

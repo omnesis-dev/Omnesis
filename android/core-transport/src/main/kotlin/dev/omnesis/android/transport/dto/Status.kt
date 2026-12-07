@@ -128,6 +128,15 @@ data class StatusSnapshot(
     val watchInstructionsDecide: Boolean
         get() = speaks("watchInstructionsDecide", 1)
 
+    /**
+     * The gateway takes this app's confirmation, or removal, of a Claude task an agent supplied as
+     * its watch's destination once the watch request is settled
+     * (`POST /admin/watch/watches/:id/hook/confirm`, `DELETE /admin/watch/watches/:id/hook`).
+     * Absent where only its portal does, which leaves the task read-only in the app.
+     */
+    val watchTaskConfirm: Boolean
+        get() = speaks("watchTaskConfirm", 1)
+
     /** Whether the capability [name] advertises a version range that includes [version]. */
     private fun speaks(name: String, version: Int): Boolean {
         val range = ((capabilities as? JsonObject)?.get(name) as? JsonObject) ?: return false

@@ -54,6 +54,7 @@ import {
   ConnectionWatchService,
   CREATE_WAIT_MS,
   MAX_CONNECTION_WATCHES,
+  firingEstimateNeedsOwner,
   connectionFiringAnswerRequestId,
   type ConnectionCaller,
   type ConnectionWatchView,
@@ -3097,7 +3098,7 @@ it("hydrates matching sample documents only for owner approval and watch detail"
 });
 
 describe("unknown replay forecast", () => {
-  it("requires owner confirmation when compilation had no usable replay", async () => {
+  it("requires the owner's decision when compilation had no usable replay, which the hook can give", async () => {
     const h = setup();
     try {
       const maya = seedConnection(h.db, "grant-maya", "Maya's assistant", { watches: "policy" });
@@ -3108,15 +3109,73 @@ describe("unknown replay forecast", () => {
       });
       expect(watch.status).toBe("pending_approval");
       const approval = h.subscriptions.getApproval(h.subscriptions.listApprovals()[0]!.id);
-      expect(approval.firingEstimate).toMatchObject({ perDay: null, requiresOwnerApproval: true });
+      expect(approval.firingEstimate).toMatchObject({
+        perDay: null,
+        autoApprovedPerDay: 10,
+        requiresOwnerApproval: true,
+      });
       const hook = h.subscriptions.getApprovalHookState(approval.id);
-      await expect(
-        h.subscriptions.resolveApprovalFromHook(approval.id, "approve", hook.snapshot),
-      ).rejects.toMatchObject({ code: "invalid_update" });
-      expect(h.service.get(maya, watch.watchId).status).toBe("pending_approval");
+      await h.subscriptions.resolveApprovalFromHook(approval.id, "approve", hook.snapshot);
+      expect(h.subscriptions.getApproval(approval.id)).toMatchObject({
+        status: "approved",
+        resolvedBy: "hook",
+      });
     } finally {
       h.db.close();
     }
+  });
+
+  it("lets a bounded handful of unreadable revisions stand, and holds an unbounded or large one", async () => {
+    const cases = [
+      // Two unreadable revisions that could at most add a fraction of a firing a day.
+      { ceilingPerDay: 0.1, owner: false, status: "active" },
+      // Had they all matched, the rate could exceed the limit.
+      { ceilingPerDay: 12, owner: true, status: "pending_approval" },
+      // A stateful watch: no bound, so the rate is unknown.
+      { ceilingPerDay: undefined, owner: true, status: "pending_approval" },
+    ] as const;
+    for (const [index, { ceilingPerDay, owner, status }] of cases.entries()) {
+      const h = setup();
+      try {
+        const maya = seedConnection(h.db, "grant-maya", "Maya's assistant", { watches: "policy" });
+        h.firingEstimate = {
+          perDay: 0,
+          basis: "firings",
+          samples: [],
+          unavailableRevisions: 2,
+          ...(ceilingPerDay === undefined ? {} : { ceilingPerDay }),
+        };
+        const watch = await h.service.create(maya, {
+          condition: "A planning memo arrives.",
+          idempotencyKey: `unreadable-${index}`,
+        });
+        expect(watch.status).toBe(status);
+        expect(h.service.ownerFiringEstimate(watch.watchId)).toMatchObject({
+          unavailableRevisions: 2,
+          requiresOwnerApproval: owner,
+        });
+      } finally {
+        h.db.close();
+      }
+    }
+  });
+});
+
+describe("firingEstimateNeedsOwner", () => {
+  it("asks for the owner only when the rate is unknown, too high, or could be too high", () => {
+    expect(firingEstimateNeedsOwner({ perDay: null }, 10)).toBe(true);
+    expect(firingEstimateNeedsOwner({ perDay: 11 }, 10)).toBe(true);
+    expect(firingEstimateNeedsOwner({ perDay: 10 }, 10)).toBe(false);
+    expect(firingEstimateNeedsOwner({ perDay: 0, unavailableRevisions: 2 }, 10)).toBe(true);
+    expect(
+      firingEstimateNeedsOwner({ perDay: 0, unavailableRevisions: 2, ceilingPerDay: 0.05 }, 10),
+    ).toBe(false);
+    expect(
+      firingEstimateNeedsOwner({ perDay: 0, unavailableRevisions: 2, ceilingPerDay: 10 }, 10),
+    ).toBe(false);
+    expect(
+      firingEstimateNeedsOwner({ perDay: 9, unavailableRevisions: 40, ceilingPerDay: 10.5 }, 10),
+    ).toBe(true);
   });
 });
 

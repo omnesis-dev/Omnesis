@@ -1335,12 +1335,7 @@ export class SubscriptionService {
     decision: "approve" | "deny",
     snapshot: SubscriptionApprovalHookSnapshot,
   ): Promise<SubscriptionApprovalDetail> {
-    const approval = this.getDecidableApproval(approvalId);
-    if (decision === "approve" && approval.firingEstimate?.requiresOwnerApproval)
-      throw new SubscriptionServiceError(
-        "invalid_update",
-        "This watch requires confirmation by its owner because of its replay firing estimate.",
-      );
+    this.getDecidableApproval(approvalId);
     return this.resolve({ kind: "hook" }, approvalId, decision, undefined, undefined, snapshot);
   }
 

@@ -108,6 +108,24 @@ const log = createLogger("gateway:subscriptions").child("connection-watches");
  */
 export const MAX_CONNECTION_WATCHES = 25;
 
+/** The replay rate above which a watch waits for its owner, unless configured. */
+export const DEFAULT_AUTO_APPROVED_FIRINGS_PER_DAY = 10;
+
+/**
+ * Whether a compile-time firing estimate needs the owner's explicit review:
+ * the rate is unknown, above the limit, or could be above it had the
+ * historical bodies the replay could not read all matched. Unreadable bodies
+ * whose worst case stays within the limit leave the estimate standing.
+ */
+export function firingEstimateNeedsOwner(
+  estimate: { perDay: number | null; unavailableRevisions?: number; ceilingPerDay?: number },
+  limit: number,
+): boolean {
+  if (estimate.perDay === null || estimate.perDay > limit) return true;
+  if ((estimate.unavailableRevisions ?? 0) === 0) return false;
+  return estimate.ceilingPerDay === undefined || estimate.ceilingPerDay > limit;
+}
+
 /** Why a request whose compile a gateway restart cut short has no watch. */
 const RESTARTED_WHILE_COMPILING =
   "The gateway restarted before this watch finished compiling. Create a new request.";
@@ -1082,6 +1100,9 @@ export class ConnectionWatchService {
                   ...(estimate.unavailableRevisions
                     ? { unavailableRevisions: estimate.unavailableRevisions }
                     : {}),
+                  ...(estimate.ceilingPerDay !== undefined
+                    ? { ceilingPerDay: estimate.ceilingPerDay }
+                    : {}),
                   ...(estimate.shortWindowDays !== undefined
                     ? { shortWindowDays: estimate.shortWindowDays }
                     : {}),
@@ -1274,13 +1295,7 @@ export class ConnectionWatchService {
    */
   destinationAwaitsOwner(watchId: string): boolean {
     const estimate = watchFiringEstimate(this.deps.db, watchId);
-    if (
-      estimate &&
-      (estimate.perDay === null ||
-        estimate.perDay > (this.deps.maxAutoApprovedFiringsPerDay?.() ?? 10) ||
-        (estimate.unavailableRevisions ?? 0) > 0)
-    )
-      return true;
+    if (estimate && firingEstimateNeedsOwner(estimate, this.autoApproveLimit())) return true;
     const requestKey = this.deps.definitions.get(watchId)?.requestKey;
     if (requestKey && this.destinationsCompiling.has(requestKey)) return true;
     return getWatchHook(this.deps.db, watchId, this.now())?.awaitingOwner === true;
@@ -1777,11 +1792,13 @@ export class ConnectionWatchService {
       ...estimate,
       samples,
       watchId,
-      requiresOwnerApproval:
-        estimate.perDay === null ||
-        estimate.perDay > (this.deps.maxAutoApprovedFiringsPerDay?.() ?? 10) ||
-        (estimate.unavailableRevisions ?? 0) > 0,
+      autoApprovedPerDay: this.autoApproveLimit(),
+      requiresOwnerApproval: firingEstimateNeedsOwner(estimate, this.autoApproveLimit()),
     };
+  }
+
+  private autoApproveLimit(): number {
+    return this.deps.maxAutoApprovedFiringsPerDay?.() ?? DEFAULT_AUTO_APPROVED_FIRINGS_PER_DAY;
   }
 
   /** Owner-only lifecycle read for a bounded zero-token command-line wait. */

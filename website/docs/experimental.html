@@ -2767,13 +2767,18 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           never have fired, would judge more than its budget allows or would speak far more often
           than the request implies, it gets one revision. For agent watches, the replay also
           estimates daily firings: a rate above <code>maxAutoApprovedFiringsPerDay</code>
-          (10 by default), an unavailable estimate, or incomplete historical-body coverage requires
-          your approval even when the privacy policy would allow the watch. The approval and your
-          watch page show the estimate and sample matches. Connected apps receive request and
+          (10 by default), an unavailable estimate, or older documents the replay could not read
+          that could push the rate above that limit had they all matched requires your approval even
+          when the privacy policy would allow the watch. A few unreadable documents on a watch that
+          keeps no state between events, whose worst case stays within the limit, leave the estimate
+          standing; on a watch that counts, waits or sequences events, any unreadable document makes
+          the rate unknown. The approval and your watch page show the estimate and sample matches,
+          and the
+          <a href="connect#approval-hook">external privacy approval service</a> receives the same
+          estimate and reason and can approve such a watch. Connected apps receive request and
           lifecycle metadata. A compile can take minutes; a single model call within it is abandoned
-          after
-          <code>gateway.watch.compileTimeoutMs</code> (three minutes). Some conditions cannot be
-          watched, such as a verdict on how things are going overall with no event to hang it on;
+          after <code>gateway.watch.compileTimeoutMs</code> (three minutes). Some conditions cannot
+          be watched, such as a verdict on how things are going overall with no event to hang it on;
           the compiler refuses those with a reason rather than producing a watch that never fires.
         </p>
         <p>
@@ -3692,8 +3697,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           token, and <strong>Approve watch and task</strong> confirms the task with the connection
           that may ask about its firings: the one you choose in the portal, or on a phone the
           watch's own connection. An app that does not show the task approves the watch alone and
-          leaves the task waiting until you confirm it on the watch's page; until then the task
-          receives nothing.
+          leaves the task waiting until you confirm it on the watch's page, in an updated iOS or
+          Android app, or through the external privacy approval service, which receives it as its
+          own approval; until then the task receives nothing. Removing a waiting task declines it.
         </p>
         <p>
           <strong>Send test</strong> under the hook sends one test at once and says whether it was

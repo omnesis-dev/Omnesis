@@ -202,11 +202,12 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
   );
 
   // The owner confirms the Claude task an agent supplied, and picks the
-  // connection that may ask about its firings.
+  // connection that may ask about its firings. The apps confirm it too, with
+  // their admin token, under the same passkey step-up as the portal.
   app.post(
     "/admin/watch/watches/:id/hook/confirm",
     noStore,
-    scope.portalAdmin(),
+    scope.admin(),
     stepUp,
     validateJson(confirmBody),
     async (c) => {
@@ -225,7 +226,9 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
     },
   );
 
-  app.delete("/admin/watch/watches/:id/hook", noStore, scope.portalAdmin(), async (c) => {
+  // Removing only narrows what a watch delivers, so the apps may do it too:
+  // it is how they decline a Claude task an agent supplied.
+  app.delete("/admin/watch/watches/:id/hook", noStore, scope.admin(), async (c) => {
     const watchId = c.req.param("id");
     subjectOf(watchId, true);
     const removed = await deps.writer.removeWatchHook({

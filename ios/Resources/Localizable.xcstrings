@@ -161,6 +161,16 @@
         }
       }
     },
+    "Confirm task": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma attività"
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "it": {
@@ -217,6 +227,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gateway"
+          }
+        }
+      }
+    },
+    "Its firings take the watch's other routes again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le sue attivazioni useranno di nuovo le altre rotte del Watch."
           }
         }
       }
@@ -411,12 +431,42 @@
         }
       }
     },
+    "Remove": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi"
+          }
+        }
+      }
+    },
+    "Remove task": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi attività"
+          }
+        }
+      }
+    },
     "Remove the instructions.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Rimuovi le istruzioni."
+          }
+        }
+      }
+    },
+    "Remove this task?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovere questa attività?"
           }
         }
       }
@@ -521,6 +571,16 @@
         }
       }
     },
+    "This task no longer waits for you.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa attività non attende più la tua conferma."
+          }
+        }
+      }
+    },
     "Unpair": {
       "localizations": {
         "it": {
@@ -567,6 +627,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ti aspetta"
+          }
+        }
+      }
+    },
+    "Waiting for you to confirm it in your gateway's web portal. Until then it receives nothing.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa della tua conferma nel portale web del gateway. Fino ad allora non riceve nulla."
+          }
+        }
+      }
+    },
+    "Waiting for you to confirm it. Until then it receives nothing.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa della tua conferma. Fino ad allora non riceve nulla."
           }
         }
       }

@@ -105,7 +105,8 @@ export const ownPushClaimToken = (body: unknown, c: Context<AppEnv>): boolean =>
  * apps released before this guard approve watches with the same request and
  * have no way to answer a 428; they would lose watch approvals on every
  * relayed or automatically joined phone. Approving a change of a watch's
- * instructions has no such exemption: no released app decides those.
+ * instructions and confirming an agent's task on a watch have no such
+ * exemption: apps decide those only through the step-up ceremony.
  * The header is the client's own word, so for app requests the guard binds
  * honest apps, not a hostile device — the same standing as Answer approvals,
  * which no app steps up for. Once those releases are out of use the exemption

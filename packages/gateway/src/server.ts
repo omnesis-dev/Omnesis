@@ -204,6 +204,7 @@ import { mountApprovalHookRoutes } from "./http/routes/approval-hook.js";
 import { ApprovalHookService } from "./privacy/approval-hook.js";
 import { createApprovalHookAdapters } from "./privacy/approval-hook-adapters.js";
 import { createWatchInstructionsApprovalHookAdapter } from "./privacy/approval-hook-instructions.js";
+import { createWatchTaskApprovalHookAdapter } from "./privacy/approval-hook-watch-task.js";
 import { mountInstructionsRoutes } from "./http/routes/instructions.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
 import { DirectMcpExecutionBoundary } from "./mcp/direct-execution-boundary.js";
@@ -2345,6 +2346,11 @@ export function createServer(
               isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
             }),
             createWatchInstructionsApprovalHookAdapter({
+              db,
+              writeGate: w,
+              isWatchesEnabled: () => labFeatureEnabled(db, "watches"),
+            }),
+            createWatchTaskApprovalHookAdapter({
               db,
               writeGate: w,
               isWatchesEnabled: () => labFeatureEnabled(db, "watches"),

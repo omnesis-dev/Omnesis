@@ -96,6 +96,7 @@ import dev.omnesis.android.ui.privacy.PrivacyReviewCard
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionApprovalContent
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionApprovalUiState
 import dev.omnesis.android.ui.privacy.PrivacyUiState
+import dev.omnesis.android.ui.privacy.WatchTaskFailure
 import dev.omnesis.android.ui.privacy.auditRawJsonText
 import dev.omnesis.android.ui.privacy.privacyCitationRows
 import dev.omnesis.android.ui.privacy.privacyHeldAnswerTint
@@ -1124,6 +1125,44 @@ class PrivacyScreenshotTest {
                 ),
             )
         }
+
+    /** An approved watch whose Claude task still waits: the task's own confirm and remove. */
+    @Test
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    fun privacy_subscription_claude_task_confirm_dark() =
+        capture("privacy_subscription_claude_task_confirm_dark", true) {
+            subscriptionApprovalContent(approvedWithWaitingTask())
+        }
+
+    /** The same task after a confirmation that could not be saved. */
+    @Test
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    fun privacy_subscription_claude_task_confirm_failed_light() =
+        capture("privacy_subscription_claude_task_confirm_failed_light", false) {
+            subscriptionApprovalContent(approvedWithWaitingTask().copy(taskFailure = WatchTaskFailure.Generic))
+        }
+
+    private fun approvedWithWaitingTask() = PrivacySubscriptionApprovalUiState(
+        loading = false,
+        watchTaskConfirm = true,
+        detail = subscriptionApprovalDetail.copy(
+            status = "approved",
+            resolvedAt = 1_782_000_040_000,
+            integrationDeviceId = null,
+            integrationDevice = null,
+            connection = PrivacySubscriptionConnectionOwner(
+                grantId = "grant-northstar-example",
+                name = "Northstar desktop assistant",
+            ),
+            deliverTo = PrivacyWatchTaskDestination(
+                watchId = "watch-northstar-updates",
+                triggerId = "trig_01ExampleUpdates",
+                awaitingOwner = true,
+                askGrantId = "grant-northstar-example",
+                askConnectionName = "Northstar desktop assistant",
+            ),
+        ),
+    )
 
     /** The privacy policy allowed the watch: its check, and no actions. */
     @Test

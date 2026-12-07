@@ -19,6 +19,7 @@ import dev.omnesis.android.transport.http.GatewayStepUp
 import dev.omnesis.android.transport.http.JSON_MEDIA
 import dev.omnesis.android.transport.http.StepUpConfirm
 import dev.omnesis.android.transport.http.decodeBody
+import dev.omnesis.android.transport.http.deleteSegments
 import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.getPrivateJson
 import kotlinx.serialization.Serializable
@@ -35,11 +36,13 @@ import kotlinx.serialization.json.jsonObject
  * view of what their index is being asked, which is not something a paired
  * integration is granted.
  *
- * Reads, plus one decision. A watch is created by asking for one in
- * conversation or from the CLI, and removed the same way; a phone that could
- * delete one from a list would be the easiest place to do it by accident. The
- * one write is the owner's answer to a change an agent asked for to what its
- * watch does when it fires, which waits for the owner wherever they are.
+ * Reads, plus the owner's answers to what an agent asked for. A watch is
+ * created by asking for one in conversation or from the CLI, and removed the
+ * same way; a phone that could delete one from a list would be the easiest
+ * place to do it by accident. The writes are the owner's answer to a change an
+ * agent asked for to what its watch does when it fires, and to a Claude task an
+ * agent supplied as its watch's destination, which wait for the owner wherever
+ * they are.
  */
 class WatchesClient(private val http: GatewayHttp) {
 
@@ -148,12 +151,44 @@ class WatchesClient(private val http: GatewayHttp) {
         return watchInstructionsState(decodeBody<JsonElement>(answer))
     }
 
+    /**
+     * `POST /admin/watch/watches/:id/hook/confirm` — confirm the Claude task an agent supplied as
+     * the watch's destination, so its firings reach the task. [askGrantId] names the connection
+     * allowed to ask about each firing; null keeps the one the agent named.
+     *
+     * Confirming starts delivering to an address outside the gateway, so a gateway that requires a
+     * step-up for it asks for the owner's passkey first (428 `STEP_UP_REQUIRED`); the request says
+     * this app confirms (`X-Omnesis-App-Step-Up`) and runs [confirm] on the gateway's page when
+     * asked. A 404 means no task waits any more: it was confirmed or removed elsewhere.
+     */
+    suspend fun confirmTask(watchId: String, confirm: StepUpConfirm, askGrantId: String? = null) {
+        val body = OmnesisJson.encodeToString(ConfirmTaskBody.serializer(), ConfirmTaskBody(askGrantId))
+        val request = http.newRequest(
+            http.urlForSegments(listOf("admin", "watch", "watches", watchId, "hook", "confirm")),
+        ).apply { GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
+            .post(body.toRequestBody(JSON_MEDIA)).build()
+        GatewayStepUp(http, confirm).send(request)
+    }
+
+    /**
+     * `DELETE /admin/watch/watches/:id/hook` — remove the watch's delivery address, which is how
+     * the owner declines a Claude task an agent supplied. Removing only narrows what a watch
+     * delivers, so it never asks for a passkey. A 404 means the watch has no hook any more.
+     */
+    suspend fun removeTask(watchId: String) {
+        http.deleteSegments(listOf("admin", "watch", "watches", watchId, "hook"))
+    }
+
     /** `GET /admin/watch/pending-decisions` — how many decisions wait across Watches. */
     suspend fun pendingDecisions(): WatchPendingDecisions =
         http.getPrivateJson(listOf("admin", "watch", "pending-decisions"))
 
     @Serializable
     private data class DecideBody(val changeId: String, val decision: String)
+
+    /** `{}` keeps the connection the agent named; a null [askGrantId] is omitted. */
+    @Serializable
+    private data class ConfirmTaskBody(val askGrantId: String? = null)
 
     private suspend fun readWatch(watchId: String): WatchDetailDto =
         http.getPrivateJson(listOf("admin", "watch", "watches", watchId))

@@ -60,6 +60,10 @@ struct PrivacySubscriptionApprovalDetailView: View {
     @State private var loadedClient: PrivacyClient?
     /// Approving will ask for the owner's passkey on the gateway's page.
     @State private var stepUpRequired = false
+    /// An answer on the watch's Claude task on its way to the gateway.
+    @State private var taskBusy: PrivacyWatchTaskAction?
+    /// Why the last answer on the task did not go through.
+    @State private var taskMessage: String?
     private let isPreview: Bool
 
     init(approvalId: String, onResolved: @escaping () -> Void) {
@@ -105,7 +109,12 @@ struct PrivacySubscriptionApprovalDetailView: View {
                             privacyBanner
                         }
                         if let task = detail.deliverTo {
-                            PrivacyWatchTaskSection(task: task)
+                            PrivacyWatchTaskSection(
+                                task: task,
+                                requestPending: detail.status == "pending",
+                                actions: taskActions(detail),
+                                onAction: { action in Task { await answerTask(action, task: task) } }
+                            )
                         }
                         if let estimate = detail.firingEstimate {
                             trustedTextSection(title: "Expected activity", text: estimate.explanation)
@@ -299,14 +308,51 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
     }
 
+    /// The answers on a task still waiting once the request is decided, where
+    /// the gateway takes them from this app.
+    private func taskActions(_ detail: PrivacySubscriptionApprovalDetail) -> PrivacyWatchTaskActionsState? {
+        guard watchTaskActionsOffered(
+            task: detail.deliverTo,
+            requestStatus: detail.status,
+            capabilities: store.statusSnapshot?.capabilities
+        ) else { return nil }
+        return PrivacyWatchTaskActionsState(busy: taskBusy, message: taskMessage)
+    }
+
+    /// Confirm or remove the watch's Claude task, then re-read the request so
+    /// the section shows what the gateway now holds: a re-read also settles a
+    /// lost response, and a task that no longer waits drops its answers.
+    private func answerTask(_ action: PrivacyWatchTaskAction, task: PrivacyWatchTaskDestination) async {
+        guard taskBusy == nil, busy == nil, let client = store.watches else { return }
+        taskBusy = action
+        taskMessage = nil
+        do {
+            switch action {
+            case .confirm:
+                try await client.confirmWatchTask(watchId: task.watchId, stepUp: StepUpSystemBrowser.confirm)
+            case .remove:
+                try await client.removeWatchTask(watchId: task.watchId)
+            }
+        } catch is CancellationError {
+            taskBusy = nil
+            return
+        } catch {
+            taskMessage = watchTaskActionFailure(error)
+        }
+        taskBusy = nil
+        await load(showsProgress: false)
+        await store.refreshPrivacyPendingCount()
+    }
+
     private func refresh() {
-        guard !isPreview, busy == nil else { return }
+        guard !isPreview, busy == nil, taskBusy == nil else { return }
         Task { await load() }
     }
 
-    private func load() async {
+    /// `showsProgress` false keeps the page on screen while it is re-read.
+    private func load(showsProgress: Bool = true) async {
         guard let request = gate.beginLoad(resolutionInFlight: busy != nil) else { return }
-        loading = true
+        if showsProgress { loading = true }
         loadError = nil
         defer {
             if gate.owns(request) {
@@ -496,6 +542,26 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(
             previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - Claude task still waiting") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
+        )
+    }
+    .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotWatchTaskConfirm))
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - Claude task, portal only") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
         )
     }
     .environment(AppStore.preview())
