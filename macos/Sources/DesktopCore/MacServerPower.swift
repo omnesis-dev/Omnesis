@@ -7,18 +7,25 @@ import Foundation
 public struct DesktopMacServerPowerObservation: Equatable, Sendable {
     public enum Status: Equatable, Sendable { case ready, sleepEnabled, onBattery, unavailable }
     public let status: Status
+    /// Whether this Mac has a battery profile, so a closed lid puts it to sleep without an external display.
     public let laptop: Bool
+    /// "Start up automatically after a power failure", when the hardware offers it; nil when it doesn't
+    /// (MacBooks) or the setting couldn't be read.
+    public let autoRestart: Bool?
 
-    public init(status: Status, laptop: Bool = false) {
+    public init(status: Status, laptop: Bool = false, autoRestart: Bool? = nil) {
         self.status = status
         self.laptop = laptop
+        self.autoRestart = autoRestart
     }
 
     /// The persisted system idle-sleep policy is distinct from display sleep or temporary assertions.
+    /// `autorestart` appears in the AC profile only on Macs that support it.
     public static func parse(custom: String, battery: String) -> Self {
         var section: String?
         var acBlocks = 0
         var sleepValues: [Int] = []
+        var autoRestartValues: [String] = []
         var laptop = false
         for line in custom.split(separator: "\n") {
             let text = line.trimmingCharacters(in: .whitespaces)
@@ -30,6 +37,10 @@ public struct DesktopMacServerPowerObservation: Equatable, Sendable {
             }
             guard section == "AC Power" else { continue }
             let words = text.split(whereSeparator: \.isWhitespace)
+            if words.first == "autorestart" {
+                autoRestartValues.append(words.count == 2 ? String(words[1]) : "")
+                continue
+            }
             guard words.first == "sleep" else { continue }
             guard words.count == 2, !words[1].isEmpty,
                   words[1].utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let minutes = Int(words[1]) else {
@@ -43,8 +54,10 @@ public struct DesktopMacServerPowerObservation: Equatable, Sendable {
               let first = battery.split(separator: "\n").first?.trimmingCharacters(in: .whitespaces),
               first == "Now drawing from 'AC Power'" || first == "Now drawing from 'Battery Power'"
         else { return Self(status: .unavailable, laptop: laptop) }
-        if first == "Now drawing from 'Battery Power'" { return Self(status: .onBattery, laptop: true) }
-        return Self(status: sleepValues[0] == 0 ? .ready : .sleepEnabled, laptop: laptop)
+        let autoRestart: Bool? = autoRestartValues.count == 1
+            ? (autoRestartValues[0] == "1" ? true : autoRestartValues[0] == "0" ? false : nil) : nil
+        if first == "Now drawing from 'Battery Power'" { return Self(status: .onBattery, laptop: true, autoRestart: autoRestart) }
+        return Self(status: sleepValues[0] == 0 ? .ready : .sleepEnabled, laptop: laptop, autoRestart: autoRestart)
     }
 }
 

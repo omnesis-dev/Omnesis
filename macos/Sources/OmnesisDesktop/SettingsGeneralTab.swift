@@ -117,7 +117,7 @@ struct DesktopGeneralSettingsView: View {
                 }
             }
         }
-        .desktopPage(isPresented: $showSleepSteps) { DesktopMacServerGuidanceView() }
+        .desktopPage(isPresented: $showSleepSteps) { DesktopMacServerGuidanceView(observation: store.serverPower.observation) }
         .desktopPage(isPresented: $showConnection) { DesktopLibraryConnectionView() }
         .desktopSettingsKeepsCurrent(every: { .seconds(30) }, id: store.state.mode) {
             store.automaticStartup.refresh()
@@ -227,7 +227,11 @@ struct DesktopGeneralSettingsView: View {
 
     private var sleepDetail: String {
         switch store.serverPower.status {
-        case .ready: "Sleep is off while plugged in. The display can still turn off."
+        case .ready: store.serverPower.laptop
+            ? "Sleep is off while plugged in. Keep the lid open."
+            : store.serverPower.autoRestartOff
+            ? "Sleep is off. Let it start up by itself after a power cut too."
+            : "Sleep is off while plugged in. The display can still turn off."
         case .checking, .needed: "Checking this Mac’s sleep settings…"
         case .sleepEnabled: "This Mac sleeps by itself. Show the steps to keep it awake."
         case .onBattery: "Connect this Mac to power."
