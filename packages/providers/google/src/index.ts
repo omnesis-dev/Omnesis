@@ -149,6 +149,7 @@ export default defineProvider<GoogleContext>({
       name: "Gmail",
       description: "Emails from your Gmail account",
       unitName: "emails",
+      readsAttachments: true,
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
       // Gmail's web app — already ingested here, so the browser-capture
       // source skips it rather than double-capturing the inbox UI.
@@ -292,6 +293,7 @@ export default defineProvider<GoogleContext>({
       name: "Google Drive",
       description: "Files from your Google Drive",
       unitName: "files",
+      readsAttachments: true,
       urlPatterns: [
         { regex: "docs\\.google\\.com/(?:document|spreadsheets|presentation)/d/([^/]+)" },
         { regex: "drive\\.google\\.com/file/d/([^/]+)" },

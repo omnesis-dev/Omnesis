@@ -155,6 +155,7 @@ export function buildTelegramProvider(
         name: "Telegram Messages",
         description: "Sync your Telegram chats through your own Telegram API app (QR sign-in)",
         unitName: "messages",
+        readsAttachments: true,
         conversational: true,
         contentRetention: "complete",
         defaultSyncInterval: "15m",

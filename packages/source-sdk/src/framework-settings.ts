@@ -41,6 +41,7 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
   {
     name: "syncInterval",
     kind: "string",
+    maxLength: 12,
     label: "Sync every",
     help: 'How often Omnesis checks this source for new items, for example "15m" or "2h".',
     pattern: DURATION,
@@ -50,6 +51,7 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
   {
     name: "maxAge",
     kind: "string",
+    maxLength: 12,
     label: "Keep items from the last",
     help: 'Older items are skipped. For example "1y" or "6M"; "unlimited" keeps everything whatever the broader settings say.',
     pattern: maxAgeRegex.source,
@@ -111,16 +113,28 @@ export interface FrameworkSettingsSubject {
   pushBased?: boolean;
   analyticsSchemas?: AnalyticsTableSchema[];
   documentPreviews?: boolean;
+  /** Absent when the descriptor comes from a collector that predates it. */
+  readsAttachments?: boolean;
 }
+
+const ATTACHMENT_SETTINGS: ReadonlySet<string> = new Set([
+  "extractAttachments",
+  "attachmentTypes",
+  "attachmentMaxSizeBytes",
+  "attachmentMaxTextLength",
+]);
 
 /**
  * The framework settings that do something for a source.
  *
  * A setting with no effect is left out rather than shown switched off: a sync
  * interval means nothing to a source the phone pushes to, attachment and age
- * limits nothing to one that only fills analytics tables, and previews nothing
- * to a source that makes none. An editor that offered them would invite a
- * change that is saved and then silently ignored.
+ * limits nothing to one that only fills analytics tables, attachment settings
+ * nothing to a source that reads no attachments, and previews nothing to a
+ * source that makes none. An editor that offered them would invite a change
+ * that is saved and then silently ignored. A descriptor that does not say
+ * whether its source reads attachments came from an older collector, and keeps
+ * the attachment settings it always had.
  */
 export function frameworkSettingsFor(descriptor: FrameworkSettingsSubject): FrameworkSettingSpec[] {
   const pushOrAnalytics = isPushOrAnalyticsOnly(descriptor);
@@ -131,6 +145,8 @@ export function frameworkSettingsFor(descriptor: FrameworkSettingsSubject): Fram
       case "documentPreviews":
         return descriptor.documentPreviews === true;
       default:
+        if (ATTACHMENT_SETTINGS.has(setting.name) && descriptor.readsAttachments === false)
+          return false;
         return !pushOrAnalytics;
     }
   });

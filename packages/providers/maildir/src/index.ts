@@ -36,6 +36,7 @@ export default defineSource({
   provider: { id: "maildir", name: "Maildir" },
   authType: "local",
   unitName: "emails",
+  readsAttachments: true,
   icon: maildirIcon,
   contract: {
     // The host resolves the stored cursor against this before `sync` runs.

@@ -432,6 +432,7 @@ export default defineSource({
   provider: { id: "local-files", name: "Local Files" },
   authType: "local",
   unitName: "files",
+  readsAttachments: true,
   singleInstance: true,
   // Pinned at creation: each machine observes a genuinely distinct stream,
   // the union is the truth, and identical paths on two machines are two

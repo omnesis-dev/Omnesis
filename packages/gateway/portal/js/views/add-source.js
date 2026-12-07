@@ -67,7 +67,7 @@ import { ConfirmModal } from "../components/confirm-modal.js";
 import { CopyBlock } from "../components/copy-button.js";
 import { ExtensionPromoCard } from "../components/extension-promo.js";
 import { SetupMarkdown } from "../components/setup-markdown.js";
-import { SettingInput, isThreeWaySwitch, settingValueProblem } from "../components/setting-field.js";
+import { SettingInput, SettingRow, isThreeWaySwitch, settingPlaceholder, settingValueProblem } from "../components/setting-field.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
 
 const SOURCES_PATH = "/portal/sources";
@@ -1828,28 +1828,28 @@ function AddTimeSettings({ fields, values, errors, onChange }) {
   const [open, setOpen] = useState(Object.keys(values ?? {}).length > 0);
   return html`
     <details class="add-source-settings" open=${open} onToggle=${(e) => setOpen(e.currentTarget.open)}>
-      <summary>${t("sources.add.moreSettings")}</summary>
-      <p class="form-hint">${t("sources.add.moreSettingsHint")}</p>
-      ${fields.map(
-        (field) => html`
-          <div class="form-group" key=${field.name}>
-            <label for=${`add-setting-${field.name}`}>${field.label}</label>
-            <${SettingInput}
+      <summary>
+        <span class="add-source-settings-title">${t("sources.add.moreSettings")}</span>
+        <span class="add-source-settings-hint">${t("sources.add.moreSettingsHint")}</span>
+      </summary>
+      <div class="add-source-settings-rows">
+        ${fields.map(
+          (field) => html`<${SettingRow}
+            key=${field.name}
+            id=${`add-setting-${field.name}`}
+            field=${field}
+            error=${errors?.[field.name]}
+            control=${html`<${SettingInput}
               id=${`add-setting-${field.name}`}
               field=${field}
               value=${values?.[field.name] ??
               (field.kind === "boolean" && !isThreeWaySwitch(field) ? field.default === true : "")}
-              placeholder=${field.placeholder ??
-              (field.default !== undefined && field.kind !== "boolean"
-                ? String(field.default)
-                : t("sources.settings.unsetPlaceholder"))}
+              placeholder=${settingPlaceholder(field)}
               onValue=${(value) => onChange({ ...values, [field.name]: value })}
-            />
-            ${field.help && html`<p class="form-hint">${field.help}</p>`}
-            ${errors?.[field.name] && html`<span class="add-source-field-error">${errors[field.name]}</span>`}
-          </div>
-        `,
-      )}
+            />`}
+          />`,
+        )}
+      </div>
     </details>
   `;
 }

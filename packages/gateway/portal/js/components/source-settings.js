@@ -204,15 +204,17 @@ function SourceSettingsEditor({ sourceId }) {
   return html`
     <div class="source-settings-editor">
       ${view.providerSettings === "legacy" &&
-      html`<p class="source-setting-hint">${t("sources.settings.legacyNote")}</p>`}
+      html`<p class="settings-note">${t("sources.settings.legacyNote")}</p>`}
       ${view.providerSettings === "unavailable" &&
-      html`<p class="source-setting-hint">${t("sources.settings.unavailableNote")}</p>`}
-      ${groups.length === 0 && html`<p class="source-setting-hint">${t("sources.settings.empty")}</p>`}
+      html`<p class="settings-note">${t("sources.settings.unavailableNote")}</p>`}
+      ${groups.length === 0 && html`<p class="settings-note">${t("sources.settings.empty")}</p>`}
       ${groups.map(
         (group) => html`
-          <section class="source-setting source-setting-group" key=${group.key}>
-            <h3 class="source-setting-group-title">${group.title}</h3>
-            ${group.hint && html`<p class="source-setting-hint">${group.hint}</p>`}
+          <section class="settings-section" key=${group.key}>
+            <header class="settings-section-head">
+              <h3 class="settings-section-title">${group.title}</h3>
+              ${group.hint && html`<p class="settings-section-hint">${group.hint}</p>`}
+            </header>
             ${group.fields.map(
               (field) => html`<${SettingField}
                 key=${field.name}
@@ -228,7 +230,12 @@ function SourceSettingsEditor({ sourceId }) {
       )}
       ${(hidden > 0 || showAdvanced) &&
       !advancedDrafted &&
-      html`<button class="btn-tiny source-settings-advanced" onClick=${() => setShowAdvanced(!showAdvanced)}>
+      html`<button
+        type="button"
+        class="settings-advanced-toggle"
+        aria-expanded=${showAdvanced ? "true" : "false"}
+        onClick=${() => setShowAdvanced(!showAdvanced)}
+      >
         ${showAdvanced
           ? t("sources.settings.hideAdvanced")
           : t("sources.settings.showAdvanced", { count: hidden })}
@@ -238,20 +245,20 @@ function SourceSettingsEditor({ sourceId }) {
         ${banner.text}
       </p>`}
       ${changes.length > 0 &&
-      html`<div class="source-settings-actions">
+      html`<div class="settings-savebar">
         ${resyncLabels.length > 0 &&
-        html`<p class="source-setting-hint">
+        html`<p class="settings-savebar-hint">
           ${t("sources.settings.saveResyncHint", { names: resyncLabels.join(", ") })}
         </p>`}
-        <div class="source-settings-buttons">
-          <button class="btn-tiny" disabled=${saving} onClick=${() => setDrafts({})}>
+        <div class="settings-savebar-buttons">
+          <button type="button" class="btn-secondary" disabled=${saving} onClick=${() => setDrafts({})}>
             ${t("sources.settings.discard")}
           </button>
           ${resyncLabels.length > 0 &&
-          html`<button class="btn-secondary" disabled=${saving} onClick=${() => save(true)}>
+          html`<button type="button" class="btn-secondary" disabled=${saving} onClick=${() => save(true)}>
             ${t("sources.settings.saveAndResync")}
           </button>`}
-          <button class="btn-primary" disabled=${saving} onClick=${() => save(false)}>
+          <button type="button" class="btn-primary" disabled=${saving} onClick=${() => save(false)}>
             ${saving ? t("sources.settings.saving") : t("sources.settings.save")}
           </button>
         </div>

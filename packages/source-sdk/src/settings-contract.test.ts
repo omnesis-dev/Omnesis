@@ -179,6 +179,15 @@ describe("Omnesis's own settings", () => {
     expect(names({ analyticsSchemas: [{ table: "steps" } as never] })).toEqual(["syncInterval"]);
   });
 
+  test("attachment settings are offered only for a source that reads attachments", () => {
+    const names = (subject: Parameters<typeof frameworkSettingsFor>[0]) =>
+      frameworkSettingsFor(subject).map((setting) => setting.name);
+    expect(names({ readsAttachments: false })).toEqual(["syncInterval", "maxAge"]);
+    expect(names({ readsAttachments: true })).toContain("attachmentTypes");
+    // A descriptor from a collector that predates the flag keeps them.
+    expect(names({})).toContain("extractAttachments");
+  });
+
   test("parse with the same rules as the configuration file", () => {
     const parser = schemaFromSettingSpecs(FRAMEWORK_SETTINGS);
     const ok = parser.parse({

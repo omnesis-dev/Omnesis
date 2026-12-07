@@ -81,6 +81,9 @@ export function settingValueProblem(field, text) {
     if (field.max !== undefined && n > field.max)
       return t("sources.settings.problem.max", { label: field.label, max: field.max });
   }
+  if (field.maxLength !== undefined && value.length > field.maxLength) {
+    return t("sources.settings.problem.maxLength", { label: field.label, max: field.maxLength });
+  }
   if (field.kind === "select" && !(field.options ?? []).some((o) => o.value === value)) {
     return t("sources.settings.problem.option", { label: field.label });
   }
@@ -94,6 +97,54 @@ export function settingValueProblem(field, text) {
     if (re && !re.test(value)) return field.patternHint ?? t("sources.settings.problem.pattern", { label: field.label });
   }
   return null;
+}
+
+/**
+ * How much room a setting's input takes: "compact" beside its label for a
+ * value known to be short — a number, a choice, a switch, or text that
+ * declares a short `maxLength` — and "wide" under it for a path, a list or
+ * free text.
+ */
+export function settingControlSize(field) {
+  if (field.kind === "number" || field.kind === "select" || field.kind === "boolean") return "compact";
+  if (field.kind === "string" && field.maxLength !== undefined && field.maxLength <= 24) return "compact";
+  return "wide";
+}
+
+/**
+ * What an empty input shows: the setting's own placeholder, else its default,
+ * else that the source's own default applies — in one word when the input is
+ * compact.
+ */
+export function settingPlaceholder(field) {
+  if (field.placeholder) return field.placeholder;
+  if (field.default !== undefined && field.kind !== "boolean") return String(field.default);
+  return settingControlSize(field) === "compact"
+    ? t("sources.settings.unsetShort")
+    : t("sources.settings.unsetPlaceholder");
+}
+
+/**
+ * One setting laid out: its label and help, its control — beside them when
+ * compact, under them when wide — and, when given, a status line under the
+ * help. Shared by a source's settings dialog and the Add page.
+ */
+export function SettingRow({ id, field, control, status, changed, error }) {
+  const size = settingControlSize(field);
+  return html`
+    <div class=${`setting-row setting-row--${size}${changed ? " is-changed" : ""}`}>
+      <div class="setting-row-text">
+        <label class="setting-row-label" for=${id}>${field.label}</label>
+        ${field.help && html`<p class="setting-row-help">${field.help}</p>`}
+      </div>
+      <div class=${`setting-row-control setting-row-control--${field.kind}`}>${control}</div>
+      ${(status || error) &&
+      html`<div class="setting-row-status">
+        ${error && html`<p class="setting-row-error" role="alert">${error}</p>`}
+        ${status}
+      </div>`}
+    </div>
+  `;
 }
 
 /**
@@ -180,7 +231,9 @@ export function SettingField({ field, current, draft, disabled, onDraft }) {
   const placeholder =
     field.kind === "secret" && current?.secretSet
       ? t("sources.settings.secretSet")
-      : (field.placeholder ?? (saved === "" ? t("sources.settings.unsetPlaceholder") : ""));
+      : saved === ""
+        ? settingPlaceholder(field)
+        : (field.placeholder ?? "");
 
   function change(next) {
     // Typing the saved value back is no change. Emptying a field clears the
@@ -192,42 +245,44 @@ export function SettingField({ field, current, draft, disabled, onDraft }) {
     else onDraft({ value: next });
   }
 
-  return html`
-    <div class=${`form-group source-setting-field${draft ? " changed" : ""}`}>
-      <label for=${id}>${field.label}</label>
-      ${editable
-        ? html`<${SettingInput}
-            id=${id}
-            field=${field}
-            value=${shown}
-            placeholder=${placeholder}
-            disabled=${disabled}
-            onValue=${change}
-            emptyLabel=${inherited === undefined
-              ? undefined
-              : t("sources.settings.inheritedChoice", {
-                  value: inherited ? t("sources.settings.on") : t("sources.settings.off"),
-                })}
-          />`
-        : html`<div id=${id} class="source-setting-readonly">${readOnlyText(field, current)}</div>`}
-      ${field.help && html`<p class="form-hint">${field.help}</p>`}
-      <p class="source-setting-meta">
-        <span>
-          ${draft?.unset
-            ? t("sources.settings.willInherit")
-            : draft
-              ? t("sources.settings.unsaved")
-              : settingOriginText(current?.origin ?? "default")}
-        </span>
-        <span aria-hidden="true"> · </span>
-        <span>${settingChangeText(field)}</span>
-        ${editable &&
-        (draft
-          ? html`<button class="btn-ghost" disabled=${disabled} onClick=${() => onDraft(undefined)}>${t("sources.settings.undo")}</button>`
-          : own &&
-            !field.required &&
-            html`<button class="btn-ghost" disabled=${disabled} onClick=${() => onDraft({ unset: true })}>${t("sources.settings.reset")}</button>`)}
-      </p>
-    </div>
-  `;
+  const origin = current?.origin ?? "default";
+  const control = editable
+    ? html`<${SettingInput}
+        id=${id}
+        field=${field}
+        value=${shown}
+        placeholder=${placeholder}
+        disabled=${disabled}
+        onValue=${change}
+        emptyLabel=${inherited === undefined
+          ? undefined
+          : t("sources.settings.inheritedChoice", {
+              value: inherited ? t("sources.settings.on") : t("sources.settings.off"),
+            })}
+      />`
+    : html`<div id=${id} class="setting-row-readonly">${readOnlyText(field, current)}</div>`;
+  // A default value says only what changing it does; any other value also
+  // says where it comes from.
+  const originText = draft?.unset
+    ? t("sources.settings.willInherit")
+    : draft
+      ? t("sources.settings.unsaved")
+      : origin === "default"
+        ? null
+        : settingOriginText(origin);
+  const status = html`<p class="setting-row-meta">
+    ${originText && html`<span class=${`setting-row-origin${draft || own ? " is-own" : ""}`}>${originText}</span>`}
+    <span class="setting-row-effect">${settingChangeText(field)}</span>
+    ${editable &&
+    (draft
+      ? html`<button type="button" class="setting-row-action" disabled=${disabled} onClick=${() => onDraft(undefined)}>
+          ${t("sources.settings.undo")}
+        </button>`
+      : own &&
+        !field.required &&
+        html`<button type="button" class="setting-row-action" disabled=${disabled} onClick=${() => onDraft({ unset: true })}>
+          ${t("sources.settings.reset")}
+        </button>`)}
+  </p>`;
+  return html`<${SettingRow} id=${id} field=${field} control=${control} status=${status} changed=${!!draft} />`;
 }

@@ -544,6 +544,9 @@ export interface SourceDescriptor {
   /** See `SourceDefinition.documentPreviews`. */
   documentPreviews?: boolean;
 
+  /** See `SourceDefinition.readsAttachments`. */
+  readsAttachments?: boolean;
+
   /**
    * Self-identity hook — how this source's account id maps to the self LID
    * alias its normalizer emits. See `SelfIdentitySpec`.
@@ -721,6 +724,13 @@ export interface SerializedDescriptor {
    * source of this type may be kept. See `SourceDefinition.documentPreviews`.
    */
   documentPreviews?: boolean;
+  /**
+   * Whether the source reads attachments, so the attachment settings apply to
+   * it. A collector that speaks the settings contract always sends it; one
+   * that predates it does not, and the attachment settings are then offered
+   * as they always were. See `SourceDefinition.readsAttachments`.
+   */
+  readsAttachments?: boolean;
   singleInstance: boolean;
   /** Multi-device contribution mode; see `SourceDescriptor.multiDevice`. */
   multiDeviceMode: "exclusive" | "handoff" | "replicated" | "partitioned";
@@ -814,6 +824,7 @@ export function serializeDescriptor(d: SourceDescriptor): SerializedDescriptor {
     widgetOrigins: d.widgetOrigins,
     conversational: d.conversational ?? false,
     ...(d.documentPreviews === true ? { documentPreviews: true } : {}),
+    readsAttachments: d.readsAttachments === true,
     singleInstance: d.singleInstance ?? false,
     multiDeviceMode: d.multiDevice?.mode ?? "exclusive",
     pushBased: d.pushBased ?? false,

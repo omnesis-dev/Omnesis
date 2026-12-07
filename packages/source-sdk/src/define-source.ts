@@ -785,6 +785,14 @@ export interface SourceDefinition<
    */
   documentPreviews?: boolean;
   /**
+   * Whether this source reads the text of attachments through
+   * `host.extractAttachment`, honouring the attachment settings
+   * (`extractAttachments`, `attachmentTypes` and the size limits). Omnesis
+   * offers those settings only for a source that declares it. Defaults to
+   * false.
+   */
+  readsAttachments?: boolean;
+  /**
    * Self-identity hook — declares how this source's account id maps to the
    * self LID alias its normalizer emits, so the gateway resolves the source's
    * self-authored PersonMentions to the canonical self person without
@@ -1026,6 +1034,8 @@ export interface ProviderSourceEntry<
   conversational?: boolean;
   /** See `SourceDefinition.documentPreviews`. Set per-source within a provider. */
   documentPreviews?: boolean;
+  /** See `SourceDefinition.readsAttachments`. Set per-source within a provider. */
+  readsAttachments?: boolean;
   /** See `SourceDefinition.selfIdentity`. Set per-source within a provider. */
   selfIdentity?: SelfIdentitySpec;
   /**

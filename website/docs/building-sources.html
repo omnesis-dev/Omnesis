@@ -305,8 +305,10 @@
         <p>
           Omnesis gives every source its own settings beside the declared ones — the sync interval,
           the age window, and, for a source that has attachments or previews, how they are read — so
-          a source does not declare them. Every setting is edited in one place in each client, while
-          adding the source and afterwards (see
+          a source does not declare them. The attachment settings are offered only for a source that
+          sets <code>readsAttachments: true</code>, which one that reads attachments through
+          <code>extractAttachment</code> must do. Every setting is edited in one place in each
+          client, while adding the source and afterwards (see
           <a href="sources#source-settings">Changing a source's settings</a>).
         </p>
         <p>

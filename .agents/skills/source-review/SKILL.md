@@ -511,6 +511,10 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
 - Attachments go through `resolveAttachmentConfig(sourceConfig, {
 includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   allow-list.
+- A source that reads attachments declares `readsAttachments: true`, and one
+  that does not leaves it out: Omnesis offers the attachment settings only
+  where it is declared. `reads-attachments-contract.test.ts` checks this per
+  provider package; which source of a package declares it is yours to check.
 - Attachment download limits count actual bytes, including base64 decoding,
   chunked responses and files that grow after a stat. Metadata size checks
   alone are insufficient. Use the SDK's bounded stream/response readers and

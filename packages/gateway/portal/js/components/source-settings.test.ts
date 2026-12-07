@@ -186,8 +186,8 @@ describe("rendered", () => {
     expect(host.textContent).toContain("Inherited from all sources of this type");
     expect(host.textContent).toContain("Defines this source.");
     expect(host.textContent).toContain("On desk-2");
-    expect(host.querySelector(".source-setting-readonly")?.textContent).toBe("maya");
-    expect(host.textContent).toContain("Show advanced settings (1)");
+    expect(host.querySelector(".setting-row-readonly")?.textContent).toBe("maya");
+    expect(host.textContent).toContain("Show 1 advanced settings");
     // Nothing is offered to save before anything changes.
     expect(host.textContent).not.toContain("Save and resync");
   });
@@ -222,7 +222,7 @@ describe("rendered", () => {
     });
     await vi.waitFor(() => expect(host.querySelector("input[type=text]")).not.toBeNull());
     await typeInto(host.querySelector("input[type=text]") as HTMLInputElement, "Trips");
-    expect(host.textContent).toContain("Changed, not saved yet");
+    expect(host.textContent).toContain("Not saved yet");
     await click("Save and resync");
     expect(patchSourceSettings).toHaveBeenCalledWith(PHOTOS.id, {
       revision: "r1",
@@ -297,7 +297,7 @@ describe("rendered", () => {
     await vi.waitFor(() =>
       expect(host.querySelector("[role=alert]")?.textContent).toContain("Album must be shorter"),
     );
-    expect(host.textContent).toContain("Changed, not saved yet");
+    expect(host.textContent).toContain("Not saved yet");
   });
 });
 
