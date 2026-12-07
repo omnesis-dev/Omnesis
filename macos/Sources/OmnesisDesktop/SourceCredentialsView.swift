@@ -3,36 +3,29 @@
 
 import SwiftUI
 
-/// The provider's own access key: a short guided walk-through when the provider declares one,
-/// then the fields, then one primary action.
+/// The provider's own access key: a short guided walk-through when the provider declares one, one
+/// step at a time with the page to open, then the fields to paste, then one primary action.
 struct SourceCredentialsView: View {
     @Bindable var flow: DesktopSourceFlow
     @Environment(DesktopStore.self) private var store
+    /// Steps whose page the person has opened, so the step's primary action moves on to the next one.
+    @State private var opened: Set<Int>
+
+    init(flow: DesktopSourceFlow, opened: Set<Int> = []) {
+        self.flow = flow
+        _opened = State(initialValue: opened)
+    }
+
+    private var provider: String {
+        flow.descriptor.provider?.name ?? flow.descriptor.name
+    }
+
     var body: some View {
         if let spec = flow.descriptor.credentials {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
                 if let wizard = spec.wizard, flow.credentialsStep < wizard.steps.count {
-                    let step = wizard.steps[flow.credentialsStep]
-                    SourceFieldGroup {
-                        if flow.credentialsStep == 0 {
-                            Text(wizard.intro).font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                            Text(wizard.why).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Text("Step \(flow.credentialsStep + 1) of \(wizard.steps.count) · about \(wizard.estMinutes) min")
-                            .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                        Text(step.title).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        Text(.init(flow.expand(step.body))).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack(spacing: DesktopDesignTokens.Space.medium) {
-                        if step.kind == "open-url", let url = step.url {
-                            Button("Open in browser") { store.openBrowser(url) }.buttonStyle(DesktopButtonStyle())
-                        }
-                        Spacer()
-                        if flow.credentialsStep > 0 { Button("Back") { flow.credentialsStep -= 1 }.buttonStyle(DesktopButtonStyle()) }
-                        Button("Next") { flow.credentialsStep += 1 }.buttonStyle(DesktopButtonStyle(primary: true))
-                            .keyboardShortcut(.defaultAction)
-                    }
+                    if flow.credentialsStep == 0 { preface(wizard) }
+                    step(wizard, spec: spec)
                 } else {
                     fields(spec)
                 }
@@ -40,12 +33,64 @@ struct SourceCredentialsView: View {
         }
     }
 
+    private func preface(_ wizard: DesktopDescriptor.Credentials.Wizard) -> some View {
+        SourceFieldGroup {
+            Text(.init(flow.expand(wizard.intro))).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(.init(flow.expand(wizard.why))).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }.accessibilityIdentifier("source-credentials-why")
+    }
+
+    @ViewBuilder private func step(_ wizard: DesktopDescriptor.Credentials.Wizard, spec: DesktopDescriptor.Credentials) -> some View {
+        let index = flow.credentialsStep
+        let step = wizard.steps[index]
+        let last = index == wizard.steps.count - 1
+        let link = step.kind == "open-url" ? step.url : nil
+        let waitingForPage = link != nil && !opened.contains(index)
+        SourceFieldGroup {
+            HStack {
+                Text("Step \(index + 1) of \(wizard.steps.count)")
+                Spacer()
+                Text("About \(wizard.estMinutes) minutes in all")
+            }
+            .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+            .accessibilityElement(children: .combine)
+            ProgressView(value: Double(index + 1), total: Double(wizard.steps.count)).accessibilityHidden(true)
+            Text(step.title).font(DesktopDesignTokens.Typography.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(.init(flow.expand(step.body))).font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }.accessibilityIdentifier("source-credentials-step")
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            if index > 0 { Button("Back") { flow.credentialsStep -= 1 }.buttonStyle(DesktopButtonStyle()) }
+            Spacer()
+            if let link {
+                Button(waitingForPage ? "Open \(link.host.map(Self.siteName) ?? "the page")" : "Open it again") {
+                    store.openBrowser(link)
+                    opened.insert(index)
+                }
+                .buttonStyle(DesktopButtonStyle(primary: waitingForPage))
+                .accessibilityIdentifier("source-credentials-open")
+            }
+            Button(last ? "I have the \(Self.names(spec.fields))" : "Next") { flow.credentialsStep += 1 }
+                .buttonStyle(DesktopButtonStyle(primary: !waitingForPage))
+                .modifier(DefaultActionWhen(active: !waitingForPage))
+                .accessibilityIdentifier("source-credentials-next")
+        }
+    }
+
     @ViewBuilder private func fields(_ spec: DesktopDescriptor.Credentials) -> some View {
         SourceFieldGroup {
-            Text("Paste the values from your provider. Omnesis keeps them on the computer that collects this source.")
+            Text("Paste your \(Self.names(spec.fields))").font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(spec.wizard == nil
+                ? "Copy them from \(provider). Omnesis keeps them on the computer that collects this source."
+                : "Copy them from the window \(provider) showed when you created them. Omnesis keeps them on the computer that collects this source.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(spec.fields) { field in
+                let value = flow.credentials[field.name] ?? ""
+                let mismatch = !value.isEmpty && (try? SourceValidation.pattern(value, pattern: field.pattern, hint: nil, label: field.label)) == nil
                 VStack(alignment: .leading, spacing: 6) {
                     Text(field.label + (field.required == false ? " (optional)" : ""))
                         .font(DesktopDesignTokens.Typography.secondary.weight(.medium))
@@ -59,16 +104,19 @@ struct SourceCredentialsView: View {
                             .accessibilityHint(field.required == false ? "Optional" : "Required")
                     }
                     if let hint = field.patternHint {
-                        Text(hint).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                        Label(hint, systemImage: mismatch ? "exclamationmark.triangle.fill" : "info.circle")
+                            .font(DesktopDesignTokens.Typography.metadata)
+                            .foregroundStyle(mismatch ? DesktopTheme.warning : DesktopTheme.secondary)
                     }
                 }.textFieldStyle(.roundedBorder)
             }
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
-            Spacer()
             if let wizard = spec.wizard, !wizard.steps.isEmpty {
-                Button("Back") { flow.credentialsStep = wizard.steps.count - 1 }.buttonStyle(DesktopButtonStyle())
+                Button("Show the steps again") { flow.credentialsStep = 0 }.buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("source-credentials-steps")
             }
+            Spacer()
             Button("Connect") { Task { await flow.continueCredentials() } }.buttonStyle(DesktopButtonStyle(primary: true))
                 .keyboardShortcut(.defaultAction)
         }
@@ -76,6 +124,28 @@ struct SourceCredentialsView: View {
 
     private func binding(_ name: String) -> Binding<String> {
         Binding(get: { flow.credentials[name] ?? "" }, set: { flow.credentials[name] = $0 })
+    }
+
+    /// "Client ID and Client secret": the fields' own labels, joined as a sentence.
+    static func names(_ fields: [DesktopDescriptor.Credentials.Field]) -> String {
+        let labels = fields.filter { $0.required != false }.map(\.label)
+        guard labels.count > 1 else { return labels.first ?? "details" }
+        return labels.dropLast().joined(separator: ", ") + " and " + (labels.last ?? "")
+    }
+
+    /// A readable name for a link's site: "console.cloud.google.com" reads as "Google Cloud".
+    static func siteName(_ host: String) -> String {
+        let parts = host.lowercased().split(separator: ".").filter { !["www", "com", "org", "net", "io", "console", "dev", "app"].contains($0) }
+        guard !parts.isEmpty else { return host }
+        return parts.reversed().map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+}
+
+/// Makes a button the default action only while it is the step's primary one.
+private struct DefaultActionWhen: ViewModifier {
+    let active: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if active { content.keyboardShortcut(.defaultAction) } else { content }
     }
 }
 
