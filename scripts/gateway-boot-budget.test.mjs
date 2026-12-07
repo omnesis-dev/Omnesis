@@ -20,6 +20,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import * as ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { gatewayBootBudgetMs, gatewayBootBudgetSeconds } from "./lib/boot-budget.mjs";
@@ -208,5 +209,230 @@ describe("every consumer reads the shared budget", () => {
       }
     }
     expect(offenders, "these wait for a gateway on a budget of their own").toEqual([]);
+  });
+});
+
+/**
+ * The waits above bound each boot; the test around a boot has to outlast it.
+ * A test that starts or restarts a harness gateway in its own body spends up
+ * to one boot budget per boot before its first assertion can fail, so a fixed
+ * limit sized from a fast machine's boots expires on a slow runner while every
+ * boot is still healthy. That is how a scenario with four boots under a fixed
+ * 90 s limit timed out on Windows, where each boot took about 22 s.
+ *
+ * Every E2E test that boots in its body must therefore run under a limit
+ * larger than its boots at the shared budget. The limit is evaluated with the
+ * budget substituted, so `n * gatewayBootBudgetMs() + margin` passes for any
+ * budget and a literal passes only while it covers the boots.
+ *
+ * Boots are the calls the harnesses expose: `restartGateway()`, and `start()`
+ * on a harness constructed in the same test body. A boot inside a helper
+ * defined elsewhere is not seen.
+ */
+describe("every E2E test that boots a gateway in its body", () => {
+  const E2E_DIR = "packages/collector/src/e2e";
+  const HARNESSES = new Set(["E2EHarness", "MultiCollectorHarness", "SyntheticE2EHarness"]);
+  // Already under budget when this check landed; see #1683. Fix one, then drop it.
+  const UNDER_BUDGET = [
+    "packages/collector/src/e2e/brain-candidate-decision.e2e.test.ts > candidate decision work survives restart, defers and publishes with maxSeeds=%i",
+    "packages/collector/src/e2e/brain-partial-support.e2e.test.ts > returns surviving qualified support and exact citations through a real gateway stale-page read",
+    "packages/collector/src/e2e/briefs-reconcile.e2e.test.ts > conversation updates debounce into a single run",
+    "packages/collector/src/e2e/claude-code-agent.e2e.test.ts > fails the turn when the CLI offers a tool Omnesis did not provide",
+    "packages/collector/src/e2e/cloud-relay-failclosed.e2e.test.ts > corrupt saved relay settings keep the direct gateway available and cannot re-enable legacy environment exposure",
+    "packages/collector/src/e2e/graph-search-v2.e2e.test.ts > public search stays legacy and disabling v2 restores separate agent copy entries after restart",
+    "packages/collector/src/e2e/installation-telemetry.e2e.test.ts > displaying the notice admits only the seven fields; opt-out, restart and failures stay isolated",
+    "packages/collector/src/e2e/keyed-migrations-upgrade.e2e.test.ts > a restart applies nothing",
+    "packages/collector/src/e2e/keyed-migrations-upgrade.e2e.test.ts > a database a newer build left resets only the source whose cursor needs a migration this build lacks",
+    "packages/collector/src/e2e/keyed-migrations-upgrade.e2e.test.ts > a numbered database a fork took past the numbered head switches and keeps the fork's migrations",
+    "packages/collector/src/e2e/mcp-answer.e2e.test.ts > refreshes an expired access token after restart and expires a pending authorization",
+    "packages/collector/src/e2e/mcp-answer.e2e.test.ts > resumes a held Watch answer after restart and expiration of its original firing credential",
+    "packages/collector/src/e2e/mcp-direct.e2e.test.ts > exposes Direct extensions only after Brain and Tasks are opted into the Lab",
+    "packages/collector/src/e2e/mcp-oauth-lifecycle.e2e.test.ts > preserves a pending request and its issued PKCE code across gateway restarts",
+    "packages/collector/src/e2e/mcp-oauth-lifecycle.e2e.test.ts > keeps a revoked credential and refresh token dead across a gateway restart",
+    "packages/collector/src/e2e/mobile-source-modes.e2e.test.ts > Photos adopts the incumbent library and isolates iOS and Android lifecycle operations",
+    "packages/collector/src/e2e/old-collector-wire.e2e.test.ts > adoption refuses old cursor and data traffic without disturbing untouched sources",
+    "packages/collector/src/e2e/permission-remediation.e2e.test.ts > the remedy survives a gateway restart on the member that reported it",
+    "packages/collector/src/e2e/permission-remediation.e2e.test.ts > the member's own successful sync clears it",
+    "packages/collector/src/e2e/replica-analytics-dispute.e2e.test.ts > 5. a gateway restart mid-corroboration keeps the count",
+    "packages/collector/src/e2e/snapshot-absence-membership-coverage.e2e.test.ts > certified membership deletes retained old history only after fresh corroboration, including restart replay",
+    "packages/collector/src/e2e/source-account-refresh.e2e.test.ts > discovery metadata upgrades an existing source without changing its identity or cursor",
+    "packages/collector/src/e2e/source-gmail-bootstrap.e2e.test.ts > an installed %s bootstrap cursor exposes new mail before completing backfill",
+    "packages/collector/src/e2e/source-member-contract-upgrade.e2e.test.ts > an additive member-config upgrade resumes before an offline peer upgrades without widening mutations",
+    "packages/collector/src/e2e/source-pending-page.e2e.test.ts > a child-only legacy journal installs parent ownership and preserves sibling rows across lost-response replay",
+    "packages/collector/src/e2e/source-pending-page.e2e.test.ts > mixed pages survive lost analytics responses, gateway restart, committed-cursor snapshot failure, and ack retry",
+    "packages/collector/src/e2e/source-removal.e2e.test.ts > a restart during pending removal resumes cleanup and retains the tombstone until explicit re-add",
+    "packages/collector/src/e2e/storage-management.e2e.test.ts > one trim request removes every older document across batches and resumes after restart",
+    "packages/collector/src/e2e/storage-management.e2e.test.ts > limits and rolling retention survive restart; disabling rolling retention allows old data again",
+    "packages/collector/src/e2e/storage-management.e2e.test.ts > source accounting works through read workers without an indexer and reflects trimming after restart",
+    "packages/collector/src/e2e/storage-management.e2e.test.ts > trims all old Brain log files and retains newer logs across restart",
+    "packages/collector/src/e2e/strava-lifecycle.e2e.test.ts > upgrade preserves saved cursor, enriched rows and document identity when id_str appears",
+    "packages/collector/src/e2e/watch-runtime.e2e.test.ts > the admin surface is not there when the feature is off",
+  ];
+  const budgetMs = gatewayBootBudgetMs();
+  const defaultTimeoutMs = Number(
+    /testTimeout:\s*([\d_]+)/
+      .exec(readFileSync(join(ROOT, "vitest.config.ts"), "utf8"))?.[1]
+      ?.replace(/_/g, ""),
+  );
+
+  /** The root identifier of a callee chain: `test` for `test.each([...])`. */
+  const calleeRoot = (expr) => {
+    while (ts.isCallExpression(expr) || ts.isPropertyAccessExpression(expr)) expr = expr.expression;
+    return ts.isIdentifier(expr) ? expr.text : undefined;
+  };
+
+  /** A test or describe call's timeout: the number after its body, or `timeout` in its options. */
+  const limitOf = (call, sf) => {
+    const fnIndex = call.arguments.findIndex(
+      (a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a),
+    );
+    if (fnIndex < 0) return undefined;
+    const limit =
+      call.arguments[fnIndex + 1] ??
+      call.arguments.slice(1, fnIndex).find(ts.isObjectLiteralExpression);
+    if (!limit || !ts.isObjectLiteralExpression(limit)) return limit;
+    const prop = limit.properties.find((p) => p.name?.getText(sf) === "timeout");
+    return prop && ts.isPropertyAssignment(prop) ? prop.initializer : undefined;
+  };
+
+  const timeoutsOf = (sf) => {
+    const consts = new Map();
+    let fileTimeout;
+    const scan = (node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+        consts.set(node.name.text, node.initializer);
+      }
+      if (
+        ts.isCallExpression(node) &&
+        node.expression.getText(sf) === "vi.setConfig" &&
+        node.arguments[0] &&
+        ts.isObjectLiteralExpression(node.arguments[0])
+      ) {
+        const prop = node.arguments[0].properties.find(
+          (p) => p.name?.getText(sf) === "testTimeout",
+        );
+        if (prop && ts.isPropertyAssignment(prop)) fileTimeout = prop.initializer;
+      }
+      ts.forEachChild(node, scan);
+    };
+    scan(sf);
+    return { consts, fileTimeout };
+  };
+
+  /** Milliseconds, with the shared budget substituted; undefined when not a plain sum or product. */
+  const evaluate = (expr, consts, seen = new Set()) => {
+    if (ts.isParenthesizedExpression(expr)) return evaluate(expr.expression, consts, seen);
+    if (ts.isNumericLiteral(expr)) return Number(expr.text);
+    if (ts.isCallExpression(expr) && expr.expression.getText() === "gatewayBootBudgetMs")
+      return budgetMs;
+    if (ts.isIdentifier(expr) && consts.has(expr.text) && !seen.has(expr.text)) {
+      return evaluate(consts.get(expr.text), consts, new Set([...seen, expr.text]));
+    }
+    if (ts.isBinaryExpression(expr)) {
+      const left = evaluate(expr.left, consts, seen);
+      const right = evaluate(expr.right, consts, seen);
+      if (left === undefined || right === undefined) return undefined;
+      if (expr.operatorToken.kind === ts.SyntaxKind.PlusToken) return left + right;
+      if (expr.operatorToken.kind === ts.SyntaxKind.AsteriskToken) return left * right;
+    }
+    return undefined;
+  };
+
+  const bootsIn = (body) => {
+    const harnesses = new Set();
+    const collect = (node) => {
+      const assigned =
+        ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)
+          ? [node.name.text, node.initializer]
+          : ts.isBinaryExpression(node) &&
+              node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+              ts.isIdentifier(node.left)
+            ? [node.left.text, node.right]
+            : undefined;
+      if (
+        assigned?.[1] &&
+        ts.isNewExpression(assigned[1]) &&
+        HARNESSES.has(assigned[1].expression.getText())
+      ) {
+        harnesses.add(assigned[0]);
+      }
+      ts.forEachChild(node, collect);
+    };
+    collect(body);
+    let boots = 0;
+    const count = (node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const method = node.expression.name.text;
+        const receiver = node.expression.expression;
+        if (method === "restartGateway") boots += 1;
+        if (method === "start" && ts.isIdentifier(receiver) && harnesses.has(receiver.text))
+          boots += 1;
+      }
+      ts.forEachChild(node, count);
+    };
+    count(body);
+    return boots;
+  };
+
+  it("runs under a limit larger than its boots at the shared budget", () => {
+    expect(defaultTimeoutMs).toBeGreaterThan(0);
+    const files = execFileSync("git", ["ls-files", "-z", "--", E2E_DIR], {
+      cwd: ROOT,
+      encoding: "utf8",
+    })
+      .split("\0")
+      .filter((file) => file.endsWith(".e2e.test.ts"));
+    expect(files.length).toBeGreaterThan(0);
+    const offenders = [];
+    let checked = 0;
+    for (const file of files) {
+      const sf = ts.createSourceFile(
+        file,
+        readFileSync(join(ROOT, file), "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      const { consts, fileTimeout } = timeoutsOf(sf);
+      const visit = (node) => {
+        if (ts.isCallExpression(node) && ["test", "it"].includes(calleeRoot(node.expression))) {
+          const fnIndex = node.arguments.findIndex(
+            (a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a),
+          );
+          const boots = fnIndex < 0 ? 0 : bootsIn(node.arguments[fnIndex].body);
+          if (boots > 0) {
+            checked += 1;
+            // The test's own limit, else the nearest enclosing describe's, else the file's.
+            let limit;
+            for (let at = node; at && limit === undefined; at = at.parent) {
+              if (
+                ts.isCallExpression(at) &&
+                (at === node || calleeRoot(at.expression) === "describe")
+              ) {
+                limit = limitOf(at, sf);
+              }
+            }
+            limit ??= fileTimeout;
+            const ms = limit === undefined ? defaultTimeoutMs : evaluate(limit, consts);
+            if (ms === undefined || ms <= boots * budgetMs) {
+              const title = node.arguments[0];
+              const name = ts.isStringLiteralLike(title) ? title.text : title.getText(sf);
+              offenders.push(`${file} > ${name}`);
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+    // The scan has to be finding the tests it exists for, or it proves nothing.
+    expect(checked).toBeGreaterThan(50);
+    expect(
+      offenders.filter((offender) => !UNDER_BUDGET.includes(offender)),
+      "these boot a gateway in their body under a limit the boots alone can use up",
+    ).toEqual([]);
+    expect(
+      UNDER_BUDGET.filter((known) => !offenders.includes(known)),
+      "these now run under a large enough limit (or were renamed): drop them from the list",
+    ).toEqual([]);
   });
 });
