@@ -5,7 +5,7 @@ import Foundation
 
 extension DesktopState {
     public var waitingForLocalLibrary: Bool {
-        phase == .waiting && mode == "home" && retired != true
+        phase == .waiting && mode == "home" && retired != true && stopped != true
     }
 
     /// A missing mode is the sidecar's observed no-install choice, not an installed joined library.

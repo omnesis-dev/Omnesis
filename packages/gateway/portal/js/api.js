@@ -951,6 +951,12 @@ export const getNetworkIdentities = () => request("GET", "/admin/network-identit
  * canonical self exists yet. `{ candidate: { email, sourceId } | null }`.
  */
 export const getSelfCandidate = () => request("GET", "/admin/self/candidate");
+/** Say who the owner is (`{personId}`, `{email}` or `{phone}`); applied at once. Same shape as patchAdminConfig. */
+export async function setSelf(choice) {
+  const res = await apiFetch("/admin/self", { method: "PUT", body: JSON.stringify(choice) });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, ok: res.ok, body: data };
+}
 
 /**
  * Mint a pairing code for a device of `kind`. The gateway grants the kind's

@@ -119,10 +119,13 @@ function fixture(mode?: "home" | "joined") {
       deviceId: "00000000-0000-4000-8000-000000000004",
       permissionRecheckRequired: true as const,
     })),
-    localCollectorDeviceId: vi.fn(async () => "00000000-0000-4000-8000-000000000004"),
-    appDevice: vi.fn<NonNullable<Dependencies["appDevice"]>>(
-      async () => "00000000-0000-4000-8000-000000000005",
+    localCollectorDeviceId: vi.fn<NonNullable<Dependencies["localCollectorDeviceId"]>>(
+      async () => "00000000-0000-4000-8000-000000000004",
     ),
+    appDevice: vi.fn<NonNullable<Dependencies["appDevice"]>>(async () => ({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: true,
+    })),
     connection: vi.fn(async () => ({
       url: "https://localhost:18601",
       token: "fictional-owner-token",
@@ -341,16 +344,92 @@ test("linked home waits for local search readiness and respects explicit downloa
   );
 });
 
-test("a home whose app device cannot be made yet still opens with the credential it holds", async () => {
-  const f = fixture("home");
-  f.setLinked(true);
-  f.deps.appDevice.mockRejectedValueOnce(new Error("fictional refusal"));
-  const state = await f.run("status");
-  expect(state).toMatchObject({ phase: "ready", connection: { token: "fictional-owner-token" } });
-  expect((state as { connection: { deviceId?: string } }).connection.deviceId).toBeUndefined();
-  expect(await f.run("status")).toMatchObject({
-    connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
-  });
+test("a home whose app device cannot be made yet still opens and retries after a wait", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const f = fixture("home");
+    f.setLinked(true);
+    f.deps.appDevice.mockRejectedValueOnce(new Error("fictional refusal"));
+    const state = await f.run("status");
+    expect(state).toMatchObject({ phase: "ready", connection: { token: "fictional-owner-token" } });
+    expect((state as { connection: { deviceId?: string } }).connection.deviceId).toBeUndefined();
+    // The next polls inside the wait leave the gateway alone.
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(31_000);
+    expect(await f.run("status")).toMatchObject({
+      connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
+    });
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a refused retirement keeps the app's device and is retried with a growing wait", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const f = fixture("home");
+    f.setLinked(true);
+    f.deps.appDevice.mockResolvedValue({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: false,
+    });
+    expect(await f.run("status")).toMatchObject({
+      connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
+    });
+    vi.advanceTimersByTime(31_000);
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(2);
+    // The second wait is twice the first.
+    vi.advanceTimersByTime(31_000);
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(30_000);
+    f.deps.appDevice.mockResolvedValue({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: true,
+    });
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(60 * 60_000);
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the app's device waits for this Mac's collector before it is reported or finished", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const f = fixture("home");
+    f.setLinked(true);
+    f.deps.localCollectorDeviceId.mockResolvedValue(undefined);
+    f.deps.appDevice.mockResolvedValue({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: false,
+    });
+    const state = await f.run("status");
+    expect((state as { connection: { deviceId?: string } }).connection.deviceId).toBeUndefined();
+    expect(f.deps.appDevice).toHaveBeenLastCalledWith(f.profile, undefined, expect.anything());
+    vi.advanceTimersByTime(11_000);
+    f.deps.localCollectorDeviceId.mockResolvedValue("00000000-0000-4000-8000-000000000004");
+    f.deps.appDevice.mockResolvedValue({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: true,
+    });
+    expect(await f.run("status")).toMatchObject({
+      connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
+    });
+    expect(f.deps.appDevice).toHaveBeenLastCalledWith(
+      f.profile,
+      "00000000-0000-4000-8000-000000000004",
+      expect.anything(),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("discovery outage does not create another home and an explicit empty account offers home choice", async () => {
@@ -492,6 +571,47 @@ test("stopping reports success only after owned daemon acknowledgement and close
     message: expect.stringContaining("has stopped"),
   });
   expect(f.transport.close).toHaveBeenCalledOnce();
+});
+
+test("a home library the owner stopped stays stopped until they start it", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  expect(await f.run("stop")).toEqual({
+    phase: "waiting",
+    mode: "home",
+    stopped: true,
+    message: "Omnesis is stopped on this Mac.",
+  });
+  f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
+  f.deps.request.mockClear();
+  // Later status checks neither probe nor start the stopped library.
+  expect(await f.run("status")).toMatchObject({ stopped: true });
+  expect(await f.run("status")).toMatchObject({ stopped: true });
+  expect(f.deps.request).not.toHaveBeenCalled();
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+});
+
+test("Start brings a stopped home library back", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  await f.run("status");
+  await f.run("stop");
+  expect(await f.run("connect")).toMatchObject({ phase: "ready" });
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+  const state = await f.run("status");
+  expect(state).toMatchObject({ phase: "ready" });
+  expect((state as { stopped?: true }).stopped).toBeUndefined();
+});
+
+test("opening the app starts a home library that is not running, once", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
+  expect(await f.run("status")).toMatchObject({ phase: "waiting", mode: "home" });
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+  await f.run("status");
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
 });
 
 test("home reconnect resumes its owned runtime without linking an already connected account again", async () => {

@@ -36,15 +36,6 @@ struct OmnesisDesktopApp: App {
                         NSApp.activate()
                     }.keyboardShortcut(",")
                 }
-                CommandGroup(after: .appSettings) {
-                    Button("Remove Omnesis from This Mac…") {
-                        store.removalPlan = nil
-                        store.removalOutcome = nil
-                        store.presentRemoval = true
-                        openWindow(id: "main")
-                        NSApp.activate(ignoringOtherApps: true)
-                    }.disabled(store.busy)
-                }
                 CommandGroup(replacing: .newItem) {
                     Button("New Conversation") {
                         DesktopActionRouter.shared.enqueue(question: nil)

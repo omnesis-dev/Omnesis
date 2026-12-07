@@ -194,7 +194,7 @@ export const content = {
   "content.mergeCand.noMatchBody": "No clusters match your search.",
   "content.mergeCand.loadMore": "Load more candidates",
   "content.people.selfSavedPrefix": "✓ Saved ",
-  "content.people.selfSavedSuffix": " as you — restart the gateway to apply.",
+  "content.people.selfSavedSuffix": " as you.",
   "content.people.dismissLower": "dismiss",
   "content.people.selfPrompt": "Is {email} you? Setting it lets your own messages attribute to you and makes {fromMe} work.",
   "content.people.saving": "Saving…",

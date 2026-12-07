@@ -24,6 +24,7 @@ function gateway(
     token?: string;
     tokens?: Record<string, string>;
     failSave?: boolean;
+    refuseForget?: boolean;
   } = {},
 ) {
   const profile = desktopProfile("/tmp/fictional-desktop-app-device");
@@ -72,6 +73,8 @@ function gateway(
       }
       const forget = /^\/admin\/devices\/([^/?]+)\?forget=true$/u.exec(path);
       if (forget && method === "DELETE") {
+        if (options.refuseForget && decodeURIComponent(forget[1]!) === BOOTSTRAP)
+          throw new DesktopGatewayRefusal(method, path, 409, "DEVICE_STILL_HOSTS_SOURCES");
         const index = devices.findIndex((device) => device.id === decodeURIComponent(forget[1]!));
         devices.splice(index, 1);
         return { ok: true, forgotten: true };
@@ -92,21 +95,35 @@ function gateway(
     if (options.failSave) throw new Error("fictional keychain refusal");
     file = token;
   });
+  // The install lease: one pass at a time, in the order they asked.
+  let lease = Promise.resolve();
+  const publish = async <T>(_profile: unknown, _signal: unknown, work: () => Promise<T>) => {
+    const turn = lease.then(work);
+    lease = turn.then(
+      () => undefined,
+      () => undefined,
+    );
+    return turn;
+  };
   const deps = {
     request: request as never,
+    readToken: (async () => file) as never,
     saveToken: saveToken as never,
-    publish: (async (_profile: unknown, _signal: unknown, work: () => Promise<unknown>) =>
-      work()) as never,
+    publish: publish as never,
     name: () => "Maya's MacBook Air",
     defaultCollectorName: () => "maya-macbook-air-collector",
   };
-  const adopt = () => adoptDesktopAppDevice(profile, COLLECTOR, new AbortController().signal, deps);
-  return { adopt, devices, calls, saveToken, file: () => file, request };
+  const adopt = (collector: string | null = COLLECTOR) =>
+    adoptDesktopAppDevice(profile, collector ?? undefined, new AbortController().signal, deps);
+  const replaceFile = (token: string) => {
+    file = token;
+  };
+  return { adopt, devices, calls, saveToken, file: () => file, request, replaceFile, tokens };
 }
 
 test("the app takes a device of its own and the first-start credential is forgotten", async () => {
   const g = gateway();
-  expect(await g.adopt()).toBe(APP);
+  expect(await g.adopt()).toEqual({ deviceId: APP, settled: true });
   expect(g.file()).toBe("app-token-1");
   expect(g.devices.map((device) => [device.name, device.kind])).toEqual([
     ["Maya's MacBook Air", "collector"],
@@ -119,7 +136,7 @@ test("once adopted, a later call changes nothing", async () => {
   const g = gateway();
   await g.adopt();
   g.calls.length = 0;
-  expect(await g.adopt()).toBe(APP);
+  expect(await g.adopt()).toEqual({ deviceId: APP, settled: true });
   expect(g.calls).toEqual(["GET /whoami", "GET /admin/devices"]);
   expect(g.saveToken).toHaveBeenCalledTimes(1);
 });
@@ -141,7 +158,7 @@ test("a token that could not be saved leaves the bootstrap credential working an
       },
     ],
   });
-  expect(await g.adopt()).toBe(APP);
+  expect((await g.adopt()).deviceId).toBe(APP);
   expect(g.devices.filter((device) => device.kind === "cli").map((device) => device.id)).toEqual([
     APP,
   ]);
@@ -157,7 +174,7 @@ test("a bootstrap device left behind by an interrupted adoption is forgotten on 
     token: "saved-app-token",
     tokens: { "saved-app-token": APP },
   });
-  expect(await g.adopt()).toBe(APP);
+  expect((await g.adopt()).deviceId).toBe(APP);
   expect(g.saveToken).not.toHaveBeenCalled();
   expect(g.devices.map((device) => device.id)).toEqual([APP, COLLECTOR]);
   expect(g.calls.some((call) => call.startsWith("POST") || call.startsWith("PATCH"))).toBe(false);
@@ -181,8 +198,58 @@ test("a collector name the person chose is kept, and a taken name leaves the col
       { id: "00000000-0000-4000-8000-0000000000e0", name: "Maya's MacBook Air", kind: "ios" },
     ],
   });
-  expect(await taken.adopt()).toBe(APP);
+  expect((await taken.adopt()).deviceId).toBe(APP);
   expect(taken.devices.find((device) => device.id === COLLECTOR)!.name).toBe(
     "maya-macbook-air-collector",
   );
+});
+
+test("two passes at once leave one app device whose token the file holds", async () => {
+  const g = gateway();
+  const [first, second] = await Promise.all([g.adopt(), g.adopt()]);
+  expect(first).toEqual({ deviceId: APP, settled: true });
+  expect(second).toEqual({ deviceId: APP, settled: true });
+  expect(g.saveToken).toHaveBeenCalledTimes(1);
+  expect(g.tokens.get(g.file())).toBe(APP);
+  expect(g.devices.filter((device) => device.kind === "cli").map((device) => device.id)).toEqual([
+    APP,
+  ]);
+  expect(await g.adopt()).toEqual({ deviceId: APP, settled: true });
+});
+
+test("a credential replaced during a pass is kept and the device made for it is forgotten", async () => {
+  const g = gateway({ tokens: { "other-token": BOOTSTRAP } });
+  g.request.mockImplementationOnce(async () => {
+    // The pass reads bootstrap, then someone else swaps the file before it saves.
+    g.replaceFile("other-token");
+    return {
+      tokenId: "fictional",
+      deviceId: BOOTSTRAP,
+      deviceName: "bootstrap",
+      scopes: ["admin", "read", "write:*"],
+    };
+  });
+  expect(await g.adopt()).toEqual({ settled: false });
+  expect(g.saveToken).not.toHaveBeenCalled();
+  expect(g.file()).toBe("other-token");
+  expect(g.devices.some((device) => device.id === APP)).toBe(false);
+});
+
+test("the first-start credential stays until this Mac's collector has paired", async () => {
+  const g = gateway();
+  expect(await g.adopt(null)).toEqual({ deviceId: APP, settled: false });
+  expect(g.file()).toBe("app-token-1");
+  expect(g.devices.some((device) => device.id === BOOTSTRAP)).toBe(true);
+  expect(g.calls.some((call) => call.startsWith("DELETE") || call.startsWith("PATCH"))).toBe(false);
+  expect(await g.adopt()).toEqual({ deviceId: APP, settled: true });
+  expect(g.devices.some((device) => device.id === BOOTSTRAP)).toBe(false);
+  expect(g.devices.find((device) => device.id === COLLECTOR)!.name).toBe("Maya's MacBook Air");
+});
+
+test("a refused retirement keeps the app's own device working and is left for a later pass", async () => {
+  const g = gateway({ refuseForget: true });
+  expect(await g.adopt()).toEqual({ deviceId: APP, settled: false });
+  expect(g.file()).toBe("app-token-1");
+  expect(g.devices.some((device) => device.id === BOOTSTRAP)).toBe(true);
+  expect(g.devices.find((device) => device.id === COLLECTOR)!.name).toBe("Maya's MacBook Air");
 });

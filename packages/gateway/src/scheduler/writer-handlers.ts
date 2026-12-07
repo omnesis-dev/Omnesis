@@ -354,7 +354,7 @@ import { physicalDedupSharedAliases, type PhysicalDedupResumeState } from "../ph
 import { pruneNoreplyAliases } from "../bootstrap/prune-noreply-aliases.js";
 import { upgradePlaceholderCanonicalNames } from "../bootstrap/upgrade-placeholder-canonical-names.js";
 import { demoteSharedAddresses } from "../domain/SharedAddressDemotion.js";
-import { reconcileSelfFromConfig } from "../domain/SelfIdentity.js";
+import { electSelf, reconcileSelfFromConfig } from "../domain/SelfIdentity.js";
 import {
   runMergePass,
   collapseTransitiveChains,
@@ -748,6 +748,7 @@ import {
 } from "../data/pairing-generation-fence.js";
 import { applyTranscriptionVocabularyBatch } from "../transcribe/vocabulary/storage.js";
 import { advanceTranscriptionVocabularyRebuild } from "../transcribe/vocabulary/rebuild.js";
+import type { ElectedSelf, SelfChoice } from "../domain/SelfIdentity.js";
 import type { DeviceForgetOptions } from "../data/repositories/DeviceRetirementRepository.js";
 import type { VoiceWindow } from "../recordings/voices/voices.js";
 import type { WorthAnswer } from "../worth/answers.js";
@@ -1135,6 +1136,7 @@ export const writerHandlers = {
     configSelf:
       { name?: string; emails?: readonly string[]; phones?: readonly string[] } | undefined,
   ): string | null => reconcileSelfFromConfig(db, configSelf),
+  "people.electSelf": (db: Db, choice: SelfChoice): ElectedSelf => electSelf(db, choice),
   "people.mergePeople": (db: Db, winnerId: string, loserId: string): void => {
     mergePeople(db, winnerId, loserId);
   },

@@ -71,6 +71,18 @@ import {
 } from "./coordinator-input.js";
 
 const log = createLogger("cli:desktop");
+/** How soon the app's device is looked at again while this Mac's collector is still pairing. */
+const APP_DEVICE_COLLECTOR_WAIT_MS = 10_000;
+/** The first and longest waits after an adoption pass the gateway refused or could not take. */
+const APP_DEVICE_FIRST_BACKOFF_MS = 30_000;
+const APP_DEVICE_MAX_BACKOFF_MS = 30 * 60_000;
+/** A home library the owner stopped from Settings. */
+const desktopStoppedState: DesktopState = {
+  phase: "waiting",
+  mode: "home",
+  stopped: true,
+  message: "Omnesis is stopped on this Mac.",
+};
 const searchModelStorageMessage = `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`;
 
 /** Native views receive verified state; credentials stay on the private bridge and scoped files. */
@@ -84,8 +96,65 @@ export class DesktopCoordinator {
   private transportStartupCleanup?: () => Promise<void>;
   private transportIdentity: string | undefined;
   private firstHomeOffered = false;
-  /** The app's own device on this home library, once it has one. */
+  /** The app's own device on this home library, once it has one and this Mac's collector paired. */
   private appDeviceId: string | undefined;
+  /** Whether the app's device needs no more work; see `adoptDesktopAppDevice`. */
+  private appDeviceSettled = false;
+  /** When the next adoption pass may run, and how long the last failure waited. */
+  private appDeviceRetryAt = 0;
+  private appDeviceBackoffMs = 0;
+  /** The owner stopped this Mac's library; nothing starts it again until they ask. */
+  private ownerStopped = false;
+  /** Whether this app session already started a home library it found not running. */
+  private homeStartTried = false;
+  /**
+   * Opening the app starts a home library that is not running: once per app session, so a
+   * library the owner stopped is started again by opening Omnesis, never by a later status check.
+   */
+  private async startHomeOnce(signal: AbortSignal): Promise<void> {
+    if (this.homeStartTried) return;
+    this.homeStartTried = true;
+    try {
+      await this.deps.backgroundHandoff(this.profile, signal);
+      await this.deps.startDaemon(this.profile, undefined, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      log.warn(`This Mac's library could not be started: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * One adoption pass when one is due. The app's credential keeps working whatever happens here,
+   * so a failure only delays the next pass: soon while the collector is still pairing, and with a
+   * growing wait when the gateway refused or could not be reached.
+   */
+  private async adoptAppDevice(
+    collectorDeviceId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (this.appDeviceSettled || Date.now() < this.appDeviceRetryAt) return;
+    try {
+      const outcome = await this.deps.appDevice(this.profile, collectorDeviceId, signal);
+      if (outcome.deviceId && collectorDeviceId) this.appDeviceId = outcome.deviceId;
+      if (outcome.settled) {
+        this.appDeviceSettled = true;
+        this.appDeviceBackoffMs = 0;
+        return;
+      }
+      if (!collectorDeviceId) {
+        this.appDeviceRetryAt = Date.now() + APP_DEVICE_COLLECTOR_WAIT_MS;
+        return;
+      }
+    } catch (error) {
+      if (signal.aborted) throw error;
+      log.warn(`The app's own device is not ready yet: ${(error as Error).message}`);
+    }
+    this.appDeviceBackoffMs = Math.min(
+      APP_DEVICE_MAX_BACKOFF_MS,
+      this.appDeviceBackoffMs ? this.appDeviceBackoffMs * 2 : APP_DEVICE_FIRST_BACKOFF_MS,
+    );
+    this.appDeviceRetryAt = Date.now() + this.appDeviceBackoffMs;
+  }
   constructor(
     private readonly profile: DesktopProfile,
     dependencies: Partial<CoordinatorDependencies> = {},
@@ -188,8 +257,10 @@ export class DesktopCoordinator {
         case "status":
           return await this.status(context.signal);
         case "prepare":
+          this.ownerStopped = false;
           return await this.prepare(request.params, context);
         case "connect":
+          this.ownerStopped = false;
           return await this.connect(request.params, context);
         case "openPortal":
           return await this.openPortal(context);
@@ -209,6 +280,7 @@ export class DesktopCoordinator {
           z.object({})
             .strict()
             .parse(request.params ?? {});
+          this.ownerStopped = false;
           return await restartDesktopHome(this.profile, context.signal, {
             ...this.deps,
             blocked: () => this.currentLifecycleBlock(),
@@ -227,10 +299,14 @@ export class DesktopCoordinator {
               message: "Omnesis could not confirm that background collection stopped. Try again.",
             };
           await this.closeTransport();
+          if (install.mode === "home") {
+            this.ownerStopped = true;
+            return desktopStoppedState;
+          }
           return {
             phase: "waiting",
             mode: install.mode,
-            message: "Background collection has stopped. Choose Look again to start it.",
+            message: "Background collection has stopped. Open Omnesis again to start it.",
           };
         }
         case "respond":
@@ -317,6 +393,7 @@ export class DesktopCoordinator {
       };
     signal.throwIfAborted();
     if (install.mode === "joined") return this.joinedState(signal);
+    if (this.ownerStopped) return desktopStoppedState;
     try {
       healthSchema.parse(await this.deps.request(this.profile, "/health", { signal }));
       let account = desktopAccountSchema.parse(
@@ -357,15 +434,7 @@ export class DesktopCoordinator {
             "Local search isn't installed yet. Choose Install search to finish setting it up.",
         };
       const collectorDeviceId = await this.deps.localCollectorDeviceId(this.profile);
-      if (!this.appDeviceId) {
-        try {
-          this.appDeviceId = await this.deps.appDevice(this.profile, collectorDeviceId, signal);
-        } catch (error) {
-          if (signal.aborted) throw error;
-          // The credential the app already holds keeps working; the next status tries again.
-          log.warn(`The app's own device is not ready yet: ${(error as Error).message}`);
-        }
-      }
+      await this.adoptAppDevice(collectorDeviceId, signal);
       const connection = await this.deps.connection(this.profile);
       const storageAdmission = await this.deps.request(this.profile, "/status", { signal }).then(
         (value) => desktopStorageAdmission(value),
@@ -392,6 +461,7 @@ export class DesktopCoordinator {
       };
     } catch (error) {
       if (signal.aborted) throw error;
+      await this.startHomeOnce(signal);
       return {
         phase: "waiting",
         mode: "home",

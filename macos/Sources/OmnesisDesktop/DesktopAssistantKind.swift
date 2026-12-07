@@ -3,6 +3,7 @@
 
 import Foundation
 import Observation
+import Omnesis
 import os
 
 /// The assistants the Assistants page offers to connect, in the order and with the setup the portal's
@@ -218,8 +219,20 @@ final class DesktopAssistantMarks {
 
 /// The mark for an assistant, matched on the name it reports.
 enum DesktopAssistantBrand {
+    /// The mark for the name an assistant reports about itself. Never a name the owner chose:
+    /// a connection the owner named "Claude notes" is not Claude.
     @MainActor
     static func art(for name: String?) -> DesktopIdentityArt {
         DesktopAssistantMarks.shared.art(DesktopAssistantKind.reported(name)?.mark)
+    }
+
+    /// The mark for an agent from what it reported when it signed in, or the integration it is.
+    @MainActor
+    static func art(for agent: PrivacyExternalAgent?) -> DesktopIdentityArt {
+        DesktopAssistantMarks.shared.art(kind(for: agent)?.mark)
+    }
+
+    static func kind(for agent: PrivacyExternalAgent?) -> DesktopAssistantKind? {
+        DesktopAssistantKind.reported(agent?.clientName ?? agent?.integrationSlug)
     }
 }

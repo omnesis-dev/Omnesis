@@ -2026,6 +2026,9 @@ export function createServer(
     accessService,
     sourceUrlRecanonicalization,
     getConfig: opts?.configStore ? () => opts.configStore!.get() : undefined,
+    updateConfig: opts?.configStore
+      ? (transform) => opts.configStore!.update(transform)
+      : undefined,
     pushPlan: opts?.pushPlan,
     statusCache,
     sourceService,
