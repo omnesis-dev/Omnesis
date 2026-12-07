@@ -92,11 +92,15 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = hosting
+        watched = window
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
         return Mounted(fixture: fixture, store: store, window: window, hosting: hosting)
     }
+
+    /// The window whose state a timeout describes.
+    private var watched: NSWindow?
 
     private func wait(_ what: String, _ condition: () throws -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(8)
@@ -104,8 +108,16 @@ final class DesktopLibraryNavigationTests: XCTestCase {
             if (try? condition()) == true { return }
             try await Task.sleep(for: .milliseconds(25))
         }
-        XCTFail("Timed out waiting for \(what)")
+        XCTFail("Timed out waiting for \(what); \(describe(watched))")
         throw URLError(.timedOut)
+    }
+
+    /// The window's title and the identifiers it shows, so a timeout says which page was in front.
+    private func describe(_ window: NSWindow?) -> String {
+        guard let window, let content = window.contentView else { return "no window" }
+        let identifiers = ((try? DesktopAccessibilityDriver.elements(in: content)) ?? [])
+            .compactMap { $0.accessibilityIdentifier() }.filter { !$0.isEmpty && !$0.hasPrefix("_") }
+        return "window “\(window.title)” shows [\(Set(identifiers).sorted().joined(separator: ", "))]"
     }
 
     private func has(_ identifier: String, _ mounted: Mounted) -> Bool {
@@ -226,6 +238,7 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = hosting
+        watched = window
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
@@ -239,6 +252,57 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         watchdog.enter("going back to the pushed page")
         try goBack(in: window)
         try await wait("the pushed page again") { window.title == "A source" }
+    }
+
+    /// The stack alone, in the split view's detail column as the library window has it, pushes a
+    /// person and then that person's document by value.
+    func testStackInTheSplitViewPushesPageAfterPage() async throws {
+        try await pushTwoPagesByValue(inSplitView: true)
+    }
+
+    /// The same two pages pushed by a stack on its own.
+    func testStackOnItsOwnPushesPageAfterPage() async throws {
+        try await pushTwoPagesByValue(inSplitView: false)
+    }
+
+    private func pushTwoPagesByValue(inSplitView: Bool) async throws {
+        let watchdog = MainThreadWatchdog()
+        defer { watchdog.stop() }
+        let fixture = try await ScriptedAgentFixture.start()
+        defer { fixture.stop() }
+        let store = DesktopStore(startRuntime: false)
+        store.api = try DesktopAPI(connection: JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
+            "url": fixture.url.absoluteString, "token": "gui-fixture-token",
+        ])))
+        let navigator = DesktopLibraryNavigator()
+        let stack = DesktopLibraryStack(navigator: navigator) { Text("Library").navigationTitle("Library") }
+        let root: AnyView = inSplitView
+            ? AnyView(NavigationSplitView { Text("Places") } detail: { stack })
+            : AnyView(stack)
+        let hosting = NSHostingView(rootView: root.environment(store).omnesisTheme())
+        hosting.frame = NSRect(x: 0, y: 0, width: 1080, height: 740)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        watched = window
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        let mounted = Mounted(fixture: fixture, store: store, window: window, hosting: hosting)
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+
+        watchdog.enter("pushing a person")
+        navigator.open(.person(DesktopPersonSelection(id: "person-maya", name: "Maya Reeves")))
+        try await wait("the person in front") { window.title == "Maya Reeves" }
+        try await wait("the person's documents") { has("person-document-doc-review", mounted) }
+        watchdog.enter("pushing the person's document")
+        navigator.open(.document(DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil)))
+        try await wait("the document in front (path \(navigator.path.count))") { window.title == "Draft review with Jamie" }
+        try await wait("the document's people") { has("document-person-person-jamie", mounted) }
+        watchdog.enter("opening the next person from the document")
+        try DesktopAccessibilityDriver.press("document-person-person-jamie", in: hosting)
+        try await wait("Jamie in front (path \(navigator.path.count))") { window.title == "Jamie Lopez" }
+        XCTAssertEqual(navigator.path.count, 3, "The document's pill opens through the stack's own navigator")
     }
 
     // MARK: - Sidebar
