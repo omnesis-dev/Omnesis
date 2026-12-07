@@ -111,6 +111,17 @@ struct DesktopGeneralSettingsView: View {
             }
             DesktopSection(title: "Maintenance") {
                 DesktopRowGroup {
+                    if home {
+                        DesktopSettingsRow(
+                            title: "Advanced settings in your browser",
+                            detail: "Opens your library’s web page, already signed in.",
+                            symbol: "safari"
+                        ) {
+                            Button("Open") { store.openPortal() }.disabled(store.busy || !store.state.canOpenLibrary)
+                                .accessibilityIdentifier("settings-open-portal")
+                        }
+                        DesktopRowSeparator()
+                    }
                     DesktopSettingsRow(
                         title: "Stop Omnesis on this Mac",
                         detail: home ? "Your other devices can’t reach your library until you start it again." :

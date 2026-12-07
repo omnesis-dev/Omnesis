@@ -166,6 +166,27 @@ final class DesktopCollectingTests: XCTestCase {
         }
     }
 
+    func testAMacThatKeepsTheLibraryOffersItsWebPageQuietly() async throws {
+        let store = DesktopStore.preview()
+        store.state = try state(
+            #"{"phase":"ready","mode":"home","encrypted":true,"installationId":"desktop-0000000000000001","connection":{"url":"https://localhost:18601","token":"fixture-only"}}"#
+        )
+        store.settingsTab = "general"
+        try await DesktopSnapshotRenderer.render(
+            DesktopSettingsView().environment(store), name: "settings-general-home-portal", size: CGSize(width: 720, height: 1100)
+        ) { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("settings-open-portal", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-collecting", in: view), "A Mac that keeps its library always collects")
+        }
+        let joined = try usingOnlyStore()
+        joined.settingsTab = "general"
+        try await DesktopSnapshotRenderer.render(
+            DesktopSettingsView().environment(joined), name: "settings-general-joined-no-portal", size: CGSize(width: 720, height: 760)
+        ) { view in
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-open-portal", in: view))
+        }
+    }
+
     // MARK: Fixtures
 
     private func state(_ json: String) throws -> DesktopState {
