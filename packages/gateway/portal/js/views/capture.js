@@ -10,6 +10,7 @@
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { readCaptureDraft, writeCaptureDraft, clearCaptureDraft } from "../lib/capture-draft.js";
+import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getStatus, patchNoteEntry } from "../api.js";
 import { NoteAgentReceipt } from "../components/note-agent-receipt.js";
@@ -57,15 +58,15 @@ export function captureRequest(text, now = new Date()) {
 export function captureErrorMessage(err) {
   switch (err?.status) {
     case 403:
-      return "This browser's session can't write notes. Pair it again with a token that can.";
+      return t("content.capture.err403");
     case 429:
-      return "Too many captures — wait a minute and try again.";
+      return t("content.capture.err429");
     case 400:
     case 413:
     case 422:
-      return `The gateway rejected this note (${err.status}). Edit it and try again.`;
+      return t("content.capture.errRejected", { status: err.status });
     default:
-      return "Couldn't save the note — try again.";
+      return t("content.capture.errDefault");
   }
 }
 
@@ -122,9 +123,7 @@ export function CaptureView({ day, experimental = false } = {}) {
     const trimmed = text.trim();
     if (!trimmed || saving) return;
     if (trimmed.length > MAX_NOTE_LENGTH) {
-      setError(
-        `Too long — notes are capped at ${MAX_NOTE_LENGTH} characters. Shorten it and try again.`,
-      );
+      setError(t("content.capture.tooLongError", { max: MAX_NOTE_LENGTH }));
       return;
     }
     const request =
@@ -155,23 +154,22 @@ export function CaptureView({ day, experimental = false } = {}) {
   return html`
     <div class="capture-view">
       <header class="privacy-page-header">
-        <div><h1>Tell Omnesis</h1></div>
+        <div><h1>${t("content.capture.title")}</h1></div>
       </header>
       <div class="capture-column">
         <p class="capture-lead">
-          Say what Omnesis should remember — a thought, a fact, something to follow up on. It joins
-          your notes and becomes searchable.
+          ${t("content.capture.lead")}
         </p>
-        ${agentActive && html`<p class="capture-agent-hint">Omnesis will act on what you tell it</p>`}
-        ${agentNotice && html`<p class="capture-agent-hint" role="status">${agentNotice} <a href="/portal/settings/models/agent">Open Agent settings</a></p>`}
-        ${text && html`<p class="capture-draft-status" role="status">${draftStored ? "Draft saved in this browser tab." : "Draft stays here while this page is open. Keep it open until saved."}</p>`}
+        ${agentActive && html`<p class="capture-agent-hint">${t("content.capture.agentActiveHint")}</p>`}
+        ${agentNotice && html`<p class="capture-agent-hint" role="status">${agentNotice} <a href="/portal/settings/models/agent">${t("content.capture.openAgentSettings")}</a></p>`}
+        ${text && html`<p class="capture-draft-status" role="status">${draftStored ? t("content.capture.draftSavedTab") : t("content.capture.draftUnsavedHint")}</p>`}
         <form class="capture-composer" onSubmit=${tell}>
           <!-- Read-only rather than disabled while saving, so focus stays in the field for the next note. -->
           <textarea
             ref=${textareaRef}
             class="capture-input"
-            placeholder="What should Omnesis remember?"
-            aria-label="Note"
+            placeholder=${t("content.capture.placeholder")}
+            aria-label=${t("content.capture.noteAria")}
             rows="5"
             value=${text}
             readonly=${saving}
@@ -188,7 +186,7 @@ export function CaptureView({ day, experimental = false } = {}) {
                 <button
                   type="button"
                   class="capture-error-dismiss"
-                  aria-label="Dismiss"
+                  aria-label=${t("content.capture.dismiss")}
                   onClick=${() => setError(null)}
                 >
                   ✕
@@ -198,11 +196,11 @@ export function CaptureView({ day, experimental = false } = {}) {
           <div class="capture-actions">
             <span class="capture-hint">
               ${phase === "told"
-                ? html`<span class="capture-told" role="status">✓ Told Omnesis</span>`
-                : html`<kbd>${modKey}</kbd>+<kbd>Enter</kbd> to tell`}
+                ? html`<span class="capture-told" role="status">${t("content.capture.toldStatus")}</span>`
+                : html`<kbd>${modKey}</kbd>+<kbd>Enter</kbd>${t("content.capture.shortcutSuffix")}`}
             </span>
             <button type="submit" class="btn-primary" disabled=${saving || !text.trim()}>
-              ${saving ? "Saving…" : "Tell Omnesis"}
+              ${saving ? t("content.capture.saving") : t("content.capture.title")}
             </button>
           </div>
         </form>
@@ -216,11 +214,11 @@ export function CaptureView({ day, experimental = false } = {}) {
 function noteMutationErrorMessage(err, action) {
   switch (err?.status) {
     case 403:
-      return `This browser's session can't ${action} notes. Pair it again with a token that can.`;
+      return action === "delete" ? t("content.capture.err403Delete") : t("content.capture.err403Save");
     case 404:
       return null;
     default:
-      return `Couldn't ${action} the note — try again.`;
+      return action === "delete" ? t("content.capture.errDelete") : t("content.capture.errSave");
   }
 }
 
@@ -245,7 +243,7 @@ function NoteRow({ entry, onChanged, onRemoved }) {
     const next = draft.trim();
     if (busyRef.current) return;
     if (!next) {
-      setError("Note text must not be empty.");
+      setError(t("content.capture.emptyNoteError"));
       return;
     }
     if (next.length > MAX_NOTE_LENGTH) {
@@ -309,7 +307,7 @@ function NoteRow({ entry, onChanged, onRemoved }) {
           <div class="note-edit">
             <textarea
               class="capture-input note-edit-input"
-              aria-label="Edit note"
+              aria-label=${t("content.capture.editNoteAria")}
               rows="3"
               value=${draft}
               disabled=${busy}
@@ -318,7 +316,7 @@ function NoteRow({ entry, onChanged, onRemoved }) {
             ${error && html`<div class="privacy-banner error capture-error" role="alert">${error}</div>`}
             <div class="note-item-actions">
               <button type="button" class="btn-primary" disabled=${busy} onClick=${save}>
-                ${busy ? "Saving…" : "Save"}
+                ${busy ? t("content.capture.saving") : t("content.capture.save")}
               </button>
               <button
                 type="button"
@@ -326,7 +324,7 @@ function NoteRow({ entry, onChanged, onRemoved }) {
                 disabled=${busy}
                 onClick=${() => { setEditing(false); setError(null); }}
               >
-                Cancel
+                ${t("content.capture.cancel")}
               </button>
             </div>
           </div>
@@ -344,10 +342,10 @@ function NoteRow({ entry, onChanged, onRemoved }) {
           html`
             <div
               class="note-item-meta note-item-transcribing"
-              title="Editing the note keeps your version instead."
+              title=${t("content.capture.transcribingTitle")}
             >
               <span class="spinner" aria-hidden="true"></span>
-              <span>Transcribing on your gateway — this text is temporary and will be replaced.</span>
+              <span>${t("content.capture.transcribingText")}</span>
             </div>
           `}
         <${NoteAgentReceipt} agent=${entry.agent} />
@@ -358,17 +356,17 @@ function NoteRow({ entry, onChanged, onRemoved }) {
           // new information; the gateway's transcript of a voice note
           // (`transcribedAt`) is not an edit.
           html`
-            <div class="note-item-meta"><span>edited</span></div>
+            <div class="note-item-meta"><span>${t("content.capture.editedBadge")}</span></div>
           `}
         ${error && html`<div class="privacy-banner error capture-error" role="alert">${error}</div>`}
       </td>
       <td class="portal-table-actions-col">
         <${RowActionMenu}
-          label=${"Actions for this note"}
+          label=${t("content.capture.noteActionsAria")}
           items=${[
-            { label: "Edit", onSelect: startEditing, disabled: busy },
+            { label: t("content.capture.editAction"), onSelect: startEditing, disabled: busy },
             {
-              label: "Delete",
+              label: t("content.capture.deleteAction"),
               danger: true,
               disabled: busy,
               onSelect: () => { setError(null); setConfirming(true); },
@@ -377,9 +375,9 @@ function NoteRow({ entry, onChanged, onRemoved }) {
         />
         <${ConfirmModal}
           open=${confirming}
-          title="Delete this note?"
-          body="The note is removed from its day's search document too. Other notes from that day stay."
-          confirmLabel=${busy ? "Deleting…" : "Delete"}
+          title=${t("content.capture.deleteTitle")}
+          body=${t("content.capture.deleteBody")}
+          confirmLabel=${busy ? t("content.capture.deleting") : t("content.capture.deleteAction")}
           destructive
           confirmDisabled=${busy}
           cancelDisabled=${busy}
@@ -414,9 +412,9 @@ export function noteDayHeading(day, now = new Date()) {
   yesterday.setDate(yesterday.getDate() - 1);
   return {
     label: day === dayKey(now)
-      ? "Today"
+      ? t("content.capture.today")
       : day === dayKey(yesterday)
-        ? "Yesterday"
+        ? t("content.capture.yesterday")
         : date.toLocaleDateString([], { month: "short", day: "numeric" }),
     fullDate: date.toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" }),
   };
@@ -433,12 +431,12 @@ function CaptureDayGroup({ group, incomplete, experimental, children }) {
         <time class="capture-day-date" datetime=${group.day}>${heading.fullDate}</time>
       </div>
       <div class="capture-day-actions">
-        <span class="capture-day-count">${group.entries.length} ${group.entries.length === 1 ? "note" : "notes"}${incomplete ? " shown" : ""}</span>
+        <span class="capture-day-count">${group.entries.length === 1 ? t("content.capture.dayNoteOne", { count: group.entries.length }) : t("content.capture.dayNoteMany", { count: group.entries.length })}${incomplete ? t("content.capture.shownSuffix") : ""}</span>
         ${href && html`<a class="capture-day-link" href=${href} onClick=${(event) => {
           if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           navigate(href);
-        }}>View combined note</a>`}
+        }}>${t("content.capture.viewCombinedNote")}</a>`}
       </div>
     </header>
     ${children}
@@ -578,25 +576,25 @@ function NoteHistory({ seedDay, lastCapture, experimental }) {
   }
 
   return html`
-    <section class="capture-history" aria-label="Your notes">
-      <h2 class="capture-history-title">Your notes</h2>
+    <section class="capture-history" aria-label=${t("content.capture.yourNotes")}>
+      <h2 class="capture-history-title">${t("content.capture.yourNotes")}</h2>
       ${seedDay && html`<div class="sources-banner-v2 info capture-seed-banner">
-        <span>Showing notes from <strong>${seedDay}</strong> and older.</span>
+        <span>${t("content.capture.seedBannerPrefix")}<strong>${seedDay}</strong>${t("content.capture.seedBannerSuffix")}</span>
         ${" "}
         <a
           href="/portal/capture"
           onClick=${(e) => { e.preventDefault(); navigate("/portal/capture"); }}
-        >Show latest</a>
+        >${t("content.capture.showLatest")}</a>
       </div>`}
-      ${page.loading && !page.loaded && html`<div class="loading"><span class="spinner"></span> Loading notes…</div>`}
+      ${page.loading && !page.loaded && html`<div class="loading"><span class="spinner"></span> ${t("content.capture.loadingNotes")}</div>`}
       ${page.error && !page.loaded && html`<div class="sources-banner-v2 error" role="alert">
-        <span>Couldn't load notes. ${page.error?.message ?? String(page.error)}</span>
+        <span>${t("content.capture.loadError", { message: page.error?.message ?? String(page.error) })}</span>
         ${" "}
-        <button type="button" class="btn-secondary" onClick=${page.reload}>Retry</button>
+        <button type="button" class="btn-secondary" onClick=${page.reload}>${t("content.capture.retry")}</button>
       </div>`}
       ${page.loaded && page.items.length === 0 && !page.error && html`<div class="empty-state">
         <p class="muted">
-          ${seedDay ? `No notes on or before ${seedDay}.` : "No notes yet — tell Omnesis something above."}
+          ${seedDay ? t("content.capture.emptySeed", { day: seedDay }) : t("content.capture.emptyHistory")}
         </p>
       </div>`}
       ${groups.map((group, index) => html`
@@ -640,7 +638,7 @@ function NoteHistory({ seedDay, lastCapture, experimental }) {
         loading=${boundary.loading}
         error=${boundary.error}
         onLoadMore=${boundary.onLoadMore}
-        label="Load older notes"
+        label=${t("content.capture.loadOlder")}
       />
     </section>
   `;

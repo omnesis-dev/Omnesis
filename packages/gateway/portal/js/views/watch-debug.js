@@ -60,6 +60,7 @@ import {
 import { WatchDagPane, WatchRawJson } from "./watch-debug/pane.js";
 import { WatchStateBar } from "./watch-debug/state.js";
 import { useWatchFiringAuditHref } from "./watch-debug/firing-audit.js";
+import { t, tRich } from "../lib/i18n.js";
 
 export function WatchDebugTab({ watchId = null, seq = null }) {
   return watchId
@@ -102,19 +103,13 @@ function WatchPicker() {
     };
   }, [refresh]);
 
-  if (loading) return html`<div class="debug-loading">Loading watches…</div>`;
+  if (loading) return html`<div class="debug-loading">${t("debug.watch.loadingWatches")}</div>`;
   if (error) return html`<div class="debug-error" role="alert">${error}</div>`;
   if (watches.length === 0) {
-    return html`<div class="debug-empty">
-      No watches are installed. Ask your agent to keep an eye on something, or add a definition with${" "}
-      <code>omnesis watch add</code>.
-    </div>`;
+    return html`<div class="debug-empty">${tRich("debug.watch.noWatches", { cmd: html`<code>omnesis watch add</code>` })}</div>`;
   }
   return html`<div class="debug-section">
-    <p class="debug-sub">
-      Pick a watch to see the graph the runtime evaluates: its nodes, the keys that flow between
-      them, and everything the definition sets on each one.
-    </p>
+    <p class="debug-sub">${t("debug.watch.pickerIntro")}</p>
     <ul class="watch-dag-picker">
       ${watches.map((watch) => {
         const href = watchDebugHref(watch.id);
@@ -167,39 +162,39 @@ function Liveness({ watch, journalHead }) {
   const kept =
     remembering === 0
       ? null
-      : `${remembering} more ${remembering === 1 ? "cell is" : "cells are"} kept as bookkeeping — a spent cooldown, a drained window — and hold nothing.`;
+      : t("debug.watch.keptBookkeeping", { count: remembering, noun: t(remembering === 1 ? "debug.watch.cellIs" : "debug.watch.cellsAre") });
   return html`<span class="watch-liveness" title=${kept ?? ""}>
     ${/* The spaces are explicit because the template collapses a newline
           between two interpolations, which is how "15 armedtimers" happens. */
     live.holding
       ? html`<span class="watch-liveness-mark is-holding" aria-hidden="true">●</span>${" "}${live.keys >
         0
-          ? `${live.keys} ${live.keys === 1 ? "key" : "keys"}`
+          ? `${live.keys} ${t(live.keys === 1 ? "debug.watch.keySingular" : "debug.watch.keyPlural")}`
           : // Holding a timer and no cell: a watch on a clock, which is the one
             // kind that acts with nothing arriving at all.
-            "armed"}`
+            t("debug.watch.armed")}`
       : html`<span class="watch-liveness-mark" aria-hidden="true">○</span>${" "}<span
             class="watch-liveness-idle"
-            >nothing live</span
+            >${t("debug.watch.nothingLive")}</span
           >`}
     ${live.nextDueAt === null
       ? null
       : live.nextDueAt <= Date.now()
         ? html` ·${" "}<span
               class="watch-liveness-behind"
-              title="Due, but timers are only swept by an evaluation pass — it fires on the next tick."
-              >due now</span
+              title=${t("debug.watch.dueNowTitle")}
+              >${t("debug.watch.dueNow")}</span
             >`
-        : html` · <span title="The soonest deadline this watch has armed."
-              >next ${formatPrivacyRelativeDate(live.nextDueAt)}</span
+        : html` · <span title=${t("debug.watch.nextDueTitle")}
+              >${t("debug.watch.nextDue", { when: formatPrivacyRelativeDate(live.nextDueAt) })}</span
             >`}
     ${live.behind === 0
       ? null
       : html` ·${" "}
           <span
             class="watch-liveness-behind"
-            title="This watch has not read that many journal events yet, so what it holds is not the whole story."
-            >Catching up: ${live.behind} new items</span
+            title=${t("debug.watch.behindTitle")}
+            >${t("debug.watch.behindCount", { count: live.behind })}</span
           >`}
   </span>`;
 }
@@ -231,7 +226,7 @@ function WatchDefinitionRoute({ watchId, seq }) {
       .then((payload) => {
         if (generation.current !== current) return;
         const full = payload?.watch;
-        if (!full?.dsl) throw new Error("The watch came back without its definition.");
+        if (!full?.dsl) throw new Error(t("debug.watch.missingDefinition"));
         setWatch(full);
         setError(null);
       })
@@ -239,7 +234,7 @@ function WatchDefinitionRoute({ watchId, seq }) {
         if (generation.current !== current) return;
         setWatch(null);
         setError(
-          err?.status === 404 ? "This install has no watch with that id." : errorMessage(err),
+          err?.status === 404 ? t("debug.watch.notFound") : errorMessage(err),
         );
       })
       .finally(() => {
@@ -342,11 +337,11 @@ function WatchDefinitionRoute({ watchId, seq }) {
   // printing ids beside the selector's names.
   const names = useMemo(() => watchStateNames(state), [state]);
 
-  if (loading) return html`<div class="debug-loading">Loading the definition…</div>`;
+  if (loading) return html`<div class="debug-loading">${t("debug.watch.loadingDef")}</div>`;
   if (error || !watch) {
     return html`<div class="debug-section">
       <${BackLink} />
-      <div class="debug-error" role="alert">${error ?? "This watch could not be read."}</div>
+      <div class="debug-error" role="alert">${error ?? t("debug.watch.couldNotRead")}</div>
     </div>`;
   }
 
@@ -360,7 +355,7 @@ function WatchDefinitionRoute({ watchId, seq }) {
       >
         <span class="watch-dag-header-name">${installedWatchSummary(watch)}</span>
         <span class="watch-dag-header-sub">
-          <code>${watch.name}</code> · ${installedWatchStatusLabel(watch.status)} · open the watch
+          <code>${watch.name}</code> · ${installedWatchStatusLabel(watch.status)} · ${t("debug.watch.openWatch")}
         </span>
       </button>
     </header>
@@ -395,19 +390,13 @@ function WatchDefinitionRoute({ watchId, seq }) {
         `
       : html`<div class="watch-dag-unreadable">
           <div class="debug-error" role="alert">
-            <strong>This definition cannot be drawn.</strong> ${read.reason}
+            <strong>${t("debug.watch.cannotDrawTitle")}</strong> ${read.reason}
           </div>
-          <p class="watch-pane-note">
-            The runtime stores a watch exactly as it was accepted, so what is below is what it is
-            running — even where this page cannot make a graph of it.
-          </p>
+          <p class="watch-pane-note">${t("debug.watch.cannotDrawNote")}</p>
           <${WatchRawJson} value=${watch.dsl} />
         </div>`}
     ${seq !== null && !history.loading && !history.path
-      ? html`<div class="privacy-banner warning">
-          Event ${seq} is not on this page of the history — it is older than the events below, or
-          the runtime never recorded it.
-        </div>`
+      ? html`<div class="privacy-banner warning">${t("debug.watch.seqNotOnPage", { seq })}</div>`
       : null}
     <${WatchHistoryList} lens=${history} names=${names} onSelect=${() => setSelection(null)} />
     ${selection === null && history.path
@@ -441,7 +430,7 @@ function BackLink() {
       event.preventDefault();
       navigate(WATCH_DEBUG_PATH);
     }}
-  >← All watches</a>`;
+  >${t("debug.watch.backAllWatches")}</a>`;
 }
 
 /**
@@ -451,10 +440,10 @@ function BackLink() {
  */
 function CanvasLegend() {
   return html`<div class="watch-dag-legend">
-    <span><i class="watch-dag-legend-line arm"></i>arm</span>
-    <span><i class="watch-dag-legend-line cancel"></i>cancel</span>
-    <span><i class="watch-dag-legend-line broadcast"></i>broadcast — reaches every live key</span>
-    <span><i class="watch-dag-legend-line sink"></i>to the sink</span>
+    <span><i class="watch-dag-legend-line arm"></i>${t("debug.watch.legendArm")}</span>
+    <span><i class="watch-dag-legend-line cancel"></i>${t("debug.watch.legendCancel")}</span>
+    <span><i class="watch-dag-legend-line broadcast"></i>${t("debug.watch.legendBroadcast")}</span>
+    <span><i class="watch-dag-legend-line sink"></i>${t("debug.watch.legendSink")}</span>
   </div>`;
 }
 

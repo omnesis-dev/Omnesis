@@ -6,6 +6,7 @@
 // Pair new devices, revoke devices and their credentials.
 
 import { DeviceConnectionPill } from "../components/device-connection-pill.js";
+import { t, tRich } from "../lib/i18n.js";
 import { html } from "htm/preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import QRCode from "qrcode";
@@ -116,15 +117,14 @@ export function deviceCorpusCredentialImpact(device) {
 export function DeviceRevocationImpact({ device }) {
   const impact = deviceCorpusCredentialImpact(device);
   const corpusCredentials = impact.credentials;
-  const connectionsDescription = corpusCredentials.length === 1 ? "connection" : "connections";
+
   return html`
     <div class="devices-revocation-impact">
       <p>
-        Its device tokens are invalidated and any live connection is closed. Its sources and their
-        data stay put; pairing the same device again reclaims its identity.
+        ${t("access.devices.revokeImpactDesc")}
       </p>
       ${corpusCredentials.length > 0 && html`
-        <p>${`This also stops the ${connectionsDescription} signed in from this agent installation:`}</p>
+        <p>${t(corpusCredentials.length === 1 ? "access.devices.revokeStopsConnOne" : "access.devices.revokeStopsConnMany")}</p>
         <ul>
           ${corpusCredentials.map((credential) => html`
             <li class="devices-revocation-grant">
@@ -135,12 +135,11 @@ export function DeviceRevocationImpact({ device }) {
             </li>
           `)}
         </ul>
-        <p>Connections signed in from other installations are not affected.</p>
+        <p>${t("access.devices.revokeOtherInstalls")}</p>
       `}
       ${!impact.complete && html`
         <p role="alert">
-          This gateway cannot report every connection signed in from this agent. Update it before
-          relying on this confirmation.
+          ${t("access.devices.revokeIncomplete")}
         </p>
       `}
     </div>
@@ -148,24 +147,24 @@ export function DeviceRevocationImpact({ device }) {
 }
 
 const KIND_LABELS = {
-  collector: "Collector",
-  cli: "CLI",
-  portal: "Portal",
-  ios: "iOS app",
-  android: "Android app",
-  agent: "Agent integration",
-  integration: "Integration",
-  browser: "Browser extension",
+  get collector() { return t("access.devices.kind.collector"); },
+  get cli() { return t("access.devices.kind.cli"); },
+  get portal() { return t("access.devices.kind.portal"); },
+  get ios() { return t("access.devices.kind.ios"); },
+  get android() { return t("access.devices.kind.android"); },
+  get agent() { return t("access.devices.kind.agent"); },
+  get integration() { return t("access.devices.kind.integration"); },
+  get browser() { return t("access.devices.kind.browser"); },
 };
 
 
 function DeviceActionMenu({ onRepair, repairDisabled, onRevoke, onForget, onUpdate, revoked }) {
   const items = [
-    ...(onUpdate ? [{ label: "Update device", onSelect: onUpdate }] : []),
-    ...(onRepair ? [{ label: "Repair device", onSelect: onRepair, disabled: repairDisabled, title: repairDisabled ? "Stop or revoke this device before repairing it." : undefined }] : []),
-    revoked ? { label: "Forget device", danger: true, onSelect: onForget } : { label: "Revoke device", danger: true, onSelect: onRevoke },
+    ...(onUpdate ? [{ label: t("access.devices.menu.update"), onSelect: onUpdate }] : []),
+    ...(onRepair ? [{ label: t("access.devices.menu.repair"), onSelect: onRepair, disabled: repairDisabled, title: repairDisabled ? t("access.devices.menu.repairDisabledTitle") : undefined }] : []),
+    revoked ? { label: t("access.devices.menu.forget"), danger: true, onSelect: onForget } : { label: t("access.devices.menu.revoke"), danger: true, onSelect: onRevoke },
   ];
-  return html`<${RowActionMenu} label="Device actions"
+  return html`<${RowActionMenu} label=${t("access.devices.menu.actionsAria")}
     className="source-action-menu" triggerClass="source-action-trigger"
     popoverClass="source-action-popover" itemClass="source-action-item" items=${items} />`;
 }
@@ -195,7 +194,7 @@ export function agentGatewayUrl(origin, identities, selectedIdx) {
   })();
   const hosts = identities.length > 0
     ? identities
-    : [{ address: fallbackHost, label: "This portal's host", kind: "portal", offLan: false }];
+    : [{ address: fallbackHost, label: t("access.devices.portalHostFallback"), kind: "portal", offLan: false }];
   const chosen = hosts[Math.min(Math.max(selectedIdx, 0), hosts.length - 1)];
   return chosen?.address ? swapHostForUrl(origin, chosen.address) : origin;
 }
@@ -217,18 +216,22 @@ const external = (href, text) => html`<a href=${href} target="_blank" rel="noope
  */
 export function PhoneAppInstall({ kind }) {
   return html`<p class="devices-pair-ext-note devices-app-install">
-    Don't have the Omnesis app yet?${" "}
     ${kind === "ios"
-      ? html`Choose ${external(APP_STORE_URL, "App Store (stable)")} or${" "}
-          ${external(TESTFLIGHT_URL, "TestFlight (beta)")}.`
-      : html`${external(ANDROID_TESTER_GROUP_URL, "Join the tester group")}, then${" "}
-          ${external(ANDROID_OPT_IN_URL, "opt in on Google Play")} with the same Google account.`}${" "}
-    ${external(MOBILE_APPS_DOCS_URL, "Getting the apps in the docs")}
+      ? tRich("access.devices.install.ios", {
+          appStore: external(APP_STORE_URL, t("access.devices.install.appStore")),
+          testFlight: external(TESTFLIGHT_URL, t("access.devices.install.testFlight")),
+          docs: external(MOBILE_APPS_DOCS_URL, t("access.devices.install.docs")),
+        })
+      : tRich("access.devices.install.android", {
+          group: external(ANDROID_TESTER_GROUP_URL, t("access.devices.install.testerGroup")),
+          play: external(ANDROID_OPT_IN_URL, t("access.devices.install.playOptIn")),
+          docs: external(MOBILE_APPS_DOCS_URL, t("access.devices.install.docs")),
+        })}
   </p>`;
 }
 
 /** What the pairing screen calls each phone. */
-const PHONE_NOUNS = { ios: "iPhone", android: "Android phone" };
+const PHONE_NOUNS = { get ios() { return t("access.devices.phone.ios"); }, get android() { return t("access.devices.phone.android"); } };
 
 /**
  * A phone pairs by scanning a QR code that carries the pairing code, so the
@@ -319,10 +322,10 @@ function PhonePairQr({ pairingCode, kind }) {
   }, [payload]);
 
   if (planError) {
-    return html`<p class="devices-phone-error" role="alert">Couldn't prepare the QR code: ${planError}</p>`;
+    return html`<p class="devices-phone-error" role="alert">${t("access.devices.qr.prepareError", { error: planError })}</p>`;
   }
   if (!plan) {
-    return html`<p class="devices-muted" aria-live="polite">Finding the addresses this ${phone} can use…</p>`;
+    return html`<p class="devices-muted" aria-live="polite">${t("access.devices.qr.findingAddresses", { phone })}</p>`;
   }
 
   const usable = plan.addresses.filter((a) => a.usable);
@@ -333,7 +336,7 @@ function PhonePairQr({ pairingCode, kind }) {
     return html`
       <div class="devices-phone-qr">
         <p class="devices-phone-error" role="alert">
-          None of this gateway's addresses can be used by an ${phone}, so there is no QR code to scan.
+          ${t("access.devices.qr.noUsableAddresses", { phone })}
         </p>
         <${RefusedAddresses} refused=${refused} phone=${phone} />
         ${plan.awayFromHome && html`<${AwayFromHomeHint} hint=${plan.awayFromHome} platform=${plan.platform} phone=${phone} />`}
@@ -343,16 +346,16 @@ function PhonePairQr({ pairingCode, kind }) {
 
   return html`
     <div class="devices-phone-qr">
-      <p class="devices-pair-label">Scan with the Omnesis app on your ${phone}</p>
+      <p class="devices-pair-label">${t("access.devices.qr.scanWithApp", { phone })}</p>
       ${payload
         ? html`<canvas
             ref=${canvasRef}
             class="devices-phone-qr-canvas"
             role="img"
-            aria-label=${`Pairing QR code for ${selected.host}`}
+            aria-label=${t("access.devices.qr.ariaLabel", { host: selected.host })}
           ></canvas>`
-        : !qrError && html`<p class="devices-muted" aria-live="polite">Making the QR code…</p>`}
-      ${qrError && html`<p class="devices-phone-error" role="alert">Couldn't make the QR code: ${qrError}</p>`}
+        : !qrError && html`<p class="devices-muted" aria-live="polite">${t("access.devices.qr.making")}</p>`}
+      ${qrError && html`<p class="devices-phone-error" role="alert">${t("access.devices.qr.makeError", { error: qrError })}</p>`}
       <div class="devices-phone-reach" data-reach=${selected.reach}>
         <span class="devices-phone-reach-dot" aria-hidden="true"></span>
         <div>
@@ -363,10 +366,10 @@ function PhonePairQr({ pairingCode, kind }) {
       ${plan.awayFromHome && html`<${AwayFromHomeHint} hint=${plan.awayFromHome} platform=${plan.platform} phone=${phone} />`}
       ${(usable.length > 1 || refused.length > 0) && html`
         <details class="devices-phone-alternatives">
-          <summary>${usable.length > 1 ? "Use a different address" : "Why other addresses aren't offered"}</summary>
+          <summary>${usable.length > 1 ? t("access.devices.qr.useDifferent") : t("access.devices.qr.whyNotOffered")}</summary>
           ${usable.length > 1 && html`
             <fieldset class="devices-phone-choices">
-              <legend class="sr-only">Address the ${phone} will connect to</legend>
+              <legend class="sr-only">${t("access.devices.qr.addressLegend", { phone })}</legend>
               ${usable.map((option) => html`
                 <label class="devices-phone-choice" key=${option.gatewayUrl}>
                   <input
@@ -378,7 +381,7 @@ function PhonePairQr({ pairingCode, kind }) {
                   />
                   <span>
                     <span class="devices-phone-choice-name">
-                      ${option.label} · <code>${option.host}</code>${option.gatewayUrl === plan.recommendedUrl ? " (recommended)" : ""}
+                      ${option.label} · <code>${option.host}</code>${option.gatewayUrl === plan.recommendedUrl ? t("access.devices.qr.recommended") : ""}
                     </span>
                     <span class="devices-phone-choice-summary">${option.summary}</span>
                   </span>
@@ -391,11 +394,15 @@ function PhonePairQr({ pairingCode, kind }) {
       `}
       ${payload && html`
         <details class="devices-phone-qr-raw">
-          <summary>Can't scan the code?</summary>
-          <p>In the Omnesis app, choose <strong>Paste JSON</strong> and paste:</p>
-          <${CopyBlock} text=${payload} title="Copy pairing JSON" />
+          <summary>${t("access.devices.qr.cantScan")}</summary>
+          <p>${tRich("access.devices.qr.pasteJson", { pasteJson: html`<strong>${t("access.devices.qr.pasteJsonBold")}</strong>` })}</p>
+          <${CopyBlock} text=${payload} title=${t("access.devices.qr.copyJsonTitle")} />
           ${selected.systemTrust && html`
-            <p>Or choose <strong>Manual entry</strong> and type the gateway URL <${CopyValue} text=${selected.gatewayUrl} title="Copy gateway URL" /> and the pairing code <${CopyValue} text=${pairingCode} title="Copy pairing code" />.</p>
+            <p>${tRich("access.devices.qr.manualEntry", {
+              manual: html`<strong>${t("access.devices.qr.manualEntryBold")}</strong>`,
+              url: html`<${CopyValue} text=${selected.gatewayUrl} title=${t("access.devices.qr.copyGatewayUrl")} />`,
+              code: html`<${CopyValue} text=${pairingCode} title=${t("access.devices.qr.copyPairingCode")} />`,
+            })}</p>
           `}
         </details>
       `}
@@ -408,7 +415,7 @@ function RefusedAddresses({ refused, phone }) {
   if (refused.length === 0) return null;
   return html`
     <div class="devices-phone-refused">
-      <p class="devices-phone-refused-title">Not offered for an ${phone}</p>
+      <p class="devices-phone-refused-title">${t("access.devices.qr.refusedTitle", { phone })}</p>
       <ul>
         ${refused.map((option) => html`
           <li key=${option.gatewayUrl}>
@@ -430,24 +437,25 @@ function AwayFromHomeHint({ hint, platform, phone }) {
   const needsCertificate = platform === "ios";
   return html`
     <div class="devices-phone-away">
-      <p class="devices-phone-away-title">To use this ${phone} away from home</p>
+      <p class="devices-phone-away-title">${t("access.devices.away.title", { phone })}</p>
       <ol>
         ${!hint.onTailnet && html`
-          <li>Install Tailscale on the gateway computer and on the ${phone}, and sign both in to the same tailnet.</li>
+          <li>${t("access.devices.away.stepTailscale", { phone })}</li>
         `}
         ${needsCertificate && hint.onTailnet && !hint.tailscaleName && html`
-          <li>Turn on MagicDNS for your tailnet in the Tailscale admin console.</li>
+          <li>${t("access.devices.away.stepMagicDns")}</li>
         `}
         ${needsCertificate && html`
           <li>
-            Turn on HTTPS certificates for your tailnet, then run <code>omnesis tls provision</code> on
-            the gateway computer. It gets a certificate${hint.tailscaleName ? html` for <code>${hint.tailscaleName}</code>` : ""} from
-            Tailscale. Any phone you paired before this step will need to pair again.
+            ${tRich("access.devices.away.stepHttps", {
+              cmd: html`<code>omnesis tls provision</code>`,
+              forHost: hint.tailscaleName ? tRich("access.devices.away.forHost", { host: html`<code>${hint.tailscaleName}</code>` }) : "",
+            })}
           </li>
         `}
-        <li>Create a new pairing code here and scan it.</li>
+        <li>${t("access.devices.away.stepScan")}</li>
       </ol>
-      <a href=${AWAY_FROM_HOME_DOCS_URL} target="_blank" rel="noopener noreferrer">Set up access away from home</a>
+      <a href=${AWAY_FROM_HOME_DOCS_URL} target="_blank" rel="noopener noreferrer">${t("access.devices.away.docsLink")}</a>
     </div>
   `;
 }
@@ -457,15 +465,15 @@ function TokenRow({ token, onRevoke }) {
   return html`
     <div class="devices-token">
       <span class="devices-token-label">
-        ${token.name ? token.name : html`<span class="devices-muted">unlabeled</span>`}
+        ${token.name ? token.name : html`<span class="devices-muted">${t("access.devices.token.unlabeled")}</span>`}
       </span>
       <span class="devices-token-scopes">
         ${token.scopes.map((s) => html`<${ScopeChip} key=${s} scope=${s} />`)}
       </span>
       <span class="devices-token-meta">
-        created ${relativeTime(token.createdAt)} · used ${token.lastUsedAt ? relativeTime(token.lastUsedAt) : "never"}
+        ${t("access.devices.token.meta", { created: relativeTime(token.createdAt), used: token.lastUsedAt ? relativeTime(token.lastUsedAt) : t("access.devices.token.never") })}
       </span>
-      <button class="btn-tiny danger devices-token-revoke" onClick=${() => onRevoke(token.id)}>Revoke</button>
+      <button class="btn-tiny danger devices-token-revoke" onClick=${() => onRevoke(token.id)}>${t("access.devices.token.revoke")}</button>
     </div>
   `;
 }
@@ -498,10 +506,10 @@ export function versionChip(device) {
   return html`<span
     class=${`devices-card-version ${state}`}
     title=${state === "unsupported"
-      ? "Too old for this gateway — update this device before it can sync again."
+      ? t("access.devices.version.unsupported")
       : state === "behind"
-        ? "Older than the gateway. Apps can lag while a store release is in flight."
-        : "Up to date with the gateway."}
+        ? t("access.devices.version.behind")
+        : t("access.devices.version.current")}
     >${label}</span
   >`;
 }
@@ -606,10 +614,10 @@ function FleetHealthProgress({ healthByDevice, requesting }) {
   return html`
     <div class="devices-banner devices-health-progress" role="status" aria-live="polite">
       ${requesting
-        ? "Requesting health checks…"
+        ? t("access.devices.health.requestingAll")
         : summary.length
-          ? `Health checks: ${summary.join(", ")}. Expand a device to see its report.`
-          : "No device health checks are available."}
+          ? t("access.devices.health.summary", { summary: summary.join(", ") })
+          : t("access.devices.health.noneAvailable")}
     </div>
   `;
 }
@@ -619,56 +627,56 @@ export function DeviceHealth({ health, deviceName, requesting = false, onRun }) 
   const state = health?.state ?? "not-run";
   const completed = completedHealthTime(health?.completedAt);
   const action =
-    state === "not-run" ? "Run" : state === "complete" ? "Run again" : "Retry";
+    state === "not-run" ? t("access.devices.health.run") : state === "complete" ? t("access.devices.health.runAgain") : t("access.devices.health.retry");
   const canRun = state === "not-run" || state === "complete" || state === "failed";
 
   return html`
     <section
       class=${`devices-card-health state-${state}`}
-      aria-label=${`${deviceName} health`}
+      aria-label=${t("access.devices.health.ariaLabel", { device: deviceName })}
       aria-live="polite"
     >
       <div class="devices-card-health-head">
-        <div class="devices-card-creds-head">Health</div>
+        <div class="devices-card-creds-head">${t("access.devices.health.heading")}</div>
         ${canRun && html`
           <button
             class="btn-tiny"
-            aria-label=${`${action} health checks for ${deviceName}`}
+            aria-label=${t("access.devices.health.actionAria", { action, device: deviceName })}
             disabled=${requesting}
             onClick=${onRun}
           >
-            ${requesting ? "Requesting…" : action}
+            ${requesting ? t("access.devices.health.requesting") : action}
           </button>
         `}
       </div>
-      ${state === "not-run" && html`<div class="devices-health-copy">Not checked.</div>`}
+      ${state === "not-run" && html`<div class="devices-health-copy">${t("access.devices.health.notChecked")}</div>`}
       ${state === "pending" && html`
         <div class="devices-health-copy">
           ${health?.online
-            ? "Pending — waiting for the collector to begin."
-            : "Pending — it will run when the collector reconnects."}
+            ? t("access.devices.health.pendingOnline")
+            : t("access.devices.health.pendingOffline")}
         </div>
       `}
       ${state === "running" && html`
-        <div class="devices-health-copy">Running health checks…</div>
+        <div class="devices-health-copy">${t("access.devices.health.running")}</div>
       `}
       ${state === "failed" && html`
         <div class="devices-health-copy devices-health-failed">
-          ${health?.detail || "Health checks failed."}
+          ${health?.detail || t("access.devices.health.failed")}
         </div>
       `}
       ${state === "not-applicable" && html`
         <div class="devices-health-copy devices-health-na">
-          <strong>N/A</strong> — ${health?.detail || "Health checks are not applicable to this device."}
+          <strong>${t("access.devices.health.na")}</strong> — ${health?.detail || t("access.devices.health.naDefault")}
         </div>
       `}
       ${state === "complete" && health?.report && html`
-        ${completed && html`<div class="devices-health-time">Completed ${completed}</div>`}
+        ${completed && html`<div class="devices-health-time">${t("access.devices.health.completed", { time: completed })}</div>`}
         <${DoctorReportView} report=${health.report} compact=${true} />
       `}
       ${state === "complete" && !health?.report && html`
         <div class="devices-health-copy devices-health-failed">
-          The completed report is unavailable.
+          ${t("access.devices.health.reportUnavailable")}
         </div>
       `}
     </section>
@@ -692,10 +700,10 @@ function sentence(text) {
 }
 
 const DEVICE_LEVEL_REFUSALS = {
-  "invalid-selection": "That access level cannot answer questions. Give it Answer first.",
-  "stale-revision": "That access level just changed. Choose it again to use its new permissions.",
-  "inactive-grant": "That access level no longer exists.",
-  "device-not-integration": "Only an integration is put on an access level.",
+  get "invalid-selection"() { return t("access.devices.level.refusal.invalidSelection"); },
+  get "stale-revision"() { return t("access.devices.level.refusal.staleRevision"); },
+  get "inactive-grant"() { return t("access.devices.level.refusal.inactiveGrant"); },
+  get "device-not-integration"() { return t("access.devices.level.refusal.notIntegration"); },
 };
 
 /**
@@ -704,10 +712,10 @@ const DEVICE_LEVEL_REFUSALS = {
  */
 function levelAnswerTerms(level, overview) {
   const answer = accessRules(level, overview).answer;
-  const reach = (reachSummary({ answer }, overview) ?? "no sources").toLowerCase();
+  const reach = (reachSummary({ answer }, overview) ?? t("access.devices.level.noSources")).toLowerCase();
   const release = answer.release.mode === "unreviewed"
-    ? "released without privacy review"
-    : `reviewed under “${answerPrivacySummary(answer, overviewPolicies(overview))}”`;
+    ? t("access.devices.level.unreviewed")
+    : t("access.devices.level.reviewedUnder", { policy: answerPrivacySummary(answer, overviewPolicies(overview)) });
   return `${reach}, ${release}`;
 }
 
@@ -738,7 +746,7 @@ function DeviceAccessSection({ device, overview, onSave }) {
     try {
       await onSave(device.id, level ? level.id : null, level?.revision);
     } catch (e) {
-      setSaveError(DEVICE_LEVEL_REFUSALS[e?.serverMessage] ?? errorMessage(e, "The access level could not be changed."));
+      setSaveError(DEVICE_LEVEL_REFUSALS[e?.serverMessage] ?? errorMessage(e, t("access.devices.level.saveError")));
     } finally {
       setPending(null);
     }
@@ -746,18 +754,18 @@ function DeviceAccessSection({ device, overview, onSave }) {
 
   const control = revoked
     ? html`
-        <span class="devices-access-level-name">${chosen ? chosen.name : "Unavailable access level"}</span>
-        <button class="btn-tiny" disabled=${pending !== null} onClick=${() => save("")}>Remove</button>
+        <span class="devices-access-level-name">${chosen ? chosen.name : t("access.devices.level.unavailable")}</span>
+        <button class="btn-tiny" disabled=${pending !== null} onClick=${() => save("")}>${t("access.devices.level.remove")}</button>
       `
     : html`
         <select
-          aria-label=${`Access level for ${device.name}`}
+          aria-label=${t("access.devices.level.selectAria", { device: device.name })}
           value=${pending ?? current}
           disabled=${pending !== null}
           onChange=${(event) => save(event.currentTarget.value)}
         >
-          ${missing && html`<option value=${current}>Unavailable access level — questions refused</option>`}
-          <option value="">No access level — questions refused</option>
+          ${missing && html`<option value=${current}>${t("access.devices.level.unavailableOption")}</option>`}
+          <option value="">${t("access.devices.level.noneOption")}</option>
           ${levels.map((level) => html`<option key=${level.id} value=${level.id}>${level.name}</option>`)}
         </select>
       `;
@@ -765,23 +773,23 @@ function DeviceAccessSection({ device, overview, onSave }) {
   return html`
     <div class="devices-card-access">
       <div class="devices-access-row">
-        <span class="devices-card-creds-head">Answer access</span>
+        <span class="devices-card-creds-head">${t("access.devices.level.heading")}</span>
         ${control}
-        <span class="devices-muted" aria-live="polite">${pending !== null ? "Saving…" : ""}</span>
+        <span class="devices-muted" aria-live="polite">${pending !== null ? t("access.devices.level.saving") : ""}</span>
       </div>
       ${saveError && html`<div class="devices-banner error" role="alert">${saveError}</div>`}
       <div class="devices-muted">
         ${revoked
-          ? "A repair brings this integration back on this level."
+          ? t("access.devices.level.repairNote")
           : chosen
-          ? `Answers use ${levelAnswerTerms(chosen, overview)}.`
+          ? t("access.devices.level.answersUse", { terms: levelAnswerTerms(chosen, overview) })
           : missing
-            ? "Its access level is gone or can no longer answer, so this integration's questions are refused."
-            : "This integration's questions are refused until you choose an access level."}
+            ? t("access.devices.level.missingNote")
+            : t("access.devices.level.noneNote")}
         ${" "}<a
           href=${ACCESS_PATH}
           onClick=${(event) => { event.preventDefault(); navigate(ACCESS_PATH); }}
-        >Manage access levels</a>
+        >${t("access.devices.level.manage")}</a>
       </div>
     </div>
   `;
@@ -838,7 +846,7 @@ export function DeviceCard({
   const kindLabel = KIND_LABELS[d.kind] ?? d.kind;
   const phoneTransport =
     d.kind === "ios" || d.kind === "android"
-      ? `Notifications: ${notificationTransportLabel(d)}`
+      ? t("access.devices.card.notificationsSub", { transport: notificationTransportLabel(d) })
       : null;
   // How a device joined, for one that signed in with the Omnesis account.
   const joined = deviceJoinedLabel(d.enrollment);
@@ -865,14 +873,14 @@ export function DeviceCard({
           <span class="devices-card-main">
             <span class="devices-card-titlerow">
               <span class="devices-card-name">${d.name}</span>
-              ${isThis && html`<span class="devices-card-badge">This device</span>`}
+              ${isThis && html`<span class="devices-card-badge">${t("access.devices.card.thisDevice")}</span>`}
               <${DeviceConnectionPill} path=${d.connectionPath} revoked=${revoked} />
-              ${revoked && html`<span class=${`devices-card-badge ${needsPairing ? "needs-pairing" : "revoked"}`}>${needsPairing ? "Needs re-pairing" : "Revoked"}</span>`}
+              ${revoked && html`<span class=${`devices-card-badge ${needsPairing ? "needs-pairing" : "revoked"}`}>${needsPairing ? t("access.devices.card.needsRepair") : t("access.devices.card.revoked")}</span>`}
               ${!revoked && versionChip(d)}
               ${!revoked && updateChip(d)}
-              ${needsReauthorization && html`<span class="devices-card-badge revoked">Needs re-authorization</span>`}
-              ${tlsTrust?.status === "stranded" && html`<span class="devices-card-badge needs-pairing">Certificate changed</span>`}
-              ${tlsTrust?.status === "pinned-renews" && html`<span class="devices-card-badge revoked">Pinned certificate</span>`}
+              ${needsReauthorization && html`<span class="devices-card-badge revoked">${t("access.devices.card.needsReauth")}</span>`}
+              ${tlsTrust?.status === "stranded" && html`<span class="devices-card-badge needs-pairing">${t("access.devices.card.certChanged")}</span>`}
+              ${tlsTrust?.status === "pinned-renews" && html`<span class="devices-card-badge revoked">${t("access.devices.card.pinnedCert")}</span>`}
             </span>
             <span class="devices-card-sub">${sub}</span>
           </span>
@@ -895,27 +903,27 @@ export function DeviceCard({
       ${expanded && html`
         <div class="devices-card-body">
           <div class="devices-card-meta">
-            <span>Paired ${relativeTime(d.pairedAt)}</span>
+            <span>${t("access.devices.card.paired", { time: relativeTime(d.pairedAt) })}</span>
             <span class="devices-card-meta-sep">·</span>
-            <span>Last activity ${isThis ? "now" : d.lastSeenAt ? relativeTime(d.lastSeenAt) : "not recorded"}</span>
+            <span>${t("access.devices.card.lastActivity", { time: isThis ? t("access.devices.card.now") : d.lastSeenAt ? relativeTime(d.lastSeenAt) : t("access.devices.card.notRecorded") })}</span>
             <code class="devices-card-id">${d.id}</code>
           </div>
           <${DeviceSignIn} enrollment=${d.enrollment} />
           ${needsPairing && html`
             <div class="devices-card-repair">
-              This device still hosts sources. Bring it back with its identity, sources and cursors intact:
+              ${t("access.devices.card.repairHint")}
               <code>omnesis devices repair ${d.name}</code>
             </div>
           `}
           ${tlsTrust && html`
             <div class="devices-card-repair">
               ${tlsTrust.status === "stranded"
-                ? `Paired before the gateway replaced its certificate on ${calendarDate(tlsTrust.rotatedAt)} and silent since, so it may still trust the old one. `
-                : `Trusts only the certificate the gateway serves now, so it loses its connection when the gateway renews it on ${calendarDate(tlsTrust.renewsAt)}. `}
+                ? t("access.devices.card.tlsStranded", { date: calendarDate(tlsTrust.rotatedAt) })
+                : t("access.devices.card.tlsPinned", { date: calendarDate(tlsTrust.renewsAt) })}
               ${withInlineCode(tlsTrust.remedy)}
               ${tlsTrust.status === "pinned-renews" && tlsTrust.updateFollows && onUpdateDevice && html`
                 <div class="devices-card-repair-action">
-                  <button class="btn-tiny" onClick=${() => onUpdateDevice(d)}>Update now</button>
+                  <button class="btn-tiny" onClick=${() => onUpdateDevice(d)}>${t("access.devices.card.updateNow")}</button>
                 </div>
               `}
             </div>
@@ -928,27 +936,27 @@ export function DeviceCard({
           />
           ${(d.kind === "ios" || d.kind === "android") && html`
             <div class="devices-card-notifications">
-              <div class="devices-card-creds-head">Notifications</div>
+              <div class="devices-card-creds-head">${t("access.devices.card.notifications")}</div>
               <div class="devices-notification-row">
-                <span>Transport</span>
+                <span>${t("access.devices.card.transport")}</span>
                 <strong>${notificationTransportLabel(d)}</strong>
               </div>
               ${d.relayConsent && html`
                 <div class="devices-relay-consent">
                   <div>
-                    <strong>Relay allowed</strong>
+                    <strong>${t("access.devices.card.relayAllowed")}</strong>
                     <span class="devices-muted">
-                      ${d.relayConsent.appId} · approved ${relativeTime(d.relayConsent.grantedAt)}
+                      ${d.relayConsent.appId} · ${t("access.devices.card.approved", { time: relativeTime(d.relayConsent.grantedAt) })}
                     </span>
                   </div>
                   <button
                     class="btn-tiny danger"
                     onClick=${() => onWithdrawRelayConsent(d)}
-                  >Withdraw</button>
+                  >${t("access.devices.card.withdraw")}</button>
                 </div>
               `}
               ${!d.relayConsent && (d.pushPlan?.reasonCode ?? d.pushPlanReasonCode) === "relay-disabled" && html`
-                <div class="devices-muted">Relay approval is waiting on this phone.</div>
+                <div class="devices-muted">${t("access.devices.card.relayWaiting")}</div>
               `}
             </div>
           `}
@@ -960,15 +968,14 @@ export function DeviceCard({
             <${DeviceAccessSection} device=${d} overview=${accessOverview} onSave=${onSetDeviceLevel} />
           `}
           <div class="devices-card-creds">
-            <div class="devices-card-creds-head">Credentials</div>
+            <div class="devices-card-creds-head">${t("access.devices.card.credentials")}</div>
             ${tokens.length === 0
-              ? html`<div class="devices-muted devices-card-creds-empty">No tokens.</div>`
+              ? html`<div class="devices-muted devices-card-creds-empty">${t("access.devices.card.noTokens")}</div>`
               : tokens.map((t) => html`<${TokenRow} key=${t.id} token=${t} onRevoke=${onRevokeToken} />`)}
             <div class="devices-muted devices-card-creds-hint">
-              Extra credentials are issued from the CLI: <code>omnesis tokens create --device ${
-                // As an expression so htm renders the placeholder as text, not a tag.
-                "<device>"
-              } --scopes …</code>
+              ${tRich("access.devices.card.extraCreds", {
+                cmd: html`<code>omnesis tokens create --device ${"<device>"} --scopes …</code>`,
+              })}
             </div>
           </div>
         </div>
@@ -998,11 +1005,11 @@ export function BrowserCertificateNotice({ verdict }) {
     >
       ${verdict.title && html`<p class="devices-ext-cert-title">${verdict.title}</p>`}
       ${verdict.message && html`<p>${withInlineCode(verdict.message)}</p>`}
-      ${verdict.remedy && html`<p><strong>Fix: </strong>${withInlineCode(verdict.remedy)}</p>`}
+      ${verdict.remedy && html`<p><strong>${t("access.devices.cert.fix")}</strong>${withInlineCode(verdict.remedy)}</p>`}
       <p>
-        <a href=${verdict.docsUrl} target="_blank" rel="noreferrer noopener">Set up a certificate the extension can use</a>
+        <a href=${verdict.docsUrl} target="_blank" rel="noreferrer noopener">${t("access.devices.cert.setupLink")}</a>
       </p>
-      ${blocked && html`<p class="devices-ext-cert-aside">The code above is still valid, for a browser that already trusts this certificate.</p>`}
+      ${blocked && html`<p class="devices-ext-cert-aside">${t("access.devices.cert.blockedAside")}</p>`}
     </div>
   `;
 }
@@ -1037,11 +1044,11 @@ export function PairInstructions({ pairResult, identities, selectedHostIdx, setS
     return html`
       <div class="devices-pair-snippet">
         <${BrowserCertificateNotice} verdict=${pairResult.browserCertificate} />
-        <span class="devices-pair-label">In the Omnesis browser extension, open Options and enter the gateway URL below plus the pairing code shown above:</span>
+        <span class="devices-pair-label">${t("access.devices.pair.browserPrompt")}</span>
         <ul class="devices-pair-ext-steps">
-          <li>Gateway URL: <${CopyValue} text=${origin} title="Copy gateway URL" /></li>
+          <li>${t("access.devices.pair.gatewayUrlLabel")} <${CopyValue} text=${origin} title=${t("access.devices.qr.copyGatewayUrl")} /></li>
         </ul>
-        <p class="devices-pair-ext-note">The extension redeems the code itself and stores its credential. Don't have it yet? <a href=${CHROME_WEB_STORE_URL} target="_blank" rel="noreferrer noopener">Install it from the Chrome Web Store</a>.</p>
+        <p class="devices-pair-ext-note">${tRich("access.devices.pair.browserNote", { link: html`<a href=${CHROME_WEB_STORE_URL} target="_blank" rel="noreferrer noopener">${t("access.devices.pair.chromeWebStore")}</a>` })}</p>
       </div>
     `;
   }
@@ -1050,17 +1057,17 @@ export function PairInstructions({ pairResult, identities, selectedHostIdx, setS
     const commands = agentConnectCommands(gatewayUrl, code);
     return html`
       <div class="devices-pair-snippet">
-        <span class="devices-pair-label">On the external-agent host, connect the installed harness:</span>
+        <span class="devices-pair-label">${t("access.devices.pair.agentPrompt")}</span>
         ${identities.length > 1 && html`
           <div class="devices-host-pick">
-            <label>Address the agent host will connect to</label>
+            <label>${t("access.devices.pair.agentAddressLabel")}</label>
             <select
               value=${selectedHostIdx}
               onChange=${(e) => setSelectedHostIdx(Number(e.target.value))}
             >
               ${identities.map((identity, index) => html`
                 <option key=${index} value=${index}>
-                  ${identity.address} — ${identity.label}${identity.offLan ? " (off-LAN)" : ""}
+                  ${identity.address} — ${identity.label}${identity.offLan ? t("access.devices.pair.offLan") : ""}
                 </option>
               `)}
             </select>
@@ -1070,39 +1077,39 @@ export function PairInstructions({ pairResult, identities, selectedHostIdx, setS
           ${commands.map(({ label, command }) => html`
             <div class="devices-agent-command" key=${label}>
               <span class="devices-pair-label">${label}</span>
-              <${CopyBlock} text=${command} title="Copy command" />
+              <${CopyBlock} text=${command} title=${t("access.devices.pair.copyCommand")} />
             </div>
           `)}
         </div>
-        <p class="devices-pair-ext-note">Run one command only. The pairing code is single-use.</p>
+        <p class="devices-pair-ext-note">${t("access.devices.pair.agentNote")}</p>
       </div>
     `;
   }
   if (pairResult.kind === "collector") {
     return html`
       <div class="devices-pair-snippet">
-        <span class="devices-pair-label">On a machine that has no Omnesis yet, one line installs the CLI, redeems this code and registers the collector service:</span>
-        <${CopyBlock} text=${`curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url ${origin}`} title="Copy command" />
-        <p class="devices-pair-ext-note">It asks for the code above. Add <code>--trust-fingerprint</code> with this gateway's certificate fingerprint to verify it rather than trust it on sight — the gateway's own install printed the whole line.</p>
-        <span class="devices-pair-label">On a machine that already has the CLI, redeem it by hand instead:</span>
-        <${CopyBlock} text=${`omnesis pair ${code} --gateway-url ${origin} --save ~/.config/omnesis/collector-token`} title="Copy command" />
+        <span class="devices-pair-label">${t("access.devices.pair.collectorFresh")}</span>
+        <${CopyBlock} text=${`curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url ${origin}`} title=${t("access.devices.pair.copyCommand")} />
+        <p class="devices-pair-ext-note">${tRich("access.devices.pair.collectorFingerprint", { flag: html`<code>--trust-fingerprint</code>` })}</p>
+        <span class="devices-pair-label">${t("access.devices.pair.collectorCli")}</span>
+        <${CopyBlock} text=${`omnesis pair ${code} --gateway-url ${origin} --save ~/.config/omnesis/collector-token`} title=${t("access.devices.pair.copyCommand")} />
       </div>
     `;
   }
   if (pairResult.kind === "integration") {
     return html`
       <div class="devices-pair-snippet">
-        <span class="devices-pair-label">On the machine the integration runs on, redeem the code into a token file it reads:</span>
-        <${CopyBlock} text=${`omnesis devices redeem ${code} --gateway-url ${origin} --save ~/.config/omnesis/integration.token`} title="Copy command" />
-        <p class="devices-pair-ext-note">No Omnesis CLI there? Redeem the code directly and keep the returned token:</p>
+        <span class="devices-pair-label">${t("access.devices.pair.integrationLabel")}</span>
+        <${CopyBlock} text=${`omnesis devices redeem ${code} --gateway-url ${origin} --save ~/.config/omnesis/integration.token`} title=${t("access.devices.pair.copyCommand")} />
+        <p class="devices-pair-ext-note">${t("access.devices.pair.integrationNoCli")}</p>
         <${CopyBlock} text=${`curl -X POST ${origin}/devices/pair \\
   -H 'Content-Type: application/json' \\
-  -d '{"pairingCode":"${code}","kind":"integration"}'`} title="Copy command" />
+  -d '{"pairingCode":"${code}","kind":"integration"}'`} title=${t("access.devices.pair.copyCommand")} />
         <p class="devices-pair-ext-note">${pairResult.accessLevelName
           ? pairResult.repair
-            ? `It comes back on the access level “${pairResult.accessLevelName}”.`
-            : `Its answers use the access level “${pairResult.accessLevelName}”.`
-          : "Its questions are refused until you choose its access level on its card."}</p>
+            ? t("access.devices.pair.integrationRepairLevel", { name: pairResult.accessLevelName })
+            : t("access.devices.pair.integrationNewLevel", { name: pairResult.accessLevelName })
+          : t("access.devices.pair.integrationNoLevel")}</p>
       </div>
     `;
   }
@@ -1113,22 +1120,22 @@ export function PairInstructions({ pairResult, identities, selectedHostIdx, setS
     // portal login can't use.
     return html`
       <div class="devices-pair-snippet">
-        <span class="devices-pair-label">Open the Omnesis portal on the new device and paste the pairing code above into its login screen:</span>
+        <span class="devices-pair-label">${t("access.devices.pair.portalPrompt")}</span>
         <ul class="devices-pair-ext-steps">
-          <li>Portal URL: <${CopyValue} text=${origin} title="Copy portal URL" /></li>
+          <li>${t("access.devices.pair.portalUrlLabel")} <${CopyValue} text=${origin} title=${t("access.devices.pair.copyPortalUrl")} /></li>
         </ul>
-        <p class="devices-pair-ext-note">The portal redeems the code itself into a browser session — nothing to run in a terminal.</p>
+        <p class="devices-pair-ext-note">${t("access.devices.pair.portalNote")}</p>
       </div>
     `;
   }
   return html`
     <div class="devices-pair-snippet">
-      <span class="devices-pair-label">On the new device, run:</span>
-      <${CopyBlock} text=${`omnesis pair ${code} --gateway-url ${origin}`} title="Copy command" />
-      <p class="devices-pair-ext-note">No Omnesis CLI on that device? Redeem the code directly:</p>
+      <span class="devices-pair-label">${t("access.devices.pair.cliPrompt")}</span>
+      <${CopyBlock} text=${`omnesis pair ${code} --gateway-url ${origin}`} title=${t("access.devices.pair.copyCommand")} />
+      <p class="devices-pair-ext-note">${t("access.devices.pair.cliNoCli")}</p>
       <${CopyBlock} text=${`curl -X POST ${origin}/devices/pair \\
   -H 'Content-Type: application/json' \\
-  -d '{"pairingCode":"${code}"}'`} title="Copy command" />
+  -d '{"pairingCode":"${code}"}'`} title=${t("access.devices.pair.copyCommand")} />
     </div>
   `;
 }
@@ -1169,21 +1176,21 @@ function PairPage({
   return html`
     <section class="devices-pair-page" aria-labelledby="pair-page-title">
       <div class="devices-pair-page-header">
-        <button type="button" class="doc-back" onClick=${onClose}>← Back to devices</button>
+        <button type="button" class="doc-back" onClick=${onClose}>${t("access.devices.pair.back")}</button>
         <h2 id="pair-page-title" tabIndex="-1" ref=${headingRef}>
-          ${repairTarget ? `Repair ${repairTarget.name}` : "Pair a new device"}
+          ${repairTarget ? t("access.devices.pair.repairTitle", { name: repairTarget.name }) : t("access.devices.pair.newTitle")}
         </h2>
       </div>
       ${repairTarget && html`
         <p class="devices-pair-label">
           ${repairTarget.kind === "integration"
-            ? `This code is bound to ${repairTarget.name}. Re-pairing keeps its device identity and its access level.`
-            : `This code is bound to ${repairTarget.name}. Re-pairing keeps its device identity, sources, memberships, cursors, and existing data.`}
+            ? t("access.devices.pair.repairIntegrationNote", { name: repairTarget.name })
+            : t("access.devices.pair.repairOtherNote", { name: repairTarget.name })}
         </p>
       `}
       <form class="devices-pair-form" onSubmit=${onPair}>
         ${!repairTarget && html`<fieldset class="devices-kind-picker">
-          <legend>What would you like to pair?</legend>
+          <legend>${t("access.devices.pair.whatToPair")}</legend>
           <div class="devices-kind-grid">
             ${deviceKinds().map((kind) => html`<label key=${kind} class="devices-kind-option">
               <input
@@ -1202,7 +1209,7 @@ function PairPage({
         </fieldset>`}
         ${!repairTarget && isPhoneKind(pairKind) && html`<${PhoneAppInstall} kind=${pairKind} />`}
         ${!repairTarget && pairKind === "integration" && html`<div class="form-group">
-          <label for="pair-name">Name</label>
+          <label for="pair-name">${t("access.devices.pair.nameLabel")}</label>
           <input
             id="pair-name"
             type="text"
@@ -1213,21 +1220,20 @@ function PairPage({
           />
         </div>`}
         ${!repairTarget && pairKind === "integration" && html`<div class="form-group">
-          <label for="pair-level">Access level</label>
+          <label for="pair-level">${t("access.devices.pair.accessLevelLabel")}</label>
           <select id="pair-level" value=${pairLevelId} onChange=${(e) => onPairLevelChange(e.target.value)}>
-            <option value="">Choose later — questions refused until then</option>
+            <option value="">${t("access.devices.pair.chooseLaterOption")}</option>
             ${answerLevels.map((level) => html`<option key=${level.id} value=${level.id}>${level.name}</option>`)}
           </select>
           <p class="devices-muted devices-pair-level-note">
-            An integration reads your data only through its access level: the sources its answers
-            may use and the privacy policy that reviews them.${" "}
-            <a href=${ACCESS_PATH} onClick=${(event) => { event.preventDefault(); navigate(ACCESS_PATH); }}>Manage access levels</a>
+            ${t("access.devices.pair.levelNote")}${" "}
+            <a href=${ACCESS_PATH} onClick=${(event) => { event.preventDefault(); navigate(ACCESS_PATH); }}>${t("access.devices.level.manage")}</a>
           </p>
         </div>`}
         ${pairError && html`<div class="devices-banner error" role="alert">${pairError}</div>`}
         <div class="devices-pair-actions">
           <button type="submit" class="btn-primary" disabled=${pairing}>
-            ${pairing ? "Generating…" : repairTarget ? "Generate repair code" : "Generate pairing code"}
+            ${pairing ? t("access.devices.pair.generating") : repairTarget ? t("access.devices.pair.generateRepair") : t("access.devices.pair.generatePairing")}
           </button>
         </div>
       </form>
@@ -1236,14 +1242,14 @@ function PairPage({
         <div class="devices-pair-result">
           ${isPhoneKind(pairResult.kind)
             ? html`<p class="devices-pair-expiry">
-                This code expires in ${Math.max(0, Math.floor((pairResult.expiresAt - Date.now()) / 1000))}s.
+                ${t("access.devices.pair.phoneExpires", { sec: Math.max(0, Math.floor((pairResult.expiresAt - Date.now()) / 1000)) })}
               </p>`
             : html`<div class="devices-pair-code-row">
-                <span class="devices-pair-label">Pairing code</span>
-                <${CopyValue} text=${pairResult.pairingCode} title="Copy pairing code">
+                <span class="devices-pair-label">${t("access.devices.pair.pairingCodeLabel")}</span>
+                <${CopyValue} text=${pairResult.pairingCode} title=${t("access.devices.qr.copyPairingCode")}>
                   <code class="devices-pair-code">${pairResult.pairingCode}</code>
                 <//>
-                <span class="devices-pair-expiry">expires in ${Math.max(0, Math.floor((pairResult.expiresAt - Date.now()) / 1000))}s</span>
+                <span class="devices-pair-expiry">${t("access.devices.pair.expiresIn", { sec: Math.max(0, Math.floor((pairResult.expiresAt - Date.now()) / 1000)) })}</span>
               </div>`}
           <${PairInstructions}
             pairResult=${pairResult}
@@ -1252,7 +1258,7 @@ function PairPage({
             setSelectedHostIdx=${setSelectedHostIdx}
           />
           <div class="devices-pair-actions">
-            <button type="button" class="btn-secondary" onClick=${onClose}>Done</button>
+            <button type="button" class="btn-secondary" onClick=${onClose}>${t("access.devices.pair.done")}</button>
           </div>
         </div>
       `}
@@ -1569,7 +1575,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
       }
     } catch (e) {
       if (pairRequestGeneration.current === generation) {
-        setPairError(sentence(errorMessage(e, "The pairing code could not be generated.")));
+        setPairError(sentence(errorMessage(e, t("access.devices.pair.generateError"))));
       }
     }
     if (pairRequestGeneration.current === generation) setPairing(false);
@@ -1581,10 +1587,10 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
     const signIn = !device.revokedAt ? deviceSignIn(device.enrollment) : null;
     const choice = { stopTrusting: false };
     setConfirmState({
-      title: `Revoke device "${device.name}"?`,
+      title: t("access.devices.revoke.title", { name: device.name }),
       body: html`<${DeviceRevocationImpact} device=${device} />
         ${signIn && html`<${StopTrustingSignIn} signIn=${signIn} choice=${choice} />`}`,
-      confirmLabel: "Revoke",
+      confirmLabel: t("access.devices.revoke.confirm"),
       destructive: true,
       onConfirm: async () => {
         try {
@@ -1597,7 +1603,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
           try {
             await stopTrustingSignIn(signIn.id);
           } catch (e) {
-            setError(`The device was revoked, but this gateway still trusts its ${signIn.label}. ${e.message || e}`);
+            setError(t("access.devices.revoke.stillTrusts", { label: signIn.label, error: e.message || e }));
           }
         }
         await refresh();
@@ -1611,9 +1617,9 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
 
   function handleWithdrawRelayConsent(device) {
     setConfirmState({
-      title: `Withdraw relay access for "${device.name}"?`,
-      body: "Notifications through the relay stop immediately. The phone can ask you to allow them again later.",
-      confirmLabel: "Withdraw",
+      title: t("access.devices.withdraw.title", { name: device.name }),
+      body: t("access.devices.withdraw.body"),
+      confirmLabel: t("access.devices.withdraw.confirm"),
       destructive: true,
       onConfirm: async () => {
         try {
@@ -1653,15 +1659,15 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
    * the exact transition rather than an unspecified "update".
    */
   function handleUpdateDevice(device) {
-    askToUpdate([device], `Update "${device.name}" to ${updateTarget}?`, "Update");
+    askToUpdate([device], t("access.devices.update.oneTitle", { name: device.name, target: updateTarget }), t("access.devices.update.oneConfirm"));
   }
 
   /** Ask every device the gateway would command and that is behind. */
   function handleUpdateAll(behind) {
     askToUpdate(
       behind,
-      `Update ${behind.length} device${behind.length === 1 ? "" : "s"} to ${updateTarget}?`,
-      "Update all",
+      t(behind.length === 1 ? "access.devices.update.allTitleOne" : "access.devices.update.allTitleMany", { count: behind.length, target: updateTarget }),
+      t("access.devices.update.allConfirm"),
     );
   }
 
@@ -1685,15 +1691,14 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
           ${targets.map(
             (d) =>
               html`<li key=${d.id}>
-                ${d.name}: ${d.version ?? "unknown"} → ${updateTarget}${d.online
+                ${d.name}: ${d.version ?? t("access.devices.update.unknown")} → ${updateTarget}${d.online
                   ? ""
-                  : " (offline — sent on reconnect)"}
+                  : t("access.devices.update.offlineNote")}
               </li>`,
           )}
         </ul>
         <p>
-          Each runs its own <code>omnesis update</code> on its own host and restarts. Devices this
-          gateway does not command are left alone.
+          ${tRich("access.devices.update.body", { cmd: html`<code>omnesis update</code>` })}
         </p>
       `,
       confirmLabel,
@@ -1719,9 +1724,9 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
 
   function handleRevokeToken(id) {
     setConfirmState({
-      title: "Revoke this token?",
-      body: "Any process still using this token will start getting 401s on its next request.",
-      confirmLabel: "Revoke",
+      title: t("access.devices.revokeToken.title"),
+      body: t("access.devices.revokeToken.body"),
+      confirmLabel: t("access.devices.revoke.confirm"),
       destructive: true,
       onConfirm: async () => {
         try { await revokeTokenById(id); await refresh(); }
@@ -1844,23 +1849,23 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
         : html`
           <div class="devices-header">
             <div>
-              <p class="devices-subtitle">Clients authorized to use your gateway.</p>
+              <p class="devices-subtitle">${t("access.devices.subtitle")}</p>
               ${updateTarget && html`
-                <p class="devices-gateway-version">Gateway version <strong>${updateTarget}</strong></p>
+                <p class="devices-gateway-version">${tRich("access.devices.gatewayVersion", { version: html`<strong>${updateTarget}</strong>` })}</p>
               `}
             </div>
             <div class="devices-header-right">
               <div class="devices-summary">
-                <span class="devices-stat"><strong>${devices.length}</strong> device${devices.length === 1 ? "" : "s"}</span>
+                <span class="devices-stat">${tRich(devices.length === 1 ? "access.devices.statDevicesOne" : "access.devices.statDevicesMany", { count: html`<strong>${devices.length}</strong>` })}</span>
                 <span class="devices-stat-sep">·</span>
-                <span class="devices-stat"><span class="devices-online-dot"></span>${liveCount} live connection${liveCount === 1 ? "" : "s"}</span>
+                <span class="devices-stat"><span class="devices-online-dot"></span>${t(liveCount === 1 ? "access.devices.statLiveOne" : "access.devices.statLiveMany", { count: liveCount })}</span>
                 ${revokedTotal > 0 && html`
                   <span class="devices-stat-sep">·</span>
                   <span class=${`devices-stat ${needsPairingTotal > 0 ? "needs-pairing" : ""}`}
                     title=${needsPairingTotal > 0
-                      ? "Revoked devices that still host sources need a repair code before they can sync again."
-                      : "Revoked devices keep their row, their sources and their data."}>
-                    ${revokedTotal} revoked${needsPairingTotal > 0 ? ` (${needsPairingTotal} awaiting repair)` : ""}
+                      ? t("access.devices.statRevokedTitleNeedsRepair")
+                      : t("access.devices.statRevokedTitle")}>
+                    ${t("access.devices.statRevoked", { count: revokedTotal })}${needsPairingTotal > 0 ? t("access.devices.statAwaitingRepair", { count: needsPairingTotal }) : ""}
                   </span>
                 `}
               </div>
@@ -1868,22 +1873,22 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
                 class="btn-secondary"
                 disabled=${loading || doctorRequesting}
                 onClick=${() => handleRunHealth()}
-              >${doctorRequesting ? "Requesting…" : "Run health checks"}</button>
+              >${doctorRequesting ? t("access.devices.health.requesting") : t("access.devices.runHealthChecks")}</button>
               ${behindDevices.length > 0 && html`
                 <button
                   class="btn-secondary"
-                  title=${`Tell every device this gateway commands to update itself to ${updateTarget}.`}
+                  title=${t("access.devices.updateAllTitle", { target: updateTarget })}
                   onClick=${() => handleUpdateAll(behindDevices)}
-                >Update all (${behindDevices.length})</button>
+                >${t("access.devices.updateAllBtn", { count: behindDevices.length })}</button>
               `}
-              <button class="btn-primary devices-pair-btn" onClick=${openPairPage}>Pair device</button>
+              <button class="btn-primary devices-pair-btn" onClick=${openPairPage}>${t("access.devices.pairDeviceBtn")}</button>
             </div>
           </div>
 
           <${WaitingDevices} tailscaleEmbed=${tailscaleEmbed} />
           ${error && html`<div class="devices-banner error" role="alert">
             <span>${error}</span>
-            <button type="button" class="btn-secondary" onClick=${() => refresh()}>Try again</button>
+            <button type="button" class="btn-secondary" onClick=${() => refresh()}>${t("access.devices.tryAgain")}</button>
           </div>`}
           ${doctorError && html`<div class="devices-banner error">${doctorError}</div>`}
           ${showHealthProgress && !doctorError && html`
@@ -1891,26 +1896,26 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
           `}
 
           ${loading
-            ? html`<div class="devices-empty">Loading…</div>`
+            ? html`<div class="devices-empty">${t("access.devices.loading")}</div>`
             : devices.length === 0
               ? html`<div class="devices-empty">
-                  No devices paired yet.
-                  <button class="btn-tiny" onClick=${openPairPage}>Pair your first device</button>
+                  ${t("access.devices.empty")}
+                  <button class="btn-tiny" onClick=${openPairPage}>${t("access.devices.pairFirstBtn")}</button>
                 </div>`
               : html`
                 <div class="devices-groups">
                   ${thisDevice && html`
                     <section class="devices-group">
-                      <h2 class="devices-group-title">This device</h2>
+                      <h2 class="devices-group-title">${t("access.devices.groupThis")}</h2>
                       <div class="devices-cards">${renderCard(thisDevice)}</div>
                     </section>
                   `}
                   <section class="devices-group">
                     <h2 class="devices-group-title">
-                      Live connections ${live.length > 0 ? html`<span class="devices-count">${live.length}</span>` : null}
+                      ${t("access.devices.groupLive")} ${live.length > 0 ? html`<span class="devices-count">${live.length}</span>` : null}
                     </h2>
                     ${live.length === 0
-                      ? html`<div class="devices-muted devices-group-empty">No other live connections right now.</div>`
+                      ? html`<div class="devices-muted devices-group-empty">${t("access.devices.groupLiveEmpty")}</div>`
                       : html`<div class="devices-cards">${live.map(renderCard)}</div>`}
                   </section>
                   ${other.length > 0 && html`
@@ -1921,7 +1926,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
                         onClick=${() => setShowOther((v) => !v)}
                       >
                         <span class="devices-card-chevron" aria-hidden="true">${showOther ? "▾" : "▸"}</span>
-                        Other devices <span class="devices-count">${other.length}</span>
+                        ${t("access.devices.groupOther")} <span class="devices-count">${other.length}</span>
                       </button>
                       ${showOther && html`<div class="devices-cards">${other.map(renderCard)}</div>`}
                     </section>
@@ -1942,7 +1947,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
           ${confirmState?.body}
           ${confirmState?.error && html`<div class="devices-banner error" role="alert">${confirmState.error}</div>`}
         `}
-        confirmLabel=${confirmState?.pending ? "Working…" : confirmState?.confirmLabel}
+        confirmLabel=${confirmState?.pending ? t("access.devices.working") : confirmState?.confirmLabel}
         confirmDisabled=${!!confirmState?.pending}
         cancelDisabled=${!!confirmState?.pending}
         destructive=${!!confirmState?.destructive}
@@ -1958,7 +1963,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
             setConfirmState((state) => ({
               ...state,
               pending: false,
-              error: sentence(errorMessage(err, "The action could not be completed.")),
+              error: sentence(errorMessage(err, t("access.devices.actionFailed"))),
             }));
           } finally {
             confirmPending.current = false;

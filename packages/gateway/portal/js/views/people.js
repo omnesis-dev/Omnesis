@@ -25,6 +25,7 @@ import { cursorPageBoundaryState, LoadMore } from "../components/load-more.js";
 import { PeopleBubbles } from "../components/people-bubbles.js";
 import { TabBar } from "../components/tab-bar.js";
 import { sourceIcon, sourceLabel, timeAgo } from "../lib/format.js";
+import { t, tRich } from "../lib/i18n.js";
 import { navigate, replaceUrl } from "../lib/router.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 import { MergeRulesView } from "./merge-rules.js";
@@ -91,8 +92,8 @@ function SelfCandidateBanner({ candidate, onDismiss }) {
   if (state === "saved") {
     return html`
       <div class="people-self-candidate saved">
-        <span>✓ Saved <strong>${candidate.email}</strong> as you — restart the gateway to apply.</span>
-        <button class="btn-tiny" onClick=${onDismiss}>dismiss</button>
+        <span>${t("content.people.selfSavedPrefix")}<strong>${candidate.email}</strong>${t("content.people.selfSavedSuffix")}</span>
+        <button class="btn-tiny" onClick=${onDismiss}>${t("content.people.dismissLower")}</button>
       </div>
     `;
   }
@@ -100,13 +101,13 @@ function SelfCandidateBanner({ candidate, onDismiss }) {
   return html`
     <div class="people-self-candidate">
       <span class="people-self-candidate-msg">
-        Is <strong>${candidate.email}</strong> you? Setting it lets your own messages attribute to you and makes <code>from:me</code> work.
+        ${tRich("content.people.selfPrompt", { email: html`<strong>${candidate.email}</strong>`, fromMe: html`<code>from:me</code>` })}
       </span>
       <div class="people-self-candidate-actions">
         <button class="btn-primary btn-tiny" disabled=${state === "saving"} onClick=${setAsMe}>
-          ${state === "saving" ? "Saving…" : "Set as me"}
+          ${state === "saving" ? t("content.people.saving") : t("content.people.setAsMe")}
         </button>
-        <button class="btn-tiny" onClick=${onDismiss}>Dismiss</button>
+        <button class="btn-tiny" onClick=${onDismiss}>${t("content.people.dismiss")}</button>
       </div>
       ${error && html`<span class="people-self-candidate-error">${error}</span>`}
     </div>
@@ -198,8 +199,8 @@ function PersonList({ initialQuery = "" }) {
           ref=${inputRef}
           class="search-input"
           type="text"
-          placeholder="Search people…"
-          aria-label="Search people"
+          placeholder=${t("content.people.searchPlaceholder")}
+          aria-label=${t("content.people.searchAria")}
           value=${query}
           onInput=${handleInput}
         />
@@ -211,32 +212,32 @@ function PersonList({ initialQuery = "" }) {
 
       ${stats && html`
         <div class="people-stats-bar">
-          <span>${stats.totalPeople} people</span>
-          <span>${stats.totalAliases} aliases</span>
-          <span>${stats.totalLinks} document links</span>
-          ${stats.selfDetected ? html`<span class="people-self-badge">Self detected</span>` : ""}
+          <span>${t("content.people.statsPeople", { count: stats.totalPeople })}</span>
+          <span>${t("content.people.statsAliases", { count: stats.totalAliases })}</span>
+          <span>${t("content.people.statsLinks", { count: stats.totalLinks })}</span>
+          ${stats.selfDetected ? html`<span class="people-self-badge">${t("content.people.selfDetected")}</span>` : ""}
         </div>
       `}
 
-      ${peoplePage.loading && html`<${Loading} label="Loading people…" />`}
-      ${peoplePage.error && html`<${PageState} title="Couldn't load people" message="Check the connection to your gateway and try again. Your search is kept here." error=${peoplePage.error} onRetry=${peoplePage.reload} />`}
+      ${peoplePage.loading && html`<${Loading} label=${t("content.people.loadingPeople")} />`}
+      ${peoplePage.error && html`<${PageState} title=${t("content.people.loadErrorTitle")} message=${t("content.people.loadErrorMessage")} error=${peoplePage.error} onRetry=${peoplePage.reload} />`}
 
       ${!peoplePage.loading && !peoplePage.error && filtered.length === 0 && html`
         <div class="pc-empty-state">
           <div class="pc-empty-state-icon">∅</div>
-          <div class="pc-empty-state-title">No people found</div>
+          <div class="pc-empty-state-title">${t("content.people.noPeopleTitle")}</div>
           <div class="pc-empty-state-body">
-            ${query ? "Try a different search term." : "No people have been extracted yet. Start by adding a source on the Sources tab."}
+            ${query ? t("content.people.noPeopleSearch") : t("content.people.noPeopleEmpty")}
           </div>
         </div>
       `}
 
       ${!peoplePage.loading && filtered.length > 0 && html`
-        <div class="results-count" role="status">${filtered.length} result${filtered.length !== 1 ? "s" : ""} loaded</div>
+        <div class="results-count" role="status">${filtered.length === 1 ? t("content.people.resultsLoadedOne", { count: filtered.length }) : t("content.people.resultsLoadedMany", { count: filtered.length })}</div>
 
         ${self && !isSearching && html`
           <div class="pc-page-section-h">
-            <span>You</span>
+            <span>${t("content.people.sectionYou")}</span>
             <span class="pc-page-section-h-rule"></span>
           </div>
           <div class="pc-featured-grid">
@@ -246,9 +247,9 @@ function PersonList({ initialQuery = "" }) {
 
         ${featured.length > 0 && html`
           <div class="pc-page-section-h">
-            <span>Top contacts</span>
+            <span>${t("content.people.sectionTopContacts")}</span>
             <span class="pc-page-section-h-rule"></span>
-            <span style="font-size:10px;color:var(--text-muted);text-transform:none;letter-spacing:normal;">by interaction score</span>
+            <span style="font-size:10px;color:var(--text-muted);text-transform:none;letter-spacing:normal;">${t("content.people.byInteractionScore")}</span>
           </div>
           <div class="pc-featured-grid">
             ${featured.map((p) => renderFeaturedPersonCard(p))}
@@ -258,9 +259,9 @@ function PersonList({ initialQuery = "" }) {
         ${rest.length > 0 && html`
           ${!isSearching && html`
             <div class="pc-page-section-h">
-              <span>Everyone</span>
+              <span>${t("content.people.sectionEveryone")}</span>
               <span class="pc-page-section-h-rule"></span>
-              <span style="font-size:10px;color:var(--text-muted);text-transform:none;letter-spacing:normal;">${rest.length} more</span>
+              <span style="font-size:10px;color:var(--text-muted);text-transform:none;letter-spacing:normal;">${t("content.people.moreCount", { count: rest.length })}</span>
             </div>
           `}
           <div style="display:flex;flex-direction:column;gap:4px;">
@@ -272,7 +273,7 @@ function PersonList({ initialQuery = "" }) {
           loading=${peoplePage.loadingMore}
           error=${peoplePage.loadMoreError}
           onLoadMore=${peoplePage.loadMore}
-          label="Load more people"
+          label=${t("content.people.loadMorePeople")}
         />
       `}
     </div>
@@ -413,7 +414,7 @@ function PersonDetail({ id }) {
       // page renders merged state, poll until it changes (the unmerge
       // lands within a couple of seconds); a dormant rule changes no
       // person state, so just reload after a beat.
-      setApplying("Updating merge state…");
+      setApplying(t("content.people.updatingMergeState"));
       if (person?.mergedInto || (person?.mergedFrom?.length ?? 0) > 0) {
         await waitForPersonChange(id, personMergeSignature(person), { isStale });
       } else {
@@ -425,7 +426,7 @@ function PersonDetail({ id }) {
     } catch (err) {
       if (isStale()) return;
       setApplying(null);
-      setRuleAlert(`Failed to delete rule: ${err.message}`);
+      setRuleAlert(t("content.people.deleteRuleFailed", { error: err.message }));
     }
   }
 
@@ -465,9 +466,9 @@ function PersonDetail({ id }) {
     }
   }
 
-  if (loading) return html`<${Loading} label="Loading person…" />`;
-  if (error) return html`<${PageState} title=${error.status === 404 ? "Person not found" : "Couldn't load this person"} message=${error.status === 404 ? "This person may have been removed or merged. Return to People to find the current entry." : "Check the connection to your gateway and try again."} error=${error} onRetry=${() => setReloadNonce((n) => n + 1)} action=${html`<a class="btn-secondary" href="/portal/people">Back to People</a>`} />`;
-  if (!person) return html`<${PageState} title="Person not found" message="Return to People to find the current entry." action=${html`<a class="btn-secondary" href="/portal/people">Back to People</a>`} />`;
+  if (loading) return html`<${Loading} label=${t("content.people.loadingPerson")} />`;
+  if (error) return html`<${PageState} title=${error.status === 404 ? t("content.people.personNotFound") : t("content.people.personLoadError")} message=${error.status === 404 ? t("content.people.personNotFoundMsg") : t("content.people.personLoadErrorMsg")} error=${error} onRetry=${() => setReloadNonce((n) => n + 1)} action=${html`<a class="btn-secondary" href="/portal/people">${t("content.people.backToPeopleBtn")}</a>`} />`;
+  if (!person) return html`<${PageState} title=${t("content.people.personNotFound")} message=${t("content.people.returnToPeopleMsg")} action=${html`<a class="btn-secondary" href="/portal/people">${t("content.people.backToPeopleBtn")}</a>`} />`;
 
   // Loser pages render a banner pointing at the canonical instead of
   // the "Merge with..." button. The portal getPerson API does NOT
@@ -501,7 +502,7 @@ function PersonDetail({ id }) {
 
   return html`
     <div>
-      <a class="doc-back" href="/portal/people" onClick=${goBack}>\u2190 Back to People</a>
+      <a class="doc-back" href="/portal/people" onClick=${goBack}>${t("content.people.backToPeopleLink")}</a>
 
       ${applying && html`
         <div class="loading"><span class="spinner"></span> ${applying}</div>
@@ -512,13 +513,13 @@ function PersonDetail({ id }) {
         <div class="person-detail-header-body">
           <h1 class="person-detail-name">
             ${person.canonicalName}
-            ${person.isSelf ? html`<span class="people-self-tag">(self)</span>` : ""}
+            ${person.isSelf ? html`<span class="people-self-tag">${t("content.people.selfTag")}</span>` : ""}
           </h1>
           <div class="person-detail-meta">
             ${renderSourceStripFromIds(allSourceIds)}
             <span>${person.source}</span>
-            ${person.firstSeen ? html`<span>· first seen ${timeAgo(person.firstSeen)}</span>` : ""}
-            ${person.lastSeen ? html`<span>· last seen ${timeAgo(person.lastSeen)}</span>` : ""}
+            ${person.firstSeen ? html`<span>${t("content.people.firstSeen", { ago: timeAgo(person.firstSeen) })}</span>` : ""}
+            ${person.lastSeen ? html`<span>${t("content.people.lastSeen", { ago: timeAgo(person.lastSeen) })}</span>` : ""}
           </div>
         </div>
         ${!isLoser && html`
@@ -526,7 +527,7 @@ function PersonDetail({ id }) {
             class="sql-run-btn person-detail-merge-btn"
             onClick=${() => setShowMergePicker(true)}
           >
-            Merge with...
+            ${t("content.people.mergeWith")}
           </button>
         `}
       </div>
@@ -536,8 +537,8 @@ function PersonDetail({ id }) {
           <div class="meta-enriched-title">
             ${OmnesisSparkle}
             <span>${person.isSelf
-              ? "Profile"
-              : `What Omnesis has learned about ${person.canonicalName || "this person"}`}</span>
+              ? t("content.people.profileHeading")
+              : t("content.people.learnedAbout", { name: person.canonicalName || t("content.people.thisPerson") })}</span>
           </div>
           <${AnnotationList} annotations=${annotationPage.items} store="person" />
           <${LoadMore}
@@ -545,7 +546,7 @@ function PersonDetail({ id }) {
             loading=${annotationBoundary.loading}
             error=${annotationBoundary.error}
             onLoadMore=${annotationBoundary.onLoadMore}
-            label="Load more observations"
+            label=${t("content.people.loadMoreObservations")}
           />
         </div>
       `}
@@ -555,27 +556,26 @@ function PersonDetail({ id }) {
           <div class="person-merged-banner-icon">⤴</div>
           <div class="person-merged-banner-body">
             <div class="person-merged-banner-title">
-              This identity has been merged into${" "}
-              <a
+              ${t("content.people.mergedIntoPrefix")}<a
                 href="/portal/people/${encodeURIComponent(person.mergedInto)}"
                 onClick=${(e) => { e.preventDefault(); navigate(`/portal/people/${encodeURIComponent(person.mergedInto)}`); }}
               >${person.mergedIntoCanonicalName ?? person.mergedInto}</a>.
             </div>
             <div class="person-merged-banner-body-text">
-              You're seeing this row's pre-merge state — its own aliases and the documents that surfaced them. Edge counts and interaction scores are aggregated on the canonical.
+              ${t("content.people.mergedBannerNote")}
             </div>
             ${mergeRules.length > 0 && html`
               <div class="person-merged-banner-rules">
-                ${mergeRules.length === 1 ? "Caused by rule:" : `Caused by ${mergeRules.length} rules:`}
+                ${mergeRules.length === 1 ? t("content.people.causedByOne") : t("content.people.causedByMany", { count: mergeRules.length })}
                 ${mergeRules.map((rule) => html`
                   <span class="person-merged-banner-rule" key=${rule.id}>
                     <code>(${rule.sideA.aliasType}=${rule.sideA.alias}) ↔ (${rule.sideB.aliasType}=${rule.sideB.alias})</code>
                     <button
                       class="sql-run-btn person-merged-banner-rule-action"
                       onClick=${() => handleDeleteRule(rule.id)}
-                      title=${rule.kind === "system" ? "Veto this auto-detected merge" : "Remove this user-issued merge"}
+                      title=${rule.kind === "system" ? t("content.people.vetoTitle") : t("content.people.removeTitle")}
                     >
-                      ${rule.kind === "system" ? "Veto" : "Remove"}
+                      ${rule.kind === "system" ? t("content.people.vetoBtn") : t("content.people.removeBtn")}
                     </button>
                   </span>
                 `)}
@@ -588,10 +588,10 @@ function PersonDetail({ id }) {
       ${person.mergedFrom && person.mergedFrom.length > 0 && html`
         <div class="meta-panel meta-panel--mb-lg">
           <div class="meta-panel-title">
-            ${person.mergedFrom.length} ${person.mergedFrom.length === 1 ? "person" : "people"} merged into this canonical
+            ${person.mergedFrom.length === 1 ? t("content.people.mergedFromCountOne", { count: person.mergedFrom.length }) : t("content.people.mergedFromCountMany", { count: person.mergedFrom.length })}
           </div>
           <div class="meta-panel-sub">
-            Their aliases, documents, and edge counts have been rolled up.
+            ${t("content.people.mergedFromSub")}
           </div>
           <div class="merge-loser-list">
             ${person.mergedFrom.map((mp) => html`
@@ -604,7 +604,7 @@ function PersonDetail({ id }) {
                 ${renderAvatar(mp.canonicalName, "sm")}
                 <span class="merged-from-link">${mp.canonicalName}</span>
                 ${(mp.sourceIds && mp.sourceIds.length > 0) && renderSourceStripFromIds(mp.sourceIds)}
-                ${mp.appliedAt ? html`<span class="merged-from-when">merged ${timeAgo(mp.appliedAt)}</span>` : ""}
+                ${mp.appliedAt ? html`<span class="merged-from-when">${t("content.people.mergedAgo", { ago: timeAgo(mp.appliedAt) })}</span>` : ""}
               </a>
             `)}
           </div>
@@ -613,9 +613,9 @@ function PersonDetail({ id }) {
 
       ${!isLoser && mergeRules.length > 0 && person.mergedFrom?.length === 0 && html`
         <div class="meta-panel meta-panel--mb-lg">
-          <div class="meta-panel-title">Merge rules touching this person</div>
+          <div class="meta-panel-title">${t("content.people.dormantRulesTitle")}</div>
           <div class="meta-panel-sub--dim">
-            Rules reference this person's aliases but no other person currently matches the other side (dormant).
+            ${t("content.people.dormantRulesSub")}
           </div>
           <div class="people-alias-list">
             ${mergeRules.map((rule) => html`
@@ -626,9 +626,9 @@ function PersonDetail({ id }) {
                 <button
                   class="sql-run-btn merge-rule-action"
                   onClick=${() => handleDeleteRule(rule.id)}
-                  title=${rule.kind === "system" ? "Veto this auto-detected merge" : "Remove this user-issued merge"}
+                  title=${rule.kind === "system" ? t("content.people.vetoTitle") : t("content.people.removeTitle")}
                 >
-                  ${rule.kind === "system" ? "Veto" : "Remove"}
+                  ${rule.kind === "system" ? t("content.people.vetoBtn") : t("content.people.removeBtn")}
                 </button>
               </span>
             `)}
@@ -640,7 +640,7 @@ function PersonDetail({ id }) {
         loading=${mergeRuleBoundary.loading}
         error=${mergeRuleBoundary.error}
         onLoadMore=${mergeRuleBoundary.onLoadMore}
-        label="Load more merge rules"
+        label=${t("content.mergeRules.loadMore")}
       />
 
       ${showMergePicker && html`
@@ -652,15 +652,13 @@ function PersonDetail({ id }) {
             const isStale = () => currentIdRef.current !== forId;
             setShowMergePicker(false);
             mergeRulePage.reload();
-            setApplying("Applying merge…");
+            setApplying(t("content.people.applyingMerge"));
             const landed = await waitForMergeApplied(id, otherPersonId, { isStale });
             if (isStale()) return;
             setApplying(null);
             setReloadNonce((n) => n + 1);
             if (!landed) {
-              setApplyNotice(
-                "The merge rule was recorded, but the merge hasn't materialized yet. It should land shortly — refresh the page to check.",
-              );
+              setApplyNotice(t("content.people.mergeNotMaterialized"));
             }
           }}
         />
@@ -668,32 +666,32 @@ function PersonDetail({ id }) {
 
       ${(person.aliases || []).length > 0 && html`
         <div class="meta-panel" style="margin-bottom: 24px;">
-          <div class="meta-panel-title">Aliases</div>
+          <div class="meta-panel-title">${t("content.people.aliasesHeading")}</div>
           ${renderAliasChips(person.aliases)}
         </div>
       `}
 
       ${formatScore(person.interactionScoreRecent) !== null && html`
         <div class="meta-panel" style="margin-bottom: 24px;">
-          <div class="meta-panel-title">Interaction</div>
+          <div class="meta-panel-title">${t("content.people.interactionHeading")}</div>
           <div class="people-alias-list">
             <span class="people-alias-pill">
-              <span class="people-alias-type">recent:</span>
-              in ${formatScore(person.inboundScoreRecent) ?? "0"} \u00B7
-              out ${formatScore(person.outboundScoreRecent) ?? "0"} \u00B7
-              score ${formatScore(person.interactionScoreRecent)}
+              <span class="people-alias-type">${t("content.people.recentLabel")}</span>
+              ${t("content.people.scoreIn")}${formatScore(person.inboundScoreRecent) ?? "0"} \u00B7
+              ${t("content.people.scoreOut")}${formatScore(person.outboundScoreRecent) ?? "0"} \u00B7
+              ${t("content.people.scoreLabel")}${formatScore(person.interactionScoreRecent)}
             </span>
             ${formatScore(person.interactionScore) !== null && html`
               <span class="people-alias-pill">
-                <span class="people-alias-type">lifetime:</span>
-                in ${formatScore(person.inboundScore) ?? "0"} \u00B7
-                out ${formatScore(person.outboundScore) ?? "0"} \u00B7
-                score ${formatScore(person.interactionScore)}
+                <span class="people-alias-type">${t("content.people.lifetimeLabel")}</span>
+                ${t("content.people.scoreIn")}${formatScore(person.inboundScore) ?? "0"} \u00B7
+                ${t("content.people.scoreOut")}${formatScore(person.outboundScore) ?? "0"} \u00B7
+                ${t("content.people.scoreLabel")}${formatScore(person.interactionScore)}
               </span>
             `}
             <span class="people-alias-pill">
-              <span class="people-alias-type">edges:</span>
-              ${person.inboundCount} in / ${person.outboundCount} out
+              <span class="people-alias-type">${t("content.people.edgesLabel")}</span>
+              ${t("content.people.edgesInOut", { inbound: person.inboundCount, outbound: person.outboundCount })}
             </span>
           </div>
         </div>
@@ -724,14 +722,14 @@ function PersonDetail({ id }) {
         });
         return html`
           <div class="meta-panel-title" style="margin-bottom: 12px;">
-            Documents (${visibleDocs.length}${visibleDocs.length !== documents.length ? ` of ${documents.length}` : ""})
+            ${t("content.people.documentsHeading", { shown: visibleDocs.length, ofTotal: visibleDocs.length !== documents.length ? t("content.people.ofTotal", { total: documents.length }) : "" })}
           </div>
 
           ${(sourceList.length > 0 || roleList.length > 0) && html`
             <div class="people-filter-bar">
               ${sourceList.length > 0 && html`
                 <div class="people-filter-row">
-                  <span class="people-filter-label">Sources</span>
+                  <span class="people-filter-label">${t("content.people.filterSources")}</span>
                   <div class="people-filter-pills">
                     ${sourceList.map((sid) => {
                       const active = !disabledSources.has(sid);
@@ -740,7 +738,7 @@ function PersonDetail({ id }) {
                           key=${sid}
                           class="people-filter-pill ${active ? "active" : "inactive"}"
                           onClick=${() => toggleDisabled(setDisabledSources, sid)}
-                          title=${active ? "Click to hide this source" : "Click to show this source"}
+                          title=${active ? t("content.people.hideSource") : t("content.people.showSource")}
                         >
                           <span class="people-filter-pill-icon">${sourceIcon(sid, { size: 12 })}</span>
                           ${sourceLabel(sid)}
@@ -752,7 +750,7 @@ function PersonDetail({ id }) {
               `}
               ${roleList.length > 0 && html`
                 <div class="people-filter-row">
-                  <span class="people-filter-label">Relationship</span>
+                  <span class="people-filter-label">${t("content.people.filterRelationship")}</span>
                   <div class="people-filter-pills">
                     ${roleList.map((role) => {
                       const active = !disabledRoles.has(role);
@@ -761,7 +759,7 @@ function PersonDetail({ id }) {
                           key=${role}
                           class="people-filter-pill ${active ? "active" : "inactive"}"
                           onClick=${() => toggleDisabled(setDisabledRoles, role)}
-                          title=${active ? "Click to hide this relationship" : "Click to show this relationship"}
+                          title=${active ? t("content.people.hideRelationship") : t("content.people.showRelationship")}
                         >
                           ${role}
                         </button>
@@ -775,19 +773,19 @@ function PersonDetail({ id }) {
 
           ${documents.length === 0 && documentPage.loading && html`
             <div class="loading" style="padding: 20px;">
-              <span class="spinner"></span> Loading documents...
+              <span class="spinner"></span> ${t("content.people.loadingDocuments")}
             </div>
           `}
 
           ${documents.length === 0 && documentPage.loaded && html`
             <div class="empty-state" style="padding: 20px;">
-              <p>No documents linked to this person.</p>
+              <p>${t("content.people.noDocsLinked")}</p>
             </div>
           `}
 
           ${documents.length > 0 && visibleDocs.length === 0 && html`
             <div class="empty-state" style="padding: 20px;">
-              <p>No documents match the active filters.</p>
+              <p>${t("content.people.noDocsMatchFilters")}</p>
             </div>
           `}
 
@@ -812,7 +810,7 @@ function PersonDetail({ id }) {
                 >
                   <span class="people-doc-icon">${sourceIcon(doc.source_id)}</span>
                   <div class="people-doc-info">
-                    <span class="people-doc-title">${doc.title || "Untitled"}</span>
+                    <span class="people-doc-title">${doc.title || t("content.document.untitled")}</span>
                     <span class="people-doc-meta">
                       ${sourceLabel(doc.source_id)}
                       ${meta.documentType ? ` \u00B7 ${meta.documentType}` : ""}
@@ -840,32 +838,32 @@ function PersonDetail({ id }) {
         loading=${documentPage.loading || documentPage.loadingMore}
         error=${documentPage.loadMoreError ?? documentPage.error}
         onLoadMore=${documentPage.error ? documentPage.reload : documentPage.loadMore}
-        label="Load more documents"
-        loadingLabel="Loading documents…"
+        label=${t("content.people.loadMoreDocuments")}
+        loadingLabel=${t("content.people.loadingDocsEllipsis")}
       />
       <${ConfirmModal}
         open=${confirmDeleteRule !== null}
-        title="Permanently delete this merge rule?"
-        body="People merged via it will be unmerged within a few seconds."
-        confirmLabel="Delete"
+        title=${t("content.people.deleteRuleTitle")}
+        body=${t("content.people.deleteRuleBody")}
+        confirmLabel=${t("content.document.deleteBtn")}
         destructive=${true}
         onCancel=${() => setConfirmDeleteRule(null)}
         onConfirm=${performDeleteRule}
       />
       <${ConfirmModal}
         open=${!!applyNotice}
-        title="Merge recorded — still applying"
+        title=${t("content.people.mergeStillApplyingTitle")}
         body=${applyNotice ?? ""}
-        confirmLabel="OK"
+        confirmLabel=${t("content.mergeRules.ok")}
         hideCancel=${true}
         onCancel=${() => setApplyNotice(null)}
         onConfirm=${() => setApplyNotice(null)}
       />
       <${ConfirmModal}
         open=${!!ruleAlert}
-        title="Couldn't delete the merge rule"
+        title=${t("content.people.deleteRuleErrorTitle")}
         body=${ruleAlert ?? ""}
-        confirmLabel="OK"
+        confirmLabel=${t("content.mergeRules.ok")}
         hideCancel=${true}
         onCancel=${() => setRuleAlert(null)}
         onConfirm=${() => setRuleAlert(null)}
@@ -1023,7 +1021,7 @@ function MergePicker({ person, onClose, onMerged }) {
       const sideB = sideBPreview;
       if (!sideA || !sideB) {
         throw new Error(
-          `Cannot create merge rule — ${!sideA ? "this person" : "target person"} has no usable aliases (need at least an email, phone, LID, or name).`,
+          t("content.people.noUsableAliases", { side: !sideA ? t("content.people.sideThisPerson") : t("content.people.sideTargetPerson") }),
         );
       }
       // `created: false` (rule already active) is fine — the parent's
@@ -1046,19 +1044,19 @@ function MergePicker({ person, onClose, onMerged }) {
   return html`
     <div class="meta-panel meta-panel--mb-lg merge-picker">
       <div class="merge-picker-head">
-        <span>Merge ${person.canonicalName} with...</span>
-        <button class="btn-secondary merge-picker-cancel" onClick=${onClose}>Cancel</button>
+        <span>${t("content.people.mergePickerTitle", { name: person.canonicalName })}</span>
+        <button class="btn-secondary merge-picker-cancel" onClick=${onClose}>${t("content.memberPicker.cancel")}</button>
       </div>
       <input
         class="search-input merge-picker-search"
         type="text"
-        placeholder="Search for the other person..."
-        aria-label="Search for the other person to merge with"
+        placeholder=${t("content.people.mergePickerSearchPlaceholder")}
+        aria-label=${t("content.people.mergePickerSearchAria")}
         value=${query}
         onInput=${(e) => handleSearch(e.target.value)}
         autofocus
       />
-      ${searching && html`<div class="loading"><span class="spinner"></span> Searching...</div>`}
+      ${searching && html`<div class="loading"><span class="spinner"></span> ${t("content.people.searching")}</div>`}
       ${results.length > 0 && html`
         <div class="merge-picker-results">
           ${results.map((r) => html`
@@ -1074,7 +1072,7 @@ function MergePicker({ person, onClose, onMerged }) {
                 <span class="merge-picker-result-name">${r.canonicalName}</span>
                 <span class="merge-picker-result-meta">
                   ${renderSourceStripFromIds(r.sourceIds ?? [])}
-                  <span>${r.documentCount ?? 0} doc${r.documentCount !== 1 ? "s" : ""} · ${r.aliasCount ?? 0} alias${r.aliasCount !== 1 ? "es" : ""}</span>
+                  <span>${(r.documentCount ?? 0) === 1 ? t("content.personCard.docOne", { count: r.documentCount ?? 0 }) : t("content.personCard.docMany", { count: r.documentCount ?? 0 })} · ${(r.aliasCount ?? 0) === 1 ? t("content.personCard.aliasOne", { count: r.aliasCount ?? 0 }) : t("content.personCard.aliasMany", { count: r.aliasCount ?? 0 })}</span>
                 </span>
               </span>
               <span class="merge-picker-result-check" aria-hidden="true">${selected?.id === r.id ? "✓" : ""}</span>
@@ -1085,17 +1083,17 @@ function MergePicker({ person, onClose, onMerged }) {
       ${selected && html`
         <div class="merge-picker-detail">
           <div class="merge-picker-selected-label">
-            Selected: <strong>${selected.canonicalName}</strong>
+            ${t("content.people.selectedPrefix")}<strong>${selected.canonicalName}</strong>
           </div>
           ${selectedDetail && renderAliasChips(selectedDetail.aliases)}
 
           ${selectedDetailError && html`<div class="sql-error">${selectedDetailError}</div>`}
           ${!selectedDetail && !selectedDetailError && html`
-            <div class="loading merge-picker-loading-inline"><span class="spinner"></span> Resolving aliases...</div>
+            <div class="loading merge-picker-loading-inline"><span class="spinner"></span> ${t("content.people.resolvingAliases")}</div>
           `}
           ${selectedDetail && html`
             <div class="merge-picker-rule-preview">
-              <div class="merge-picker-rule-preview-label">Will create rule:</div>
+              <div class="merge-picker-rule-preview-label">${t("content.people.willCreateRule")}</div>
               <div class="merge-picker-rule-preview-tuple">
                 <span class=${sideAPreview?.fallback ? "merge-picker-rule-warn--fallback" : ""}>(${sideAPreview ? `${sideAPreview.aliasType}=${sideAPreview.alias}` : "??"})</span>
                 ${" \u2194 "}
@@ -1103,15 +1101,13 @@ function MergePicker({ person, onClose, onMerged }) {
               </div>
               ${(sideAPreview?.fallback || sideBPreview?.fallback) && html`
                 <div class="merge-picker-rule-warn">
-                  ⚠ Falling back to canonical_name as a name alias on one side — that side has no email / phone / LID alias to match on.
-                  Name matches are weaker (case-insensitive string equality on the display name).
+                  ${t("content.people.fallbackAliasWarn")}
                 </div>
               `}
               ${sideAPreview && sideBPreview &&
                 sideAPreview.aliasType === "name" && sideBPreview.aliasType === "name" && html`
                 <div class="merge-picker-rule-warn">
-                  ⚠ Both sides match on name only. Consider whether the names are unambiguous —
-                  the rule will merge ANY two people whose name matches case-insensitively.
+                  ${t("content.people.bothNameAliasWarn")}
                 </div>
               `}
             </div>
@@ -1124,7 +1120,7 @@ function MergePicker({ person, onClose, onMerged }) {
               checked=${winnerSide === "a"}
               onChange=${() => setWinnerSide("a")}
             />
-            Keep <strong>${person.canonicalName}</strong> as canonical
+            ${t("content.people.keepCanonicalPrefix")}<strong>${person.canonicalName}</strong>${t("content.people.keepCanonicalSuffix")}
           </label>
           <label class="merge-picker-radio">
             <input
@@ -1133,13 +1129,13 @@ function MergePicker({ person, onClose, onMerged }) {
               checked=${winnerSide === "b"}
               onChange=${() => setWinnerSide("b")}
             />
-            Keep <strong>${selected.canonicalName}</strong> as canonical
+            ${t("content.people.keepCanonicalPrefix")}<strong>${selected.canonicalName}</strong>${t("content.people.keepCanonicalSuffix")}
           </label>
           <input
             class="search-input merge-picker-search"
             type="text"
-            placeholder="Optional reason (e.g. 'work email + personal phone')"
-            aria-label="Optional reason for the merge rule"
+            placeholder=${t("content.people.reasonPlaceholder")}
+            aria-label=${t("content.people.reasonAria")}
             value=${reason}
             onInput=${(e) => setReason(e.target.value)}
           />
@@ -1149,7 +1145,7 @@ function MergePicker({ person, onClose, onMerged }) {
             onClick=${handleMerge}
             disabled=${submitting || !selectedDetail}
           >
-            ${submitting ? "Creating rule..." : "Create merge rule"}
+            ${submitting ? t("content.people.creatingRule") : t("content.people.createMergeRule")}
           </button>
         </div>
       `}
@@ -1175,9 +1171,9 @@ export function PeopleView({ personId, tab = "list", initialQuery = "" }) {
         active=${activeTab}
         onSelect=${selectTab}
         tabs=${[
-          { key: "list", label: "People" },
-          { key: "candidates", label: "Candidates" },
-          { key: "rules", label: "Merge rules" },
+          { key: "list", label: t("content.people.tabPeople") },
+          { key: "candidates", label: t("content.people.tabCandidates") },
+          { key: "rules", label: t("content.people.tabMergeRules") },
         ]}
       />
       ${activeTab === "list"

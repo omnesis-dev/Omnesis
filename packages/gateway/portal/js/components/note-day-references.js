@@ -8,6 +8,7 @@ import { html } from "htm/preact";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getNotesProvenance } from "../api.js";
+import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { TimeIndexPills } from "./time-index-pills.js";
@@ -74,7 +75,7 @@ export function NoteDayReferences({ day, revision, experimental = false, onDocum
         if (!cancelled) setResult({ data, error: null });
       } catch {
         if (!cancelled)
-          setResult((current) => ({ ...current, error: "Couldn't load references." }));
+          setResult((current) => ({ ...current, error: t("content.noteRefs.loadError") }));
       } finally {
         inFlight = false;
       }
@@ -98,16 +99,16 @@ export function NoteDayReferences({ day, revision, experimental = false, onDocum
   const count = mentions.length + annotations.length + loops.length;
   const hasReferences = count > 0;
   const summary = result.error
-    ? "Couldn't load references"
+    ? t("content.noteRefs.summaryError")
     : !result.data
-      ? "Checking references…"
+      ? t("content.noteRefs.checking")
       : count === mentions.length && count > 0
-        ? `${count} ${count === 1 ? "date" : "dates"} mentioned`
-        : `${count} related ${count === 1 ? "item" : "items"}`;
+        ? (count === 1 ? t("content.noteRefs.dateOne", { count }) : t("content.noteRefs.dateMany", { count }))
+        : (count === 1 ? t("content.noteRefs.itemOne", { count }) : t("content.noteRefs.itemMany", { count }));
   return html`<details class="note-day-references">
     <summary class="note-reference-summary">
       <span class="note-reference-chevron" aria-hidden="true">›</span>
-      <span>Related to this day</span>
+      <span>${t("content.noteRefs.relatedToDay")}</span>
       <span class="note-reference-count">${summary}</span>
     </summary>
     <div class="note-reference-content">
@@ -120,25 +121,25 @@ export function NoteDayReferences({ day, revision, experimental = false, onDocum
             href=${`/portal/debug/brain/knowledge/${encodeURIComponent(loop.id)}?kind=loop`}
             label=${html`<${KnowledgeIcon} kind="loop" />${loop.title}`}
           />
-          <span class="note-reference-heading">Open loop</span>
+          <span class="note-reference-heading">${t("content.noteRefs.openLoop")}</span>
         </div>
         <span class="note-reference-detail">${loop.status}</span>
       </div>`,
     )}
     ${!result.data &&
     !result.error &&
-    html`<p class="note-reference-intro">Checking references…</p>`}
+    html`<p class="note-reference-intro">${t("content.noteRefs.checking")}</p>`}
     ${result.data &&
     !hasReferences &&
     !result.error &&
     html`<p class="note-reference-intro">
-      No linked time index entries${experimental ? " or open loops" : ""} yet.
+      ${t("content.noteRefs.noneYet", { loopsSuffix: experimental ? t("content.noteRefs.noneYetLoopsSuffix") : "" })}
     </p>`}
     ${result.error &&
     html`<div class="note-reference-error" role="status">
       <span>${result.error}</span>
       <button type="button" class="btn-secondary" onClick=${() => reloadRef.current?.()}>
-        Retry references
+        ${t("content.noteRefs.retry")}
       </button>
     </div>`}
     </div>

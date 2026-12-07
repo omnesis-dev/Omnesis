@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { formatFleetVersionSummary } from "@omnesis/core";
+import { ct } from "../i18n/index.js";
 import {
   c,
   formatSize,
@@ -79,10 +80,12 @@ function renderRemediationLines(group: RemediationGroup): string[] {
     `  ${c.yellow}⚠ ${remediation.summary}${c.reset} ${c.dim}— ${sourceIds.join(", ")}${c.reset}`,
   ];
   const steps = [...remediation.steps];
-  if (remediation.restartRequired) steps.push("Restart the collector.");
+  if (remediation.restartRequired) steps.push(ct("cli.status.restartCollector"));
   steps.forEach((step, i) => lines.push(`    ${c.dim}${i + 1}.${c.reset} ${step}`));
   if (remediation.executable) {
-    lines.push(`    ${c.dim}executable:${c.reset} ${c.cyan}${remediation.executable}${c.reset}`);
+    lines.push(
+      `    ${c.dim}${ct("cli.status.executable")}${c.reset} ${c.cyan}${remediation.executable}${c.reset}`,
+    );
   }
   return lines;
 }
@@ -289,7 +292,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
       if (s.progress.total !== undefined && s.progress.percentComplete !== undefined) {
         progress = `${s.progress.processed}/${s.progress.total} (${s.progress.percentComplete}%)`;
       } else if (s.progress.processed > 0) {
-        progress = `${s.progress.processed} processed`;
+        progress = ct("cli.status.processed", { count: s.progress.processed });
       }
     }
 
@@ -347,12 +350,12 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
 
   // Header
   const dbInfo = data.diskUsageBytes
-    ? ` ${c.dim}(on disk: ${formatSize(data.diskUsageBytes)})${c.reset}`
+    ? ` ${c.dim}${ct("cli.status.onDisk", { size: formatSize(data.diskUsageBytes) })}${c.reset}`
     : data.dbSizeBytes
-      ? ` ${c.dim}(DB: ${formatSize(data.dbSizeBytes)})${c.reset}`
+      ? ` ${c.dim}${ct("cli.status.dbSize", { size: formatSize(data.dbSizeBytes) })}${c.reset}`
       : "";
   writeLine();
-  writeLine(`${c.bold}Omnesis Status${c.reset}${dbInfo}`);
+  writeLine(`${c.bold}${ct("cli.status.title")}${c.reset}${dbInfo}`);
   writeLine();
 
   // When inline icons are rendering, each data row has a 3-cell prefix
@@ -363,15 +366,15 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
   const header =
     `  ` +
     `${iconColPad}` +
-    `${"Source".padEnd(nameW)}  ` +
-    `${"State".padEnd(stateW)}  ` +
-    `${"Count".padEnd(docsW)}  ` +
-    `${"Idx".padStart(idxW)}  ` +
-    `${"Size".padStart(sizeW)}  ` +
-    `${"Synced".padEnd(syncW)}  ` +
-    `${"Int".padEnd(intW)}  ` +
-    `${"Ingested Range".padEnd(ingRangeW)}  ` +
-    `Indexed Range`;
+    `${ct("cli.status.col.source").padEnd(nameW)}  ` +
+    `${ct("cli.status.col.state").padEnd(stateW)}  ` +
+    `${ct("cli.status.col.count").padEnd(docsW)}  ` +
+    `${ct("cli.status.col.idx").padStart(idxW)}  ` +
+    `${ct("cli.status.col.size").padStart(sizeW)}  ` +
+    `${ct("cli.status.col.synced").padEnd(syncW)}  ` +
+    `${ct("cli.status.col.int").padEnd(intW)}  ` +
+    `${ct("cli.status.col.ingestedRange").padEnd(ingRangeW)}  ` +
+    ct("cli.status.col.indexedRange");
   writeLine(`${c.dim}${header}${c.reset}`);
   const totalW =
     2 +
@@ -442,7 +445,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
         const groupKey = row.providerKey ?? row.name;
         const hint = row.error.slice(NEEDS_AUTH_PREFIX.length);
         const groupSize = needsAuthByProvider.get(groupKey)?.length ?? 1;
-        const suffix = groupSize > 1 ? ` (${groupSize} sources affected)` : "";
+        const suffix = groupSize > 1 ? ct("cli.status.sourcesAffected", { count: groupSize }) : "";
         writeLine(`  ${iconColPad}${"".padEnd(nameW + 2)}${c.yellow}↳ ${hint}${suffix}${c.reset}`);
       } else if (row.state === "rate-limited") {
         const hint = row.error.startsWith(RATE_LIMITED_PREFIX)
@@ -453,9 +456,11 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
         // The remedy stands in for the message; the steps are printed once
         // under the table, and the raw message stays with `sources debug`.
         const suffix =
-          row.remediationGroupSize > 1 ? ` (${row.remediationGroupSize} sources affected)` : "";
+          row.remediationGroupSize > 1
+            ? ct("cli.status.sourcesAffected", { count: row.remediationGroupSize })
+            : "";
         writeLine(
-          `  ${iconColPad}${"".padEnd(nameW + 2)}${c.yellow}↳ ${row.remediation.summary}${suffix} — see below${c.reset}`,
+          `  ${iconColPad}${"".padEnd(nameW + 2)}${c.yellow}↳ ${row.remediation.summary}${suffix}${ct("cli.status.seeBelow")}${c.reset}`,
         );
       } else {
         writeLine(`  ${iconColPad}${"".padEnd(nameW + 2)}${c.red}${row.error}${c.reset}`);
@@ -469,7 +474,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
     }
     for (const issue of row.issues ?? []) {
       writeLine(
-        `  ${iconColPad}${"".padEnd(nameW + 2)}${c.yellow}⚠ ${issue.message} (since ${new Date(issue.since).toISOString()})${c.reset}`,
+        `  ${iconColPad}${"".padEnd(nameW + 2)}${c.yellow}⚠ ${issue.message} ${ct("cli.status.since", { iso: new Date(issue.since).toISOString() })}${c.reset}`,
       );
       if (issue.remediation)
         writeLine(
@@ -480,7 +485,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
 
   if (remediationGroups.length > 0) {
     writeLine();
-    writeLine(`${c.bold}Access Required${c.reset}`);
+    writeLine(`${c.bold}${ct("cli.status.accessRequired")}${c.reset}`);
     for (const group of remediationGroups) {
       for (const line of renderRemediationLines(group)) writeLine(line);
     }
@@ -500,19 +505,19 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
     const progress = `${building.percent}% (${building.docsBuilt}/${building.docsTotal} docs)`;
     writeLine();
     if (active) {
-      writeLine(`${c.bold}Index Migration${c.reset}`);
+      writeLine(`${c.bold}${ct("cli.status.indexMigration")}${c.reset}`);
       writeLine(
-        `  ${c.yellow}↳${c.reset} migrating to ${c.cyan}${building.embedModel}${c.reset} ${c.dim}${progress}${c.reset}`,
+        `  ${c.yellow}↳${c.reset} ${ct("cli.status.migratingTo")} ${c.cyan}${building.embedModel}${c.reset} ${c.dim}${progress}${c.reset}`,
       );
       writeLine(
-        `  ${c.dim}  search live on ${active.embedModel} — switches automatically when ready${c.reset}`,
+        `  ${c.dim}  ${ct("cli.status.migrationLive", { model: active.embedModel })}${c.reset}`,
       );
     } else {
-      writeLine(`${c.bold}Index Build${c.reset}`);
+      writeLine(`${c.bold}${ct("cli.status.indexBuild")}${c.reset}`);
       writeLine(
-        `  ${c.yellow}↳${c.reset} building ${c.cyan}${building.embedModel}${c.reset} ${c.dim}${progress}${c.reset}`,
+        `  ${c.yellow}↳${c.reset} ${ct("cli.status.building")} ${c.cyan}${building.embedModel}${c.reset} ${c.dim}${progress}${c.reset}`,
       );
-      writeLine(`  ${c.dim}  semantic search limited until the build completes${c.reset}`);
+      writeLine(`  ${c.dim}  ${ct("cli.status.buildLimited")}${c.reset}`);
     }
   }
 
@@ -521,13 +526,11 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
   const semantic = data.indexStats?.semanticSearch;
   if (semantic?.state === "degraded") {
     writeLine();
-    writeLine(`${c.bold}${c.yellow}Semantic Search Degraded${c.reset}`);
+    writeLine(`${c.bold}${c.yellow}${ct("cli.status.semanticDegraded")}${c.reset}`);
     writeLine(
-      `  ${c.yellow}↳${c.reset} keyword search only: ${semantic.reason ?? "not enough memory"}`,
+      `  ${c.yellow}↳${c.reset} ${ct("cli.status.keywordOnly", { reason: semantic.reason ?? ct("cli.status.notEnoughMemory") })}`,
     );
-    writeLine(
-      `  ${c.dim}  give the gateway more memory (gateway.memoryLimitMb or the container's limit), then restart it${c.reset}`,
-    );
+    writeLine(`  ${c.dim}  ${ct("cli.status.giveMoreMemory")}${c.reset}`);
   }
 
   // Config health — degraded (typo'd / dangling) inference role assignments.
@@ -538,7 +541,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
   const degraded = data.configHealth?.degradedRoles ?? [];
   if (degraded.length > 0) {
     writeLine();
-    writeLine(`${c.bold}${c.red}Inference Config Degraded${c.reset}`);
+    writeLine(`${c.bold}${c.red}${ct("cli.status.inferenceDegraded")}${c.reset}`);
     for (const d of degraded) {
       writeLine(`  ${c.red}✗ ${d.role}${c.reset}  ${c.dim}${d.reason}${c.reset}`);
     }
@@ -548,29 +551,31 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
   if (data.processVitals) {
     const pv = data.processVitals;
     writeLine();
-    writeLine(`${c.bold}Process Health${c.reset} ${c.dim}(1 min window)${c.reset}`);
+    writeLine(
+      `${c.bold}${ct("cli.status.processHealth")}${c.reset} ${c.dim}${ct("cli.status.oneMinWindow")}${c.reset}`,
+    );
     const el = pv.eventLoop?.current;
     if (el) {
       writeLine(
-        `  ${c.dim}Event loop${c.reset}   p50=${fmtMsCli(el.p50Ms)}  p95=${fmtMsCli(el.p95Ms)}  p99=${fmtMsCli(el.p99Ms)}`,
+        `  ${c.dim}${ct("cli.status.eventLoop")}${c.reset}   p50=${fmtMsCli(el.p50Ms)}  p95=${fmtMsCli(el.p95Ms)}  p99=${fmtMsCli(el.p99Ms)}`,
       );
     }
     const cpu = pv.cpu?.current;
     if (cpu) {
       writeLine(
-        `  ${c.dim}CPU${c.reset}          user=${fmtPctCli(cpu.userPct)}  system=${fmtPctCli(cpu.systemPct)}  total=${fmtPctCli(cpu.totalPct)}`,
+        `  ${c.dim}${ct("cli.status.cpu")}${c.reset}          user=${fmtPctCli(cpu.userPct)}  system=${fmtPctCli(cpu.systemPct)}  total=${fmtPctCli(cpu.totalPct)}`,
       );
     }
     const mem = pv.memory?.current;
     if (mem) {
       writeLine(
-        `  ${c.dim}Memory${c.reset}       rss=${formatSize(mem.rssBytes)}  heap=${formatSize(mem.heapUsedBytes)}/${formatSize(mem.heapTotalBytes)}`,
+        `  ${c.dim}${ct("cli.status.memory")}${c.reset}       rss=${formatSize(mem.rssBytes)}  heap=${formatSize(mem.heapUsedBytes)}/${formatSize(mem.heapTotalBytes)}`,
       );
     }
     const gc = pv.gc;
     if (gc && gc.windowCount > 0) {
       writeLine(
-        `  ${c.dim}GC pauses${c.reset}    ${gc.windowCount} pauses  total=${fmtMsCli(gc.windowTotalMs)}`,
+        `  ${c.dim}${ct("cli.status.gcPauses")}${c.reset}    ${ct("cli.status.gcPausesCount", { count: gc.windowCount })}  total=${fmtMsCli(gc.windowTotalMs)}`,
       );
     }
   }
@@ -581,13 +586,14 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
   if (data.gatewayVersion || data.fleetVersions) {
     writeLine();
     const parts: string[] = [];
-    if (data.gatewayVersion) parts.push(`${c.bold}Gateway${c.reset} ${data.gatewayVersion}`);
+    if (data.gatewayVersion)
+      parts.push(`${c.bold}${ct("cli.status.gateway")}${c.reset} ${data.gatewayVersion}`);
     if (data.fleetVersions) {
       const fleet = data.fleetVersions;
       const summary = formatFleetVersionSummary(fleet);
       parts.push(
         fleet.unsupported > 0
-          ? `${c.dim}devices:${c.reset} ${c.red}${summary}${c.reset}`
+          ? `${c.dim}${ct("cli.status.devices")}${c.reset} ${c.red}${summary}${c.reset}`
           : `${c.dim}devices:${c.reset} ${c.dim}${summary}${c.reset}`,
       );
     }

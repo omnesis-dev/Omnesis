@@ -10,6 +10,7 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { getPrivacySubscription, getPrivacySubscriptionFiring } from "../../api.js";
+import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
 import { watchDebugHref } from "../../lib/watch-trace.js";
 import { DocChip } from "../../components/doc-chip.js";
@@ -30,17 +31,17 @@ import {
 
 // Outbox states of the wake that carries one firing to the paired integration.
 function deliveryStatusLabel(status) {
-  const labels = {
-    pending: "Queued",
-    claimed: "Being prepared",
-    retry: "Retrying",
-    cancel_pending: "Cancelling",
-    commit_authorized: "Cleared to run",
-    manual_review: "Needs your attention",
-    delivered: "Accepted by the agent",
-    failed: "Failed",
-  };
-  return labels[status] ?? "Unknown";
+  switch (status) {
+    case "pending": return t("content.watches.firing.statusPending");
+    case "claimed": return t("content.watches.firing.statusClaimed");
+    case "retry": return t("content.watches.firing.statusRetry");
+    case "cancel_pending": return t("content.watches.firing.statusCancelPending");
+    case "commit_authorized": return t("content.watches.firing.statusCommitAuthorized");
+    case "manual_review": return t("content.watches.firing.statusManualReview");
+    case "delivered": return t("content.watches.firing.statusDelivered");
+    case "failed": return t("content.watches.firing.statusFailed");
+    default: return t("content.watches.delivery.stateUnknown");
+  }
 }
 
 function goToConversation(event, conversationId) {
@@ -73,7 +74,7 @@ export function PrivacySubscriptionFiringDetail({ subscription, firing }) {
   return html`<div class="privacy-conversation-detail privacy-subscription-detail">
     <header class="privacy-detail-header">
       <div>
-        <h1>Firing ${shortId(firing.id)}</h1>
+        <h1>${t("content.watches.firing.heading", { id: shortId(firing.id) })}</h1>
         <p>${subscriptionSummary(subscription)} · ${formatPrivacyDate(firedAt)}</p>
       </div>
       <span class=${`privacy-item-status ${firing.status === "delivered" ? "success" : "muted"}`}>
@@ -81,23 +82,23 @@ export function PrivacySubscriptionFiringDetail({ subscription, firing }) {
       </span>
     </header>
     <dl class="privacy-meta-grid">
-      <div><dt>Fired</dt><dd>${formatPrivacyDate(firedAt)}</dd></div>
-      <div><dt>Revision</dt><dd>${firing.revision}</dd></div>
-      <div><dt>Delivery</dt><dd>${delivery ? deliveryStatusLabel(delivery.status) : "Never queued"}</dd></div>
-      <div><dt>Attempts</dt><dd>${delivery ? delivery.attempts : 0}</dd></div>
+      <div><dt>${t("content.watches.firing.factFired")}</dt><dd>${formatPrivacyDate(firedAt)}</dd></div>
+      <div><dt>${t("content.watches.approval.factRevision")}</dt><dd>${firing.revision}</dd></div>
+      <div><dt>${t("content.watches.firing.factDelivery")}</dt><dd>${delivery ? deliveryStatusLabel(delivery.status) : t("content.watches.firing.neverQueued")}</dd></div>
+      <div><dt>${t("content.watches.firing.factAttempts")}</dt><dd>${delivery ? delivery.attempts : 0}</dd></div>
       <div>
-        <dt>Accepted</dt>
+        <dt>${t("content.watches.firing.factAccepted")}</dt>
         <dd>${Number.isFinite(delivery?.acceptedAt)
           ? formatPrivacyDate(delivery.acceptedAt)
-          : "Not accepted yet"}</dd>
+          : t("content.watches.firing.notAcceptedYet")}</dd>
       </div>
       <div>
-        <dt>Agent run</dt>
-        <dd>${delivery?.localRunId ? html`<code>${delivery.localRunId}</code>` : "None reported"}</dd>
+        <dt>${t("content.watches.firing.factAgentRun")}</dt>
+        <dd>${delivery?.localRunId ? html`<code>${delivery.localRunId}</code>` : t("content.watches.firing.noneReported")}</dd>
       </div>
       ${debugHref
         ? html`<div>
-            <dt>In the runtime</dt>
+            <dt>${t("content.watches.firing.factInRuntime")}</dt>
             <dd><a
               class="watch-link"
               href=${debugHref}
@@ -112,7 +113,7 @@ export function PrivacySubscriptionFiringDetail({ subscription, firing }) {
                 event.preventDefault();
                 navigate(debugHref);
               }}
-            >Open the canvas</a></dd>
+            >${t("content.watches.firing.openCanvas")}</a></dd>
           </div>`
         : null}
     </dl>
@@ -120,11 +121,10 @@ export function PrivacySubscriptionFiringDetail({ subscription, firing }) {
       ? html`<div class="privacy-banner error" role="alert">${delivery.lastError}</div>`
       : null}
     <section class="privacy-section">
-      <header class="privacy-section-head"><h2>What made it fire</h2></header>
+      <header class="privacy-section-head"><h2>${t("content.watches.firing.whatMadeItFire")}</h2></header>
       ${documents.length === 0
         ? html`<p class="privacy-empty">
-            Nothing in the corpus is behind this one — it came true on a clock,
-            a row, or a deadline passing.
+            ${t("content.watches.firing.noCorpusEvidence")}
           </p>`
         : html`<div class="watch-firing-evidence">
             ${documents.map(
@@ -139,11 +139,10 @@ export function PrivacySubscriptionFiringDetail({ subscription, firing }) {
           </div>`}
     </section>
     <section class="privacy-section">
-      <header class="privacy-section-head"><h2>What the agent asked back</h2></header>
+      <header class="privacy-section-head"><h2>${t("content.watches.firing.whatAgentAskedBack")}</h2></header>
       ${answerTasks.length === 0
         ? html`<p class="privacy-empty">
-            The agent has not come back through the answer boundary for this firing. Its reaction
-            runs in a background session of its own, which Omnesis does not record.
+            ${t("content.watches.firing.noAnswerTasks")}
           </p>`
         : html`<div class="privacy-conversation-list">
             ${answerTasks.map((task) => {
@@ -155,7 +154,7 @@ export function PrivacySubscriptionFiringDetail({ subscription, firing }) {
                 onClick=${(event) => goToConversation(event, task.conversationId)}
               >
                 <span class="privacy-conversation-main">
-                  <strong>Answer conversation</strong>
+                  <strong>${t("content.watches.firing.answerConversation")}</strong>
                   <span><code>${shortId(task.conversationId)}</code></span>
                 </span>
                 <span class="privacy-conversation-meta">
@@ -190,7 +189,7 @@ export function PrivacySubscriptionFiringRoute({ subscriptionId, firingId }) {
         if (generation.current !== current) return;
         const detail = privacySubscriptionDocument(subscriptionPayload);
         const firingDetail = privacySubscriptionFiringDocument(firingPayload);
-        if (!detail || !firingDetail) throw new Error("Firing response was incomplete.");
+        if (!detail || !firingDetail) throw new Error(t("content.watches.firing.incompleteResponse"));
         setSubscription(detail);
         setFiring(firingDetail);
       })
@@ -209,13 +208,13 @@ export function PrivacySubscriptionFiringRoute({ subscriptionId, firingId }) {
     <a class="doc-back" href=${backHref} onClick=${(event) => {
       event.preventDefault();
       navigate(backHref);
-    }}>← Watch</a>
-    ${loading ? html`<${Loading} label="Loading firing…" />` : null}
+    }}>${t("content.watches.firing.backToWatch")}</a>
+    ${loading ? html`<${Loading} label=${t("content.watches.firing.loading")} />` : null}
     ${!loading && subscription && firing
       ? html`<${PrivacySubscriptionFiringDetail} subscription=${subscription} firing=${firing} />`
       : null}
     ${!loading && (!subscription || !firing) && error
-      ? html`<div class="privacy-banner error" role="alert">Failed to load firing: ${error}</div>`
+      ? html`<div class="privacy-banner error" role="alert">${t("content.watches.firing.loadFailed", { error })}</div>`
       : null}
   </div>`;
 }

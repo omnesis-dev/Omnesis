@@ -22,6 +22,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { isSupportedLocale, negotiateLocale, parseAcceptLanguage } from "@omnesis/core/i18n";
 
 import {
   createLogger,
@@ -165,6 +166,7 @@ const sessionCreateBody = z
     // resolve is dropped by `normalizeTimeZone` and falls back to the host's
     // zone — an unknown zone is no reason to refuse someone a conversation.
     timeZone: z.string().min(1).max(MAX_TIME_ZONE_LENGTH).optional(),
+    locale: z.string().min(1).max(32).optional(),
   })
   .strict();
 
@@ -549,10 +551,18 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     // anything. A malformed pagination request must be side-effect free.
     const transcriptLimit = parseTranscriptLimit(c.req.query("transcriptLimit"), 0);
     try {
+      const headerLocales = parseAcceptLanguage(c.req.header("accept-language"));
+      const requestedLocale =
+        body.locale && isSupportedLocale(body.locale)
+          ? body.locale
+          : headerLocales.length > 0
+            ? negotiateLocale(headerLocales)
+            : undefined;
       const result = await service.createSession(callerOf(c), {
         resumeFromId: body.resumeFromId,
         profile: body.profile,
         timeZone: normalizeTimeZone(body.timeZone),
+        ...(requestedLocale ? { locale: requestedLocale } : {}),
         caller: toolCallerOf(c),
       });
       log.info(

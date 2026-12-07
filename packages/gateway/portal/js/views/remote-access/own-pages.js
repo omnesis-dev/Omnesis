@@ -8,6 +8,7 @@
 // without walking the setup.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
 import { useRemoteAccess } from "../remote-access.js";
 import { MCP_BLURB, McpChoice } from "./mcp.js";
@@ -23,17 +24,17 @@ function Page({ title, blurb, children }) {
     ${error &&
     html`<div class="remote-access-load-error" role="alert">
       <span>${error}</span>
-      <button type="button" class="btn-secondary" onClick=${load}>Try again</button>
+      <button type="button" class="btn-secondary" onClick=${load}>${t("access.remote.tryAgain")}</button>
     </div>`}
-    ${!remote && !error && html`<p class="remote-access-loading" role="status">Loading…</p>`}
+    ${!remote && !error && html`<p class="remote-access-loading" role="status">${t("access.remote.loading")}</p>`}
     ${remote && html`<div class="remote-access-page-body">${children(remote, setRemote)}</div>`}
   </section>`;
 }
 
 export function HostTailscaleView() {
   return html`<${Page}
-    title="Tailscale on this computer"
-    blurb="Serve this gateway from the Tailscale app already on this computer, on your Tailscale network or publicly."
+    title=${t("access.remote.ownPages.tailscaleTitle")}
+    blurb=${t("access.remote.ownPages.tailscaleBlurb")}
   >
     ${(remote, setRemote) => html`<${HostTailscale} remote=${remote} setRemote=${setRemote} offerStop />`}
   <//>`;
@@ -42,8 +43,8 @@ export function HostTailscaleView() {
 export function OwnAddressView() {
   const [url, setUrl] = useState("");
   return html`<${Page}
-    title="Your own domain or reverse proxy"
-    blurb="An https address you run in front of this gateway. Omnesis checks that it works before saving it."
+    title=${t("access.remote.ownPages.domainTitle")}
+    blurb=${t("access.remote.ownPages.domainBlurb")}
   >
     ${(remote, setRemote) => html`<${OwnAddress} remote=${remote} setRemote=${setRemote} url=${url} onUrl=${setUrl} />`}
   <//>`;
@@ -51,8 +52,8 @@ export function OwnAddressView() {
 
 export function McpView() {
   return html`<${Page}
-    title="MCP server"
-    blurb=${MCP_BLURB}
+    title=${t("access.remote.ownPages.mcpTitle")}
+    blurb=${t("access.remote.mcp.blurb")}
   >
     ${(remote, setRemote) => html`<${McpChoice} remote=${remote} setRemote=${setRemote} />`}
   <//>`;

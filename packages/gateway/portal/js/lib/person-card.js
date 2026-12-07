@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { sourceIcon } from "./format.js";
+import { t } from "./i18n.js";
 import { navigate } from "./router.js";
 
 /**
@@ -183,7 +184,7 @@ export function renderScoreDots(score, opts = {}) {
   }
   const label = opts.label ?? formatScoreShort(score);
   return html`
-    <span class="pc-score-dots" title=${`Interaction score (decayed 1y half-life): ${score.toFixed(4)}`}>
+    <span class="pc-score-dots" title=${t("content.personCard.scoreDotsTitle", { score: score.toFixed(4) })}>
       ${dots}<span class="pc-score-label">${label}</span>
     </span>
   `;
@@ -194,7 +195,7 @@ export function renderScoreBar(score) {
   if (typeof score !== "number" || score <= 0) return null;
   const pct = Math.max(0, Math.min(100, (score / 0.2) * 100));
   return html`
-    <span class="pc-score-bar" title=${`Interaction score: ${score.toFixed(4)}`}>
+    <span class="pc-score-bar" title=${t("content.personCard.scoreBarTitle", { score: score.toFixed(4) })}>
       <span class="pc-score-bar-fill" style=${`width: ${pct}%`}></span>
     </span>
   `;
@@ -268,12 +269,12 @@ export function renderCompactPersonRow(person, opts = {}) {
       ${renderAvatar(person.canonicalName, "sm")}
       <span class="pc-compact-row-name">
         ${person.canonicalName}
-        ${person.isSelf ? html`<span class="people-self-tag" style="margin-left:4px;">(you)</span>` : null}
+        ${person.isSelf ? html`<span class="people-self-tag" style="margin-left:4px;">${t("content.personCard.youTag")}</span>` : null}
       </span>
       ${renderSourceStripFromIds(person.sourceIds ?? [])}
       <span class="pc-compact-row-meta">
-        <span>${person.documentCount ?? 0} doc${(person.documentCount ?? 0) !== 1 ? "s" : ""}</span>
-        <span>${person.aliasCount ?? 0} alias${(person.aliasCount ?? 0) !== 1 ? "es" : ""}</span>
+        <span>${(person.documentCount ?? 0) === 1 ? t("content.personCard.docOne", { count: person.documentCount ?? 0 }) : t("content.personCard.docMany", { count: person.documentCount ?? 0 })}</span>
+        <span>${(person.aliasCount ?? 0) === 1 ? t("content.personCard.aliasOne", { count: person.aliasCount ?? 0 }) : t("content.personCard.aliasMany", { count: person.aliasCount ?? 0 })}</span>
         ${person.lastSeen ? html`<span>${opts.formatDate ? opts.formatDate(person.lastSeen) : person.lastSeen}</span>` : null}
       </span>
     </a>
@@ -297,9 +298,10 @@ export function renderResolvedPersonMini(person, opts = {}) {
   const roles = opts.roles && opts.roles.length > 0 ? opts.roles : (opts.role ? [opts.role] : []);
   const primaryRole = roles[0];
   const extraRoles = roles.length > 1 ? roles.length - 1 : 0;
+  const youSuffix = person.isSelf ? ` ${t("content.personCard.youTag")}` : "";
   const title = roles.length > 1
-    ? `${person.canonicalName} \u00b7 ${roles.join(", ")}${person.isSelf ? " (you)" : ""}`
-    : `${person.canonicalName}${primaryRole ? ` \u00b7 ${primaryRole}` : ""}${person.isSelf ? " (you)" : ""}`;
+    ? `${person.canonicalName} \u00b7 ${roles.join(", ")}${youSuffix}`
+    : `${person.canonicalName}${primaryRole ? ` \u00b7 ${primaryRole}` : ""}${youSuffix}`;
   return html`
     <a
       key=${person.personId ?? person.id}
@@ -312,7 +314,7 @@ export function renderResolvedPersonMini(person, opts = {}) {
       <div class="pc-mini-card-body">
         <span class="pc-mini-card-name">
           ${person.canonicalName}
-          ${person.isSelf ? html`<span class="people-self-tag" style="margin-left:4px;">(you)</span>` : null}
+          ${person.isSelf ? html`<span class="people-self-tag" style="margin-left:4px;">${t("content.personCard.youTag")}</span>` : null}
         </span>
         ${primaryRole ? html`
           <span class="pc-mini-card-role">
@@ -342,11 +344,11 @@ export function renderFeaturedPersonCard(person, opts = {}) {
       <div class="pc-featured-body">
         <span class="pc-featured-name">
           ${person.canonicalName}
-          ${person.isSelf ? html`<span class="people-self-tag" style="font-size:11px;">· you</span>` : null}
+          ${person.isSelf ? html`<span class="people-self-tag" style="font-size:11px;">${t("content.personCard.youInline")}</span>` : null}
         </span>
         <span class="pc-featured-stats">
           ${renderSourceStripFromIds(person.sourceIds ?? [])}
-          <span>${person.documentCount ?? 0} doc${(person.documentCount ?? 0) !== 1 ? "s" : ""}</span>
+          <span>${(person.documentCount ?? 0) === 1 ? t("content.personCard.docOne", { count: person.documentCount ?? 0 }) : t("content.personCard.docMany", { count: person.documentCount ?? 0 })}</span>
         </span>
       </div>
     </a>

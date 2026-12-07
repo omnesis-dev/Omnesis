@@ -97,8 +97,8 @@ export function InstalledWatchList({ watches, showEmpty = true }) {
   if (watches.length === 0) {
     if (!showEmpty) return null;
     return html`<div class="privacy-empty-state">
-      <strong>No watches yet</strong>
-      <span>Ask your agent to keep an eye on something and the watch it writes appears here.</span>
+      <strong>${t("content.watches.installed.emptyTitle")}</strong>
+      <span>${t("content.watches.installed.emptyBody")}</span>
     </div>`;
   }
   return html`<ul class="privacy-conversation-list privacy-subscription-list">
@@ -118,7 +118,7 @@ export function InstalledWatchList({ watches, showEmpty = true }) {
         >
           <span class="privacy-conversation-main">
             <strong>${installedWatchSummary(watch)}</strong>
-            <span>${watch.name} · ${firings} firing${firings === 1 ? "" : "s"}</span>
+            <span>${firings === 1 ? t("content.watches.installed.firingOne", { name: watch.name, count: firings }) : t("content.watches.installed.firingMany", { name: watch.name, count: firings })}</span>
             <span class="watch-row-indicators">
               <span class="watch-indicator"><${CallerMark}
                 caller=${{ externalAgent: watchDisclosure(watch)?.externalAgent ?? {} }}
@@ -142,7 +142,7 @@ export function InstalledWatchList({ watches, showEmpty = true }) {
               : null}
           </span>
           <span class="privacy-conversation-meta">
-            Added ${formatPrivacyRelativeDate(watchInstant(watch.addedAt))}
+            ${t("content.watches.installed.addedRelative", { ago: formatPrivacyRelativeDate(watchInstant(watch.addedAt)) })}
           </span>
           ${needsDecision
             ? html`<${WatchNeedsApprovalMark} change=${watchPendingInstructionChange(watch) !== null} />`
@@ -195,14 +195,14 @@ function firingDeliveryLabel(firing) {
   if (!delivery || delivery.kind === "none") return null;
   if (delivery.delivered > 0) {
     const where = delivery.kind === "agent-wake"
-      ? "Woke an agent"
+      ? t("content.watches.installed.wokeAgent")
       : delivery.kind === "mcp-event"
-        ? "Told a connected app"
-        : "Notified you";
+        ? t("content.watches.installed.toldApp")
+        : t("content.watches.installed.notifiedYou");
     return html`<span class="privacy-item-status success">${where}</span>`;
   }
   return html`<span class="privacy-item-status error" title=${delivery.error ?? ""}>
-    ${delivery.error ? `Not delivered: ${delivery.error}` : "Not delivered"}
+    ${delivery.error ? t("content.watches.installed.notDeliveredWithError", { error: delivery.error }) : t("content.watches.delivery.stateGaveUp")}
   </span>`;
 }
 
@@ -492,7 +492,7 @@ export function InstalledWatchDetail({
       ? watchDiagnosticsList(watch.drift.diagnostics)
       : [];
   const restampLabel = restamping
-    ? "Re-stamping…"
+    ? t("content.watches.restamping")
     : isSurfaceReviewWatch(watch)
       ? "Accept & resume"
       : "Re-stamp";
@@ -544,7 +544,7 @@ export function InstalledWatchDetail({
             </p>
             ${changedEntries && changedEntries.length > 0
               ? html`<div class="watch-drift-context">
-                  <span>Changed on this watch's surface:</span>
+                  <span>${t("content.watches.installed.changedSurface")}</span>
                   <ul class="watch-drift-changes">
                     ${changedEntries.map(
                       (entry, index) => html`<li key=${`${entry.kind}:${entry.target ?? ""}:${entry.field ?? ""}:${index}`}>
@@ -850,7 +850,7 @@ export function InstalledWatchRoute({ watch }) {
         setCurrentWatch(updated);
       }
       if (payload?.resumed !== false && !updated?.note) {
-        setRestampNotice("Re-stamped and resumed against the current ontology.");
+        setRestampNotice(t("content.watches.installed.restampedNotice"));
       }
     } catch (err) {
       if (!mounted.current) return;
@@ -881,7 +881,7 @@ export function InstalledWatchRoute({ watch }) {
     <a class="doc-back" href="/portal/watches" onClick=${(event) => {
       event.preventDefault();
       navigate("/portal/watches");
-    }}>← Watches</a>
+    }}>${t("content.watches.backLink")}</a>
     <${InstalledWatchDetail}
       tab=${tab}
       onSelectTab=${setTab}
@@ -916,26 +916,26 @@ export function InstalledWatchRoute({ watch }) {
     />
     <${ConfirmModal}
       open=${confirmRevoke}
-      title="Revoke this watch's access?"
-      body="The watch stays, and stops waking the integration. Everything it has already sent is kept — an egress ledger with the record removed would describe disclosures nothing accounts for."
-      confirmLabel="Revoke"
+      title=${t("content.watches.installed.revokeTitle")}
+      body=${t("content.watches.installed.revokeBody")}
+      confirmLabel=${t("content.watches.installed.revokeConfirm")}
       onConfirm=${revoke}
       onCancel=${() => setConfirmRevoke(false)}
     />
     <${ConfirmModal}
       open=${confirmPurge}
-      title="Delete this record permanently?"
-      body="The watch stays. What goes is the record of what was approved and every disclosure it accounts for. Only a record that has already ended can be deleted, and this cannot be undone."
-      confirmLabel="Delete"
+      title=${t("content.watches.installed.purgeTitle")}
+      body=${t("content.watches.installed.purgeBody")}
+      confirmLabel=${t("content.watches.installed.purgeConfirm")}
       destructive=${true}
       onConfirm=${purge}
       onCancel=${() => setConfirmPurge(false)}
     />
     <${ConfirmModal}
       open=${confirmRemove}
-      title="Remove this watch?"
-      body="It stops watching, and everything the runtime holds for it — its place in the journal, what it has already looked at, and every firing it recorded — goes with it. This cannot be undone."
-      confirmLabel=${removing ? "Removing…" : "Remove"}
+      title=${t("content.watches.installed.removeTitle")}
+      body=${t("content.watches.installed.removeBody")}
+      confirmLabel=${removing ? t("content.watches.installed.removing") : t("content.watches.hook.remove")}
       destructive=${true}
       onConfirm=${remove}
       onCancel=${() => { if (!removing) setConfirmRemove(false); }}

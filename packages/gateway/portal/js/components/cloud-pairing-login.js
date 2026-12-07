@@ -20,6 +20,7 @@ import {
 import { adoptDeviceKey, loadDeviceKey } from "../lib/device-key-store.js";
 import { parseAccountSignIn, takeAccountSignIn } from "../lib/cloud-pairing-handoff.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
+import { t } from "../lib/i18n.js";
 import {
   approveWithPasskey,
   gatewayPasskeyProof,
@@ -49,26 +50,25 @@ const gatewayPasskeyHere = (config) =>
 
 /** Every sentence the sign-in options and the waiting screen say, in one place. */
 export const LOGIN_COPY = {
-  title: "Sign in to your gateway",
-  passkey: "Continue with passkey",
+  get title() { return t("access.login.title"); },
+  get passkey() { return t("access.login.passkey"); },
   passkeyHint: PASSKEY_HINT,
-  google: "Continue with Google",
-  waitingForPasskey: "Waiting for your passkey…",
-  opening: "Opening sign-in…",
-  openingGoogle: "Opening Google…",
-  // Said under Google: a browser's Google sign-in always waits for a person.
-  googleHint: "You'll approve this browser on your phone.",
-  waitingTitle: "Waiting for your OK",
-  waitingBody: "Approve this browser on a device you already use.",
-  codeHint: "Make sure your phone shows this code.",
-  expiresIn: (left) => `Expires in ${left}`,
-  approved: "Approved. Opening your gateway…",
-  approvedCompare: "Approved by your gateway.",
-  denied: "Your gateway denied this request.",
-  approveHere: "Approve with passkey here",
-  pair: "Codes match, pair this device",
-  pairing: "Pairing…",
-  cancel: "Cancel",
+  get google() { return t("access.login.google"); },
+  get waitingForPasskey() { return t("access.login.waitingForPasskey"); },
+  get opening() { return t("access.login.opening"); },
+  get openingGoogle() { return t("access.login.openingGoogle"); },
+  get googleHint() { return t("access.login.googleHint"); },
+  get waitingTitle() { return t("access.login.waitingTitle"); },
+  get waitingBody() { return t("access.login.waitingBody"); },
+  get codeHint() { return t("access.login.codeHint"); },
+  expiresIn: (left) => t("access.login.expiresIn", { left }),
+  get approved() { return t("access.login.approved"); },
+  get approvedCompare() { return t("access.login.approvedCompare"); },
+  get denied() { return t("access.login.denied"); },
+  get approveHere() { return t("access.login.approveHere"); },
+  get pair() { return t("access.login.pair"); },
+  get pairing() { return t("access.login.pairing"); },
+  get cancel() { return t("access.login.cancel"); },
 };
 const NOT_RECOGNISED = PASSKEY_CHECK_FAILED;
 const CHANGED = "The gateway or pairing request changed. Start again.";
@@ -510,15 +510,15 @@ export function CloudPairingLogin({ onReady } = {}) {
   const signInLabel = config.accountSignIn ? "Omnesis account sign-in" : "Google sign-in";
   if (joining)
     return html`<section class="cloud-pairing-login" aria-label=${signInLabel}>
-      <h2>Signing you in…</h2>
-      <p class="login-hint" role="status">Checking this browser with your gateway.</p>
+      <h2>${t("access.login.signingIn")}</h2>
+      <p class="login-hint" role="status">${t("access.login.checkingBrowser")}</p>
     </section>`;
   if (request && !code)
     return html`<section class="cloud-pairing-login" aria-label=${signInLabel}>
-      <h2>Signing you in…</h2>
-      <p class="login-hint" role="status">Checking this browser with your gateway.</p>
+      <h2>${t("access.login.signingIn")}</h2>
+      <p class="login-hint" role="status">${t("access.login.checkingBrowser")}</p>
       ${error && html`<p class="login-error" role="alert">${error}</p>`}
-      <button type="button" class="btn-secondary" onClick=${cancel}>Cancel</button>
+      <button type="button" class="btn-secondary" onClick=${cancel}>${t("access.login.cancel")}</button>
     </section>`;
   // A passkey button only for an account that has one; on the gateway's own page it signs in here.
   const passkeyHere = gatewayPasskeyHere(config);

@@ -9,6 +9,7 @@
  * classification; this file only paints.
  */
 
+import { ct } from "../i18n/index.js";
 import { c } from "../utils.js";
 import type { DoctorReport, CheckStatus } from "@omnesis/core/doctor";
 
@@ -30,17 +31,17 @@ export function renderDoctor(report: DoctorReport): void {
   const { errors, warnings } = report.summary;
 
   console.log();
-  console.log(`${c.bold}Omnesis Doctor${c.reset}`);
+  console.log(`${c.bold}${ct("cli.doctor.title")}${c.reset}`);
 
   // Summary header line with counts.
   const errLabel =
     errors > 0
-      ? `${c.red}${errors} error${errors === 1 ? "" : "s"}${c.reset}`
-      : `${c.green}0 errors${c.reset}`;
+      ? `${c.red}${ct("cli.doctor.errors", { count: errors })}${c.reset}`
+      : `${c.green}${ct("cli.doctor.zeroErrors")}${c.reset}`;
   const warnLabel =
     warnings > 0
-      ? `${c.yellow}${warnings} warning${warnings === 1 ? "" : "s"}${c.reset}`
-      : `${c.dim}0 warnings${c.reset}`;
+      ? `${c.yellow}${ct("cli.doctor.warnings", { count: warnings })}${c.reset}`
+      : `${c.dim}${ct("cli.doctor.zeroWarnings")}${c.reset}`;
   console.log(`${errLabel}, ${warnLabel}`);
   console.log();
 
@@ -69,11 +70,9 @@ export function renderDoctor(report: DoctorReport): void {
 
   // Closing verdict.
   if (report.ok) {
-    console.log(`${c.green}All clear — no blocking problems detected.${c.reset}`);
+    console.log(`${c.green}${ct("cli.doctor.allClear")}${c.reset}`);
   } else {
-    console.log(
-      `${c.red}${errors} blocking problem${errors === 1 ? "" : "s"} found — see the ✗ lines above.${c.reset}`,
-    );
+    console.log(`${c.red}${ct("cli.doctor.blockingFound", { count: errors })}${c.reset}`);
   }
   console.log();
 }

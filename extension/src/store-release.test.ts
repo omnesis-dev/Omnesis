@@ -164,6 +164,8 @@ describe("Chrome Web Store release contract", () => {
         "LICENSE",
         "SOURCE.txt",
         "THIRD_PARTY_NOTICES.txt",
+        "_locales/en/messages.json",
+        "_locales/it/messages.json",
         "background.js",
         "content.js",
         "find.html",

@@ -8,6 +8,7 @@
 // the connection before approving it, or denies it.
 
 import { html } from "htm/preact";
+import { t, tRich } from "../../lib/i18n.js";
 import { useEffect, useState } from "preact/hooks";
 
 import { WaitingStrip } from "../../components/waiting-strip.js";
@@ -39,12 +40,12 @@ export function PendingRequests({ requests }) {
 
   return html`<${WaitingStrip}
     titleId="access-pending-title"
-    title=${waiting.length === 1 ? "1 access request waiting" : `${waiting.length} access requests waiting`}
+    title=${waiting.length === 1 ? t("access.pending.titleOne") : t("access.pending.titleMany", { count: waiting.length })}
     items=${waiting.map((request) => ({
       key: request.id,
-      text: html`<strong>${request.clientName}</strong> wants to connect`,
+      text: tRich("access.pending.wantsToConnect", { name: html`<strong>${request.clientName}</strong>` }),
       meta: expiresInLabel(request.expiresAt, now),
-      actionLabel: "Configure & Approve",
+      actionLabel: t("access.pending.configureApprove"),
       onAction: () => navigate(authorizationReviewPath(request.id)),
     }))}
   />`;

@@ -7,6 +7,7 @@ import { listMergeRuleGroups, deleteMergeRule, deleteMergeRuleGroup, getMergeJud
 import { DecisionCard } from "../components/decision-card.js";
 import { timeAgo } from "../lib/format.js";
 import { renderAvatar, renderSourceStripFromIds } from "../lib/person-card.js";
+import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { LoadMore } from "../components/load-more.js";
@@ -120,15 +121,15 @@ export function MergeRulesView() {
       setSelected(new Set());
       await page.reload();
     } catch (err) {
-      setUndoError(`Failed to undo merge: ${err.message}`);
+      setUndoError(t("content.mergeRules.undoFailed", { error: err.message }));
     }
   }
 
   function askUndo(keys) {
     const n = keys.length;
     const label = n === 1
-      ? `Undo this merge? Its source identities split back apart within a few seconds.`
-      : `Undo ${n} merges? Their source identities split back apart within a few seconds.`;
+      ? t("content.mergeRules.undoOneBody")
+      : t("content.mergeRules.undoManyBody", { count: n });
     setConfirmUndo({ keys, label });
   }
 
@@ -148,7 +149,7 @@ export function MergeRulesView() {
             class=${`mr-check ${isSelected ? "checked" : ""}`}
             role="checkbox"
             aria-checked=${isSelected}
-            aria-label="Select merged identity"
+            aria-label=${t("content.mergeRules.selectIdentityAria")}
             onClick=${(e) => { e.stopPropagation(); toggleSelect(g.key); }}
           >${isSelected ? "✓" : ""}</button>
           <span class="mr-chevron">${isCollapsed ? "▸" : "▾"}</span>
@@ -160,10 +161,10 @@ export function MergeRulesView() {
                     class="mr-name"
                     href=${personHref}
                     onClick=${(e) => { e.preventDefault(); e.stopPropagation(); navigate(personHref); }}
-                    title=${`Open ${g.name}`}
+                    title=${t("content.mergeRules.openName", { name: g.name })}
                   >${g.name}</a>`
-                : html`<span class="mr-name mr-name-dormant" title="No people currently match">${g.name}</span>`}
-              <span class="mr-rule-count">${ruleCount} rule${ruleCount !== 1 ? "s" : ""}</span>
+                : html`<span class="mr-name mr-name-dormant" title=${t("content.mergeRules.noMatchingPeopleTitle")}>${g.name}</span>`}
+              <span class="mr-rule-count">${ruleCount === 1 ? t("content.mergeRules.ruleOne", { count: ruleCount }) : t("content.mergeRules.ruleMany", { count: ruleCount })}</span>
             </div>
             ${g.canonicalEmail && html`<div class="mr-card-canonical mono">${g.canonicalEmail}</div>`}
           </div>
@@ -172,8 +173,8 @@ export function MergeRulesView() {
             <button
               class="mr-undo-btn"
               onClick=${(e) => { e.stopPropagation(); askUndo([g.key]); }}
-              title="Undo this merge — the source identities split back apart within a few seconds."
-            >Undo</button>
+              title=${t("content.mergeRules.undoTooltip")}
+            >${t("content.mergeRules.undoBtn")}</button>
           </div>
         </div>
         ${!isCollapsed && html`
@@ -207,11 +208,11 @@ export function MergeRulesView() {
   return html`
     <div class="people-view" style="max-width:100%;">
       <div style="margin-bottom:16px;">
-        <h2 style="margin:0 0 8px 0;">Merge rules</h2>
+        <h2 style="margin:0 0 8px 0;">${t("content.mergeRules.heading")}</h2>
         ${page.loaded && html`
           <div class="people-stats-bar">
-            <span><strong>${identities.length}</strong> merge group${identities.length !== 1 ? "s" : ""} loaded</span>
-            <span>${loadedRuleCount} rule${loadedRuleCount !== 1 ? "s" : ""}</span>
+            <span><strong>${identities.length}</strong>${identities.length === 1 ? t("content.mergeRules.groupOneLoaded") : t("content.mergeRules.groupManyLoaded")}</span>
+            <span>${loadedRuleCount === 1 ? t("content.mergeRules.ruleOne", { count: loadedRuleCount }) : t("content.mergeRules.ruleMany", { count: loadedRuleCount })}</span>
           </div>
         `}
       </div>
@@ -221,37 +222,37 @@ export function MergeRulesView() {
           <input
             class="search-input mr-search"
             type="text"
-            placeholder="Search people or emails"
+            placeholder=${t("content.mergeRules.searchPlaceholder")}
             value=${query}
             onInput=${(e) => setQuery(e.target.value)}
           />
           <div class="segmented mr-trigger-seg">
-            ${seg("all", "All")}
-            ${seg("user", "User")}
-            ${seg("system", "System")}
+            ${seg("all", t("content.mergeRules.filterAll"))}
+            ${seg("user", t("content.mergeRules.filterUser"))}
+            ${seg("system", t("content.mergeRules.filterSystem"))}
           </div>
         </div>
       `}
 
       ${selected.size > 0 && html`
         <div class="mr-selection-bar">
-          <span class="mr-selection-count">${selected.size} selected</span>
+          <span class="mr-selection-count">${t("content.mergeRules.selectedCount", { count: selected.size })}</span>
           <div style="flex:1 1 auto;"></div>
-          <button class="mr-bulk-clear" onClick=${toggleSelectAll}>${allSelected ? "Deselect all" : "Select all"}</button>
-          <button class="mr-bulk-undo" onClick=${() => askUndo([...selected])}>Undo merge</button>
-          <button class="mr-bulk-clear" onClick=${() => setSelected(new Set())}>Clear</button>
+          <button class="mr-bulk-clear" onClick=${toggleSelectAll}>${allSelected ? t("content.mergeRules.deselectAll") : t("content.mergeRules.selectAll")}</button>
+          <button class="mr-bulk-undo" onClick=${() => askUndo([...selected])}>${t("content.mergeRules.undoMergeBtn")}</button>
+          <button class="mr-bulk-clear" onClick=${() => setSelected(new Set())}>${t("content.mergeRules.clear")}</button>
         </div>
       `}
 
-      ${page.loading && html`<div class="loading"><span class="spinner"></span> Loading rules...</div>`}
+      ${page.loading && html`<div class="loading"><span class="spinner"></span> ${t("content.mergeRules.loadingRules")}</div>`}
       ${page.error && html`<div class="sql-error">${page.error.message}</div>`}
 
       ${page.loaded && identities.length === 0 && !requestedQuery && triggerFilter === "all" && html`
         <div class="pc-empty-state">
           <div class="pc-empty-state-icon">⚯</div>
-          <div class="pc-empty-state-title">No merge rules</div>
+          <div class="pc-empty-state-title">${t("content.mergeRules.emptyTitle")}</div>
           <div class="pc-empty-state-body">
-            Your people graph has no applied merges. To merge two people, open one of their profiles and click "Merge with...". To review fuzzy duplicates, head to the Candidates tab.
+            ${t("content.mergeRules.emptyBody")}
           </div>
         </div>
       `}
@@ -259,8 +260,8 @@ export function MergeRulesView() {
       ${page.loaded && identities.length === 0 && (requestedQuery || triggerFilter !== "all") && html`
         <div class="pc-empty-state">
           <div class="pc-empty-state-icon">∅</div>
-          <div class="pc-empty-state-title">No matching rules</div>
-          <div class="pc-empty-state-body">No merge rules match the current search or filter.</div>
+          <div class="pc-empty-state-title">${t("content.mergeRules.noMatchTitle")}</div>
+          <div class="pc-empty-state-body">${t("content.mergeRules.noMatchBody")}</div>
         </div>
       `}
 
@@ -274,23 +275,23 @@ export function MergeRulesView() {
         loading=${page.loadingMore}
         error=${page.loadMoreError}
         onLoadMore=${page.loadMore}
-        label="Load more merge rules"
+        label=${t("content.mergeRules.loadMore")}
       />
 
       <${ConfirmModal}
         open=${confirmUndo !== null}
-        title="Undo merge?"
+        title=${t("content.mergeRules.undoModalTitle")}
         body=${confirmUndo?.label ?? ""}
-        confirmLabel="Undo merge"
+        confirmLabel=${t("content.mergeRules.undoMergeBtn")}
         destructive=${true}
         onCancel=${() => setConfirmUndo(null)}
         onConfirm=${performUndo}
       />
       <${ConfirmModal}
         open=${!!undoError}
-        title="Undo failed"
+        title=${t("content.mergeRules.undoFailedTitle")}
         body=${undoError ?? ""}
-        confirmLabel="OK"
+        confirmLabel=${t("content.mergeRules.ok")}
         hideCancel=${true}
         onCancel=${() => setUndoError(null)}
         onConfirm=${() => setUndoError(null)}

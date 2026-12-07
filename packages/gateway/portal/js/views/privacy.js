@@ -15,6 +15,7 @@ import { WatchReviewRoute } from "./audit/watches.js";
 import { PrivacyExchangeDetailRoute } from "./audit/exchange-detail.js";
 import { PrivacyHealthBanner } from "./audit/shared.js";
 import { AuditTimeline } from "./audit/timeline.js";
+import { t } from "../lib/i18n.js";
 
 function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswers }) {
   const [reviewerHealth, setReviewerHealth] = useState(null);
@@ -36,9 +37,9 @@ function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswer
   return html`
     <div class="privacy-view">
       <header class="privacy-page-header">
-        <div><h1>Audit ${waitingAnswers > 0 ? html`<${AttentionIcon} label=${attentionText("answers", waitingAnswers)} />` : null}</h1></div>
+        <div><h1>${t("access.audit.title")} ${waitingAnswers > 0 ? html`<${AttentionIcon} label=${attentionText("answers", waitingAnswers)} />` : null}</h1></div>
         <p class="privacy-page-lede">
-          What agents asked of Omnesis, and what left this machine.
+          ${t("access.audit.lede")}
         </p>
       </header>
       <${PrivacyHealthBanner} health=${reviewerHealth} />
