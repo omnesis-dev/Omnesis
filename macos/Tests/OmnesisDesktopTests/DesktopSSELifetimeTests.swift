@@ -135,6 +135,84 @@ final class DesktopSSELifetimeTests: XCTestCase {
         if let failure { throw failure }
     }
 
+    func testStreamTheLibraryEndsReconnectsByItselfAndCarriesTheNextAnswer() async throws {
+        let fixture = try await ScriptedAgentFixture.start()
+        let chat = DesktopChat()
+        var owned: DesktopAPIContext?
+        let previous = DesktopActionRouter.shared.pending
+        DesktopActionRouter.shared.pending = nil
+        var failure: Error?
+        do {
+            let context = try context(fixture, id: 1)
+            owned = context
+            chat.attach(context.api, context: context)
+            try await wait { try await fixture.status().streams == 1 }
+            try await wait { chat.model != nil && !chat.checkingModel }
+            // A newly chosen model takes over: the library ends the stream the page was listening to.
+            try await fixture.endStreams()
+            try await wait(seconds: 10) { try await fixture.status().resumeIds?.count == 2 }
+            try await wait { try await fixture.status().streams == 1 }
+            XCTAssertNil(chat.failure, "Reconnecting after the library ends the stream is not a connection problem")
+            chat.input = "A fictional question"
+            await chat.send()
+            try await wait { Self.answerStarted(chat) }
+            XCTAssertNil(chat.failure)
+        } catch { failure = error }
+        owned?.invalidate()
+        await chat.stopAndJoin()
+        await owned?.drain()
+        fixture.writeEvidence(name: "sse-ended-stream-status")
+        fixture.stop()
+        DesktopActionRouter.shared.pending = previous
+        if let failure { throw failure }
+    }
+
+    func testStreamConnectingAfterAQuestionWasSentReceivesTheWholeAnswer() async throws {
+        let fixture = try await ScriptedAgentFixture.start()
+        let chat = DesktopChat()
+        var owned: DesktopAPIContext?
+        let previous = DesktopActionRouter.shared.pending
+        DesktopActionRouter.shared.pending = nil
+        var failure: Error?
+        do {
+            try await fixture.setStreamsOpen(false)
+            let context = try context(fixture, id: 1)
+            owned = context
+            chat.attach(context.api, context: context)
+            try await wait { try await (fixture.status().streamRefusals ?? 0) >= 1 }
+            try await wait { chat.model != nil && !chat.checkingModel }
+            chat.input = "A fictional question"
+            await chat.send()
+            try await wait { try await fixture.status().sends == 1 }
+            // The answer started while nothing was listening; the stream that connects now must still carry it.
+            try await fixture.setStreamsOpen(true)
+            try await wait(seconds: 10) { try await fixture.status().streams == 1 }
+            try await wait { Self.answerStarted(chat) }
+            let resumed = try await fixture.status().resumeIds ?? []
+            XCTAssertEqual(resumed.count, 1)
+            XCTAssertFalse(resumed.first?.isEmpty ?? true, "The first stream must resume from the opened conversation")
+            try await wait { chat.failure == nil }
+        } catch { failure = error }
+        owned?.invalidate()
+        await chat.stopAndJoin()
+        await owned?.drain()
+        fixture.writeEvidence(name: "sse-late-stream-status")
+        fixture.stop()
+        DesktopActionRouter.shared.pending = previous
+        if let failure { throw failure }
+    }
+
+    /// The scripted answer has begun on screen: its first step, the agent's reasoning, reached the transcript.
+    private static func answerStarted(_ chat: DesktopChat) -> Bool {
+        chat.engine.turns.contains { turn in
+            guard case .assistant(let answer) = turn else { return false }
+            return answer.parts.contains { part in
+                if case .thinking = part { return true }
+                return false
+            }
+        }
+    }
+
     private func context(_ fixture: ScriptedAgentFixture, id: UInt64, predecessor: DesktopAPIContext? = nil) throws -> DesktopAPIContext {
         let connection = try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
             "url": fixture.url.absoluteString, "token": "gui-fixture-token",

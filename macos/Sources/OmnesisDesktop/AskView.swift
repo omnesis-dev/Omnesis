@@ -198,8 +198,9 @@ private struct DesktopAskContent: View {
             guard let context, context.isCurrent, store.apiContext === context else { return }
             chat.attach(context.api, context: context)
             async let art: Void = artwork.load(from: context.api)
-            // Checked once here and on every Settings change; the conversation stream checks again while none can answer.
-            await chat.checkModel(context.api)
+            // Checked once here and on every Settings change, sharing the check binding started; the conversation
+            // stream checks again while none can answer.
+            await chat.checkModel(context.api, revision: store.modelConfigurationRevision)
             // Settings' rule decides which services carry a maker's logo.
             if let logoId = chat.model.flatMap({ DesktopProviderMark.logoId($0.providerId) }) {
                 await artwork.loadProviderMark(logoId, from: context.api)

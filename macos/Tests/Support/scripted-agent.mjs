@@ -17,6 +17,14 @@ let sends = 0,
   sequence = 0;
 // Whether the scripted gateway has a usable answer model; without one it refuses the event stream.
 let agentEnabled = true;
+// Whether the event stream can be opened at all; while closed, connections fail as an unreachable gateway does.
+let streamsOpen = true;
+let streamRefusals = 0;
+// Every event emitted, so a stream that connects with Last-Event-ID receives what it missed, as the gateway's
+// replay buffer gives it.
+const emitted = [];
+// The Last-Event-ID each stream connection sent, in order ("" when it sent none).
+const resumeIds = [];
 const messages = [];
 let partial = "";
 let busy = false,
@@ -85,8 +93,9 @@ const searchStep = (turn) => [
 ];
 const emit = (type, payload) => {
   const id = ++sequence;
-  for (const client of clients)
-    client.write(`id: ${id}\ndata: ${JSON.stringify({ type, payload })}\n\n`);
+  const frame = `id: ${id}\ndata: ${JSON.stringify({ type, payload })}\n\n`;
+  emitted.push({ id, frame });
+  for (const client of clients) client.write(frame);
 };
 // The rest of the first answer, streamed when the test completes it and saved exactly as shown.
 const completion =
@@ -200,6 +209,8 @@ const server = createServer(async (request, response) => {
       historyRequests,
       unauthorized,
       eventRefusals,
+      streamRefusals,
+      resumeIds,
       streams: clients.size,
       messages,
     });
@@ -233,6 +244,15 @@ const server = createServer(async (request, response) => {
         },
       ],
     });
+  if (path === "/fixture-streams" && request.method === "POST") {
+    streamsOpen = JSON.parse(body || "{}").open === true;
+    return json({ open: streamsOpen });
+  }
+  // Ends every open stream the way the gateway does when a newly chosen model replaces the service behind it.
+  if (path === "/fixture-end-streams" && request.method === "POST") {
+    for (const client of clients) client.end();
+    return json({ ended: true });
+  }
   if (path === "/fixture-agent" && request.method === "POST") {
     agentEnabled = JSON.parse(body || "{}").enabled === true;
     return json({ enabled: agentEnabled });
@@ -282,9 +302,20 @@ const server = createServer(async (request, response) => {
     response.end(JSON.stringify({ error: "SERVICE_UNAVAILABLE", message: "Agent disabled." }));
     return;
   }
+  if (path === "/agent/events" && !streamsOpen) {
+    streamRefusals++;
+    response.writeHead(502);
+    response.end();
+    return;
+  }
   if (path === "/agent/events") {
+    const resume = request.headers["last-event-id"] ?? "";
+    resumeIds.push(resume);
     response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     response.write(": ready\n\n");
+    if (resume !== "") {
+      for (const { id, frame } of emitted) if (id > Number(resume)) response.write(frame);
+    }
     clients.add(response);
     response.on("close", () => clients.delete(response));
     return;
