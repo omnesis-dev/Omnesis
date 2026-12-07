@@ -76,6 +76,8 @@ private struct DesktopAskContent: View {
     @State private var liveScrolling = false
     /// Set while the transcript itself is moving to the end, so its own scrolling is not read as the reader's.
     @State private var pinning = false
+    /// The transcript's own scroll view, which knows the real end of its document.
+    @State private var scroller = AskTranscriptScroller()
     private let scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
 
     @MainActor init(
@@ -103,8 +105,14 @@ private struct DesktopAskContent: View {
 
     /// Scrolls to the end once the current layout pass has finished. A scroll made inside the pass that resized the
     /// transcript lands against row heights SwiftUI is still estimating, and can stop short of the real end.
+    ///
+    /// The scroll view itself is moved to the end of its document. Asking SwiftUI to scroll to the bottom marker
+    /// uses where the marker was before the latest rows grew, so it can stop short again and again by the height of
+    /// the newest text, and it would undo the scroll view's own move to the end.
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
-        DispatchQueue.main.async { proxy.scrollTo("chat-bottom", anchor: .bottom) }
+        DispatchQueue.main.async { [scroller] in
+            if !scroller.scrollToEnd() { proxy.scrollTo("chat-bottom", anchor: .bottom) }
+        }
     }
 
     private var transcriptPosition: Binding<String?> {
@@ -351,7 +359,7 @@ private struct DesktopAskContent: View {
                             scrollToEnd(proxy)
                         }
                     }
-                    .background(AskLiveScroll(followsEnd: { following && !liveScrolling }) { live in
+                    .background(AskLiveScroll(scroller: scroller, followsEnd: { following && !liveScrolling }) { live in
                         liveScrolling = live
                         if live { pinning = false }
                         if !live { following = scrollGeometry?.nearLatest ?? following }
@@ -591,6 +599,7 @@ struct DesktopChatScrollGeometry: Equatable, Sendable {
 /// end, and SwiftUI then reports nothing further, which leaves the newest text below the window. So while the reader
 /// follows the latest message, every change in the document's height scrolls the scroll view itself to its end.
 private struct AskLiveScroll: NSViewRepresentable {
+    let scroller: AskTranscriptScroller
     let followsEnd: () -> Bool
     let changed: (Bool) -> Void
 
@@ -598,12 +607,27 @@ private struct AskLiveScroll: NSViewRepresentable {
         let view = AskLiveScrollView()
         view.followsEnd = followsEnd
         view.changed = changed
+        scroller.view = view
         return view
     }
 
     func updateNSView(_ view: AskLiveScrollView, context _: Context) {
         view.followsEnd = followsEnd
         view.changed = changed
+        scroller.view = view
+    }
+}
+
+/// Reaches the transcript's scroll view from the page, to move it to the end of its document.
+@MainActor
+private final class AskTranscriptScroller {
+    weak var view: AskLiveScrollView?
+
+    /// False when the transcript's scroll view is not there yet.
+    func scrollToEnd() -> Bool {
+        guard let view else { return false }
+        view.scrollToDocumentEnd()
+        return true
     }
 }
 
@@ -654,7 +678,8 @@ private final class AskLiveScrollView: NSView {
         DispatchQueue.main.async { [weak self] in self?.scrollToDocumentEnd() }
     }
 
-    private func scrollToDocumentEnd() {
+    /// Moves the scroll view to the end of its document while the reader follows the latest message.
+    func scrollToDocumentEnd() {
         guard followsEnd?() == true, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
         let clip = scroll.contentView
         let end = document.isFlipped ? max(0, document.bounds.maxY - clip.bounds.height) : document.bounds.minY

@@ -267,6 +267,7 @@ final class DesktopChat {
         }
         if attached, boundAPI === api, boundContext === context, streamID != nil { return }
         let replaced = boundAPI !== api || boundContext !== context
+        let interruptedCheck = checkingModel
         detach()
         boundAPI = api
         boundContext = context
@@ -282,6 +283,14 @@ final class DesktopChat {
         checkingModel = model == nil
         guard let binding = currentBinding else { return }
         launch(.stream, binding: binding) { [self] in await listen(binding) }
+        // Rebinding drops a model check still in flight, which would otherwise leave Send waiting on a check that
+        // never reports; run it again for the new binding, unless another check has started by then.
+        if interruptedCheck, model == nil {
+            let generation = modelGeneration
+            launch(.metadata, binding: binding) { [self] in
+                if modelGeneration == generation { await checkModel(binding) }
+            }
+        }
     }
 
     /// Preparing a draft neither submits a question nor changes an existing server conversation.
