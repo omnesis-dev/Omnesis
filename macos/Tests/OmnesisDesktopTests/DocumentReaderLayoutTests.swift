@@ -143,12 +143,14 @@ final class DocumentReaderLayoutTests: XCTestCase {
                 let scrolls = descendants(hosting).compactMap { $0 as? NSScrollView }.filter { $0.window === window }
                 let scroll = try XCTUnwrap(scrolls.max { $0.bounds.height < $1.bounds.height })
                 let document = try XCTUnwrap(scroll.documentView)
-                scroll.contentView.scroll(to: NSPoint(
-                    x: 0,
-                    y: document.isFlipped ? max(0, document.bounds.maxY - scroll.contentView.bounds.height) : document.bounds.minY
-                ))
-                scroll.reflectScrolledClipView(scroll.contentView)
+                // The body is laid out after the page appears and the document grows as it is, so scroll to the end
+                // again on each look, as a reader who keeps scrolling would.
                 try await wait {
+                    scroll.contentView.scroll(to: NSPoint(
+                        x: 0,
+                        y: document.isFlipped ? max(0, document.bounds.maxY - scroll.contentView.bounds.height) : document.bounds.minY
+                    ))
+                    scroll.reflectScrolledClipView(scroll.contentView)
                     let finale = try DesktopAccessibilityDriver.elements(in: hosting).first {
                         ($0.accessibilityTextValue() ?? $0.accessibilityLabel())?.contains(finalParagraph) == true
                     }

@@ -534,6 +534,21 @@ final class DesktopChat {
         checkingModel = false
     }
 
+    /// The page currently showing this chat. A page SwiftUI replaces can disappear after its successor appeared.
+    @ObservationIgnored private var presenter: UUID?
+
+    func present(by page: UUID) {
+        presenter = page
+    }
+
+    /// Detaches only when the page leaving is the one presenting the chat; false when a successor already took it.
+    @discardableResult func dismiss(by page: UUID) -> Bool {
+        guard presenter == page else { return false }
+        presenter = nil
+        detach()
+        return true
+    }
+
     func stopAndJoin() async {
         detach()
         for owned in Array(work.values) {

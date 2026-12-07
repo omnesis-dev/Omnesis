@@ -87,7 +87,9 @@ final class DesktopSearchDocumentTests: XCTestCase {
                     .height
             })
         }
-        let title = try textElement("Fictional project outline")
+        // The page heading, not the same words in the window's toolbar, which the system draws in its own colour.
+        let title = try DesktopAccessibilityDriver.element("chat-document-title", in: content)
+        XCTAssertEqual(title.accessibilityLabel() ?? title.accessibilityTextValue(), "Fictional project outline")
         let paragraph = "This is the full indexed document, read through the authenticated library connection. The planning session will confirm the schedule and the first draft owner."
         let bodyText = try textElement(paragraph)
         let body = try DesktopAccessibilityDriver.element("chat-document-content", in: content)

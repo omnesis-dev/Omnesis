@@ -82,6 +82,8 @@ struct DesktopDocumentView: View {
                         .font(DesktopDesignTokens.Typography.body).lineSpacing(3)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        // One group for the whole body, with each heading and paragraph still read on its own.
+                        .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("chat-document-content")
                     if !content.attachments.isEmpty { attachments(content.attachments) }
                 }
