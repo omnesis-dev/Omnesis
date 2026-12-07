@@ -4,19 +4,39 @@
 import AppIntents
 import Foundation
 import Observation
+import SwiftUI
 
+/// Hands a request to start a conversation from wherever it was made (the menu, the toolbar, Spotlight or Siri) to
+/// the Ask page. A request waits here until an Ask page bound to a usable library takes it, so a question asked
+/// while Omnesis is still starting, or before setup is finished, is kept rather than dropped.
 @MainActor @Observable
 final class DesktopActionRouter {
     static let shared = DesktopActionRouter()
     struct Request: Equatable {
         let id: UUID
         let question: String?
+        /// The question was already asked elsewhere, so Ask sends it as soon as it can instead of only filling it in.
+        var sends = false
     }
 
     var pending: Request?
+    /// Brings the main window forward. The app scene provides it; it stays unset in tests.
+    @ObservationIgnored var presentMain: (@MainActor () -> Void)?
 
+    /// Starts a new conversation, with `question` filled in but not sent.
     func enqueue(question: String?) {
         pending = Request(id: UUID(), question: question)
+    }
+
+    /// A question asked from Spotlight, Siri or Shortcuts: a new conversation that sends it.
+    func ask(_ question: String) {
+        pending = Request(id: UUID(), question: question, sends: true)
+        presentMain?()
+    }
+
+    /// True while a question asked elsewhere waits for Omnesis to be ready.
+    var holdsQuestion: Bool {
+        pending?.sends == true
     }
 
     @discardableResult func consume(_ request: Request) -> Bool {
@@ -26,31 +46,51 @@ final class DesktopActionRouter {
     }
 }
 
-struct NewOmnesisConversationIntent: AppIntent {
-    static let title: LocalizedStringResource = "New Omnesis conversation"
-    static let description = IntentDescription("Open Omnesis and start a conversation about your information.")
-    static let openAppWhenRun = true
-    static var parameterSummary: some ParameterSummary {
-        Summary("Start a new Omnesis conversation")
-    }
-
-    @MainActor func perform() async throws -> some IntentResult {
-        DesktopActionRouter.shared.enqueue(question: nil)
-        return .result()
-    }
-}
-
+/// Asks Omnesis a question from Spotlight, Siri or Shortcuts. The app opens on a new conversation and sends the
+/// question there, where the answer can stream, cite its sources and stay on screen rather than be read aloud.
 struct AskOmnesisDesktopIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Omnesis"
-    static let description = IntentDescription("Open a new Omnesis conversation with your question ready to send.")
+    static let description = IntentDescription("Ask Omnesis a question. Omnesis opens and answers it in a new conversation.")
     static let openAppWhenRun = true
-    @Parameter(title: "Question") var question: String
+    @Parameter(title: "Question", requestValueDialog: "What do you want to ask?") var question: String
     static var parameterSummary: some ParameterSummary {
         Summary("Ask Omnesis \(\.$question)")
     }
 
     @MainActor func perform() async throws -> some IntentResult {
-        DesktopActionRouter.shared.enqueue(question: question)
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw $question.needsValueError("What do you want to ask?") }
+        DesktopActionRouter.shared.ask(trimmed)
         return .result()
+    }
+}
+
+/// The one system shortcut: "Ask Omnesis" in Spotlight, and to Siri, which then asks what you want to know.
+struct OmnesisDesktopShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: AskOmnesisDesktopIntent(),
+            phrases: [
+                "Ask \(.applicationName)",
+                "Ask \(.applicationName) a question",
+                "Question for \(.applicationName)",
+            ],
+            shortTitle: "Ask Omnesis",
+            systemImageName: "questionmark.bubble"
+        )
+    }
+}
+
+/// One sentence, shown while Omnesis is not ready yet, saying a question asked from Spotlight or Siri is kept.
+struct DesktopHeldQuestionNotice: View {
+    var body: some View {
+        if DesktopActionRouter.shared.holdsQuestion {
+            Label("Omnesis will ask your question as soon as your library is ready.", systemImage: "clock")
+                .font(DesktopDesignTokens.Typography.secondary)
+                .foregroundStyle(DesktopTheme.secondary)
+                .padding(.vertical, DesktopDesignTokens.Space.medium)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("held-question-notice")
+        }
     }
 }

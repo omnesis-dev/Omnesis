@@ -12,35 +12,147 @@ import XCTest
 /// Calls production intents directly; this does not exercise OS Spotlight registration or donation.
 @MainActor
 final class DesktopIntentsTests: XCTestCase {
-    func testAskBeforeMountPreparesExactQuestionAndSendsOnlyAfterRealSend() async throws {
+    /// Cold launch: Siri or Spotlight asks before the window exists and while the library is not open yet. The
+    /// question is kept, the setup screen says so, and it is sent once, exactly, when Ask can take it.
+    func testAskedBeforeTheLibraryOpensIsKeptThenSentOnceWhenAskIsUsable() async throws {
         try await withHarness { harness in
             let fixture = try await harness.startFixture()
             let question = "Compare the fictional café outline with its draft.\nKeep https://example.org/plan?scope=local&item=2#review as text."
             try await Self.ask(question)
+            XCTAssertEqual(DesktopActionRouter.shared.pending?.question, question)
+            XCTAssertTrue(DesktopActionRouter.shared.holdsQuestion)
             try await harness.mount()
-            XCTAssertNotNil(DesktopActionRouter.shared.pending, "A missing API must not consume the question")
-            try harness.bind(fixture)
-            try await harness.waitForQuestion(question)
+            XCTAssertFalse(harness.store.state.canOpenLibrary)
+            try await harness.wait { harness.holdsQuestionNotice }
+            XCTAssertNotNil(DesktopActionRouter.shared.pending, "A library that is not open must not consume the question")
             let before = try await fixture.status()
             XCTAssertEqual(before.creates, 0)
             XCTAssertEqual(before.sends, 0)
-            XCTAssertEqual(before.documentReads, 0)
-            XCTAssertTrue(before.messages.isEmpty, "Preparing an intent must not change conversation messages")
-            XCTAssertEqual(before.unauthorized, 0)
-            XCTAssertNil(DesktopActionRouter.shared.pending)
-            try await harness.capture("intent-prefilled-cold")
-            try DesktopAccessibilityDriver.press("chat-send", in: harness.host)
+            try harness.bind(fixture)
             try await harness.wait {
                 let status = try await fixture.status()
                 return status.sends == 1 && status.messages.contains {
                     $0.role == "user" && $0.parts.contains { $0.text == question }
                 }
             }
+            XCTAssertNil(DesktopActionRouter.shared.pending)
+            XCTAssertEqual(harness.store.destination, .ask)
+            try await harness.wait { harness.composerValue == "" }
             let after = try await fixture.status()
             XCTAssertEqual(after.creates, 1)
             XCTAssertEqual(after.sends, 1)
             XCTAssertEqual(after.documentReads, 0)
         }
+    }
+
+    /// Warm app: Ask opens on top of another page and sends the question in a new conversation.
+    func testAskedWhileTheAppIsOpenSendsInANewConversation() async throws {
+        try await withHarness { harness in
+            let fixture = try await harness.startFixture()
+            try harness.bind(fixture)
+            harness.store.destination = .setup
+            try await harness.mount()
+            let question = "Which fictional outline needs review?"
+            try await Self.ask(question)
+            try await harness.wait {
+                let status = try await fixture.status()
+                return status.sends == 1 && status.messages.contains {
+                    $0.role == "user" && $0.parts.contains { $0.text == question }
+                }
+            }
+            XCTAssertEqual(harness.store.destination, .ask)
+            XCTAssertNil(DesktopActionRouter.shared.pending)
+            XCTAssertFalse(harness.holdsQuestionNotice)
+            let status = try await fixture.status()
+            XCTAssertEqual(status.creates, 1)
+        }
+    }
+
+    /// Ask is open but no AI model can answer: the question stays in the composer with one sentence saying why,
+    /// and is sent as soon as a model can answer it.
+    func testAskedBeforeAModelCanAnswerWaitsInTheComposerThenSends() async throws {
+        try await withHarness { harness in
+            let fixture = try await harness.startFixture(controlled: true)
+            try await harness.configure(fixture, session: "held-question", held: false, configured: false)
+            try harness.bind(fixture)
+            try await harness.mount()
+            let question = "Summarize the invented planning notes."
+            try await Self.ask(question)
+            try await harness.waitForQuestion(question, sendEnabled: false)
+            XCTAssertNil(DesktopActionRouter.shared.pending)
+            try await harness.wait { harness.element("chat-held-question") }
+            try await harness.assertNoSubmission(fixture)
+            try await harness.configure(fixture, session: "held-question", held: false, configured: true)
+            let api = try XCTUnwrap(harness.store.api), context = try XCTUnwrap(harness.store.apiContext)
+            await harness.store.askChat(for: context).checkModel(api)
+            try await harness.wait { try await harness.sessionRequests(fixture).count == 1 }
+            try await harness.wait { harness.composerValue == "" }
+            try await harness.assertMessages(fixture, session: "held-question", texts: [question])
+            XCTAssertFalse(harness.element("chat-held-question"))
+        }
+    }
+
+    /// Changing the words of a question that is waiting for a model makes it the person's draft: it is not sent.
+    func testEditingAWaitingQuestionLeavesItUnsent() async throws {
+        try await withHarness { harness in
+            let fixture = try await harness.startFixture(controlled: true)
+            try await harness.configure(fixture, session: "edited-question", held: false, configured: false)
+            try harness.bind(fixture)
+            try await harness.mount()
+            let question = "Which invented trip needs a booking?"
+            try await Self.ask(question)
+            try await harness.waitForQuestion(question, sendEnabled: false)
+            let context = try XCTUnwrap(harness.store.apiContext), api = try XCTUnwrap(harness.store.api)
+            let chat = harness.store.askChat(for: context)
+            chat.input = question + " And when?"
+            XCTAssertFalse(chat.waitingToSend)
+            try await harness.configure(fixture, session: "edited-question", held: false, configured: true)
+            await chat.checkModel(api)
+            for _ in 0 ..< 20 {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            try await harness.assertNoSubmission(fixture)
+            XCTAssertEqual(chat.input, question + " And when?")
+        }
+    }
+
+    /// On-screen captures of both held-question sentences. Each capture is the test's last step, since a locked
+    /// screen skips the remainder of a test at its capture.
+    func testHeldQuestionSentencesOnScreen() async throws {
+        try await withHarness { harness in
+            try await Self.ask("Which invented plan is due first?")
+            try await harness.mount()
+            try await harness.wait { harness.holdsQuestionNotice }
+            try await harness.capture("intent-held-before-library")
+        }
+        try await withHarness { harness in
+            let fixture = try await harness.startFixture(controlled: true)
+            try await harness.configure(fixture, session: "shown-question", held: false, configured: false)
+            try harness.bind(fixture)
+            try await harness.mount()
+            try await Self.ask("Which invented plan is due first?")
+            try await harness.wait { harness.element("chat-held-question") }
+            try await harness.capture("intent-held-for-model")
+        }
+    }
+
+    func testAnEmptyQuestionAsksAgainInsteadOfOpeningAnything() async throws {
+        let previous = DesktopActionRouter.shared.pending
+        DesktopActionRouter.shared.pending = nil
+        defer { DesktopActionRouter.shared.pending = previous }
+        var intent = AskOmnesisDesktopIntent()
+        intent.question = "  \n "
+        do {
+            _ = try await intent.perform()
+            XCTFail("An empty question must ask for one")
+        } catch {}
+        XCTAssertNil(DesktopActionRouter.shared.pending)
+    }
+
+    func testOnlyAskOmnesisIsASystemShortcut() {
+        XCTAssertEqual(OmnesisDesktopShortcuts.appShortcuts.count, 1)
+        XCTAssertTrue(AskOmnesisDesktopIntent.isDiscoverable)
+        XCTAssertTrue(AskOmnesisDesktopIntent.openAppWhenRun)
     }
 
     func testMountedIntentRoutesToAskAndNewConversationClearsVisiblePreparedQuestion() async throws {
@@ -51,15 +163,14 @@ final class DesktopIntentsTests: XCTestCase {
             try await harness.mount()
             XCTAssertEqual(harness.store.destination, .setup)
             let question = "Which fictional outline needs review?"
-            try await Self.ask(question)
+            try await Self.prepare(question)
             try await harness.waitForQuestion(question)
             XCTAssertEqual(harness.store.destination, .ask)
             let prepared = try await fixture.status()
             XCTAssertEqual(prepared.creates, 0)
             XCTAssertEqual(prepared.sends, 0)
             XCTAssertTrue(prepared.messages.isEmpty)
-            let result = try await NewOmnesisConversationIntent().perform()
-            XCTAssertNil(result.value, "The system action must not return library content")
+            DesktopActionRouter.shared.enqueue(question: nil)
             try await harness.wait {
                 let status = try await fixture.status()
                 return status.creates == prepared.creates && harness.composerValue == "" && DesktopActionRouter.shared.pending == nil
@@ -86,7 +197,7 @@ final class DesktopIntentsTests: XCTestCase {
             XCTAssertEqual(harness.store.destination, .setup)
             let before = try await fixture.status()
             let question = "Prepare the fictional project summary after reopening."
-            try await Self.ask(question)
+            try await Self.prepare(question)
             try await harness.mount()
             try await harness.waitForQuestion(question)
             XCTAssertEqual(harness.store.destination, .ask)
@@ -106,7 +217,7 @@ final class DesktopIntentsTests: XCTestCase {
             try await harness.configure(fixture, session: "older-session", held: true)
             try harness.bind(fixture)
             let older = "The older fictional question must not replace its successor."
-            try await Self.ask(older)
+            try await Self.prepare(older)
             try await harness.mount()
             try await harness.waitForQuestion(older)
             let localOnly = try await harness.sessionRequests(fixture)
@@ -116,7 +227,7 @@ final class DesktopIntentsTests: XCTestCase {
             let oldRequest = try await harness.heldSessionTask()
             try await harness.configure(fixture, session: "newer-session", held: false)
             let question = "Keep this newer fictional question ready to send."
-            try await Self.ask(question)
+            try await Self.prepare(question)
             try await harness.waitForQuestion(question)
             let prepared = try await harness.sessionRequests(fixture)
             XCTAssertEqual(prepared.count, 1, "The successor intent must remain a local draft")
@@ -143,7 +254,7 @@ final class DesktopIntentsTests: XCTestCase {
             try harness.bind(first)
             let retired = try XCTUnwrap(harness.store.apiContext)
             let older = "The retired library question must not become current."
-            try await Self.ask(older)
+            try await Self.prepare(older)
             harness.observe(.mount)
             try await harness.mount()
             harness.observe(.firstQuestion)
@@ -160,7 +271,7 @@ final class DesktopIntentsTests: XCTestCase {
             let current = try XCTUnwrap(harness.store.apiContext)
             XCTAssertFalse(current === retired)
             let question = "Prepare only this current library question."
-            try await Self.ask(question)
+            try await Self.prepare(question)
             harness.observe(.currentQuestion)
             try await harness.waitForQuestion(question, previous: older)
             harness.observe(.currentSessions)
@@ -227,10 +338,10 @@ final class DesktopIntentsTests: XCTestCase {
             try await harness.configure(fixture, session: "unused-session", held: false, configured: false)
             try harness.bind(fixture)
             let question = "Keep an invented draft even before answers are configured."
-            try await Self.ask(question)
+            try await Self.prepare(question)
             try await harness.mount()
             try await harness.waitForQuestion(question, sendEnabled: false)
-            _ = try await NewOmnesisConversationIntent().perform()
+            DesktopActionRouter.shared.enqueue(question: nil)
             try await harness.wait { harness.composerValue == "" && DesktopActionRouter.shared.pending == nil }
             let sessions = try await harness.sessionRequests(fixture)
             XCTAssertTrue(sessions.isEmpty)
@@ -489,13 +600,19 @@ final class DesktopIntentsTests: XCTestCase {
         XCTAssertEqual(RetirementObservation.TextValue.classify(expected, expected: expected, previous: expected), .expected)
     }
 
+    /// The Spotlight and Siri path: the real intent, which sends the question.
     private static func ask(_ question: String) async throws {
         var intent = AskOmnesisDesktopIntent()
         intent.question = question
         let result = try await intent.perform()
         XCTAssertNil(result.value, "The system action must not return library content")
-        XCTAssertTrue(AskOmnesisDesktopIntent.isDiscoverable)
-        XCTAssertTrue(AskOmnesisDesktopIntent.openAppWhenRun)
+    }
+
+    /// A new conversation with words filled in but not sent, as the draft machinery sees it.
+    private static func prepare(_ question: String) async throws {
+        try Task.checkCancellation()
+        DesktopActionRouter.shared.enqueue(question: question)
+        await Task.yield()
     }
 
     private func withHarness(_ operation: @MainActor (IntentHarness) async throws -> Void) async throws {
@@ -562,6 +679,15 @@ private final class IntentHarness {
 
     var host: NSView {
         get throws { try XCTUnwrap(hosting) }
+    }
+
+    func element(_ identifier: String) -> Bool {
+        guard let hosting else { return false }
+        return (try? DesktopAccessibilityDriver.element(identifier, in: hosting)) != nil
+    }
+
+    var holdsQuestionNotice: Bool {
+        element("held-question-notice")
     }
 
     var composerValue: String? {

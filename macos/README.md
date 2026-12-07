@@ -272,9 +272,10 @@ instructions and typed sign-in forms. Per-account keys remain available for retr
 until the connection succeeds. Hosted provider widgets use a separate ephemeral
 browser view pinned to the library’s public certificate, with outgoing cookies
 blocked. The browser receives no library administration credential; bounded
-widget results return through the native authenticated API. App Intents expose a new conversation
-and a question prepared in the composer; Spotlight availability depends on the
-macOS version. Personal library contents are not indexed into system Spotlight.
+widget results return through the native authenticated API. One App Shortcut, Ask Omnesis, reaches
+Spotlight and Siri: it opens the window on a new conversation and sends the question,
+holding it until the library is open and a model can answer. Personal library contents
+are not indexed into system Spotlight.
 
 The first-launch screen separates an existing-account discovery from the explicit
 choice to create a first library. Joining an existing library asks for one home

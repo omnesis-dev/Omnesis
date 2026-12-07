@@ -28,7 +28,10 @@ struct DesktopDraftObservation: Equatable {
         guard let pending = router.pending else { return false }
         chat.prepareLocalDraft(question: pending.question)
         didPrepare()
-        return router.consume(pending)
+        guard router.consume(pending) else { return false }
+        // A question asked from Spotlight or Siri was already asked: send it instead of leaving it in the composer.
+        if pending.sends { chat.sendPreparedDraft(in: context) }
+        return true
     }
 }
 
@@ -421,6 +424,10 @@ private struct DesktopAskContent: View {
                     Text(failure).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     Button("Start a new conversation") { startConversation() }.buttonStyle(DesktopButtonStyle(primary: true))
                 }
+            } else if chat.waitingToSend, chat.needsModel || chat.modelCheckFailure != nil {
+                Label("Omnesis will send your question as soon as an AI model can answer it.", systemImage: "clock")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .accessibilityIdentifier("chat-held-question")
             } else if chat.needsModel, chat.hasTranscript {
                 AskChooseModelCard(compact: true)
             } else if let failure = chat.modelCheckFailure ?? chat.failure {
