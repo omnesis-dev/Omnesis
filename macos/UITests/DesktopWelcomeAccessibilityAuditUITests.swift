@@ -12,7 +12,7 @@ final class DesktopWelcomeAccessibilityAuditUITests: XCTestCase {
         defer { app.terminate() }
 
         let main = app.windows["Omnesis"]
-        let find = main.buttons["find-library"]
+        let find = main.links["find-library"]
         let title = main.staticTexts["onboarding-page-title"]
         let create = main.buttons["create-library"]
         let banner = main.descendants(matching: .any).matching(identifier: "runtime-error").firstMatch

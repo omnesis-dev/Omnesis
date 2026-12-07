@@ -75,6 +75,27 @@ final class DesktopOnboardingUXTests: XCTestCase {
         }
     }
 
+    func testLookingAgainWhileTheBackgroundServiceIsNotRunningKeepsWaitingWithoutAFailure() async throws {
+        let store = try store(#"{"phase":"waiting"}"#)
+        store.commandAutomatically("connect")
+        XCTAssertNil(store.failure, "A library that is still being looked for is not a failure")
+        try await render(DesktopOnboardingView().environment(store), "waiting-unprepared-after-automatic-attempt") { view in
+            XCTAssertEqual(try self.title(in: view), "Looking for your library")
+        }
+        store.command("connect")
+        XCTAssertNotNil(store.failure, "A request the person made still says why it could not be sent")
+    }
+
+    func testWelcomeOffersCreateAsAButtonAndFindingALibraryAsALink() async throws {
+        let store = try store(#"{"phase":"welcome"}"#)
+        try await render(DesktopOnboardingView().environment(store), "welcome-choices") { view in
+            XCTAssertEqual(try DesktopAccessibilityDriver.element("create-library", in: view).accessibilityRole(), .button)
+            let find = try DesktopAccessibilityDriver.element("find-library", in: view)
+            XCTAssertEqual(find.accessibilityRole(), .link, "UI tests query the link-styled secondary action as a link")
+            XCTAssertTrue(find.isAccessibilityEnabled())
+        }
+    }
+
     func testRetiredWaitingOffersSetUpAgainAsTheOnePrimary() async throws {
         let store = try store(#"{"phase":"waiting","retired":true,"retirement":{"mode":"keep-data","phase":"complete"}}"#)
         try await render(DesktopOnboardingView().environment(store), "waiting-retired") { view in

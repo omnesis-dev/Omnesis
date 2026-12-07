@@ -79,8 +79,10 @@ struct DesktopWaitingStep: View {
                     kind: .working,
                     title: "Open Omnesis on the computer that keeps your library",
                     message: "This Mac connects by itself as soon as it finds it.",
+                    // A still icon: this screen can stay up for hours, and an endless symbol animation keeps
+                    // the main thread redrawing for as long as it is shown.
                     icon: AnyView(Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(DesktopTheme.accent).symbolEffect(.variableColor.iterative, isActive: true))
+                        .foregroundStyle(DesktopTheme.accent))
                 ).accessibilityIdentifier("waiting-disconnected-summary")
                 if store.state.canChangeUnpreparedChoice {
                     Button("Change setup choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
@@ -91,7 +93,7 @@ struct DesktopWaitingStep: View {
             .task {
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
-                    if !store.busy, store.interaction == nil { store.command("connect") }
+                    store.commandAutomatically("connect")
                 }
             }
         }

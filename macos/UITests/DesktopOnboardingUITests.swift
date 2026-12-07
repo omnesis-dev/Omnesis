@@ -198,7 +198,7 @@ final class DesktopOnboardingUITests: XCTestCase {
     func testWelcomeRequiresDiscoveryBeforeCreatingAnotherHome() {
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.buttons["find-library"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.links["find-library"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["use-this-mac"].exists)
     }
 
@@ -211,12 +211,12 @@ final class DesktopOnboardingUITests: XCTestCase {
         let useThisMac = app.buttons["use-this-mac"]
         XCTAssertTrue(useThisMac.waitForExistence(timeout: 5))
         XCTAssertTrue(useThisMac.isEnabled, "Choosing Create is the decision; nothing asks again")
-        XCTAssertFalse(app.buttons["find-library"].exists, "The choice already made leaves the screen")
+        XCTAssertFalse(app.links["find-library"].exists, "The choice already made leaves the screen")
         XCTAssertFalse(create.exists)
         XCTAssertTrue(app.descendants(matching: .any)["home-this-mac"].exists, "This Mac is one of the two choices")
         XCTAssertTrue(app.descendants(matching: .any)["home-elsewhere"].exists)
         app.buttons["onboarding-back"].click()
-        XCTAssertTrue(app.buttons["find-library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.links["find-library"].waitForExistence(timeout: 5))
         XCTAssertTrue(create.exists)
         XCTAssertFalse(useThisMac.exists)
     }
