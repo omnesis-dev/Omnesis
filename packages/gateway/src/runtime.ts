@@ -122,7 +122,11 @@ import { ownedProcessCleanupReceipt } from "./owned-process-cleanup.js";
 import { closeOptionalServices, OptionalServiceCleanup } from "./optional-service-cleanup.js";
 import { createAcmeRenewalTask } from "./tls-lifecycle/acme-task.js";
 import { createTlsLifecycleTask } from "./tls-lifecycle/task.js";
-import { DEFAULT_MDNS_ENABLED, DEFAULT_MDNS_HOSTNAME, MdnsAdvertiser } from "./mdns-advertiser.js";
+import {
+  DEFAULT_MDNS_HOSTNAME,
+  MdnsAdvertiser,
+  mdnsAdvertisingEnabled,
+} from "./mdns-advertiser.js";
 import { DeviceWsServer } from "./ws.js";
 import { mountDeviceWsRoute } from "./device-ws-route.js";
 import { RealtimeService } from "./realtime/service.js";
@@ -3925,13 +3929,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
 
   // Advertise the gateway on the LAN via mDNS so same-LAN collectors with
   // no OMNESIS_GATEWAY_URL auto-discover it, and the portal is reachable at
-  // https://<hostname>:<port>. Opt-out via `gateway.mdns.enabled =
-  // false` or `OMNESIS_MDNS_DISABLE=1` (the latter is what the synth E2E
-  // harness sets so parallel test gateways never multicast).
+  // https://<hostname>:<port>. See `mdnsAdvertisingEnabled` for the opt-outs.
   const mdnsCfg = config.gateway?.mdns;
-  const mdnsEnabled =
-    (mdnsCfg?.enabled ?? DEFAULT_MDNS_ENABLED) && process.env.OMNESIS_MDNS_DISABLE !== "1";
-  if (mdnsEnabled) {
+  if (mdnsAdvertisingEnabled(mdnsCfg)) {
     const mdnsHostname = mdnsCfg?.hostname ?? DEFAULT_MDNS_HOSTNAME;
     advertiser = new MdnsAdvertiser();
     // The advertiser owns the mDNS log line: it logs the advertised service on

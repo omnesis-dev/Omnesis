@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   desktopComponentLog,
+  desktopEnvironment,
   desktopLogDirectory,
+  desktopProfile,
   initializeDesktopEnvironment,
   isDesktopPrivateLog,
 } from "./environment.js";
@@ -59,5 +61,13 @@ describe("desktop private logs", () => {
       desktopComponentLog("collector", { OMNESIS_LOG_FILE: join(user, "elsewhere.log") }, user),
     ).toEqual({});
     expect(desktopComponentLog("collector", {}, user)).toEqual({});
+  });
+});
+
+describe("desktop child environment", () => {
+  it("keeps the library off the LAN: loopback only and no mDNS advertising", () => {
+    const env = desktopEnvironment(desktopProfile(home()), { OMNESIS_MDNS_DISABLE: "0" });
+    expect(env.OMNESIS_BIND).toBe("127.0.0.1");
+    expect(env.OMNESIS_MDNS_DISABLE).toBe("1");
   });
 });
