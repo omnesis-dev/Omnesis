@@ -166,15 +166,11 @@ struct DesktopRootView: View {
     }
 
     private func sidebarRow(_ item: DesktopStore.Destination) -> some View {
-        Label(item.rawValue, systemImage: item.symbol)
+        DesktopSidebarLabel(title: item.rawValue, symbol: item.symbol)
             .badge(item == .assistants ? store.pendingApprovals : 0)
-            .font(DesktopDesignTokens.Typography.navigation)
-            .foregroundStyle(store.destination == item ? DesktopTheme.ink : DesktopTheme.secondary)
             .frame(minHeight: 34).tag(item)
             .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
             .listRowSeparator(.hidden)
-            .listRowBackground(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium)
-                .fill(store.destination == item ? DesktopTheme.selected : .clear))
     }
 
     /// The library's state as a coloured dot and two or three words; when something needs the person
@@ -214,6 +210,25 @@ struct DesktopRootView: View {
             ) { store.failure = nil }
                 .onChange(of: failure, initial: true) { DesktopFailureNotice.record(failure) }
         }
+    }
+}
+
+/// A sidebar place in neutral colours, like Finder's and Mail's: the label in the primary text colour and
+/// the symbol in the secondary one. Selection is the list's own highlight, which turns both white when it
+/// is emphasised.
+struct DesktopSidebarLabel: View {
+    @Environment(\.backgroundProminence) private var prominence
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        let selected = prominence == .increased
+        Label {
+            Text(title).foregroundStyle(selected ? Color.white : Color(nsColor: .labelColor))
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(selected ? Color.white : Color(nsColor: .secondaryLabelColor))
+        }
+        .font(DesktopDesignTokens.Typography.navigation)
     }
 }
 
