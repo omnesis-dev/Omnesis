@@ -40,6 +40,11 @@ final class DesktopRenderTests: XCTestCase {
 
     func testOrdinaryMinimumLibraryWindowKeepsNativeControlsAndRequiredActionsOnScreen() async throws {
         let store = try await minimumWindowStore()
+        // A ready library always has a client; Add a source is offered only with one. The reserved
+        // .invalid name never resolves, so the render makes no real request.
+        store.api = try DesktopAPI(connection: JSONDecoder().decode(DesktopConnection.self, from: Data(
+            #"{"url":"https://gateway.invalid","token":"fixture-only"}"#.utf8
+        )))
         store.sources = try JSONDecoder().decode([DesktopSource].self, from: Data(
             #"[{"id":"example:notes","type":"Example notes","accountId":"Example notebook","enabled":true,"deviceId":"fixture-device"}]"#
                 .utf8
