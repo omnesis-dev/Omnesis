@@ -108,4 +108,68 @@ final class DesktopStatusMenuModelTests: XCTestCase {
         XCTAssertTrue(reloaded.isPaused(installation: "install-1", sources: sources))
         XCTAssertFalse(reloaded.isPaused(installation: "install-2", sources: sources))
     }
+
+    private func pauseSources(_ json: String) throws -> [DesktopSource] {
+        try JSONDecoder().decode([DesktopSource].self, from: Data(json.utf8))
+    }
+
+    private struct Refusal: Error {}
+
+    func testPauseRecordsOnlyWhatPausedAndDropsWhatWasTurnedBackOn() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "omnesis-pause-\(UUID().uuidString)"))
+        defaults.set(["install-1": ["earlier"]], forKey: "dev.omnesis.desktop.pausedSources")
+        let pause = DesktopCollectionPause(defaults: defaults)
+        let sources = try pauseSources("""
+        [{"id":"notes","type":"apple-notes","accountId":"local","enabled":true,"deviceId":"mac"},
+         {"id":"reminders","type":"apple-reminders","accountId":"local","enabled":true,"deviceId":"mac"},
+         {"id":"earlier","type":"things","accountId":"local","enabled":true,"deviceId":"mac"}]
+        """)
+        var asked: [String] = []
+        await pause.pause(installation: "install-1", sources: sources, collector: "mac") { id, _ in
+            asked.append(id)
+            if id == "reminders" { throw Refusal() }
+        }
+        XCTAssertEqual(asked, ["notes", "reminders", "earlier"])
+        // "earlier" was on again, so it was paused afresh; "reminders" refused and is not the pause's.
+        XCTAssertEqual(pause.paused["install-1"], ["earlier", "notes"])
+        XCTAssertEqual(DesktopCollectionPause(defaults: defaults).paused["install-1"], ["earlier", "notes"])
+    }
+
+    func testAPauseInterruptedHalfwayIsStillFoundByResume() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "omnesis-pause-\(UUID().uuidString)"))
+        let pause = DesktopCollectionPause(defaults: defaults)
+        let sources = try pauseSources("""
+        [{"id":"notes","type":"apple-notes","accountId":"local","enabled":true,"deviceId":"mac"},
+         {"id":"reminders","type":"apple-reminders","accountId":"local","enabled":true,"deviceId":"mac"}]
+        """)
+        var recordedDuringFirstRequest: [String]?
+        await pause.pause(installation: "install-1", sources: sources, collector: "mac") { _, _ in
+            if recordedDuringFirstRequest == nil {
+                recordedDuringFirstRequest = DesktopCollectionPause(defaults: defaults).paused["install-1"]
+            }
+            throw CancellationError()
+        }
+        // The intent is saved before any request, as a quit at that moment would leave it.
+        XCTAssertEqual(recordedDuringFirstRequest, ["notes", "reminders"])
+        XCTAssertEqual(DesktopCollectionPause(defaults: defaults).paused["install-1"], ["notes", "reminders"])
+    }
+
+    func testResumeKeepsWhatDidNotTurnBackOn() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "omnesis-pause-\(UUID().uuidString)"))
+        defaults.set(["install-1": ["notes", "reminders"]], forKey: "dev.omnesis.desktop.pausedSources")
+        let pause = DesktopCollectionPause(defaults: defaults)
+        let sources = try pauseSources("""
+        [{"id":"notes","type":"apple-notes","accountId":"local","enabled":false,"deviceId":"mac"},
+         {"id":"reminders","type":"apple-reminders","accountId":"local","enabled":false,"deviceId":"mac"}]
+        """)
+        await pause.resume(installation: "install-1", sources: sources) { id, enabled in
+            XCTAssertTrue(enabled)
+            if id == "reminders" { throw Refusal() }
+        }
+        XCTAssertEqual(pause.paused["install-1"], ["reminders"])
+        XCTAssertTrue(pause.isPaused(installation: "install-1", sources: sources))
+
+        await pause.resume(installation: "install-1", sources: sources) { _, _ in }
+        XCTAssertNil(pause.paused["install-1"])
+    }
 }
