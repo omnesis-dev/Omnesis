@@ -81,10 +81,6 @@ jobs:
         shell: bash
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
 
-      - name: TEMPORARY probe DNS proxy
-        if: ${{ matrix.lane == 'unit' }}
-        run: ./scripts/ci/probe-pid-reuse.ps1
-
       - name: Verify fixed source revision
         env:
           TARGET_SHA: ${{ github.sha }}
