@@ -221,9 +221,9 @@ struct DesktopGeneralSettingsView: View {
     private func startupDetail(_ flow: DesktopAutomaticStartup) -> String {
         if flow.error != nil { return "macOS didn’t turn it on. Try again, or use System Settings › Login Items." }
         switch flow.status {
-        case .enabled: return "Collection resumes after a restart."
+        case .enabled: return store.state.usesLibraryOnly ? "Omnesis is ready after a restart." : "Collection resumes after a restart."
         case .approvalRequired: return "Turn on Omnesis in System Settings › Login Items."
-        case .disabled: return "Needed so collection resumes after a restart."
+        case .disabled: return store.state.usesLibraryOnly ? "Keeps Omnesis ready after a restart." : "Needed so collection resumes after a restart."
         case .needsCheck: return "Checking…"
         case .unavailable: return "Open Omnesis from your Applications folder to turn this on."
         }

@@ -32,13 +32,16 @@ struct DesktopSetupChecklist: View {
             }
             DesktopSection(title: "Next") {
                 DesktopTileGrid(minimum: 150) {
-                    DesktopIconTile(
-                        title: "Add your sources",
-                        detail: sourceDetail,
-                        art: DesktopIdentityArt(symbol: "square.stack.3d.up"),
-                        selected: !store.sources.isEmpty
-                    ) { store.destination = .sources }
-                        .accessibilityIdentifier("setup-sources")
+                    // A Mac that only uses its library has nothing of its own to add.
+                    if !store.state.usesLibraryOnly {
+                        DesktopIconTile(
+                            title: "Add your sources",
+                            detail: sourceDetail,
+                            art: DesktopIdentityArt(symbol: "square.stack.3d.up"),
+                            selected: !store.sources.isEmpty
+                        ) { store.destination = .sources }
+                            .accessibilityIdentifier("setup-sources")
+                    }
                     DesktopIconTile(
                         title: "Set up answers",
                         detail: modelDetail,

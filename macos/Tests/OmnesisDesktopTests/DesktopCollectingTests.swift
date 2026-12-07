@@ -146,6 +146,7 @@ final class DesktopCollectingTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("This Mac doesn’t collect", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("This Mac needs to reconnect", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Omnesis needs your permission", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("setup-sources", in: view), "Nothing to add on this Mac")
         }
     }
 
