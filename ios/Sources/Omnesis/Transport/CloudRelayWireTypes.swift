@@ -121,6 +121,7 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
             certificates = values.lenientArray(.certificates)
         }
     }
+
     public typealias Signup = CloudRelaySignupPolicy
 
     /// A certificate naming this gateway that was issued with a key it doesn't hold.
