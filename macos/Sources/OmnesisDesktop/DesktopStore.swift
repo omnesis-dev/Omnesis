@@ -119,6 +119,9 @@ final class DesktopStore {
     private var openedAccountPages: Set<URL> = []
     /// Opens a checked web page in the browser. Tests record it instead.
     var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Account pages open in the system's sign-in sheet over the window, not in a browser tab.
+    var openAccountPage: (URL) -> Void = { DesktopAccountSheet.shared.open($0) }
+    var closeAccountPage: () -> Void = { DesktopAccountSheet.shared.close() }
     var failure: String?
     var restartGeneration = 0
     var update: DesktopUpdatePresentation?
@@ -734,7 +737,10 @@ final class DesktopStore {
                 handleUpdateInteraction(prompt)
             } else if prompt.kind == "ended" {
                 // A finished connection stays up until setup moves past the account step.
-                if accountProgress?.id == prompt.id, accountProgress?.finished != true { accountProgress = nil }
+                if accountProgress?.id == prompt.id, accountProgress?.finished != true {
+                    accountProgress = nil
+                    closeAccountPage()
+                }
                 if interaction?.id == prompt.id { interaction = nil }
             } else if prompt.kind == "accountConnect" {
                 showAccountProgress(prompt)
@@ -800,7 +806,8 @@ final class DesktopStore {
         let leftBrowser = accountProgress?.waitsOnBrowser == true && !progress.waitsOnBrowser
         if accountProgress?.id != progress.id { openedAccountPages = [] }
         accountProgress = progress
-        if let url = progress.stage.browserURL, openedAccountPages.insert(url).inserted { openBrowser(url) }
+        if leftBrowser || progress.finished { closeAccountPage() }
+        if let url = progress.stage.browserURL, openedAccountPages.insert(url).inserted { openAccountPageChecked(url) }
         if progress.finished { accountConnected = progress }
         // Back from the browser: bring Omnesis forward to show what happens next.
         if leftBrowser || progress.finished { NSApplication.shared.activate() }
@@ -808,12 +815,22 @@ final class DesktopStore {
 
     /// Opens the current step's page again, for a window closed too early.
     func reopenAccountPage() {
-        if let url = accountProgress?.stage.browserURL { openBrowser(url) }
+        if let url = accountProgress?.stage.browserURL { openAccountPageChecked(url) }
     }
 
     func cancelAccountConnection() {
         command("cancel")
+        closeAccountPage()
         accountProgress = nil
+    }
+
+    /// An account page must be HTTPS, like any page the app opens.
+    private func openAccountPageChecked(_ url: URL) {
+        guard url.scheme == "https", url.user == nil, url.password == nil else {
+            failure = "Omnesis received an invalid sign-in link. Try starting sign-in again."
+            return
+        }
+        openAccountPage(url)
     }
 
     func respond(_ value: String, interactionID: String) {

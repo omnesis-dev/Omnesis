@@ -12,9 +12,9 @@ public struct DesktopAccountProgress: Equatable, Sendable {
 
     public enum Stage: Equatable, Sendable {
         case starting
-        /// The relay's check that a person is connecting, in the browser.
+        /// The relay's check that a person is connecting, in the sign-in window.
         case verify(url: URL)
-        /// The account page, in the browser. `code` and `otherDeviceURL` sign in on another device.
+        /// The account page, in the sign-in window. `code` and `otherDeviceURL` sign in on another device.
         case signIn(url: URL, code: String?, otherDeviceURL: URL?)
         /// The library registering, getting its certificate and checking it can be reached.
         case secureAddress(step: String?)
@@ -124,15 +124,15 @@ public struct DesktopAccountProgress: Equatable, Sendable {
     public var detail: String {
         switch stage {
         case .starting:
-            "Opening your browser…"
+            "Opening the sign-in window…"
         case .verify:
-            "Your browser opened a short security check that confirms a person is connecting. When it says you can close the page, come back here. Omnesis moves on by itself."
+            "A short check in the sign-in window confirms a person is connecting. Omnesis moves on by itself when it’s done."
         case .signIn:
             switch intent {
             case .create:
-                "Your browser opened the Omnesis account page. Create your account there, then come back here. Omnesis moves on by itself as soon as you’re done."
+                "Create your account in the sign-in window. Omnesis moves on by itself as soon as you’re done."
             case .existing, .find:
-                "Your browser opened the Omnesis account page. Sign in there, then come back here. Omnesis moves on by itself as soon as you’re done."
+                "Sign in to your account in the sign-in window. Omnesis moves on by itself as soon as you’re done."
             }
         case .secureAddress(let step):
             switch step {
@@ -149,7 +149,7 @@ public struct DesktopAccountProgress: Equatable, Sendable {
         }
     }
 
-    /// Whether the person has something to do in the browser now.
+    /// Whether the person has something to do in the sign-in window now.
     public var waitsOnBrowser: Bool {
         stage.browserURL != nil
     }

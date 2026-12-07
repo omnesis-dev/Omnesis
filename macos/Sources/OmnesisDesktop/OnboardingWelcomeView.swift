@@ -84,7 +84,13 @@ struct DesktopHomeChoiceStep: View {
                         .accessibilityIdentifier("onboarding-back")
                 }
                 Spacer()
-                Button { proceed() } label: { Text("Continue").frame(minWidth: 120) }
+                // Progress lives in the button that started it, never on its own below the page.
+                Button { proceed() } label: {
+                    HStack(spacing: DesktopDesignTokens.Space.small) {
+                        if store.busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+                        Text("Continue")
+                    }.frame(minWidth: 120)
+                }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("use-this-mac")

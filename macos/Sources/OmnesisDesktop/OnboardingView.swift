@@ -10,6 +10,8 @@ import SwiftUI
 struct DesktopOnboardingView: View {
     @Environment(DesktopStore.self) private var store
     @State private var choosingHome = false
+    /// A fresh install leads with creating an account; signing in is one click away.
+    @State private var accountIntent = DesktopAccountIntent.create
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,10 +20,8 @@ struct DesktopOnboardingView: View {
                     VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                         header
                         step.disabled(store.busy && store.accountProgress == nil && store.interaction == nil)
-                        if showsProgress {
-                            if store.launchingRuntime { StartupProgress(step: store.startupStep) }
-                            else { ProgressView("Working…").controlSize(.small) }
-                        }
+                        // Other work shows its progress in the button that started it.
+                        if showsProgress { StartupProgress(step: store.startupStep) }
                     }
                     .frame(maxWidth: Self.width, alignment: .leading)
                     .padding(DesktopDesignTokens.Layout.wideMargin)
@@ -87,7 +87,7 @@ struct DesktopOnboardingView: View {
         case .failure: return "Something didn’t work"
         case .welcome: return "Welcome to Omnesis"
         case .home: return "Where should your library live?"
-        case .signIn: return "Sign in to Omnesis"
+        case .signIn: return DesktopSignInStep.title(policy: store.state.signup?.policy, intent: accountIntent)
         case .preparing: return "Preparing your library"
         case .waiting:
             if store.state.retired == true { return "Omnesis is stopped" }
@@ -102,7 +102,8 @@ struct DesktopOnboardingView: View {
         switch current {
         case .welcome: "Ask questions about your mail, messages and notes. Privately, on your own Mac."
         case .home: "You can use your library from all your devices, wherever it lives."
-        case .signIn: "Your account connects your devices. Your private library stays on the computer where you keep it."
+        case .signIn: store.state.signup?.policy == "closed" ? nil
+            : "Your account connects your devices. Your private library stays on the computer where you keep it."
         case .preparing: "Omnesis is getting search ready on this Mac."
         case .recovery: "Your library is safe. Review the update to keep collecting."
         case .startupRepair: "Omnesis needs to open when you sign in so it can keep collecting."
@@ -125,7 +126,7 @@ struct DesktopOnboardingView: View {
         case .home:
             if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
             DesktopHomeChoiceStep(back: store.state.phase == .welcome ? { choosingHome = false } : nil)
-        case .signIn: DesktopSignInStep()
+        case .signIn: DesktopSignInStep(intent: $accountIntent)
         case .preparing: DesktopPreparingStep()
         case .waiting: DesktopWaitingStep()
         case .verifying: DesktopChecklistRow(kind: .working, title: "Checking that your library is protected…")
@@ -134,7 +135,7 @@ struct DesktopOnboardingView: View {
     }
 
     private var showsProgress: Bool {
-        store.busy && ![.preparing, .account, .question, .startupRepair, .waiting, .verifying].contains(current)
+        store.busy && store.launchingRuntime && ![.preparing, .account, .question, .startupRepair, .waiting, .verifying].contains(current)
     }
 }
 

@@ -146,6 +146,41 @@ final class DesktopOnboardingUXTests: XCTestCase {
         }
     }
 
+    func testEachSignUpPolicyOffersOnlyWhatTheConnectionServiceAllows() async throws {
+        let terms = #""acmeTermsUrl":"https://ca.example.com/terms""#
+        // Open: lead with creating an account, never ask for an invitation, sign-in one click away.
+        try await render(DesktopOnboardingView().environment(try store(#"{"phase":"accountRequired","signup":{"policy":"open",\#(terms)}}"#)),
+                         "account-signup-open") { view in
+            XCTAssertEqual(try self.title(in: view), "Create your Omnesis account")
+            XCTAssertFalse(try DesktopAccessibilityDriver.elements(in: view).contains { $0.accessibilityIdentifier() == "invitation-code" })
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Already have an account? Sign in", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create Account", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Browser", in: view), "No browser tab: a sign-in window opens over Omnesis")
+        }
+        // By invitation: creating asks for the invitation.
+        try await render(DesktopOnboardingView().environment(try store(#"{"phase":"accountRequired","signup":{"policy":"invite",\#(terms)}}"#)),
+                         "account-signup-invite") { view in
+            XCTAssertEqual(try self.title(in: view), "Create your Omnesis account")
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("invitation-code", in: view))
+        }
+        // Closed: no way to create, the exact explanation, and one action that connects an existing account.
+        try await render(DesktopOnboardingView().environment(try store(#"{"phase":"accountRequired","signup":{"policy":"closed",\#(terms)}}"#)),
+                         "account-signup-closed") { view in
+            XCTAssertEqual(try self.title(in: view), "Do you already have an Omnesis account?")
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis accounts are closed for now.", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("for news on when they’ll reopen.", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("If you already have an account, you can still connect this Mac to it.", in: view))
+            let connect = try DesktopAccessibilityDriver.element("connect-account", in: view)
+            XCTAssertTrue((connect.accessibilityLabel() ?? "").contains("Connect my account"))
+            let ids = try DesktopAccessibilityDriver.elements(in: view).compactMap { $0.accessibilityIdentifier() }
+            XCTAssertFalse(ids.contains("invitation-code"))
+            XCTAssertFalse(ids.contains("account-intent-switch"), "Nothing offers to create an account while accounts are closed")
+            for forbidden in ["Create Account", "Try again", "waitlist", "Notify me"] {
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains(forbidden, in: view), forbidden)
+            }
+        }
+    }
+
     func testFreshAndRestoredAISettingsExplainChoicesWithoutAutomaticallyEnablingModels() async throws {
         let overview = ModelsOverview(assignmentDisplays: [:], capabilities: [
             CapabilityMeta(
@@ -299,7 +334,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
         let scenarios: [(String, String)] = [
             (#"{"phase":"welcome"}"#, "Welcome to Omnesis"),
             (#"{"phase":"chooseHome"}"#, "Where should your library live?"),
-            (#"{"phase":"accountRequired","signup":{"policy":"open","acmeTermsUrl":"https://ca.example.com/terms"}}"#, "Sign in to Omnesis"),
+            (#"{"phase":"accountRequired","signup":{"policy":"open","acmeTermsUrl":"https://ca.example.com/terms"}}"#, "Create your Omnesis account"),
             (#"{"phase":"preparing"}"#, "Preparing your library"),
             (#"{"phase":"waiting"}"#, "Looking for your library"),
         ]

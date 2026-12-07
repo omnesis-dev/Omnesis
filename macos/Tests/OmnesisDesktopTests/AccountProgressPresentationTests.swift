@@ -22,7 +22,10 @@ final class AccountProgressPresentationTests: XCTestCase {
             from: Data(#"{"phase":"accountRequired","mode":"home","encrypted":true}"#.utf8)
         )
         var opened: [URL] = []
+        var closed = 0
         store.openURL = { opened.append($0) }
+        store.openAccountPage = { opened.append($0) }
+        store.closeAccountPage = { closed += 1 }
         let base: [String: Any] = ["id": "connect-1", "kind": "accountConnect", "intent": "create"]
         let signIn = base.merging([
             "stage": "signIn", "url": "https://relay.example.com/sign-in",
@@ -51,7 +54,9 @@ final class AccountProgressPresentationTests: XCTestCase {
             XCTAssertFalse(try DesktopAccessibilityDriver.elements(in: host).contains { $0.accessibilityIdentifier() == "connect-account" })
         }
 
+        XCTAssertEqual(closed, 0, "The sign-in sheet stays up while its page is the current step")
         try send(bridge, base.merging(["stage": "secureAddress", "step": "tunnel"]) { $1 })
+        XCTAssertEqual(closed, 1, "Moving past the page closes the sign-in sheet")
         XCTAssertEqual(store.accountProgress?.steps.map(\.state), [.done, .done, .current, .upcoming])
         try send(bridge, base.merging(["stage": "done", "existingAccount": true]) { $1 })
         try send(bridge, ["id": "connect-1", "kind": "ended"])
@@ -80,12 +85,16 @@ final class AccountProgressPresentationTests: XCTestCase {
         let bridge = RuntimeBridge()
         let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
         var opened: [URL] = []
+        var closed = 0
         store.openURL = { opened.append($0) }
+        store.openAccountPage = { opened.append($0) }
+        store.closeAccountPage = { closed += 1 }
         try send(bridge, [
             "id": "connect-2", "kind": "accountConnect", "intent": "existing", "stage": "signIn", "url": "http://relay.example.com",
         ])
         XCTAssertNil(store.accountProgress)
         XCTAssertTrue(opened.isEmpty)
+        XCTAssertEqual(closed, 0)
         XCTAssertNotNil(store.failure)
     }
 }
