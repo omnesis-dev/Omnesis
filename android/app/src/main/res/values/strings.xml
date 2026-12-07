@@ -113,4 +113,7 @@
     <string name="privacy_watch_task_failed">Your decision could not be saved. Refresh and try again.</string>
     <string name="privacy_watch_task_portal_only">Your gateway confirms this task only in its web portal. Open the watch there to confirm it.</string>
     <string name="privacy_watch_task_open_portal">Open in the portal</string>
+    <string name="cloud_account_closed_title">Do you already have an Omnesis account?</string>
+    <string name="cloud_account_signup_closed">Omnesis accounts are closed for now. Check omnesis.dev for news on when they\'ll reopen.</string>
+    <string name="cloud_account_signup_invite_only">Omnesis accounts are invite-only for now: creating one needs an invite link. To create one with your invite, open the portal on your gateway.</string>
 </resources>

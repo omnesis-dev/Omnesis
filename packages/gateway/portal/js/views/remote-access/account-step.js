@@ -8,7 +8,7 @@
 // account page behind Settings → Connectivity for everything else about it.
 
 import { html } from "htm/preact";
-import { t } from "../../lib/i18n.js";
+import { t, tRich } from "../../lib/i18n.js";
 import { useEffect, useState } from "preact/hooks";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { FinishSetup, openOnGateway } from "../../components/gateway-passkey-confirm.js";
@@ -16,8 +16,10 @@ import {
   acknowledgeExistingAccount,
   relayError,
   relayHttpsUrl,
+  relayCreateRefused,
   relayInvite,
   relayInviteOnly,
+  relaySignupClosed,
 } from "../../lib/cloud-relay-api.js";
 import {
   UNLINK_CONFIRM,
@@ -40,6 +42,11 @@ const COPY = {
   },
   none: {
     get heading() { return t("access.remote.account.noneHeading"); },
+    get blurb() { return t("access.remote.account.noneBlurb"); },
+  },
+  // No new account can be made here for now, so the choice is only about an existing one.
+  closed: {
+    get heading() { return t("access.remote.account.closedHeading"); },
     get blurb() { return t("access.remote.account.noneBlurb"); },
   },
   waiting: {
@@ -90,6 +97,16 @@ export function unfinishedReason(status) {
 /** Why connecting didn't finish, and what each way on does. */
 function unfinishedBlurb(status) {
   return t("access.remote.account.unfinishedBlurb", { reason: unfinishedReason(status) });
+}
+
+/** Where news on Omnesis accounts is published. A domain name, the same in every language. */
+const NEWS_SITE = "omnesis.dev";
+
+/** That no new account can be created for now, and where to read when that changes. */
+export function SignupClosedNote() {
+  return tRich("access.remote.account.closedNote", {
+    site: html`<a href="https://${NEWS_SITE}" target="_blank" rel="noopener noreferrer">${NEWS_SITE}</a>`,
+  });
 }
 
 /** What connecting agrees to, said once beside the buttons that connect. */
@@ -187,7 +204,12 @@ export function accountConnect(
   const { status, busy, run } = relay;
   const state = accountState(status);
   const disabled = Boolean(busy) && busy !== "refresh";
-  const inviteOnly = relayInviteOnly(status);
+  // Closed as the gateway last read the relay, or as the relay refused to create the account.
+  const closed =
+    relaySignupClosed(status) ||
+    relay.errorCode === "signup-closed" ||
+    (state === "failed" && status.connect?.error === "signup-closed");
+  const inviteOnly = !closed && relayInviteOnly(status);
   const token = relayInvite(invite);
   // Creating an account is always the person's explicit choice, here and on the sign-in page.
   const connect = (intent) => {
@@ -204,9 +226,10 @@ export function accountConnect(
     setInvite(value);
     if (/^invite-/.test(relay.errorCode ?? "")) relay.clearError?.();
   };
-  // A refused invite brings back the choice, with the invite field to fix it.
-  const inviteRefused =
-    state === "failed" && /^invite-/.test(status.connect?.error ?? "");
+  // A refused invite brings back the choice, with the invite field to fix it; closed sign-up
+  // brings it back with only an existing account to choose.
+  const createRefused = state === "failed" && relayCreateRefused(status.connect?.error);
+  const inviteRefused = createRefused && status.connect.error !== "signup-closed";
   // Why the invite was refused is said under it until the person edits it: refused as they
   // pressed to connect, or once the relay had checked it.
   const refusedNow = /^invite-/.test(relay.errorCode ?? "");
@@ -216,11 +239,13 @@ export function accountConnect(
       ? relayError(status.connect.error)
       : "";
   // Trying an unfinished connection again is the same choice: the sign-in decides the account.
-  const choosing = state === "none" || inviteRefused || (state === "unfinished" && retrying);
+  const choosing = state === "none" || createRefused || (state === "unfinished" && retrying);
   // The refusal is said under the invite field where there is one; elsewhere where it always was.
   const fieldShown = choosing && inviteOnly;
   const underField = inviteRefused && fieldShown;
-  const copy = underField ? COPY.none : state === "waiting" && status.connect?.verification ? {
+  // While closed, before any connection, the page offers only to connect an existing account.
+  const closedChoice = closed && (state === "none" || createRefused);
+  const copy = closedChoice ? COPY.closed : underField ? COPY.none : state === "waiting" && status.connect?.verification ? {
     heading: t("access.remote.account.verifyHeading"),
     blurb: t("access.remote.account.verifyBlurb"),
   } : state === "waiting" && status.connect?.intent === "create" ? {
@@ -230,20 +255,27 @@ export function accountConnect(
   const blurb =
     state === "unavailable" && status.serviceError
       ? relayError(status.serviceError)
-      : state === "failed" && !underField && (status.connect?.error ?? status.enrollment?.error)
+      : state === "failed" && !underField && !closedChoice && (status.connect?.error ?? status.enrollment?.error)
         ? relayError(status.connect?.error ?? status.enrollment?.error)
         : state === "unfinished"
           ? unfinishedBlurb(status)
           : copy.blurb;
   // Before any account, everything to know is one paragraph: what it does, what it never
-  // sees, that new accounts need an invite, and that it can wait.
+  // sees, that new accounts need an invite, and that it can wait. That no account can be created
+  // for now is said apart from it, where it can't be missed.
   const fullBlurb =
-    state === "none" || underField
-      ? html`${blurb}${inviteOnly &&
-          t("access.remote.account.inviteOnlyNote")}
-        ${t("access.remote.account.optionalNote")}`
+    state === "none" || underField || closedChoice
+      ? html`${blurb} ${inviteOnly ? t("access.remote.account.inviteOnlyNote") : null} ${t("access.remote.account.optionalNote")}`
       : blurb;
-  const choice = html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${() => connect("existing")}>
+  const closedNotice =
+    closed && (state === "none" || underField || closedChoice || choosing)
+      ? html`<p class="relay-notice relay-closed-notice"><${SignupClosedNote} /></p>`
+      : null;
+  const choice = closed
+    ? html`<button type="button" class="btn-primary" disabled=${disabled} onClick=${() => connect("existing")}>
+        ${busy === "connect" ? t("access.remote.account.connecting") : t("access.remote.account.connectExisting")}
+      </button>`
+    : html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${() => connect("existing")}>
       ${t("access.remote.account.alreadyHaveOne")}
     </button>
     <button
@@ -272,7 +304,7 @@ export function accountConnect(
           <button type="button" class="btn-primary" disabled=${disabled} onClick=${() => setRetrying(true)}>
             ${t("access.remote.tryAgain")}
           </button>`,
-    failed: inviteRefused
+    failed: createRefused
       ? choice
       : html`<button type="button" class="btn-primary" disabled=${disabled} onClick=${() => connect()}>
           ${busy === "connect" ? t("access.remote.account.connecting") : t("access.remote.tryAgain")}
@@ -283,7 +315,9 @@ export function accountConnect(
         ${t("access.remote.account.connectAccount")}
       </button>`,
   }[state] ?? null;
-  const body = html`${relay.error && !(refusedNow && fieldShown) && html`<p role="alert" class="relay-notice">${relay.error}</p>`}
+  // Closed sign-up refused as the person pressed to connect is said in the paragraph above.
+  const closedNow = relay.errorCode === "signup-closed";
+  const body = html`${closedNotice}${relay.error && !(refusedNow && fieldShown) && !closedNow && html`<p role="alert" class="relay-notice">${relay.error}</p>`}
     ${state === "loading" && !busy && html`<button type="button" class="btn-secondary" onClick=${() => run()}>${t("access.remote.tryAgain")}</button>`}
     ${fieldShown &&
     html`<p class="relay-private-badge">${t("access.remote.account.inviteOnlyBadge")}</p>

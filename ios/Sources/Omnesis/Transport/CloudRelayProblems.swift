@@ -65,7 +65,8 @@ extension CloudRelayPresentation {
     /// Whether the problems box is shown. A failed connect or a dropped connection is
     /// said in the headline; the details still help.
     public static func troubled(_ status: CloudRelayStatus) -> Bool {
-        !problems(status).isEmpty || status.phase == .failed || status.phase == .disconnected
+        // A create the relay refused is said with the choice it leaves, not as something wrong.
+        !problems(status).isEmpty || (status.phase == .failed && !status.choosingConnect) || status.phase == .disconnected
     }
 
     public static func problemsTitle(count: Int) -> String {

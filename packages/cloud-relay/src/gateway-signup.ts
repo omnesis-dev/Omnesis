@@ -34,24 +34,27 @@ import type { AccountBrowserAccount } from "./account-browser-broker.js";
 import type { AccountBrowserOwner } from "./account-browser-contract.js";
 import type { AccountEnrollmentAuthority } from "./account-enrollment-proof.js";
 import type { RelaySessions } from "./identity.js";
+import type { FlagshipSignupFlag, SignupPolicy } from "./signup-policy.js";
 
 const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const digest = (value: string) => createHash("sha256").update(value).digest();
 /** Registration may need a certificate first; this is how long the gateway has to call `link`. */
 const LINK_WINDOW_SECONDS = 900;
 const COOKIE_PREFIX = "__Host-omnesis-signup-";
+/**
+ * While anyone may create an account, every invite is answered valid for this long: a gateway
+ * that checks an invite expects an expiry with the answer.
+ */
+const OPEN_INVITE_VALID_SECONDS = 86_400;
 const log = createLogger("cloud-relay:signup");
 
-/**
- * Who may create an account here. `closed` keeps sign-up shut; `invite` creates one account per
- * unused invite the operator signed; `open` lets anyone. Wherever sign-up is open, an account that
- * already exists may connect another gateway without an invite.
- */
-export const signupPolicySchema = z.enum(["closed", "invite", "open"]);
 export interface SignupConfiguration {
-  policy: z.infer<typeof signupPolicySchema>;
+  /** The configured policy; a flag, when set, decides it while the relay runs. */
+  policy: SignupPolicy;
   /** Checks invites under `invite`. */
   invites?: InviteVerifier;
+  /** The flag that decides the policy, read whenever a gateway or browser asks. */
+  flag?: FlagshipSignupFlag;
 }
 
 /** Stopping one sign-in, with its record already kept on the operation for the page to show. */
@@ -84,6 +87,8 @@ interface Operation {
     reason: GatewaySignupDenialReason;
     /** Refused because creating an account here needs an invite this sign-up did not bring. */
     inviteRequired?: true;
+    /** Refused because this relay creates no accounts for now. */
+    signupClosed?: true;
   };
   approved?: { account: AccountBrowserAccount; enrollmentToken: string };
   /** The account this sign-up's sign-in created, if it created one rather than signing in. */
@@ -107,6 +112,8 @@ export class GatewaySignup implements AccountOperationBroker {
     private readonly options: {
       origin: string;
       configuration: SignupConfiguration;
+      /** The policy in force now; the configured one when absent. */
+      policy?: () => SignupPolicy;
       authority: AccountEnrollmentAuthority;
       sessions: RelaySessions;
       codes: ConnectCodes;
@@ -131,21 +138,34 @@ export class GatewaySignup implements AccountOperationBroker {
         throw new Error("Invalid gateway signup limits");
   }
 
-  /** `closed` keeps every signup route closed, so a relay opts in to this surface explicitly. */
-  enabled(): boolean {
-    return this.options.configuration.policy !== "closed";
-  }
-
-  /** What a gateway shows before anyone signs in: whether a new account needs an invite. */
+  /**
+   * What a gateway shows before anyone signs in: whether a new account needs an invite, or none
+   * can be created for now. Nothing when anyone may create one.
+   */
   access(): GatewaySignupAccess | undefined {
-    return this.options.configuration.policy === "invite" ? { inviteOnly: true } : undefined;
+    const policy = this.policy();
+    return policy === "invite"
+      ? { inviteOnly: true }
+      : policy === "closed"
+        ? { closed: true }
+        : undefined;
   }
 
-  /** Whether this invite could create an account now. Checking it uses nothing up. */
+  /**
+   * Whether this invite could create an account now. Checking it uses nothing up. While anyone
+   * may create an account, every invite can, so a link someone holds keeps working.
+   */
   checkInvite(input: unknown): GatewaySignupInviteStatus {
     this.assertOpen();
     const parsed = gatewaySignupInviteCheck.safeParse(input);
     if (!parsed.success) throw new RelayError(400, "Invalid invite check");
+    const policy = this.policy();
+    if (policy === "closed") return { status: "closed" };
+    if (policy === "open")
+      return {
+        status: "valid",
+        expiresAt: Math.floor(Date.now() / 1000) + OPEN_INVITE_VALID_SECONDS,
+      };
     try {
       return { status: "valid", expiresAt: this.verifiedInvite(parsed.data.invite).expiresAt };
     } catch (error) {
@@ -192,11 +212,10 @@ export class GatewaySignup implements AccountOperationBroker {
     }
     const gatewayId = request.gatewayId.toLowerCase();
     this.assertOwnerFree(gatewayId, ownerAccountId);
-    // A bad invite is refused before anyone is sent to sign in, with the reason as its code.
-    const invite =
-      request.invite !== undefined && this.options.configuration.policy === "invite"
-        ? this.verifiedInvite(request.invite)
-        : undefined;
+    // Under `invite`, a bad invite is refused before anyone is sent to sign in, with the reason as
+    // its code. Under any other policy a good one is kept, in case the policy turns invite-only
+    // before the account is created, and a bad one is ignored.
+    const invite = request.invite === undefined ? undefined : this.startInvite(request.invite);
     if (!this.options.hasCapacity(ownerAccountId))
       throw new RelayError(503, "This relay has no room for more gateways");
     if (
@@ -263,6 +282,9 @@ export class GatewaySignup implements AccountOperationBroker {
       needsProof: operation.proof.needed(),
       intent: operation.intent,
       canCreate: this.creationAllowed(operation),
+      ...(this.policy() === "closed" && !this.creationAllowed(operation)
+        ? { signupClosed: true as const }
+        : {}),
       ...(operation.denied ? { denied: { ...operation.denied } } : {}),
     };
   }
@@ -290,7 +312,7 @@ export class GatewaySignup implements AccountOperationBroker {
     if (!google.account) {
       if (operation.intent !== "create") throw new NoAccount();
       if (!this.creationAllowed(operation)) {
-        operation.denied = { reason: "not-allowed", ...this.inviteRequired() };
+        operation.denied = { reason: "not-allowed", ...this.refusal() };
         throw new SignupDenied();
       }
     }
@@ -402,8 +424,11 @@ export class GatewaySignup implements AccountOperationBroker {
     this.operations.clear();
   }
 
+  private policy(): SignupPolicy {
+    return this.options.policy?.() ?? this.options.configuration.policy;
+  }
   private creationAllowed(operation: Operation): boolean {
-    const { policy } = this.options.configuration;
+    const policy = this.policy();
     return (
       policy === "open" ||
       (policy === "invite" &&
@@ -411,8 +436,18 @@ export class GatewaySignup implements AccountOperationBroker {
         !this.options.inviteRedeemed(operation.invite.id))
     );
   }
-  private inviteRequired(): { inviteRequired?: true } {
-    return this.options.configuration.policy === "invite" ? { inviteRequired: true } : {};
+  /** Why creating an account was refused, for the page to say. Never asked under `open`. */
+  private refusal(): { inviteRequired: true } | { signupClosed: true } {
+    return this.policy() === "closed" ? { signupClosed: true } : { inviteRequired: true };
+  }
+  private startInvite(input: string): VerifiedInvite | undefined {
+    if (this.policy() === "invite") return this.verifiedInvite(input);
+    try {
+      return this.verifiedInvite(input);
+    } catch (error) {
+      if (error instanceof InviteRefused) return undefined;
+      throw error;
+    }
   }
   /** Checked against the invite keys, then against the invites already used here. */
   private verifiedInvite(input: string): VerifiedInvite {

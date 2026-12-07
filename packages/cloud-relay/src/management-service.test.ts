@@ -1623,6 +1623,8 @@ async function connecting(
       OMNESIS_CLOUD_RELAY_URL: "https://relay.example.test",
     },
     fetch: relay.fetch,
+    // An invite-only relay unless a test says otherwise.
+    signupAccess: vi.fn(async () => ({ inviteOnly: true as const })),
     prepare: vi.fn(async (value: { gatewayId: string; ownerKeyFile: string }) => {
       await readOrCreateGatewayOwnerKey(value.ownerKeyFile);
       return { gatewayId: value.gatewayId, accountId: "a".repeat(64) };
@@ -1725,6 +1727,83 @@ for (const status of ["invalid", "expired", "used"] as const)
     expect((await manager.status()).connect).toBeUndefined();
     expect((await manager.status()).configured).toBe(false);
   });
+
+test("while the relay creates no accounts, creating one is refused up front and signing in is not", async () => {
+  const f = await connecting(undefined, {
+    signupAccess: vi.fn(async () => ({ closed: true as const })),
+  });
+  f.relay.handle("/_relay/v3/signup/invite", inviteAnswer("valid"));
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  expect((await manager.status()).signup).toBeUndefined();
+  await manager.refreshSignupAccess();
+  expect((await manager.status()).signup).toEqual({ closed: true });
+  for (const invite of [undefined, fictionalInvite])
+    await expect(
+      manager.connect({ termsAccepted: true, intent: "create", invite }),
+    ).rejects.toMatchObject({ code: "signup-closed" });
+  // Nothing was asked of the relay or claimed for this gateway.
+  expect(f.relay.calls).toEqual([]);
+  expect((await manager.status()).configured).toBe(false);
+  // An account that already exists connects as usual.
+  expect(
+    (await manager.connect({ termsAccepted: true, intent: "existing" })).connect,
+  ).toMatchObject({ state: "waiting", intent: "existing" });
+});
+
+test("starting a connection asks the relay again, so a policy changed a moment ago applies", async () => {
+  const signupAccess = vi.fn<NonNullable<CloudRelayManagerOptions["signupAccess"]>>(async () => ({
+    closed: true as const,
+  }));
+  const f = await connecting(undefined, { signupAccess });
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  await manager.refreshSignupAccess();
+  expect((await manager.status()).signup).toEqual({ closed: true });
+  // The relay opens accounts to anyone; the status page's answer is still fresh.
+  signupAccess.mockResolvedValue(undefined);
+  await manager.refreshSignupAccess();
+  expect(signupAccess).toHaveBeenCalledTimes(1);
+  expect((await manager.connect({ termsAccepted: true, intent: "create" })).connect).toMatchObject({
+    state: "waiting",
+    intent: "create",
+  });
+  expect(signupAccess).toHaveBeenCalledTimes(2);
+});
+
+test("a relay that answers closed to an invite check is closed, whatever the gateway last read", async () => {
+  const f = await connecting();
+  f.relay.handle("/_relay/v3/signup/invite", () => Response.json({ status: "closed" }));
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  await expect(
+    manager.connect({ termsAccepted: true, intent: "create", invite: fictionalInvite }),
+  ).rejects.toMatchObject({ code: "signup-closed" });
+  expect(f.relay.calls).toEqual(["/_relay/v3/signup/invite"]);
+});
+
+test("where anyone may create an account, an invite is not checked first but is still sent", async () => {
+  const f = await connecting(undefined, { signupAccess: vi.fn(async () => undefined) });
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  const link = `https://relay.example.test/invite#${fictionalInvite}`;
+  expect(
+    (await manager.connect({ termsAccepted: true, intent: "create", invite: link })).connect,
+  ).toMatchObject({ state: "waiting", intent: "create" });
+  expect(f.relay.calls).not.toContain("/_relay/v3/signup/invite");
+  expect(f.relay.started()).toMatchObject({ invite: fictionalInvite });
+});
+
+test("a relay that never answered who may sign up still gets the invite checked and sent", async () => {
+  const f = await connecting(undefined, {
+    signupAccess: vi.fn(async () => {
+      throw new Error("relay offline");
+    }),
+  });
+  f.relay.handle("/_relay/v3/signup/invite", inviteAnswer("valid"));
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  await manager.connect({ termsAccepted: true, intent: "create", invite: fictionalInvite });
+  expect(f.relay.calls.indexOf("/_relay/v3/signup/invite")).toBeLessThan(
+    f.relay.calls.indexOf("/_relay/v3/signup/start"),
+  );
+  expect(f.relay.started()).toMatchObject({ invite: fictionalInvite });
+});
 
 test("a relay that can't check the invite now still gets it at sign-up, and refuses it there", async () => {
   const f = await connecting();
@@ -2441,7 +2520,7 @@ test("a gateway named by its environment leaves the same way, with the operator'
   expect(await readFile(tls.certFile, "utf8")).toContain("BEGIN CERTIFICATE");
 });
 
-test("a gateway not linked to an account learns from its relay that accounts need approval, at most every ten minutes", async () => {
+test("a gateway not linked to an account learns from its relay that accounts need approval, at most every thirty seconds", async () => {
   const requestAccessUrl = "https://groups.example.com/g/fictional-testers";
   const signupAccess = vi.fn<NonNullable<CloudRelayManagerOptions["signupAccess"]>>(async () => ({
     inviteOnly: true as const,
@@ -2465,7 +2544,7 @@ test("a gateway not linked to an account learns from its relay that accounts nee
   await manager.refreshSignupAccess();
   expect(signupAccess).toHaveBeenCalledTimes(2);
   expect(await manager.status()).not.toHaveProperty("signup");
-  // A relay that cannot be reached keeps the last answer and is asked again a minute later.
+  // A relay that cannot be reached keeps the last answer and is asked again thirty seconds later.
   vi.spyOn(Date, "now").mockReturnValue(now + 20 * 60_000 + 2);
   await manager.refreshSignupAccess();
   expect((await manager.status()).signup).toEqual({ inviteOnly: true, requestAccessUrl });
@@ -2473,10 +2552,10 @@ test("a gateway not linked to an account learns from its relay that accounts nee
   signupAccess.mockRejectedValueOnce(new Error("relay offline"));
   await manager.refreshSignupAccess();
   expect((await manager.status()).signup).toEqual({ inviteOnly: true, requestAccessUrl });
-  vi.spyOn(Date, "now").mockReturnValue(now + 30 * 60_000 + 30_000);
+  vi.spyOn(Date, "now").mockReturnValue(now + 30 * 60_000 + 29_000);
   await manager.refreshSignupAccess();
   expect(signupAccess).toHaveBeenCalledTimes(4);
-  vi.spyOn(Date, "now").mockReturnValue(now + 31 * 60_000 + 4);
+  vi.spyOn(Date, "now").mockReturnValue(now + 30 * 60_000 + 30_004);
   await manager.refreshSignupAccess();
   expect(signupAccess).toHaveBeenCalledTimes(5);
 });
@@ -2497,7 +2576,7 @@ test("a slow relay holds a status read only briefly, and its answer is there on 
   answer({ inviteOnly: true, requestAccessUrl: "https://groups.example.com/g/fictional-testers" });
   await second;
   expect(signupAccess).toHaveBeenCalledTimes(1);
-  expect((await manager.status()).signup?.inviteOnly).toBe(true);
+  expect((await manager.status()).signup).toMatchObject({ inviteOnly: true });
 });
 
 test("signup access is not asked for or shown without a usable relay service or once linked", async () => {
