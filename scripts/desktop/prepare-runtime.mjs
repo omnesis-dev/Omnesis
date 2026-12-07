@@ -10,6 +10,7 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -34,6 +35,7 @@ import { stageDesktopAnalytics } from "./stage-analytics.mjs";
 import { smokeRuntime } from "./smoke-runtime.mjs";
 import { writeDesktopUpdateMetadata } from "./update-metadata.mjs";
 import { parseArguments } from "./arguments.mjs";
+import { GO_CACHE_DIR, helperProgram } from "../tailnet-helper/outputs.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -136,6 +138,28 @@ export async function prepareRuntime({
         );
     }
     assertRuntimeDependencyLinks(target, dependencyPlan);
+    // The gateway's own Tailscale device. The helper sits where the gateway looks for it in a
+    // source tree, and stays idle until the owner turns the device on in the web portal. Its
+    // Go toolchain and module cache persist in the build cache between builds.
+    if (cache) {
+      const goCache = join(resolve(cache), "tailnet-helper-go");
+      mkdirSync(goCache, { recursive: true });
+      mkdirSync(dirname(join(input, GO_CACHE_DIR)), { recursive: true });
+      symlinkSync(goCache, join(input, GO_CACHE_DIR));
+    }
+    execFileSync(
+      node,
+      [
+        join(input, "scripts/tailnet-helper/build.mjs"),
+        "--os",
+        "darwin",
+        "--arch",
+        architecture === "x64" ? "amd64" : "arm64",
+        "--out",
+        join(target, helperProgram(false)),
+      ],
+      { cwd: input, env, stdio: "inherit" },
+    );
     // Fail on unexpected foreign assets before compiling the replacement analytics engine.
     await inventoryBundle(target, architecture);
     stageCodexNotices({
