@@ -86,7 +86,11 @@ struct DesktopSetupChecklist: View {
 
     @ViewBuilder private var hero: some View {
         if store.requiredSetupReady {
-            DesktopStatusCard(kind: .ready, title: "You’re all set", message: "Omnesis is collecting on this Mac.")
+            DesktopStatusCard(
+                kind: .ready,
+                title: "You’re all set",
+                message: store.state.usesLibraryOnly ? "Your library is ready to use on this Mac." : "Omnesis is collecting on this Mac."
+            )
                 .accessibilityIdentifier("setup-hero")
         } else if store.requiredSetupNeedsAction {
             DesktopStatusCard(

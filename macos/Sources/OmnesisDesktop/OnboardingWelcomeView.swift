@@ -10,6 +10,7 @@ import SwiftUI
 struct DesktopWelcomeStep: View {
     @Environment(DesktopStore.self) private var store
     @Binding var choosingHome: Bool
+    @Binding var joining: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
@@ -24,9 +25,7 @@ struct DesktopWelcomeStep: View {
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("create-library")
-                Button("I already use Omnesis on another computer") {
-                    store.command("connect", params: DesktopAccountIntent.existing.parameters(invite: "", termsAccepted: false))
-                }
+                Button("I already use Omnesis on another computer") { joining = true }
                 .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).font(DesktopDesignTokens.Typography.secondary)
                 .accessibilityIdentifier("find-library")
                 Text("macOS may ask for Local Network access so this Mac can find your library nearby.")
@@ -55,11 +54,17 @@ struct DesktopWelcomeStep: View {
 struct DesktopHomeChoiceStep: View {
     @Environment(DesktopStore.self) private var store
     var back: (() -> Void)?
+    /// Choosing another computer goes on to how this Mac will use it.
+    var elsewhere: () -> Void
     private enum Home { case thisMac, elsewhere }
     @State private var choice = Home.thisMac
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            if store.state.phase == .chooseHome, let message = store.state.message {
+                DesktopStatusCard(kind: .attention, title: "Omnesis didn’t find a library on your account", message: message)
+                    .accessibilityIdentifier("home-not-found")
+            }
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.regular) {
                 DesktopChoiceCard(
                     symbol: "desktopcomputer",
@@ -72,7 +77,7 @@ struct DesktopHomeChoiceStep: View {
                 DesktopChoiceCard(
                     symbol: "network",
                     title: "Another computer",
-                    detail: "Use a library on a Mac that’s always on. This Mac connects to it.",
+                    detail: "Use a library on a computer that’s always on. This Mac connects to it.",
                     selected: choice == .elsewhere
                 ) { choice = .elsewhere }
                     .accessibilityIdentifier("home-elsewhere")
@@ -103,7 +108,7 @@ struct DesktopHomeChoiceStep: View {
         case .thisMac:
             store.command("prepare", params: ["mode": .string("home"), "name": .string(Host.current().localizedName ?? "My Mac")])
         case .elsewhere:
-            store.command("prepare", params: ["mode": .string("joined")])
+            elsewhere()
         }
     }
 
@@ -112,5 +117,60 @@ struct DesktopHomeChoiceStep: View {
             .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
             let bytes = values.volumeAvailableCapacityForImportantUsage else { return nil }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+/// Joining a library kept on another computer: whether this Mac also collects, then account sign-in,
+/// which finds the library.
+struct DesktopJoinStep: View {
+    @Environment(DesktopStore.self) private var store
+    var back: () -> Void
+    @State private var collect = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            HStack(alignment: .top, spacing: DesktopDesignTokens.Space.regular) {
+                DesktopChoiceCard(
+                    symbol: "tray.and.arrow.down",
+                    title: "Also collect from this Mac",
+                    detail: "Add this Mac’s mail, messages and files to your library, and use it here.",
+                    selected: collect
+                ) { collect = true }
+                    .accessibilityIdentifier("join-collect")
+                DesktopChoiceCard(
+                    symbol: "magnifyingglass",
+                    title: "Just use Omnesis here",
+                    detail: "Ask and search your library on this Mac. Nothing on this Mac is added.",
+                    selected: !collect
+                ) { collect = false }
+                    .accessibilityIdentifier("join-use-only")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Text("You can change this later in Settings.")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                Button("Back", action: back).buttonStyle(DesktopButtonStyle()).controlSize(.large)
+                    .accessibilityIdentifier("onboarding-back")
+                Spacer()
+                Button { join() } label: {
+                    HStack(spacing: DesktopDesignTokens.Space.small) {
+                        if store.busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+                        Text("Sign In to Find Your Library")
+                    }
+                }
+                .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("join-sign-in")
+            }
+            Text("The computer that keeps your library must be connected to the same Omnesis account.")
+                .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func join() {
+        var params = DesktopAccountIntent.existing.parameters(invite: "", termsAccepted: false)
+        params["collect"] = .bool(collect)
+        store.command("connect", params: params)
     }
 }

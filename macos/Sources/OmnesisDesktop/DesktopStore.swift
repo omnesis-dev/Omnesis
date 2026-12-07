@@ -217,7 +217,7 @@ final class DesktopStore {
     }
 
     var sourceAccessReady: Bool {
-        guard sourcesLoaded, sources.isEmpty || api?.connection.collectorDeviceId != nil else { return false }
+        guard sourcesLoaded, sources.isEmpty || state.usesLibraryOnly || api?.connection.collectorDeviceId != nil else { return false }
         guard localSourceDescriptorsReady else { return false }
         return requiredAccessTargets.isEmpty || (collectionAccess.context == permissionContext && collectionAccess.ready)
     }
@@ -232,7 +232,7 @@ final class DesktopStore {
 
     var localCollectionIdentityReady: Bool {
         guard sourcesLoaded else { return false }
-        guard !sources.isEmpty else { return true }
+        guard !sources.isEmpty, !state.usesLibraryOnly else { return true }
         guard api?.connection.collectorDeviceId != nil else { return false }
         guard !localCollectionSources.isEmpty else { return true }
         return devices
@@ -852,6 +852,13 @@ final class DesktopStore {
         guard interaction?.id == interactionID else { return }
         command("cancel")
         interaction = nil
+    }
+
+    /// Turns collecting on or off for a Mac joined to a library elsewhere. Turning it on may sign this
+    /// Mac's collector in; turning it off expects the library's record of the collector already settled.
+    func setCollecting(_ collect: Bool) async throws {
+        // The reply is the new state, which `receive` applies like any other.
+        _ = try await request("setCollecting", params: ["collect": .bool(collect)])
     }
 
     func request(_ name: String, params: [String: BridgeValue] = [:]) async throws -> BridgeValue {

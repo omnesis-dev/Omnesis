@@ -33,6 +33,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let nearby: String?
     /// The owner stopped the library on this Mac; it stays stopped until they start it.
     public let stopped: Bool?
+    /// Whether this Mac collects for its library. A Mac joined to a library elsewhere may only use it.
+    public let collecting: Bool?
 
     public struct Signup: Codable, Equatable, Sendable {
         public let policy: String?
@@ -65,7 +67,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         storageAdmission: DesktopServiceAdmission? = nil,
         remoteRoute: DesktopServiceAdmission? = nil,
         nearby: String? = nil,
-        stopped: Bool? = nil
+        stopped: Bool? = nil,
+        collecting: Bool? = nil
     ) {
         self.phase = phase
         self.mode = mode
@@ -82,6 +85,12 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.remoteRoute = remoteRoute
         self.nearby = nearby
         self.stopped = stopped
+        self.collecting = collecting
+    }
+
+    /// A Mac joined to a library elsewhere that only uses it: no collector, nothing to collect here.
+    public var usesLibraryOnly: Bool {
+        mode == "joined" && collecting == false
     }
 
     /// Opening a library requires verified protection for this Mac and its library home.
