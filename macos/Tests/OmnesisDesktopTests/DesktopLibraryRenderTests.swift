@@ -130,7 +130,90 @@ final class DesktopLibraryRenderTests: XCTestCase {
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("How they appear", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("alex@example.org", in: $0))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-seen-in", in: $0))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-change-owner", in: $0), "The owner can change who they are")
         }
+    }
+
+    // MARK: Who you are
+
+    private func ownerDefaults() throws -> UserDefaults {
+        try XCTUnwrap(UserDefaults(suiteName: "omnesis-owner-\(UUID().uuidString)"))
+    }
+
+    private func peopleWithoutOwner() throws -> DesktopPeopleModel {
+        let people = try decode([PersonSummary].self, """
+        [{"id":"p1","canonicalName":"Maya Reeves","source":"auto","isSelf":false,"aliasCount":2,"documentCount":148,"lastSeen":"2026-12-04T10:00:00Z"},
+         {"id":"p2","canonicalName":"David Lin","source":"auto","isSelf":false,"aliasCount":1,"documentCount":37,"lastSeen":"2026-11-20T10:00:00Z"},
+         {"id":"p3","canonicalName":"Sarah Mendez","source":"auto","isSelf":false,"aliasCount":4,"documentCount":9}]
+        """)
+        let stats = try decode(PeopleStats.self, """
+        {"totalPeople":3,"totalAliases":7,"totalLinks":12,"selfDetected":false,"pendingMergeCandidates":0,"mergeRules":0}
+        """)
+        return DesktopPeopleModel(people: people, stats: stats, loaded: true)
+    }
+
+    func testPeopleAsksWhoTheOwnerIsWithTheSuggestedAddress() async throws {
+        let owner = try DesktopOwnerQuestion(state: .asking(candidate: "maya@example.com"), defaults: ownerDefaults())
+        try await render(DesktopPeopleView(model: peopleWithoutOwner(), owner: owner), "library-owner-question") {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Is maya@example.com you?", in: $0))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("owner-question-yes", in: $0))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("owner-question-choose", in: $0), "A wrong suggestion is never a dead end")
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("owner-question-later", in: $0))
+            try self.assertNoRawCopy($0)
+        }
+    }
+
+    func testPeopleAsksWhoTheOwnerIsWhenNoAddressCanBeSuggested() async throws {
+        let owner = try DesktopOwnerQuestion(state: .asking(candidate: nil), defaults: ownerDefaults())
+        try await render(DesktopPeopleView(model: peopleWithoutOwner(), owner: owner), "library-owner-question-choose") {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Who are you in your library?", in: $0))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("owner-question-choose", in: $0))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("owner-question-yes", in: $0))
+        }
+    }
+
+    func testAnOwnerWhoAnsweredSeesTheirPageReadsYou() async throws {
+        let owner = try DesktopOwnerQuestion(state: .saved(personId: "p1", name: "Maya Reeves"), defaults: ownerDefaults())
+        try await render(DesktopPeopleView(model: peopleWithoutOwner(), owner: owner), "library-owner-saved") {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Saved: you are Maya Reeves", in: $0))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("owner-question-open", in: $0))
+        }
+    }
+
+    func testChoosingWhoTheOwnerIsOffersPeopleAndAnAddress() async throws {
+        let owner = try DesktopOwnerQuestion(state: .asking(candidate: "maya@example.com"), defaults: ownerDefaults())
+        try await render(DesktopOwnerChooserView(question: owner, people: peopleWithoutOwner()) { _, _ in }, "library-owner-chooser") {
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("owner-typed", in: $0))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-p2", in: $0))
+            try self.assertNoRawCopy($0)
+        }
+    }
+
+    func testSetupAsksWhoTheOwnerIs() async throws {
+        let owner = try DesktopOwnerQuestion(state: .asking(candidate: "maya@example.com"), defaults: ownerDefaults())
+        try await render(DesktopSetupChecklist(loadStatus: false, owner: owner), "setup-owner-question") {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Is maya@example.com you?", in: $0))
+        }
+    }
+
+    func testPuttingOffTheSuggestionKeepsAWayToAnswer() throws {
+        let defaults = try ownerDefaults()
+        let owner = DesktopOwnerQuestion(state: .asking(candidate: "maya@example.com"), defaults: defaults)
+        XCTAssertTrue(owner.showsCard)
+        owner.deferSuggestion()
+        XCTAssertFalse(owner.showsCard)
+        XCTAssertTrue(owner.needsOwner, "People still offers Who Are You?")
+        XCTAssertFalse(DesktopOwnerQuestion(state: .asking(candidate: "maya@example.com"), defaults: defaults).showsCard)
+        XCTAssertTrue(DesktopOwnerQuestion(state: .asking(candidate: "jamie@example.com"), defaults: defaults).showsCard,
+                      "A different suggestion is asked again")
+        XCTAssertFalse(DesktopOwnerQuestion(state: .answered, defaults: defaults).needsOwner)
+    }
+
+    func testWhatTheOwnerTypesIsReadAsAnAddressOrANumber() {
+        XCTAssertEqual(DesktopOwnerQuestion.Choice.typed(" maya@example.com "), .email("maya@example.com"))
+        XCTAssertEqual(DesktopOwnerQuestion.Choice.typed("+1 555 010 0100"), .phone("+1 555 010 0100"))
+        XCTAssertNil(DesktopOwnerQuestion.Choice.typed("Maya"))
+        XCTAssertNil(DesktopOwnerQuestion.Choice.typed("  "))
     }
 
     // MARK: Tell Omnesis

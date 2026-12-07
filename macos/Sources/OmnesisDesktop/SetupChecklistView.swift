@@ -10,15 +10,26 @@ struct DesktopSetupChecklist: View {
     @Environment(DesktopStore.self) private var store
     @State private var model: ModelDisplay?
     @State private var assistantStatus = DesktopAssistantConnections()
+    @State private var owner: DesktopOwnerQuestion
+    @State private var choosingOwner = false
     @Environment(\.scenePhase) private var scenePhase
     var presentSettings: (() -> Void)?
     var loadStatus = true
+
+    @MainActor init(presentSettings: (() -> Void)? = nil, loadStatus: Bool = true, owner: DesktopOwnerQuestion? = nil) {
+        self.presentSettings = presentSettings
+        self.loadStatus = loadStatus
+        _owner = State(initialValue: owner ?? DesktopOwnerQuestion())
+    }
 
     var body: some View {
         DesktopPage(title: "Setup", width: DesktopDesignTokens.Layout.readingWidth) {
             hero
             if let connected = store.accountConnected, !store.requiredSetupReady { DesktopAccountConnectedNote(progress: connected) }
             DesktopSection(title: "This Mac") { DesktopSetupReadinessView() }
+            DesktopOwnerQuestionCard(question: owner, choose: { choosingOwner = true }) { _, _ in
+                store.destination = .people
+            }
             DesktopSection(title: "Next") {
                 DesktopTileGrid(minimum: 150) {
                     DesktopIconTile(
@@ -58,6 +69,12 @@ struct DesktopSetupChecklist: View {
             }
         }
         .task(id: store.apiContext?.id) { if loadStatus { await assistantStatus.observe(store.apiContext) } }
+        .task(id: store.apiContextEpoch) {
+            if loadStatus, let context = store.apiContext { await owner.load(context: context) }
+        }
+        .desktopPage(isPresented: $choosingOwner) {
+            DesktopOwnerChooserView(question: owner, context: store.apiContext) { _, _ in choosingOwner = false }.environment(store)
+        }
         .onChange(of: scenePhase) { if scenePhase == .active { store.apiContext?.run { scope in
             await assistantStatus.refresh(context: scope)
         } } }

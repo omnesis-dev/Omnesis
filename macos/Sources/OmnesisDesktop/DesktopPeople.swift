@@ -80,12 +80,15 @@ struct DesktopPeopleView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State private var model: DesktopPeopleModel
+    @State private var owner: DesktopOwnerQuestion
     @State private var query = ""
     @State private var reviewing = false
+    @State private var choosingOwner = false
     @FocusState private var searchFocused: Bool
 
-    @MainActor init(model: DesktopPeopleModel? = nil) {
+    @MainActor init(model: DesktopPeopleModel? = nil, owner: DesktopOwnerQuestion? = nil) {
         _model = State(initialValue: model ?? DesktopPeopleModel())
+        _owner = State(initialValue: owner ?? DesktopOwnerQuestion())
     }
 
     private var context: DesktopAPIContext? {
@@ -94,8 +97,19 @@ struct DesktopPeopleView: View {
 
     var body: some View {
         DesktopPage(title: "People", subtitle: subtitle) {
-            DesktopSearchField(prompt: "Search people", text: $query, focused: $searchFocused, identifier: "people-search") {}
-                .frame(maxWidth: 420)
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                DesktopSearchField(prompt: "Search people", text: $query, focused: $searchFocused, identifier: "people-search") {}
+                    .frame(maxWidth: 420)
+                if owner.needsOwner, !owner.showsCard {
+                    Button("Who Are You?") { choosingOwner = true }
+                        .accessibilityIdentifier("people-choose-owner")
+                }
+            }
+            if query.isEmpty {
+                DesktopOwnerQuestionCard(question: owner, choose: { choosingOwner = true }) { id, name in
+                    navigator?.open(.person(DesktopPersonSelection(id: id, name: name)))
+                }
+            }
             if let pending = model.stats?.pendingMergeCandidates, pending > 0, query.isEmpty {
                 DesktopStatusCard(
                     kind: .attention,
@@ -138,6 +152,15 @@ struct DesktopPeopleView: View {
         }
         .desktopPage(isPresented: $reviewing) {
             DesktopMergeCandidatesView(context: context).environment(store)
+        }
+        .desktopPage(isPresented: $choosingOwner) {
+            DesktopOwnerChooserView(question: owner, context: context) { _, _ in choosingOwner = false }.environment(store)
+        }
+        .task(id: store.apiContextEpoch) {
+            if let context { await owner.load(context: context) }
+        }
+        .onChange(of: owner.state) {
+            if case .saved = owner.state, let context { context.run { scope in await model.load(query: query, context: scope) } }
         }
         .task(id: "\(store.apiContextEpoch):\(query)") {
             guard let context else { return }
@@ -299,6 +322,8 @@ struct DesktopPersonView: View {
     let selection: DesktopPersonSelection
     var context: DesktopAPIContext?
     @State private var model: DesktopPersonModel
+    @State private var owner = DesktopOwnerQuestion()
+    @State private var changingOwner = false
 
     @MainActor init(selection: DesktopPersonSelection, context: DesktopAPIContext? = nil, model: DesktopPersonModel? = nil) {
         self.selection = selection
@@ -356,6 +381,15 @@ struct DesktopPersonView: View {
         .task(id: "\(selection.id):\(store.apiContextEpoch)") {
             if let context { await model.load(id: selection.id, context: context) }
         }
+        .desktopPage(isPresented: $changingOwner) {
+            DesktopOwnerChooserView(question: owner, current: selection.id, context: context) { personId, name in
+                changingOwner = false
+                if let context { context.run { scope in await model.load(id: selection.id, context: scope) } }
+                if personId != selection.id {
+                    navigator?.open(.person(DesktopPersonSelection(id: personId, name: name)))
+                }
+            }.environment(store)
+        }
     }
 
     private var header: some View {
@@ -370,6 +404,10 @@ struct DesktopPersonView: View {
                 }
             }
             Spacer()
+            if model.person?.isSelf == true {
+                Button("Change Who You Are…") { changingOwner = true }
+                    .accessibilityIdentifier("person-change-owner")
+            }
             if model.person != nil, model.person?.mergedInto == nil {
                 Button("Merge with…") { navigator?.open(.merge(selection)) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("person-merge")
