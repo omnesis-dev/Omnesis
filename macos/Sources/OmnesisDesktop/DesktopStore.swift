@@ -564,6 +564,20 @@ final class DesktopStore {
         } catch { failure = error.localizedDescription }
     }
 
+    /// Repeats a request on the person's behalf while a screen waits by itself. Nothing is sent while
+    /// another request, a question or startup is in progress, and a background service that is not
+    /// running yet is not a failure: waiting is the expected state, and the next attempt asks again.
+    /// A broken control channel still reports itself through the runtime's own failure callback.
+    func commandAutomatically(_ name: String) {
+        guard runtimeCleanupFailure == nil, !busy, interaction == nil, requests.canPoll else { return }
+        do {
+            let id = try runtime.send(name)
+            requests.submitted(id: id, command: name)
+        } catch BridgeLaunchError.notRunning {
+            return
+        } catch { failure = error.localizedDescription }
+    }
+
     private func startStatusUpdates() {
         guard statusTask == nil, runtimeCleanupFailure == nil, !cancellingStartup, !shuttingDownRuntime else { return }
         statusTask = Task { [weak self] in
