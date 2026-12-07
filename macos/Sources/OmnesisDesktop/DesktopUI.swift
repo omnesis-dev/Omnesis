@@ -199,6 +199,8 @@ struct DesktopIdentityArt: Equatable {
     var color: String?
     var background: String?
     var symbol: String = "square.stack.3d.up"
+    /// A monochrome image drawn in the page's ink colour, like the provider logos.
+    var template = false
 }
 
 /// Decodes descriptor art once per string; descriptors repeat across rows.
@@ -225,7 +227,12 @@ struct DesktopIdentityIcon: View {
     var body: some View {
         Group {
             if let source = art.image, let image = DesktopIdentityImageCache.image(for: source) {
-                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                if art.template {
+                    Image(nsImage: image).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                        .foregroundStyle(DesktopTheme.ink)
+                } else {
+                    Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                }
             } else if let source = art.image, source.hasPrefix("https:"), let url = URL(string: source) {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image { image.resizable().aspectRatio(contentMode: .fit) } else { fallback }

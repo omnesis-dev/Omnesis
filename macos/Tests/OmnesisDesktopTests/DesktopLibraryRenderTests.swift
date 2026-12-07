@@ -187,6 +187,61 @@ final class DesktopLibraryRenderTests: XCTestCase {
 
     // MARK: Assistants
 
+    func testTheAssistantListAndSetupMatchThePortal() throws {
+        XCTAssertEqual(DesktopAssistantKind.allCases.map(\.title), [
+            "Claude Code", "Codex", "ChatGPT", "Claude apps", "Grok bot", "Muse", "Antigravity", "OpenClaw", "Hermes", "Another assistant",
+        ])
+        XCTAssertEqual(DesktopAssistantKind.codex.mark, .provider("openai"))
+        XCTAssertEqual(DesktopAssistantKind.grok.mark, .provider("xai"))
+        XCTAssertEqual(DesktopAssistantKind.muse.mark, .provider("meta"))
+        XCTAssertEqual(DesktopAssistantKind.hermes.mark, .bundled("hermes.png"))
+        XCTAssertEqual(DesktopAssistantKind.reported("Claude Code"), .claudeCode)
+        XCTAssertEqual(DesktopAssistantKind.reported("claude-ai"), .claude)
+        XCTAssertEqual(DesktopAssistantKind.reported("openai-mcp"), .chatgpt)
+        XCTAssertEqual(DesktopAssistantKind.reported("Hermes Agent"), .hermes)
+        XCTAssertNil(DesktopAssistantKind.reported("Maya's research helper"))
+
+        let mcp = try XCTUnwrap(URL(string: "https://g-example.relay.example.com/mcp"))
+        let gateway = try XCTUnwrap(URL(string: "https://g-example.relay.example.com"))
+        XCTAssertEqual(DesktopAssistantKind.codex.commands(mcp: mcp, gateway: gateway, code: nil).first?.value,
+                       "codex mcp add omnesis --url \(mcp.absoluteString) --oauth-resource \(mcp.absoluteString)")
+        XCTAssertEqual(DesktopAssistantKind.antigravity.commands(mcp: mcp, gateway: gateway, code: nil).map(\.value),
+                       ["agy mcp add omnesis \(mcp.absoluteString)"])
+        XCTAssertEqual(DesktopAssistantKind.openclaw.commands(mcp: mcp, gateway: gateway, code: "ABCD-1234").map(\.value), [
+            "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --openclaw --gateway-url \(gateway.absoluteString) --code ABCD-1234",
+            "omnesis connect openclaw --gateway-url \(gateway.absoluteString) --code ABCD-1234",
+        ])
+        XCTAssertTrue(DesktopAssistantKind.hermes.commands(mcp: mcp, gateway: nil, code: "ABCD-1234").isEmpty)
+        XCTAssertEqual(DesktopAssistantKind.muse.commands(mcp: mcp, gateway: gateway, code: nil).first?.kind, .message)
+        XCTAssertTrue(DesktopAssistantKind.chatgpt.commands(mcp: mcp, gateway: gateway, code: nil).isEmpty)
+        XCTAssertEqual(DesktopAssistantKind.shellQuote("it's"), #"'it'\''s'"#)
+    }
+
+    func testAssistantMarksAndAPluginAgentsSteps() async throws {
+        let marks = DesktopAssistantMarks.shared
+        let shape = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#D97757"/></svg>"#
+        marks.store(.bundled("claude.svg"), data: Data(shape.utf8))
+        marks.store(.provider("openai"), data: Data(shape.replacingOccurrences(of: "#D97757", with: "currentColor").utf8))
+        XCTAssertTrue(marks.art(.provider("openai")).template, "Provider logos are drawn in the page's ink")
+        XCTAssertFalse(marks.art(.bundled("claude.svg")).template, "Bundled marks keep their colours")
+        XCTAssertNotNil(DesktopAssistantBrand.art(for: "Claude").image)
+        XCTAssertNil(DesktopAssistantBrand.art(for: "Maya's research helper").image)
+
+        let mcp = try XCTUnwrap(URL(string: "https://g-example.relay.example.com/mcp"))
+        let gateway = try XCTUnwrap(URL(string: "https://g-example.relay.example.com"))
+        try await render(ScrollView {
+            DesktopAssistantSteps(
+                steps: ["On the computer that runs OpenClaw, run one of these commands."],
+                address: mcp,
+                commands: DesktopAssistantKind.openclaw.commands(mcp: mcp, gateway: gateway, code: "ABCD-1234")
+            ).padding(24)
+        }, "library-assistant-openclaw-steps") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("assistant-copy-install", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("assistant-copy-connect", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Copy address", in: view))
+        }
+    }
+
     func testAssistantsPopulatedAndEmpty() async throws {
         let overview = try decode(AccessOverview.self, """
         {"principals":[

@@ -153,6 +153,9 @@ struct DesktopAuditView: View {
         .desktopPage(item: $opened) { exchange in DesktopAuditExchangeView(exchange: exchange).environment(store) }
         .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
         .task(id: store.apiContextEpoch) {
+            if let context = store.apiContext { await DesktopAssistantMarks.shared.load(context) }
+        }
+        .task(id: store.apiContextEpoch) {
             guard let context = store.apiContext else { return }
             while !Task.isCancelled, context.isCurrent {
                 await model.load(context: context)

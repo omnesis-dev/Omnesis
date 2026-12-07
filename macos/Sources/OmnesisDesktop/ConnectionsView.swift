@@ -5,75 +5,6 @@ import AppKit
 import Omnesis
 import SwiftUI
 
-// MARK: - Assistants people connect
-
-/// The assistants the Assistants page offers to connect, each with its own short steps.
-enum DesktopAssistantKind: String, CaseIterable, Identifiable {
-    case chatgpt, claude, claudeCode, codex, other
-
-    var id: String {
-        rawValue
-    }
-
-    var title: String {
-        switch self {
-        case .chatgpt: "ChatGPT"
-        case .claude: "Claude"
-        case .claudeCode: "Claude Code"
-        case .codex: "Codex"
-        case .other: "Another assistant"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .chatgpt: "On the web, Mac or phone"
-        case .claude: "Claude.ai and the Claude apps"
-        case .claudeCode: "In your terminal or editor"
-        case .codex: "OpenAI’s coding assistant"
-        case .other: "Any assistant that supports MCP"
-        }
-    }
-
-    var art: DesktopIdentityArt {
-        switch self {
-        case .chatgpt, .codex: DesktopAssistantBrand.openAI
-        case .claude, .claudeCode: DesktopAssistantBrand.claude
-        case .other: DesktopIdentityArt(symbol: "sparkles")
-        }
-    }
-
-    /// The command an assistant that lives in a terminal needs, copied rather than shown.
-    func setupCommand(address: URL) -> String? {
-        switch self {
-        case .claudeCode: "claude mcp add --transport http --scope user omnesis \(address.absoluteString)"
-        case .codex: "codex mcp add omnesis --url \(address.absoluteString) --oauth-resource \(address.absoluteString)"
-        default: nil
-        }
-    }
-}
-
-/// Logos for the assistants people connect most, matched on the name the assistant reports.
-enum DesktopAssistantBrand {
-    static let claude = DesktopIdentityArt(image: svg(claudeMark), symbol: "sparkle")
-    static let openAI = DesktopIdentityArt(color: "#10A37F", symbol: "bubble.left.and.text.bubble.right.fill")
-
-    static func art(for name: String?) -> DesktopIdentityArt {
-        let name = (name ?? "").lowercased()
-        if name.hasPrefix("claude") || name.hasPrefix("anthropic") { return claude }
-        if name.hasPrefix("chatgpt") || name.hasPrefix("openai") || name.hasPrefix("codex") { return openAI }
-        return DesktopIdentityArt(symbol: "sparkles")
-    }
-
-    private static func svg(_ source: String) -> String {
-        "data:image/svg+xml;base64," + Data(source.utf8).base64EncodedString()
-    }
-
-    private static let claudeMark = """
-    <svg fill="#D97757" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>
-    """
-}
-
 /// One assistant connection as the page lists it.
 struct DesktopAssistantEntry: Identifiable {
     let id: String
@@ -146,6 +77,7 @@ struct DesktopAssistantsView: View {
     @State private var renaming: DesktopAssistantEntry?
     @State private var newName = ""
     @State private var actionFailure: String?
+    private let marks = DesktopAssistantMarks.shared
 
     @MainActor init(context: DesktopAPIContext?, connections: DesktopConnections? = nil) {
         self.context = context
@@ -164,7 +96,7 @@ struct DesktopAssistantsView: View {
             DesktopSection(title: entries.isEmpty ? "Connect an assistant" : "Connect another assistant") {
                 DesktopTileGrid(minimum: 190) {
                     ForEach(DesktopAssistantKind.allCases) { kind in
-                        DesktopIconTile(title: kind.title, detail: kind.detail, art: kind.art) { connecting = kind }
+                        DesktopIconTile(title: kind.title, detail: kind.detail, art: marks.art(kind.mark)) { connecting = kind }
                             .accessibilityIdentifier("connect-assistant-\(kind.rawValue)")
                     }
                 }
@@ -200,6 +132,9 @@ struct DesktopAssistantsView: View {
             Button("Cancel", role: .cancel) {}
         }
         .task(id: context?.id) {
+            if let context { await marks.load(context) }
+        }
+        .task(id: context?.id) {
             guard let context else { return }
             while !Task.isCancelled, context.isCurrent {
                 await connections.load(context: context)
@@ -224,7 +159,7 @@ struct DesktopAssistantsView: View {
                     DesktopListRow(
                         title: entry.name,
                         detail: entry.detail,
-                        art: DesktopAssistantBrand.art(for: entry.clientName ?? entry.name),
+                        art: DesktopAssistantBrand.art(for: entry.clientName),
                         status: entry.status
                     ) {
                         DesktopRowMenu(label: "Actions for \(entry.name)") {
@@ -269,6 +204,8 @@ struct DesktopConnectAssistantView: View {
     @State private var connections = DesktopConnections()
     @State private var authorization = DesktopAgentAuthorization()
     @State private var status = DesktopAssistantConnections()
+    /// The pairing code an agent that installs the Omnesis plugin joins with, made when the page opens.
+    @State private var pairing = DesktopCodePairing()
 
     private var title: String {
         if let waiting { return "\(waiting.clientName) wants to connect" }
@@ -291,7 +228,7 @@ struct DesktopConnectAssistantView: View {
             } else if let mcp = connections.mcpURL {
                 if waiting == nil {
                     addStep(mcp)
-                    confirmStep(mcp)
+                    if !kind.pairs { confirmStep(mcp) }
                 } else if authorization.busy || authorization.failure == nil {
                     DesktopLoadingRows(count: 3)
                 }
@@ -312,31 +249,64 @@ struct DesktopConnectAssistantView: View {
         .task(id: authorization.decision == .approved) {
             if authorization.decision == .approved { await status.observe(context) }
         }
+        .task(id: context?.id) {
+            guard kind.pairs, waiting == nil, let context else { return }
+            await pairing.follow(context)
+            if pairing.code == nil { await pairing.create(kind: "agent", repairDeviceId: nil, context: context) }
+        }
+        .onDisappear { Task { await pairing.close() } }
     }
 
     @ViewBuilder
     private func addStep(_ mcp: URL) -> some View {
-        DesktopSection(title: "1. Add Omnesis to \(kind == .other ? "your assistant" : kind.title)") {
-            switch kind {
-            case .chatgpt:
+        DesktopSection(title: (kind.pairs ? "" : "1. ") + "Add Omnesis to \(kind == .other ? "your assistant" : kind.title)") {
+            if kind == .chatgpt {
                 DesktopChatGPTInstructions(mcpURL: mcp)
-            case .claude:
-                DesktopAssistantSteps(steps: [
-                    "On claude.ai or in the Claude app, open Settings, then Connectors.",
-                    "Choose Add custom connector, name it Omnesis and paste your library’s address.",
-                    "Choose Connect and finish the sign-in that opens.",
-                ], address: mcp)
-            case .claudeCode, .codex:
-                DesktopAssistantSteps(steps: [
-                    "Copy the setup command and run it in your terminal.",
-                    kind == .codex ? "Codex opens the sign-in by itself." : "In Claude Code, type /mcp, choose omnesis, then Authenticate.",
-                ], address: mcp, command: kind.setupCommand(address: mcp))
-            case .other:
-                DesktopAssistantSteps(steps: [
-                    "In your assistant’s settings, add a remote MCP server named Omnesis.",
-                    "Paste your library’s address and choose OAuth sign-in.",
-                ], address: mcp)
+            } else if kind.pairs, pairing.code == nil {
+                if let failure = pairing.failure { DesktopInlineFailure(message: failure) } else { DesktopLoadingRows(count: 2) }
+            } else {
+                DesktopAssistantSteps(
+                    steps: steps,
+                    address: mcp,
+                    commands: kind.commands(mcp: mcp, gateway: connections.gatewayOrigin, code: pairing.code?.pairingCode)
+                )
             }
+        }
+    }
+
+    private var steps: [String] {
+        switch kind {
+        case .claudeCode: [
+                "Run one of these commands in your terminal. The plugin adds the same server plus skills that teach Claude to use Omnesis.",
+                "In Claude Code, type /mcp, choose omnesis, then Authenticate.",
+            ]
+        case .codex: [
+                "Codex 0.147 or later is needed. Run codex update if yours is older.",
+                "Run these commands in your terminal. Codex opens the sign-in as soon as the server is added.",
+                "Start a new thread in Codex afterwards.",
+            ]
+        case .claude: [
+                "On claude.ai or in the Claude desktop app, open Customize, then Connectors.",
+                "Add a custom connector named Omnesis with your library’s address.",
+                "Choose Connect and finish the sign-in that opens.",
+            ]
+        case .grok, .muse: [
+                "Copy this message and send it to \(kind.title).",
+                "Finish the sign-in it opens.",
+            ]
+        case .antigravity: [
+                "Run this command in your terminal.",
+                "In Antigravity, type /mcp, choose omnesis, then Authenticate, and approve in the browser that opens.",
+                "Copy the authorization code the Antigravity page shows and paste it into Antigravity.",
+            ]
+        case .openclaw, .hermes: [
+                "On the computer that runs \(kind.title), run one of these commands.",
+                "It installs the Omnesis plugin and restarts \(kind.title) once you agree. The code in the command works once.",
+            ]
+        case .chatgpt, .other: [
+                "In your assistant’s settings, add a remote MCP server named Omnesis.",
+                "Paste your library’s address and choose OAuth sign-in.",
+            ]
         }
     }
 
@@ -366,24 +336,35 @@ struct DesktopConnectAssistantView: View {
     }
 }
 
-/// Numbered steps with the library's address to copy and, for terminal assistants, a command to copy.
+/// Numbered steps with what to copy: the library's address, or the commands or message the
+/// assistant needs.
 struct DesktopAssistantSteps: View {
     let steps: [String]
     let address: URL
-    var command: String?
+    var commands: [DesktopAssistantCommand] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                 DesktopAssistantStep(number: index + 1) { Text(step) }
             }
-            HStack(spacing: DesktopDesignTokens.Space.medium) {
-                if let command {
-                    DesktopCopyButton(title: "Copy setup command", value: command)
-                } else {
+            if commands.isEmpty {
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Text(address.absoluteString).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                         .lineLimit(1).truncationMode(.middle)
                     DesktopCopyButton(title: "Copy address", value: address.absoluteString)
+                }
+            }
+            ForEach(commands) { command in
+                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                    Text(command.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                    HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
+                        Text(command.value).font(.system(.callout, design: command.kind == .command ? .monospaced : .default))
+                            .textSelection(.enabled).lineLimit(3).truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        DesktopCopyButton(title: command.kind == .command ? "Copy command" : "Copy message", value: command.value)
+                            .accessibilityIdentifier("assistant-copy-" + command.id)
+                    }
                 }
             }
         }
