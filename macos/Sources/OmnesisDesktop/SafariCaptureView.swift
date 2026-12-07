@@ -124,13 +124,16 @@ struct DesktopSafariCaptureTile: View {
     let open: () -> Void
 
     var body: some View {
+        let detail = capture.progress.isOn ? "On" : capture.progress.detail
         DesktopIconTile(
             title: "Capture pages you read in Safari",
-            detail: capture.progress.isOn ? "On" : capture.progress.detail,
+            detail: detail,
             art: DesktopSafariArt.art,
             selected: capture.progress.isOn,
             action: open
         )
+        // The tile reads its name; its state is read with it.
+        .accessibilityValue(detail)
         .accessibilityIdentifier("safari-capture-tile")
     }
 }
