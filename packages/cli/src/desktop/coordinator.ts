@@ -780,6 +780,12 @@ export class DesktopCoordinator {
         deviceId: pairing.deviceId,
         collectorDeviceId: collector.deviceId,
         certificatePEM: pairing.gatewayCertificate,
+        capture: {
+          url: pairing.gatewayUrl,
+          fingerprint: pairing.gatewayFingerprint,
+          ...(pairing.tlsSpkiFingerprint ? { spkiFingerprint: pairing.tlsSpkiFingerprint } : {}),
+          ...(pairing.directCandidates ? { directCandidates: pairing.directCandidates } : {}),
+        },
       },
     };
   }

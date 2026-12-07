@@ -84,6 +84,8 @@ final class DesktopStore {
     let collectionHealth = DesktopSourceHealthMonitor()
     /// Answers, assistants and devices waiting for the owner's decision.
     let approvals = DesktopApprovalCenter()
+    /// Safari capture: the extension's state and the credential this Mac's background service holds.
+    let safariCapture = DesktopSafariCapture()
     var pendingApprovals: Int {
         approvals.count
     }
@@ -168,6 +170,7 @@ final class DesktopStore {
                 apiContextEpoch += 1
                 apiContext = api.map { DesktopAPIContext(api: $0, id: apiContextEpoch, predecessor: previousContext) }
                 approvals.follow(apiContext)
+                safariCapture.follow(api)
                 drainingAPIContext = api == nil ? previousContext : nil
                 verifiedReadScope = nil
                 sources = []
@@ -725,6 +728,7 @@ final class DesktopStore {
             sourceRemovals = []
             devices = []
             descriptors = []
+            safariCapture.forget()
             state = DesktopState(phase: .waiting, message: outcome.message, retired: true)
         }
         if let command, command.hasPrefix("update"), envelope.ok == true {

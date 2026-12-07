@@ -13,6 +13,21 @@ public struct DesktopConnection: Codable, Equatable, Sendable {
     public let deviceId: String?
     public let collectorDeviceId: String?
     public let certificatePEM: String?
+    /// The library's own address and certificate identity, for a library on another computer: what
+    /// the background service sends Safari captures to while no window is open.
+    public let capture: CaptureRoute?
+
+    public struct CaptureRoute: Codable, Equatable, Sendable {
+        public let url: URL
+        public let fingerprint: String
+        public let spkiFingerprint: String?
+        public let directCandidates: [DirectCandidate]?
+    }
+
+    public struct DirectCandidate: Codable, Equatable, Sendable {
+        public let address: String
+        public let port: Int
+    }
 }
 
 public struct DesktopState: Codable, Equatable, Sendable {
