@@ -564,6 +564,7 @@ describe("prebuilt native shell integration", () => {
     const extension = "Contents/PlugIns/OmnesisSafariExtension.appex";
     await put(shellApp, `${extension}/Contents/MacOS/OmnesisSafariExtension`, thin("arm64"));
     await put(shellApp, `${extension}/Contents/Resources/manifest.json`, "{}");
+    await put(shellApp, "Contents/Resources/Metadata.appintents/extract.actionsdata", "{}");
     await assembleApp({ ...options, executable: undefined, shellApp });
     expect(nestedCodeBundles(await inventoryBundle(options.output, "arm64"))).toContain(extension);
 
