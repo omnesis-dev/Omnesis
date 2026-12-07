@@ -2619,6 +2619,14 @@
   ],
   "names": [
     {
+      "value": "Confirm Claude",
+      "paths": [
+        "packages/collector/src/e2e/approval-hook-watches.e2e.test.ts",
+        "packages/gateway/src/privacy/approval-hook-adapters.test.ts"
+      ],
+      "reason": "Product wording of the watch-task approval title (\"Confirm Claude task\"), not a person."
+    },
+    {
       "value": "Tue Jan",
       "paths": ["packages/core/src/gateway-lock.test.ts"],
       "reason": "Invented process-start timestamp in locale regression tests, not a person's name."

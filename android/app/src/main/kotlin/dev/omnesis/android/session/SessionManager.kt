@@ -386,6 +386,14 @@ class SessionManager @Inject constructor(
      */
     private val _watchInstructionsDecide = MutableStateFlow<Boolean?>(null)
     val watchInstructionsDecide: StateFlow<Boolean?> = _watchInstructionsDecide.asStateFlow()
+
+    /**
+     * Whether the gateway's status says it takes this app's confirmation or removal of a Claude
+     * task an agent supplied, once its watch request is settled. False until a status says so: a
+     * gateway without it confirms such a task only in its portal, and the app shows it read-only.
+     */
+    private val _watchTaskConfirm = MutableStateFlow(false)
+    val watchTaskConfirm: StateFlow<Boolean> = _watchTaskConfirm.asStateFlow()
     @Volatile private var tailscaleJoinNotified = false
 
     /** A `tailscale-join` notification was opened: only a gateway with its own Tailscale device sends one. */
@@ -624,6 +632,7 @@ class SessionManager @Inject constructor(
         _tailscaleEmbed.value = false
         _watchApprovalStepUp.value = false
         _watchInstructionsDecide.value = null
+        _watchTaskConfirm.value = false
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
         _taskConversationsAvailable.value = false
@@ -1009,6 +1018,7 @@ class SessionManager @Inject constructor(
         _tailscaleEmbed.value = status.tailscaleEmbed || tailscaleJoinNotified
         _watchApprovalStepUp.value = status.watchApprovalStepUp
         _watchInstructionsDecide.value = status.watchInstructionsDecide
+        _watchTaskConfirm.value = status.watchTaskConfirm
         val tasksWereAvailable = _tasksAvailable.value
         _tasksAvailable.value = status.tasksAvailable
         if (!_tasksAvailable.value) TaskWidgetUpdates.tasksDisabled(applicationContext)

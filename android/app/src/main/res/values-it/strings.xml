@@ -102,4 +102,16 @@
         <item quantity="many">%d watch ti aspettano</item>
         <item quantity="other">%d watch ti aspettano</item>
     </plurals>
+
+    <!-- A Claude task an agent supplied as its watch's destination, waiting on an approved watch. -->
+    <string name="privacy_watch_task_waiting">In attesa della tua conferma. Fino ad allora non riceve nulla.</string>
+    <string name="privacy_watch_task_confirm">Conferma attività</string>
+    <string name="privacy_watch_task_remove">Rimuovi</string>
+    <string name="privacy_watch_task_cancel">Annulla</string>
+    <string name="privacy_watch_task_remove_title">Rimuovere questa attività Claude?</string>
+    <string name="privacy_watch_task_remove_message">Il Watch resta attivo, ma le sue attivazioni non raggiungono più questa attività.</string>
+    <string name="privacy_watch_task_removed">Attività rimossa. Le attivazioni del Watch non la raggiungono più.</string>
+    <string name="privacy_watch_task_failed">Impossibile salvare la tua decisione. Aggiorna e riprova.</string>
+    <string name="privacy_watch_task_portal_only">Il tuo gateway conferma questa attività solo nel portale web. Apri lì il Watch per confermarla.</string>
+    <string name="privacy_watch_task_open_portal">Apri nel portale</string>
 </resources>

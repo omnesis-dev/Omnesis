@@ -42,6 +42,7 @@ const log = createLogger("gateway:http:watch-hooks");
 /** Longest hook address accepted; the same bound MCP Events puts on a webhook. */
 const MAX_HOOK_URL_CHARS = 2048;
 const grantId = z.string().trim().min(1).max(200);
+const hookId = z.string().min(1).max(200);
 
 const watchHookBody = z.discriminatedUnion("format", [
   z.strictObject({
@@ -202,11 +203,12 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
   );
 
   // The owner confirms the Claude task an agent supplied, and picks the
-  // connection that may ask about its firings.
+  // connection that may ask about its firings. The apps confirm it too, with
+  // their admin token, under the same passkey step-up as the portal.
   app.post(
     "/admin/watch/watches/:id/hook/confirm",
     noStore,
-    scope.portalAdmin(),
+    scope.admin(),
     stepUp,
     validateJson(confirmBody),
     async (c) => {
@@ -225,15 +227,28 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
     },
   );
 
-  app.delete("/admin/watch/watches/:id/hook", noStore, scope.portalAdmin(), async (c) => {
+  // Removing only narrows what a watch delivers, so the apps may do it too:
+  // it is how they decline a Claude task an agent supplied. An app names the
+  // task it declines (`awaitingHookId`, the hook's id as its watch request
+  // shows it), so a task confirmed meanwhile stays: 409 when that task no
+  // longer waits. Without it, whatever hook the watch has is removed.
+  app.delete("/admin/watch/watches/:id/hook", noStore, scope.admin(), async (c) => {
     const watchId = c.req.param("id");
     subjectOf(watchId, true);
+    const awaitingHookId = c.req.query("awaitingHookId");
+    if (awaitingHookId !== undefined && !hookId.safeParse(awaitingHookId).success) {
+      throw new BadRequestError("Name the waiting task by the id its watch request shows.");
+    }
     const removed = await deps.writer.removeWatchHook({
       watchId,
       reason: "removed by the owner",
+      ...(awaitingHookId === undefined ? {} : { awaitingHookId }),
       actorTokenId: c.get("auth").tokenId ?? null,
       now: now(),
     });
+    if (!removed && awaitingHookId !== undefined && getWatchHook(deps.db, watchId, now())) {
+      throw new HttpError(409, "TASK_NOT_AWAITING", "This task no longer waits for you.");
+    }
     if (!removed) throw new NotFoundError("This watch has no hook.");
     log.info(`Watch ${watchId} hook removed`);
     return c.json({ removed: true });

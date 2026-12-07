@@ -160,13 +160,17 @@ function appCapabilities(
     // change of a watch's instructions with an app's admin token
     // (`POST /admin/watch/watches/:id/instructions/decide`), and a connected
     // app's request read on its watch page while it compiles, with the
-    // compile's transcript live (`GET /admin/watch/watches/:id/compile[/events]`).
+    // compile's transcript live (`GET /admin/watch/watches/:id/compile[/events]`),
+    // and confirming or removing a Claude task an agent supplied with an app's
+    // admin token (`POST /admin/watch/watches/:id/hook/confirm`,
+    // `DELETE /admin/watch/watches/:id/hook`).
     ...(lab.watches
       ? {
           watchOwnerPause: { min: 1, max: 1 },
           watchApprovalStepUp: { min: 1, max: 1 },
           watchInstructionsDecide: { min: 1, max: 1 },
           watchCompileTranscript: { min: 1, max: 1 },
+          watchTaskConfirm: { min: 1, max: 1 },
         }
       : {}),
   };
