@@ -113,10 +113,8 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
         public let since: CloudRelayTimestamp?
         public let certificates: [String]
 
-        private enum CodingKeys: String, CodingKey { case since, certificates }
-
         public init(from decoder: Decoder) throws {
-            let values = try decoder.container(keyedBy: CodingKeys.self)
+            let values = try decoder.container(keyedBy: CloudRelayIncidentHoldKeys.self)
             since = values.lenient(.since)
             certificates = values.lenientArray(.certificates)
         }
@@ -268,3 +266,5 @@ private struct Lenient<T: Decodable>: Decodable {
         value = try? T(from: decoder)
     }
 }
+
+private enum CloudRelayIncidentHoldKeys: String, CodingKey { case since, certificates }

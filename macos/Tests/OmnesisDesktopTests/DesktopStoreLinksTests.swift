@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Foundation
+@testable import OmnesisDesktop
 import XCTest
 
 final class DesktopStoreLinksTests: XCTestCase {
