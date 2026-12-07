@@ -132,7 +132,7 @@ export function settingPlaceholder(field) {
 export function SettingRow({ id, field, control, status, changed, error }) {
   const size = settingControlSize(field);
   return html`
-    <div class=${`setting-row setting-row--${size}${changed ? " is-changed" : ""}`}>
+    <div class=${`setting-row setting-row--${size}${changed ? " is-changed" : ""}${error ? " has-error" : ""}`}>
       <div class="setting-row-text">
         <label class="setting-row-label" for=${id}>${field.label}</label>
         ${field.help && html`<p class="setting-row-help">${field.help}</p>`}
@@ -202,9 +202,10 @@ export function SettingInput({ id, field, value, placeholder, disabled, onValue,
 /**
  * One setting in a source's settings: its input, where its value comes from,
  * what changing it does, and a way back to the inherited value when it has
- * one of its own. `draft` is the unsaved edit, `{ value }` or `{ unset: true }`.
+ * one of its own. `draft` is the unsaved edit, `{ value }` or `{ unset: true }`;
+ * `problem` says what is wrong with it.
  */
-export function SettingField({ field, current, draft, disabled, onDraft }) {
+export function SettingField({ field, current, draft, problem, disabled, onDraft }) {
   const id = useId();
   const editable = !field.readOnly;
   const own = current?.origin === "source" || current?.origin === "device";
@@ -284,5 +285,12 @@ export function SettingField({ field, current, draft, disabled, onDraft }) {
           ${t("sources.settings.reset")}
         </button>`)}
   </p>`;
-  return html`<${SettingRow} id=${id} field=${field} control=${control} status=${status} changed=${!!draft} />`;
+  return html`<${SettingRow}
+    id=${id}
+    field=${field}
+    control=${control}
+    status=${status}
+    changed=${!!draft}
+    error=${problem}
+  />`;
 }

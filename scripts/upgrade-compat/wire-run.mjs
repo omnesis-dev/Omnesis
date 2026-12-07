@@ -192,6 +192,37 @@ async function document(gateway, externalId, sourceId) {
   return row;
 }
 
+/**
+ * Read a historical collector's source's settings on the candidate gateway and
+ * save a change to one of Omnesis's own: the view is built from the
+ * description that release's collector sends, and the change is written where
+ * a collector of any version receives it.
+ */
+async function changeSourceSettings(gateway, sourceId) {
+  const path = `/admin/sources/${encodeURIComponent(sourceId)}/settings`;
+  const before = await requestJson(gateway.base, gateway.token, path);
+  assert.ok(
+    ["legacy", "declared"].includes(before.providerSettings),
+    `The settings of ${sourceId} must be built from its collector's description`,
+  );
+  assert.equal(
+    before.fields.find((field) => field.name === "syncInterval")?.change,
+    "next-sync",
+    "Omnesis's own settings must be listed with what changing them does",
+  );
+  const saved = await requestJson(
+    gateway.base,
+    gateway.token,
+    path,
+    { revision: before.revision, set: { syncInterval: "45m" } },
+    "PATCH",
+  );
+  assert.deepEqual(saved.settings.shared.syncInterval, { value: "45m", origin: "source" });
+  assert.notEqual(saved.settings.revision, before.revision);
+  const after = await requestJson(gateway.base, gateway.token, path);
+  assert.deepEqual(after.shared.syncInterval, { value: "45m", origin: "source" });
+}
+
 async function stopChildren(report, children) {
   const cleanup = await Promise.allSettled(children.map((child) => child?.stop()));
   const failures = cleanup.filter((result) => result.status === "rejected");
@@ -330,6 +361,10 @@ export async function runWireCompatibility(options) {
       "Document identity must survive actual gateway migration",
     );
     check("gateway-upgrade-retains-device-credential-source-document");
+    for (const sourceId of ["upgrade-wire:fixture", "upgrade-wire:persistent"]) {
+      await changeSourceSettings(gateway, sourceId);
+    }
+    check("historical-collector-sources-show-and-save-settings-on-current-gateway");
     await sync(baselineCheckout, "old-collector-new-gateway", 3, 2, [
       "wire-seed",
       "wire-before-upgrade",

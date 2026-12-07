@@ -15,7 +15,7 @@ import { useEffect, useState } from "preact/hooks";
 import { getSourceSettings, patchSourceSettings } from "../api.js";
 import { Modal } from "./modal.js";
 import { BrowserCaptureSettings, isWebCaptureSource } from "./browser-capture-settings.js";
-import { SettingField, settingDraftIsEmpty } from "./setting-field.js";
+import { SettingField, settingDraftIsEmpty, settingValueProblem } from "./setting-field.js";
 import { t } from "../lib/i18n.js";
 
 /** The settings sections `source` has, in the order they show. */
@@ -94,6 +94,24 @@ export function settingChanges(drafts) {
   return changes.sort((a, b) => Number(!!a.deviceId) - Number(!!b.deviceId));
 }
 
+/**
+ * What is wrong with each drafted value, by scope then setting name: the
+ * checks a setting's declaration allows here. A device's own checks, such as
+ * whether a folder exists, are made when the change is saved.
+ */
+export function settingDraftProblems(view, drafts) {
+  const byName = new Map((view?.fields ?? []).map((field) => [field.name, field]));
+  const problems = {};
+  for (const [scope, entries] of Object.entries(drafts ?? {})) {
+    for (const [name, draft] of Object.entries(entries)) {
+      const field = byName.get(name);
+      const problem = field && !draft.unset ? settingValueProblem(field, draft.value) : null;
+      if (problem) (problems[scope] ??= {})[name] = problem;
+    }
+  }
+  return problems;
+}
+
 /** The labels of the changed settings that only reach existing items through a resync. */
 export function resyncSettingLabels(view, drafts) {
   const byName = new Map((view?.fields ?? []).map((field) => [field.name, field]));
@@ -139,6 +157,8 @@ function SourceSettingsEditor({ sourceId }) {
   const { groups, hidden } = settingGroups(view, showAdvanced || advancedDrafted);
   const changes = settingChanges(drafts);
   const resyncLabels = resyncSettingLabels(view, drafts);
+  const problems = settingDraftProblems(view, drafts);
+  const invalid = Object.keys(problems).length > 0;
 
   function edit(scope, name, draft) {
     setBanner(null);
@@ -221,6 +241,7 @@ function SourceSettingsEditor({ sourceId }) {
                 field=${field}
                 current=${group.values[field.name]}
                 draft=${drafts[group.scope]?.[field.name]}
+                problem=${problems[group.scope]?.[field.name]}
                 disabled=${saving}
                 onDraft=${(draft) => edit(group.scope, field.name, draft)}
               />`,
@@ -255,10 +276,10 @@ function SourceSettingsEditor({ sourceId }) {
             ${t("sources.settings.discard")}
           </button>
           ${resyncLabels.length > 0 &&
-          html`<button type="button" class="btn-secondary" disabled=${saving} onClick=${() => save(true)}>
+          html`<button type="button" class="btn-secondary" disabled=${saving || invalid} onClick=${() => save(true)}>
             ${t("sources.settings.saveAndResync")}
           </button>`}
-          <button type="button" class="btn-primary" disabled=${saving} onClick=${() => save(false)}>
+          <button type="button" class="btn-primary" disabled=${saving || invalid} onClick=${() => save(false)}>
             ${saving ? t("sources.settings.saving") : t("sources.settings.save")}
           </button>
         </div>

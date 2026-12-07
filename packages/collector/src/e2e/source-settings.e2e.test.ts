@@ -13,9 +13,14 @@
  * reads with it; a stale revision, a setting that defines the source and a
  * folder its device says is not there are each refused and save nothing; a
  * device's own folder is changed for that device; and a resync is started
- * only when asked for. The older collector keeps adding sources as before,
- * is refused settings it could not apply rather than dropping them, and its
- * source's settings are listed without saying what changing them does.
+ * only when asked for. Each of Omnesis's own settings changes what the
+ * collector does: a new sync interval reschedules the source, a narrower age
+ * window leaves older mail out until it is widened and the source resynced,
+ * and the attachment settings decide which attachments a resync keeps. The
+ * older collector keeps adding sources as before, is refused settings it
+ * could not apply rather than dropping them, and its source's settings are
+ * listed without saying what changing them does. Every saved setting survives
+ * a gateway restart.
  */
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -31,6 +36,7 @@ import {
   type FixtureMessage,
 } from "@omnesis/provider-maildir/testing";
 import { SourceType } from "@omnesis/types";
+import { createAttachmentExtractor } from "../attachments/extract.js";
 import { extractDescriptors } from "../source-descriptors.js";
 import { SourceManager } from "../source-manager.js";
 import { createSourceWsHandlers } from "../source-ws-handlers.js";
@@ -96,6 +102,7 @@ describe("a source's settings across the add flow, the editor and collector vers
   let deviceId: string;
   let sourceId: string;
   let engine: SyncEngine;
+  let manager: SourceManager;
   let ws: GatewayWsClient;
 
   const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
@@ -166,6 +173,12 @@ describe("a source's settings across the add flow, the editor and collector vers
     );
     expect(engine.getStatuses().find((s) => s.sourceId === sourceId)?.lastError).toBeUndefined();
   };
+  const runAbsenceSweep = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    for (let phase = 0; phase < 2; phase++) {
+      await call("/admin/background/run/absence.sweep", { method: "POST" });
+    }
+  };
   const sync = async (): Promise<void> => {
     await waitForCondition(() => Promise.resolve(idle()), 30_000, "the source is idle");
     const before = lastSynced();
@@ -177,7 +190,15 @@ describe("a source's settings across the add flow, the editor and collector vers
     scratch = mkdtempSync(join(tmpdir(), "omnesis-settings-e2e-"));
     root = join(scratch, "Mail", "example");
     otherRoot = join(scratch, "Mail", "moved");
-    harness = new MultiCollectorHarness();
+    harness = new MultiCollectorHarness({
+      // Synthetic mode exposes the route that runs the absence sweep on
+      // demand, and the sweep acts on the first snapshot that omits an item,
+      // so a resync's removals land within the test; the source is the real one.
+      extraGatewayEnv: { OMNESIS_SYNTHETIC: "1" },
+      gatewayConfig: {
+        gateway: { snapshotAbsence: { minObservations: 1, minAge: "1ms", deletionGrace: "1ms" } },
+      },
+    });
     await harness.start();
     const paired = await call<{ device: { id: string }; token: string }>("/admin/devices", {
       method: "POST",
@@ -207,7 +228,7 @@ describe("a source's settings across the add flow, the editor and collector vers
 
     const gateway = new HttpGatewayClient(harness.gatewayUrl, paired.token);
     engine = new SyncEngine(gateway);
-    const manager = new SourceManager(
+    manager = new SourceManager(
       engine,
       gateway,
       { sources: {}, defaultSyncInterval: "999999s" } satisfies CollectorInternalConfig,
@@ -215,6 +236,7 @@ describe("a source's settings across the add flow, the editor and collector vers
         definitions: [maildirDefinition],
         descriptors: DESCRIPTORS,
         configDir: join(scratch, "collector-config"),
+        extractAttachment: createAttachmentExtractor(),
       },
     );
     const sourceHandlers = createSourceWsHandlers({
@@ -301,7 +323,6 @@ describe("a source's settings across the add flow, the editor and collector vers
       15_000,
       "the collector registered the Maildir source",
     );
-    engine.stopSyncLoop();
     await sync();
     expect(titles()).toEqual(["Board meeting agenda"]);
 
@@ -374,6 +395,110 @@ describe("a source's settings across the add flow, the editor and collector vers
     await waitForSync(before);
   }, 60_000);
 
+  test("a changed sync interval reaches the collector's schedule", async () => {
+    const saved = await change({ set: { syncInterval: "45m" } });
+    expect(saved.settings.shared.syncInterval).toEqual({ value: "45m", origin: "source" });
+    await waitForCondition(
+      () =>
+        Promise.resolve(
+          manager.getConfig().sources?.[sourceId]?.syncInterval === "45m" &&
+            engine.getStatuses().find((s) => s.sourceId === sourceId)?.syncIntervalMs ===
+              45 * 60_000,
+        ),
+      15_000,
+      "the collector schedules the source every 45 minutes",
+    );
+  }, 30_000);
+
+  test("a narrower age window leaves older mail out, and widening it with a resync reads it", async () => {
+    let before = lastSynced();
+    await change({ set: { maxAge: "1y" } });
+    await waitForSync(before);
+    deliverMessage(
+      join(root, "INBOX"),
+      "1772443800.4.host",
+      { ...mail("ancient", "Field notes from long ago"), date: "2019-05-01T08:00:00Z" },
+      { flags: "S" },
+    );
+    await sync();
+    expect(titles()).not.toContain("Field notes from long ago");
+    expect(titles()).toContain("Board meeting agenda");
+
+    before = lastSynced();
+    const widened = await change({ unset: ["maxAge"], resync: true });
+    expect(widened.resyncStarted).toBe(true);
+    await waitForSync(before);
+    await waitForCondition(
+      async () => {
+        if (titles().includes("Field notes from long ago")) return true;
+        await sync();
+        return titles().includes("Field notes from long ago");
+      },
+      60_000,
+      "the resync reads the mail the narrower window left out",
+    );
+  }, 120_000);
+
+  test("the attachment settings decide which attachments are read", async () => {
+    const fields = new Map((await view()).fields.map((field) => [field.name, field]));
+    for (const name of ["extractAttachments", "attachmentTypes"]) {
+      expect(fields.get(name)).toMatchObject({ owner: "omnesis", change: "resync" });
+    }
+    deliverMessage(
+      join(root, "INBOX"),
+      "1772443800.5.host",
+      {
+        ...mail("survey", "Heron survey results"),
+        attachments: [
+          { filename: "tally.txt", mimeType: "text/plain", content: "Heron count: forty-two" },
+        ],
+      },
+      { flags: "S" },
+    );
+    await sync();
+    expect(titles()).toContain("tally.txt");
+
+    let before = lastSynced();
+    const off = await change({ set: { extractAttachments: false }, resync: true });
+    expect(off.resyncStarted).toBe(true);
+    expect(off.settings.shared.extractAttachments).toEqual({ value: false, origin: "source" });
+    await waitForSync(before);
+    await waitForCondition(
+      async () => {
+        await runAbsenceSweep();
+        if (!titles().includes("tally.txt")) return true;
+        await sync();
+        return false;
+      },
+      60_000,
+      "the resync drops the attachment no longer read",
+    );
+    expect(titles()).toContain("Heron survey results");
+
+    before = lastSynced();
+    await change({
+      set: { extractAttachments: true, attachmentTypes: "application/pdf" },
+      resync: true,
+    });
+    await waitForSync(before);
+    await sync();
+    await runAbsenceSweep();
+    expect(titles()).not.toContain("tally.txt");
+
+    before = lastSynced();
+    await change({ unset: ["extractAttachments", "attachmentTypes"], resync: true });
+    await waitForSync(before);
+    await waitForCondition(
+      async () => {
+        if (titles().includes("tally.txt")) return true;
+        await sync();
+        return titles().includes("tally.txt");
+      },
+      60_000,
+      "the resync reads the attachment once its type is allowed again",
+    );
+  }, 180_000);
+
   test("a device's own folder is changed for that device, and checked on it first", async () => {
     const missing = await refusal(
       change({ deviceId, set: { path: join(scratch, "Mail", "nowhere") } }),
@@ -425,4 +550,26 @@ describe("a source's settings across the add flow, the editor and collector vers
       "next-sync",
     );
   }, 60_000);
+
+  test("saved settings survive a gateway restart, and the collector keeps them", async () => {
+    const before = await view();
+    await harness.restartGateway();
+    await waitForCondition(
+      async () => {
+        try {
+          return (await view()).members[0]?.online === true;
+        } catch {
+          return false;
+        }
+      },
+      60_000,
+      "the collector is connected to the restarted gateway",
+    );
+    const after = await view();
+    expect(after.revision).toBe(before.revision);
+    expect(after.shared).toEqual(before.shared);
+    expect(after.members[0]?.values).toEqual(before.members[0]?.values);
+    expect(manager.getConfig().sources?.[sourceId]?.syncInterval).toBe("45m");
+    await sync();
+  }, 120_000);
 });

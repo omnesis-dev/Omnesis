@@ -17,6 +17,7 @@ import {
   SourceSettingsModal,
   resyncSettingLabels,
   settingChanges,
+  settingDraftProblems,
   settingGroups,
   sourceSettingsSections,
   // @ts-expect-error — portal is plain JS without sibling declarations.
@@ -46,7 +47,7 @@ const VIEW = {
     { name: "album", label: "Album", kind: "string", change: "resync", owner: "source" },
     { name: "account", label: "Account", kind: "string", change: "fixed", owner: "source", readOnly: "fixed" },
     { name: "cacheDir", label: "Cache folder", kind: "path", scope: "member", change: "next-sync", owner: "source" },
-    { name: "syncInterval", label: "Sync every", kind: "string", change: "next-sync", owner: "omnesis" },
+    { name: "syncInterval", label: "Sync every", kind: "string", change: "next-sync", owner: "omnesis", pattern: "^\\d+[smhd]$", patternHint: 'Use a duration such as "15m"', maxLength: 12 },
     { name: "documentPreviews", label: "Save previews", kind: "boolean", default: true, change: "resync", owner: "omnesis" },
     { name: "attachmentMaxSizeBytes", label: "Largest attachment", kind: "number", advanced: true, change: "resync", owner: "omnesis" },
   ],
@@ -96,6 +97,21 @@ describe("which settings a source has", () => {
     ]);
     expect(settingChanges({ shared: {} })).toEqual([]);
     expect(resyncSettingLabels(VIEW, drafts)).toEqual(["Album"]);
+  });
+});
+
+describe("drafts checked before saving", () => {
+  test("names what is wrong with each drafted value, and nothing for a cleared one", () => {
+    const problems = settingDraftProblems(VIEW, {
+      shared: { syncInterval: { value: "often" }, album: { value: "Trips" } },
+      "dev-1": { cacheDir: { unset: true } },
+    });
+    expect(problems).toEqual({ shared: { syncInterval: 'Use a duration such as "15m"' } });
+    expect(settingDraftProblems(VIEW, { shared: { syncInterval: { value: "45m" } } })).toEqual({});
+    expect(
+      settingDraftProblems(VIEW, { shared: { syncInterval: { value: "1234567890123m" } } }).shared
+        ?.syncInterval,
+    ).toBeTruthy();
   });
 });
 
@@ -279,6 +295,27 @@ describe("rendered", () => {
       set: { cacheDir: "/elsewhere" },
     });
     await vi.waitFor(() => expect(host.querySelector("[role=status]")?.textContent).toContain("Album"));
+  });
+
+  test("a value its declaration refuses is marked under the field and cannot be saved", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    await act(async () => {
+      render(h(SourceSettingsModal, { source: PHOTOS, label: "Photos", sections: ["settings"], onClose: () => {} }), host);
+    });
+    await vi.waitFor(() => expect(host.querySelectorAll("input[type=text]").length).toBeGreaterThan(1));
+    const interval = [...host.querySelectorAll(".setting-row")]
+      .find((row) => row.textContent?.includes("Sync every"))
+      ?.querySelector("input") as HTMLInputElement;
+    await typeInto(interval, "often");
+    expect(host.querySelector(".setting-row.has-error .setting-row-error")?.textContent).toBe(
+      'Use a duration such as "15m"',
+    );
+    const save = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save");
+    expect(save?.disabled).toBe(true);
+    await typeInto(interval, "45m");
+    expect(host.querySelector(".setting-row.has-error")).toBeNull();
+    expect(save?.disabled).toBe(false);
+    expect(patchSourceSettings).not.toHaveBeenCalled();
   });
 
   test("a refused change is shown and kept to try again", async () => {

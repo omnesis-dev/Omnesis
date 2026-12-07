@@ -1870,9 +1870,10 @@ export function ParamsForm({
       <${SetupMarkdown} className="add-source-step-hint" text=${descriptor.description} />
       ${(descriptor.params ?? []).map((p) => html`
         <div class="form-group" key=${p.name}>
-          <label>${p.label}${p.required ? html`<span class="add-source-req"> *</span>` : null}</label>
+          <label for=${`add-source-param-${p.name}`}>${p.label}${p.required ? html`<span class="add-source-req"> *</span>` : null}</label>
           ${p.type === "select" && p.options
             ? html`<select
+                id=${`add-source-param-${p.name}`}
                 value=${params[p.name] || ""}
                 onChange=${(e) => onChange({ ...params, [p.name]: e.target.value })}
               >
@@ -1880,6 +1881,7 @@ export function ParamsForm({
                 ${p.options.map((o) => html`<option value=${o.value} key=${o.value}>${o.label}</option>`)}
               </select>`
             : html`<input
+                id=${`add-source-param-${p.name}`}
                 type=${p.type === "secret" ? "password" : "text"}
                 placeholder=${p.placeholder || ""}
                 value=${params[p.name] || ""}
