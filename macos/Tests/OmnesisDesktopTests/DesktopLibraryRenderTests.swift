@@ -103,6 +103,36 @@ final class DesktopLibraryRenderTests: XCTestCase {
                                            model: DesktopPersonModel(person: person, documents: documents)), "library-person")
     }
 
+    func testTheOwnersPageSaysYouAndListsEveryIdentityAndSource() async throws {
+        let aliases = try decode([PersonAlias].self, """
+        [{"id":"a1","aliasType":"phone","alias":"+1 (555) 010-0177","sourceId":"messages-1"},
+         {"id":"a2","aliasType":"email","alias":"alex@example.com","sourceId":"messages-1"},
+         {"id":"a3","aliasType":"email","alias":"alex@example.org","sourceId":"mail-1"},
+         {"id":"a4","aliasType":"name","alias":"Alex Example","sourceId":null},
+         {"id":"a5","aliasType":"lid","alias":"4471000000000","sourceId":"messages-1"}]
+        """)
+        let person = PersonDetail(id: "p0", canonicalName: "Alex Example", source: "auto", isSelf: true, firstSeen: "2024-02-01T09:00:00Z",
+                                  lastSeen: "2026-12-04T10:00:00Z", aliases: aliases, aliasesOwn: nil, inboundCount: 0, outboundCount: 0,
+                                  interactionScore: nil, interactionScoreRecent: nil, inboundScoreRecent: nil, outboundScoreRecent: nil)
+        // The calendar names the owner only through its documents: an alias keeps the source it was first seen in.
+        let documents = [DesktopPersonDocument(id: "doc-9", title: "Q4 budget review", sourceId: "calendar-1", roles: ["attendee"])]
+        let identities = DesktopPersonIdentities(person: person, documents: documents) {
+            DesktopSourceIdentity(type: $0, name: $0, art: DesktopIdentityArt(symbol: "tray"))
+        }
+        XCTAssertEqual(identities.kinds.map(\.title), ["Email addresses", "Phone numbers", "Names", "Other identifiers"])
+        XCTAssertEqual(identities.kinds.first?.values, ["alex@example.com", "alex@example.org"])
+        XCTAssertEqual(identities.sources.map(\.type), ["messages-1", "mail-1", "calendar-1"])
+
+        try await render(DesktopPersonView(selection: DesktopPersonSelection(id: "p0", name: "Alex Example"),
+                                           model: DesktopPersonModel(person: person, documents: documents)), "library-person-self") {
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-you", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("How you appear", in: $0))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("How they appear", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("alex@example.org", in: $0))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-seen-in", in: $0))
+        }
+    }
+
     // MARK: Tell Omnesis
 
     func testNotesPopulatedAndEmpty() async throws {

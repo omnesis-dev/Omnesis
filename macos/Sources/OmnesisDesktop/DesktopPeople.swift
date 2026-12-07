@@ -124,7 +124,7 @@ struct DesktopPeopleView: View {
                                       message: "Try part of a name, an email address or a phone number.")
                 }
             } else {
-                DesktopRowList(items: model.people) { person in
+                DesktopRowList(items: listed) { person in
                     DesktopPersonRow(person: person, sources: sourceArt(person.sourceIds ?? [])) {
                         selected = DesktopPersonSelection(id: person.id, name: person.canonicalName)
                     }
@@ -150,6 +150,12 @@ struct DesktopPeopleView: View {
         }
         .onChange(of: reviewing) { if !reviewing, let context { context.run { scope in await model.load(query: query, context: scope) } } }
         .onChange(of: scenePhase) { if scenePhase == .active, let context { context.run { scope in await model.load(query: query, context: scope) } } }
+    }
+
+    /// The owner first, as the portal shows them, unless the person is searching for someone.
+    private var listed: [PersonSummary] {
+        guard query.isEmpty else { return model.people }
+        return model.people.filter(\.isSelf) + model.people.filter { !$0.isSelf }
     }
 
     private var subtitle: String? {
@@ -182,10 +188,7 @@ struct DesktopPersonRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(person.canonicalName).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
-                        if person.isSelf {
-                            Text("You").font(DesktopDesignTokens.Typography.caption.weight(.semibold)).foregroundStyle(DesktopTheme.accent)
-                                .padding(.horizontal, 6).padding(.vertical, 1).background(DesktopTheme.accent.opacity(0.12), in: Capsule())
-                        }
+                        if person.isSelf { DesktopYouTag() }
                     }
                     Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
                 }
@@ -204,7 +207,7 @@ struct DesktopPersonRow: View {
         }
         .buttonStyle(.plain).foregroundStyle(DesktopTheme.ink)
         .onHover { hovered = $0 }
-        .accessibilityLabel("\(person.canonicalName), \(detail)")
+        .accessibilityLabel("\(person.canonicalName)\(person.isSelf ? ", you" : ""), \(detail)")
         .accessibilityIdentifier("person-" + person.id)
     }
 }
@@ -316,17 +319,20 @@ struct DesktopPersonView: View {
                 if let merged = person.mergedIntoCanonicalName {
                     DesktopStatusCard(kind: .off, title: "Now part of \(merged)")
                 }
-                let groups = aliasGroups(person)
-                if !groups.isEmpty {
-                    DesktopSection(title: "How they appear") {
-                        DesktopRowList(items: groups) { group in
-                            DesktopListRow(title: group.values.joined(separator: ", "), detail: group.source.name, art: group.source.art)
+                let identities = DesktopPersonIdentities(person: person, documents: model.documents) { store.sourceIdentity($0) }
+                if !identities.kinds.isEmpty || !identities.sources.isEmpty {
+                    DesktopSection(title: person.isSelf ? "How you appear" : "How they appear") {
+                        DesktopRowList(items: identities.kinds) { kind in
+                            DesktopListRow(title: kind.values.joined(separator: ", "), detail: kind.title, art: DesktopIdentityArt(symbol: kind.symbol))
+                        }
+                        if !identities.sources.isEmpty {
+                            seenIn(identities.sources)
                         }
                     }
                 }
                 DesktopSection(title: "Documents") {
                     if model.documents.isEmpty {
-                        Text("No documents mention \(person.canonicalName) yet.")
+                        Text(person.isSelf ? "No documents mention you yet." : "No documents mention \(person.canonicalName) yet.")
                             .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     } else {
                         DesktopRowList(items: model.documents) { document in
@@ -365,7 +371,7 @@ struct DesktopPersonView: View {
             DesktopAvatar(name: model.person?.canonicalName ?? selection.name, size: 56, highlighted: model.person?.isSelf == true)
             VStack(alignment: .leading, spacing: 4) {
                 if model.person?.isSelf == true {
-                    Text("This is you").font(DesktopDesignTokens.Typography.secondary.weight(.medium)).foregroundStyle(DesktopTheme.accent)
+                    DesktopYouTag()
                 }
                 if let line = seenLine {
                     Text(line).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
@@ -392,26 +398,66 @@ struct DesktopPersonView: View {
         return labels.isEmpty ? nil : labels.joined(separator: ", ")
     }
 
-    struct AliasGroup: Identifiable {
-        let source: DesktopSourceIdentity
-        let values: [String]
-        var id: String {
-            source.type
+    /// Every source this person was seen in, as one row of marks with their names.
+    private func seenIn(_ sources: [DesktopSourceIdentity]) -> some View {
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            Text("Seen in").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            HStack(spacing: 6) {
+                ForEach(sources, id: \.type) { source in
+                    DesktopIdentityIcon(art: source.art, size: 20).help(source.name)
+                }
+            }
+            Text(sources.map(\.name).joined(separator: ", "))
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary).lineLimit(2)
         }
+        .padding(.horizontal, DesktopDesignTokens.Space.medium)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("person-seen-in")
+    }
+}
+
+/// The "You" tag the owner's own person carries in lists and on their page, as the portal does.
+struct DesktopYouTag: View {
+    var body: some View {
+        Text("You").font(DesktopDesignTokens.Typography.caption.weight(.semibold)).foregroundStyle(DesktopTheme.accent)
+            .padding(.horizontal, 6).padding(.vertical, 1).background(DesktopTheme.accent.opacity(0.12), in: Capsule())
+            .accessibilityIdentifier("person-you")
+    }
+}
+
+/// How a person appears: every address, number and name they are known by, grouped by kind, and
+/// every source they were seen in. An alias records only the source it was first seen in, so the
+/// sources are those of the aliases together with those of the person's documents, as the portal
+/// shows them.
+struct DesktopPersonIdentities {
+    struct Kind: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let symbol: String
+        let values: [String]
     }
 
-    private func aliasGroups(_ person: PersonDetail) -> [AliasGroup] {
-        var order: [String] = []
-        var grouped: [String: (DesktopSourceIdentity, [String])] = [:]
+    let kinds: [Kind]
+    let sources: [DesktopSourceIdentity]
+
+    private static let order: [(type: String, title: String, symbol: String)] = [
+        ("email", "Email addresses", "envelope"),
+        ("phone", "Phone numbers", "phone"),
+        ("name", "Names", "person"),
+    ]
+
+    init(person: PersonDetail, documents: [DesktopPersonDocument], source: (String) -> DesktopSourceIdentity) {
+        var values: [String: [String]] = [:]
         for alias in person.aliases where !alias.alias.isEmpty {
-            let source = alias.sourceId.map { store.sourceIdentity($0) }
-                ?? DesktopSourceIdentity(type: "other", name: "Other", art: DesktopIdentityArt(symbol: "person.text.rectangle"))
-            if grouped[source.type] == nil { order.append(source.type)
-                grouped[source.type] = (source, [])
-            }
-            if grouped[source.type]?.1.contains(alias.alias) == false { grouped[source.type]?.1.append(alias.alias) }
+            let type = Self.order.contains { $0.type == alias.aliasType } ? alias.aliasType : "other"
+            if values[type]?.contains(alias.alias) != true { values[type, default: []].append(alias.alias) }
         }
-        return order.compactMap { grouped[$0].map { AliasGroup(source: $0.0, values: $0.1) } }
+        kinds = (Self.order + [("other", "Other identifiers", "number")]).compactMap { entry in
+            values[entry.type].map { Kind(id: entry.type, title: entry.title, symbol: entry.symbol, values: $0) }
+        }
+        var seen = Set<String>()
+        let ids = person.aliases.compactMap(\.sourceId) + documents.compactMap(\.sourceId)
+        sources = ids.map(source).filter { seen.insert($0.type).inserted }
     }
 }
 
