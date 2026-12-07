@@ -9,7 +9,12 @@ import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import { startGatewayCloudTunnel } from "@omnesis/cloud-relay";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { AddressInfo } from "node:net";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 test("corrupt saved relay settings keep the direct gateway available and cannot re-enable legacy environment exposure", async () => {
   let attempts = 0;
@@ -64,4 +69,4 @@ test("corrupt saved relay settings keep the direct gateway available and cannot 
     );
     vi.unstubAllEnvs();
   }
-}, 30000);
+});

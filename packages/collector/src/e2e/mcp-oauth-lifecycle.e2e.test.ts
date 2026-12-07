@@ -5,7 +5,7 @@ import "./synth-env.js";
 
 import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import {
   accessOverview,
@@ -24,6 +24,12 @@ import {
   transportFor,
 } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway twice in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 30_000 });
 
 const CHATGPT_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
 const CLAUDE_CODE_REDIRECT = "http://localhost:48124/callback";
@@ -395,7 +401,7 @@ describe("MCP OAuth host lifecycle — spawned gateway", () => {
     } finally {
       await Promise.allSettled([pending.client.close(), pending.transport.close()]);
     }
-  }, 90_000);
+  });
 
   test("leaves completion ownership with an execution-bound client even in an authenticated popup", async () => {
     const pairing = await harness.gatewayJson<{ pairingCode: string }>("/admin/devices/pair", {
@@ -654,7 +660,7 @@ describe("MCP OAuth host lifecycle — spawned gateway", () => {
     } finally {
       await Promise.allSettled([authorized.client.close(), authorized.transport.close()]);
     }
-  }, 90_000);
+  });
 
   function gateway() {
     return {

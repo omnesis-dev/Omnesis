@@ -232,42 +232,6 @@ describe("every consumer reads the shared budget", () => {
 describe("every E2E test that boots a gateway in its body", () => {
   const E2E_DIR = "packages/collector/src/e2e";
   const HARNESSES = new Set(["E2EHarness", "MultiCollectorHarness", "SyntheticE2EHarness"]);
-  // Already under budget when this check landed; see #1683. Fix one, then drop it.
-  const UNDER_BUDGET = [
-    "packages/collector/src/e2e/brain-candidate-decision.e2e.test.ts > candidate decision work survives restart, defers and publishes with maxSeeds=%i",
-    "packages/collector/src/e2e/brain-partial-support.e2e.test.ts > returns surviving qualified support and exact citations through a real gateway stale-page read",
-    "packages/collector/src/e2e/briefs-reconcile.e2e.test.ts > conversation updates debounce into a single run",
-    "packages/collector/src/e2e/claude-code-agent.e2e.test.ts > fails the turn when the CLI offers a tool Omnesis did not provide",
-    "packages/collector/src/e2e/cloud-relay-failclosed.e2e.test.ts > corrupt saved relay settings keep the direct gateway available and cannot re-enable legacy environment exposure",
-    "packages/collector/src/e2e/graph-search-v2.e2e.test.ts > public search stays legacy and disabling v2 restores separate agent copy entries after restart",
-    "packages/collector/src/e2e/installation-telemetry.e2e.test.ts > displaying the notice admits only the seven fields; opt-out, restart and failures stay isolated",
-    "packages/collector/src/e2e/keyed-migrations-upgrade.e2e.test.ts > a restart applies nothing",
-    "packages/collector/src/e2e/keyed-migrations-upgrade.e2e.test.ts > a database a newer build left resets only the source whose cursor needs a migration this build lacks",
-    "packages/collector/src/e2e/keyed-migrations-upgrade.e2e.test.ts > a numbered database a fork took past the numbered head switches and keeps the fork's migrations",
-    "packages/collector/src/e2e/mcp-answer.e2e.test.ts > refreshes an expired access token after restart and expires a pending authorization",
-    "packages/collector/src/e2e/mcp-answer.e2e.test.ts > resumes a held Watch answer after restart and expiration of its original firing credential",
-    "packages/collector/src/e2e/mcp-direct.e2e.test.ts > exposes Direct extensions only after Brain and Tasks are opted into the Lab",
-    "packages/collector/src/e2e/mcp-oauth-lifecycle.e2e.test.ts > preserves a pending request and its issued PKCE code across gateway restarts",
-    "packages/collector/src/e2e/mcp-oauth-lifecycle.e2e.test.ts > keeps a revoked credential and refresh token dead across a gateway restart",
-    "packages/collector/src/e2e/mobile-source-modes.e2e.test.ts > Photos adopts the incumbent library and isolates iOS and Android lifecycle operations",
-    "packages/collector/src/e2e/old-collector-wire.e2e.test.ts > adoption refuses old cursor and data traffic without disturbing untouched sources",
-    "packages/collector/src/e2e/permission-remediation.e2e.test.ts > the remedy survives a gateway restart on the member that reported it",
-    "packages/collector/src/e2e/permission-remediation.e2e.test.ts > the member's own successful sync clears it",
-    "packages/collector/src/e2e/replica-analytics-dispute.e2e.test.ts > 5. a gateway restart mid-corroboration keeps the count",
-    "packages/collector/src/e2e/snapshot-absence-membership-coverage.e2e.test.ts > certified membership deletes retained old history only after fresh corroboration, including restart replay",
-    "packages/collector/src/e2e/source-account-refresh.e2e.test.ts > discovery metadata upgrades an existing source without changing its identity or cursor",
-    "packages/collector/src/e2e/source-gmail-bootstrap.e2e.test.ts > an installed %s bootstrap cursor exposes new mail before completing backfill",
-    "packages/collector/src/e2e/source-member-contract-upgrade.e2e.test.ts > an additive member-config upgrade resumes before an offline peer upgrades without widening mutations",
-    "packages/collector/src/e2e/source-pending-page.e2e.test.ts > a child-only legacy journal installs parent ownership and preserves sibling rows across lost-response replay",
-    "packages/collector/src/e2e/source-pending-page.e2e.test.ts > mixed pages survive lost analytics responses, gateway restart, committed-cursor snapshot failure, and ack retry",
-    "packages/collector/src/e2e/source-removal.e2e.test.ts > a restart during pending removal resumes cleanup and retains the tombstone until explicit re-add",
-    "packages/collector/src/e2e/storage-management.e2e.test.ts > one trim request removes every older document across batches and resumes after restart",
-    "packages/collector/src/e2e/storage-management.e2e.test.ts > limits and rolling retention survive restart; disabling rolling retention allows old data again",
-    "packages/collector/src/e2e/storage-management.e2e.test.ts > source accounting works through read workers without an indexer and reflects trimming after restart",
-    "packages/collector/src/e2e/storage-management.e2e.test.ts > trims all old Brain log files and retains newer logs across restart",
-    "packages/collector/src/e2e/strava-lifecycle.e2e.test.ts > upgrade preserves saved cursor, enriched rows and document identity when id_str appears",
-    "packages/collector/src/e2e/watch-runtime.e2e.test.ts > the admin surface is not there when the feature is off",
-  ];
   const budgetMs = gatewayBootBudgetMs();
   const defaultTimeoutMs = Number(
     /testTimeout:\s*([\d_]+)/
@@ -427,12 +391,8 @@ describe("every E2E test that boots a gateway in its body", () => {
     // The scan has to be finding the tests it exists for, or it proves nothing.
     expect(checked).toBeGreaterThan(50);
     expect(
-      offenders.filter((offender) => !UNDER_BUDGET.includes(offender)),
+      offenders,
       "these boot a gateway in their body under a limit the boots alone can use up",
-    ).toEqual([]);
-    expect(
-      UNDER_BUDGET.filter((known) => !offenders.includes(known)),
-      "these now run under a large enough limit (or were renamed): drop them from the list",
     ).toEqual([]);
   });
 });

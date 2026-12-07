@@ -12,6 +12,11 @@ import {
   makeGmailMessage,
 } from "@omnesis/provider-google/src/testing/mock-google.js";
 import { MultiCollectorHarness, type PairedCollector } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 describe("Gmail live bootstrap checkpoints through a real gateway", () => {
   let harness: MultiCollectorHarness;
@@ -167,6 +172,5 @@ describe("Gmail live bootstrap checkpoints through a real gateway", () => {
       });
       expect((await search()).results[0]!.id).toBe(recordId);
     },
-    30_000,
   );
 });

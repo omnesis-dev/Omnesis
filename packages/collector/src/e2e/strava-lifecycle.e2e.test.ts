@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { HttpGatewayClient } from "@omnesis/gateway-client";
 import { AccountId, ProviderId, SourceId, SourceType } from "@omnesis/types";
 import {
@@ -17,11 +17,16 @@ import { activitySchemas, allSchemas } from "@omnesis/provider-strava/src/schema
 import { StravaClient } from "@omnesis/provider-strava/src/client.js";
 import { SyncEngine } from "../sync-engine.js";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type {
   StravaActivitiesCursor,
   StravaSummaryActivity,
 } from "@omnesis/provider-strava/src/types.js";
 import type { RegisteredSource } from "../sync-engine-types.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 const sourceId = SourceId("strava-activities:42");
 const providerId = ProviderId("strava:42");
@@ -615,7 +620,7 @@ describe.each([
       expect(page.documents ?? [], stamp).toEqual([]);
     }
     expect(commentCalls).toBe(2);
-  }, 60_000);
+  });
 
   test("a kudo sends its activity back to the social tier once, and the next sweep writes nothing", async () => {
     upstream = upstream.map((activity) =>
