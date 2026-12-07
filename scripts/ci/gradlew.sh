@@ -18,7 +18,7 @@
 #
 # Whenever Gradle has printed nothing for OMNESIS_GRADLE_QUIET_SECONDS (180 by
 # default), this prints a warning, the stacks of the Gradle JVMs' threads that
-# are on the network or resolving dependencies, and the stack of the thread
+# are on the network or resolving dependencies, and the stacks of the threads
 # running tests in each test executor the build forked, and again after each
 # further quiet period. Gradle reports repository retries only at info level,
 # so without this a stall in resolution shows nothing at all.
