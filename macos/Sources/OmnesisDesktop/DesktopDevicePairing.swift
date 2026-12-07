@@ -318,7 +318,9 @@ struct DesktopPairingCodeCard: View {
 /// Pairing in place, on a page about something else: a button that issues a one-time code of one
 /// kind, then the code and the address to enter. The code is withdrawn when the page closes.
 struct DesktopInlineCodePairing: View {
-    @Environment(DesktopStore.self) private var store
+    /// Optional so the step can be mounted on its own (a preview, a guide shown outside the app
+    /// window); without a library the button stays disabled.
+    @Environment(DesktopStore.self) private var store: DesktopStore?
     let kind: String
     let buttonTitle: String
     @State private var pairing: DesktopCodePairing
@@ -334,7 +336,7 @@ struct DesktopInlineCodePairing: View {
 
     private var address: String? {
         if let origin = connections.gatewayOrigin { return origin.absoluteString }
-        guard let url = store.api?.connection.url, url.scheme == "https",
+        guard let url = store?.api?.connection.url, url.scheme == "https",
               !["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host ?? "") else { return nil }
         return url.absoluteString
     }
@@ -355,19 +357,20 @@ struct DesktopInlineCodePairing: View {
                     create()
                 }
                 .buttonStyle(DesktopButtonStyle())
-                .disabled(store.apiContext == nil)
+                .disabled(store?.apiContext == nil)
                 .accessibilityIdentifier("inline-pairing-create")
             }
         }
-        .task(id: store.apiContextEpoch) {
-            await pairing.follow(store.apiContext)
-            if let context = store.apiContext { await connections.load(context: context) }
+        .task(id: store?.apiContextEpoch) { await pairing.follow(store?.apiContext) }
+        // The address is read only once a code is asked for: showing the step contacts nothing.
+        .task(id: requested ? store?.apiContextEpoch : nil) {
+            if requested, let context = store?.apiContext { await connections.load(context: context) }
         }
         .onDisappear { Task { await pairing.close() } }
     }
 
     private func create() {
-        store.apiContext?.run { scope in await pairing.create(kind: kind, repairDeviceId: nil, context: scope) }
+        store?.apiContext?.run { scope in await pairing.create(kind: kind, repairDeviceId: nil, context: scope) }
     }
 }
 
