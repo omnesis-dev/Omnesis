@@ -4,9 +4,13 @@
 import { expect, test, vi } from "vitest";
 import {
   connectDesktopAccount,
+  DesktopAccountFailure,
   desktopAccountStep,
   desktopEnrollmentUI,
+  DesktopSignupClosed,
+  desktopSignupPolicy,
 } from "./account-connect.js";
+import { DesktopGatewayRefusal } from "./gateway-access.js";
 import { DesktopInteractionBroker } from "./protocol.js";
 import { desktopProfile } from "./environment.js";
 import type { requestDesktopGateway } from "./gateway-access.js";
@@ -242,4 +246,52 @@ test("malformed optional route evidence cannot break a linked account status", a
     { request: f.request, sleep: async () => {} },
   );
   expect(result.account?.linked).toBe(true);
+});
+
+test("the gateway's signup restriction becomes the step's policy; none means anyone may create one", () => {
+  expect(desktopSignupPolicy({ closed: true })).toBe("closed");
+  expect(desktopSignupPolicy({ inviteOnly: true })).toBe("invite");
+  expect(desktopSignupPolicy({ inviteOnly: true, closed: true })).toBe("closed");
+  expect(desktopSignupPolicy({ inviteOnly: false })).toBe("open");
+  expect(desktopSignupPolicy(undefined)).toBe("open");
+});
+
+test("a create refused as closed, at the start or while connecting, is told apart from other refusals", async () => {
+  const closedAtStart = fixture();
+  closedAtStart.request.mockRejectedValueOnce(
+    new DesktopGatewayRefusal("POST", "/admin/cloud-relay/connect", 400, "signup-closed"),
+  );
+  await expect(
+    connectDesktopAccount(
+      closedAtStart.profile,
+      { intent: "create", termsAccepted: true },
+      closedAtStart.context,
+      { request: closedAtStart.request, sleep: async () => {} },
+    ),
+  ).rejects.toBeInstanceOf(DesktopSignupClosed);
+  const closedLater = fixture();
+  closedLater.request.mockResolvedValueOnce({
+    account: { linked: false },
+    connect: { state: "failed", error: "signup-closed" },
+  });
+  await expect(
+    connectDesktopAccount(
+      closedLater.profile,
+      { intent: "create", termsAccepted: true },
+      closedLater.context,
+      { request: closedLater.request, sleep: async () => {} },
+    ),
+  ).rejects.toBeInstanceOf(DesktopSignupClosed);
+  const invite = fixture();
+  invite.request.mockRejectedValueOnce(
+    new DesktopGatewayRefusal("POST", "/admin/cloud-relay/connect", 400, "invite-used"),
+  );
+  const refused = connectDesktopAccount(
+    invite.profile,
+    { intent: "create", termsAccepted: true, invite: "fictional-invite" },
+    invite.context,
+    { request: invite.request, sleep: async () => {} },
+  );
+  await expect(refused).rejects.toBeInstanceOf(DesktopAccountFailure);
+  await expect(refused).rejects.toThrow(/already been used/);
 });

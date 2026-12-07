@@ -44,7 +44,9 @@ import {
 import { DesktopRecoveryService } from "./recovery.js";
 import {
   DesktopAccountFailure,
+  DesktopSignupClosed,
   desktopAccountSchema,
+  desktopSignupPolicy,
   safeBrowserUrl,
   desktopEnrollmentUI,
 } from "./account-connect.js";
@@ -326,20 +328,12 @@ export class DesktopCoordinator {
           phase: "accountRequired",
           mode: "home",
           encrypted: true,
-          ...(account.signup || account.config?.acmeTermsUrl
-            ? {
-                signup: {
-                  ...(account.signup
-                    ? {
-                        policy: account.signup.inviteOnly ? ("invite" as const) : ("open" as const),
-                      }
-                    : {}),
-                  ...(account.config?.acmeTermsUrl
-                    ? { acmeTermsUrl: safeBrowserUrl(account.config.acmeTermsUrl) }
-                    : {}),
-                },
-              }
-            : {}),
+          signup: {
+            policy: desktopSignupPolicy(account.signup),
+            ...(account.config?.acmeTermsUrl
+              ? { acmeTermsUrl: safeBrowserUrl(account.config.acmeTermsUrl) }
+              : {}),
+          },
         };
       }
       const searchModel = await this.deps.searchModel(this.profile, { signal });
@@ -469,7 +463,18 @@ export class DesktopCoordinator {
       await this.waitForHome(context.signal);
       const state = await this.status(context.signal);
       if (state.phase !== "accountRequired" || params === undefined) return state;
-      await this.deps.connectAccount(this.profile, params, context, { request: this.deps.request });
+      try {
+        await this.deps.connectAccount(this.profile, params, context, {
+          request: this.deps.request,
+        });
+      } catch (error) {
+        if (!(error instanceof DesktopSignupClosed)) throw error;
+        // The view was older than the relay's choice: show the closed screen, not an error.
+        const current = await this.status(context.signal);
+        return current.phase === "accountRequired"
+          ? { ...current, signup: { ...current.signup, policy: "closed" } }
+          : current;
+      }
       // Search is installed once the library is connected: until then status stops at the account.
       return this.homeState(context.signal);
     }

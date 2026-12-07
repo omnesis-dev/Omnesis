@@ -11,6 +11,7 @@ import { DesktopCoordinator, type DesktopStateCommand } from "./coordinator.js";
 import { desktopStorageAdmission } from "./desktop-state.js";
 import { DesktopInteractionBroker } from "./protocol.js";
 import { desktopProfile } from "./environment.js";
+import { DesktopSignupClosed } from "./account-connect.js";
 import type { DesktopRetirement } from "./retirement.js";
 import type { DesktopInstall } from "./bootstrap.js";
 import type { DesktopPairing } from "./enrollment.js";
@@ -272,6 +273,17 @@ test("connecting the account goes on to install search, and a full disk says how
     phase: "error",
     message: expect.stringContaining("Free up some space, then choose Install search"),
   });
+});
+
+test("a create refused because accounts are closed shows the closed account step, not an error", async () => {
+  const f = fixture("home");
+  f.deps.connectAccount.mockRejectedValueOnce(new DesktopSignupClosed());
+  const state = await f.run("connect", { intent: "create", termsAccepted: true });
+  expect(state).toMatchObject({
+    phase: "accountRequired",
+    signup: { policy: "closed", acmeTermsUrl: "https://ca.example.test/terms" },
+  });
+  expect(state.message).toBeUndefined();
 });
 
 test("an unavailable or unprotected home never claims readiness", async () => {

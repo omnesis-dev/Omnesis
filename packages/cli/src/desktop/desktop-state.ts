@@ -82,7 +82,7 @@ export interface DesktopState {
   message?: string;
   connection?: DesktopConnection & { deviceId?: string; collectorDeviceId?: string };
   encrypted?: boolean;
-  signup?: { policy?: "invite" | "open"; acmeTermsUrl?: string };
+  signup?: { policy?: "closed" | "invite" | "open"; acmeTermsUrl?: string };
   searchModel?: DesktopSearchModel;
   /** Authoritative home-library growth admission; does not gate existing reads. */
   storageAdmission?: DesktopStorageAdmission;

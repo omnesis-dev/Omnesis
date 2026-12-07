@@ -3,7 +3,7 @@
 
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { requestDesktopGateway } from "./gateway-access.js";
+import { DesktopGatewayRefusal, requestDesktopGateway } from "./gateway-access.js";
 import type { DesktopEnrollmentUI } from "./enrollment.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopProtocolContext, DesktopShownInteraction } from "./protocol.js";
@@ -15,7 +15,10 @@ export const desktopAccountSchema = z.object({
   certificate: z.unknown().optional(),
   publicMcp: z.unknown().optional(),
   publicOrigin: z.string().optional(),
-  signup: z.object({ inviteOnly: z.boolean() }).optional(),
+  // Present only while the gateway is unlinked and the relay restricts new accounts.
+  signup: z
+    .object({ inviteOnly: z.boolean().optional(), closed: z.boolean().optional() })
+    .optional(),
   config: z.object({ acmeTermsUrl: z.string().optional() }).optional(),
   connect: z
     .object({
@@ -107,7 +110,29 @@ export function desktopAccountStep(status: DesktopAccount): DesktopAccountStep {
   return { stage: "starting" };
 }
 
+/**
+ * Who may create a new Omnesis account right now. A gateway that names no restriction (the relay
+ * is open, or the gateway predates the field) offers account creation without asking for an
+ * invite. Signing in to an existing account works in every mode.
+ */
+export function desktopSignupPolicy(
+  signup: DesktopAccount["signup"],
+): "closed" | "invite" | "open" {
+  if (signup?.closed) return "closed";
+  if (signup?.inviteOnly) return "invite";
+  return "open";
+}
+
+/** The relay is not creating new accounts; the person can still connect an existing one. */
+export class DesktopSignupClosed extends Error {
+  constructor() {
+    super("Omnesis accounts are closed for now");
+  }
+}
+
 const accountRemedies: Readonly<Record<string, string>> = {
+  "invite-required":
+    "Creating an account needs an invitation. Paste your invitation link and try again.",
   "invite-invalid": "That invitation code was not accepted. Check the code and try again.",
   "invite-expired": "That invitation has expired. Ask for a new invitation and try again.",
   "invite-used":
@@ -151,12 +176,26 @@ export async function connectDesktopAccount(
     progress.update({ ...step, intent: input.intent });
   };
   try {
-    let status = desktopAccountSchema.parse(
-      await request(profile, "/admin/cloud-relay/connect", { method: "POST", body: input, signal }),
-    );
+    let status: DesktopAccount;
+    try {
+      status = desktopAccountSchema.parse(
+        await request(profile, "/admin/cloud-relay/connect", {
+          method: "POST",
+          body: input,
+          signal,
+        }),
+      );
+    } catch (error) {
+      if (!(error instanceof DesktopGatewayRefusal) || error.status !== 400) throw error;
+      if (error.code === "signup-closed") throw new DesktopSignupClosed();
+      throw new DesktopAccountFailure(error.code);
+    }
     for (;;) {
       signal.throwIfAborted();
-      if (status.connect?.state === "failed") throw new DesktopAccountFailure(status.connect.error);
+      if (status.connect?.state === "failed") {
+        if (status.connect.error === "signup-closed") throw new DesktopSignupClosed();
+        throw new DesktopAccountFailure(status.connect.error);
+      }
       const step = desktopAccountStep(status);
       report(step);
       if (status.account?.linked) {
