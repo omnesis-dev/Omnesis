@@ -21,10 +21,10 @@ enum DesktopAddSourceCatalog {
     static func choices(_ descriptors: [DesktopDescriptor]) -> [DesktopDescriptor] {
         descriptors.filter { $0.hasCompanionGuide || $0.pushBased != true }.sorted { lhs, rhs in
             switch (lhs.catalogRank, rhs.catalogRank) {
-            case let (left?, right?) where left != right: return left < right
-            case (.some, nil): return true
-            case (nil, .some): return false
-            default: return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            case (let left?, let right?) where left != right: left < right
+            case (.some, nil): true
+            case (nil, .some): false
+            default: lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
             }
         }
     }

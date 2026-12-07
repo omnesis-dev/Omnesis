@@ -33,7 +33,8 @@ struct DesktopSourceRecentPage: View {
                     DesktopRowList(items: documents) { document in
                         DesktopListRow(
                             title: document.title.isEmpty ? "Untitled" : document.title,
-                            detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt).map { DesktopSourceText.relative($0) },
+                            detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt)
+                                .map { DesktopSourceText.relative($0) },
                             action: { reading = DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil) }
                         ).accessibilityIdentifier("source-recent-\(document.id)")
                     }
@@ -101,9 +102,11 @@ struct DesktopHistoryImportPage: View {
                         SourceParameterField(param: field.parameter, value: binding(field.key), allowsFilePicker: onThisMac)
                     }
                     if !onThisMac {
-                        Text("Paths are on \(DesktopSourceText.computer(source.deviceId, devices: store.devices, localId: api.connection.collectorDeviceId)), the computer that collects \(descriptor.name).")
-                            .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(
+                            "Paths are on \(DesktopSourceText.computer(source.deviceId, devices: store.devices, localId: api.connection.collectorDeviceId)), the computer that collects \(descriptor.name)."
+                        )
+                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     HStack {
                         Spacer()
@@ -173,12 +176,17 @@ final class DesktopHistoryImport {
     }
 
     /// The fields to show, given what the person chose so far.
-    static func visible(_ fields: [DesktopDescriptor.HistoryImport.Field], values: [String: String]) -> [DesktopDescriptor.HistoryImport.Field] {
+    static func visible(
+        _ fields: [DesktopDescriptor.HistoryImport.Field],
+        values: [String: String]
+    )
+        -> [DesktopDescriptor.HistoryImport.Field] {
         fields.filter { field in field.when.map { values[$0.field] == $0.equals } ?? true }
     }
 
     static func missingRequired(_ fields: [DesktopDescriptor.HistoryImport.Field], values: [String: String]) -> Bool {
-        visible(fields, values: values).contains { $0.required == true && (values[$0.key] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+        visible(fields, values: values)
+            .contains { $0.required == true && (values[$0.key] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
     /// The values of the fields that are shown; hidden branches send nothing.
@@ -201,12 +209,18 @@ final class DesktopHistoryImport {
                     "POST", "admin/sources/\(pathPart(sourceId))/import-history", body: ["values": values]
                 )
                 phase = .running
-                try await follow(api: api, path: "admin/sources/\(pathPart(sourceId))/import-history/events?flowId=\(pathPart(started.flowId))")
+                try await follow(
+                    api: api,
+                    path: "admin/sources/\(pathPart(sourceId))/import-history/events?flowId=\(pathPart(started.flowId))"
+                )
             } catch {
                 guard !Task.isCancelled else { return }
                 desktopLibraryLog.info("History import failed: \(String(describing: error), privacy: .private)")
                 failure = phase == .starting
-                    ? DesktopSourceText.plain(error, fallback: "Check the details above and that the computer collecting this source is on.")
+                    ? DesktopSourceText.plain(
+                        error,
+                        fallback: "Check the details above and that the computer collecting this source is on."
+                    )
                     : "Omnesis lost track of the import. What it already imported stays in your library."
                 phase = phase == .starting ? .editing : .failed
             }

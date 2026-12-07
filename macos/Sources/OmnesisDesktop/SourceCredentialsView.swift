@@ -85,12 +85,18 @@ struct SourceCredentialsView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(spec.wizard == nil
                 ? "Copy them from \(provider). Omnesis keeps them on the computer that collects this source."
-                : "Copy them from the window \(provider) showed when you created them. Omnesis keeps them on the computer that collects this source.")
+                :
+                "Copy them from the window \(provider) showed when you created them. Omnesis keeps them on the computer that collects this source.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(spec.fields) { field in
                 let value = flow.credentials[field.name] ?? ""
-                let mismatch = !value.isEmpty && (try? SourceValidation.pattern(value, pattern: field.pattern, hint: nil, label: field.label)) == nil
+                let mismatch = !value.isEmpty && (try? SourceValidation.pattern(
+                    value,
+                    pattern: field.pattern,
+                    hint: nil,
+                    label: field.label
+                )) == nil
                 VStack(alignment: .leading, spacing: 6) {
                     Text(field.label + (field.required == false ? " (optional)" : ""))
                         .font(DesktopDesignTokens.Typography.secondary.weight(.medium))
@@ -135,7 +141,8 @@ struct SourceCredentialsView: View {
 
     /// A readable name for a link's site: "console.cloud.google.com" reads as "Google Cloud".
     static func siteName(_ host: String) -> String {
-        let parts = host.lowercased().split(separator: ".").filter { !["www", "com", "org", "net", "io", "console", "dev", "app"].contains($0) }
+        let parts = host.lowercased().split(separator: ".")
+            .filter { !["www", "com", "org", "net", "io", "console", "dev", "app"].contains($0) }
         guard !parts.isEmpty else { return host }
         return parts.reversed().map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
@@ -144,7 +151,7 @@ struct SourceCredentialsView: View {
 /// Makes a button the default action only while it is the step's primary one.
 private struct DefaultActionWhen: ViewModifier {
     let active: Bool
-    @ViewBuilder func body(content: Content) -> some View {
+    func body(content: Content) -> some View {
         if active { content.keyboardShortcut(.defaultAction) } else { content }
     }
 }

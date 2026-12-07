@@ -73,7 +73,10 @@ private struct DesktopSourcesTableRow<Actions: View>: View {
                 }
             }
             .frame(minWidth: Column.sourceMinimum, maxWidth: .infinity, alignment: .leading)
-            ForEach(columns, id: \.self) { column in cell(column).frame(width: column.width, alignment: column.trailing ? .trailing : .leading) }
+            ForEach(columns, id: \.self) { column in cell(column).frame(
+                width: column.width,
+                alignment: column.trailing ? .trailing : .leading
+            ) }
             Menu { actions() } label: {
                 Image(systemName: "ellipsis.circle").font(.system(size: 15)).foregroundStyle(DesktopTheme.secondary)
             }

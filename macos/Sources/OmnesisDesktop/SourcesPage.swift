@@ -57,7 +57,7 @@ struct DesktopSourcesView: View {
                 status: DesktopSourceStatus.make(source: source, health: health.statuses[source.id], devices: store.devices),
                 health: health.statuses[source.id]
             )
-        // A stable order, so a live table never jumps; what needs the person is in the cards above it.
+            // A stable order, so a live table never jumps; what needs the person is in the cards above it.
         }.sorted { $0.sortKey.localizedStandardCompare($1.sortKey) == .orderedAscending }
     }
 
@@ -200,7 +200,10 @@ struct DesktopSourcesView: View {
         let label = needing > 0
             ? (needing == 1 ? "1 source needs you" : "\(needing) sources need you")
             : collecting ? "Collecting" : "All up to date"
-        let facts = [all.count == 1 ? "1 source" : "\(all.count) sources"] + (total > 0 ? [DesktopSourceText.count(total, unitName: "items")] : [])
+        let facts = [all.count == 1 ? "1 source" : "\(all.count) sources"] + (total > 0 ? [DesktopSourceText.count(
+            total,
+            unitName: "items"
+        )] : [])
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
             DesktopStatusBadge(kind: kind, label: label)
             Text(facts.joined(separator: " · ")).font(DesktopDesignTokens.Typography.secondary)
@@ -268,7 +271,8 @@ struct DesktopSourcesView: View {
             state: state,
             count: live.counts.items[id].map { DesktopSourceText.count($0, unitName: row.descriptor?.unitName) },
             indexed: live.counts.indexed[id].map { "\($0)%" },
-            lastSync: (row.health?.lastSyncDate ?? row.source.lastSyncedAt.flatMap(DesktopSourceText.date)).map { DesktopSourceText.relative($0) },
+            lastSync: (row.health?.lastSyncDate ?? row.source.lastSyncedAt.flatMap(DesktopSourceText.date))
+                .map { DesktopSourceText.relative($0) },
             lastActivity: live.counts.latestActivity[id].map { DesktopSourceText.relative($0) },
             collectedBy: collectedBy
         )
@@ -348,7 +352,7 @@ struct DesktopSourcesView: View {
                         detail: "Keep the web pages you read so you can find them again.",
                         art: capture.art
                     ) { starting = capture }
-                    .accessibilityIdentifier("sources-browser-extension")
+                        .accessibilityIdentifier("sources-browser-extension")
                 }
                 DesktopIconTile(
                     title: "Connect an assistant",
@@ -376,8 +380,10 @@ struct DesktopSourcesView: View {
                 DesktopSection(title: "Pick one to start") {
                     DesktopTileGrid {
                         ForEach(popular) { descriptor in
-                            DesktopIconTile(title: descriptor.name, detail: descriptor.provider?.name, art: descriptor.art) { starting = descriptor }
-                                .accessibilityIdentifier("sources-start-\(descriptor.id)")
+                            DesktopIconTile(title: descriptor.name, detail: descriptor.provider?.name, art: descriptor.art) {
+                                starting = descriptor
+                            }
+                            .accessibilityIdentifier("sources-start-\(descriptor.id)")
                         }
                     }
                 }
@@ -433,7 +439,10 @@ struct DesktopSourcesView: View {
                     source: source,
                     action: action,
                     title: action.failureTitle(sourceName),
-                    message: DesktopSourceText.plain(error, fallback: "Omnesis couldn’t finish this. Check that the computer collecting it is on.")
+                    message: DesktopSourceText.plain(
+                        error,
+                        fallback: "Omnesis couldn’t finish this. Check that the computer collecting it is on."
+                    )
                 )
             }
         }

@@ -396,7 +396,8 @@ struct SourceSignInStep: View {
                     .font(DesktopDesignTokens.Typography.body.weight(.semibold))
                 Text(elsewhere
                     ? "\(computerName) collects this source, so your browser can’t return the sign-in to it. After you approve, your browser shows a page that doesn’t load. Copy the whole address from its address bar and paste it here."
-                    : "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.")
+                    :
+                    "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 6) {
@@ -416,7 +417,12 @@ struct SourceSignInStep: View {
     }
 
     private var computerName: String {
-        DesktopSourceText.computer(flow.deviceId, devices: store.devices, localId: flow.api.connection.collectorDeviceId, hosts: flow.advertisedHosts)
+        DesktopSourceText.computer(
+            flow.deviceId,
+            devices: store.devices,
+            localId: flow.api.connection.collectorDeviceId,
+            hosts: flow.advertisedHosts
+        )
     }
 
     private func open(_ url: URL) {

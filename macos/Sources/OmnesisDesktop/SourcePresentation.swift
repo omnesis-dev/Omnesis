@@ -198,11 +198,11 @@ enum DesktopSourceText {
     static func isTransient(_ error: Error) -> Bool {
         switch error {
         case is URLError:
-            return true
+            true
         case DesktopAPIError.refusal(let status, _, _):
-            return status == 408 || status == 429 || status >= 500
+            status == 408 || status == 429 || status >= 500
         default:
-            return false
+            false
         }
     }
 
