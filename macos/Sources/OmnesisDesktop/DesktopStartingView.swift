@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import Foundation
+import SwiftUI
+
+/// Remembers that this Mac finished setup once, so a later launch opens on a short starting
+/// screen instead of the first-run welcome. Without defaults it remembers only for this process.
+@MainActor
+final class DesktopSetupMemory {
+    static let key = "desktop.setupCompleted"
+    private let defaults: UserDefaults?
+    private(set) var completed: Bool
+
+    init(defaults: UserDefaults?) {
+        self.defaults = defaults
+        completed = defaults?.bool(forKey: Self.key) ?? false
+    }
+
+    func markCompleted() {
+        guard !completed else { return }
+        completed = true
+        defaults?.set(true, forKey: Self.key)
+    }
+}
+
+extension DesktopStore {
+    /// After setup has finished once, a launch shows only the starting screen while the library
+    /// opens. Anything that needs the person (a question, a failure, a sign-in, a stopped or
+    /// moved library) shows the setup screens as on a first launch.
+    var showsStartingScreen: Bool {
+        guard setupMemory.completed, !state.canOpenLibrary else { return false }
+        guard failure == nil, interaction == nil, accountProgress == nil, backgroundStartupBlock == nil,
+              !startupRepairRequired, !presentSettings, !startupCancelled
+        else { return false }
+        guard stateReported else { return true }
+        switch state.phase {
+        case .ready: return state.retired != true
+        case .waiting: return state.waitingForLocalLibrary
+        case .welcome, .chooseHome, .accountRequired, .preparing, .error: return false
+        }
+    }
+}
+
+/// What a launch after setup shows: the mark and one line saying what Omnesis is doing.
+struct DesktopStartingView: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        VStack(spacing: DesktopDesignTokens.Space.large) {
+            DesktopBrandMark(size: 64)
+            Text("Omnesis is starting…").font(DesktopDesignTokens.Typography.pageTitle)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("starting-title")
+            progress.frame(maxWidth: 360)
+        }
+        .padding(DesktopDesignTokens.Layout.wideMargin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) {
+            // The same way out as the setup screens while the runtime is still being prepared.
+            if store.launchingRuntime {
+                Button(store.cancellingStartup ? "Cancelling…" : "Cancel") {
+                    Task { await store.cancelStartup() }
+                }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent).disabled(store.cancellingStartup)
+                    .padding(.bottom, DesktopDesignTokens.Space.section)
+            }
+        }
+        .background(DesktopTheme.canvas)
+        .omnesisTheme()
+    }
+
+    @ViewBuilder private var progress: some View {
+        if store.launchingRuntime || !store.stateReported {
+            StartupProgress(step: store.startupStep)
+        } else {
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                ProgressView().controlSize(.small)
+                Text(store.state.phase == .waiting ? "Starting your library…" : "Checking that your library is protected…")
+                    .foregroundStyle(DesktopTheme.secondary)
+            }.accessibilityElement(children: .combine).accessibilityIdentifier("onboarding-startup-progress")
+        }
+    }
+}

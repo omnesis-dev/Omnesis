@@ -27,7 +27,7 @@ private struct DesktopDocumentRequest: Equatable {
 /// the readable body, its attachments and, where the source allows it, Delete.
 struct DesktopDocumentView: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.desktopLibraryNavigator) private var navigator
     let selection: DesktopDocumentSelection
     var context: DesktopAPIContext?
     @State private var content: DesktopDocumentContent?
@@ -36,8 +36,6 @@ struct DesktopDocumentView: View {
     @State private var confirmDelete = false
     @State private var deleting = false
     @State private var deleteFailure: String?
-    @State private var openedAttachment: DesktopDocumentSelection?
-    @State private var openedPerson: DesktopPersonSelection?
 
     init(selection: DesktopDocumentSelection, context: DesktopAPIContext? = nil, preloaded: DesktopDocumentContent? = nil) {
         self.selection = selection
@@ -112,12 +110,6 @@ struct DesktopDocumentView: View {
         } message: {
             Text("“For good” keeps it from coming back the next time this source updates. “Only this copy” removes it now, but it may come back.")
         }
-        .desktopPage(item: $openedAttachment) { attachment in
-            DesktopDocumentView(selection: attachment, context: context).environment(store)
-        }
-        .desktopPage(item: $openedPerson) { person in
-            DesktopPersonView(selection: person, context: context).environment(store)
-        }
         .task(id: DesktopDocumentRequest(id: selection.id, api: context.map { ObjectIdentifier($0.api) })) { await load() }
     }
 
@@ -159,7 +151,7 @@ struct DesktopDocumentView: View {
         DesktopFlowLayout(spacing: 6) {
             ForEach(people, id: \.self) { person in
                 Button {
-                    openedPerson = DesktopPersonSelection(id: person.personId, name: person.displayName)
+                    navigator?.open(.person(DesktopPersonSelection(id: person.personId, name: person.displayName)))
                 } label: {
                     HStack(spacing: 6) {
                         DesktopAvatar(name: person.displayName, size: 20)
@@ -174,6 +166,7 @@ struct DesktopDocumentView: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(DesktopTheme.ink)
                 .accessibilityLabel("\(person.displayName), \(Self.roleLabel(person.role) ?? "mentioned")")
+                .accessibilityIdentifier("document-person-" + person.personId)
             }
         }
     }
@@ -196,11 +189,11 @@ struct DesktopDocumentView: View {
                     detail: Self.attachmentDetail(attachment),
                     art: DesktopIdentityArt(symbol: Self.attachmentSymbol(attachment.mimeType)),
                     action: {
-                        openedAttachment = DesktopDocumentSelection(
+                        navigator?.open(.document(DesktopDocumentSelection(
                             id: attachment.id,
                             title: attachment.title,
                             originalURL: (attachment.appUrl ?? attachment.sourceUrl).flatMap(URL.init(string:))
-                        )
+                        )))
                     }
                 )
             }
@@ -273,7 +266,7 @@ struct DesktopDocumentView: View {
                     let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
                     try await client.deleteDocument(id: document.id, keepCopy: keepCopy)
                 }
-                dismiss()
+                navigator?.close(.document(selection))
             } catch {
                 guard !DesktopPlainFailure.isCancellation(error) else { return }
                 deleteFailure = DesktopPlainFailure.message(error, fallback: "This document could not be deleted. Try again.")

@@ -30,6 +30,7 @@ struct DesktopSourceDetailDestination: View {
 struct DesktopSourceSettingsView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.desktopLibraryNavigator) private var navigator
     @State var flow: DesktopSourceSettingsFlow
     var health: DesktopSourceHealthMonitor?
     var live: DesktopSourcesLive?
@@ -39,7 +40,6 @@ struct DesktopSourceSettingsView: View {
     @State private var movingHost: DesktopDescriptor.Host?
     @State private var repairing: DesktopSourceRepair?
     @State private var recent: [RecentDocument] = []
-    @State private var reading: DesktopDocumentSelection?
     @State private var actionError: String?
 
     private var source: DesktopSource? {
@@ -122,9 +122,6 @@ struct DesktopSourceSettingsView: View {
                 descriptor: flow.descriptor, api: flow.api, accountId: repair.source.accountId,
                 hostId: repair.deviceId, repairSourceId: repair.source.id
             )).environment(store)
-        }
-        .desktopPage(item: $reading) { selection in
-            DesktopDocumentView(selection: selection, context: store.apiContext).environment(store)
         }
     }
 
@@ -264,7 +261,7 @@ struct DesktopSourceSettingsView: View {
                 DesktopListRow(
                     title: document.title.isEmpty ? "Untitled" : document.title,
                     detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt).map { DesktopSourceText.relative($0) },
-                    action: { reading = DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil) }
+                    action: { navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil))) }
                 ).accessibilityIdentifier("source-recent-\(document.id)")
             }
         }

@@ -471,18 +471,22 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
-        navigationDestination(isPresented: isPresented) {
-            content().omnesisTheme().buttonStyle(DesktopButtonStyle())
-                // Escape and Command-[ go back, beside the window's own back button.
-                .onExitCommand { isPresented.wrappedValue = false }
-                .background {
-                    Button("Back") { isPresented.wrappedValue = false }.keyboardShortcut("[", modifiers: .command)
-                        .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
-                }
-        }
-        .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
-            if wasShown, !isShown { onDismiss?() }
-        }
+        modifier(DesktopPagePresenter(isPresented: isPresented, page: content))
+            .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
+                if wasShown, !isShown { onDismiss?() }
+            }
+    }
+
+    /// The look and Back keys every pushed page shares: Escape and Command-[ go back, beside the
+    /// window's own back button. Only the page in front takes the keys; the stack keeps the pages
+    /// under it alive, and their keys would otherwise answer first.
+    func desktopPushedPage(inFront: Bool = true, back: @escaping () -> Void) -> some View {
+        omnesisTheme().buttonStyle(DesktopButtonStyle())
+            .onExitCommand(perform: inFront ? back : nil)
+            .background {
+                Button("Back", action: back).keyboardShortcut("[", modifiers: .command).disabled(!inFront)
+                    .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
+            }
     }
 
     func desktopPage<Item: Identifiable>(
@@ -490,11 +494,48 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> some View
     ) -> some View {
-        desktopPage(
-            isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }),
-            onDismiss: onDismiss
-        ) {
+        // A key path keeps the derived binding equal to itself from one update to the next, so the
+        // stack does not see a new destination each time the presenting page is drawn again.
+        desktopPage(isPresented: item.desktopPagePresented, onDismiss: onDismiss) {
             if let value = item.wrappedValue { content(value).id(value.id) }
         }
+    }
+}
+
+/// A page pushed by a flag. It carries the library navigator of the page that presents it: in the
+/// split view's detail column a pushed page does not inherit the environment set around the stack.
+private struct DesktopPagePresenter<Page: View>: ViewModifier {
+    @Environment(\.desktopLibraryNavigator) private var navigator
+    let isPresented: Binding<Bool>
+    let page: () -> Page
+
+    func body(content: Content) -> some View {
+        content.navigationDestination(isPresented: isPresented) {
+            DesktopFlagPage(navigator: navigator, close: { isPresented.wrappedValue = false }, page: page())
+        }
+    }
+}
+
+/// Tells the navigator while it shows, and reads whether it is in front in its own body, so
+/// opening a library page redraws this page alone and never the destination that presents it.
+private struct DesktopFlagPage<Page: View>: View {
+    let navigator: DesktopLibraryNavigator?
+    let close: () -> Void
+    let page: Page
+    @State private var id = UUID()
+
+    var body: some View {
+        page.desktopPushedPage(inFront: navigator?.isInFront(flagPage: id) ?? true, back: close)
+            .environment(\.desktopLibraryNavigator, navigator)
+            .onAppear { navigator?.flagPageShown(id) }
+            .onDisappear { navigator?.flagPageHidden(id) }
+    }
+}
+
+private extension Optional {
+    /// Whether a page is shown for this item; setting it to false closes the page.
+    var desktopPagePresented: Bool {
+        get { self != nil }
+        set { if !newValue { self = nil } }
     }
 }
