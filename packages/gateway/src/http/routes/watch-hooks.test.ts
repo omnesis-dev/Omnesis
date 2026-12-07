@@ -280,7 +280,8 @@ describe("a watch's hook, from its watch page", () => {
       purpose: null,
       now: NOW,
     });
-    for (const appHeaders of [{}, { "X-Omnesis-App-Step-Up": "1" }]) {
+    const appHeaderCases: Record<string, string>[] = [{}, { "X-Omnesis-App-Step-Up": "1" }];
+    for (const appHeaders of appHeaderCases) {
       const response = await app.request(`${ORIGIN}/admin/watch/watches/watch-1/hook/confirm`, {
         method: "POST",
         headers: {
