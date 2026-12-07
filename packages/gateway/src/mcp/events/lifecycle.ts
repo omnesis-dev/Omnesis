@@ -119,6 +119,53 @@ export function ownsWatchLifecycle(
   );
 }
 
+/** A keeper's watch as its lifecycle receipts tell it: where it stands now, and since when it exists. */
+export interface KeptWatchLifecycle {
+  state: WatchLifecycleState;
+  /** The fixed sentence of the latest receipt, when it carries one. */
+  reason?: string;
+  refusalAnswerTaskId?: string;
+  /** The label of the latest receipt: the watch's label, or its condition when it had none. */
+  label: string | null;
+  /** When the first receipt was recorded, in milliseconds. */
+  firstAt: number;
+}
+
+/**
+ * The latest lifecycle receipt of one of a keeper's watches, or null for a
+ * watch it keeps no receipt of. This is what remains of a create request
+ * whose compile ended without a watch, refused or cut short by a restart.
+ */
+export function keptWatchLifecycle(
+  db: Db,
+  keeper: { grantId: string; agent: HostWatchAgent | null },
+  watchId: string,
+): KeptWatchLifecycle | null {
+  const rows = db
+    .prepare<Array<string | null>, { data_json: string; occurred_at: number }>(
+      `SELECT data_json, occurred_at FROM mcp_events e
+        WHERE e.access_grant_id = ? AND e.watch_id = ? AND e.event_name = ?
+          AND ${hostWatchAgentSql("e")}
+        ORDER BY e.sequence`,
+    )
+    .all(keeper.grantId, watchId, WATCH_LIFECYCLE_EVENT, ...hostWatchAgentColumns(keeper.agent));
+  const first = rows[0];
+  const last = rows.at(-1);
+  if (!first || !last) return null;
+  const data = watchLifecycleEventData(JSON.parse(last.data_json));
+  const state = data["state"];
+  if (typeof state !== "string") return null;
+  return {
+    state: state as WatchLifecycleState,
+    ...(typeof data["reason"] === "string" ? { reason: data["reason"] } : {}),
+    ...(typeof data["refusalAnswerTaskId"] === "string"
+      ? { refusalAnswerTaskId: data["refusalAnswerTaskId"] }
+      : {}),
+    label: typeof data["label"] === "string" ? data["label"] : null,
+    firstAt: first.occurred_at,
+  };
+}
+
 export function watchFiringEstimate(
   db: Db,
   watchId: string,

@@ -463,3 +463,162 @@ describe("watch metadata disclosure boundary", () => {
     },
   );
 });
+
+describe("a watch still compiling", () => {
+  const TICKET = {
+    watchId: "watch-slow",
+    ticket: `omtk_${"b".repeat(43)}`,
+    cursor: "c1_5_abc",
+    resource: "https://gateway.example.com/mcp",
+  };
+  const compiling = {
+    status: "compiling" as const,
+    requestId: "request-0001",
+    watchId: "watch-slow",
+  };
+  const request = {
+    watchId: "watch-slow",
+    condition: base.condition,
+    label: null,
+    purpose: null,
+    createdAt: new Date(0).toISOString(),
+    lastFiredAt: null,
+    firingCount: 0,
+    route: { kind: "none" as const },
+    deliverTo: null,
+    thread: null,
+    instructions: null,
+    prefer: null,
+    instructionsChange: null,
+  };
+
+  function tools(client: Partial<McpWatchClient>) {
+    const handlers = new Map<string, (args: unknown) => Promise<Record<string, unknown>>>();
+    const configs = new Map<string, { description?: string }>();
+    const server = {
+      registerTool: (
+        name: string,
+        config: { description?: string },
+        handler: (args: unknown) => Promise<Record<string, unknown>>,
+      ) => {
+        handlers.set(name, handler);
+        configs.set(name, config);
+      },
+    } as unknown as McpServer;
+    registerWatchMcpTools(server, client as McpWatchClient);
+    return { handlers, configs };
+  }
+
+  const textOf = (answer: Record<string, unknown>) =>
+    (answer["content"] as Array<{ text: string }>).map((part) => part.text).join("\n");
+
+  it("is answered with its id, how long compiling takes, and to follow it with get_watch", async () => {
+    const { handlers } = tools({ create: async () => compiling });
+    const answer = await handlers.get("create_watch")!(base);
+    expect(answer["isError"]).toBeUndefined();
+    expect(answer["structuredContent"]).toEqual(compiling);
+    const text = textOf(answer);
+    // The plugin reads the id from this opening, whichever client it is.
+    expect(text).toMatch(/^Watch watch-slow is compiling\./);
+    expect(text).toContain("one to several minutes");
+    expect(text).toContain("get_watch (watchId watch-slow) about once a minute");
+    expect(text).toContain("never with the condition in other words");
+    expect(text).not.toContain("plugin");
+  });
+
+  it("tells the plugin's session that its plugin follows it, as before", async () => {
+    const { handlers } = tools({ create: async () => compiling, issueTicket: async () => TICKET });
+    const text = textOf(await handlers.get("create_watch")!(base));
+    expect(text).toBe(
+      "Watch watch-slow is compiling. The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.",
+    );
+  });
+
+  it("says when it answers with an earlier watch still compiling instead of starting one", async () => {
+    const { handlers } = tools({
+      create: async () => ({ ...compiling, requestId: "request-earlier", alreadyCompiling: true }),
+    });
+    const answer = await handlers.get("create_watch")!({
+      condition: "A fictional invoice of any kind arrives.",
+      requestId: "request-0002",
+    });
+    expect(answer["structuredContent"]).toEqual({
+      ...compiling,
+      requestId: "request-earlier",
+      alreadyCompiling: true,
+    });
+    const text = textOf(answer);
+    expect(text).toMatch(/^Watch watch-slow is compiling\./);
+    expect(text).toContain("A watch from this connection is still compiling");
+    expect(text).toContain("delete this one with delete_watch first");
+  });
+
+  it("gets a request id when the client gave none, and returns it", async () => {
+    const asked: string[] = [];
+    const { handlers } = tools({
+      create: async (input) => {
+        asked.push(input.requestId);
+        return { ...compiling, requestId: input.requestId };
+      },
+    });
+    const answer = await handlers.get("create_watch")!({ condition: base.condition });
+    expect(asked[0]).toMatch(/^req-[0-9a-f-]{36}$/u);
+    expect(answer["structuredContent"]).toMatchObject({ requestId: asked[0] });
+    expect(createWatchInputSchema.safeParse({ condition: base.condition }).success).toBe(true);
+  });
+
+  it("is read by get_watch and list_watches as compiling, then refused with its reason", async () => {
+    const refused = {
+      ...request,
+      status: "refused" as const,
+      refusedReason: "Omnesis cannot read that kind of data.",
+      refusalAnswerTaskId: "task-refusal-1",
+    };
+    let current: typeof refused | (typeof request & { status: "compiling" }) = {
+      ...request,
+      status: "compiling",
+    };
+    const { handlers } = tools({ get: async () => current, list: async () => [current] });
+
+    const first = await handlers.get("get_watch")!({ watchId: "watch-slow" });
+    expect(first["isError"]).toBeUndefined();
+    expect(first["structuredContent"]).toMatchObject({ status: "compiling" });
+    expect(textOf(first)).toContain("is still compiling");
+    expect(textOf(first)).toContain("get_watch in about a minute");
+    const listed = await handlers.get("list_watches")!({});
+    expect(listed["structuredContent"]).toMatchObject({ watches: [{ status: "compiling" }] });
+
+    current = refused;
+    const later = await handlers.get("get_watch")!({ watchId: "watch-slow" });
+    expect(later["structuredContent"]).toMatchObject({
+      status: "refused",
+      refusedReason: "Omnesis cannot read that kind of data.",
+    });
+    expect(textOf(later)).toContain("Omnesis cannot read that kind of data.");
+    expect(textOf(later)).toContain("get_answer_status taskId=task-refusal-1");
+  });
+
+  it("answers with the watch it made even when describing it fails", async () => {
+    const { handlers } = tools({
+      create: async () => ({
+        status: "ready",
+        // A view the tool cannot describe stands for any failure after the watch exists.
+        watch: { ...request, status: "unknown" } as unknown as ConnectionWatchView,
+      }),
+    });
+    const answer = await handlers.get("create_watch")!(base);
+    expect(answer["isError"]).toBeUndefined();
+    expect(answer["structuredContent"]).toMatchObject({ watchId: "watch-slow" });
+    expect(textOf(answer)).toContain("Watch watch-slow was created");
+  });
+
+  it("describes compiling for every client, and following it with get_watch only for those without the plugin", () => {
+    const generic = tools({}).configs;
+    expect(generic.get("create_watch")?.description).toContain("one to several minutes");
+    expect(generic.get("create_watch")?.description).toContain("get_watch about once a minute");
+    expect(generic.get("get_watch")?.description).toContain("still compiling");
+    const plugin = tools({ issueTicket: async () => TICKET }).configs;
+    expect(plugin.get("create_watch")?.description).toContain("plugin follows compilation");
+    expect(plugin.get("create_watch")?.description).not.toContain("get_watch about once a minute");
+  });
+});

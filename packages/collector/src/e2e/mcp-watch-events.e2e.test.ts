@@ -34,6 +34,7 @@ import {
 } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, revokeAccess, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { untilCompiled } from "./watch-create-helpers.js";
 
 const CONDITION = "Tell me whenever a new email arrives in my Gmail inbox";
 const LABEL = "New mail";
@@ -500,11 +501,10 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
 
   test("create_watch compiles through the background model and waits for approval", async () => {
     const requestId = `fictional-inbox-${randomUUID()}`;
-    const created = await callTool(owner, "create_watch", {
-      condition: CONDITION,
-      label: LABEL,
-      requestId,
-    });
+    const created = await untilCompiled(
+      await callTool(owner, "create_watch", { condition: CONDITION, label: LABEL, requestId }),
+      (id) => callTool(owner, "get_watch", { watchId: id }),
+    );
     expect(created.isError, JSON.stringify(created)).not.toBe(true);
     const view = created.structuredContent as WatchView;
     expect(view).toMatchObject({ condition: CONDITION, label: LABEL, firingCount: 0 });
@@ -788,10 +788,13 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
   }, 60_000);
 
   test("the owner deletes a watch, and it is gone for the operator too", async () => {
-    const created = await callTool(owner, "create_watch", {
-      condition: SECOND_CONDITION,
-      requestId: `fictional-invoice-${randomUUID()}`,
-    });
+    const created = await untilCompiled(
+      await callTool(owner, "create_watch", {
+        condition: SECOND_CONDITION,
+        requestId: `fictional-invoice-${randomUUID()}`,
+      }),
+      (id) => callTool(owner, "get_watch", { watchId: id }),
+    );
     expect(created.isError, JSON.stringify(created)).not.toBe(true);
     const doomed = (created.structuredContent as WatchView).watchId;
     expect(doomed).not.toBe(watchId);

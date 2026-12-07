@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
+import { createLogger } from "@omnesis/core";
+import { watchErrorSummary } from "../subscriptions/connection-watches.js";
 import { describeWatchRoute } from "../subscriptions/watch-route.js";
 import { MAX_WATCH_THREAD_CHARS } from "../subscriptions/host-watch-agent.js";
 import {
@@ -12,6 +15,7 @@ import {
 import { WATCH_FIRED_EVENT } from "./events/protocol.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type {
+  ConnectionWatchReport,
   ConnectionWatchStart,
   ConnectionWatchView,
   DeliveryTicket,
@@ -29,12 +33,38 @@ import type {
  * Answer about the firing.
  */
 
-export const WATCHES_MCP_INSTRUCTIONS =
+const log = createLogger("gateway:mcp").child("watch-tools");
+
+const WATCHES_INTRO =
   "Use create_watch when the user wants to be told later about something that has not happened yet in their data, " +
-  "such as an email, message or event arriving. Write the condition as one plain sentence about the user's data. " +
-  "The watch may need the user's approval in Omnesis before it starts. Do not poll tools or ask the user to tell you when they approved it: the plugin follows its lifecycle. A fallback zero-token Monitor may run `omnesis watches wait <id> --until live --timeout 30m`. " +
-  "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. In Claude Code, the Omnesis plugin holds the stream for you and wakes the session with the firingId. To learn what happened, " +
-  "call ask_omnesis with that firingId. " +
+  "such as an email, message or event arriving. Write the condition as one plain sentence about the user's data. ";
+
+/**
+ * How a client follows a new watch, for any MCP client: compiling takes
+ * minutes, so create_watch answers before it is done, and the agent checks
+ * back with get_watch.
+ */
+const WATCHES_FOLLOW_GENERIC =
+  "Compiling a condition into a watch runs a model and usually takes one to several minutes, so create_watch usually answers within a few seconds with status compiling and the watch's watchId. " +
+  "Do not call create_watch again for it, and never resubmit the condition in other words: that does not start it sooner. " +
+  "Check it with get_watch about once a minute until its status is no longer compiling. It may then wait for the user's approval in Omnesis (status pending_approval) before it becomes active, or be refused, with the reason in refusedReason. " +
+  "While one of your watches is compiling, create_watch answers with that watch instead of starting another: create the next one once it has finished compiling, or delete the compiling one first if it is not what the user wants. ";
+
+/**
+ * How a session of the Omnesis Claude Code plugin follows a new watch: the
+ * plugin follows compilation and approval itself and wakes the session.
+ */
+const WATCHES_FOLLOW_PLUGIN =
+  "The watch may need the user's approval in Omnesis before it starts. Do not poll tools or ask the user to tell you when they approved it: the plugin follows its lifecycle. A fallback zero-token Monitor may run `omnesis watches wait <id> --until live --timeout 30m`. ";
+
+const WATCHES_SUBSCRIBE =
+  "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. ";
+
+const WATCHES_SUBSCRIBE_PLUGIN_NOTE =
+  "In Claude Code, the Omnesis plugin holds the stream for you and wakes the session with the firingId. ";
+
+const WATCHES_REST =
+  "To learn what happened, call ask_omnesis with that firingId. " +
   "When you create a watch, say in purpose why the user wants it, and in instructions what to do when it fires; the user approves both with the watch. " +
   "Asking about a firing returns the watch's approved instructions and prefer, so a fresh run knows what to do: prefer same_conversation to continue the conversation that made the watch, fresh_run to have each firing start a new run. " +
   "update_watch with instructions or prefer asks the user again; the approved version keeps serving until they decide. " +
@@ -42,6 +72,21 @@ export const WATCHES_MCP_INSTRUCTIONS =
   "Each watch says in route where its firings go; test_watch_route sends a test firing through it. " +
   "On an agent host, each agent keeps and sees only its own watches; pass target.thread with create_watch and every firing carries the person, the agent and that thread. " +
   "Use list_watches, get_watch, update_watch (pause, resume, or change instructions) and delete_watch to manage watches you created.";
+
+/** What the server tells any MCP client about watches. */
+export const WATCHES_MCP_INSTRUCTIONS =
+  WATCHES_INTRO + WATCHES_FOLLOW_GENERIC + WATCHES_SUBSCRIBE + WATCHES_REST;
+
+/**
+ * What the server tells a session of the Omnesis Claude Code plugin, the
+ * client that asks for delivery tickets: its plugin follows each watch.
+ */
+export const WATCHES_PLUGIN_MCP_INSTRUCTIONS =
+  WATCHES_INTRO +
+  WATCHES_FOLLOW_PLUGIN +
+  WATCHES_SUBSCRIBE +
+  WATCHES_SUBSCRIBE_PLUGIN_NOTE +
+  WATCHES_REST;
 
 const watchId = z.string().min(1).max(128);
 
@@ -79,7 +124,10 @@ export const createWatchInputSchema = z.strictObject({
     .min(8)
     .max(160)
     .regex(/^[A-Za-z0-9._:-]+$/u)
-    .describe("Stable idempotency key. Reuse it when retrying the same request."),
+    .optional()
+    .describe(
+      "Stable idempotency key. Reuse it when retrying the same request. Without one, Omnesis makes one and returns it.",
+    ),
   target: z
     .strictObject({
       thread: z
@@ -174,7 +222,29 @@ const watchViewSchema = z.object({
     .describe(
       "The Claude scheduled task this watch delivers to; until the user confirms it, firings take route.",
     ),
-  status: z.enum(["pending_approval", "active", "paused", "denied", "revoked", "expired", "held"]),
+  status: z
+    .enum([
+      "compiling",
+      "refused",
+      "pending_approval",
+      "active",
+      "paused",
+      "denied",
+      "revoked",
+      "expired",
+      "held",
+    ])
+    .describe(
+      "compiling while its condition is being compiled, usually one to several minutes; refused when it could not be made into a watch (see refusedReason).",
+    ),
+  refusedReason: z
+    .string()
+    .optional()
+    .describe("Why it could not be made into a watch, when status is refused."),
+  refusalAnswerTaskId: z
+    .string()
+    .optional()
+    .describe("Read the refusal's explanation with get_answer_status and this taskId."),
   createdAt: z.string(),
   lastFiredAt: z.string().nullable(),
   firingCount: z.number().int().nonnegative(),
@@ -204,20 +274,17 @@ const watchViewSchema = z.object({
 /**
  * What `create_watch` returns: the watch, or word that it is still compiling.
  * One object schema rather than a union, because a tool's output schema is an
- * object; a compiling answer carries only its status and request id.
+ * object; a compiling answer carries only its status, watch id and request id.
  */
 const createWatchOutputSchema = watchViewSchema.partial().extend({
-  status: z.enum([
-    "compiling",
-    "pending_approval",
-    "active",
-    "paused",
-    "denied",
-    "revoked",
-    "expired",
-    "held",
-  ]),
+  status: watchViewSchema.shape.status,
   requestId: z.string().optional(),
+  alreadyCompiling: z
+    .boolean()
+    .optional()
+    .describe(
+      "true when this answers with an earlier watch of yours still compiling instead of starting a new one.",
+    ),
 });
 
 export interface McpWatchClient {
@@ -232,8 +299,10 @@ export interface McpWatchClient {
     requestId: string;
   }): Promise<ConnectionWatchStart>;
   testRoute(watchId: string): Promise<WatchRouteTest>;
-  list(): Promise<ConnectionWatchView[]>;
-  get(watchId: string): Promise<ConnectionWatchView>;
+  /** The connection's watches, its create requests still compiling or refused included. */
+  list(): Promise<ConnectionWatchReport[]>;
+  /** One watch by id, a create request still compiling or refused included. */
+  get(watchId: string): Promise<ConnectionWatchReport>;
   setPaused(watchId: string, paused: boolean): Promise<ConnectionWatchView>;
   /** Ask the user to change the watch's instructions; the approved ones keep serving. */
   changeInstructions(watchId: string, patch: WatchInstructionsPatch): Promise<ConnectionWatchView>;
@@ -254,7 +323,10 @@ export class McpWatchToolError extends Error {
   }
 }
 
-const STATUS_TEXT: Record<ConnectionWatchView["status"], string> = {
+const STATUS_TEXT: Record<ConnectionWatchReport["status"], string> = {
+  compiling:
+    "still compiling; compiling usually takes one to several minutes. Check it again with get_watch in about a minute",
+  refused: "refused: it could not be made into a watch",
   pending_approval: "waiting for the user's approval in Omnesis",
   active: "active",
   paused: "paused",
@@ -264,8 +336,15 @@ const STATUS_TEXT: Record<ConnectionWatchView["status"], string> = {
   held: "held: it cannot fire until the problem named in heldReason is fixed",
 };
 
-function describe(view: ConnectionWatchView): string {
+function describe(view: z.infer<typeof watchViewSchema>): string {
   const name = view.label ?? view.condition;
+  if (view.status === "compiling" || view.status === "refused") {
+    const reason = view.refusedReason ? ` ${view.refusedReason}` : "";
+    const explained = view.refusalAnswerTaskId
+      ? ` Read its explanation with get_answer_status taskId=${view.refusalAnswerTaskId}.`
+      : "";
+    return `Watch ${view.watchId} (${name}) is ${statusText(view)}.${reason}${explained}`;
+  }
   const task =
     view.deliverTo && !view.deliverTo.confirmed
       ? ` The Claude scheduled task ${view.deliverTo.triggerId} waits for the user to confirm it in Omnesis; until then, firings take the route named above.`
@@ -276,7 +355,7 @@ function describe(view: ConnectionWatchView): string {
   return `Watch ${view.watchId} (${name}) is ${statusText(view)}. ${describeWatchRoute(view.route)}${task}${change}`;
 }
 
-function statusText(view: ConnectionWatchView): string {
+function statusText(view: Pick<ConnectionWatchReport, "status"> & { deniedBy?: string }): string {
   if (view.status === "denied" && view.deniedBy === "user") return "declined by the user";
   if (view.status === "denied" && view.deniedBy === "privacy_policy")
     return "declined by the user's privacy policy";
@@ -287,7 +366,7 @@ function statusText(view: ConnectionWatchView): string {
  * A new watch as told to a client whose plugin asks for its delivery ticket
  * next: the push stream that ticket opens is its route.
  */
-function describeForPlugin(view: ConnectionWatchView): string {
+function describeForPlugin(view: z.infer<typeof watchViewSchema>): string {
   const when =
     view.status === "pending_approval" ? "Once the user approves it, its firings" : "Its firings";
   return `Watch ${view.watchId} (${view.label ?? view.condition}) is ${statusText(view)}. ${when} are delivered to this session: the Omnesis plugin opens its push stream and wakes this session when it fires.`;
@@ -315,7 +394,15 @@ function describeRouteTest(watchId: string, test: WatchRouteTest): string {
     .join("\n");
 }
 
-function failure(error: unknown) {
+/**
+ * A failed watch call as the agent reads it. A refusal carries its own fixed
+ * sentences; anything else is unexpected, and is logged with its cause, never
+ * the call's arguments, before the agent is told to try again.
+ */
+function failure(tool: string, error: unknown) {
+  if (!(error instanceof McpWatchToolError)) {
+    log.warn(`${tool} failed unexpectedly: ${watchErrorSummary(error)}`);
+  }
   return {
     content: [
       {
@@ -328,6 +415,30 @@ function failure(error: unknown) {
     ],
     isError: true,
   };
+}
+
+/**
+ * What create_watch says about a watch still compiling. Text starting
+ * `Watch <id> is compiling` is what the Omnesis plugin reads the id from.
+ */
+function describeCompiling(
+  started: Extract<ConnectionWatchStart, { status: "compiling" }>,
+  plugin: boolean,
+): string {
+  const head = `Watch ${started.watchId} is compiling.`;
+  if (plugin) {
+    return started.alreadyCompiling
+      ? `${head} A watch from this connection is still compiling, so no new watch was started; the plugin follows it. Create the next watch once it has finished compiling, or delete this one with delete_watch first if it is not what the user wants.`
+      : `${head} The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.`;
+  }
+  const follow =
+    `Check it with get_watch (watchId ${started.watchId}) about once a minute until its status is no longer compiling; ` +
+    "it may then wait for the user's approval in Omnesis (pending_approval) before it becomes active, or be refused with a reason.";
+  return started.alreadyCompiling
+    ? `${head} A watch from this connection is still compiling (requestId ${started.requestId}), so no new watch was started. Compiling usually takes one to several minutes. ${follow} ` +
+        "If you want a different watch, create it once this one has finished compiling, or delete this one with delete_watch first if it is not what the user wants."
+    : `${head} Compiling runs a model and usually takes one to several minutes. Do not call create_watch again for it, and never with the condition in other words. ${follow} ` +
+        `If you must retry this same request, reuse requestId ${started.requestId}.`;
 }
 
 const deliveryTicketSchema = z.object({
@@ -371,22 +482,30 @@ const writeAnnotations = {
 const readAnnotations = { ...writeAnnotations, readOnlyHint: true };
 
 export function registerWatchMcpTools(server: McpServer, client: McpWatchClient): void {
+  // A client offered delivery tickets is the Omnesis plugin's, which follows
+  // each watch itself; every other client follows it with get_watch.
+  const plugin = client.issueTicket !== undefined;
   server.registerTool(
     "create_watch",
     {
       title: "WATCHES — Create a watch",
       description:
         "Ask Omnesis to watch the user's incoming data for a condition and emit an omnesis.watch.fired event each time it is met. " +
-        "Compiling a condition runs a model and can take a minute or more. If it is not done within about 20 seconds this returns status compiling: " +
-        "call create_watch again with the same requestId and condition to collect the watch; that never starts a second compile. " +
+        "Compiling a condition runs a model and usually takes one to several minutes, so this usually answers within a few seconds with status compiling and the watch's watchId. " +
+        (plugin
+          ? "The Omnesis plugin follows compilation and approval for you. "
+          : "Then check it with get_watch about once a minute until it is no longer compiling; do not call create_watch again for it, and never reword the condition to retry. ") +
+        "While one of your watches is compiling, create_watch answers with that watch (alreadyCompiling) instead of starting another. " +
         "The watch may wait for the user's approval in Omnesis. To be woken when it fires, subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method), or hold an MCP events/stream open for it.",
       inputSchema: createWatchInputSchema,
       outputSchema: createWatchOutputSchema,
       annotations: writeAnnotations,
     },
     async (args) => {
+      const requestId = args.requestId ?? `req-${randomUUID()}`;
+      let started: ConnectionWatchStart;
       try {
-        const started = await client.create({
+        started = await client.create({
           condition: args.condition.trim(),
           ...(args.label ? { label: args.label.trim() } : {}),
           ...(args.purpose ? { purpose: args.purpose.trim() } : {}),
@@ -402,20 +521,20 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
                 },
               }
             : {}),
-          requestId: args.requestId,
+          requestId,
         });
+      } catch (error) {
+        return failure("create_watch", error);
+      }
+      try {
         if (started.status === "compiling") {
           return {
-            content: [
-              {
-                type: "text" as const,
-                text: `Watch ${started.watchId} is compiling. The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.`,
-              },
-            ],
+            content: [{ type: "text" as const, text: describeCompiling(started, plugin) }],
             structuredContent: {
               status: "compiling" as const,
               requestId: started.requestId,
               watchId: started.watchId,
+              ...(started.alreadyCompiling ? { alreadyCompiling: true } : {}),
             },
           };
         }
@@ -441,7 +560,20 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
           structuredContent: watch,
         };
       } catch (error) {
-        return failure(error);
+        // The watch exists: answer with its id and status rather than an
+        // error, which would have the agent make it again.
+        const watchId = started.status === "compiling" ? started.watchId : started.watch.watchId;
+        const status = started.status === "compiling" ? "compiling" : started.watch.status;
+        log.warn(`create_watch could not describe watch ${watchId}: ${watchErrorSummary(error)}`);
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Watch ${watchId} was created; its status is ${status}. Check it with get_watch.`,
+            },
+          ],
+          structuredContent: { status, watchId, requestId },
+        };
       }
     },
   );
@@ -473,7 +605,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
             structuredContent: ticket,
           };
         } catch (error) {
-          return failure(error);
+          return failure("get_watch_ticket", error);
         }
       },
     );
@@ -482,7 +614,8 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     "list_watches",
     {
       title: "WATCHES — List your watches",
-      description: "List your watches, with their status.",
+      description:
+        "List your watches, with their status, including any still compiling (status compiling) or recently refused while compiling (status refused).",
       inputSchema: z.strictObject({}),
       outputSchema: z.object({ watches: z.array(watchViewSchema) }),
       annotations: readAnnotations,
@@ -496,7 +629,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
             : watches.map((view) => describe(view)).join("\n");
         return { content: [{ type: "text" as const, text }], structuredContent: { watches } };
       } catch (error) {
-        return failure(error);
+        return failure("list_watches", error);
       }
     },
   );
@@ -504,7 +637,10 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     "get_watch",
     {
       title: "WATCHES — Get a watch",
-      description: "Read one of your watches.",
+      description:
+        "Read one of your watches by the watchId create_watch returned, including one still compiling. " +
+        "Status compiling means its condition is still being compiled, which usually takes one to several minutes: check again in about a minute. " +
+        "It then reads pending_approval while it waits for the user in Omnesis, active once it runs, or refused with refusedReason.",
       inputSchema: watchIdInputSchema,
       outputSchema: watchViewSchema,
       annotations: readAnnotations,
@@ -517,7 +653,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
           structuredContent: view,
         };
       } catch (error) {
-        return failure(error);
+        return failure("get_watch", error);
       }
     },
   );
@@ -540,7 +676,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
           structuredContent: test,
         };
       } catch (error) {
-        return failure(error);
+        return failure("test_watch_route", error);
       }
     },
   );
@@ -568,13 +704,13 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
         }
         if (paused !== undefined) view = await client.setPaused(id, paused);
         if (view === null) throw new McpWatchToolError("Pass paused, instructions or prefer.");
-        view = watchViewSchema.parse(view);
+        const parsed = watchViewSchema.parse(view);
         return {
-          content: [{ type: "text" as const, text: describe(view) }],
-          structuredContent: view,
+          content: [{ type: "text" as const, text: describe(parsed) }],
+          structuredContent: parsed,
         };
       } catch (error) {
-        return failure(error);
+        return failure("update_watch", error);
       }
     },
   );
@@ -582,7 +718,8 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     "delete_watch",
     {
       title: "WATCHES — Delete a watch",
-      description: "Delete one of your watches. It stops firing at once.",
+      description:
+        "Delete one of your watches. It stops firing at once. A watch still compiling is deleted too: whatever its compile makes is removed.",
       inputSchema: watchIdInputSchema,
       outputSchema: z.object({ watchId: z.string(), deleted: z.literal(true) }),
       annotations: { ...writeAnnotations, destructiveHint: true },
@@ -595,7 +732,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
           structuredContent: { watchId: id, deleted: true as const },
         };
       } catch (error) {
-        return failure(error);
+        return failure("delete_watch", error);
       }
     },
   );
