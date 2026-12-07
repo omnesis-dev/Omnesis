@@ -22,6 +22,7 @@ import {
   savePairedDeviceFile,
 } from "@omnesis/cloud-relay";
 import { prepareDesktopInstall, readDesktopInstall } from "./bootstrap.js";
+import { setDesktopCollecting } from "./collecting.js";
 import { desktopSearchModel } from "./search-model.js";
 import { previewDesktopRemoval, removeDesktopInstall, resumeRetiredDesktop } from "./removal.js";
 import { readDesktopRetirement } from "./retirement.js";
@@ -56,6 +57,7 @@ export interface CoordinatorDependencies {
   publish: typeof withDesktopPublication;
   readInstall: typeof readDesktopInstall;
   prepareInstall: typeof prepareDesktopInstall;
+  setCollecting: typeof setDesktopCollecting;
   prepareRuntime: typeof prepareDesktopRuntime;
   connection: typeof readDesktopConnection;
   request: typeof requestDesktopGateway;
@@ -106,6 +108,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   publish: withDesktopPublication,
   readInstall: readDesktopInstall,
   prepareInstall: prepareDesktopInstall,
+  setCollecting: setDesktopCollecting,
   prepareRuntime: prepareDesktopRuntime,
   connection: readDesktopConnection,
   request: requestDesktopGateway,

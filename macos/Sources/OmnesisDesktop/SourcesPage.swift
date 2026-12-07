@@ -22,6 +22,7 @@ struct DesktopSourcesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State private var showAdd = false
+    @State private var showCollecting = false
     @State private var starting: DesktopDescriptor?
     @State private var browsingRecent: DesktopSource?
     @State private var importing: DesktopSource?
@@ -68,7 +69,7 @@ struct DesktopSourcesView: View {
 
     var body: some View {
         DesktopPage(title: "Sources") {
-            if hasSources, store.api != nil {
+            if hasSources, store.api != nil, !usesLibraryOnly {
                 Button { showAdd = true } label: { Label("Add a source", systemImage: "plus") }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -78,6 +79,7 @@ struct DesktopSourcesView: View {
             content
         }
         .desktopPage(isPresented: $showAdd) { DesktopAddSourcePage().environment(store) }
+        .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
         .desktopPage(item: $starting) { descriptor in
             if let api = store.api {
                 SourceSetupView(flow: store.sourceDraft(descriptor, api: api)).environment(store).id(ObjectIdentifier(api))
@@ -160,8 +162,16 @@ struct DesktopSourcesView: View {
         }
     }
 
+    /// This Mac only uses a library kept elsewhere: it shows the library's sources but adds none.
+    private var usesLibraryOnly: Bool {
+        store.state.usesLibraryOnly
+    }
+
     @ViewBuilder private var content: some View {
-        if store.sources.isEmpty, store.sourceRemovals.isEmpty {
+        if usesLibraryOnly { usingOnly }
+        if store.sources.isEmpty, store.sourceRemovals.isEmpty, usesLibraryOnly {
+            if store.api != nil, !store.sourcesLoaded, !sawSources { DesktopLoadingRows() }
+        } else if store.sources.isEmpty, store.sourceRemovals.isEmpty {
             if store.api != nil, !store.sourcesLoaded, !sawSources {
                 DesktopLoadingRows()
             } else {
@@ -184,7 +194,13 @@ struct DesktopSourcesView: View {
             }
             ForEach(rows.filter { $0.status?.needsPerson == true }) { row in problemCard(row) }
             if !store.sources.isEmpty {
-                DesktopSourcesTable(lines: rows.map(line), open: { open($0) }) { source in actions(for: source) }
+                DesktopSourcesTable(lines: rows.map(line), open: { open($0) }) { source in
+                    if usesLibraryOnly {
+                        Button("Recent items", systemImage: "clock") { browsingRecent = source }
+                    } else {
+                        actions(for: source)
+                    }
+                }
             }
             if !store.sourceRemovals.isEmpty { removals }
             suggestions
@@ -192,6 +208,21 @@ struct DesktopSourcesView: View {
     }
 
     // MARK: - Summary and problems
+
+    private var usingOnly: some View {
+        DesktopStatusCard(
+            kind: .off,
+            title: "This Mac only uses your library",
+            message: store.sources.isEmpty
+                ? "Sources are added on the computers that collect for your library."
+                : "Your other computers collect these sources. This Mac adds nothing of its own."
+        ) {
+            Button("Collect from This Mac") { showCollecting = true }
+                .buttonStyle(DesktopButtonStyle(primary: true))
+                .accessibilityIdentifier("sources-start-collecting")
+        }
+        .accessibilityIdentifier("sources-uses-library-only")
+    }
 
     private var summary: some View {
         let all = rows

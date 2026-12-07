@@ -59,12 +59,17 @@ import type { DesktopRemovalPlan, DesktopRemovalResult } from "./removal.js";
 import type { DesktopProtocolContext, DesktopProtocolRequest } from "./protocol.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopEnrollmentRole, DesktopEnrollmentUI, DesktopPairing } from "./enrollment.js";
-import { DESKTOP_MIN_FREE_DISK_MB, type DesktopInstall } from "./bootstrap.js";
+import {
+  DESKTOP_MIN_FREE_DISK_MB,
+  desktopInstallCollects,
+  type DesktopInstall,
+} from "./bootstrap.js";
 
 import {
   removalParams,
   removeParams,
   prepareParams,
+  collectingParams,
   discoveryParams,
   healthSchema,
   desktopSecretOptions,
@@ -83,6 +88,12 @@ const desktopStoppedState: DesktopState = {
   stopped: true,
   message: "Omnesis is stopped on this Mac.",
 };
+/**
+ * What a join that found no library needs from the computer that keeps it, which may run the app,
+ * the command-line install or a container.
+ */
+export const desktopLibraryNotFoundMessage =
+  "The computer that keeps your library must be connected to the same Omnesis account, with its library encrypted. If it uses the command line, run omnesis cloud connect on it.";
 const searchModelStorageMessage = `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`;
 
 /** Native views receive verified state; credentials stay on the private bridge and scoped files. */
@@ -278,6 +289,8 @@ export class DesktopCoordinator {
           return await this.connect(request.params, context);
         case "openPortal":
           return await this.openPortal(context);
+        case "setCollecting":
+          return await this.setCollecting(request.params, context);
         case "restartCollector": {
           z.object({})
             .strict()
@@ -343,6 +356,8 @@ export class DesktopCoordinator {
       if (
         context.signal.aborted ||
         request.command === "restartCollector" ||
+        // The app reports a failed change in Settings; the library stays usable as it was.
+        request.command === "setCollecting" ||
         request.command === "remove" ||
         request.command === "removePreview" ||
         request.command.startsWith("fresh") ||
@@ -466,6 +481,7 @@ export class DesktopCoordinator {
         installationId: this.profile.instance,
         mode: "home",
         encrypted: true,
+        collecting: true,
         storageAdmission,
         remoteRoute: desktopRemoteRoute(account),
         connection: {
@@ -493,8 +509,7 @@ export class DesktopCoordinator {
     if (input.mode === "joined" && !existing)
       return {
         phase: "waiting",
-        message:
-          "Set up Omnesis on the computer that will keep your library, then choose Find my library.",
+        message: desktopLibraryNotFoundMessage,
       };
     await this.deps.prepareInstall(this.profile, {
       mode: input.mode,
@@ -535,7 +550,7 @@ export class DesktopCoordinator {
   }
 
   private async connect(params: unknown, context: DesktopProtocolContext): Promise<DesktopState> {
-    discoveryParams.parse(params ?? {});
+    const { collect } = discoveryParams.parse(params ?? {});
     if ((await this.deps.readInstall(this.profile))?.phase === "configured") {
       const handoff = await this.deps.backgroundHandoff(this.profile, context.signal);
       if (handoff) {
@@ -592,18 +607,22 @@ export class DesktopCoordinator {
     if (!relayUrl) throw new Error("Account sign-in is not configured");
     const ui = desktopEnrollmentUI(context);
     try {
-      return await this.findAndJoin(install, relayUrl, ui, context);
+      return await this.findAndJoin(install, relayUrl, ui, context, collect);
     } finally {
       ui.finish();
     }
   }
 
-  /** Signs in to find the library this Mac joins, then pairs both of its roles with it. */
+  /**
+   * Signs in to find the library this Mac joins, then pairs the app with it and, unless the person
+   * chose only to use the library here, this Mac's collector too.
+   */
   private async findAndJoin(
     install: DesktopInstall | null,
     relayUrl: string,
     ui: DesktopEnrollmentUI,
     context: DesktopProtocolContext,
+    collect: boolean | undefined,
   ): Promise<DesktopState> {
     if (!install) {
       const homes = await this.deps.discover({
@@ -616,19 +635,39 @@ export class DesktopCoordinator {
         this.firstHomeOffered = true;
         return {
           phase: "chooseHome",
-          message: "Choose the computer that will keep your Omnesis library.",
+          message: desktopLibraryNotFoundMessage,
         };
       }
-      await this.deps.prepareInstall(this.profile, {
+      install = await this.deps.prepareInstall(this.profile, {
         mode: "joined",
         totalMemoryBytes: this.deps.memoryBytes(),
         signal: context.signal,
+        ...(collect === false ? { collect } : {}),
       });
       await this.deps.prepareRuntime(this.profile, context.signal);
       await this.deps.backgroundHandoff(this.profile, context.signal);
     }
     let interactive = await this.savedPair("interactive");
+    // Until the app first joins, a new choice replaces the one an unfinished join recorded.
+    if (!interactive && collect !== undefined && desktopInstallCollects(install) !== collect)
+      install = await this.deps.setCollecting(this.profile, collect, context.signal);
     if (!interactive) interactive = await this.enroll("interactive", relayUrl, ui, context);
+    if (desktopInstallCollects(install))
+      await this.pairCollector(interactive, relayUrl, ui, context);
+    else await this.persist("interactive", interactive, context.signal);
+    const admitted = await this.joinedState(context.signal);
+    if (admitted.phase !== "ready") return admitted;
+    await this.deps.startDaemon(this.profile, undefined, context.signal);
+    return this.joinedState(context.signal);
+  }
+
+  /** Pairs this Mac's collector with the library the app already joined, unless it already is. */
+  private async pairCollector(
+    interactive: DesktopPairing,
+    relayUrl: string,
+    ui: DesktopEnrollmentUI,
+    context: DesktopProtocolContext,
+  ): Promise<void> {
     let collector = await this.savedPair("collector");
     if (!collector) {
       collector = await this.deps.enroll({
@@ -656,8 +695,41 @@ export class DesktopCoordinator {
     if (!sameLibrary(collector, interactive)) throw new Error("The paired library changed");
     await this.persist("interactive", interactive, context.signal);
     await this.persist("collector", collector, context.signal);
-    const admitted = await this.joinedState(context.signal);
-    if (admitted.phase !== "ready") return admitted;
+  }
+
+  /**
+   * Turns collecting on or off for a Mac joined to a library elsewhere. Turning it on signs this
+   * Mac's collector in first and records the choice only once it is paired. Turning it off expects
+   * the app to have already settled the library's record of this Mac's collector, with the person's
+   * choice about the sources it hosted; it then discards the local collector identity. Either way
+   * the background service restarts so it runs, or stops running, the collector.
+   */
+  private async setCollecting(
+    params: unknown,
+    context: DesktopProtocolContext,
+  ): Promise<DesktopState> {
+    const { collect } = collectingParams.parse(params);
+    const blocked = await this.currentLifecycleBlock();
+    if (blocked) return blocked;
+    const install = await this.deps.readInstall(this.profile);
+    if (!install || install.phase !== "configured" || install.mode !== "joined")
+      throw new Error("Only a Mac connected to a library elsewhere can change whether it collects");
+    if (desktopInstallCollects(install) === collect) return this.joinedState(context.signal);
+    if (collect) {
+      const interactive = await this.savedPair("interactive");
+      if (!interactive) throw new Error("Connect this Mac to its library before collecting");
+      const relayUrl = this.deps.relayUrl();
+      if (!relayUrl) throw new Error("Account sign-in is not configured");
+      const ui = desktopEnrollmentUI(context);
+      try {
+        await this.pairCollector(interactive, relayUrl, ui, context);
+      } finally {
+        ui.finish();
+      }
+    }
+    if (!(await this.deps.stopDaemon(this.profile, context.signal)))
+      throw new Error("The background service did not stop");
+    await this.deps.setCollecting(this.profile, collect, context.signal);
     await this.deps.startDaemon(this.profile, undefined, context.signal);
     return this.joinedState(context.signal);
   }
@@ -706,9 +778,11 @@ export class DesktopCoordinator {
         mode: "joined",
         message: "Unlock your Mac's Keychain to protect this Mac's information.",
       };
+    const install = await this.deps.readInstall(this.profile);
+    const collecting = install ? desktopInstallCollects(install) : true;
     const pairing = await this.savedPair("interactive"),
-      collector = await this.savedPair("collector");
-    if (!pairing || !collector || !sameLibrary(pairing, collector))
+      collector = collecting ? await this.savedPair("collector") : null;
+    if (!pairing || (collecting && (!collector || !sameLibrary(pairing, collector))))
       return {
         phase: "waiting",
         mode: "joined",
@@ -717,7 +791,7 @@ export class DesktopCoordinator {
       };
     if (!pairing.scopes.includes("admin") || !pairing.scopes.includes("read"))
       throw new Error("Interactive permissions are incomplete");
-    if (!collector.scopes.includes("read") || !collector.scopes.includes("write:*"))
+    if (collector && (!collector.scopes.includes("read") || !collector.scopes.includes("write:*")))
       throw new Error("Collection permissions are incomplete");
     const token = await this.deps.readToken(
       join(this.profile.configDir, "token"),
@@ -761,7 +835,7 @@ export class DesktopCoordinator {
         ...(nearby ? { nearby } : {}),
         ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
         message:
-          "Check that Omnesis is running on the computer that keeps your library, then try again.",
+          "Make sure the computer that keeps your library is on and connected to the internet. Omnesis reconnects by itself.",
       };
     }
     const protection = await this.deps.remoteProtection(this.transport!, pairing, signal);
@@ -775,8 +849,8 @@ export class DesktopCoordinator {
         encrypted: false,
         message:
           protection === "unprotected"
-            ? "Protect the library's storage on its home computer before connecting this Mac."
-            : "The home computer could not prove its storage is protected. Open or update Omnesis there, then try again.",
+            ? "The library on the computer that keeps it isn't encrypted. Turn on encrypted storage there, then connect this Mac."
+            : "The computer that keeps your library couldn't confirm its storage is encrypted. Update Omnesis on that computer, then try again.",
       };
     }
     const removed = await this.currentLifecycleBlock();
@@ -789,11 +863,12 @@ export class DesktopCoordinator {
       ...(nearby ? { nearby } : {}),
       ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
       encrypted: true,
+      collecting,
       connection: {
         url: this.transport!.url,
         token: pairing.token,
         deviceId: pairing.deviceId,
-        collectorDeviceId: collector.deviceId,
+        ...(collector ? { collectorDeviceId: collector.deviceId } : {}),
         certificatePEM: pairing.gatewayCertificate,
       },
     };

@@ -202,6 +202,21 @@ final class DesktopOnboardingUITests: XCTestCase {
         XCTAssertFalse(app.buttons["use-this-mac"].exists)
     }
 
+    func testFindingALibraryAsksHowThisMacUsesItBeforeSigningIn() {
+        let app = XCUIApplication()
+        app.launch()
+        let find = app.links["find-library"]
+        XCTAssertTrue(find.waitForExistence(timeout: 15))
+        find.click()
+        let signIn = app.buttons["join-sign-in"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 5), "Choosing comes before any sign-in starts")
+        XCTAssertTrue(app.descendants(matching: .any)["join-collect"].exists, "Collecting from this Mac is one choice")
+        XCTAssertTrue(app.descendants(matching: .any)["join-use-only"].exists, "Only using Omnesis here is the other")
+        app.buttons["onboarding-back"].click()
+        XCTAssertTrue(find.waitForExistence(timeout: 5))
+        XCTAssertFalse(signIn.exists)
+    }
+
     func testCreatingALibraryMovesOnToItsHomeAndBackReturnsToTheChoice() {
         let app = XCUIApplication()
         app.launch()

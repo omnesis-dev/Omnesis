@@ -85,8 +85,8 @@ struct DesktopRecoveryView: View {
             if status.available { overview(status) } else {
                 DesktopStatusCard(
                     kind: .off,
-                    title: "Managed on \(store.state.homeName ?? "the Mac that keeps your library")",
-                    message: "Open Omnesis on that Mac to create or replace its recovery key."
+                    title: "Managed on \(store.state.homeName ?? "the computer that keeps your library")",
+                    message: "Create or replace its recovery key on the computer that keeps your library."
                 )
             }
         } else {

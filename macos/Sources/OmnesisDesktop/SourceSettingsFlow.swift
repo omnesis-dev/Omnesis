@@ -14,7 +14,7 @@ struct DesktopSourceSettingsSnapshot: Decodable, Identifiable {
     func checkedRevision() throws -> String {
         guard let revision, revision.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
               source.config != nil else {
-            throw DesktopAPIError.message("Update Omnesis on the library's home computer before editing these settings.")
+            throw DesktopAPIError.message("Update Omnesis on the computer that keeps your library before editing these settings.")
         }
         return revision
     }

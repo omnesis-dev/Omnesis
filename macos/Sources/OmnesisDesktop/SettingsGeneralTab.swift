@@ -12,6 +12,7 @@ struct DesktopGeneralSettingsView: View {
     @Environment(DesktopStore.self) private var store
     @State private var showSleepSteps = false
     @State private var showConnection = false
+    @State private var showCollecting = false
     @State private var confirmingStop = false
     var openLoginItems: () -> Void = { SMAppService.openSystemSettingsLoginItems() }
 
@@ -52,6 +53,19 @@ struct DesktopGeneralSettingsView: View {
                             open: { showConnection = true }
                         )
                     }
+                    if store.state.mode == "joined" {
+                        DesktopRowSeparator()
+                        DesktopSettingsRow(
+                            title: "Collects from this Mac",
+                            detail: store.state.usesLibraryOnly
+                                ? "This Mac only uses your library."
+                                : "Adds this Mac’s mail, messages and files to your library.",
+                            symbol: "tray.and.arrow.down",
+                            status: store.state.usesLibraryOnly ? (.off, "Off") : (.ready, "On"),
+                            open: { showCollecting = true }
+                        )
+                        .accessibilityIdentifier("settings-collecting")
+                    }
                     if store.state.mode == "joined", let nearby = store.state.nearby {
                         DesktopRowSeparator()
                         DesktopNearbyConnectionView(
@@ -69,16 +83,19 @@ struct DesktopGeneralSettingsView: View {
             }
             DesktopSection(title: "Protection") {
                 DesktopRowGroup {
-                    DesktopSettingsRow(
-                        title: "Access on this Mac",
-                        detail: "What Omnesis may read on this Mac, like Mail and Messages.",
-                        symbol: "lock.open.display",
-                        open: {
-                            store.accessFocus = nil
-                            store.presentAccess = true
-                        }
-                    )
-                    DesktopRowSeparator()
+                    // A Mac that only uses its library reads nothing here, so there is no access to grant.
+                    if !store.state.usesLibraryOnly {
+                        DesktopSettingsRow(
+                            title: "Access on this Mac",
+                            detail: "What Omnesis may read on this Mac, like Mail and Messages.",
+                            symbol: "lock.open.display",
+                            open: {
+                                store.accessFocus = nil
+                                store.presentAccess = true
+                            }
+                        )
+                        DesktopRowSeparator()
+                    }
                     DesktopSettingsRow(
                         title: "Recovery key",
                         detail: "Lets you open your library again if this Mac is lost.",
@@ -94,9 +111,22 @@ struct DesktopGeneralSettingsView: View {
             }
             DesktopSection(title: "Maintenance") {
                 DesktopRowGroup {
+                    if home {
+                        DesktopSettingsRow(
+                            title: "Advanced settings in your browser",
+                            detail: "Opens your library’s web page, already signed in.",
+                            symbol: "safari"
+                        ) {
+                            Button("Open") { store.openPortal() }.disabled(store.busy || !store.state.canOpenLibrary)
+                                .accessibilityIdentifier("settings-open-portal")
+                        }
+                        DesktopRowSeparator()
+                    }
                     DesktopSettingsRow(
                         title: "Stop Omnesis on this Mac",
-                        detail: home ? "Your other devices can’t reach your library until you start it again." : "Collection pauses until you open Omnesis again.",
+                        detail: home ? "Your other devices can’t reach your library until you start it again." :
+                            store.state.usesLibraryOnly ? "Omnesis stops on this Mac until you open it again." :
+                            "Collection pauses until you open Omnesis again.",
                         symbol: "stop.circle"
                     ) {
                         Button("Stop…") { confirmingStop = true }.disabled(store.busy).accessibilityIdentifier("settings-stop")
@@ -119,6 +149,7 @@ struct DesktopGeneralSettingsView: View {
         }
         .desktopPage(isPresented: $showSleepSteps) { DesktopMacServerGuidanceView(observation: store.serverPower.observation) }
         .desktopPage(isPresented: $showConnection) { DesktopLibraryConnectionView() }
+        .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
         .desktopSettingsKeepsCurrent(every: { .seconds(30) }, id: store.state.mode) {
             store.automaticStartup.refresh()
             if home {
@@ -201,9 +232,9 @@ struct DesktopGeneralSettingsView: View {
     private func startupDetail(_ flow: DesktopAutomaticStartup) -> String {
         if flow.error != nil { return "macOS didn’t turn it on. Try again, or use System Settings › Login Items." }
         switch flow.status {
-        case .enabled: return "Collection resumes after a restart."
+        case .enabled: return store.state.usesLibraryOnly ? "Omnesis is ready after a restart." : "Collection resumes after a restart."
         case .approvalRequired: return "Turn on Omnesis in System Settings › Login Items."
-        case .disabled: return "Needed so collection resumes after a restart."
+        case .disabled: return store.state.usesLibraryOnly ? "Keeps Omnesis ready after a restart." : "Needed so collection resumes after a restart."
         case .needsCheck: return "Checking…"
         case .unavailable: return "Open Omnesis from your Applications folder to turn this on."
         }

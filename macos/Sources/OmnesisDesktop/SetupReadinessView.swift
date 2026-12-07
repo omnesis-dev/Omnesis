@@ -62,6 +62,8 @@ struct DesktopSetupReadinessView: View {
     @ViewBuilder private var collection: some View {
         if store.sourceMetadataFailure != nil {
             DesktopChecklistRow(kind: .working, title: "Checking your sources…")
+        } else if store.state.usesLibraryOnly {
+            DesktopChecklistRow(kind: .off, title: "This Mac doesn’t collect", detail: "Your other computers collect for your library.")
         } else if !store.sourcesLoaded || (!store.sources.isEmpty && store.api?.connection.collectorDeviceId == nil) {
             DesktopChecklistRow(kind: .working, title: "Checking your sources…")
         } else if store.localCollectionSources.isEmpty {

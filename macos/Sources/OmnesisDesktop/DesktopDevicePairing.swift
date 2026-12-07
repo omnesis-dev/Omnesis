@@ -240,6 +240,7 @@ struct DesktopCodePairingView: View {
                 }
             } else if let code = pairing.code {
                 codeCard(code)
+                if kind == .collector, let address { DesktopCollectorInstallCommand(address: address) }
             } else {
                 DesktopLoadingRows(count: 1)
             }
@@ -268,6 +269,35 @@ struct DesktopCodePairingView: View {
 
     private func codeCard(_ code: PendingPairing) -> some View {
         DesktopPairingCodeCard(code: code, address: address, command: kind == .cli) { create(renewal: true) }
+    }
+}
+
+/// For a Mac or Linux computer that won't run the app: the one command that installs Omnesis there
+/// and makes it collect for this library. The installer asks for the code, so it never lands in the
+/// terminal's history.
+struct DesktopCollectorInstallCommand: View {
+    let address: String
+
+    static func command(address: String) -> String {
+        "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url \(address)"
+    }
+
+    var body: some View {
+        DesktopSection(
+            title: "On a computer without the app",
+            footnote: "Works on a Mac or a Linux computer. Paste the command into a terminal there. When it asks for a code, enter the code above."
+        ) {
+            HStack(alignment: .center, spacing: DesktopDesignTokens.Space.medium) {
+                Text(Self.command(address: address)).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                    .lineLimit(2).truncationMode(.middle).foregroundStyle(DesktopTheme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                DesktopCopyButton(title: "Copy", value: Self.command(address: address))
+            }
+            .padding(DesktopDesignTokens.Space.medium)
+            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
+            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+        }
+        .accessibilityIdentifier("pairing-install-command")
     }
 }
 

@@ -34,10 +34,11 @@ function pairing(kind: "cli" | "collector"): DesktopPairing {
     scopes: kind === "cli" ? ["admin", "read"] : ["read", "write:*"],
   };
 }
-function fixture(mode?: "home" | "joined") {
+function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
   const profile = desktopProfile("/tmp/fictional-desktop-coordinator");
   let install: DesktopInstall | null = mode
     ? {
+        ...options,
         version: 1,
         owner: "omnesis-desktop",
         phase: "configured",
@@ -87,10 +88,21 @@ function fixture(mode?: "home" | "joined") {
           secretService: profile.secretService,
           embedder: null,
           memoryLimitMb: 512,
+          ...(options.collect === false ? { collect: false as const } : {}),
         };
         return install;
       },
     ),
+    setCollecting: vi.fn<NonNullable<Dependencies["setCollecting"]>>(async (_profile, collect) => {
+      if (!install) throw new Error("not installed");
+      const { collect: _previous, ...rest } = install;
+      install = collect ? rest : { ...rest, collect: false };
+      if (!collect) {
+        pairs.delete(join(profile.configDir, "cloud-relay", "collector-device.json"));
+        tokens.delete(join(profile.configDir, "collector-token"));
+      }
+      return install;
+    }),
     prepareRuntime: vi.fn(async () => ({ version: 1 as const, port: 18601 })),
     readRetirement: vi.fn(async () => retirement),
     resumeRetirement: vi.fn(async () => {
@@ -136,6 +148,7 @@ function fixture(mode?: "home" | "joined") {
     })),
     request: vi.fn<NonNullable<Dependencies["request"]>>(async (_profile, path) => {
       calls.push(path);
+      if (path === "/admin/devices/pair") return { pairingCode: "0A1B2C3D4E" };
       return path === "/health"
         ? { status: "ok" }
         : {
@@ -488,6 +501,113 @@ test("joining encrypts separate roles before starting collector and verifies int
   expect(f.deps.verifyTransport).toHaveBeenCalledTimes(2);
 });
 
+test("joining only to use the library pairs the app alone and keeps the background service", async () => {
+  const f = fixture();
+  f.deps.discover.mockResolvedValue({
+    kind: "homes",
+    homes: [
+      { gatewayId: "00000000-0000-4000-8000-000000000003", publicOrigin: origin, online: true },
+    ],
+  });
+  const state = await f.run("connect", { intent: "existing", collect: false });
+  expect(state).toMatchObject({ phase: "ready", mode: "joined", collecting: false });
+  expect(state.connection).toMatchObject({ deviceId: pairing("cli").deviceId });
+  expect(state.connection?.collectorDeviceId).toBeUndefined();
+  expect(f.deps.prepareInstall.mock.calls[0]![1]).toMatchObject({ mode: "joined", collect: false });
+  expect(f.deps.enroll.mock.calls.map(([options]) => options.role)).toEqual(["interactive"]);
+  expect(f.tokens.has(join(f.profile.configDir, "collector-token"))).toBe(false);
+  // The service stays up without a collector, for what the app routes through it.
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+  expect(await f.run("status")).toMatchObject({ phase: "ready", collecting: false });
+});
+
+test("a new choice replaces the one an unfinished join recorded", async () => {
+  const f = fixture("joined", { collect: false });
+  f.deps.discover.mockResolvedValue({ kind: "homes", homes: [] });
+  expect(await f.run("connect", { intent: "existing", collect: true })).toMatchObject({
+    phase: "ready",
+    collecting: true,
+  });
+  expect(f.deps.setCollecting).toHaveBeenCalledWith(f.profile, true, expect.anything());
+  expect(f.deps.enroll.mock.calls.map(([options]) => options.role)).toEqual([
+    "interactive",
+    "collector",
+  ]);
+});
+
+test("a joined Mac that only uses the library is ready without any collector", async () => {
+  const f = fixture("joined", { collect: false });
+  f.save("cli");
+  const state = await f.run("status");
+  expect(state).toMatchObject({ phase: "ready", collecting: false });
+  expect(state.connection?.collectorDeviceId).toBeUndefined();
+  expect(f.deps.enroll).not.toHaveBeenCalled();
+});
+
+test("turning collecting on signs the collector in before recording the choice", async () => {
+  const f = fixture("joined", { collect: false });
+  f.save("cli");
+  const state = await f.coordinator.handle(
+    { version: 1, id: "collect-on", command: "setCollecting", params: { collect: true } },
+    f.context,
+  );
+  expect(state).toMatchObject({
+    phase: "ready",
+    collecting: true,
+    connection: { collectorDeviceId: pairing("collector").deviceId },
+  });
+  expect(f.deps.enroll.mock.calls.map(([options]) => options.role)).toEqual(["collector"]);
+  expect(f.deps.enroll.mock.calls[0]![0].expectedGateway).toMatchObject({ gatewayUrl: origin });
+  const order = (mock: { mock: { invocationCallOrder: number[] } }) =>
+    mock.mock.invocationCallOrder[0]!;
+  expect(order(f.deps.enroll)).toBeLessThan(order(f.deps.stopDaemon));
+  expect(order(f.deps.stopDaemon)).toBeLessThan(order(f.deps.setCollecting));
+  expect(order(f.deps.setCollecting)).toBeLessThan(order(f.deps.startDaemon));
+});
+
+test("a collector sign-in that fails leaves the Mac only using its library", async () => {
+  const f = fixture("joined", { collect: false });
+  f.save("cli");
+  f.deps.enroll.mockRejectedValueOnce(new Error("fictional sign-in cancelled"));
+  await expect(
+    f.coordinator.handle(
+      { version: 1, id: "collect-on", command: "setCollecting", params: { collect: true } },
+      f.context,
+    ),
+  ).rejects.toThrow();
+  expect(f.deps.setCollecting).not.toHaveBeenCalled();
+  expect(f.deps.stopDaemon).not.toHaveBeenCalled();
+  expect(await f.run("status")).toMatchObject({ phase: "ready", collecting: false });
+});
+
+test("turning collecting off restarts the service without a collector", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  const state = await f.coordinator.handle(
+    { version: 1, id: "collect-off", command: "setCollecting", params: { collect: false } },
+    f.context,
+  );
+  expect(state).toMatchObject({ phase: "ready", collecting: false });
+  expect(state.connection?.collectorDeviceId).toBeUndefined();
+  expect(f.deps.setCollecting).toHaveBeenCalledWith(f.profile, false, expect.anything());
+  expect(f.deps.stopDaemon).toHaveBeenCalledOnce();
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+  expect(f.deps.enroll).not.toHaveBeenCalled();
+});
+
+test("only a Mac joined to a library elsewhere can stop collecting", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  await expect(
+    f.coordinator.handle(
+      { version: 1, id: "collect-off", command: "setCollecting", params: { collect: false } },
+      f.context,
+    ),
+  ).rejects.toThrow();
+  expect(f.deps.stopDaemon).not.toHaveBeenCalled();
+});
+
 test("partial role persistence resumes without reenrolling the already approved interactive device", async () => {
   const f = fixture("joined");
   f.save("cli");
@@ -523,7 +643,7 @@ test("joined status waits on missing/revoked identity and closes only its own pr
   expect(await f.run("status")).toMatchObject({
     phase: "waiting",
     message:
-      "Check that Omnesis is running on the computer that keeps your library, then try again.",
+      "Make sure the computer that keeps your library is on and connected to the internet. Omnesis reconnects by itself.",
   });
   expect(f.transport.close).toHaveBeenCalledOnce();
   expect(await f.run("status")).toMatchObject({ phase: "ready" });
@@ -532,12 +652,33 @@ test("joined status waits on missing/revoked identity and closes only its own pr
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
 });
 
-test("advanced portal link uses the canonical account address and carries no bearer", async () => {
+test("the library's web page opens signed in through a one-minute single-use code, never the bearer", async () => {
   const f = fixture("home");
   f.setLinked(true);
   expect(await f.run("openPortal")).toMatchObject({ phase: "ready" });
-  expect(f.prompts[0]).toMatchObject({ kind: "openBrowser", url: `${origin}/portal/` });
+  expect(f.deps.request).toHaveBeenCalledWith(expect.anything(), "/admin/devices/pair", {
+    method: "POST",
+    body: { kind: "portal", ttlMs: 60_000 },
+    signal: expect.any(AbortSignal),
+  });
+  expect(f.prompts[0]).toMatchObject({
+    kind: "openBrowser",
+    url: `${origin}/portal/?token=0A1B2C3D4E`,
+  });
   expect(JSON.stringify(f.prompts)).not.toContain("fictional-owner-token");
+});
+
+test("a Mac using a library elsewhere opens its web page without minting a sign-in", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  expect(await f.run("openPortal")).toMatchObject({ phase: "ready" });
+  expect(f.deps.request).not.toHaveBeenCalledWith(
+    expect.anything(),
+    "/admin/devices/pair",
+    expect.anything(),
+  );
+  expect(f.prompts[0]?.url).toMatch(/\/portal\/$/);
 });
 
 test("preparing another Mac first neither allocates local state nor starts a competing gateway", async () => {
@@ -915,7 +1056,7 @@ test("strict pairing refusals expose fixed protection remediation and no arbitra
   expect(state).toMatchObject({
     phase: "error",
     encrypted: false,
-    message: expect.stringContaining("Protect the library's storage"),
+    message: expect.stringContaining("Turn on encrypted storage there"),
   });
   expect(JSON.stringify(state)).not.toContain("invented-private-server-detail");
   expect(f.deps.startDaemon).not.toHaveBeenCalled();

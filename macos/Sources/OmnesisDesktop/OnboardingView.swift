@@ -10,6 +10,8 @@ import SwiftUI
 struct DesktopOnboardingView: View {
     @Environment(DesktopStore.self) private var store
     @State private var choosingHome = false
+    /// Joining a library elsewhere: how this Mac will use it, before signing in finds it.
+    @State private var joining = false
     /// A fresh install leads with creating an account; signing in is one click away.
     @State private var accountIntent = DesktopAccountIntent.create
 
@@ -35,7 +37,11 @@ struct DesktopOnboardingView: View {
             }
         }
         .background(DesktopTheme.canvas)
-        .onChange(of: store.state.phase) { if store.state.phase != .welcome { choosingHome = false } }
+        .onChange(of: store.state.phase) {
+            guard store.state.phase != .welcome else { return }
+            choosingHome = false
+            joining = false
+        }
         .omnesisTheme()
     }
 
@@ -55,7 +61,7 @@ struct DesktopOnboardingView: View {
         }
     }
 
-    private enum Step { case account, question, recovery, startupRepair, failure, welcome, home, signIn, preparing, waiting, verifying, error }
+    private enum Step { case account, question, recovery, startupRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
 
     private var current: Step {
         if store.accountProgress != nil { return .account }
@@ -64,6 +70,7 @@ struct DesktopOnboardingView: View {
         if store.startupRepairRequired { return .startupRepair }
         // On the first screens the welcome stays readable and the failure sits above it.
         if store.failure != nil, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
+        if joining, [.welcome, .chooseHome].contains(store.state.phase) { return .join }
         switch store.state.phase {
         case .welcome: return choosingHome ? .home : .welcome
         case .chooseHome: return .home
@@ -87,6 +94,7 @@ struct DesktopOnboardingView: View {
         case .failure: return "Something didn’t work"
         case .welcome: return "Welcome to Omnesis"
         case .home: return "Where should your library live?"
+        case .join: return "How will you use Omnesis on this Mac?"
         case .signIn: return DesktopSignInStep.title(policy: store.state.signup?.policy, intent: accountIntent)
         case .preparing: return "Preparing your library"
         case .waiting:
@@ -102,6 +110,7 @@ struct DesktopOnboardingView: View {
         switch current {
         case .welcome: "Ask questions about your mail, messages and notes. Privately, on your own Mac."
         case .home: "You can use your library from all your devices, wherever it lives."
+        case .join: "Your library stays on the computer that keeps it. This Mac connects to it through your Omnesis account."
         case .signIn: store.state.signup?.policy == "closed" ? nil
             : "Your account connects your devices. Your private library stays on the computer where you keep it."
         case .preparing: "Omnesis is getting search ready on this Mac."
@@ -122,10 +131,13 @@ struct DesktopOnboardingView: View {
         case .failure: DesktopOnboardingFailureStep()
         case .welcome:
             if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
-            DesktopWelcomeStep(choosingHome: $choosingHome)
+            DesktopWelcomeStep(choosingHome: $choosingHome, joining: $joining)
         case .home:
             if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
-            DesktopHomeChoiceStep(back: store.state.phase == .welcome ? { choosingHome = false } : nil)
+            DesktopHomeChoiceStep(back: store.state.phase == .welcome ? { choosingHome = false } : nil) { joining = true }
+        case .join:
+            if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
+            DesktopJoinStep { joining = false }
         case .signIn: DesktopSignInStep(intent: $accountIntent)
         case .preparing: DesktopPreparingStep()
         case .waiting: DesktopWaitingStep()

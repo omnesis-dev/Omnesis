@@ -23,6 +23,7 @@ const requestSchema = z
       "stop",
       "restart",
       "restartCollector",
+      "setCollecting",
       "openPortal",
       "respond",
       "cancel",

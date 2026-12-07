@@ -27,7 +27,7 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-async function fixture(mode: "home" | "joined" = "home") {
+async function fixture(mode: "home" | "joined" = "home", options: { collect?: false } = {}) {
   const home = await mkdtemp(join(tmpdir(), "omnesis-desktop-daemon-"));
   roots.push(home);
   const profile = desktopProfile(home);
@@ -72,6 +72,7 @@ async function fixture(mode: "home" | "joined" = "home") {
     claimEpoch: vi.fn(async () => true),
     restoreBlocked: vi.fn(async () => false),
     readInstall: vi.fn(async () => ({
+      ...options,
       version: 1 as const,
       owner: "omnesis-desktop" as const,
       mode,
@@ -268,6 +269,39 @@ test("joined mode starts no gateway and never starts an unpaired collector", asy
   expect(f.children).toEqual([]);
   expect(f.deps.declareManaged).not.toHaveBeenCalled();
   expect(f.release).toHaveBeenCalledOnce();
+});
+
+test("a joined Mac that only uses its library keeps the service up with no collector", async () => {
+  const f = await fixture("joined", { collect: false });
+  f.setPaired(false);
+  let owned = false;
+  const run = f.run(() => {
+    owned = true;
+  });
+  await vi.waitFor(() => expect(owned).toBe(true));
+  expect(f.children).toEqual([]);
+  expect(f.deps.control).toHaveBeenCalledOnce();
+  expect(f.release).not.toHaveBeenCalled();
+  f.controller.abort();
+  expect(await run).toBe("stopped");
+  expect(f.children).toEqual([]);
+  expect(f.deps.remoteProtection).not.toHaveBeenCalled();
+  expect(f.release).toHaveBeenCalledOnce();
+});
+
+test("a joined Mac that only uses its library refuses a collector restart", async () => {
+  const f = await fixture("joined", { collect: false });
+  let restart: ((signal: AbortSignal) => Promise<unknown>) | undefined;
+  f.deps.control.mockImplementation(async (_profile, handlers) => {
+    restart = handlers.restartCollector;
+    return { close: async () => {} };
+  });
+  const run = f.run();
+  await vi.waitFor(() => expect(restart).toBeDefined());
+  await expect(restart!(new AbortController().signal)).rejects.toThrow();
+  expect(f.children).toEqual([]);
+  f.controller.abort();
+  await run;
 });
 
 test("joined collector crashes get increasing bounded retries and cancellation stops the owned child", async () => {

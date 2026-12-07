@@ -36,10 +36,17 @@ const installSchema = z
     memoryLimitMb: z.number().int().min(256),
     phase: z.enum(["claimed", "protected", "configured"]),
     processAuthorityVersion: z.literal(3).optional(),
+    /** A joined Mac that only uses the library and collects nothing; absent means it collects. */
+    collect: z.literal(false).optional(),
   })
   .strict();
 
 export type DesktopInstall = z.infer<typeof installSchema>;
+
+/** Whether this Mac runs a collector: a home library always does, a joined Mac unless it opted out. */
+export function desktopInstallCollects(install: Pick<DesktopInstall, "mode" | "collect">): boolean {
+  return install.mode === "home" || install.collect !== false;
+}
 
 const protections = {
   ensureInstallRootKey,
@@ -51,7 +58,13 @@ const protections = {
 /** See #1313 — managed state and encryption precede the desktop's first daemon launch. */
 export async function prepareDesktopInstall(
   profile: DesktopProfile,
-  options: { mode: "home" | "joined"; totalMemoryBytes: number; signal: AbortSignal },
+  options: {
+    mode: "home" | "joined";
+    totalMemoryBytes: number;
+    signal: AbortSignal;
+    /** A new joined install only: false records that this Mac collects nothing. */
+    collect?: boolean;
+  },
   dependencies: typeof protections = protections,
 ): Promise<DesktopInstall> {
   return withDesktopInstallLease(profile, options.signal, () =>
@@ -80,7 +93,7 @@ export async function withDesktopInstallLease<T>(
 
 async function prepareLockedInstall(
   profile: DesktopProfile,
-  options: { mode: "home" | "joined"; totalMemoryBytes: number; signal: AbortSignal },
+  options: Parameters<typeof prepareDesktopInstall>[1],
   dependencies: typeof protections,
 ): Promise<DesktopInstall> {
   const { signal } = options;
@@ -107,6 +120,9 @@ async function prepareLockedInstall(
       memoryLimitMb: resources.memoryLimitMb,
       phase: "claimed",
       processAuthorityVersion: 3,
+      ...(options.mode === "joined" && options.collect === false
+        ? { collect: false as const }
+        : {}),
     };
     await atomicWriteFile(journalPath, JSON.stringify(journal), { mode: 0o600 });
   }

@@ -89,6 +89,7 @@ export function desktopStorageProtectionFailure(error: unknown): DesktopState | 
     phase: "error",
     mode: "joined",
     encrypted: false,
-    message: "Protect the library's storage on its home computer before connecting this Mac.",
+    message:
+      "The library on the computer that keeps it isn't encrypted. Turn on encrypted storage there, then connect this Mac.",
   };
 }

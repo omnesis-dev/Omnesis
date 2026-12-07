@@ -39,7 +39,7 @@ struct DesktopLibraryConnectionView: View {
                     DesktopLoadingRows(count: 3)
                 }
             } else {
-                DesktopStatusCard(kind: .off, title: "Managed on the Mac that keeps your library")
+                DesktopStatusCard(kind: .off, title: "Managed on the computer that keeps your library")
             }
         }
         .task(id: context?.id) {
