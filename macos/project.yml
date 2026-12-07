@@ -37,6 +37,11 @@ targets:
         embed: false
       - target: OmnesisRuntimeExec
         embed: false
+      # Captures the pages read in Safari, through this Mac's background service.
+      - target: OmnesisSafariExtension
+        embed: true
+      - package: DesktopCore
+        product: SafariCaptureLink
     settings:
       base:
         PRODUCT_NAME: Omnesis
@@ -82,11 +87,39 @@ targets:
     dependencies:
       - package: DesktopCore
         product: DesktopCore
+      - package: DesktopCore
+        product: SafariCaptureService
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.background
         PRODUCT_NAME: OmnesisBackground
         INFOPLIST_FILE: Background-Info.plist
+        CODE_SIGN_ENTITLEMENTS: OmnesisBackground.entitlements
+        SKIP_INSTALL: YES
+  # The Safari Web Extension embedded in Omnesis.app. Its JavaScript is the iPhone extension's, built
+  # from extension/src/safari by `npm run build:safari -w extension` and committed once under ios/;
+  # it holds no library address or credential. Its handler passes each message to this Mac's
+  # background service, which sends the allow-listed request with a web-capture-only credential.
+  OmnesisSafariExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/OmnesisSafariExtension
+      # Flat on purpose: every file lands in the root of the extension bundle, where Safari reads
+      # manifest.json and resolves the paths it names.
+      - path: ../ios/Sources/OmnesisSafariExtension/Resources
+        buildPhase: resources
+    dependencies:
+      - package: DesktopCore
+        product: SafariCaptureLink
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.safari-extension
+        PRODUCT_NAME: OmnesisSafariExtension
+        INFOPLIST_FILE: Sources/OmnesisSafariExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: OmnesisSafariExtension.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
   OmnesisAXControlFixture:
     type: application
@@ -132,6 +165,7 @@ schemes:
       targets:
         OmnesisDesktop: all
         OmnesisBackground: all
+        OmnesisSafariExtension: all
         OmnesisAXControlFixture: [test]
     test:
       targets:

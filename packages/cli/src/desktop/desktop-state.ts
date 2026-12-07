@@ -73,6 +73,18 @@ export function desktopStorageAdmission(value: unknown, now = Date.now()): Deskt
   };
 }
 
+/**
+ * Where this Mac's background service sends the pages read in Safari while no Omnesis window is
+ * open: the library's own address and certificate identity, as a phone paired with it holds them.
+ * A library on this Mac is reached at the connection's own address, so it has none.
+ */
+export interface DesktopCaptureRoute {
+  url: string;
+  fingerprint: string;
+  spkiFingerprint?: string;
+  directCandidates?: Array<{ address: string; port: number }>;
+}
+
 export interface DesktopState {
   /** Opaque owned-install generation identity; pairing repair does not change it. */
   installationId?: string;
@@ -80,7 +92,11 @@ export interface DesktopState {
   phase: "welcome" | "accountRequired" | "chooseHome" | "preparing" | "ready" | "waiting" | "error";
   mode?: "home" | "joined";
   message?: string;
-  connection?: DesktopConnection & { deviceId?: string; collectorDeviceId?: string };
+  connection?: DesktopConnection & {
+    deviceId?: string;
+    collectorDeviceId?: string;
+    capture?: DesktopCaptureRoute;
+  };
   encrypted?: boolean;
   signup?: { policy?: "closed" | "invite" | "open"; acmeTermsUrl?: string };
   searchModel?: DesktopSearchModel;

@@ -1646,6 +1646,36 @@ omnesis.example.com {
           instead; a phone paired with a code or QR code then gets the token on the home network.
         </p>
 
+        <h3 id="safari-mac">Safari on a Mac</h3>
+        <p>
+          The Omnesis app for Mac contains the same Safari extension. It captures the pages you read
+          in Safari on that Mac into the Web Pages source, by the same rules and the same shared
+          capture settings, labelled with the Mac. Turning it on is optional: the app's Setup page
+          and <strong>Sources → More ways to collect</strong> offer
+          <strong>Capture pages you read in Safari</strong>, whose page opens Safari's extension
+          settings and ticks each step off as Safari reports it. <strong>Not now</strong> leaves it
+          off without counting against setup.
+        </p>
+        <ol>
+          <li>Click <strong>Open Safari Settings</strong> in the Mac app.</li>
+          <li>In Safari's list of extensions, tick <strong>Omnesis</strong>.</li>
+          <li>
+            Click the Omnesis button in Safari's toolbar and choose
+            <em>Always Allow on Every Website</em>, or allow sites one at a time when Safari asks.
+          </li>
+        </ol>
+        <p>
+          The extension holds no gateway address and no credential. It hands each page to the Mac
+          app's background service, which keeps running with no window open and sends the page with
+          a credential that can only add web pages, issued to this Mac's own device. On a Mac that
+          joined a library kept on another computer, the service sends to that library's own
+          address. Pages read while the library is out of reach wait in Safari and are sent when it
+          answers. Removing the Mac's device from the library, or removing Omnesis from the Mac,
+          leaves the extension nothing it can send with. As on a phone, once a passkey is confirmed
+          on a linked Omnesis account the library may ask for it before issuing that credential; the
+          page then shows <strong>Confirm</strong>.
+        </p>
+
         <h2 id="agent-harness">Agent harness</h2>
         <p>
           A machine running OpenClaw or Hermes joins with the installer's <code>--openclaw</code> or

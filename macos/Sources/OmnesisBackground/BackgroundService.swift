@@ -4,6 +4,7 @@
 import AppKit
 import DesktopCore
 import Foundation
+import SafariCaptureService
 
 /// The native helper is the only launch parent; portable admission owns every store/intent decision.
 @MainActor
@@ -21,6 +22,8 @@ final class BackgroundService {
     private var profile: DesktopBackgroundManagedProfile?
     private var usage: DesktopRuntimeUsageLease?
     private var control: DesktopBackgroundControlServer?
+    private let safariCaptureService = SafariCaptureService.live()
+    private var safariCapture: SafariCaptureServer?
     private var child: DesktopBackgroundDaemonProcess?
     private var retirementChild: DesktopBackgroundDaemonProcess?
     private var ready: DesktopBackgroundDaemonProcess.Ready?
@@ -82,6 +85,7 @@ final class BackgroundService {
             guard let self else { throw DesktopBackgroundLaunchProtocol.Failure.invalidFrame }
             return await self.handle(request, peer: peer, deadline: deadline)
         }
+        startSafariCapture()
         // A missing profile remains idle, allowing the GUI to perform encrypted bootstrap.
         if origin != nil, (try? prepared.2.configured()) == true {
             Task { [weak self] in _ = await self?.ensure(activation: nil, automatic: true) }
@@ -442,6 +446,25 @@ final class BackgroundService {
         }
     }
 
+    /// Safari capture answers whatever the library's state, so pages read while it starts or is out
+    /// of reach stay queued in Safari rather than failing. A build without a team signature has no
+    /// group container and runs without it.
+    private func startSafariCapture() {
+        guard safariCapture == nil else { return }
+        do {
+            safariCapture = try SafariCaptureServer.live(service: safariCaptureService)
+        } catch {
+            DesktopDiagnostics.background.notice("Safari capture is not available: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// The app is being removed: Safari is left with no credential and nothing to send it to.
+    func retireSafariCapture() {
+        safariCapture?.stop()
+        safariCapture = nil
+        safariCaptureService.forget()
+    }
+
     /// Refuse new launch requests before portable retirement starts draining its own runtime.
     func freezeStarts() {
         closing = true
@@ -538,6 +561,8 @@ final class BackgroundService {
         starting = nil
         control?.stop()
         control = nil
+        safariCapture?.stop()
+        safariCapture = nil
         retirementChild = nil
         drainingChild = nil
         drainingRetirement = nil

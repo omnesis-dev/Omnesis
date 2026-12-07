@@ -1441,6 +1441,33 @@ describe("GET /admin/sources — pushBased derivation", () => {
     };
     expect(body.items.find((s) => s.type === "browser")?.pushBased).toBe(true);
   });
+
+  test("a gateway-hosted source first pushed by a desktop app's own device is push-based", async () => {
+    const desktop = createDevice(db, { name: "fictional-desktop", kind: "cli" });
+    const token = createToken(db, desktop.id, [writeScope(SourceType("web"))]);
+    const doc = {
+      ...makeDocPayload("web-page-desktop-1"),
+      providerId: "web",
+      sourceId: "web",
+      title: "Example page read in Safari",
+      metadata: { sourceUrl: "https://example.com/articles/desktop-capture" },
+    };
+    const ingest = await app.request("/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token.token}` },
+      body: JSON.stringify({ documents: [doc] }),
+    });
+    expect(ingest.status).toBe(200);
+
+    const res = await req("/admin/sources");
+    const body = (await res.json()) as {
+      items: Array<{ type: string; deviceId: string; pushBased?: boolean; resyncModes?: string[] }>;
+    };
+    const web = body.items.find((s) => s.type === "web");
+    expect(web?.deviceId).toBe(desktop.id);
+    expect(web?.pushBased).toBe(true);
+    expect(web?.resyncModes).toEqual([]);
+  });
 });
 
 describe("device management endpoints", () => {

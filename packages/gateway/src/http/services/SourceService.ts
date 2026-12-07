@@ -1863,7 +1863,10 @@ export class SourceService {
         disputedDeletions: disputedById.get(s.id) ?? 0,
         joinCandidates: joinCandidatesOf(s, members),
         dormantHosts: dormantHostsOf(s, members),
+        // A source the gateway hosts is fed only by pushes, whichever kind of
+        // device its row names (a phone, a browser, or a desktop app).
         pushBased:
+          GATEWAY_HOSTED_SOURCE_TYPES.has(s.type) ||
           (pushHostById.get(s.deviceId) ?? false) ||
           (pushTypesByDeviceId.get(s.deviceId)?.has(s.type) ?? false),
         resyncModes: host && isPushOnly(host, s.type) ? [] : [...RESYNC_MODES],

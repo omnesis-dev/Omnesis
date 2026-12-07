@@ -54,6 +54,7 @@ final class BackgroundDelegate: NSObject, NSApplicationDelegate {
         case .unchanged: return
         case .retire:
             service?.freezeStarts()
+            service?.retireSafariCapture()
             retireOwnedLibrary()
         case .shutdown:
             // A restored app uses a fresh helper on Retry; this frozen owner never reopens admission.

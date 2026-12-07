@@ -325,7 +325,8 @@ export function runNativeCheck(options, run = spawnSync, sourceRoot = root) {
     "*.mobileprovision",
     ".DS_Store",
   ];
-  for (const directory of options.lane === "logic" ? ["macos"] : ["macos", "ios"]) {
+  // The desktop package links the shared Swift client in ios/ in every lane.
+  for (const directory of ["macos", "ios"]) {
     process.stdout.write(`Synchronizing native build inputs: ${directory}\n`);
     exec("rsync", [
       "-a",

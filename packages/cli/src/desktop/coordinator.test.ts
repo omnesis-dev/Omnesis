@@ -478,7 +478,12 @@ test("joining encrypts separate roles before starting collector and verifies int
     phase: "ready",
     installationId: f.profile.instance,
     mode: "joined",
-    connection: { url: f.transport.url, deviceId: pairing("cli").deviceId },
+    connection: {
+      url: f.transport.url,
+      deviceId: pairing("cli").deviceId,
+      // Safari capture reaches the library at its own address, pinned as the pairing is.
+      capture: { url: origin, fingerprint: "a".repeat(64) },
+    },
   });
   expect(f.deps.prepareInstall.mock.calls[0]![1].mode).toBe("joined");
   expect(f.deps.enroll.mock.calls.map(([options]) => options.role)).toEqual([

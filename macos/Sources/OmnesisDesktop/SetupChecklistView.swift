@@ -12,6 +12,7 @@ struct DesktopSetupChecklist: View {
     @State private var assistantStatus = DesktopAssistantConnections()
     @State private var owner: DesktopOwnerQuestion
     @State private var choosingOwner = false
+    @State private var showingSafari = false
     @Environment(\.scenePhase) private var scenePhase
     var presentSettings: (() -> Void)?
     var loadStatus = true
@@ -68,12 +69,20 @@ struct DesktopSetupChecklist: View {
                         }()
                     ) { store.destination = .assistants }
                         .accessibilityIdentifier("setup-link")
+                    // Optional, like the phone and assistants: never part of "You're all set".
+                    if store.api != nil, store.safariCapture.progress.available {
+                        DesktopSafariCaptureTile(capture: store.safariCapture) { showingSafari = true }
+                    }
                 }
             }
         }
         .task(id: store.apiContext?.id) { if loadStatus { await assistantStatus.observe(store.apiContext) } }
+        .task { if loadStatus { await store.safariCapture.observe() } }
         .task(id: store.apiContextEpoch) {
             if loadStatus, let context = store.apiContext { await owner.load(context: context) }
+        }
+        .desktopPage(isPresented: $showingSafari) {
+            DesktopSafariCaptureGuide(capture: store.safariCapture) { showingSafari = false }
         }
         .desktopPage(isPresented: $choosingOwner) {
             DesktopOwnerChooserView(question: owner, context: store.apiContext) { _, _ in choosingOwner = false }.environment(store)

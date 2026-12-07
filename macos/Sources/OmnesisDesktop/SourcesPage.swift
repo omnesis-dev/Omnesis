@@ -24,6 +24,7 @@ struct DesktopSourcesView: View {
     @State private var showAdd = false
     @State private var showCollecting = false
     @State private var starting: DesktopDescriptor?
+    @State private var showingSafari = false
     @State private var browsingRecent: DesktopSource?
     @State private var importing: DesktopSource?
     @State private var detaching: DesktopSourceMember?
@@ -80,6 +81,9 @@ struct DesktopSourcesView: View {
         }
         .desktopPage(isPresented: $showAdd) { DesktopAddSourcePage().environment(store) }
         .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
+        .desktopPage(isPresented: $showingSafari) {
+            DesktopSafariCaptureGuide(capture: store.safariCapture) { showingSafari = false }
+        }
         .desktopPage(item: $starting) { descriptor in
             if let api = store.api {
                 SourceSetupView(flow: store.sourceDraft(descriptor, api: api)).environment(store).id(ObjectIdentifier(api))
@@ -152,6 +156,7 @@ struct DesktopSourcesView: View {
         .onChange(of: store.sources.isEmpty, initial: true) { if !store.sources.isEmpty { sawSources = true } }
         .onChange(of: scenePhase) { if scenePhase == .active { healthRevision += 1 } }
         .task(id: store.sourceSettingsFocus) { await openFocusedSource() }
+        .task { if observe { await store.safariCapture.observe() } }
         .task(id: DesktopSourcesRequest(api: store.api.map(ObjectIdentifier.init), revision: healthRevision)) {
             guard observe else { return }
             await health.observe(api: store.api)
@@ -386,6 +391,9 @@ struct DesktopSourcesView: View {
                         art: capture.art
                     ) { starting = capture }
                         .accessibilityIdentifier("sources-browser-extension")
+                }
+                if store.api != nil {
+                    DesktopSafariCaptureTile(capture: store.safariCapture) { showingSafari = true }
                 }
                 DesktopIconTile(
                     title: "Connect an assistant",
