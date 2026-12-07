@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import Foundation
+import Omnesis
+import os
+import SafariCaptureLink
+
+/// Who is on the other end of a capture connection, from its code signature.
+public enum SafariCapturePeer: Equatable, Sendable {
+    /// Omnesis's Safari extension, running inside the installed app.
+    case safariExtension
+    /// The Omnesis app itself.
+    case application
+}
+
+/// This Mac's Safari capture service, run by the background helper so capture keeps working while
+/// the Omnesis window is closed. The extension's JavaScript holds no address and no credential: its
+/// messages arrive here and are answered by the same bridge the iPhone app's extension handler runs,
+/// which sends only the allow-listed requests, only to the library the credential names, only with
+/// that web-capture credential. The app mints the credential for this Mac's own device and hands it
+/// over; it lives in the helper's own Keychain item, which the extension cannot read.
+///
+/// When the library cannot be reached the bridge answers `network`, and the extension keeps the page
+/// in its own durable queue and sends it again later, with the same queue, de-duplication and
+/// retry rules it uses everywhere.
+public struct SafariCaptureService: Sendable {
+    private let store: PairingStore
+    private let bridge: SafariBridge
+
+    public init(store: PairingStore, bridge: SafariBridge) {
+        self.store = store
+        self.bridge = bridge
+    }
+
+    /// The service the helper runs: its own Keychain item and the pairing's trust rule.
+    public static func live() -> SafariCaptureService {
+        let store = Keychain(service: "dev.omnesis.desktop.safari-capture")
+        return SafariCaptureService(store: store, bridge: .live(store: store))
+    }
+
+    public func handle(_ request: [String: Any], from peer: SafariCapturePeer?) async -> [String: Any] {
+        guard let peer, let operation = SafariCaptureLink.operation(of: request) else { return Self.refused }
+        switch (operation, peer) {
+        case (.native, .safariExtension):
+            notePage(request["message"])
+            return await bridge.respond(to: request["message"])
+        case (.status, .application):
+            return status()
+        case (.store, .application):
+            return save(request["credential"])
+        case (.clear, .application):
+            SafariCaptureCredentials.clear(keychain: store)
+            return status()
+        default:
+            return Self.refused
+        }
+    }
+
+    /// Drops the credential, when Omnesis is being removed from this Mac.
+    public func forget() {
+        SafariCaptureCredentials.clear(keychain: store)
+        try? store.delete(Self.pageSeenKey)
+    }
+
+    /// A page upload reaches the service only once Safari let the extension read a website, so it
+    /// is how the app learns that the last setup step is done, whether or not the library answered.
+    private func notePage(_ message: Any?) {
+        guard let message = message as? [String: Any], message["type"] as? String == "request",
+              message["method"] as? String == "POST", message["path"] as? String == "/documents",
+              (try? store.get(Self.pageSeenKey)) == nil else { return }
+        try? store.set(ISO8601DateFormatter().string(from: Date()), forKey: Self.pageSeenKey)
+    }
+
+    /// What the service holds, without the token: enough for the app to decide whether to mint, and
+    /// whether Safari has sent a page yet.
+    private func status() -> [String: Any] {
+        let stored: SafariCaptureCredentials.StoredCredential?
+        let pageSeen: Bool
+        do {
+            stored = try SafariCaptureCredentials.stored(keychain: store)
+            pageSeen = try store.get(Self.pageSeenKey) != nil
+        } catch {
+            return ["ok": false, "reason": "unavailable"]
+        }
+        guard let stored else { return ["ok": true, "credential": NSNull(), "pageSeen": pageSeen] }
+        var summary: [String: Any] = [
+            "deviceId": stored.deviceId,
+            "url": stored.url,
+            "tlsMode": stored.tlsMode,
+            "rejected": SafariCaptureCredentials.isRejected(stored, keychain: store),
+        ]
+        if let generation = stored.generation { summary["generation"] = generation }
+        if let fingerprint = stored.fingerprint { summary["fingerprint"] = fingerprint }
+        if let spki = stored.spkiFingerprint { summary["spkiFingerprint"] = spki }
+        return ["ok": true, "credential": summary, "pageSeen": pageSeen]
+    }
+
+    private func save(_ value: Any?) -> [String: Any] {
+        guard let value, JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value),
+              let credential = try? JSONDecoder().decode(SafariCaptureCredentials.StoredCredential.self, from: data),
+              credential.baseURL != nil
+        else { return Self.refused }
+        do {
+            try SafariCaptureCredentials.commit(credential, keychain: store)
+        } catch {
+            Self.log.error("Safari capture credential could not be stored: \(String(describing: error), privacy: .public)")
+            return ["ok": false, "reason": "unavailable"]
+        }
+        return status()
+    }
+
+    static let pageSeenKey = "safari.page-seen.v1"
+    static let refused: [String: Any] = ["ok": false, "reason": "refused"]
+    static let log = Logger(subsystem: "dev.omnesis.desktop", category: "safari-capture")
+}

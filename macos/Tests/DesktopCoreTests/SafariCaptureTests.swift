@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Foundation
+import Omnesis
+import SafariCaptureLink
+@testable import SafariCaptureService
+import XCTest
+
+/// A Keychain stand-in that keeps values in memory.
+private final class MemoryStore: PairingStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: String] = [:]
+
+    func set(_ value: String, forKey key: String) throws { locked { values[key] = value } }
+    func get(_ key: String) throws -> String? { locked { values[key] } }
+    func getLegacySynchronizable(_ key: String) throws -> String? { nil }
+    func hasLegacySynchronizableValues() throws -> Bool { false }
+    func deleteLegacySynchronizableValues() throws {}
+    func delete(_ key: String) throws { _ = locked { values.removeValue(forKey: key) } }
+    func deleteAll() throws { locked { values.removeAll() } }
+
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+}
+
+/// A library that cannot be reached until it is told it can, recording what reached it.
+private final class Library: @unchecked Sendable {
+    private let lock = NSLock()
+    private var online: Bool
+    private(set) var received: [URLRequest] = []
+
+    init(online: Bool) { self.online = online }
+
+    func goOnline() {
+        lock.lock()
+        online = true
+        lock.unlock()
+    }
+
+    var requests: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return received
+    }
+
+    var transport: SafariBridge.Transport {
+        { [self] request, _ in
+            lock.lock()
+            defer { lock.unlock() }
+            guard online else { throw URLError(.cannotConnectToHost) }
+            received.append(request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (Data(#"{"accepted":1}"#.utf8), response)
+        }
+    }
+}
+
+final class SafariCaptureTests: XCTestCase {
+    private let deviceId = "00000000-0000-4000-8000-0000000000a1"
+
+    private func credential(url: String = "https://library.example.com:7600", token: String = "fictional-web-token") -> [String: Any] {
+        [
+            "url": url,
+            "token": token,
+            "deviceId": deviceId,
+            "generation": "fictional-generation",
+            "tlsMode": "pinned-leaf",
+            "fingerprint": String(repeating: "a", count: 64),
+        ]
+    }
+
+    private func page(deviceId: String? = nil) -> [String: Any] {
+        [
+            "type": "request",
+            "deviceId": deviceId ?? self.deviceId,
+            "method": "POST",
+            "path": "/documents",
+            "body": #"{"documents":[{"title":"Example page"}]}"#,
+        ]
+    }
+
+    private func service(_ library: Library, store: MemoryStore = MemoryStore()) -> SafariCaptureService {
+        SafariCaptureService(store: store, bridge: SafariBridge(store: store, transport: library.transport))
+    }
+
+    // MARK: - Forwarder
+
+    func testForwarderWrapsTheExtensionMessageWithoutAddingAnything() throws {
+        var sent: [String: Any]?
+        let reply = SafariCaptureForwarder.forward(page()) { request in
+            sent = try SafariCaptureLink.decode(request)
+            return try SafariCaptureLink.encode(["ok": true, "status": 200, "body": "{}"])
+        }
+        XCTAssertEqual(reply["ok"] as? Bool, true)
+        XCTAssertEqual(sent?["op"] as? String, "native")
+        XCTAssertEqual(sent?["v"] as? Int, SafariCaptureLink.version)
+        let message = try XCTUnwrap(sent?["message"] as? [String: Any])
+        XCTAssertEqual(Set(message.keys), ["type", "deviceId", "method", "path", "body"])
+        XCTAssertNil(sent?["credential"])
+    }
+
+    func testAnUnreachableServiceKeepsPagesQueuedAndNeverReadsAsUnpaired() {
+        let failing: SafariCaptureForwarder.Exchange = { _ in throw SafariCaptureLink.Failure.closed }
+        XCTAssertEqual(SafariCaptureForwarder.forward(page(), exchange: failing)["reason"] as? String, "network")
+        XCTAssertEqual(SafariCaptureForwarder.forward(["type": "status"], exchange: failing)["reason"] as? String, "unavailable")
+        XCTAssertEqual(SafariCaptureForwarder.forward("not a message", exchange: failing)["reason"] as? String, "refused")
+    }
+
+    // MARK: - Service
+
+    func testOnlyTheAppStoresAndReadsTheCredentialAndOnlyTheExtensionSendsPages() async throws {
+        let library = Library(online: true)
+        let capture = service(library)
+        let storeRequest = try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()]))
+        let native = try SafariCaptureLink.decode(SafariCaptureLink.request(.native, fields: ["message": page()]))
+
+        for peer: SafariCapturePeer? in [nil, .safariExtension] {
+            let reply = await capture.handle(storeRequest, from: peer)
+            XCTAssertEqual(reply["reason"] as? String, "refused")
+        }
+        let status = await capture.handle(["v": 1, "op": "status"], from: .safariExtension)
+        XCTAssertEqual(status["reason"] as? String, "refused")
+        let stored = await capture.handle(storeRequest, from: .application)
+        XCTAssertEqual((stored["credential"] as? [String: Any])?["deviceId"] as? String, deviceId)
+        XCTAssertNil((stored["credential"] as? [String: Any])?["token"], "the token never leaves the service")
+
+        let fromApp = await capture.handle(native, from: .application)
+        XCTAssertEqual(fromApp["reason"] as? String, "refused")
+        let unknown = await capture.handle(native, from: nil)
+        XCTAssertEqual(unknown["reason"] as? String, "refused")
+        XCTAssertTrue(library.requests.isEmpty)
+
+        let sent = await capture.handle(native, from: .safariExtension)
+        XCTAssertEqual(sent["status"] as? Int, 200)
+        let request = try XCTUnwrap(library.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://library.example.com:7600/documents")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fictional-web-token")
+    }
+
+    func testAPageWaitsInSafariWhileTheLibraryIsUnreachableThenArrives() async throws {
+        let library = Library(online: false)
+        let capture = service(library)
+        let store = try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()]))
+        _ = await capture.handle(store, from: .application)
+        let native = try SafariCaptureLink.decode(SafariCaptureLink.request(.native, fields: ["message": page()]))
+
+        // "network" is the reply the extension keeps a page queued for, to send again later.
+        let offline = await capture.handle(native, from: .safariExtension)
+        XCTAssertEqual(offline["ok"] as? Bool, false)
+        XCTAssertEqual(offline["reason"] as? String, "network")
+        library.goOnline()
+        let retried = await capture.handle(native, from: .safariExtension)
+        XCTAssertEqual(retried["status"] as? Int, 200)
+        XCTAssertEqual(library.requests.count, 1)
+    }
+
+    func testPagesQueuedForAnotherDeviceAreNotSent() async throws {
+        let library = Library(online: true)
+        let capture = service(library)
+        _ = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()])), from: .application)
+        let native = try SafariCaptureLink.decode(SafariCaptureLink.request(.native, fields: ["message": page(deviceId: "another-device")]))
+        let reply = await capture.handle(native, from: .safariExtension)
+        XCTAssertEqual(reply["reason"] as? String, "unpaired")
+        XCTAssertTrue(library.requests.isEmpty)
+    }
+
+    func testStatusReportsTheFirstPageAndClearingLeavesNothingUsable() async throws {
+        let library = Library(online: false)
+        let capture = service(library)
+        let empty = await capture.handle(["v": 1, "op": "status"], from: .application)
+        XCTAssertTrue(empty["credential"] is NSNull)
+        XCTAssertEqual(empty["pageSeen"] as? Bool, false)
+
+        _ = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()])), from: .application)
+        // A page reaching the service shows Safari let the extension read a website, even offline.
+        _ = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.native, fields: ["message": page()])), from: .safariExtension)
+        let seen = await capture.handle(["v": 1, "op": "status"], from: .application)
+        XCTAssertEqual(seen["pageSeen"] as? Bool, true)
+        XCTAssertEqual((seen["credential"] as? [String: Any])?["rejected"] as? Bool, false)
+
+        let cleared = await capture.handle(["v": 1, "op": "clear"], from: .application)
+        XCTAssertTrue(cleared["credential"] is NSNull)
+        let afterClear = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.native, fields: ["message": page()])), from: .safariExtension)
+        XCTAssertEqual(afterClear["reason"] as? String, "unpaired")
+    }
+
+    func testForgettingOnRemovalDropsTheCredentialAndTheFirstPageMark() async throws {
+        let store = MemoryStore()
+        let library = Library(online: true)
+        let capture = service(library, store: store)
+        _ = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()])), from: .application)
+        _ = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.native, fields: ["message": page()])), from: .safariExtension)
+        capture.forget()
+        let status = await capture.handle(["v": 1, "op": "status"], from: .application)
+        XCTAssertTrue(status["credential"] is NSNull)
+        XCTAssertEqual(status["pageSeen"] as? Bool, false)
+    }
+
+    func testACredentialThatCannotBeSentWithIsRefused() async throws {
+        let capture = service(Library(online: true))
+        for bad in [credential(url: "http://library.example.com"), credential(token: ""), ["url": "https://library.example.com"]] {
+            let request = try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": bad]))
+            let reply = await capture.handle(request, from: .application)
+            XCTAssertEqual(reply["reason"] as? String, "refused")
+        }
+    }
+
+    // MARK: - Socket
+
+    private func socketPath() -> URL {
+        URL(fileURLWithPath: "/tmp/oc-\(UUID().uuidString.prefix(8)).sock")
+    }
+
+    func testTheSocketDeliversAnAuthorizedPeersPageAndRefusesAnyOtherSender() async throws {
+        let library = Library(online: true)
+        let capture = service(library)
+        _ = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()])), from: .application)
+        let path = socketPath()
+        let peer = PeerSwitch()
+        let server = try SafariCaptureServer(path: path, authorize: { _ in peer.current }) { request, peer in
+            await capture.handle(request, from: peer)
+        }
+        defer { server.stop() }
+
+        let exchange: SafariCaptureForwarder.Exchange = { try SafariCaptureLink.exchange($0, at: path, timeout: .seconds(5)) }
+        let message = try SafariCaptureLink.encode(page())
+        let send: @Sendable () -> Data = {
+            let reply = SafariCaptureForwarder.forward(try? SafariCaptureLink.decode(message), exchange: exchange)
+            return (try? SafariCaptureLink.encode(reply)) ?? Data()
+        }
+        peer.current = nil
+        let refused = try SafariCaptureLink.decode(await Task.detached(operation: send).value)
+        XCTAssertEqual(refused["reason"] as? String, "refused")
+        XCTAssertTrue(library.requests.isEmpty)
+
+        peer.current = .safariExtension
+        let delivered = try SafariCaptureLink.decode(await Task.detached(operation: send).value)
+        XCTAssertEqual(delivered["status"] as? Int, 200)
+        XCTAssertEqual(library.requests.count, 1)
+
+        var info = stat()
+        XCTAssertEqual(lstat(path.path, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o777, 0o600)
+    }
+
+    func testThisTestProcessIsNotATrustedPeer() async throws {
+        let library = Library(online: true)
+        let capture = service(library)
+        let path = socketPath()
+        let server = try SafariCaptureServer(path: path, authorize: SafariCaptureServer.productionPeer) { request, peer in
+            await capture.handle(request, from: peer)
+        }
+        defer { server.stop() }
+        let request = try SafariCaptureLink.request(.store, fields: ["credential": credential()])
+        let reply = try SafariCaptureLink.decode(await Task.detached { try SafariCaptureLink.exchange(request, at: path, timeout: .seconds(5)) }.value)
+        XCTAssertEqual(reply["reason"] as? String, "refused")
+        let status = await capture.handle(["v": 1, "op": "status"], from: .application)
+        XCTAssertTrue(status["credential"] is NSNull, "an unsigned sender stored nothing")
+    }
+
+    func testTheServiceLeavesAnythingButItsOwnSocketAlone() throws {
+        let path = socketPath()
+        FileManager.default.createFile(atPath: path.path, contents: Data("not a socket".utf8))
+        defer { try? FileManager.default.removeItem(at: path) }
+        XCTAssertThrowsError(try SafariCaptureServer(path: path, authorize: { _ in nil }) { _, _ in [:] })
+        XCTAssertEqual(try String(contentsOf: path, encoding: .utf8), "not a socket")
+    }
+}
+
+private final class PeerSwitch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: SafariCapturePeer?
+    var current: SafariCapturePeer? {
+        get { lock.lock(); defer { lock.unlock() }; return value }
+        set { lock.lock(); value = newValue; lock.unlock() }
+    }
+}
