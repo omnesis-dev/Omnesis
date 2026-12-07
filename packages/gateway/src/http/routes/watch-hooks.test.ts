@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { createAccessLevel, defaultAuthorizationScope } from "../../access/store.js";
 import { authorizeInteractiveAccess } from "../../access/test-utils.js";
 import { runSchemaSetup } from "../../data/schema.js";
-import { proposeWatchHook } from "../../mcp/events/watch-hook.js";
+import { proposeWatchHook, watchHookApprovalDestination } from "../../mcp/events/watch-hook.js";
 import { directWriteGate } from "../../write-gate.js";
 import { errorResponse, HttpError } from "../errors.js";
 import { mountWatchHookRoutes } from "./watch-hooks.js";
@@ -93,6 +93,9 @@ beforeEach(() => {
     throw error;
   });
   app.use("*", async (c, next) => {
+    // A gateway that requires a passkey step-up for loosening actions.
+    if (c.req.header("X-Test-Step-Ups") === "required")
+      c.set("stepUps", { required: () => true, available: () => true, take: () => false } as never);
     if (c.req.header("X-Test-App") === "yes") {
       c.set("auth", {
         authMethod: "bearer",
@@ -266,6 +269,79 @@ describe("a watch's hook, from its watch page", () => {
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.hook).toMatchObject({ awaitingOwner: false, askGrantId: grantId });
     expect(await asApp("DELETE", "")).toEqual({ status: 200, body: { removed: true } });
+  });
+
+  test("asks an app for the passkey to confirm a task, whatever the app says it can do", async () => {
+    proposeWatchHook(db, {
+      grantId,
+      watchId: "watch-1",
+      url: TRIGGER,
+      token: TOKEN,
+      purpose: null,
+      now: NOW,
+    });
+    for (const appHeaders of [{}, { "X-Omnesis-App-Step-Up": "1" }]) {
+      const response = await app.request(`${ORIGIN}/admin/watch/watches/watch-1/hook/confirm`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Test-App": "yes",
+          "X-Test-Step-Ups": "required",
+          ...appHeaders,
+        },
+        body: JSON.stringify({}),
+      });
+      expect(response.status).toBe(428);
+      expect(((await response.json()) as { code: string }).code).toBe("STEP_UP_REQUIRED");
+    }
+    expect((await call("GET")).body.hook).toMatchObject({ awaitingOwner: true });
+  });
+
+  test("removes the task an app names only while it still waits", async () => {
+    proposeWatchHook(db, {
+      grantId,
+      watchId: "watch-1",
+      url: TRIGGER,
+      token: TOKEN,
+      purpose: null,
+      now: NOW,
+    });
+    const waiting = watchHookApprovalDestination(db, "watch-1", NOW)!.hookId!;
+    const remove = async (query: string) => {
+      const response = await app.request(`${ORIGIN}/admin/watch/watches/watch-1/hook${query}`, {
+        method: "DELETE",
+        headers: { "X-Test-App": "yes" },
+      });
+      return { status: response.status, body: (await response.json()) as Record<string, any> };
+    };
+
+    expect((await remove("?awaitingHookId=hook-unknown")).status).toBe(409);
+    expect((await remove("?awaitingHookId=")).status).toBe(400);
+    // Confirmed in the portal meanwhile: the app's Remove leaves it.
+    expect((await call("POST", "/confirm", {})).status).toBe(200);
+    const raced = await remove(`?awaitingHookId=${encodeURIComponent(waiting)}`);
+    expect(raced.status).toBe(409);
+    expect(raced.body.code).toBe("TASK_NOT_AWAITING");
+    expect((await call("GET")).body.hook).toMatchObject({ id: waiting, awaitingOwner: false });
+
+    // Nothing left: 404, as for an app that names no task.
+    expect(await remove("")).toEqual({ status: 200, body: { removed: true } });
+    expect((await remove(`?awaitingHookId=${encodeURIComponent(waiting)}`)).status).toBe(404);
+
+    proposeWatchHook(db, {
+      grantId,
+      watchId: "watch-1",
+      url: TRIGGER,
+      token: TOKEN,
+      purpose: null,
+      now: NOW,
+    });
+    const next = watchHookApprovalDestination(db, "watch-1", NOW)!.hookId!;
+    expect(await remove(`?awaitingHookId=${encodeURIComponent(next)}`)).toEqual({
+      status: 200,
+      body: { removed: true },
+    });
+    expect((await call("GET")).body.hook).toBeNull();
   });
 
   test("is removed, and is only a connection watch's", async () => {

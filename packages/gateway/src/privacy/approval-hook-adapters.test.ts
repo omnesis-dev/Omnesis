@@ -459,7 +459,42 @@ describe("approval hook domain adapters", () => {
         requiresOwnerApproval: true,
       }),
     ).toBe(
-      "Expected activity: Up to about 2 a day, judging by recent history. It fires only on a real match, so likely fewer. Some older documents could not be read, so this is a rough guess. Needs your approval: 1 older document revision could not be read; had they all matched, it could fire about 12.5 a day, more than the automatic approval limit of 10 a day.",
+      "Expected activity: Up to about 2 a day, judging by recent history. It fires only on a real match, so likely fewer. Some older documents could not be read, so this is a rough guess. Needs your approval: 1 older document revision could not be read; had it matched, it could fire about 12.5 a day, more than the automatic approval limit of 10 a day.",
+    );
+    // Without its limit, an estimate with unreadable revisions is held for them.
+    const { autoApprovedPerDay: _limit, ...unlimited } = base;
+    expect(
+      firingEstimateReview({
+        ...unlimited,
+        perDay: 0,
+        basis: "firings",
+        unavailableRevisions: 3,
+        ceilingPerDay: 4,
+        requiresOwnerApproval: true,
+      }),
+    ).toBe(
+      "Expected activity: Rarely: it would not have fired in recent history. Some older documents could not be read, so this is a rough guess. Needs your approval: 3 older document revisions could not be read; had they all matched, it could fire about 4 a day, more than the automatic approval limit.",
+    );
+    expect(
+      firingEstimateReview({
+        ...unlimited,
+        perDay: 0,
+        basis: "firings",
+        unavailableRevisions: 1,
+        requiresOwnerApproval: true,
+      }),
+    ).toBe(
+      "Expected activity: Rarely: it would not have fired in recent history. Some older documents could not be read, so this is a rough guess. Needs your approval: how often it would fire is unknown, because 1 older document revision could not be read and this watch's shape does not bound what it would add.",
+    );
+    expect(
+      firingEstimateReview({
+        ...unlimited,
+        perDay: 24,
+        basis: "firings",
+        requiresOwnerApproval: true,
+      }),
+    ).toBe(
+      "Expected activity: About 24 a day, judging by recent history. Needs your approval: it would fire more often than the automatic approval limit.",
     );
     expect(
       firingEstimateReview({

@@ -302,7 +302,8 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
     fun answerTask(answer: WatchTaskAnswer) {
         val current = state.value
         if (current.taskActions == null || current.taskAnswering != null || current.resolving) return
-        val watchId = current.detail?.deliverTo?.watchId ?: return
+        val waiting = current.detail?.deliverTo ?: return
+        val watchId = waiting.watchId
         val captured = session.session ?: return
         if (loadedSession !== captured) {
             load()
@@ -315,7 +316,7 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
                 answer = {
                     when (answer) {
                         WatchTaskAnswer.CONFIRM -> captured.watches.confirmTask(watchId, stepUpBrowser::confirm)
-                        WatchTaskAnswer.REMOVE -> captured.watches.removeTask(watchId)
+                        WatchTaskAnswer.REMOVE -> captured.watches.removeTask(watchId, waiting.hookId)
                     }
                 },
                 reload = {

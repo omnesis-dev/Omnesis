@@ -544,7 +544,7 @@ describe("historical bodies a replay could not read", () => {
     const stateless = {
       nodes: [
         { id: "mail", type: "source.document_event" },
-        { id: "check", type: "llm", mode: "judge" },
+        { id: "shape", type: "stateless.transform" },
       ],
     };
     expect(perReadCeiling(stateless as never)).toBe(3);
@@ -553,10 +553,13 @@ describe("historical bodies a replay could not read", () => {
         nodes: [...stateless.nodes, { id: "count", type: "stateful.threshold" }],
       } as never),
     ).toBeNull();
-    expect(
-      perReadCeiling({
-        nodes: [{ id: "check", type: "llm", mode: "judge", on_collision: "spawn" }],
-      } as never),
-    ).toBeNull();
+    // A model-judged node's instances can outlive the event, with or without
+    // a collision policy or deadline.
+    for (const check of [
+      { id: "check", type: "llm", mode: "judge" },
+      { id: "check", type: "llm", mode: "judge", on_collision: "spawn" },
+    ]) {
+      expect(perReadCeiling({ nodes: [...stateless.nodes, check] } as never)).toBeNull();
+    }
   });
 });

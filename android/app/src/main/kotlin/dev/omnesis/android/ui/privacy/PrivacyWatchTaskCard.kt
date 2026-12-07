@@ -71,8 +71,8 @@ enum class WatchTaskAnswer { CONFIRM, REMOVE }
 /** How an answer to a waiting Claude task ended. */
 internal sealed interface WatchTaskOutcome {
     /**
-     * The gateway took it, or no task waits any more (a 404, or a re-read showing it settled
-     * elsewhere). [latest] is the re-read, when it succeeded; [taken] says the gateway took this
+     * The gateway took it, or no task waits any more (a 404, a 409 `TASK_NOT_AWAITING`, or a
+     * re-read showing it settled elsewhere). [latest] is the re-read, when it succeeded; [taken] says the gateway took this
      * answer itself.
      */
     data class Settled(val latest: PrivacySubscriptionApprovalDetail?, val taken: Boolean) : WatchTaskOutcome
@@ -108,10 +108,15 @@ internal suspend fun answerWatchTaskAndReconcile(
     return when {
         failure == null -> WatchTaskOutcome.Settled(latest, taken = true)
         failure is GatewayException.NotFound -> WatchTaskOutcome.Settled(latest, taken = false)
+        failure is GatewayException.ServerError && failure.code == TASK_NOT_AWAITING ->
+            WatchTaskOutcome.Settled(latest, taken = false)
         latest != null && latest.deliverTo?.awaitingOwner != true -> WatchTaskOutcome.Settled(latest, taken = false)
         else -> WatchTaskOutcome.Failed(failure, latest)
     }
 }
+
+/** The 409 code for a removal whose named task no longer waits: it was confirmed or replaced. */
+private const val TASK_NOT_AWAITING = "TASK_NOT_AWAITING"
 
 /**
  * The request as it stands after the gateway took [answer] without a re-read to show it: a

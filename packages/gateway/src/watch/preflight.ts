@@ -551,7 +551,8 @@ export async function preflight(
 
 /**
  * Node types whose decision on one event never depends on an earlier event.
- * An `llm` node qualifies only without instances that outlive the event.
+ * An `llm` node is not one: its instances can outlive the event that made
+ * them, so a watch with one is treated as keeping state.
  */
 const PER_EVENT_NODE_TYPES: ReadonlySet<WatchNode["type"]> = new Set([
   "source.document_event",
@@ -574,11 +575,7 @@ const PER_EVENT_NODE_TYPES: ReadonlySet<WatchNode["type"]> = new Set([
  * bound here.
  */
 export function perReadCeiling(watch: WatchDefinition): number | null {
-  const perEvent = watch.nodes.every(
-    (node) =>
-      PER_EVENT_NODE_TYPES.has(node.type) ||
-      (node.type === "llm" && node.on_collision === undefined && node.deadline === undefined),
-  );
+  const perEvent = watch.nodes.every((node) => PER_EVENT_NODE_TYPES.has(node.type));
   return perEvent ? watch.nodes.length + 1 : null;
 }
 

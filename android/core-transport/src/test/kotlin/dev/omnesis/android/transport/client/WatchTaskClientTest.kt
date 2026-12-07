@@ -159,6 +159,31 @@ class WatchTaskClientTest {
         assertEquals(1, server.requestCount)
     }
 
+    @Test fun `removing names the waiting task the owner saw`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"removed":true}"""))
+
+        client().removeTask("w-northstar", awaitingHookId = "whook_a/b")
+
+        val request = server.takeRequest()
+        assertEquals("$hookPath?awaitingHookId=whook_a%2Fb", request.path)
+        assertEquals("DELETE", request.method)
+    }
+
+    @Test fun `removing a task confirmed meanwhile is a 409 that names why`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(409)
+                .setBody("""{"code":"TASK_NOT_AWAITING","error":"This task no longer waits for you."}"""),
+        )
+
+        try {
+            client().removeTask("w-northstar", awaitingHookId = "whook_a")
+            fail("expected the 409")
+        } catch (error: GatewayException.ServerError) {
+            assertEquals(409, error.status)
+            assertEquals("TASK_NOT_AWAITING", error.code)
+        }
+    }
+
     @Test fun `removing a hook that is gone is a 404`() = runTest {
         server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"This watch has no hook."}"""))
 

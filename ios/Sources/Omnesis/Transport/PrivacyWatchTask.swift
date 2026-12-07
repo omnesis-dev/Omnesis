@@ -14,6 +14,9 @@ public struct PrivacyWatchTaskDestination: Decodable, Equatable, Sendable {
     public let watchId: String
     /// The task's trigger id, as Claude shows it.
     public let triggerId: String
+    /// The watch hook that is this task, which removing it names so a task
+    /// confirmed meanwhile stays; nil from a gateway that predates it.
+    public let hookId: String?
     /// Whether it still waits for the owner to confirm it.
     public let awaitingOwner: Bool
     /// The connection allowed to ask about the watch's firings.
@@ -24,19 +27,21 @@ public struct PrivacyWatchTaskDestination: Decodable, Equatable, Sendable {
     public init(
         watchId: String,
         triggerId: String,
+        hookId: String? = nil,
         awaitingOwner: Bool,
         askGrantId: String?,
         askConnectionName: String?
     ) {
         self.watchId = watchId
         self.triggerId = triggerId
+        self.hookId = hookId
         self.awaitingOwner = awaitingOwner
         self.askGrantId = askGrantId
         self.askConnectionName = askConnectionName
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, watchId, triggerId, awaitingOwner, askGrantId, askConnectionName
+        case kind, watchId, triggerId, hookId, awaitingOwner, askGrantId, askConnectionName
     }
 
     public init(from decoder: Decoder) throws {
@@ -50,6 +55,7 @@ public struct PrivacyWatchTaskDestination: Decodable, Equatable, Sendable {
         }
         watchId = try container.decode(String.self, forKey: .watchId)
         triggerId = try container.decode(String.self, forKey: .triggerId)
+        hookId = try? container.decodeIfPresent(String.self, forKey: .hookId)
         awaitingOwner = try container.decode(Bool.self, forKey: .awaitingOwner)
         askGrantId = try container.decodeIfPresent(String.self, forKey: .askGrantId)
         askConnectionName = try container.decodeIfPresent(String.self, forKey: .askConnectionName)
@@ -124,7 +130,8 @@ func watchTaskActionsOffered(
     task: PrivacyWatchTaskDestination?,
     requestStatus: String,
     capabilities: GatewayCapabilities?
-) -> Bool {
+)
+    -> Bool {
     guard let task, task.awaitingOwner, requestStatus != "pending" else { return false }
     return capabilities?.supportsWatchTaskConfirm ?? false
 }
@@ -136,6 +143,9 @@ func watchTaskActionFailure(_ error: Error?) -> String? {
     if (error as? GatewayStepUpError) == .cancelled { return nil }
     if let guidance = subscriptionStepUpGuidance(error) { return guidance }
     if case GatewayClient.Error.notFound = error {
+        return String(localized: "This task no longer waits for you.")
+    }
+    if case GatewayClient.Error.serverError(let status, _) = error, status == 409 {
         return String(localized: "This task no longer waits for you.")
     }
     return String(localized: "Your decision could not be saved. Refresh and try again.")
@@ -172,9 +182,16 @@ extension WatchesClient {
     /// `DELETE /admin/watch/watches/:id/hook` — remove the watch's Claude
     /// task, which is how the owner declines one an agent supplied. Removing
     /// only narrows what the watch delivers, so it never asks for a passkey.
-    /// 404 when the watch has none.
-    public func removeWatchTask(watchId: String) async throws {
-        let path = "/admin/watch/watches/\(percentEncode(watchId))/hook"
+    ///
+    /// `awaitingHookId` names the waiting task the owner saw, so a task
+    /// confirmed meanwhile stays (409); nil, from a gateway that does not show
+    /// it, removes whatever hook the watch has. 404 when the watch has none.
+    public func removeWatchTask(watchId: String, awaitingHookId: String? = nil) async throws {
+        var path = "/admin/watch/watches/\(percentEncode(watchId))/hook"
+        if let awaitingHookId,
+           let encoded = awaitingHookId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            path += "?awaitingHookId=\(encoded)"
+        }
         _ = try await dispatch(method: "DELETE", path: path)
     }
 }

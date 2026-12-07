@@ -103,14 +103,14 @@ struct PrivacyWatchTaskSection: View {
         .padding(.top, Theme.Spacing.xs)
         .disabled(actions.busy != nil)
         .confirmationDialog(
-            "Remove this task?",
+            "Remove this Claude task?",
             isPresented: $confirmingRemoval,
             titleVisibility: .visible
         ) {
             Button("Remove task", role: .destructive) { onAction(.remove) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(LocalizedStringKey("Its firings take the watch's other routes again."))
+            Text(LocalizedStringKey("The watch keeps running, but its firings no longer reach this task."))
         }
     }
 }

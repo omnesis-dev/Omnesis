@@ -231,16 +231,6 @@
         }
       }
     },
-    "Its firings take the watch's other routes again.": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le sue attivazioni useranno di nuovo le altre rotte del Watch."
-          }
-        }
-      }
-    },
     "Keep current": {
       "localizations": {
         "it": {
@@ -461,12 +451,12 @@
         }
       }
     },
-    "Remove this task?": {
+    "Remove this Claude task?": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rimuovere questa attività?"
+            "value": "Rimuovere questa attività Claude?"
           }
         }
       }
@@ -557,6 +547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nel frattempo l'agente ha chiesto un'altra modifica. Questa è quella in attesa ora."
+          }
+        }
+      }
+    },
+    "The watch keeps running, but its firings no longer reach this task.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il Watch resta attivo, ma le sue attivazioni non raggiungono più questa attività."
           }
         }
       }

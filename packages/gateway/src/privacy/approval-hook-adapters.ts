@@ -41,20 +41,27 @@ function formatRate(perDay: number): string {
   return new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(perDay);
 }
 
-/** Why a watch's firing estimate keeps it from being approved automatically. */
+/**
+ * Why a watch's firing estimate keeps it from being approved automatically.
+ * Unreadable revisions are the reason unless the estimate alone is over a
+ * known limit: an estimate without its limit says only that one of the two
+ * was over, and the ceiling, never below the estimate, covers both.
+ */
 function ownerReason(estimate: FiringEstimate): string {
   const limit =
     estimate.autoApprovedPerDay === undefined
       ? "the automatic approval limit"
       : `the automatic approval limit of ${formatRate(estimate.autoApprovedPerDay)} a day`;
   if (estimate.perDay === null) return "how often it would fire is unknown.";
-  if (estimate.autoApprovedPerDay === undefined || estimate.perDay > estimate.autoApprovedPerDay)
-    return `it would fire more often than ${limit}.`;
   const unreadable = estimate.unavailableRevisions ?? 0;
-  const revisions = `${unreadable} older document revision${unreadable === 1 ? "" : "s"}`;
+  const overByRate =
+    estimate.autoApprovedPerDay !== undefined && estimate.perDay > estimate.autoApprovedPerDay;
+  if (overByRate || unreadable === 0) return `it would fire more often than ${limit}.`;
+  const one = unreadable === 1;
+  const revisions = one ? "1 older document revision" : `${unreadable} older document revisions`;
   return estimate.ceilingPerDay === undefined
-    ? `how often it would fire is unknown, because ${revisions} could not be read and this watch's shape does not bound what they would add.`
-    : `${revisions} could not be read; had they all matched, it could fire about ${formatRate(estimate.ceilingPerDay)} a day, more than ${limit}.`;
+    ? `how often it would fire is unknown, because ${revisions} could not be read and this watch's shape does not bound what ${one ? "it" : "they"} would add.`
+    : `${revisions} could not be read; had ${one ? "it" : "they all"} matched, it could fire about ${formatRate(estimate.ceilingPerDay)} a day, more than ${limit}.`;
 }
 
 /**

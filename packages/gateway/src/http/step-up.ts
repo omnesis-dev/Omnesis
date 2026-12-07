@@ -104,9 +104,11 @@ export const ownPushClaimToken = (body: unknown, c: Context<AppEnv>): boolean =>
  * always, and for an app only when it says it can run the ceremony, because
  * apps released before this guard approve watches with the same request and
  * have no way to answer a 428; they would lose watch approvals on every
- * relayed or automatically joined phone. Approving a change of a watch's
- * instructions and confirming an agent's task on a watch have no such
- * exemption: apps decide those only through the step-up ceremony.
+ * relayed or automatically joined phone. The exemption covers that request
+ * in full, so approving a watch request with `confirmTask` confirms the
+ * agent's task under it too. Approving a change of a watch's instructions and
+ * confirming a task on its own (`POST /admin/watch/watches/:id/hook/confirm`)
+ * have no exemption: apps decide those only through the step-up ceremony.
  * The header is the client's own word, so for app requests the guard binds
  * honest apps, not a hostile device — the same standing as Answer approvals,
  * which no app steps up for. Once those releases are out of use the exemption

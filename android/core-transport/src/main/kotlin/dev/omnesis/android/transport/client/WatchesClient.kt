@@ -19,7 +19,6 @@ import dev.omnesis.android.transport.http.GatewayStepUp
 import dev.omnesis.android.transport.http.JSON_MEDIA
 import dev.omnesis.android.transport.http.StepUpConfirm
 import dev.omnesis.android.transport.http.decodeBody
-import dev.omnesis.android.transport.http.deleteSegments
 import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.getPrivateJson
 import kotlinx.serialization.Serializable
@@ -174,9 +173,17 @@ class WatchesClient(private val http: GatewayHttp) {
      * `DELETE /admin/watch/watches/:id/hook` — remove the watch's delivery address, which is how
      * the owner declines a Claude task an agent supplied. Removing only narrows what a watch
      * delivers, so it never asks for a passkey. A 404 means the watch has no hook any more.
+     *
+     * [awaitingHookId] names the waiting task the owner saw, so a task confirmed meanwhile stays
+     * (409 `TASK_NOT_AWAITING`); null, from a gateway that does not show it, removes whatever hook
+     * the watch has.
      */
-    suspend fun removeTask(watchId: String) {
-        http.deleteSegments(listOf("admin", "watch", "watches", watchId, "hook"))
+    suspend fun removeTask(watchId: String, awaitingHookId: String? = null) {
+        val url = http.urlForSegments(
+            listOf("admin", "watch", "watches", watchId, "hook"),
+            awaitingHookId?.let { mapOf("awaitingHookId" to it) } ?: emptyMap(),
+        )
+        http.execute(http.newRequest(url).delete().build())
     }
 
     /** `GET /admin/watch/pending-decisions` — how many decisions wait across Watches. */

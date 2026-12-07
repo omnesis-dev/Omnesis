@@ -2127,6 +2127,7 @@ describe("a watch delivered to a Claude task", () => {
       kind: "claude_task",
       watchId: view.watchId,
       triggerId: "trig_01ConnTask",
+      hookId: expect.stringMatching(/^whook_/),
       awaitingOwner: true,
       askGrantId: "grant-maya",
       askConnectionName: "Maya's assistant",

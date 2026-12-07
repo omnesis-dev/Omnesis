@@ -331,7 +331,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
             case .confirm:
                 try await client.confirmWatchTask(watchId: task.watchId, stepUp: StepUpSystemBrowser.confirm)
             case .remove:
-                try await client.removeWatchTask(watchId: task.watchId)
+                try await client.removeWatchTask(watchId: task.watchId, awaitingHookId: task.hookId)
             }
         } catch is CancellationError {
             taskBusy = nil

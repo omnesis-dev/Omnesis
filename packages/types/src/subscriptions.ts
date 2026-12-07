@@ -327,6 +327,12 @@ export interface SubscriptionApprovalDestination {
   watchId: string;
   /** The task's trigger id, as Claude shows it. */
   triggerId: string;
+  /**
+   * The watch hook that is this task, which removing it names
+   * (`DELETE /admin/watch/watches/:id/hook?awaitingHookId=`) so a task
+   * confirmed meanwhile stays. Absent from gateways that predate it.
+   */
+  hookId?: string;
   /** Whether it still waits for the owner to confirm it. */
   awaitingOwner: boolean;
   /** The connection allowed to ask Omnesis about the watch's firings. */

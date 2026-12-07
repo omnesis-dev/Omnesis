@@ -89,6 +89,12 @@ class PrivacyWatchTaskAnswerTest {
             WatchTaskOutcome.Settled(removedElsewhere, taken = false),
             answerWatchTaskAndReconcile(answer = { throw GatewayException.NotFound() }, reload = { removedElsewhere }),
         )
+        // A Remove that raced a confirmation leaves the confirmed task, even without a re-read.
+        val raced = GatewayException.ServerError(409, "This task no longer waits for you.", "TASK_NOT_AWAITING")
+        assertEquals(
+            WatchTaskOutcome.Settled(null, taken = false),
+            answerWatchTaskAndReconcile(answer = { throw raced }, reload = { throw IOException("offline") }),
+        )
         // A lost response whose re-read shows the task confirmed is not offered again.
         val confirmed = approved.copy(deliverTo = task.copy(awaitingOwner = false))
         assertEquals(

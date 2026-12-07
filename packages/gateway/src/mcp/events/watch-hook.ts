@@ -550,6 +550,7 @@ export function watchHookApprovalDestination(
     kind: "claude_task",
     watchId,
     triggerId: hook.triggerId,
+    hookId: hook.id,
     awaitingOwner: hook.awaitingOwner,
     askGrantId: hook.askGrantId,
     askConnectionName:

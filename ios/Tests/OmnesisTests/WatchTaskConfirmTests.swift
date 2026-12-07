@@ -162,6 +162,27 @@ final class WatchTaskConfirmTests: XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField: "X-Omnesis-App-Step-Up"))
     }
 
+    func testRemovingNamesTheWaitingTaskTheOwnerSaw() async throws {
+        let http = SafariScriptedHTTP([(200, #"{"removed":true}"#)])
+        try await client(http).removeWatchTask(watchId: "watch-invoices", awaitingHookId: "whook_a/b")
+        let request = try XCTUnwrap(http.requests.first)
+        XCTAssertEqual(request.url?.path, hookPath)
+        XCTAssertEqual(request.url?.query, "awaitingHookId=whook%5Fa%2Fb")
+        XCTAssertEqual(request.httpMethod, "DELETE")
+    }
+
+    func testATaskConfirmedMeanwhileIsNotRemovedAndSaysSo() async throws {
+        let http = SafariScriptedHTTP([
+            (409, #"{"code":"TASK_NOT_AWAITING","error":"This task no longer waits for you."}"#),
+        ])
+        do {
+            try await client(http).removeWatchTask(watchId: "watch-invoices", awaitingHookId: "whook_a")
+            XCTFail("expected the conflict")
+        } catch {
+            XCTAssertEqual(watchTaskActionFailure(error), "This task no longer waits for you.")
+        }
+    }
+
     func testATaskThatNoLongerWaitsSaysSo() async throws {
         let http = SafariScriptedHTTP([(404, #"{"error":"This watch has no hook."}"#)])
         do {
