@@ -36,6 +36,7 @@ const launch = z
 function complete(nonce: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Omnesis account</title><link rel="stylesheet" href="/_relay/account/style.css"></head><body><main>${brand}<h1>You're all set</h1><p>Go back to your gateway. It will finish connecting to your Omnesis account on its own. You can close this page.</p></main><script nonce="${nonce}">if(location.hash===${JSON.stringify(SIGNUP_WINDOW_MARKER.fragment)}){history.replaceState(null,"",location.pathname);window.close()}</script></body></html>`;
 }
+
 const refusal = JSON.stringify({
   reason: "signup-closed",
   message: "This relay is not accepting new gateways.",
@@ -52,6 +53,11 @@ export class GatewaySignupHttp {
       admission: LoginAdmission;
       ownerAdmission: LoginAdmission;
       authenticateOwner(req: IncomingMessage): Promise<AccountBrowserOwner>;
+      /**
+       * False where the operator chose no sign-up policy: such a relay starts no sign-up from a
+       * gateway, and says nothing about who may create an account.
+       */
+      served?: boolean;
     },
   ) {}
 
@@ -69,7 +75,7 @@ export class GatewaySignupHttp {
       // Public: whether accounts need approval and where to ask, so a gateway can say so up front.
       if (req.method !== "GET") throw new RelayError(405, "Method not allowed");
       if (url.search) throw new RelayError(400, "Invalid signup access request");
-      const access = this.options.signup.access();
+      const access = this.options.served === false ? undefined : this.options.signup.access();
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(access ? { signup: access } : {}));
       return true;
@@ -91,7 +97,7 @@ export class GatewaySignupHttp {
         return true;
       }, req);
     }
-    if (!this.options.signup.enabled()) {
+    if (this.options.served === false) {
       req.resume();
       res.writeHead(403, { "content-type": "application/json" });
       res.end(refusal);

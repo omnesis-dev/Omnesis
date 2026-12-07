@@ -75,6 +75,11 @@ export function installAccountUI() {
     "Omnesis accounts are invite-only for now. Creating one needs an invite link.",
     "If you have one, start again from your gateway and paste it there. Otherwise, sign in to an account you already have.",
   ];
+  // Said wherever creating an account would be offered while this relay creates none.
+  const signupClosed =
+    "Omnesis accounts are closed for now. Check omnesis.dev for news on when they'll reopen.";
+  const signupClosedNext =
+    "If you already have an Omnesis account, sign in to it to connect your gateway.";
   const inviteUnusable =
     "This invite can't create an account any more: it has expired or was already used. Ask for a new invite, then start again from your gateway.";
   const signInFailed = "Sign-in did not complete. Please try again.";
@@ -180,9 +185,11 @@ export function installAccountUI() {
           "This request could not be completed. Sign in again or try another sign-in method.",
         );
         error.status = response.status;
-        // The relay names a refused invite, which the page says in place of the generic failure.
+        // The relay names a refused invite, or sign-up closed meanwhile, which the page says in
+        // place of the generic failure.
         if (typeof reason === "string" && reason.startsWith("invite-"))
           error.name = "InviteUnusable";
+        if (reason === "signup-closed") error.name = "SignupClosed";
         throw error;
       }
       return response.json();
@@ -202,6 +209,17 @@ export function installAccountUI() {
       const element = document.createElement(tag);
       element.textContent = text;
       return element;
+    },
+    /** That no account can be created here for now, with a link to where news of it is posted. */
+    closedNote() {
+      const note = ui.node("p", "Omnesis accounts are closed for now. Check ");
+      const link = ui.node("a", "omnesis.dev");
+      link.href = "https://omnesis.dev";
+      // A new tab, so this page and the sign-in it holds stay where they are.
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      note.append(link, " for news on when they'll reopen.");
+      return note;
     },
     button(text, action, secondary = false, parent = root) {
       const element = ui.node("button", text);
@@ -244,9 +262,11 @@ export function installAccountUI() {
                 ? `${unknownPasskey} ${current.googleAvailable ? "Choose another passkey, or continue with Google." : "Choose another passkey."}`
                 : error?.name === "InviteUnusable"
                   ? inviteUnusable
-                  : error?.name === "NotAllowedError" || error?.name === "AbortError"
-                    ? "No passkey was used. The request may have been cancelled, timed out, or no matching passkey was available. Try again, or sign in with Google to add a passkey."
-                    : failure;
+                  : error?.name === "SignupClosed"
+                    ? `${signupClosed} ${signupClosedNext}`
+                    : error?.name === "NotAllowedError" || error?.name === "AbortError"
+                      ? "No passkey was used. The request may have been cancelled, timed out, or no matching passkey was available. Try again, or sign in with Google to add a passkey."
+                      : failure;
       } finally {
         busy = false;
         for (const element of root.querySelectorAll("button"))
@@ -732,6 +752,16 @@ export function installAccountUI() {
       await ui.refresh();
     },
     denied(denied) {
+      if (denied.signupClosed) {
+        root.append(
+          ui.closedNote(),
+          ui.node(
+            "p",
+            "If you already have an Omnesis account, start again from your gateway and sign in to it.",
+          ),
+        );
+        return;
+      }
       if (denied.inviteRequired) {
         root.append(...inviteNeeded.map((line) => ui.node("p", line)));
         return;
@@ -779,6 +809,11 @@ export function installAccountUI() {
           ui.node("p", "Only continue if you started this on that machine and the code matches."),
         );
       }
+      if (creating && pending.signupClosed) {
+        root.append(ui.closedNote(), ui.node("p", signupClosedNext));
+        ui.button("I already have an account", () => ui.setIntent("existing"));
+        return;
+      }
       if (creating && pending.canCreate === false) {
         root.append(...inviteNeeded.map((line) => ui.node("p", line)));
         ui.button("I already have an account", () => ui.setIntent("existing"));
@@ -793,7 +828,8 @@ export function installAccountUI() {
       if (!signedIn) {
         root.append(ui.node("p", sole ? sole.signIn : copy.signIn));
         ui.signInChoices(session, only);
-        if (pending.intent)
+        // While this relay creates no accounts, signing in is the only way on.
+        if (pending.intent && !pending.signupClosed)
           ui.button("Create an account instead", () => ui.setIntent("create"), true);
         return;
       }
@@ -1337,9 +1373,11 @@ export function installAccountUI() {
     if (query.get("failed") === "again") ui.say(googleAgain);
     if (query.get("failed") === "invite") alert.textContent = inviteUnusable;
     if (query.get("failed") === "no-account")
-      alert.textContent = current.pending?.intent
-        ? `${noAccount} You can create one below.`
-        : `${noAccount} Create one from your gateway: open its portal, then Settings and Omnesis account.`;
+      alert.textContent = current.pending?.signupClosed
+        ? `${noAccount} ${signupClosed}`
+        : current.pending?.intent
+          ? `${noAccount} You can create one below.`
+          : `${noAccount} Create one from your gateway: open its portal, then Settings and Omnesis account.`;
     const linked = query.get("linked") === "google",
       thens = query.getAll("then"),
       endorsed = query.getAll("endorse");
@@ -1439,12 +1477,21 @@ export function installConnectUI() {
 /**
  * The invite page: says whether the invite in the link still works, and lets the person copy it
  * or the command that connects with it, each with the copy button beside it. A link with no
- * invite in it shows only that.
+ * invite in it shows only that. The page as served describes an invite-only relay; once the relay
+ * says anyone may create an account, the page says the invite isn't needed and how to create one
+ * without it, and while the relay creates none, it says so and offers nothing to use.
  */
 export function installInviteUI() {
   const missing = document.getElementById("invite-missing");
   const found = document.getElementById("invite-found");
+  const heading = document.getElementById("invite-heading");
   const status = document.getElementById("invite-status");
+  const about = document.getElementById("invite-about");
+  const closedNote = document.getElementById("invite-closed");
+  const use = document.getElementById("invite-use");
+  const useHeading = document.getElementById("invite-use-heading");
+  const step = document.getElementById("invite-step");
+  const row = document.getElementById("invite-row");
   const value = document.getElementById("invite-value");
   const copy = document.getElementById("invite-copy");
   const command = document.getElementById("invite-command");
@@ -1457,6 +1504,49 @@ export function installInviteUI() {
     invalid: "This invite isn't valid. Check that you copied the whole link.",
     expired: "This invite has expired. Ask for a new one.",
     used: "This invite was already used to create an account. Ask for a new one.",
+  };
+  // The words of each part of the page, by who may create an account on this relay.
+  const copyFor = {
+    invite: {
+      heading: "You're invited to Omnesis",
+      about:
+        "Omnesis accounts are invite-only for now. This invite creates one account, which connects your Omnesis gateway so your devices can reach it from anywhere.",
+      useHeading: "Use it",
+      step: "Paste this invite there and connect.",
+    },
+    open: {
+      heading: "Omnesis accounts are open",
+      about:
+        "Anyone can create an Omnesis account now, so you don't need this invite. An account connects your Omnesis gateway so your devices can reach it from anywhere.",
+      useHeading: "Create your account",
+      step: "Choose Create an account and connect.",
+    },
+  };
+  // `invite` until the relay says otherwise, which is what the page describes as served.
+  let policy = "invite";
+  const commandFor = () =>
+    policy === "open"
+      ? "omnesis cloud connect --new"
+      : // Single-quoted for the shell, with any quote in the link closed, escaped and reopened.
+        `omnesis cloud connect --invite '${window.location.href.replaceAll("'", "'\\''")}'`;
+  const apply = () => {
+    const closed = policy === "closed";
+    closedNote.hidden = !closed;
+    about.hidden = closed;
+    use.hidden = closed;
+    if (closed) {
+      heading.textContent = "Omnesis accounts are closed for now";
+      say("");
+      return;
+    }
+    const words = copyFor[policy];
+    heading.textContent = words.heading;
+    about.textContent = words.about;
+    useHeading.textContent = words.useHeading;
+    step.textContent = words.step;
+    row.hidden = policy === "open";
+    if (policy === "open") say("");
+    if (command.textContent) command.textContent = commandFor();
   };
   // Each button says what it copies; for a moment after copying it shows a check and says so.
   const label = (button, text) => {
@@ -1507,10 +1597,14 @@ export function installInviteUI() {
       return;
     }
     value.textContent = window.location.href;
-    // Single-quoted for the shell, with any quote in the link closed, escaped and reopened.
-    command.textContent = `omnesis cloud connect --invite '${window.location.href.replaceAll("'", "'\\''")}'`;
+    command.textContent = commandFor();
     copy.hidden = false;
     commandCopy.hidden = false;
+    // Where anyone may create an account, or nobody can, there is no invite to check.
+    if (policy !== "invite") {
+      apply();
+      return;
+    }
     say("Checking your invite…");
     fetch("/_relay/v3/signup/invite", {
       method: "POST",
@@ -1522,8 +1616,11 @@ export function installInviteUI() {
       .then(async (response) => {
         if (!response.ok) throw new Error();
         const result = await response.json();
-        if (attempt !== latest) return;
-        if (result.status === "valid") {
+        if (attempt !== latest || policy === "open") return;
+        if (result.status === "closed") {
+          policy = "closed";
+          apply();
+        } else if (result.status === "valid") {
           const until = new Date(result.expiresAt * 1000).toLocaleDateString(undefined, {
             dateStyle: "long",
           });
@@ -1531,10 +1628,22 @@ export function installInviteUI() {
         } else say(messages[result.status] ?? messages.invalid);
       })
       .catch(() => {
-        if (attempt === latest)
+        if (attempt === latest && policy === "invite")
           say("We couldn't check this invite right now. You can still use it.");
       });
   };
   window.addEventListener("hashchange", check);
   check();
+  // Who may create an account now. Unanswered, the page stays as it was served.
+  fetch("/_relay/v3/signup/access", { credentials: "omit", redirect: "error" })
+    .then(async (response) => {
+      if (!response.ok) return;
+      const signup = (await response.json())?.signup;
+      const next =
+        signup?.closed === true ? "closed" : signup?.inviteOnly === true ? "invite" : "open";
+      if (next === policy) return;
+      policy = next;
+      apply();
+    })
+    .catch(() => {});
 }

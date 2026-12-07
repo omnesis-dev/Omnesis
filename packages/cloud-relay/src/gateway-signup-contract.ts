@@ -93,14 +93,17 @@ export const gatewaySignupLinked = z
 export type GatewaySignupDenialReason = z.infer<typeof gatewaySignupDenialReason>;
 
 /**
- * Public and unauthenticated: `{ signup: GatewaySignupAccess }` on an invite-only relay, `{}`
- * otherwise. A separate path, so gateways that read `/_relay/v2/config` strictly keep working.
+ * Public and unauthenticated: `{ signup: GatewaySignupAccess }` on a relay where a new account
+ * needs an invite or none can be created for now, `{}` where anyone may create one. A separate
+ * path, so gateways that read `/_relay/v2/config` strictly keep working. Signing in to an account
+ * that already exists is never affected.
  */
 export const GATEWAY_SIGNUP_ACCESS_PATH = `${GATEWAY_SIGNUP_PATH}/access`;
-export interface GatewaySignupAccess {
+export type GatewaySignupAccess =
   /** New accounts here need an invite. */
-  inviteOnly: true;
-}
+  | { inviteOnly: true }
+  /** This relay creates no accounts for now. Gateways that predate it ignore it. */
+  | { closed: true };
 
 /**
  * Public: whether an invite can still create an account here. Gateways ask before they start
@@ -110,18 +113,17 @@ export const GATEWAY_SIGNUP_INVITE_PATH = `${GATEWAY_SIGNUP_PATH}/invite`;
 export const gatewaySignupInviteCheck = z.object({ invite: z.string().min(1).max(2048) }).strict();
 export const gatewaySignupInviteStatus = z.discriminatedUnion("status", [
   z.object({ status: z.literal("valid"), expiresAt: seconds }).strict(),
-  z.object({ status: z.enum(["invalid", "expired", "used"]) }).strict(),
+  /** `closed`: this relay creates no accounts for now, with or without an invite. */
+  z.object({ status: z.enum(["invalid", "expired", "used", "closed"]) }).strict(),
 ]);
 export type GatewaySignupInviteStatus = z.infer<typeof gatewaySignupInviteStatus>;
 /** The gateway's reading of the relay's answer. Fields it does not know are ignored. */
 export function gatewaySignupAccess(value: unknown): GatewaySignupAccess | undefined {
   const signup = value && typeof value === "object" && "signup" in value ? value.signup : undefined;
-  return signup &&
-    typeof signup === "object" &&
-    "inviteOnly" in signup &&
-    signup.inviteOnly === true
-    ? { inviteOnly: true }
-    : undefined;
+  if (!signup || typeof signup !== "object") return undefined;
+  if ("closed" in signup && signup.closed === true) return { closed: true };
+  if ("inviteOnly" in signup && signup.inviteOnly === true) return { inviteOnly: true };
+  return undefined;
 }
 
 /** The owner key signs the exact request, so a relay cannot reuse it for another gateway or nonce. */

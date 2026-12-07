@@ -31,6 +31,7 @@ import {
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { join } from "node:path";
@@ -197,6 +198,12 @@ export interface WorldOptions {
   google?: boolean;
   /** More relay settings, applied last (for example lower per-client sign-in limits). */
   extraEnv?: NodeJS.ProcessEnv;
+  /**
+   * A stand-in for Cloudflare Flagship's API on loopback, whose `signup-policy` flag then decides
+   * the relay's sign-up policy; `signupPolicy` is the fallback before the relay first reads it.
+   * The relay is given this world's invite key too, as a flag requires.
+   */
+  signupFlagApi?: string;
   /** Also serve the relay's metrics, on a port the world chooses (`metricsPort`). */
   metrics?: boolean;
   /**
@@ -425,8 +432,11 @@ export class EnrollmentWorld {
         OMNESIS_CLOUD_RELAY_MAX_CONCURRENT_GATEWAY_LOGINS_PER_CLIENT: "32",
         OMNESIS_CLOUD_RELAY_MAX_STREAMS_PER_CLIENT: "256",
         OMNESIS_CLOUD_RELAY_MAX_STREAMS_PER_CLIENT_PER_GATEWAY: "16",
-        ...(this.options.signupPolicy === "invite"
+        ...(this.options.signupPolicy === "invite" || this.options.signupFlagApi
           ? { OMNESIS_CLOUD_RELAY_INVITE_KEYS: invitePublicKeyValue(this.inviteKey.publicKey) }
+          : {}),
+        ...(this.options.signupFlagApi
+          ? { OMNESIS_CLOUD_RELAY_SIGNUP_FLAGSHIP_FILE: this.signupFlagFile() }
           : {}),
         ...this.googleEnv(),
         ...(this.google
@@ -476,6 +486,22 @@ export class EnrollmentWorld {
     } finally {
       clearTimeout(readyTimer);
     }
+  }
+
+  /** The private file naming the stand-in flag, written for each relay start. */
+  private signupFlagFile(): string {
+    const file = join(this.directory, "signup-flag.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        accountId: "0123456789abcdef0123456789abcdef",
+        appId: "00000000-0000-4000-8000-00000000f1a9",
+        token: "fictional-flag-evaluate-token",
+        apiBase: this.options.signupFlagApi,
+      }),
+      { mode: 0o600 },
+    );
+    return file;
   }
 
   relayLog(): string {

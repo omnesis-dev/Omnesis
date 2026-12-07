@@ -363,7 +363,7 @@ class GatewayPairingApprovalControllerTest {
             policies += policy
             return dev.omnesis.android.transport.dto.CloudRelayStatus(enabled = true)
         }
-        override suspend fun cloudRelayStatus() = error("unused")
+        override suspend fun cloudRelayStatus(signup: Boolean) = error("unused")
         override suspend fun connectCloudRelay(intent: String) = error("unused")
         override suspend fun cancelCloudRelayConnect() = error("unused")
         override suspend fun cloudRelayOperation(operation: String) = error("unused")

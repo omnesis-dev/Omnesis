@@ -7,8 +7,8 @@ import { apiFetch } from "../api.js";
  * One relay management call. No operation reads status; an operation is a POST
  * unless a method is named (the enrollment policy is a PUT). `stepUpAnnounced`: the control
  * already said the passkey comes next, so no note is shown before it. `signup`: a status read
- * for a page that shows how to sign up, which lets the gateway ask the relay whether accounts
- * are invite-only; any other status read never reaches the relay.
+ * for a page that shows how to sign up, which lets the gateway ask the relay whether new accounts
+ * need an invite or are closed for now; any other status read never reaches the relay.
  */
 export async function relayManagement(operation, input, signal, method = "POST", options = {}) {
   const query = !operation && options.signup ? "?signup=1" : "";
@@ -109,6 +109,8 @@ const ERRORS = {
   "invite-invalid": "That invite isn't valid. Check that you pasted the whole invite link.",
   "invite-expired": "That invite has expired. Ask whoever sent it for a new one.",
   "invite-used": "That invite was already used to create an account. Ask for a new one.",
+  "signup-closed":
+    "Omnesis accounts are closed for now. Check omnesis.dev for news on when they'll reopen. If you already have an account, you can still connect this gateway to it.",
   "certificate-setup-failed":
     "The certificate for this gateway's address could not be prepared. The gateway tries again by itself.",
   "certificate-renewal-failed":
@@ -173,6 +175,19 @@ export function dnsVerificationUrl(value) {
 /** Whether the gateway's relay creates new accounts only with an invite. */
 export function relayInviteOnly(status) {
   return status?.signup?.inviteOnly === true;
+}
+
+/** Whether the gateway's relay creates no new accounts for now. Existing accounts still connect. */
+export function relaySignupClosed(status) {
+  return status?.signup?.closed === true;
+}
+
+/**
+ * Whether a connect failure was a refusal to create the account the person chose: a refused
+ * invite, or a relay that creates none for now. Either brings back the choice of account.
+ */
+export function relayCreateRefused(code) {
+  return typeof code === "string" && (/^invite-/.test(code) || code === "signup-closed");
 }
 
 /**

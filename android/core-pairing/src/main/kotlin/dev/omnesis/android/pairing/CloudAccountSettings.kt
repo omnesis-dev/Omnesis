@@ -5,6 +5,8 @@ package dev.omnesis.android.pairing
 
 import dev.omnesis.android.transport.dto.CloudRelayStatus
 import dev.omnesis.android.transport.dto.CloudRelayConnect
+import dev.omnesis.android.transport.dto.RelaySignupAccess
+import dev.omnesis.android.transport.dto.relaySignupAccess
 import dev.omnesis.android.transport.dto.relayEpochMillis
 import kotlinx.serialization.json.JsonElement
 import java.net.URI
@@ -50,6 +52,39 @@ fun cloudAccountPhase(status: CloudRelayStatus): CloudAccountPhase {
         else -> CloudAccountPhase.Reconnecting
     }
 }
+
+/**
+ * Whether connecting failed because the relay would not create the account the person chose:
+ * it creates none for now (`signup-closed`), or the invite was missing or refused (`invite-…`).
+ * Either brings the choice back, as the portal does, rather than a generic failure.
+ */
+fun cloudAccountCreateRefused(code: String?): Boolean = code == "signup-closed" || code?.startsWith("invite-") == true
+
+/**
+ * Who may create an account here, from the gateway's status and a create the gateway just refused
+ * ([refusal], its error code). A refusal says more than a status read before it, and a connect
+ * that failed the same way says the same.
+ */
+fun cloudAccountSignup(status: CloudRelayStatus, refusal: String? = null): RelaySignupAccess {
+    val failed = status.connect?.error.takeIf { status.connect?.state == "failed" }
+    return when {
+        refusal == "signup-closed" || failed == "signup-closed" -> RelaySignupAccess.Closed
+        cloudAccountCreateRefused(refusal) || cloudAccountCreateRefused(failed) ->
+            relaySignupAccess(status).takeIf { it == RelaySignupAccess.Closed } ?: RelaySignupAccess.InviteOnly
+        else -> relaySignupAccess(status)
+    }
+}
+
+/**
+ * Whether the screen offers the ways to connect: before any connect, and after one the relay
+ * refused because it would not create the account.
+ */
+fun cloudAccountChoosing(status: CloudRelayStatus, phase: CloudAccountPhase): Boolean =
+    phase == CloudAccountPhase.NotConnected ||
+        (phase == CloudAccountPhase.Failed && status.connect?.state == "failed" && cloudAccountCreateRefused(status.connect?.error))
+
+/** Whether "Create an Omnesis account" is offered. Where an invite is needed it is pasted in the portal. */
+fun cloudAccountOffersCreate(signup: RelaySignupAccess): Boolean = signup == RelaySignupAccess.Open
 
 /** How often the screen re-reads the status: closely while a connect is under way. */
 fun cloudAccountPollMillis(status: CloudRelayStatus?): Long =

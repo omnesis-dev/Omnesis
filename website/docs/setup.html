@@ -463,19 +463,25 @@
           <code>OMNESIS_CLOUD_RELAY_URL</code> names another one.
         </p>
         <p>
-          Omnesis accounts are invite-only for now. Creating an account needs an invite link;
-          signing in to an account you already have does not. Each invite creates one account and
-          expires. Opening the link in a browser shows whether it still works, and how to use it.
+          The relay decides who may create an account: anyone, only someone with an invite link, or
+          nobody while new accounts are closed. The portal and <code>omnesis cloud connect</code>
+          say which applies before you start, and ask for an invite only when one is needed. Signing
+          in to an account you already have, and connecting another gateway to it, work whichever
+          applies. Each invite creates one account and expires; where anyone may create an account,
+          an invite you hold still works and is not used up. Opening the link in a browser shows
+          what it can do, and how to use it.
         </p>
         <p>
           In the portal, open <strong>Settings → Connectivity → Omnesis account</strong>, or the
           first step of the setup, and choose <strong>Create an account</strong> or
-          <strong>I already have one</strong>. To create one, paste the invite into the
-          <strong>Invite link</strong> field first; the gateway checks it with the relay before
-          anything else and says when it is cut short, not valid, expired or already used.
-          Connecting gets the gateway a certificate for its relay address, from Let's Encrypt unless
-          the gateway is configured with another authority, and so accepts that authority's
-          Subscriber Agreement, which the page links to beside the buttons. Then:
+          <strong>I already have one</strong>. Where creating an account needs an invite, paste it
+          into the <strong>Invite link</strong> field first; the gateway checks it with the relay
+          before anything else and says when it is cut short, not valid, expired or already used.
+          While new accounts are closed, the page says so and offers only
+          <strong>I already have one</strong>. Connecting gets the gateway a certificate for its
+          relay address, from Let's Encrypt unless the gateway is configured with another authority,
+          and so accepts that authority's Subscriber Agreement, which the page links to beside the
+          buttons. Then:
         </p>
         <ol>
           <li>
@@ -527,12 +533,14 @@
         </p>
         <p>
           From a terminal, <code>omnesis cloud connect</code> asks whether you already have an
-          account. Without a terminal, <code>--existing</code> or
-          <code>--invite '&lt;link&gt;'</code> answers it; quote the link, since it contains a
-          <code>#</code>. The command prints the Subscriber Agreement line, the security check's
-          address, the address and code to sign in with, and each step, then the gateway's address,
-          portal and MCP links. <code>--ask-first</code> makes new devices wait for your approval
-          and <code>--automatic</code> keeps the default (see
+          account. Without a terminal, <code>--existing</code> answers it, and
+          <code>--new</code> creates an account; where new accounts need an invite,
+          <code>--invite '&lt;link&gt;'</code> creates one with it instead. Quote the link, since it
+          contains a <code>#</code>. While new accounts are closed, creating one is refused and
+          <code>--existing</code> still works. The command prints the Subscriber Agreement line, the
+          security check's address, the address and code to sign in with, and each step, then the
+          gateway's address, portal and MCP links. <code>--ask-first</code> makes new devices wait
+          for your approval and <code>--automatic</code> keeps the default (see
           <a href="#new-devices">New devices</a>). A gateway already linked to an account is
           refused; unlink it first.
         </p>
@@ -1368,7 +1376,7 @@ omnesis.example.com {
           <strong>Continue</strong> to set up capture.
         </p>
         <p>
-          If you have an Omnesis account, which requires an invite, you can instead choose
+          If you have an Omnesis account, you can instead choose
           <strong>Sign in to Omnesis</strong>. Use Google or a passkey already linked to your
           account and choose your gateway. On a device you already use, approve the browser only if
           its code matches, then confirm the comparison in the extension. Signing in requests access
