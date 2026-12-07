@@ -34,7 +34,10 @@ function Write-Sample {
   $commitLimit = [double] $os.TotalVirtualMemorySize * 1KB
   $commitUsed = $commitLimit - [double] $os.FreeVirtualMemory * 1KB
   $cpu = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
-  $scratch = Get-PSDrive -Name ($env:RUNNER_TEMP ?? 'C:').Substring(0, 1)
+  # Tests write to the profile temporary directory on C: and to the runner's
+  # scratch directory, which may be another volume.
+  $drives = @('C', ($env:RUNNER_TEMP ?? 'C:').Substring(0, 1)) | Select-Object -Unique |
+    ForEach-Object { '{0}: {1}' -f $_, (Format-GiB (Get-PSDrive -Name $_).Free) }
   $processes = Get-Process
   $node = @($processes | Where-Object ProcessName -eq 'node')
   $nodePrivate = ($node | Measure-Object PrivateMemorySize64 -Sum).Sum
@@ -47,11 +50,11 @@ function Write-Sample {
       '{0}#{1} {2}/{3}' -f (Get-ProcessTag $_.ProcessName $commandLines[$_.Id]), $_.Id,
         (Format-GiB $_.PrivateMemorySize64), (Format-GiB $_.WorkingSet64)
     }
-  '{0} ram {1}/{2} GiB avail {3} commit {4}/{5} GiB cpu {6}% scratch {7} GiB free procs {8} node {9} ({10} GiB) | {11}' -f
+  '{0} ram {1}/{2} GiB avail {3} commit {4}/{5} GiB cpu {6}% disk free {7} GiB procs {8} node {9} ({10} GiB) | {11}' -f
     (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'),
     (Format-GiB ($total - $available)), (Format-GiB $total), (Format-GiB $available),
     (Format-GiB $commitUsed), (Format-GiB $commitLimit), [int] $cpu,
-    (Format-GiB $scratch.Free), $processes.Count, $node.Count, (Format-GiB $nodePrivate),
+    ($drives -join ' '), $processes.Count, $node.Count, (Format-GiB $nodePrivate),
     ($largest -join '; ')
 }
 
