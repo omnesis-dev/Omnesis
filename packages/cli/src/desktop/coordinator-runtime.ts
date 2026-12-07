@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
   computerDisplayName,
+  deviceNameHost,
   inspectInstallRootKey,
   readCollectorPairingState,
   tokenFingerprint,
@@ -37,6 +38,7 @@ import { connectDesktopAccount } from "./account-connect.js";
 import { withDesktopPublication, publishDesktopHint } from "./publication.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
 import { readDesktopRemoteProtection } from "./remote-protection.js";
+import { adoptDesktopAppDevice } from "./app-device.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
 
 export interface DesktopSessionTransport {
@@ -66,6 +68,12 @@ export interface CoordinatorDependencies {
   saveToken: typeof writeSecretTextFile;
   protected(profile: DesktopProfile): Promise<boolean>;
   localCollectorDeviceId(profile: DesktopProfile): Promise<string | undefined>;
+  /** Gives the app on a home library its own device and returns its id; see `app-device.ts`. */
+  appDevice(
+    profile: DesktopProfile,
+    collectorDeviceId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<string | undefined>;
   startDaemon(
     profile: DesktopProfile,
     restoreActivation?: DesktopRestoreActivation,
@@ -135,6 +143,14 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
       return undefined;
     return z.string().uuid().safeParse(state.deviceId).success ? state.deviceId : undefined;
   },
+  appDevice: (profile, collectorDeviceId, signal) =>
+    adoptDesktopAppDevice(profile, collectorDeviceId, signal, {
+      request: requestDesktopGateway,
+      saveToken: writeSecretTextFile,
+      publish: withDesktopPublication,
+      name: () => computerDisplayName(),
+      defaultCollectorName: () => `${deviceNameHost()}-collector`,
+    }),
   stopDaemon: stopDesktopDaemon,
   restartCollector: restartDesktopCollector,
   readRetirement: readDesktopRetirement,

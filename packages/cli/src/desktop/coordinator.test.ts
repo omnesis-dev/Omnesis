@@ -119,6 +119,9 @@ function fixture(mode?: "home" | "joined") {
       permissionRecheckRequired: true as const,
     })),
     localCollectorDeviceId: vi.fn(async () => "00000000-0000-4000-8000-000000000004"),
+    appDevice: vi.fn<NonNullable<Dependencies["appDevice"]>>(
+      async () => "00000000-0000-4000-8000-000000000005",
+    ),
     connection: vi.fn(async () => ({
       url: "https://localhost:18601",
       token: "fictional-owner-token",
@@ -314,8 +317,27 @@ test("linked home waits for local search readiness and respects explicit downloa
     encrypted: true,
     connection: {
       url: "https://localhost:18601",
+      deviceId: "00000000-0000-4000-8000-000000000005",
       collectorDeviceId: "00000000-0000-4000-8000-000000000004",
     },
+  });
+  // The app's own device is settled once; later reads reuse it.
+  await f.run("status");
+  expect(f.deps.appDevice).toHaveBeenCalledTimes(1);
+  expect(f.deps.appDevice.mock.invocationCallOrder[0]).toBeLessThan(
+    f.deps.connection.mock.invocationCallOrder.at(-1)!,
+  );
+});
+
+test("a home whose app device cannot be made yet still opens with the credential it holds", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  f.deps.appDevice.mockRejectedValueOnce(new Error("fictional refusal"));
+  const state = await f.run("status");
+  expect(state).toMatchObject({ phase: "ready", connection: { token: "fictional-owner-token" } });
+  expect((state as { connection: { deviceId?: string } }).connection.deviceId).toBeUndefined();
+  expect(await f.run("status")).toMatchObject({
+    connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
   });
 });
 

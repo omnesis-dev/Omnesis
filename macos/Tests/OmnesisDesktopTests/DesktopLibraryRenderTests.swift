@@ -141,6 +141,20 @@ final class DesktopLibraryRenderTests: XCTestCase {
         ))), "library-pair-computer")
     }
 
+    func testDevicesListThisMacOnceAndNeverTheAppOrFirstStartCredentials() throws {
+        let devices = try decode([DesktopDeviceRow].self, """
+        [{"id":"mac","name":"Maya’s MacBook Air","kind":"collector","online":true},
+         {"id":"app","name":"Omnesis on Maya’s MacBook Air","kind":"cli","online":false},
+         {"id":"boot","name":"bootstrap","kind":"cli","online":false},
+         {"id":"term","name":"Studio terminal","kind":"cli","online":false},
+         {"id":"phone","name":"Maya’s iPhone","kind":"ios","online":true}]
+        """)
+        let model = DesktopDevicesModel(devices: devices, loaded: true)
+        XCTAssertEqual(Set(model.people(appDeviceId: "app", thisMac: "mac").map(\.id)), ["mac", "term", "phone"])
+        // Without a collector of its own, the app's credential is how this Mac appears.
+        XCTAssertTrue(model.people(appDeviceId: "app", thisMac: nil).contains { $0.id == "app" })
+    }
+
     // MARK: Assistants
 
     func testAssistantsPopulatedAndEmpty() async throws {

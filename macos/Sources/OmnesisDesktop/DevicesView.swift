@@ -129,6 +129,16 @@ final class DesktopDevicesModel {
         devices.filter(\.removed)
     }
 
+    /// The devices a person connected, without this Mac's own app credential: this Mac already has a
+    /// row through its collector, and the app's credential is how the window reaches the library, not
+    /// a device of its own. The gateway's first-start credential is internal too; the app retires it.
+    func people(appDeviceId: String?, thisMac: String?) -> [DesktopDeviceRow] {
+        active.filter { device in
+            if device.kind == "cli", device.name == "bootstrap" { return false }
+            return !(device.id == appDeviceId && thisMac != nil && appDeviceId != thisMac)
+        }
+    }
+
     func load(context: DesktopAPIContext) async {
         do {
             let page: DesktopAPI.Rows<DesktopDeviceRow> = try await context.request("GET", "admin/devices")
@@ -210,6 +220,10 @@ struct DesktopDevicesView: View {
         store.api?.connection.collectorDeviceId
     }
 
+    private var listed: [DesktopDeviceRow] {
+        model.people(appDeviceId: store.api?.connection.deviceId, thisMac: thisMac)
+    }
+
     var body: some View {
         DesktopPage(title: "Devices", subtitle: "Phones and computers that use your library.") {
             Button { adding = true } label: { Label("Connect a device", systemImage: "plus") }
@@ -223,7 +237,7 @@ struct DesktopDevicesView: View {
                 DesktopInlineFailure(message: failure)
             } else if !model.loaded {
                 DesktopLoadingRows(count: 3)
-            } else if model.active.isEmpty {
+            } else if listed.isEmpty {
                 DesktopEmptyState(
                     symbol: "laptopcomputer.and.iphone",
                     title: "Use your library everywhere",
@@ -232,7 +246,7 @@ struct DesktopDevicesView: View {
                     Button("Connect a device") { adding = true }.buttonStyle(DesktopButtonStyle(primary: true))
                 }
             } else {
-                DesktopRowList(items: model.active) { device in row(device) }
+                DesktopRowList(items: listed) { device in row(device) }
             }
             if !model.removed.isEmpty {
                 DesktopSection(title: "Removed", footnote: "Removed devices can no longer reach your library.") {
