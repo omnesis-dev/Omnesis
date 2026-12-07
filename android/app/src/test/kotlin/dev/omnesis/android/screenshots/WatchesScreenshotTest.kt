@@ -17,10 +17,9 @@ import dev.omnesis.android.transport.dto.PrivacyWatchPrefer
 import dev.omnesis.android.transport.dto.WatchInstructionsChange
 import dev.omnesis.android.transport.dto.WatchInstructionsDecision
 import dev.omnesis.android.transport.dto.WatchInstructionsState
-import dev.omnesis.android.ui.watches.WATCH_INSTRUCTIONS_ALREADY_DECIDED
-import dev.omnesis.android.ui.watches.WATCH_INSTRUCTIONS_SUPERSEDED
 import dev.omnesis.android.ui.watches.WatchInstructionChangeCard
 import dev.omnesis.android.ui.watches.WatchInstructionChangeUi
+import dev.omnesis.android.ui.watches.WatchInstructionsNotice
 import dev.omnesis.android.ui.watches.watchInstructionsFailure
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -489,7 +488,7 @@ class WatchesScreenshotTest {
                                 requestedAt = null,
                             ),
                         ),
-                        message = WATCH_INSTRUCTIONS_SUPERSEDED,
+                        message = WatchInstructionsNotice.Superseded,
                     ),
                     "Hermes",
                     onDecide = {},
@@ -497,7 +496,7 @@ class WatchesScreenshotTest {
                 WatchInstructionChangeCard(
                     WatchInstructionChangeUi(
                         state = WatchInstructionsState(waiting.state.current, null),
-                        message = WATCH_INSTRUCTIONS_ALREADY_DECIDED,
+                        message = WatchInstructionsNotice.AlreadyDecided,
                     ),
                     "Hermes",
                     onDecide = {},

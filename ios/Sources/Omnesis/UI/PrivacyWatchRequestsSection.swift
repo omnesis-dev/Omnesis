@@ -222,6 +222,10 @@ struct PrivacyWatchRequestsSection: View {
 struct PrivacyInstructionChangeRow: View {
     let watch: WatchRecord
 
+    private var agentName: String {
+        watchInstructionsAgentName(watch.disclosure)
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
             Image(systemName: "square.and.pencil")
@@ -231,7 +235,7 @@ struct PrivacyInstructionChangeRow: View {
                 .background(Theme.warning.opacity(0.13))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(watchInstructionsAgentName(watch.disclosure)) wants to change what a watch does when it fires")
+                Text(String(localized: "\(agentName) wants to change what a watch does when it fires"))
                     .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -239,7 +243,7 @@ struct PrivacyInstructionChangeRow: View {
                     .scaledFont(size: 11)
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
-                PrivacyChip(text: "Waiting for you", tone: .review)
+                PrivacyChip(text: String(localized: "Waiting for you"), tone: .review)
                 if let asked = watch.instructionsChange.flatMap({ watchInstructionsDate($0.requestedAt) }) {
                     Text(asked.formatted(.relative(presentation: .named)))
                         .scaledFont(size: 10)

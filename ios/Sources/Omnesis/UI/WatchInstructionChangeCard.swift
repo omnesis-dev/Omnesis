@@ -38,18 +38,24 @@ struct WatchInstructionChangePresentation: Equatable {
 
 /// What a gateway that decides only in its portal says in place of the two
 /// answers (the same words on Android).
-let watchInstructionsPortalOnly =
-    "Your gateway takes this decision only in its web portal. Open the watch there to decide."
+var watchInstructionsPortalOnly: String {
+    String(localized: "Your gateway takes this decision only in its web portal. Open the watch there to decide.")
+}
 
 /// What the card says when the change it showed no longer waits (the same
 /// words on Android).
-let watchInstructionsAlreadyDecided = "This change was already decided."
-let watchInstructionsSuperseded = "The agent asked for another change since. This is what waits now."
+var watchInstructionsAlreadyDecided: String {
+    String(localized: "This change was already decided.")
+}
+
+var watchInstructionsSuperseded: String {
+    String(localized: "The agent asked for another change since. This is what waits now.")
+}
 
 /// The approve button's words: a passkey the gateway will ask for is named
 /// before the owner taps (the same words on Android).
 func watchInstructionsApproveLabel(stepUpRequired: Bool) -> String {
-    stepUpRequired ? "Approve with passkey" : "Approve change"
+    stepUpRequired ? String(localized: "Approve with passkey") : String(localized: "Approve change")
 }
 
 /// What a decision that did not go through says, or nil when there is nothing
@@ -58,13 +64,13 @@ func watchInstructionsFailure(_ error: Error?) -> String? {
     guard let error else { return nil }
     if (error as? GatewayStepUpError) == .cancelled { return nil }
     if let guidance = subscriptionStepUpGuidance(error) { return guidance }
-    return "Your decision could not be saved. Refresh and try again."
+    return String(localized: "Your decision could not be saved. Refresh and try again.")
 }
 
 /// The person who asked, for the card's title.
 func watchInstructionsAgentName(_ disclosure: WatchDisclosure?) -> String {
     let name = disclosure?.integrationName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    return name.isEmpty ? "The agent" : name
+    return name.isEmpty ? String(localized: "The agent") : name
 }
 
 @available(iOS 17.0, *)
@@ -208,7 +214,7 @@ struct WatchInstructionChangeCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(presentation.agentName) wants to change what happens when this watch fires")
+                    Text(String(localized: "\(presentation.agentName) wants to change what happens when this watch fires"))
                         .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -220,15 +226,15 @@ struct WatchInstructionChangeCard: View {
                 }
             }
             WatchInstructionsVersionBlock(
-                title: "Now",
+                title: String(localized: "Now"),
                 version: presentation.state.current,
-                empty: "No instructions.",
+                empty: String(localized: "No instructions."),
                 proposed: false
             )
             WatchInstructionsVersionBlock(
-                title: "Proposed",
+                title: String(localized: "Proposed"),
                 version: change.proposed,
-                empty: "Remove the instructions.",
+                empty: String(localized: "Remove the instructions."),
                 proposed: true
             )
             if let message = presentation.message {
@@ -246,7 +252,7 @@ struct WatchInstructionChangeCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let portalURL = presentation.portalURL {
                     Link(destination: portalURL) {
-                        Text("Open in the portal").frame(maxWidth: .infinity)
+                        Text(String(localized: "Open in the portal")).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("watch-instruction-change-portal")
@@ -264,15 +270,17 @@ struct WatchInstructionChangeCard: View {
     }
 
     private func lede(_ change: WatchInstructionsChange) -> String {
-        let suffix = "Until you approve, firings keep using the current instructions."
-        guard let asked = change.requestedAt else { return suffix }
-        return "Asked \(asked.formatted(.relative(presentation: .named))). \(suffix)"
+        guard let asked = change.requestedAt else {
+            return String(localized: "Until you approve, firings keep using the current instructions.")
+        }
+        let when = asked.formatted(.relative(presentation: .named))
+        return String(localized: "Asked \(when). Until you approve, firings keep using the current instructions.")
     }
 
     private var actions: some View {
         VStack(spacing: Theme.Spacing.sm) {
             if presentation.stepUpRequired {
-                Text("Approving opens your gateway's own page, where your passkey confirms it.")
+                Text(String(localized: "Approving opens your gateway's own page, where your passkey confirms it."))
                     .scaledFont(size: 12)
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,7 +306,7 @@ struct WatchInstructionChangeCard: View {
                     if presentation.deciding == .keep {
                         ProgressView()
                     } else {
-                        Text("Keep current")
+                        Text(String(localized: "Keep current"))
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -315,8 +323,8 @@ struct WatchInstructionChangeCard: View {
         if let decided = presentation.decided {
             Label(
                 decided == .approve
-                    ? "Approved. Firings now follow the new instructions."
-                    : "Kept the current instructions. The agent's change was dropped.",
+                    ? String(localized: "Approved. Firings now follow the new instructions.")
+                    : String(localized: "Kept the current instructions. The agent's change was dropped."),
                 systemImage: "checkmark.circle"
             )
             .scaledFont(size: 13)

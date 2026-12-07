@@ -76,4 +76,30 @@
     <string name="settings_unpair_message">Dovrai scansionare di nuovo il codice di associazione dal gateway per riconnetterti. I dati indicizzati sul gateway non vengono toccati.</string>
     <string name="settings_repair_confirm">Riassocia</string>
     <string name="settings_models_attention_cd">Le capacità del modello richiedono attenzione</string>
+    <string name="watch_instruction_change_title">%1$s vuole cambiare cosa succede quando questo watch si attiva</string>
+    <string name="watch_instruction_change_agent">L\'agente</string>
+    <string name="watch_instruction_change_lede">Finché non approvi, le attivazioni continuano a usare le istruzioni attuali.</string>
+    <string name="watch_instruction_change_lede_asked">Richiesta %1$s. Finché non approvi, le attivazioni continuano a usare le istruzioni attuali.</string>
+    <string name="watch_instruction_change_now">Ora</string>
+    <string name="watch_instruction_change_proposed">Proposta</string>
+    <string name="watch_instruction_change_none">Nessuna istruzione.</string>
+    <string name="watch_instruction_change_removal">Rimuovi le istruzioni.</string>
+    <string name="watch_instruction_change_portal_only">Il tuo gateway accetta questa decisione solo nel suo portale web. Apri lì il watch per decidere.</string>
+    <string name="watch_instruction_change_open_portal">Apri nel portale</string>
+    <string name="watch_instruction_change_passkey_hint">Per approvare si apre la pagina del tuo gateway, dove confermi con la tua passkey.</string>
+    <string name="watch_instruction_change_approve_passkey">Approva con passkey</string>
+    <string name="watch_instruction_change_approve">Approva modifica</string>
+    <string name="watch_instruction_change_keep">Mantieni le attuali</string>
+    <string name="watch_instruction_change_approved">Approvata. Le attivazioni ora seguono le nuove istruzioni.</string>
+    <string name="watch_instruction_change_kept">Istruzioni attuali mantenute. La modifica dell\'agente è stata scartata.</string>
+    <string name="watch_instruction_change_already_decided">Su questa modifica è già stata presa una decisione.</string>
+    <string name="watch_instruction_change_superseded">Nel frattempo l\'agente ha chiesto un\'altra modifica. Questa è quella in attesa ora.</string>
+    <string name="watch_instruction_change_not_saved">Non è stato possibile salvare la tua decisione. Aggiorna e riprova.</string>
+    <string name="privacy_watch_instruction_change_title">%1$s vuole cambiare cosa fa un watch quando si attiva</string>
+    <string name="privacy_watch_waiting_for_you">Ti aspetta</string>
+    <plurals name="privacy_watches_waiting">
+        <item quantity="one">Un watch ti aspetta</item>
+        <item quantity="many">%d watch ti aspettano</item>
+        <item quantity="other">%d watch ti aspettano</item>
+    </plurals>
 </resources>

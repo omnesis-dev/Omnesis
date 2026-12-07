@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.watches
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +40,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -82,7 +85,7 @@ data class WatchInstructionChangeUi(
     val decidable: Boolean = true,
     val deciding: WatchInstructionsDecision? = null,
     /** Why the last decision did not go through, or what changed meanwhile. */
-    val message: String? = null,
+    val message: WatchInstructionsNotice? = null,
     /** The decision the gateway just took, said once after it lands. */
     val decided: WatchInstructionsDecision? = null,
     /** The watch's page in the gateway's portal, offered where only the portal decides. */
@@ -90,6 +93,21 @@ data class WatchInstructionChangeUi(
 ) {
     /** Whether the card has anything to show. */
     val visible: Boolean get() = state.change != null || decided != null || message != null
+}
+
+/** What the card says beside the change, put into words when it is shown. */
+sealed interface WatchInstructionsNotice {
+    /** The change the card showed no longer waits: it was decided elsewhere. */
+    data object AlreadyDecided : WatchInstructionsNotice
+
+    /** The agent asked for another change since; the card now shows that one. */
+    data object Superseded : WatchInstructionsNotice
+
+    /** The decision did not go through for no reason the owner can act on. */
+    data object NotSaved : WatchInstructionsNotice
+
+    /** The passkey guidance every privacy decision shares, already in words. */
+    data class Guidance(val text: String) : WatchInstructionsNotice
 }
 
 /** How a decision on an instruction change ended. */
@@ -142,9 +160,10 @@ internal suspend fun decideWatchInstructionsAndReconcile(
  * What a decision that did not go through says, or null when there is nothing to say: closing the
  * passkey page is the owner changing their mind.
  */
-internal fun watchInstructionsFailure(error: Throwable): String? = when {
-    error is GatewayStepUpException || stepUpRefusal(error) != null -> watchApprovalErrorMessage(error)
-    else -> "Your decision could not be saved. Refresh and try again."
+internal fun watchInstructionsFailure(error: Throwable): WatchInstructionsNotice? = when {
+    error is GatewayStepUpException || stepUpRefusal(error) != null ->
+        watchApprovalErrorMessage(error)?.let(WatchInstructionsNotice::Guidance)
+    else -> WatchInstructionsNotice.NotSaved
 }
 
 /**
@@ -172,21 +191,31 @@ internal fun watchPortalUrl(baseUrl: String, watchId: String): String {
  */
 internal fun watchInstructionsDecidable(capability: Boolean?): Boolean = capability ?: true
 
-/** What the card says when the change it showed no longer waits (the same words on iOS). */
-internal const val WATCH_INSTRUCTIONS_ALREADY_DECIDED = "This change was already decided."
-internal const val WATCH_INSTRUCTIONS_SUPERSEDED = "The agent asked for another change since. This is what waits now."
-
-/** What a gateway that decides only in its portal says in place of the two answers. */
-internal const val WATCH_INSTRUCTIONS_PORTAL_ONLY =
-    "Your gateway takes this decision only in its web portal. Open the watch there to decide."
-
 /** The approve button's words: a passkey the gateway will ask for is named before the tap. */
-internal fun watchInstructionsApproveLabel(stepUpRequired: Boolean): String =
-    if (stepUpRequired) "Approve with passkey" else "Approve change"
+@StringRes
+internal fun watchInstructionsApproveLabel(stepUpRequired: Boolean): Int =
+    if (stepUpRequired) {
+        R.string.watch_instruction_change_approve_passkey
+    } else {
+        R.string.watch_instruction_change_approve
+    }
 
-/** Who asked, for the card's title. */
-internal fun watchInstructionsAgentName(disclosure: WatchDisclosureDto?): String =
-    disclosure?.integrationName?.trim()?.takeIf { it.isNotEmpty() } ?: "The agent"
+/** Who asked, as the owner named the connection, or null when it carries no name. */
+internal fun watchInstructionsAgentName(disclosure: WatchDisclosureDto?): String? =
+    disclosure?.integrationName?.trim()?.takeIf { it.isNotEmpty() }
+
+/** Who asked, for a title: the connection's name, or "the agent" when it has none. */
+@Composable
+internal fun watchInstructionsAgentLabel(name: String?): String =
+    name ?: stringResource(R.string.watch_instruction_change_agent)
+
+@Composable
+private fun WatchInstructionsNotice.text(): String = when (this) {
+    WatchInstructionsNotice.AlreadyDecided -> stringResource(R.string.watch_instruction_change_already_decided)
+    WatchInstructionsNotice.Superseded -> stringResource(R.string.watch_instruction_change_superseded)
+    WatchInstructionsNotice.NotSaved -> stringResource(R.string.watch_instruction_change_not_saved)
+    is WatchInstructionsNotice.Guidance -> text
+}
 
 /**
  * Reads a watch's instructions and decides a change waiting on it. Absent instructions (a watch
@@ -269,9 +298,9 @@ class WatchInstructionChangeViewModel @Inject constructor(
                         stepUpRequired = state.change?.stepUpRequired ?: latest.stepUpRequired,
                         deciding = null,
                         message = if (state.change == null) {
-                            WATCH_INSTRUCTIONS_ALREADY_DECIDED
+                            WatchInstructionsNotice.AlreadyDecided
                         } else {
-                            WATCH_INSTRUCTIONS_SUPERSEDED
+                            WatchInstructionsNotice.Superseded
                         },
                     )
                 }
@@ -293,7 +322,8 @@ class WatchInstructionChangeViewModel @Inject constructor(
 @Composable
 fun WatchInstructionChangeCard(
     ui: WatchInstructionChangeUi,
-    agentName: String,
+    /** Who asked, as the owner named the connection; null says "the agent". */
+    agentName: String?,
     onDecide: (WatchInstructionsDecision) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -324,7 +354,7 @@ fun WatchInstructionChangeCard(
             }
             Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
                 Text(
-                    "$agentName wants to change what happens when this watch fires",
+                    stringResource(R.string.watch_instruction_change_title, watchInstructionsAgentLabel(agentName)),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = c.textPrimary,
                     modifier = Modifier.semantics { heading() },
@@ -336,25 +366,35 @@ fun WatchInstructionChangeCard(
                 )
             }
         }
-        VersionBlock("Now", ui.state.current, empty = "No instructions.", proposed = false)
-        VersionBlock("Proposed", change.proposed, empty = "Remove the instructions.", proposed = true)
-        ui.message?.let { StatusLine(Icons.Outlined.WarningAmber, it, c.warning) }
+        VersionBlock(
+            stringResource(R.string.watch_instruction_change_now),
+            ui.state.current,
+            empty = stringResource(R.string.watch_instruction_change_none),
+            proposed = false,
+        )
+        VersionBlock(
+            stringResource(R.string.watch_instruction_change_proposed),
+            change.proposed,
+            empty = stringResource(R.string.watch_instruction_change_removal),
+            proposed = true,
+        )
+        ui.message?.let { StatusLine(Icons.Outlined.WarningAmber, it.text(), c.warning) }
         if (!ui.decidable) {
-            StatusLine(Icons.Outlined.Info, WATCH_INSTRUCTIONS_PORTAL_ONLY, c.textSecondary)
+            StatusLine(Icons.Outlined.Info, stringResource(R.string.watch_instruction_change_portal_only), c.textSecondary)
             ui.portalUrl?.let { url ->
                 val uriHandler = LocalUriHandler.current
                 OutlinedButton(
                     onClick = { runCatching { uriHandler.openUri(url) } },
                     modifier = Modifier.fillMaxWidth().testTag("watch-instruction-change-portal"),
                 ) {
-                    Text("Open in the portal")
+                    Text(stringResource(R.string.watch_instruction_change_open_portal))
                 }
             }
             return@Column
         }
         if (ui.stepUpRequired) {
             Text(
-                "Approving opens your gateway's own page, where your passkey confirms it.",
+                stringResource(R.string.watch_instruction_change_passkey_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
@@ -367,7 +407,7 @@ fun WatchInstructionChangeCard(
             if (ui.deciding == WatchInstructionsDecision.APPROVE) {
                 OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
             } else {
-                Text(watchInstructionsApproveLabel(ui.stepUpRequired))
+                Text(stringResource(watchInstructionsApproveLabel(ui.stepUpRequired)))
             }
         }
         OutlinedButton(
@@ -378,17 +418,17 @@ fun WatchInstructionChangeCard(
             if (ui.deciding == WatchInstructionsDecision.KEEP) {
                 OmSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
             } else {
-                Text("Keep current")
+                Text(stringResource(R.string.watch_instruction_change_keep))
             }
         }
     }
 }
 
+@Composable
 private fun watchInstructionsLede(change: WatchInstructionsChange): String {
-    val suffix = "Until you approve, firings keep using the current instructions."
     val asked = change.requestedAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-        ?: return suffix
-    return "Asked ${TimeFormat.relative(asked)}. $suffix"
+        ?: return stringResource(R.string.watch_instruction_change_lede)
+    return stringResource(R.string.watch_instruction_change_lede_asked, TimeFormat.relative(asked))
 }
 
 /** One version of a watch's instructions: the agent's own words, quoted exactly, and the start. */
@@ -429,15 +469,17 @@ private fun SettledLine(ui: WatchInstructionChangeUi, modifier: Modifier) {
     when {
         ui.decided != null -> StatusLine(
             Icons.Outlined.CheckCircle,
-            if (ui.decided == WatchInstructionsDecision.APPROVE) {
-                "Approved. Firings now follow the new instructions."
-            } else {
-                "Kept the current instructions. The agent's change was dropped."
-            },
+            stringResource(
+                if (ui.decided == WatchInstructionsDecision.APPROVE) {
+                    R.string.watch_instruction_change_approved
+                } else {
+                    R.string.watch_instruction_change_kept
+                },
+            ),
             c.success,
             modifier,
         )
-        ui.message != null -> StatusLine(Icons.Outlined.Info, ui.message, c.textSecondary, modifier)
+        ui.message != null -> StatusLine(Icons.Outlined.Info, ui.message.text(), c.textSecondary, modifier)
     }
 }
 

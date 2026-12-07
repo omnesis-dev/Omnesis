@@ -63,6 +63,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -79,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmRadius
@@ -92,6 +95,7 @@ import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.ui.agent.WorkingDots
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.watches.watchInstructionsAgentLabel
 import dev.omnesis.android.ui.watches.watchInstructionsAgentName
 import java.time.LocalDate
 import java.time.ZoneId
@@ -373,11 +377,7 @@ private fun AuditTimelinePane(
         if (watchesWaiting > 0) {
             item("watch-requests-heading") {
                 PrivacySectionHeading(
-                    if (watchesWaiting == 1) {
-                        "One watch is waiting for you"
-                    } else {
-                        "$watchesWaiting watches are waiting for you"
-                    },
+                    pluralStringResource(R.plurals.privacy_watches_waiting, watchesWaiting, watchesWaiting),
                 )
             }
             items(view.pinnedInstructionChanges, key = { "instruction-change:${it.id}" }) { watch ->
@@ -964,7 +964,10 @@ private fun PendingInstructionChangeCard(
         Icon(Icons.Outlined.EditNote, contentDescription = null, tint = c.warning, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
             Text(
-                "${watchInstructionsAgentName(watch.disclosure)} wants to change what a watch does when it fires",
+                stringResource(
+                    R.string.privacy_watch_instruction_change_title,
+                    watchInstructionsAgentLabel(watchInstructionsAgentName(watch.disclosure)),
+                ),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 color = c.textPrimary,
             )
@@ -975,7 +978,10 @@ private fun PendingInstructionChangeCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            AuditStatusLine(AuditStatus("Waiting for you", AuditTone.KEPT), working = false)
+            AuditStatusLine(
+                AuditStatus(stringResource(R.string.privacy_watch_waiting_for_you), AuditTone.KEPT),
+                working = false,
+            )
         }
         Icon(
             Icons.AutoMirrored.Outlined.KeyboardArrowRight,

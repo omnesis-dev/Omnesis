@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.watches
 
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.PrivacyWatchInstructions
 import dev.omnesis.android.transport.dto.WatchInstructionsChange
@@ -101,11 +102,13 @@ class WatchInstructionChangeTest {
     @Test fun `what a failed decision says`() {
         assertNull(watchInstructionsFailure(GatewayStepUpException(GatewayStepUpException.Reason.CANCELLED)))
         assertEquals(
-            "Security lock is on. This change can only be made on the computer running Omnesis right now.",
+            WatchInstructionsNotice.Guidance(
+                "Security lock is on. This change can only be made on the computer running Omnesis right now.",
+            ),
             watchInstructionsFailure(GatewayException.Forbidden("locked", "STEP_UP_UNAVAILABLE")),
         )
         assertEquals(
-            "Your decision could not be saved. Refresh and try again.",
+            WatchInstructionsNotice.NotSaved,
             watchInstructionsFailure(GatewayException.ServerError(500, "boom")),
         )
     }
@@ -114,7 +117,7 @@ class WatchInstructionChangeTest {
         assertTrue(WatchInstructionChangeUi(waiting("c")).visible)
         assertFalse(WatchInstructionChangeUi(settled).visible)
         assertTrue(WatchInstructionChangeUi(settled, decided = WatchInstructionsDecision.KEEP).visible)
-        assertEquals("Approve with passkey", watchInstructionsApproveLabel(stepUpRequired = true))
-        assertEquals("Approve change", watchInstructionsApproveLabel(stepUpRequired = false))
+        assertEquals(R.string.watch_instruction_change_approve_passkey, watchInstructionsApproveLabel(stepUpRequired = true))
+        assertEquals(R.string.watch_instruction_change_approve, watchInstructionsApproveLabel(stepUpRequired = false))
     }
 }

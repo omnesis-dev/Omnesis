@@ -76,4 +76,29 @@
     <string name="settings_unpair_message">You\'ll need to re-scan the pairing code from the gateway to reconnect. Indexed data on the gateway is untouched.</string>
     <string name="settings_repair_confirm">Re-pair</string>
     <string name="settings_models_attention_cd">Model capabilities need attention</string>
+    <string name="watch_instruction_change_title">%1$s wants to change what happens when this watch fires</string>
+    <string name="watch_instruction_change_agent">The agent</string>
+    <string name="watch_instruction_change_lede">Until you approve, firings keep using the current instructions.</string>
+    <string name="watch_instruction_change_lede_asked">Asked %1$s. Until you approve, firings keep using the current instructions.</string>
+    <string name="watch_instruction_change_now">Now</string>
+    <string name="watch_instruction_change_proposed">Proposed</string>
+    <string name="watch_instruction_change_none">No instructions.</string>
+    <string name="watch_instruction_change_removal">Remove the instructions.</string>
+    <string name="watch_instruction_change_portal_only">Your gateway takes this decision only in its web portal. Open the watch there to decide.</string>
+    <string name="watch_instruction_change_open_portal">Open in the portal</string>
+    <string name="watch_instruction_change_passkey_hint">Approving opens your gateway\'s own page, where your passkey confirms it.</string>
+    <string name="watch_instruction_change_approve_passkey">Approve with passkey</string>
+    <string name="watch_instruction_change_approve">Approve change</string>
+    <string name="watch_instruction_change_keep">Keep current</string>
+    <string name="watch_instruction_change_approved">Approved. Firings now follow the new instructions.</string>
+    <string name="watch_instruction_change_kept">Kept the current instructions. The agent\'s change was dropped.</string>
+    <string name="watch_instruction_change_already_decided">This change was already decided.</string>
+    <string name="watch_instruction_change_superseded">The agent asked for another change since. This is what waits now.</string>
+    <string name="watch_instruction_change_not_saved">Your decision could not be saved. Refresh and try again.</string>
+    <string name="privacy_watch_instruction_change_title">%1$s wants to change what a watch does when it fires</string>
+    <string name="privacy_watch_waiting_for_you">Waiting for you</string>
+    <plurals name="privacy_watches_waiting">
+        <item quantity="one">One watch is waiting for you</item>
+        <item quantity="other">%d watches are waiting for you</item>
+    </plurals>
 </resources>
