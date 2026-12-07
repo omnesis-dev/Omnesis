@@ -93,6 +93,8 @@ export interface DesktopState {
   retirement?: Pick<DesktopRetirement, "mode" | "phase">;
   /** The owner stopped the library on this Mac; it stays stopped until they start it. */
   stopped?: true;
+  /** Whether this Mac collects for the library; a joined Mac may only use it. */
+  collecting?: boolean;
 }
 export type DesktopStateCommand = Exclude<
   DesktopProtocolRequest["command"],

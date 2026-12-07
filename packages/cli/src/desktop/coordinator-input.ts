@@ -17,8 +17,11 @@ export const discoveryParams = z
     intent: z.enum(["existing", "create"]).optional(),
     termsAccepted: z.boolean().optional(),
     invite: z.string().max(2048).optional(),
+    /** Joining a library elsewhere: false makes this Mac use the library without collecting. */
+    collect: z.boolean().optional(),
   })
   .strict();
+export const collectingParams = z.object({ collect: z.boolean() }).strict();
 export const healthSchema = z.object({ status: z.literal("ok") });
 
 export function desktopSecretOptions(profile: DesktopProfile) {

@@ -16,7 +16,7 @@ import {
   readSecretJsonFile,
   readSecretTextFile,
 } from "@omnesis/core";
-import { readDesktopInstall } from "./bootstrap.js";
+import { desktopInstallCollects, readDesktopInstall } from "./bootstrap.js";
 import { desktopComponentLog, desktopEnvironment, type DesktopProfile } from "./environment.js";
 import { requestDesktopGateway } from "./gateway-access.js";
 import { readDesktopRetirement } from "./retirement.js";
@@ -233,7 +233,10 @@ export async function runDesktopDaemon(
     drained = resolve;
   });
   let control: Awaited<ReturnType<typeof startDesktopDaemonControl>> | undefined;
+  // A joined Mac that only uses its library runs no collector; the service stays up without one.
+  const collects = desktopInstallCollects(install);
   const collectorRestart = new DesktopCollectorRestart(async () => {
+    if (!collects) throw new Error("This Mac does not collect for its library");
     if (install.mode === "joined" && !(await deps.paired(profile)))
       throw new Error("A saved paired collector is required before restarting collection");
     return deps.restartIdentity(profile);
@@ -247,6 +250,7 @@ export async function runDesktopDaemon(
       !current ||
       current.phase !== "configured" ||
       current.mode !== install.mode ||
+      desktopInstallCollects(current) !== collects ||
       !deps.encrypted(profile)
     )
       throw new Error("The desktop installation changed before it could start");
@@ -259,7 +263,7 @@ export async function runDesktopDaemon(
         collectorRestart.request(AbortSignal.any([signal, requestSignal])),
     });
     const env = { ...desktopEnvironment(profile), OMNESIS_GATEWAY_PORT: String(runtime.port) };
-    if (install.mode === "joined" && !(await deps.paired(profile))) return "stopped";
+    if (install.mode === "joined" && collects && !(await deps.paired(profile))) return "stopped";
     if (
       (await deps.retired(profile)) ||
       (await deps.epochBlocked(profile, desktopRuntimeEpoch(), options.restoreActivation))
@@ -268,7 +272,9 @@ export async function runDesktopDaemon(
     signal.throwIfAborted();
     await options.onOwned?.();
     signal.throwIfAborted();
-    if (install.mode === "joined") {
+    if (install.mode === "joined" && !collects) {
+      await untilAborted(signal);
+    } else if (install.mode === "joined") {
       await superviseCollector(profile, env, signal, deps, emit, collectorRestart);
     } else {
       let attempt = 0;
@@ -541,6 +547,13 @@ async function superviseCollector(
       return;
     }
   }
+}
+
+function untilAborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", () => resolve(), { once: true });
+  });
 }
 
 /** Escalation addresses this exact owned handle and always waits for its terminal exit. */
