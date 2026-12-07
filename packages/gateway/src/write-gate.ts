@@ -567,7 +567,8 @@ import {
 } from "./data/repositories/PersonRepository.js";
 import { upsertSqliteTableStats, type SqliteTableStatsRow } from "./sqlite-catalog.js";
 import { refreshPlannerStatistics } from "./data/planner-statistics.js";
-import { reconcileSelfFromConfig } from "./domain/SelfIdentity.js";
+import { electSelf, reconcileSelfFromConfig } from "./domain/SelfIdentity.js";
+import type { ElectedSelf, SelfChoice } from "./domain/SelfIdentity.js";
 import type { SelfIdentitySource } from "./self-identity-sources.js";
 import {
   type AgentIntegrationPairingResult,
@@ -1176,6 +1177,12 @@ export interface WriteGate extends KnowledgeWriteGate {
     configSelf:
       { name?: string; emails?: readonly string[]; phones?: readonly string[] } | undefined,
   ): Promise<string | null>;
+  /**
+   * Make the owner's choice the canonical self at once: an existing person, or
+   * the person known by an address or number (a new self when nobody is).
+   * Resolves to the self's own identity, for `config.self`.
+   */
+  electSelf(choice: SelfChoice): Promise<ElectedSelf>;
   mergePeople(winnerId: string, loserId: string): Promise<void>;
   runMergePass(): Promise<{ merged: number }>;
   /**
@@ -2925,6 +2932,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     upsertSeedFromContacts: (plan) => call("people.upsertSeedFromContacts", [plan]),
     detectSelfFromSourceIds: (hooks) => call("people.detectSelfFromSourceIds", [hooks]),
     bootstrapSelfFromConfig: (configSelf) => call("people.bootstrapSelfFromConfig", [configSelf]),
+    electSelf: (choice) => call("people.electSelf", [choice]),
     mergePeople: (winnerId, loserId) => call("people.mergePeople", [winnerId, loserId]),
     runMergePass: () => call("people.runMergePass", []),
     collapseTransitiveChains: () => call("people.collapseTransitiveChains", []),
@@ -3624,6 +3632,7 @@ export function directWriteGate(db: Db): WriteGate {
     upsertSeedFromContacts: async (plan) => upsertSeedFromContacts(db, plan),
     detectSelfFromSourceIds: async (hooks) => detectSelfFromSourceIds(db, hooks),
     bootstrapSelfFromConfig: async (configSelf) => reconcileSelfFromConfig(db, configSelf),
+    electSelf: async (choice) => electSelf(db, choice),
     mergePeople: async (winnerId, loserId) => {
       mergePeople(db, winnerId, loserId);
     },

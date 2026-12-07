@@ -203,6 +203,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   },
   { name: "people.detectSelfFromSourceIds", priority: "background" },
   { name: "people.bootstrapSelfFromConfig", priority: "background" },
+  { name: "people.electSelf", priority: "user" },
   { name: "people.mergePeople", priority: "background" },
   { name: "people.runMergePass", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   {

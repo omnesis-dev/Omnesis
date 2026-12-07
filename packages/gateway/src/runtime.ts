@@ -141,6 +141,7 @@ import { ServiceManagerPortalFleetUpdateLauncher } from "./portal-fleet-update-l
 import { portalFleetUpdateE2EFixture } from "./portal-fleet-update-e2e.js";
 import { DeviceDoctorService } from "./http/services/DeviceDoctorService.js";
 import { CollectorDescriptorCache } from "./http/services/CollectorDescriptorCache.js";
+import { applySelfConfigLive } from "./domain/self-config-live.js";
 import { updateCollectorDeclarationPresence } from "./domain/LinkDeclarationService.js";
 import { BackupService, DEFAULT_PRE_UPDATE_BACKUP_COUNT } from "./http/services/BackupService.js";
 import { ExportService } from "./http/services/ExportService.js";
@@ -3770,6 +3771,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       });
     }
   });
+
+  applySelfConfigLive(configStore, writeGate);
 
   // Remember replaced model assignments for the picker's "Recently used"
   // section. Sidecar-file only — never writes the config, so no loop.

@@ -718,8 +718,12 @@ omnesis storage cancel JOB_ID --yes</pre>
             &lt;number&gt;</code
           >
           records who you are (<code>--email</code> and <code>--phone</code> repeat) under
-          <code>self</code> in the file. The gateway uses it at start to build the person that
-          represents you in the people graph; <code>omnesis self</code> shows the current values.
+          <code>self</code> in the file. The gateway applies it at once, and again at every start,
+          to the person that represents you in the people graph; <code>omnesis self</code> shows the
+          current values. When nobody is set yet and exactly one synced account has an email
+          address, the portal's People page and the Mac app ask whether that address is you. The Mac
+          app also lets you choose a different person or address, and change your answer later from
+          your own page under People; either answer applies at once, with no restart.
         </p>
         <p>
           The portal, gateway, browser extension, and CLI show their interface in English or
