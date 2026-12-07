@@ -9,10 +9,11 @@ import {
   managedReason,
   setManagedInstallation,
 } from "./managed-installation.js";
+import type { ManagedInstallation } from "./managed-installation.js";
 
 afterEach(() => setManagedInstallation(null));
 
-const managed = {
+const managed: ManagedInstallation = {
   by: "the example app",
   owns: [
     { kind: "device", id: "device_app" },
