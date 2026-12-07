@@ -173,13 +173,35 @@
           For a new library, choose the Mac that will keep it. A desktop Mac that stays powered on
           is a useful choice; follow the
           <a href="install#mac-server">Mac sleep settings steps</a> so your other devices can use it
-          while its display is off. To join a library already on another computer, choose that
-          existing library once. Background collection uses that same library. If it is offline, the
-          app does not switch to another library in your account. Its gateway must be linked to your
-          account, use encrypted storage and support the app's connection protocol. The account
-          picker does not discover an unlinked gateway just because it is nearby. Nearby addresses
-          are connection hints; the app verifies the library's identity before using them and can
-          reconnect through the account's encrypted connection.
+          while its display is off. A library the app keeps listens only on this Mac and is reached
+          through your account's encrypted connection; it does not announce itself on the local
+          network.
+        </p>
+        <p>
+          The Mac app can be used in three ways. It can keep the library. It can join a library kept
+          on another computer and also collect from this Mac, so this Mac's mail, messages and files
+          are added to that library. Or it can join a library only to use it: Ask and search work,
+          and nothing on this Mac is added. When you join, the app asks which of the last two you
+          want; collecting is the default. Settings → General → Collects from this Mac changes it
+          later. Turning collecting off first lists the sources this Mac collects and asks whether
+          to keep what it already collected or delete what only this Mac held, as forgetting a
+          computer on the Devices page does. A Mac that only uses its library shows the library's
+          sources without offering to add any.
+        </p>
+        <p>
+          Joining finds the library through your Omnesis account. The computer that keeps it must be
+          connected to the same account and use encrypted storage; a command-line installation
+          connects with <code>omnesis cloud connect</code>. Background collection uses that same
+          library. If it is offline, the app does not switch to another library in your account. The
+          account picker does not discover an unlinked gateway just because it is nearby. Nearby
+          addresses are connection hints; the app verifies the library's identity before using them
+          and can reconnect through the account's encrypted connection.
+        </p>
+        <p>
+          To collect from a Mac or Linux computer that won't run the app, add another computer on
+          the Devices page. Besides the one-time code, that page shows an install command with your
+          library's address. Run it on that computer and enter the code when the installer asks for
+          it; the code never appears on the command line.
         </p>
         <p>
           Setup remains incomplete until automatic startup and the permissions needed by your chosen
@@ -246,9 +268,10 @@
         <p>
           The app owns a separate installation. Installing it does not adopt or restart a
           command-line or Docker installation, and removing it does not remove those installations.
-          Advanced settings opens the existing portal. Personal documents are not donated to the
-          operating system's Spotlight index; the app's system actions open or prepare an Ask
-          conversation.
+          On the Mac that keeps the library, Settings → General → Advanced settings in your browser
+          opens the library's web portal already signed in, through a single-use code that expires
+          after a minute. Personal documents are not donated to the operating system's Spotlight
+          index; the app's system actions open or prepare an Ask conversation.
         </p>
 
         <h2 id="getting-the-apps">Phone apps</h2>
