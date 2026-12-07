@@ -98,13 +98,13 @@ final class DesktopSafariCaptureTests: XCTestCase {
         XCTAssertTrue(progress.isDone(.openSettings))
         progress.extensionState = .on
         XCTAssertEqual(progress.current, .allowWebsites)
-        XCTAssertEqual(progress.status.label, "Almost on")
+        XCTAssertEqual(progress.detail, "Allow Omnesis on websites in Safari to finish.")
         progress.pageSeen = true
         XCTAssertNil(progress.current)
         XCTAssertTrue(progress.isOn)
 
         let skipped = DesktopSafariCaptureProgress(extensionState: .off, skipped: true)
-        XCTAssertEqual(skipped.status.kind, .off)
+        XCTAssertFalse(skipped.isOn)
         XCTAssertEqual(skipped.detail, "Optional. Turn it on any time.")
     }
 

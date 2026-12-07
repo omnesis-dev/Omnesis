@@ -61,15 +61,6 @@ struct DesktopSafariCaptureProgress: Equatable {
         extensionState != .unavailable
     }
 
-    var status: (kind: DesktopStatusKind, label: String) {
-        switch (extensionState, isOn) {
-        case (.unavailable, _): (.off, "Not available")
-        case (_, true): (.ready, "On")
-        case (.on, false): (.working, "Almost on")
-        default: (.off, "Off")
-        }
-    }
-
     /// One plain line under the row's name.
     var detail: String {
         switch (extensionState, isOn) {

@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Foundation
-import os
 import SafariCaptureLink
 import SafariServices
 
