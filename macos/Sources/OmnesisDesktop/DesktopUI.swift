@@ -504,8 +504,6 @@ extension View {
 
 /// A page pushed by a flag. It carries the library navigator of the page that presents it: in the
 /// split view's detail column a pushed page does not inherit the environment set around the stack.
-/// Library pages opened by value always sit above these pages, so while any is open this page is
-/// not in front.
 private struct DesktopPagePresenter<Page: View>: ViewModifier {
     @Environment(\.desktopLibraryNavigator) private var navigator
     let isPresented: Binding<Bool>
@@ -518,16 +516,19 @@ private struct DesktopPagePresenter<Page: View>: ViewModifier {
     }
 }
 
-/// Reads the library path in the page's own body, so opening a library page redraws this page
-/// alone and never the destination that presents it.
+/// Tells the navigator while it shows, and reads whether it is in front in its own body, so
+/// opening a library page redraws this page alone and never the destination that presents it.
 private struct DesktopFlagPage<Page: View>: View {
     let navigator: DesktopLibraryNavigator?
     let close: () -> Void
     let page: Page
+    @State private var id = UUID()
 
     var body: some View {
-        page.desktopPushedPage(inFront: navigator?.path.isEmpty ?? true, back: close)
+        page.desktopPushedPage(inFront: navigator?.isInFront(flagPage: id) ?? true, back: close)
             .environment(\.desktopLibraryNavigator, navigator)
+            .onAppear { navigator?.flagPageShown(id) }
+            .onDisappear { navigator?.flagPageHidden(id) }
     }
 }
 

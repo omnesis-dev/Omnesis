@@ -19,6 +19,7 @@ struct DesktopSourcesView: View {
     let context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.desktopLibraryNavigator) private var navigator
     @State private var showAdd = false
     @State private var repairing: DesktopSourceRepair?
     @State private var opened: DesktopSource?
@@ -106,6 +107,7 @@ struct DesktopSourcesView: View {
             Text("Omnesis stops collecting it and deletes what it collected. Your original accounts and files are not touched.")
         }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
+            navigator?.path.removeAll()
             opened = nil
             repairing = nil
             showAdd = false
@@ -209,7 +211,7 @@ struct DesktopSourcesView: View {
                 message: row.health?.displayNotices.first.map(\.title) ?? "Omnesis will keep trying on its own.",
                 icon: art
             ) {
-                Button("Details") { opened = row.source }.accessibilityIdentifier("source-details-\(row.source.id)")
+                Button("Details") { open(row.source) }.accessibilityIdentifier("source-details-\(row.source.id)")
             }
         case nil:
             EmptyView()
@@ -228,7 +230,7 @@ struct DesktopSourcesView: View {
             detail: detail(row),
             art: row.art,
             status: row.status.map { ($0.kind, label ?? $0.label) },
-            action: { opened = row.source }
+            action: { open(row.source) }
         ) {
             Menu {
                 actions(for: row.source)
@@ -276,7 +278,7 @@ struct DesktopSourcesView: View {
                 .disabled(policy.historical)
         }
         Divider()
-        Button("Open", systemImage: "info.circle") { opened = source }
+        Button("Open", systemImage: "info.circle") { open(source) }
         Button("Remove…", systemImage: "trash", role: .destructive) { removing = source }
     }
 
@@ -352,7 +354,7 @@ struct DesktopSourcesView: View {
     private func reviewAccess(_ source: DesktopSource, device: String?) {
         let policy = DesktopSourceActionPolicy(source: source, devices: store.devices)
         guard let target = device ?? (policy.members.count == 1 ? policy.members.first : nil), policy.canRepair(target) else {
-            opened = source
+            open(source)
             return
         }
         store.accessFocus = DesktopAccessTarget(
@@ -410,8 +412,22 @@ struct DesktopSourcesView: View {
         guard let source = store.sources.first(where: {
             $0.id == focus.sourceId && $0.type == focus.descriptorId && $0.accountId == focus.accountId
         }) else { return }
-        openedDeviceId = focus.deviceId
-        opened = source
+        open(source, focusing: focus.deviceId)
+    }
+
+    /// Opens a source's page. In the library it is opened by value, so a document its page opens
+    /// stacks above it; on its own, without a library stack, the page is pushed by a flag.
+    private func open(_ source: DesktopSource, focusing deviceId: String? = nil) {
+        guard let navigator else {
+            openedDeviceId = deviceId
+            opened = source
+            return
+        }
+        let (store, health, live) = (store, health, live)
+        navigator.open(.place(DesktopPlacePage(id: "source:" + source.id) {
+            AnyView(DesktopSourceDetailDestination(source: source, focusDeviceId: deviceId, health: health, live: live)
+                .environment(store))
+        }))
     }
 }
 

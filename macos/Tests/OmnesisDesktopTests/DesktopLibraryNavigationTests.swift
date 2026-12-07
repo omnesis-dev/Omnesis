@@ -158,6 +158,27 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         XCTAssertEqual(navigator.path, [.person(maya)])
     }
 
+    func testThePageInFrontIsTheLastShownOfEitherKind() {
+        let source = DesktopLibraryRoute.place(DesktopPlacePage(id: "a-source") { AnyView(EmptyView()) })
+        let review = DesktopLibraryRoute.document(DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil))
+        let navigator = DesktopLibraryNavigator()
+        let settings = UUID(), move = UUID()
+        navigator.flagPageShown(settings)
+        XCTAssertTrue(navigator.isInFront(flagPage: settings))
+        navigator.flagPageHidden(settings)
+        navigator.open(source)
+        XCTAssertTrue(navigator.isInFront(source))
+        navigator.flagPageShown(move)
+        XCTAssertFalse(navigator.isInFront(source), "A page pushed by the place's page covers it")
+        XCTAssertTrue(navigator.isInFront(flagPage: move))
+        navigator.flagPageHidden(move)
+        navigator.open(review)
+        XCTAssertTrue(navigator.isInFront(review))
+        XCTAssertFalse(navigator.isInFront(source))
+        navigator.back(from: review)
+        XCTAssertTrue(navigator.isInFront(source))
+    }
+
     // MARK: - Person ↔ document
 
     /// People → a person → their document → a person on it → … six pages deep, then back again.
@@ -221,18 +242,18 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         await capture(mounted, "library-navigation-person-pill")
     }
 
-    /// A page a place pushes itself (a source's page) can open a library page, which then shows in
-    /// front of it, and Back returns to it.
-    func testLibraryPageOpensInFrontOfAPagePushedByItsPlace() async throws {
-        try await openOverAPagePushedByItsPlace(backByKey: true)
+    /// A place's own page (as Sources opens a source's page) opens by value; a document it opens
+    /// stacks above it, and a page it pushes by a flag stacks above it too. Back unwinds each in turn.
+    func testPagesAboveAPlacePageGoBackOneAtATime() async throws {
+        try await openAbovePlacePage(backByKey: true)
     }
 
-    /// The same, closing the library page through the navigator rather than the Back keys.
-    func testClosingALibraryPageReturnsToThePagePushedByItsPlace() async throws {
-        try await openOverAPagePushedByItsPlace(backByKey: false)
+    /// The same, closing the document through the navigator rather than the Back keys.
+    func testClosingADocumentReturnsToThePlacePage() async throws {
+        try await openAbovePlacePage(backByKey: false)
     }
 
-    private func openOverAPagePushedByItsPlace(backByKey: Bool) async throws {
+    private func openAbovePlacePage(backByKey: Bool) async throws {
         let watchdog = MainThreadWatchdog()
         defer { watchdog.stop() }
         let fixture = try await ScriptedAgentFixture.start()
@@ -242,8 +263,7 @@ final class DesktopLibraryNavigationTests: XCTestCase {
             "url": fixture.url.absoluteString, "token": "gui-fixture-token",
         ])))
         let navigator = DesktopLibraryNavigator()
-        let flag = PlaceFlag()
-        let hosting = NSHostingView(rootView: DesktopLibraryStack(navigator: navigator) { PlacePushingAPage(flag: flag) }
+        let hosting = NSHostingView(rootView: DesktopLibraryStack(navigator: navigator) { PlaceOpeningItsPage() }
             .environment(store).omnesisTheme())
         hosting.frame = NSRect(x: 0, y: 0, width: 900, height: 640)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -255,17 +275,30 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         defer { window.close() }
         let mounted = Mounted(fixture: fixture, store: store, window: window, hosting: hosting)
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
-        watchdog.enter("opening a document from a pushed page")
-        try await wait("the page the place pushed") { has("open-review", mounted) }
+
+        watchdog.enter("opening the place's page")
+        try await wait("the place") { has("open-source", mounted) }
+        try DesktopAccessibilityDriver.press("open-source", in: hosting)
+        try await wait("the place's page") { window.title == "A source" && has("open-review", mounted) }
+
+        watchdog.enter("opening a document from the place's page")
         try DesktopAccessibilityDriver.press("open-review", in: hosting)
         try await wait("the document in front") { window.title == "Draft review with Jamie" }
         try await wait("the document's people") { has("document-person-person-jamie", mounted) }
-        XCTAssertTrue(flag.shown, "Opening a library page keeps the page under it")
-        watchdog.enter("going back to the pushed page")
-        if backByKey { try goBack(in: window) } else { navigator.close(.document(DesktopDocumentSelection(
-            id: "doc-review", title: "Draft review with Jamie", originalURL: nil
-        ))) }
-        try await wait("the pushed page again (path \(navigator.path.count), flag \(flag.shown))") { window.title == "A source" }
+        watchdog.enter("going back to the place's page")
+        let review = DesktopLibraryRoute.document(DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil))
+        if backByKey { try goBack(in: window) } else { navigator.close(review) }
+        try await wait("the place's page again (path \(navigator.path.count))") { window.title == "A source" }
+        guard backByKey else { return }
+
+        watchdog.enter("pushing a page from the place's page")
+        try DesktopAccessibilityDriver.press("open-move", in: hosting)
+        try await wait("the pushed page") { window.title == "Move" }
+        XCTAssertFalse(navigator.isInFront(navigator.path[0]), "The place's page is covered by the page it pushed")
+        try goBack(in: window)
+        try await wait("the place's page from the pushed page") { window.title == "A source" }
+        try goBack(in: window)
+        try await wait("the place (path \(navigator.path.count))") { window.title == "A place" }
     }
 
     /// The stack alone, in the split view's detail column as the library window has it, pushes a
@@ -367,24 +400,29 @@ final class DesktopLibraryNavigationTests: XCTestCase {
     }
 }
 
-/// Whether the place's own page is shown, readable by the test.
-@MainActor @Observable private final class PlaceFlag {
-    var shown = true
-}
-
-/// A place whose own page is already pushed, as Sources pushes a source's page.
-private struct PlacePushingAPage: View {
+/// A place that opens its own page by value, as Sources opens a source's page.
+private struct PlaceOpeningItsPage: View {
     @Environment(\.desktopLibraryNavigator) private var navigator
-    @Bindable var flag: PlaceFlag
 
     var body: some View {
-        Text("A place").navigationTitle("A place")
-            .desktopPage(isPresented: $flag.shown) {
-                DesktopPage(title: "A source") {
-                    Button("Open the review") {
-                        navigator?.open(.document(DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil)))
-                    }.accessibilityIdentifier("open-review")
-                }
-            }
+        Button("Open the source") {
+            navigator?.open(.place(DesktopPlacePage(id: "a-source") { AnyView(PlacePage()) }))
+        }.accessibilityIdentifier("open-source").navigationTitle("A place")
+    }
+}
+
+/// The place's page: it opens a document by value and a page of its own by a flag.
+private struct PlacePage: View {
+    @Environment(\.desktopLibraryNavigator) private var navigator
+    @State private var moving = false
+
+    var body: some View {
+        DesktopPage(title: "A source") {
+            Button("Open the review") {
+                navigator?.open(.document(DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil)))
+            }.accessibilityIdentifier("open-review")
+            Button("Move") { moving = true }.accessibilityIdentifier("open-move")
+        }
+        .desktopPage(isPresented: $moving) { DesktopPage(title: "Move") { Text("Where to") } }
     }
 }

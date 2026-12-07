@@ -10,6 +10,19 @@ enum DesktopLibraryRoute: Hashable {
     case person(DesktopPersonSelection)
     /// Choosing who else a person is; closes together with that person's page once merged.
     case merge(DesktopPersonSelection)
+    /// A place's own page, such as a source's page. Opened by value like the library pages, so a
+    /// document it opens stacks above it: a page pushed by a flag is replaced, not covered, when
+    /// the path grows.
+    case place(DesktopPlacePage)
+}
+
+/// A page a place builds itself. Two are the same page when their ids match.
+struct DesktopPlacePage: Hashable {
+    let id: String
+    let build: () -> AnyView
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 /// The pages pushed in the content area, as one list of values. Every library page opens the next
@@ -36,6 +49,30 @@ final class DesktopLibraryNavigator {
     /// Closes the topmost page for `route` and every page opened on top of it.
     func close(_ route: DesktopLibraryRoute) {
         if let index = path.lastIndex(of: route) { path.removeSubrange(index...) }
+    }
+
+    /// Pages pushed by a flag that are showing, in order, each with the path length it was shown
+    /// over. They sit above the library pages under them, so the front page can be either kind.
+    private(set) var flagPages: [(id: UUID, depth: Int)] = []
+
+    func flagPageShown(_ id: UUID) {
+        flagPages.removeAll { $0.id == id }
+        flagPages.append((id, path.count))
+    }
+
+    func flagPageHidden(_ id: UUID) {
+        flagPages.removeAll { $0.id == id }
+    }
+
+    /// Whether the library page for `route` is the page in front.
+    func isInFront(_ route: DesktopLibraryRoute) -> Bool {
+        path.last == route && flagPages.last?.depth != path.count
+    }
+
+    /// Whether the flag page `id` is the page in front.
+    func isInFront(flagPage id: UUID) -> Bool {
+        guard let last = flagPages.last else { return true }
+        return last.id == id && last.depth == path.count
     }
 }
 
@@ -87,7 +124,7 @@ private struct DesktopLibraryPage: View {
     let route: DesktopLibraryRoute
 
     var body: some View {
-        page.desktopPushedPage(inFront: navigator?.path.last == route) { navigator?.back(from: route) }
+        page.desktopPushedPage(inFront: navigator?.isInFront(route) ?? true) { navigator?.back(from: route) }
     }
 
     @ViewBuilder private var page: some View {
@@ -100,6 +137,8 @@ private struct DesktopLibraryPage: View {
             DesktopMergePickerView(person: selection, context: store.apiContext) {
                 navigator?.close(.person(selection))
             }
+        case .place(let page):
+            page.build()
         }
     }
 }
