@@ -2576,7 +2576,7 @@ test("a slow relay holds a status read only briefly, and its answer is there on 
   answer({ inviteOnly: true, requestAccessUrl: "https://groups.example.com/g/fictional-testers" });
   await second;
   expect(signupAccess).toHaveBeenCalledTimes(1);
-  expect((await manager.status()).signup?.inviteOnly).toBe(true);
+  expect((await manager.status()).signup).toMatchObject({ inviteOnly: true });
 });
 
 test("signup access is not asked for or shown without a usable relay service or once linked", async () => {
