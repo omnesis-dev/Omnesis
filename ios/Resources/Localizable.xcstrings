@@ -201,6 +201,16 @@
         }
       }
     },
+    "Do you already have an Omnesis account?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai già un account Omnesis?"
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "it": {
@@ -327,6 +337,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Account Omnesis"
+          }
+        }
+      }
+    },
+    "Omnesis accounts are closed for now. Check omnesis.dev for news on when they'll reopen.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per ora le registrazioni di nuovi account Omnesis sono chiuse. Consulta omnesis.dev per sapere quando riapriranno."
+          }
+        }
+      }
+    },
+    "Omnesis accounts are invite-only for now: creating one needs an invite link. To create one with your invite, open the portal on your gateway.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli account Omnesis sono solo su invito per ora: per crearne uno serve un link di invito. Per crearlo con il tuo invito, apri il portale sul tuo gateway."
           }
         }
       }

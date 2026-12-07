@@ -25,6 +25,8 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
     public let deviceEnrollment: DeviceEnrollment?
     public let can: Can?
     public let certificateMonitor: Monitor?
+    /// Whether the relay creates new accounts. Present only while the gateway is not on one.
+    public let signup: Signup?
 
     public struct Config: Decodable, Equatable, Sendable {
         public let relayUrl: String?
@@ -105,6 +107,8 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
 
     public typealias Monitor = CloudRelayMonitor
 
+    public typealias Signup = CloudRelaySignupPolicy
+
     /// A certificate naming this gateway that was issued with a key it doesn't hold.
     public struct Incident: Decodable, Equatable, Sendable {
         public let hostname: String?
@@ -120,7 +124,7 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case enabled, serviceConfigured, serviceError, gatewayId, hostname, config, enrollment, tunnel
-        case certificate, publicMcp, google, account, connect, deviceEnrollment, can, certificateMonitor
+        case certificate, publicMcp, google, account, connect, deviceEnrollment, can, certificateMonitor, signup
     }
 
     public init(from decoder: Decoder) throws {
@@ -141,6 +145,21 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
         deviceEnrollment = values.lenient(.deviceEnrollment)
         can = values.lenient(.can)
         certificateMonitor = values.lenient(.certificateMonitor)
+        signup = values.lenient(.signup)
+    }
+}
+
+/// `{"inviteOnly":true}` or `{"closed":true}`; read through `CloudRelayStatus.signupAccess`.
+public struct CloudRelaySignupPolicy: Decodable, Equatable, Sendable {
+    public let inviteOnly: Bool?
+    public let closed: Bool?
+
+    private enum CodingKeys: String, CodingKey { case inviteOnly, closed }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        inviteOnly = values.lenient(.inviteOnly)
+        closed = values.lenient(.closed)
     }
 }
 

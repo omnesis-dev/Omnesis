@@ -361,6 +361,75 @@ test("the create view without an invite says one is needed and offers the accoun
   ]);
 });
 
+const signupClosed =
+  "Omnesis accounts are closed for now. Check omnesis.dev for news on when they'll reopen.";
+
+test("a sign-up refused because accounts are closed says so, links to the news and offers nothing", async () => {
+  const f = setup();
+  f.location.search = "?signup=b1fba1ce-2398-4c2c-a66b-9044433d1a02";
+  f.session({
+    ...signedOut,
+    pending: {
+      purpose: "gateway-signup",
+      gatewayName: "Fictional gateway",
+      needsProof: true,
+      denied: { reason: "not-allowed", signupClosed: true },
+    },
+  });
+  installAccountUI();
+  await f.wait("closed for now");
+  const root = f.document.getElementById("account-root")!;
+  expect(root.textContent).toContain(signupClosed);
+  expect(root.textContent).toContain("sign in to it");
+  expect(root.textContent).not.toContain("invite");
+  expect(root.textContent).not.toContain("isn't accepting");
+  expect(f.document.querySelectorAll("button")).toHaveLength(0);
+  const link = f.document.querySelector("a")!;
+  expect(link.getAttribute("href")).toBe("https://omnesis.dev");
+  expect(link.getAttribute("target")).toBe("_blank");
+});
+
+test("while accounts are closed the create view offers only the account the person has, and signing in offers no new one", async () => {
+  const f = setup();
+  f.location.search = "?signup=b1fba1ce-2398-4c2c-a66b-9044433d1a02";
+  f.session({
+    ...signedOut,
+    canCreateAccount: false,
+    pending: {
+      purpose: "gateway-signup",
+      gatewayName: "Fictional gateway",
+      needsProof: true,
+      intent: "create",
+      canCreate: false,
+      signupClosed: true,
+    },
+  });
+  installAccountUI();
+  await f.wait("closed for now");
+  const root = f.document.getElementById("account-root")!;
+  expect(root.textContent).toContain(signupClosed);
+  expect(root.textContent).not.toContain("invite");
+  expect(f.button("Create with Google")).toBeUndefined();
+  expect(f.button("Create with a passkey")).toBeUndefined();
+  await press(f, "I already have an account");
+  await vi.waitFor(() => expect(f.button("Sign in with Passkey")).toBeDefined());
+  expect(f.button("Create an account instead")).toBeUndefined();
+});
+
+test("an account creation the relay refuses because accounts closed meanwhile says so", async () => {
+  const page = setup();
+  page.location.search = "?signup=b1fba1ce-2398-4c2c-a66b-9044433d1a02";
+  page.session({
+    ...authenticated,
+    pending: { purpose: "gateway-signup", gatewayName: "Fictional gateway", needsProof: false },
+  });
+  page.onContinue(() => Response.json({ error: "signup-closed" }, { status: 403 }));
+  installAccountUI();
+  await press(page, "Connect this gateway");
+  await vi.waitFor(() => expect(page.alert()).toContain(signupClosed));
+  expect(page.alert()).toContain("sign in to it");
+});
+
 test("an invite spent before the account was made says so, whether Google or the relay reports it", async () => {
   const f = setup();
   f.location.search = "?failed=invite&signup=b1fba1ce-2398-4c2c-a66b-9044433d1a02";
@@ -3055,21 +3124,30 @@ test("each gateway's actions sit behind its own \u201c…\u201d menu, apart from
 // ── The invite page ──────────────────────────────────────────────────────────
 
 const inviteToken = "aGVhZGVy.Y2xhaW1z." + "s".repeat(86);
-function inviteSetup(hash = `#${inviteToken}`) {
+/** What the relay says about who may create an account, as `GET /_relay/v3/signup/access`. */
+const inviteOnlyAccess = { signup: { inviteOnly: true } };
+function inviteSetup(hash = `#${inviteToken}`, access: unknown = inviteOnlyAccess) {
   const { document, window } = parseHTML(
-    '<html><body><div id="invite-missing" hidden><h1>This link has no invite in it</h1></div><div id="invite-found" hidden><h1>You\'re invited to Omnesis</h1><p id="invite-status"></p><p id="invite-value"></p><button type="button" id="invite-copy" aria-label="Copy invite link" data-label="Copy invite link" hidden></button><code id="invite-command"></code><button type="button" id="command-copy" aria-label="Copy command" data-label="Copy command" hidden></button><p id="copy-status" role="status"></p></div></body></html>',
+    '<html><body><div id="invite-missing" hidden><h1>This link has no invite in it</h1></div><div id="invite-found" hidden><h1 id="invite-heading">You\'re invited to Omnesis</h1><p id="invite-status"></p><p id="invite-about">Omnesis accounts are invite-only for now.</p><div id="invite-closed" hidden><p>Omnesis accounts are closed for now.</p></div><div id="invite-use"><h2 id="invite-use-heading">Use it</h2><ol><li id="invite-step">Paste this invite there and connect.</li></ol><div id="invite-row"><p id="invite-value"></p><button type="button" id="invite-copy" aria-label="Copy invite link" data-label="Copy invite link" hidden></button></div><code id="invite-command"></code><button type="button" id="command-copy" aria-label="Copy command" data-label="Copy command" hidden></button></div><p id="copy-status" role="status"></p></div></body></html>',
   );
   const href = `https://relay.example.test/invite${hash}`;
   const location = { origin: "https://relay.example.test", hash, href };
   Object.assign(window, { location });
+  // The invite check, which each test steers; the access read answers from `access`.
   const request = vi.fn<typeof fetch>(async () =>
     Response.json({ status: "valid", expiresAt: Date.UTC(2026, 11, 24, 12) / 1000 }),
+  );
+  const readAccess = vi.fn<typeof fetch>(async () =>
+    access instanceof Response ? access : Response.json(access),
+  );
+  const fetcher = vi.fn<typeof fetch>((url, init) =>
+    String(url) === "/_relay/v3/signup/access" ? readAccess(url, init) : request(url, init),
   );
   const clipboard = { writeText: vi.fn(async (_text: string) => {}) };
   vi.stubGlobal("document", document);
   vi.stubGlobal("window", window);
   vi.stubGlobal("navigator", { clipboard });
-  vi.stubGlobal("fetch", request);
+  vi.stubGlobal("fetch", fetcher);
   const status = () => document.getElementById("invite-status")!.textContent;
   const copy = () => document.getElementById("invite-copy") as unknown as HTMLButtonElement;
   const commandCopy = () => document.getElementById("command-copy") as unknown as HTMLButtonElement;
@@ -3079,11 +3157,17 @@ function inviteSetup(hash = `#${inviteToken}`) {
     missing: !document.getElementById("invite-missing")!.hasAttribute("hidden"),
     found: !document.getElementById("invite-found")!.hasAttribute("hidden"),
   });
+  const visible = (id: string) => !document.getElementById(id)!.hasAttribute("hidden");
+  const text = (id: string) => document.getElementById(id)!.textContent;
   return {
     document,
     window,
     href,
     request,
+    readAccess,
+    fetcher,
+    visible,
+    text,
     clipboard,
     status,
     copy,
@@ -3226,6 +3310,71 @@ test("the invite page checks again when only the link's fragment changes", async
   expect(f.request).toHaveBeenCalledTimes(4);
 });
 
+test("the invite page asks the relay who may create an account, and keeps its invite-only words when it says invite", async () => {
+  const f = inviteSetup();
+  installInviteUI();
+  await vi.waitFor(() => expect(f.status()).toMatch(/^This invite works until/));
+  expect(f.readAccess).toHaveBeenCalledWith("/_relay/v3/signup/access", {
+    credentials: "omit",
+    redirect: "error",
+  });
+  expect(f.text("invite-heading")).toBe("You're invited to Omnesis");
+  expect(f.visible("invite-closed")).toBe(false);
+  expect(f.visible("invite-row")).toBe(true);
+  expect(f.command()).toBe(`omnesis cloud connect --invite '${f.href}'`);
+  // A relay that doesn't answer leaves the page as served.
+  for (const access of [new Response("", { status: 404 }), new Response("not json")]) {
+    const quiet = inviteSetup(undefined, access);
+    installInviteUI();
+    await vi.waitFor(() => expect(quiet.status()).toMatch(/^This invite works until/));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(quiet.text("invite-heading")).toBe("You're invited to Omnesis");
+    expect(quiet.visible("invite-row")).toBe(true);
+  }
+});
+
+test("where anyone may create an account, the invite page says the invite isn't needed and how to create one", async () => {
+  const f = inviteSetup(undefined, {});
+  installInviteUI();
+  await vi.waitFor(() => expect(f.text("invite-heading")).toBe("Omnesis accounts are open"));
+  expect(f.text("invite-about")).toContain("you don't need this invite");
+  expect(f.text("invite-use-heading")).toBe("Create your account");
+  expect(f.text("invite-step")).toMatch(/^Choose "?Create an account"? and connect\.$/);
+  // Nothing about the invite to copy or check: the steps and the command create the account.
+  expect(f.visible("invite-row")).toBe(false);
+  expect(f.visible("invite-use")).toBe(true);
+  expect(f.visible("invite-closed")).toBe(false);
+  expect(f.command()).toBe("omnesis cloud connect --new");
+  // Under open every invite checks as valid, so its expiry would say nothing true.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(f.status()).toBe("");
+  // Another link pasted in is not checked either.
+  const checks = f.request.mock.calls.length;
+  f.window.dispatchEvent(new f.window.Event("hashchange"));
+  expect(f.request).toHaveBeenCalledTimes(checks);
+  expect(f.command()).toBe("omnesis cloud connect --new");
+});
+
+test("while the relay creates no accounts, the invite page says so and offers nothing to use", async () => {
+  for (const [access, answer] of [
+    [{ signup: { closed: true } }, { status: "valid", expiresAt: 1 }],
+    // The invite check alone also tells, when the access read finds nothing.
+    [new Response("", { status: 404 }), { status: "closed" }],
+  ] as const) {
+    const f = inviteSetup(undefined, access);
+    f.request.mockImplementationOnce(async () => Response.json(answer));
+    installInviteUI();
+    await vi.waitFor(() =>
+      expect(f.text("invite-heading")).toBe("Omnesis accounts are closed for now"),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(f.visible("invite-closed")).toBe(true);
+    expect(f.visible("invite-use")).toBe(false);
+    expect(f.visible("invite-about")).toBe(false);
+    expect(f.status()).toBe("");
+  }
+});
+
 test("the invite page's command keeps a quote in the link inside the shell quoting", () => {
   const f = inviteSetup();
   Object.assign(f.window.location, { href: `https://relay.example.test/in'vite#${inviteToken}` });
@@ -3242,7 +3391,7 @@ test("the invite script stays self-contained when served as one function", async
       document: f.document,
       window: { location: { hash: `#${inviteToken}`, href: f.href }, addEventListener() {} },
       navigator: { clipboard: f.clipboard },
-      fetch: f.request,
+      fetch: f.fetcher,
       JSON,
       Date,
       setTimeout,

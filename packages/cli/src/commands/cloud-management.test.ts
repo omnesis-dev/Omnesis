@@ -11,7 +11,7 @@ import {
   listTrustedSignIns,
   manageCloud,
 } from "./cloud-management.js";
-import { formatCloudStatus, INVITE_ONLY_LINE } from "./cloud-status.js";
+import { formatCloudStatus, INVITE_ONLY_LINE, SIGNUP_CLOSED_LINE } from "./cloud-status.js";
 const { gatewayJson, answers, question } = vi.hoisted(() => {
   const answers: string[] = [];
   return {
@@ -436,16 +436,89 @@ const connectBody = () =>
 const printed = (output: { mock: { calls: unknown[][] } }) =>
   output.mock.calls.map(([value]) => String(value)).join("");
 
-test("without a terminal, connect needs --existing or --invite and contacts no gateway without one", async () => {
+test("without a terminal, connect needs a choice, named by who may create an account, and starts nothing", async () => {
   terminal(false);
-  for (const rawArgs of [[], ["--accept-terms"]])
-    await expect(runCommand(cloudManagementCommands.connect, { rawArgs })).rejects.toThrow(
+  for (const [signup, words] of [
+    [
+      undefined,
+      "pass --existing to sign in to an Omnesis account you already have, or --new to create one.",
+    ],
+    [
+      { inviteOnly: true },
       "pass --existing to sign in to an Omnesis account you already have, or --invite '<link>' to create one",
-    );
+    ],
+    [
+      { closed: true },
+      `pass --existing to sign in to an Omnesis account you already have. ${SIGNUP_CLOSED_LINE}`,
+    ],
+  ] as const)
+    for (const rawArgs of [[], ["--accept-terms"]]) {
+      gatewayJson.mockClear();
+      gatewayReplies({ ...ready, ...(signup ? { signup } : {}) });
+      await expect(runCommand(cloudManagementCommands.connect, { rawArgs })).rejects.toThrow(words);
+      expect(paths()).toEqual(["/admin/cloud-relay?signup=1"]);
+    }
+  gatewayJson.mockClear();
   await expect(
     connectGateway({ existing: true, invite: "https://relay.example.test/invite#abc" }),
   ).rejects.toThrow("Pass --existing or --invite, not both");
+  await expect(connectGateway({ existing: true, create: true })).rejects.toThrow(
+    "Pass --existing or --new, not both",
+  );
   expect(gatewayJson).not.toHaveBeenCalled();
+});
+
+test("--new creates an account with no invite where anyone may, and an invite held there is still sent", async () => {
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  terminal(false);
+  gatewayReplies(ready, waiting, done);
+  await runCommand(cloudManagementCommands.connect, { rawArgs: ["--new"] });
+  expect(connectBody()).toEqual({ termsAccepted: true, intent: "create" });
+  gatewayJson.mockClear();
+  gatewayReplies(ready, waiting, done);
+  const link = "https://relay.example.test/invite#fictional.invite.token";
+  await runCommand(cloudManagementCommands.connect, { rawArgs: ["--new", "--invite", link] });
+  expect(connectBody()).toEqual({ termsAccepted: true, intent: "create", invite: link });
+  // Where new accounts need an invite, --new alone says how to use one and starts nothing.
+  gatewayJson.mockClear();
+  gatewayReplies({ ...ready, signup: { inviteOnly: true } });
+  await expect(connectGateway({ create: true })).rejects.toThrow(INVITE_ONLY_LINE);
+  expect(paths()).toEqual(["/admin/cloud-relay?signup=1"]);
+});
+
+test("while new accounts are closed, creating one is refused up front and an existing account still connects", async () => {
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  const closed = { ...ready, signup: { closed: true } };
+  const link = "https://relay.example.test/invite#fictional.invite.token";
+  terminal(false);
+  for (const options of [{ create: true }, { invite: link }]) {
+    gatewayJson.mockClear();
+    gatewayReplies(closed);
+    await expect(connectGateway(options)).rejects.toThrow(SIGNUP_CLOSED_LINE);
+    expect(paths()).toEqual(["/admin/cloud-relay?signup=1"]);
+  }
+  // Answering no at the terminal is the same choice.
+  terminal(true);
+  gatewayJson.mockClear();
+  answers.push("n");
+  gatewayReplies(ready, closed);
+  await expect(connectGateway({})).rejects.toThrow(SIGNUP_CLOSED_LINE);
+  expect(paths()).not.toContain("/admin/cloud-relay/connect");
+  terminal(false);
+  gatewayJson.mockClear();
+  gatewayReplies(closed, waiting, done);
+  await connectGateway({ existing: true });
+  expect(connectBody()).toEqual({ termsAccepted: true, intent: "existing" });
+  // Closed after the status read: refused by the gateway, or by the relay at sign-in.
+  gatewayJson.mockImplementation(async (path: string) => {
+    if (path.endsWith("/connect")) throw new Error("Gateway answered 400: signup-closed");
+    return ready;
+  });
+  await expect(connectGateway({ create: true })).rejects.toThrow(SIGNUP_CLOSED_LINE);
+  gatewayReplies(ready, waiting, { connect: { state: "failed", error: "signup-closed" } });
+  await expect(connectGateway({ create: true })).rejects.toThrow(
+    `could not connect to your Omnesis account (signup-closed). Nothing changed on this gateway's existing access. ${SIGNUP_CLOSED_LINE}`,
+  );
 });
 
 test("an interactive connect asks whether there is an account, states the certificate terms, and shows each step", async () => {
@@ -710,16 +783,36 @@ test("connect --invite names each way the invite can be refused", async () => {
   await expect(connectGateway({ existing: true })).rejects.toThrow("(unknown)");
 });
 
-test("status says when the relay creates new accounts only with an invite", async () => {
+test("status says who may create an account on the relay: closed, invite only or open", async () => {
   const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-  gatewayJson.mockImplementation(async (path) =>
-    path === "/health" ? { version: "1.2.3" } : { enabled: false, signup: { inviteOnly: true } },
-  );
-  await manageCloud("status");
-  expect(String(output.mock.calls[0]![0])).toContain(
-    "  Sign-up:                  invite-only: a new account needs an invite link\n",
-  );
-  for (const status of [{ enabled: false }, { enabled: false, signup: { inviteOnly: "yes" } }]) {
+  for (const [status, line] of [
+    [
+      { enabled: false, signup: { inviteOnly: true } },
+      "invite only: a new account needs an invite link",
+    ],
+    [
+      { enabled: false, serviceConfigured: true, signup: { closed: true } },
+      "closed: no new account can be created for now; an account you already have still connects",
+    ],
+    [
+      { enabled: false, serviceConfigured: true },
+      "open: anyone can create an account, no invite needed",
+    ],
+  ] as const) {
+    output.mockClear();
+    gatewayJson.mockImplementation(async (path) =>
+      path === "/health" ? { version: "1.2.3" } : status,
+    );
+    await manageCloud("status");
+    expect(String(output.mock.calls[0]![0])).toContain(`  Sign-up:                  ${line}\n`);
+  }
+  // A linked gateway no longer asks its relay, and one with no relay has none to ask.
+  for (const status of [
+    { enabled: false },
+    { enabled: false, signup: { inviteOnly: "yes" } },
+    { enabled: true, serviceConfigured: true, account: { linked: true } },
+    { enabled: true, serviceConfigured: true, account: { linked: true }, signup: { closed: true } },
+  ]) {
     output.mockClear();
     gatewayJson.mockImplementation(async (path) => (path === "/health" ? {} : status));
     await manageCloud("status");

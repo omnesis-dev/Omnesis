@@ -6,6 +6,7 @@ package dev.omnesis.android.pairing
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.CloudRelayManaging
 import dev.omnesis.android.transport.dto.CloudRelayStatus
+import dev.omnesis.android.transport.dto.RelaySignupAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,8 +48,17 @@ class CloudAccountSettingsController {
         val connectIntent: String? = null,
         /** The sign-in address to open in the browser once; the screen calls [launched] when it has. */
         val launchUrl: String? = null,
+        /**
+         * The code of a create the gateway just refused because the relay would not make the account
+         * (`signup-closed` or `invite-…`). Shown as the choice it leaves, never as a failure, until
+         * the next status read says the same from the gateway itself.
+         */
+        val signupRefusal: String? = null,
     ) {
         val phase: CloudAccountPhase? get() = status?.let(::cloudAccountPhase)
+
+        /** Who may create an account on the gateway's relay, as far as the app knows. */
+        val signup: RelaySignupAccess get() = status?.let { cloudAccountSignup(it, signupRefusal) } ?: RelaySignupAccess.Open
     }
 
     private val mutable = MutableStateFlow(State())
@@ -62,13 +72,14 @@ class CloudAccountSettingsController {
         reading = true
         val attempt = ++generation
         try {
-            val status = client.cloudRelayStatus()
+            // This screen offers to create an account, so the gateway may ask its relay whether it can.
+            val status = client.cloudRelayStatus(signup = true)
             if (attempt == generation) {
                 val nextUrl = if (status.connect?.verification == null && cloudAccountPhase(status) == CloudAccountPhase.Waiting) cloudAccountConnectUrl(status.connect) else null
                 val continueSignIn = verificationOpened && nextUrl != null
                 if (continueSignIn || cloudAccountPhase(status) != CloudAccountPhase.Waiting) verificationOpened = false
                 mutable.value = mutable.value.copy(status = status, loading = false, absent = false, unreachable = false, loadError = null,
-                    launchUrl = if (continueSignIn) nextUrl else mutable.value.launchUrl)
+                    signupRefusal = null, launchUrl = if (continueSignIn) nextUrl else mutable.value.launchUrl)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -126,7 +137,7 @@ class CloudAccountSettingsController {
     private suspend fun change(operation: String, call: suspend () -> CloudRelayStatus): CloudRelayStatus? {
         if (mutable.value.busy != null) return null
         generation++
-        mutable.value = mutable.value.copy(busy = operation, error = null)
+        mutable.value = mutable.value.copy(busy = operation, error = null, signupRefusal = null)
         try {
             val status = call()
             mutable.value = mutable.value.copy(status = status, loading = false, unreachable = false, loadError = null)
@@ -134,8 +145,11 @@ class CloudAccountSettingsController {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            mutable.value = when (error) {
-                is GatewayException.NotFound -> State(loading = false, absent = true)
+            val code = (error as? GatewayException.ServerError)?.code
+            mutable.value = when {
+                error is GatewayException.NotFound -> State(loading = false, absent = true)
+                // The relay won't make the account: the screen offers what is left instead of an error.
+                operation == "connect" && cloudAccountCreateRefused(code) -> mutable.value.copy(signupRefusal = code)
                 else -> mutable.value.copy(error = operationError(error))
             }
             return null

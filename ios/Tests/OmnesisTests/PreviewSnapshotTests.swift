@@ -205,6 +205,10 @@ final class PreviewSnapshotTests: XCTestCase {
             name: "omnesis-account-not-connected-large",
             size: tall
         )
+        snapshot(screen(PreviewMocks.cloudRelayInviteOnly), name: "omnesis-account-invite-only")
+        snapshot(screen(PreviewMocks.cloudRelayClosed), name: "omnesis-account-closed")
+        snapshot(screen(PreviewMocks.cloudRelayClosed).dynamicTypeSize(.accessibility2), name: "omnesis-account-closed-large", size: tall)
+        snapshot(screen(PreviewMocks.cloudRelayCreateRefused), name: "omnesis-account-create-refused")
         snapshot(screen(PreviewMocks.cloudRelayWaiting), name: "omnesis-account-waiting")
         snapshot(screen(PreviewMocks.cloudRelayVerification), name: "omnesis-account-security-check")
         snapshot(

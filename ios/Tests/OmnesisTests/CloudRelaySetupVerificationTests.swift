@@ -81,7 +81,7 @@ private actor VerificationGateway: CloudRelayManaging {
         self.reply = reply
     }
 
-    func cloudRelayStatus() async throws -> CloudRelayStatus {
+    func cloudRelayStatus(signup _: Bool) async throws -> CloudRelayStatus {
         reply
     }
 

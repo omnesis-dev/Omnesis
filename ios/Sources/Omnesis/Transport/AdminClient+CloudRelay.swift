@@ -53,13 +53,23 @@ public enum CloudRelayOperation: Equatable, Sendable {
 
 public protocol CloudRelayManaging: Sendable {
     /// Throws `GatewayClient.Error.notFound` when this gateway offers no Omnesis account.
-    func cloudRelayStatus() async throws -> CloudRelayStatus
+    /// `signup`: the read is for the screen that offers to create an account, so the gateway may
+    /// ask its relay whether new accounts need an invite or are closed. Every other read stays local.
+    func cloudRelayStatus(signup: Bool) async throws -> CloudRelayStatus
     func cloudRelay(_ operation: CloudRelayOperation) async throws -> CloudRelayStatus
 }
 
-extension AdminClient: CloudRelayManaging {
+extension CloudRelayManaging {
+    /// A status read that never reaches the relay.
     public func cloudRelayStatus() async throws -> CloudRelayStatus {
-        let (data, _) = try await dispatch(method: "GET", path: "/admin/cloud-relay", body: nil)
+        try await cloudRelayStatus(signup: false)
+    }
+}
+
+extension AdminClient: CloudRelayManaging {
+    public func cloudRelayStatus(signup: Bool) async throws -> CloudRelayStatus {
+        let path = signup ? "/admin/cloud-relay?signup=1" : "/admin/cloud-relay"
+        let (data, _) = try await dispatch(method: "GET", path: path, body: nil)
         return try decodeOrThrow(CloudRelayStatus.self, from: data)
     }
 

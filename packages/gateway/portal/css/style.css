@@ -20516,6 +20516,8 @@ summary.decision-card-head {
 .relay-hint { font-size: 12px; line-height: 1.55; color: var(--text-muted); }
 .relay-mono { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
 .relay-notice { margin: 0 0 16px !important; padding: 2px 0 2px 12px; border-left: 2px solid var(--warning); font-size: 13px; line-height: 1.55; color: var(--text-primary); }
+/* That no account can be created for now: apart from the explanation, as wide as it reads. */
+.relay-closed-notice { margin: 14px 0 4px !important; max-width: 62ch; }
 
 /* Problems: the one box on the page, so it cannot be missed. */
 .relay-problems { margin: 0 0 28px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--border)); border-left-width: 3px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--warning) 8%, transparent); }

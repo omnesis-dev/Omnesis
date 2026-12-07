@@ -12,6 +12,7 @@ export type CloudRelayManagementError =
   | "invite-invalid"
   | "invite-expired"
   | "invite-used"
+  | "signup-closed"
   | "invitation-required"
   | "enrollment-refused"
   | "hostname-required"
@@ -139,7 +140,8 @@ export interface CloudRelayManagementStatus {
       | "dns-allocation-rate"
       | "invite-invalid"
       | "invite-expired"
-      | "invite-used";
+      | "invite-used"
+      | "signup-closed";
   };
   /**
    * The certificate monitor saw a certificate for this gateway's name with a key the gateway

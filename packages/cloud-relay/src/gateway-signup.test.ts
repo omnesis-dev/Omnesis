@@ -44,6 +44,7 @@ afterEach(async () => {
 function fixture(
   configuration: SignupConfiguration = { policy: "open" },
   limits: { maxOperations?: number; maxPerOwner?: number; connectShortUrl?: string } = {},
+  policy?: () => "closed" | "invite" | "open",
 ) {
   const state = {
     owners: new Map<string, string>(),
@@ -61,6 +62,7 @@ function fixture(
   const signup = new GatewaySignup({
     origin,
     configuration,
+    ...(policy ? { policy } : {}),
     authority,
     sessions,
     codes,
@@ -406,6 +408,7 @@ test("an invite-only sign-up without an invite cannot create an account, and say
   expect(() => closed.signup.authorizeGoogle(refused.id, refused.cookie, {})).toThrow(SignupDenied);
   expect(closed.signup.describe(refused.id, refused.cookie).denied).toEqual({
     reason: "not-allowed",
+    signupClosed: true,
   });
 });
 
@@ -464,9 +467,14 @@ test("expired, forged and other relays' invites are refused at the start with th
   }
   expect(() => f.signup.checkInvite({})).toThrow("Invalid invite check");
   expect(() => f.signup.checkInvite({ invite: "x", extra: true })).toThrow("Invalid invite check");
-  // Without invite keys nothing is valid, and an open relay ignores an invite it was given.
+  // A closed relay creates no account with any invite, and an open relay ignores an invite it was
+  // given: every invite could create an account there, so a link someone holds keeps working.
   expect(fixture({ policy: "closed" }).signup.checkInvite({ invite: invite() })).toEqual({
-    status: "invalid",
+    status: "closed",
+  });
+  expect(fixture({ policy: "open" }).signup.checkInvite({ invite: "not an invite" })).toEqual({
+    status: "valid",
+    expiresAt: expect.any(Number),
   });
   const open = fixture(),
     ignored = open.launched({}, "create", "not an invite");
@@ -788,16 +796,46 @@ test("closed or paused coordination stops every path", () => {
   expect(() => f.signup.poll(op.redemption)).toThrow("unavailable");
 });
 
-test("only a relay that opted in has signup enabled, and only an invite-only one says so", () => {
+test("a gateway is told whether a new account needs an invite or none can be created", () => {
   const closed = fixture({ policy: "closed" }).signup,
     invited = fixture(inviteOnly()).signup,
     open = fixture({ policy: "open" }).signup;
-  expect([closed.enabled(), invited.enabled(), open.enabled()]).toEqual([false, true, true]);
   expect([closed.access(), invited.access(), open.access()]).toEqual([
-    undefined,
+    { closed: true },
     { inviteOnly: true },
     undefined,
   ]);
+});
+
+test("the policy in force decides, as it changes, while an existing account still connects", () => {
+  let policy: "closed" | "invite" | "open" = "open";
+  const f = fixture({ ...inviteOnly(), policy: "closed" }, {}, () => policy);
+  // The configured policy is only the fallback: the one in force answers.
+  expect(f.signup.access()).toBeUndefined();
+  policy = "closed";
+  expect(f.signup.access()).toEqual({ closed: true });
+  expect(f.signup.checkInvite({ invite: invite() })).toEqual({ status: "closed" });
+  // A closed relay still starts a sign-up, so an existing account can connect a new gateway, but
+  // refuses to create one, and says why.
+  const existing = f.launched({}, "existing");
+  expect(f.signup.describe(existing.id, existing.cookie)).toMatchObject({
+    canCreate: false,
+    signupClosed: true,
+  });
+  const creating = f.launched({}, "create");
+  expect(() => f.signup.authorizeGoogle(creating.id, creating.cookie, {})).toThrow(SignupDenied);
+  expect(f.signup.describe(creating.id, creating.cookie).denied).toEqual({
+    reason: "not-allowed",
+    signupClosed: true,
+  });
+  // Turned invite-only, the same relay checks invites; turned open, it needs none.
+  policy = "invite";
+  expect(f.signup.access()).toEqual({ inviteOnly: true });
+  expect(f.signup.checkInvite({ invite: invite() })).toMatchObject({ status: "valid" });
+  policy = "open";
+  const anyone = f.launched({}, "create");
+  expect(f.signup.describe(anyone.id, anyone.cookie)).toMatchObject({ canCreate: true });
+  expect(f.signup.describe(anyone.id, anyone.cookie)).not.toHaveProperty("signupClosed");
 });
 
 test("the owner signature covers the relay, the gateway and the optional name", () => {
