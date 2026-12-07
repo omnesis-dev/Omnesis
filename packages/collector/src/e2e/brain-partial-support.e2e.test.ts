@@ -3,7 +3,7 @@
 
 import "./synth-env.js";
 import Database from "better-sqlite3";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { saveKnowledgeNode } from "../../../gateway/src/brain/knowledge/storage.js";
 import { getKnowledgeNode } from "../../../gateway/src/brain/knowledge/storage-read.js";
@@ -12,6 +12,11 @@ import { CONTEXTUAL_VERIFIER } from "../../../gateway/src/brain/knowledge/claim-
 import { upsertDocuments } from "../../../gateway/src/data/repositories/DocumentRepository.js";
 import { startOpenAiServer, type OpenAiServerHandle } from "./brain-bench/openai-server.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 let harness: SyntheticE2EHarness | undefined;
 let model: OpenAiServerHandle | undefined;
@@ -141,4 +146,4 @@ it("returns surviving qualified support and exact citations through a real gatew
   ]);
   expect(JSON.stringify(results[1])).toContain('"kind":"annotate.recorded"');
   expect(JSON.stringify(results[1])).toContain("The west dome opens Saturday.");
-}, 90_000);
+});

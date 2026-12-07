@@ -23,7 +23,7 @@ import {
 import { makeCommand, websocketAuthProtocol } from "@omnesis/core";
 import Database from "better-sqlite3";
 import WebSocket from "ws";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { createFakeOpenClawHost } from "../../../../scripts/test-fixtures/openclaw-host-fixture.mjs";
 import { prepareHermesRuntimeAssets } from "../../../cli/src/commands/integration-runtime.js";
@@ -43,6 +43,12 @@ import {
   type PendingMcpAuthorization,
 } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway three times in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 3 * gatewayBootBudgetMs() + 90_000 });
 
 const QUESTION = "When is the Halden Press order due to arrive?";
 const RELEASED_ANSWER =
@@ -428,7 +434,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
     } finally {
       await Promise.allSettled([client.close(), transport.close()]);
     }
-  }, 60_000);
+  });
 
   test("keeps two credentials on one principal and grant independently revocable", async () => {
     const first = await oauthClient({
@@ -1101,7 +1107,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
       rmSync(stateDir, { recursive: true, force: true });
       await closeAuthorized(enrolled.authorization);
     }
-  }, 180_000);
+  });
 
   test("runs the production OpenClaw and Hermes plugins through OAuth-protected /mcp", async () => {
     const openClaw = await pairedIntegrationAuthorization("openclaw");
