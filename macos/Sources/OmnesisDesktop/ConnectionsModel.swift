@@ -32,6 +32,12 @@ final class DesktopConnections {
     var overview: AccessOverview?
     var failure: String?
     var loading = false
+    /// Whether the secure address can be handed to a new device, as last read.
+    var readiness: DesktopRelayReadiness?
+    /// Set while every new device waits for the owner's approval after a security incident.
+    var hold: DesktopSecurityHold?
+    /// What the hold names as its reason: certificate fingerprints or the changed record's digest.
+    var holdEvidence: [String] = []
     private var scope: DesktopAPIContext?
 
     func load(context: DesktopAPIContext) async {
@@ -40,6 +46,9 @@ final class DesktopConnections {
             overview = nil
             mcpURL = nil
             gatewayOrigin = nil
+            readiness = nil
+            hold = nil
+            holdEvidence = []
             loading = false
         }
         guard context.isCurrent, !loading else { return }
@@ -52,6 +61,20 @@ final class DesktopConnections {
             let (cloud, access) = try await (cloudRequest, accessRequest)
             guard scope === context, context.isCurrent, !Task.isCancelled else { return }
             overview = access.overview
+            readiness = DesktopRelayReadiness(
+                enabled: cloud.enabled,
+                linked: cloud.account?.linked,
+                certificateState: cloud.certificate?.state,
+                tunnelState: cloud.tunnel?.state,
+                addressReady: cloud.publicMcp?.ready == true
+            )
+            holdEvidence = cloud.incidentHold?.certificates ?? []
+            hold = cloud.incidentHold.flatMap { held in
+                DesktopSecurityHold(
+                    evidence: held.certificates,
+                    certificateIncidents: cloud.certificateMonitor?.incidents.compactMap(\.certificateFingerprint) ?? []
+                )
+            }
             let resources = access.oauth?.resources?.map(\.resource) ?? access.oauth.map { [$0.resource] } ?? []
             let url = try DesktopRelayAddress.mcp(
                 enabled: cloud.enabled,
@@ -65,8 +88,16 @@ final class DesktopConnections {
             guard context.isCurrent else { return }
             mcpURL = nil
             gatewayOrigin = nil
-            failure = connectionFailureMessage(error, fallback: "Your library connection could not be checked. Try again.")
+            if error is DesktopRelayAddress.Failure, let readiness, readiness != .ready { failure = readiness.message }
+            else { failure = connectionFailureMessage(error, fallback: "Your library connection could not be checked. Try again.") }
         }
+    }
+
+    /// Whether the address is missing only for now: the page keeps checking instead of asking for a retry.
+    /// A phone can use the address only once its certificate is issued, so an address that is
+    /// advertised but still being set up counts as missing.
+    var waitingForAddress: Bool {
+        readiness?.resolvesByItself == true
     }
 }
 
@@ -84,7 +115,6 @@ final class DesktopPhonePairing {
     private(set) var joined: DesktopDevice?
     var failure: String?
     var working = false
-    var needsBrowserConfirmation = false
     private var generation = UUID()
     private var observation: Task<Void, Never>?
     private struct Pairing: Equatable {
@@ -108,22 +138,38 @@ final class DesktopPhonePairing {
     private var withdrawals: [Withdrawal: Task<Void, Never>] = [:]
     private var presentationClosed = false
     private var creation: Task<Void, Never>?
+    /// How long to wait before checking a secure address that is not ready yet again.
+    var addressRetryInterval: Duration = .seconds(5)
+
+    /// Whether a code is being prepared or waited for: the code area shows progress, not a button.
+    var preparing: Bool {
+        creation != nil || working
+    }
     private var closing: Task<Void, Never>?
 
     /// Presentation owns the whole Create operation, including its connection lookup.
     @discardableResult
-    func requestCode(context: DesktopAPIContext, connections: DesktopConnections) -> Task<Void, Never>? {
+    /// `renewal` replaces a code that ran out by itself: it never opens a passkey confirmation the
+    /// person didn't ask for, and says a new code needs one instead.
+    func requestCode(context: DesktopAPIContext, connections: DesktopConnections, renewal: Bool = false) -> Task<Void, Never>? {
         guard !presentationClosed, creation == nil, context.isCurrent else { return nil }
         let task = context.run { [self] scope in
             defer { creation = nil }
             guard !presentationClosed, !Task.isCancelled else { return }
             // Reusable model cancellation must not join this creation task itself.
             await cancel()
-            guard !presentationClosed, scope.isCurrent, !Task.isCancelled else { return }
-            await connections.load(context: scope)
-            guard !presentationClosed, scope.isCurrent, !Task.isCancelled,
-                  let origin = connections.gatewayOrigin else { return }
-            await start(context: scope, gatewayOrigin: origin)
+            // An address that is only missing for now (still being set up, or reconnecting) is
+            // checked again by itself until it is ready, so the person never has to retry.
+            while !presentationClosed, scope.isCurrent, !Task.isCancelled {
+                await connections.load(context: scope)
+                guard !presentationClosed, scope.isCurrent, !Task.isCancelled else { return }
+                if let origin = connections.gatewayOrigin, !connections.waitingForAddress {
+                    await start(context: scope, gatewayOrigin: origin, renewal: renewal)
+                    return
+                }
+                guard connections.waitingForAddress else { return }
+                try? await Task.sleep(for: addressRetryInterval)
+            }
         }
         creation = task
         return task
@@ -144,7 +190,7 @@ final class DesktopPhonePairing {
         return task
     }
 
-    func start(context: DesktopAPIContext, gatewayOrigin: URL) async {
+    func start(context: DesktopAPIContext, gatewayOrigin: URL, renewal: Bool = false) async {
         guard !presentationClosed else { return }
         await cancel()
         guard !presentationClosed, context.isCurrent, !Task.isCancelled else { return }
@@ -158,7 +204,6 @@ final class DesktopPhonePairing {
         baseline = nil
         joined = nil
         failure = nil
-        needsBrowserConfirmation = false
         working = true
         defer { if generation == attempt { working = false } }
         var minted: PendingPairing?
@@ -167,7 +212,7 @@ final class DesktopPhonePairing {
             guard generation == attempt, !Task.isCancelled else { return }
             let code = try await context.perform(discard: { code, issuingAPI in
                 await self.withdraw(code.pairingCode, api: issuingAPI)
-            }) { try await $0.admin.createPairing(kind: self.kind, repairDeviceId: self.repairDeviceId) }
+            }) { try await (renewal ? $0.admin : $0.stepUpAdmin).createPairing(kind: self.kind, repairDeviceId: self.repairDeviceId) }
             minted = code
             guard generation == attempt else {
                 await withdraw(code.pairingCode, api: api)
@@ -199,11 +244,8 @@ final class DesktopPhonePairing {
                     do {
                         try await Task.sleep(for: .seconds(2))
                         guard let self, self.generation == attempt else { return }
-                        if Date().timeIntervalSince1970 * 1000 >= Double(code.expiresAt) {
-                            self.payload = nil
-                            self.failure = "This code expired. Create a new code and try again."
-                            return
-                        }
+                        // The page replaces an expired code by itself (`DesktopPairingExpiry`).
+                        if Date().timeIntervalSince1970 * 1000 >= Double(code.expiresAt) { return }
                         await self.refreshPhones(context: context)
                     } catch is CancellationError { return }
                     catch {
@@ -215,14 +257,8 @@ final class DesktopPhonePairing {
         } catch {
             if let minted { await withdraw(minted.pairingCode, api: api) }
             if generation == attempt {
-                if StepUpRefusal(error) == .required {
-                    needsBrowserConfirmation = true
-                    failure = "Your passkey is needed to connect a new phone. Continue on your library’s secure page to confirm it’s you."
-                } else if StepUpRefusal(error) == .unavailable {
-                    failure = "Your library’s security lock is on. Connect this phone from your library server."
-                } else {
-                    failure = connectionFailureMessage(error, fallback: "This phone could not be connected. Try creating a new code.")
-                }
+                failure = DesktopStepUpMessage.pairing(error, device: "phone", renewal: renewal)
+                    ?? connectionFailureMessage(error, fallback: "This phone could not be connected. Try again.")
                 issued = nil
             }
         }

@@ -25,6 +25,8 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
     public let deviceEnrollment: DeviceEnrollment?
     public let can: Can?
     public let certificateMonitor: Monitor?
+    /// Present while every new device waits for the owner's approval after a certificate incident.
+    public let incidentHold: IncidentHold?
 
     public struct Config: Decodable, Equatable, Sendable {
         public let relayUrl: String?
@@ -105,6 +107,21 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
 
     public typealias Monitor = CloudRelayMonitor
 
+    /// Why new devices wait for approval: evidence the gateway recorded, each a certificate
+    /// fingerprint the monitor listed or a digest of the address's changed CAA records.
+    public struct IncidentHold: Decodable, Equatable, Sendable {
+        public let since: CloudRelayTimestamp?
+        public let certificates: [String]
+
+        private enum CodingKeys: String, CodingKey { case since, certificates }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            since = values.lenient(.since)
+            certificates = values.lenientArray(.certificates)
+        }
+    }
+
     /// A certificate naming this gateway that was issued with a key it doesn't hold.
     public struct Incident: Decodable, Equatable, Sendable {
         public let hostname: String?
@@ -121,6 +138,7 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case enabled, serviceConfigured, serviceError, gatewayId, hostname, config, enrollment, tunnel
         case certificate, publicMcp, google, account, connect, deviceEnrollment, can, certificateMonitor
+        case incidentHold
     }
 
     public init(from decoder: Decoder) throws {
@@ -141,6 +159,7 @@ public struct CloudRelayStatus: Decodable, Equatable, Sendable {
         deviceEnrollment = values.lenient(.deviceEnrollment)
         can = values.lenient(.can)
         certificateMonitor = values.lenient(.certificateMonitor)
+        incidentHold = values.lenient(.incidentHold)
     }
 }
 

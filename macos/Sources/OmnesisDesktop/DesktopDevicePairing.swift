@@ -76,7 +76,6 @@ struct DesktopReconnectDeviceView: View {
 final class DesktopCodePairing {
     private(set) var code: PendingPairing?
     private(set) var failure: String?
-    private(set) var needsBrowserConfirmation = false
     /// The attempt issuing a code now; a newer attempt, a closed page or another connection orphans it,
     /// and an orphaned attempt withdraws whatever code it receives.
     private var creating: UUID?
@@ -95,7 +94,8 @@ final class DesktopCodePairing {
 
     /// Issues a fresh code through `context` in place of the current one. Does nothing while a code
     /// is being issued or once the page has closed.
-    func create(kind: String, repairDeviceId: String?, context: DesktopAPIContext) async {
+    /// `renewal` replaces a code that ran out by itself and never opens a passkey confirmation.
+    func create(kind: String, repairDeviceId: String?, context: DesktopAPIContext, renewal: Bool = false) async {
         guard creating == nil, !presentationClosed else { return }
         let attempt = UUID()
         generation = attempt
@@ -104,10 +104,9 @@ final class DesktopCodePairing {
         await withdraw()
         shownContext = context
         failure = nil
-        needsBrowserConfirmation = false
         do {
             let pending = try await context.perform(discard: { code, api in await Self.revoke(code.pairingCode, api: api) }) {
-                try await $0.admin.createPairing(kind: kind, repairDeviceId: repairDeviceId)
+                try await (renewal ? $0.admin : $0.stepUpAdmin).createPairing(kind: kind, repairDeviceId: repairDeviceId)
             }
             guard generation == attempt, !presentationClosed else {
                 await Self.revoke(pending.pairingCode, api: context.api)
@@ -117,14 +116,8 @@ final class DesktopCodePairing {
             issued = (pending.pairingCode, context.api)
         } catch {
             guard generation == attempt, !DesktopPlainFailure.isCancellation(error) else { return }
-            if StepUpRefusal(error) == .required {
-                needsBrowserConfirmation = true
-                failure = "Your passkey is needed to connect a new device."
-            } else if StepUpRefusal(error) == .unavailable {
-                failure = "Your library’s security lock is on. Connect this device from the Mac that keeps your library."
-            } else {
-                failure = DesktopPlainFailure.message(error, fallback: "A code could not be created. Try again.")
-            }
+            failure = DesktopStepUpMessage.pairing(error, device: "device", renewal: renewal)
+                ?? DesktopPlainFailure.message(error, fallback: "A code could not be created. Try again.")
         }
     }
 
@@ -135,7 +128,6 @@ final class DesktopCodePairing {
         generation = UUID()
         creating = nil
         failure = nil
-        needsBrowserConfirmation = false
         await withdraw()
     }
 
@@ -169,6 +161,7 @@ struct DesktopCodePairingView: View {
     var repairing: DesktopDeviceRow?
     @State private var pairing: DesktopCodePairing
     @State private var connections = DesktopConnections()
+    @State private var reviewingHold = false
 
     @MainActor init(kind: DesktopDeviceKind, repairing: DesktopDeviceRow? = nil, pairing: DesktopCodePairing? = nil) {
         self.kind = kind
@@ -209,6 +202,7 @@ struct DesktopCodePairingView: View {
 
     var body: some View {
         DesktopPage(title: title, width: DesktopDesignTokens.Layout.formWidth) {
+            if let hold = connections.hold { DesktopSecurityHoldBanner(hold: hold) { reviewingHold = true } }
             ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
             DesktopRowGroup {
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
@@ -228,10 +222,6 @@ struct DesktopCodePairingView: View {
             }
             if let failure = pairing.failure {
                 DesktopStatusCard(kind: .failed, title: failure) {
-                    if pairing.needsBrowserConfirmation, let origin = connections.gatewayOrigin {
-                        Button("Confirm it’s you") { store.openBrowser(origin.appendingPathComponent("portal/settings/devices")) }
-                            .buttonStyle(DesktopButtonStyle())
-                    }
                     Button("Try again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
                 }
             } else if let code = pairing.code {
@@ -246,11 +236,20 @@ struct DesktopCodePairingView: View {
             await connections.load(context: context)
             if pairing.code == nil { await pairing.create(kind: kind.rawValue, repairDeviceId: repairing?.id, context: context) }
         }
-        .onDisappear { Task { await pairing.close() } }
+        .onDisappear { if !reviewingHold { Task { await pairing.close() } } }
+        .desktopPage(isPresented: $reviewingHold) {
+            if let hold = connections.hold {
+                DesktopSecurityHoldPage(hold: hold, evidence: connections.holdEvidence, context: store.apiContext) {
+                    if let context = store.apiContext { await connections.load(context: context) }
+                }
+            }
+        }
     }
 
-    private func create() {
-        store.apiContext?.run { scope in await pairing.create(kind: kind.rawValue, repairDeviceId: repairing?.id, context: scope) }
+    private func create(renewal: Bool = false) {
+        store.apiContext?.run { scope in
+            await pairing.create(kind: kind.rawValue, repairDeviceId: repairing?.id, context: scope, renewal: renewal)
+        }
     }
 
     private func codeCard(_ code: PendingPairing) -> some View {
@@ -279,7 +278,7 @@ struct DesktopCodePairingView: View {
                     }
                 }
             }
-            DesktopPairingExpiry(expiresAt: code.expiresAt) { create() }
+            DesktopPairingExpiry(expiresAt: code.expiresAt) { create(renewal: true) }
         }
         .padding(DesktopDesignTokens.Space.regular)
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
@@ -287,7 +286,7 @@ struct DesktopCodePairingView: View {
     }
 }
 
-/// "Works for 9:41 more", turning into "This code expired" with a way to get a new one.
+/// "Works for 9:41 more". When the code runs out, the page gets a new one by itself.
 struct DesktopPairingExpiry: View {
     let expiresAt: Int64
     let renew: () -> Void
@@ -299,12 +298,17 @@ struct DesktopPairingExpiry: View {
                 Label("Works for \(remaining / 60):\(String(format: "%02d", remaining % 60)) more, once", systemImage: "clock")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             } else {
-                HStack {
-                    Label("This code expired", systemImage: "clock.badge.exclamationmark").foregroundStyle(DesktopTheme.warning)
-                        .font(DesktopDesignTokens.Typography.secondary)
-                    Button("Get a new code", action: renew).buttonStyle(DesktopButtonStyle())
-                }
+                Label("Getting a new code…", systemImage: "clock.arrow.circlepath")
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
+        }
+        .accessibilityIdentifier("pairing-expiry")
+        .task(id: expiresAt) {
+            let remaining = Double(expiresAt) / 1000 - Date().timeIntervalSince1970
+            if remaining > 0 {
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            }
+            renew()
         }
     }
 }
@@ -318,6 +322,7 @@ struct DesktopPhonePairingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var connections = DesktopConnections()
     @State private var pairing = DesktopPhonePairing()
+    @State private var reviewingHold = false
     @State private var errorHeight: CGFloat = 0
     private static let maximumErrorHeight: CGFloat = 160
     var context: DesktopAPIContext?
@@ -331,14 +336,11 @@ struct DesktopPhonePairingView: View {
     var body: some View {
         let presentedPairing = pairing
         DesktopPage(title: repairing.map { "Reconnect \($0.name)" } ?? "Connect your \(phoneName)") {
+            if let hold = connections.hold { DesktopSecurityHoldBanner(hold: hold) { reviewingHold = true } }
+            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
             if let joined = pairing.joined {
                 DesktopStatusCard(kind: .ready, title: "\(joined.name) is connected",
-                                  message: "It can now ask, search and add notes from anywhere.") {
-                    Button("Done") {
-                        presentedPairing.closePresentation()
-                        dismiss()
-                    }.buttonStyle(DesktopButtonStyle(primary: true))
-                }
+                                  message: "It can now ask, search and add notes from anywhere.")
             }
             HStack(alignment: .top, spacing: DesktopDesignTokens.Layout.wideMargin) {
                 steps.frame(maxWidth: 360, alignment: .leading)
@@ -346,14 +348,18 @@ struct DesktopPhonePairingView: View {
             }
             .accessibilityElement(children: .contain).accessibilityIdentifier("phone-pairing-content")
         }
-        // Done stays pinned below the page, however long an error or the page above it grows.
+        // Done stays pinned at the bottom trailing edge, however long the page above it grows,
+        // and becomes the primary action once the phone has joined.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
+                Spacer()
                 Button("Done") {
                     presentedPairing.closePresentation()
                     dismiss()
-                }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction).accessibilityIdentifier("phone-pairing-done")
-                Spacer()
+                }
+                .buttonStyle(DesktopButtonStyle(primary: pairing.joined != nil))
+                .keyboardShortcut(pairing.joined != nil ? .defaultAction : .cancelAction)
+                .accessibilityIdentifier("phone-pairing-done")
             }
             .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth)
             .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
@@ -361,13 +367,22 @@ struct DesktopPhonePairingView: View {
             .frame(maxWidth: .infinity)
             .background(DesktopTheme.canvas)
         }
+        // The code appears as soon as the page opens; a passkey confirmation, when the library
+        // asks for one, opens by itself in the system's sign-in sheet.
         .task(id: context?.id) {
             pairing.kind = kind
             pairing.repairDeviceId = repairing?.id
-            if let context { await connections.load(context: context) }
+            if pairing.payload == nil, pairing.failure == nil { create(presentedPairing) }
         }
-        .onDisappear { presentedPairing.closePresentation() }
+        .onDisappear { if !reviewingHold { presentedPairing.closePresentation() } }
         .onChange(of: pairing.joined?.id) { Task { await store.refresh() } }
+        .desktopPage(isPresented: $reviewingHold) {
+            if let hold = connections.hold {
+                DesktopSecurityHoldPage(hold: hold, evidence: connections.holdEvidence, context: context) {
+                    if let context { await connections.load(context: context) }
+                }
+            }
+        }
     }
 
     private var steps: some View {
@@ -403,14 +418,20 @@ struct DesktopPhonePairingView: View {
         }
     }
 
+    /// Why there is no code yet when the secure address is still being prepared, in plain words.
+    private var waitingMessage: String {
+        if connections.waitingForAddress, let readiness = connections.readiness { return readiness.message }
+        return "Preparing your code…"
+    }
+
     @ViewBuilder
     private var codeArea: some View {
         let presentedPairing = pairing
         VStack(spacing: DesktopDesignTokens.Space.medium) {
             if let payload = pairing.payload, let pending = pairing.pending {
                 QRCodeView(payload: payload).accessibilityIdentifier("phone-pairing-qr")
-                DesktopPairingExpiry(expiresAt: pending.expiresAt) { create(presentedPairing) }
-            } else if let failure = pairing.failure ?? connections.failure {
+                DesktopPairingExpiry(expiresAt: pending.expiresAt) { create(presentedPairing, renewal: true) }
+            } else if let failure = pairing.failure ?? (pairing.preparing ? nil : connections.failure) {
                 VStack(spacing: DesktopDesignTokens.Space.medium) {
                     Image(systemName: DesktopStatusKind.failed.symbol).font(.system(size: 28)).foregroundStyle(DesktopTheme.danger)
                         .accessibilityHidden(true)
@@ -428,19 +449,19 @@ struct DesktopPhonePairingView: View {
                     .onPreferenceChange(PhonePairingErrorHeight.self) { height in
                         if height.isFinite, height > 0 { errorHeight = height }
                     }
-                    if pairing.needsBrowserConfirmation, let origin = connections.gatewayOrigin {
-                        Button("Confirm it’s you") { store.openBrowser(origin.appendingPathComponent("portal/settings/devices")) }
-                            .buttonStyle(DesktopButtonStyle())
-                    }
+                    Button("Try again") { create(presentedPairing) }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(pairing.preparing || context == nil)
+                        .accessibilityIdentifier("phone-pairing-create")
                 }.frame(maxWidth: 280)
-            } else if pairing.working || connections.loading {
-                ProgressView().controlSize(.large).frame(width: 248, height: 248)
-                    .accessibilityLabel("Preparing a secure connection…")
-            }
-            if pairing.payload == nil || pairing.failure != nil {
-                Button(pairing.failure == nil ? "Show the code" : "Try again") { create(presentedPairing) }
-                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(pairing.working || connections.loading || context == nil)
-                    .accessibilityIdentifier("phone-pairing-create")
+            } else {
+                // The code's own place holds its progress until it appears.
+                VStack(spacing: DesktopDesignTokens.Space.medium) {
+                    ProgressView().controlSize(.large)
+                    Text(waitingMessage).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("phone-pairing-waiting")
+                }
+                .frame(width: 248, height: 248)
             }
         }
         .frame(minWidth: 280, minHeight: 280)
@@ -449,8 +470,8 @@ struct DesktopPhonePairingView: View {
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
     }
 
-    private func create(_ model: DesktopPhonePairing) {
-        if let context { model.requestCode(context: context, connections: connections) }
+    private func create(_ model: DesktopPhonePairing, renewal: Bool = false) {
+        if let context { model.requestCode(context: context, connections: connections, renewal: renewal) }
     }
 }
 

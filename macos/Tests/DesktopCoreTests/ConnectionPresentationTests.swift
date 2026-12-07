@@ -34,6 +34,43 @@ final class ConnectionPresentationTests: XCTestCase {
         )
     }
 
+    func testRelayReadinessNamesWhatIsMissingAndWhichStatesResolveByThemselves() {
+        func readiness(
+            enabled: Bool = true, linked: Bool? = true, certificate: String? = "valid", tunnel: String? = "online", ready: Bool = true
+        ) -> DesktopRelayReadiness {
+            DesktopRelayReadiness(enabled: enabled, linked: linked, certificateState: certificate, tunnelState: tunnel, addressReady: ready)
+        }
+        XCTAssertEqual(readiness(), .ready)
+        XCTAssertEqual(readiness(certificate: "expiring"), .ready)
+        XCTAssertEqual(readiness(enabled: false), .notConnected)
+        XCTAssertEqual(readiness(linked: false), .notConnected)
+        XCTAssertEqual(readiness(certificate: "pending"), .settingUp)
+        XCTAssertEqual(readiness(certificate: nil), .ready, "An unreported state is not held against the address")
+        XCTAssertEqual(readiness(tunnel: nil), .ready)
+        XCTAssertEqual(readiness(certificate: nil, ready: false), .reconnecting)
+        XCTAssertEqual(readiness(tunnel: "connecting"), .reconnecting)
+        XCTAssertEqual(readiness(ready: false), .reconnecting)
+        XCTAssertTrue(DesktopRelayReadiness.settingUp.resolvesByItself)
+        XCTAssertTrue(DesktopRelayReadiness.reconnecting.resolvesByItself)
+        XCTAssertFalse(DesktopRelayReadiness.notConnected.resolvesByItself)
+        for state in [DesktopRelayReadiness.notConnected, .settingUp, .reconnecting] {
+            XCTAssertFalse(state.message.localizedCaseInsensitiveContains("try again"), "A state that resolves never asks for a retry")
+            XCTAssertFalse(state.message.localizedCaseInsensitiveContains("gateway"))
+        }
+    }
+
+    func testSecurityHoldTellsACertificateIncidentFromAChangedIssuerRecord() {
+        XCTAssertNil(DesktopSecurityHold(evidence: [], certificateIncidents: ["AB"]))
+        XCTAssertEqual(DesktopSecurityHold(evidence: ["ab12"], certificateIncidents: ["AB12"]), .foreignCertificate)
+        XCTAssertEqual(DesktopSecurityHold(evidence: ["cd34"], certificateIncidents: ["AB12"]), .changedIssuerRecord)
+        XCTAssertEqual(DesktopSecurityHold(evidence: ["cd34"], certificateIncidents: []), .changedIssuerRecord)
+        for hold in [DesktopSecurityHold.foreignCertificate, .changedIssuerRecord] {
+            XCTAssertFalse(hold.summary.contains("CAA"))
+            XCTAssertFalse(hold.summary.localizedCaseInsensitiveContains("account connection"))
+            XCTAssertTrue(hold.steps.first?.contains("keep working") == true)
+        }
+    }
+
     func testPlaintextAndCredentialAddressesAreNeverCopiedToAnAssistant() {
         for bad in [
             "http://example.com/mcp",

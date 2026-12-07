@@ -43,25 +43,23 @@ final class DesktopPhonePairingFailureTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let api = try api(fixture)
         let message = "This invented phone request needs another attempt. Existing devices remain connected."
-        let fallback = "This phone could not be connected. Try creating a new code."
-        let cases: [(status: Int, body: Any, expected: String, browser: Bool)] = [
-            (500, ["error": message], message, false),
-            (500, ["error": " \n\t"], fallback, false),
-            (500, "<html>Invented proxy failure</html>", fallback, false),
-            (500, ["diagnostic": "Invented internal payload"], fallback, false),
-            (200, [:], fallback, false),
-            (401, ["error": "Invented unauthorized payload"], fallback, false),
+        let fallback = "This phone could not be connected. Try again."
+        let cases: [(status: Int, body: Any, expected: String)] = [
+            (500, ["error": message], message),
+            (500, ["error": " \n\t"], fallback),
+            (500, "<html>Invented proxy failure</html>", fallback),
+            (500, ["diagnostic": "Invented internal payload"], fallback),
+            (200, [:], fallback),
+            (401, ["error": "Invented unauthorized payload"], fallback),
             (
                 428,
                 ["code": "STEP_UP_REQUIRED", "error": "Do not display this server replacement."],
-                "Your passkey is needed to connect a new phone. Continue on your library’s secure page to confirm it’s you.",
-                true
+                "Your passkey is needed to connect a new phone. Try again to confirm it’s you."
             ),
             (
                 403,
                 ["code": "STEP_UP_UNAVAILABLE", "error": "Do not display this server replacement."],
-                "Your library’s security lock is on. Connect this phone from your library server.",
-                false
+                "Your library’s security lock is on. Connect this phone from the Mac that keeps your library."
             ),
         ]
         for (index, item) in cases.enumerated() {
@@ -73,7 +71,6 @@ final class DesktopPhonePairingFailureTests: XCTestCase {
             let model = DesktopPhonePairing()
             try await model.start(context: context, gatewayOrigin: XCTUnwrap(URL(string: "https://library.example.com")))
             XCTAssertEqual(model.failure, item.expected, "Response case \(index)")
-            XCTAssertEqual(model.needsBrowserConfirmation, item.browser)
             XCTAssertNil(model.pending)
             XCTAssertNil(model.payload)
             XCTAssertFalse(model.working)

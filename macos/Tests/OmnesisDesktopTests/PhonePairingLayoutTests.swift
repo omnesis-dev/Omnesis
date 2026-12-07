@@ -67,7 +67,7 @@ final class PhonePairingLayoutTests: XCTestCase {
         var completed = 0
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             for width in [CGFloat(860), CGFloat(720)] {
-                for scenario in ["initial", "active", "many", "error"] {
+                for scenario in ["waiting", "active", "many", "error"] {
                     try await exercise(scenario, appearance: appearance, parentWidth: width)
                     completed += 1
                 }
@@ -93,7 +93,9 @@ final class PhonePairingLayoutTests: XCTestCase {
         let cloud: [String: Any] = [
             "enabled": true, "publicMcp": ["ready": true, "url": "https://library.example.com/mcp"],
         ]
-        let routes = pairingRoutes(code: "fictional-late-owned-code")
+        // The page asks for the connection as it opens; that read is held until after Done.
+        var routes = pairingRoutes(code: "fictional-late-owned-code")
+        routes["GET /admin/cloud-relay"] = ["body": cloud, "hold": true]
         _ = try await control(fixture.url, "fixture-config", session: session, body: ["routes": routes])
         let connection = try JSONDecoder().decode(
             DesktopConnection.self,
@@ -125,19 +127,10 @@ final class PhonePairingLayoutTests: XCTestCase {
             try await wait {
                 let status = try await self.control(fixture.url, "fixture-context-status", session: session)
                 let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
-                let enabled = try DesktopAccessibilityDriver.element("phone-pairing-create", in: content).isAccessibilityEnabled()
-                return requests.filter { $0["path"] as? String == "/admin/cloud-relay" }.count == 1 &&
-                    requests.filter { $0["path"] as? String == "/admin/access" }.count == 1 && enabled
+                return requests.filter { $0["path"] as? String == "/admin/cloud-relay" }.count == 1
             }
-            var held = routes
-            held["GET /admin/cloud-relay"] = ["body": cloud, "hold": true]
-            _ = try await control(fixture.url, "fixture-config", session: session, body: ["routes": held])
-            try DesktopAccessibilityDriver.press("phone-pairing-create", in: content)
-            try await wait {
-                let status = try await self.control(fixture.url, "fixture-context-status", session: session)
-                let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
-                return requests.filter { $0["path"] as? String == "/admin/cloud-relay" }.count == 2
-            }
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("phone-pairing-waiting", in: content))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("phone-pairing-create", in: content), "No button stands in for the code")
             var drainEntered = false, drainReturned = false
             // Observe join-task entry while the admitted creator is still held. A returned drain
             // joins that creator or observes its completion; final cleanup also joins later polling.
@@ -211,17 +204,10 @@ final class PhonePairingLayoutTests: XCTestCase {
                 }
                 try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-title", in: hosting)) != nil }
                 let content: NSView = hosting
-                try await wait {
-                    let status = try await self.control(fixture.url, "fixture-context-status", session: session)
-                    let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
-                    let enabled = try DesktopAccessibilityDriver.element("phone-pairing-create", in: content).isAccessibilityEnabled()
-                    return requests.filter { $0["path"] as? String == "/admin/cloud-relay" }.count == index * 2 + 1 &&
-                        requests.filter { $0["path"] as? String == "/admin/access" }.count == index * 2 + 1 && enabled
-                }
+                // The code appears by itself as the page opens.
+                try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-qr", in: content)) != nil }
                 XCTAssertTrue(store.apiContext === context && context.isCurrent)
                 XCTAssertEqual(store.apiContextEpoch, epoch)
-                try DesktopAccessibilityDriver.press("phone-pairing-create", in: content)
-                try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-qr", in: content)) != nil }
                 try DesktopAccessibilityDriver.press("phone-pairing-done", in: content)
                 try await wait { (try? DesktopAccessibilityDriver.element("phone-pairing-title", in: hosting)) == nil }
                 try await wait {
@@ -301,7 +287,10 @@ final class PhonePairingLayoutTests: XCTestCase {
             "expiresAt": expiry,
         ]
         let routes: [String: Any] = [
-            "GET /admin/cloud-relay": ["body": ["enabled": true, "publicMcp": ["ready": true, "url": "https://library.example.com/mcp"]]],
+            // "waiting": the secure address is still being set up, so the page waits for it by itself.
+            "GET /admin/cloud-relay": ["body": scenario == "waiting"
+                ? ["enabled": true, "account": ["linked": true], "certificate": ["state": "pending"], "publicMcp": ["ready": false]]
+                : ["enabled": true, "publicMcp": ["ready": true, "url": "https://library.example.com/mcp"]]],
             "GET /admin/access": ["body": [
                 "principals": [],
                 "sources": [],
@@ -358,20 +347,17 @@ final class PhonePairingLayoutTests: XCTestCase {
             let content: NSView = hosting
             XCTAssertNil(window.attachedSheet, "Pairing opens inside the window, never as a sheet")
             phase = .loaded
+            phase = .pairing
+            // Nothing to press: the code (or why there is none yet) appears as the page opens.
             try await wait {
-                let status = try await self.control(fixture.url, "fixture-context-status", session: session)
-                let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
-                let enabled = try DesktopAccessibilityDriver.element("phone-pairing-create", in: content).isAccessibilityEnabled()
-                return requests.contains { $0["path"] as? String == "/admin/cloud-relay" } &&
-                    requests.contains { $0["path"] as? String == "/admin/access" } &&
-                    enabled
-            }
-            if scenario != "initial" {
-                phase = .pairing
-                try DesktopAccessibilityDriver.press("phone-pairing-create", in: content)
-                try await wait {
-                    if scenario == "error" { return (try? DesktopAccessibilityDriver.element("phone-pairing-error", in: content)) != nil }
-                    return (try? DesktopAccessibilityDriver.element("phone-pairing-qr", in: content)) != nil
+                switch scenario {
+                case "error": return (try? DesktopAccessibilityDriver.element("phone-pairing-error", in: content)) != nil
+                case "waiting":
+                    let status = try await self.control(fixture.url, "fixture-context-status", session: session)
+                    let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
+                    return requests.contains { $0["path"] as? String == "/admin/cloud-relay" } &&
+                        (try? DesktopAccessibilityDriver.element("phone-pairing-waiting", in: content)) != nil
+                default: return (try? DesktopAccessibilityDriver.element("phone-pairing-qr", in: content)) != nil
                 }
             }
             let pixel = 1 / window.backingScaleFactor
@@ -390,12 +376,20 @@ final class PhonePairingLayoutTests: XCTestCase {
             XCTAssertTrue(done.isAccessibilityEnabled())
             XCTAssertTrue(viewport.contains(done.accessibilityFrame()))
             let create = try? DesktopAccessibilityDriver.element("phone-pairing-create", in: content)
-            if scenario == "active" || scenario == "many" {
-                XCTAssertNil(create, "A visible code needs no second button")
-            } else {
+            if scenario == "error" {
                 let create = try XCTUnwrap(create)
                 XCTAssertTrue(viewport.contains(create.accessibilityFrame()))
-                XCTAssertEqual(create.accessibilityLabel(), scenario == "error" ? "Try again" : "Show the code")
+                XCTAssertEqual(create.accessibilityLabel(), "Try again")
+            } else {
+                XCTAssertNil(create, "Only a real failure offers a button; the code or its progress stands alone")
+            }
+            if scenario == "waiting" {
+                let waiting = try DesktopAccessibilityDriver.element("phone-pairing-waiting", in: content)
+                XCTAssertEqual(
+                    waiting.accessibilityTextValue() ?? waiting.accessibilityLabel(),
+                    DesktopRelayReadiness.settingUp.message
+                )
+                XCTAssertTrue(done.accessibilityFrame().minX > viewport.midX, "Done sits at the trailing edge")
             }
             if scenario == "error" {
                 let error = try DesktopAccessibilityDriver.element("phone-pairing-error", in: content)
@@ -475,18 +469,18 @@ final class PhonePairingLayoutTests: XCTestCase {
             let writes = requests.filter { $0["method"] as? String != "GET" }
             XCTAssertEqual(
                 writes.compactMap { $0["method"] as? String },
-                scenario == "initial" ? [] : scenario == "error" ? ["POST"] : ["POST", "POST", "POST", "DELETE"]
+                scenario == "waiting" ? [] : scenario == "error" ? ["POST"] : ["POST", "POST", "POST", "DELETE"]
             )
             XCTAssertEqual(
                 writes.compactMap { $0["path"] as? String },
-                scenario == "initial" ? [] : scenario == "error" ? ["/admin/devices/pair"] : [
+                scenario == "waiting" ? [] : scenario == "error" ? ["/admin/devices/pair"] : [
                     "/admin/devices/pair",
                     "/admin/devices/pair-addresses",
                     "/admin/devices/pair-qr",
                     "/admin/devices/pair",
                 ]
             )
-            if scenario != "initial" {
+            if scenario != "waiting" {
                 XCTAssertEqual((writes.first?["body"] as? [String: Any])?["kind"] as? String, "ios")
             }
             if scenario == "active" || scenario == "many" {
