@@ -831,7 +831,7 @@ final class DesktopAPIContextTests: XCTestCase {
         "inference": ["backends": [:], "assignments": [:]],
     ]
     private static let credentials: [String: Any] = ["items": [[
-        "fileKey": "fixture-key", "providerType": "http", "providerName": "Fictional provider A", "configured": true,
+        "fileKey": "fixture-key", "providerType": "http", "providerName": "Fictional provider A", "configured": false,
         "spec": ["fields": [["name": "apiKey", "label": "Fixture API key", "secret": true]]],
     ]], "pageInfo": ["hasMore": false, "limit": 100]]
     private static let modelRoutes: [String: Any] = [

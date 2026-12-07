@@ -35,6 +35,27 @@ final class MacServerPowerTests: XCTestCase {
         )
     }
 
+    func testStartingAfterAPowerFailureIsReadOnlyWhereTheMacOffersIt() {
+        let desktop = DesktopMacServerPowerObservation.parse(custom: "AC Power:\n autorestart 0\n sleep 0\n", battery: ac)
+        XCTAssertEqual(desktop.status, .ready)
+        XCTAssertEqual(desktop.autoRestart, false)
+        XCTAssertFalse(desktop.laptop)
+        XCTAssertEqual(
+            DesktopMacServerPowerObservation.parse(custom: "AC Power:\n autorestart 1\n sleep 0\n", battery: ac).autoRestart,
+            true
+        )
+        // MacBooks don't list it, and an unreadable or repeated value is unknown, not off.
+        XCTAssertNil(DesktopMacServerPowerObservation.parse(custom: "AC Power:\n sleep 0\nBattery Power:\n sleep 1\n", battery: ac).autoRestart)
+        XCTAssertNil(DesktopMacServerPowerObservation.parse(custom: "AC Power:\n autorestart yes\n sleep 0\n", battery: ac).autoRestart)
+        XCTAssertNil(
+            DesktopMacServerPowerObservation.parse(custom: "AC Power:\n autorestart 0\n autorestart 1\n sleep 0\n", battery: ac).autoRestart
+        )
+        // Only the AC profile counts.
+        XCTAssertNil(
+            DesktopMacServerPowerObservation.parse(custom: "Battery Power:\n autorestart 0\nAC Power:\n sleep 0\n", battery: ac).autoRestart
+        )
+    }
+
     func testAmbiguousUnsupportedOrPartialPowerOutputCannotClaimReady() {
         for custom in [
             "",

@@ -103,6 +103,36 @@ final class DesktopLibraryRenderTests: XCTestCase {
                                            model: DesktopPersonModel(person: person, documents: documents)), "library-person")
     }
 
+    func testTheOwnersPageSaysYouAndListsEveryIdentityAndSource() async throws {
+        let aliases = try decode([PersonAlias].self, """
+        [{"id":"a1","aliasType":"phone","alias":"+1 (555) 010-0177","sourceId":"messages-1"},
+         {"id":"a2","aliasType":"email","alias":"alex@example.com","sourceId":"messages-1"},
+         {"id":"a3","aliasType":"email","alias":"alex@example.org","sourceId":"mail-1"},
+         {"id":"a4","aliasType":"name","alias":"Alex Example","sourceId":null},
+         {"id":"a5","aliasType":"lid","alias":"4471000000000","sourceId":"messages-1"}]
+        """)
+        let person = PersonDetail(id: "p0", canonicalName: "Alex Example", source: "auto", isSelf: true, firstSeen: "2024-02-01T09:00:00Z",
+                                  lastSeen: "2026-12-04T10:00:00Z", aliases: aliases, aliasesOwn: nil, inboundCount: 0, outboundCount: 0,
+                                  interactionScore: nil, interactionScoreRecent: nil, inboundScoreRecent: nil, outboundScoreRecent: nil)
+        // The calendar names the owner only through its documents: an alias keeps the source it was first seen in.
+        let documents = [DesktopPersonDocument(id: "doc-9", title: "Q4 budget review", sourceId: "calendar-1", roles: ["attendee"])]
+        let identities = DesktopPersonIdentities(person: person, documents: documents) {
+            DesktopSourceIdentity(type: $0, name: $0, art: DesktopIdentityArt(symbol: "tray"))
+        }
+        XCTAssertEqual(identities.kinds.map(\.title), ["Email addresses", "Phone numbers", "Names", "Other identifiers"])
+        XCTAssertEqual(identities.kinds.first?.values, ["alex@example.com", "alex@example.org"])
+        XCTAssertEqual(identities.sources.map(\.type), ["messages-1", "mail-1", "calendar-1"])
+
+        try await render(DesktopPersonView(selection: DesktopPersonSelection(id: "p0", name: "Alex Example"),
+                                           model: DesktopPersonModel(person: person, documents: documents)), "library-person-self") {
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-you", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("How you appear", in: $0))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("How they appear", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("alex@example.org", in: $0))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-seen-in", in: $0))
+        }
+    }
+
     // MARK: Tell Omnesis
 
     func testNotesPopulatedAndEmpty() async throws {
@@ -141,7 +171,76 @@ final class DesktopLibraryRenderTests: XCTestCase {
         ))), "library-pair-computer")
     }
 
+    func testDevicesListThisMacOnceAndNeverTheAppOrFirstStartCredentials() throws {
+        let devices = try decode([DesktopDeviceRow].self, """
+        [{"id":"mac","name":"Maya’s MacBook Air","kind":"collector","online":true},
+         {"id":"app","name":"Omnesis on Maya’s MacBook Air","kind":"cli","online":false},
+         {"id":"boot","name":"bootstrap","kind":"cli","online":false},
+         {"id":"term","name":"Studio terminal","kind":"cli","online":false},
+         {"id":"phone","name":"Maya’s iPhone","kind":"ios","online":true}]
+        """)
+        let model = DesktopDevicesModel(devices: devices, loaded: true)
+        XCTAssertEqual(Set(model.people(appDeviceId: "app", thisMac: "mac").map(\.id)), ["mac", "term", "phone"])
+        // Without a collector of its own, the app's credential is how this Mac appears.
+        XCTAssertTrue(model.people(appDeviceId: "app", thisMac: nil).contains { $0.id == "app" })
+    }
+
     // MARK: Assistants
+
+    func testTheAssistantListAndSetupMatchThePortal() throws {
+        XCTAssertEqual(DesktopAssistantKind.allCases.map(\.title), [
+            "Claude Code", "Codex", "ChatGPT", "Claude apps", "Grok bot", "Muse", "Antigravity", "OpenClaw", "Hermes", "Another assistant",
+        ])
+        XCTAssertEqual(DesktopAssistantKind.codex.mark, .provider("openai"))
+        XCTAssertEqual(DesktopAssistantKind.grok.mark, .provider("xai"))
+        XCTAssertEqual(DesktopAssistantKind.muse.mark, .provider("meta"))
+        XCTAssertEqual(DesktopAssistantKind.hermes.mark, .bundled("hermes.png"))
+        XCTAssertEqual(DesktopAssistantKind.reported("Claude Code"), .claudeCode)
+        XCTAssertEqual(DesktopAssistantKind.reported("claude-ai"), .claude)
+        XCTAssertEqual(DesktopAssistantKind.reported("openai-mcp"), .chatgpt)
+        XCTAssertEqual(DesktopAssistantKind.reported("Hermes Agent"), .hermes)
+        XCTAssertNil(DesktopAssistantKind.reported("Maya's research helper"))
+
+        let mcp = try XCTUnwrap(URL(string: "https://g-example.relay.example.com/mcp"))
+        let gateway = try XCTUnwrap(URL(string: "https://g-example.relay.example.com"))
+        XCTAssertEqual(DesktopAssistantKind.codex.commands(mcp: mcp, gateway: gateway, code: nil).first?.value,
+                       "codex mcp add omnesis --url \(mcp.absoluteString) --oauth-resource \(mcp.absoluteString)")
+        XCTAssertEqual(DesktopAssistantKind.antigravity.commands(mcp: mcp, gateway: gateway, code: nil).map(\.value),
+                       ["agy mcp add omnesis \(mcp.absoluteString)"])
+        XCTAssertEqual(DesktopAssistantKind.openclaw.commands(mcp: mcp, gateway: gateway, code: "ABCD-1234").map(\.value), [
+            "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --openclaw --gateway-url \(gateway.absoluteString) --code ABCD-1234",
+            "omnesis connect openclaw --gateway-url \(gateway.absoluteString) --code ABCD-1234",
+        ])
+        XCTAssertTrue(DesktopAssistantKind.hermes.commands(mcp: mcp, gateway: nil, code: "ABCD-1234").isEmpty)
+        XCTAssertEqual(DesktopAssistantKind.muse.commands(mcp: mcp, gateway: gateway, code: nil).first?.kind, .message)
+        XCTAssertTrue(DesktopAssistantKind.chatgpt.commands(mcp: mcp, gateway: gateway, code: nil).isEmpty)
+        XCTAssertEqual(DesktopAssistantKind.shellQuote("it's"), #"'it'\''s'"#)
+    }
+
+    func testAssistantMarksAndAPluginAgentsSteps() async throws {
+        let marks = DesktopAssistantMarks.shared
+        let shape = ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#D97757"/></svg>"##
+        marks.store(.bundled("claude.svg"), data: Data(shape.utf8))
+        marks.store(.provider("openai"), data: Data(shape.replacingOccurrences(of: "#D97757", with: "currentColor").utf8))
+        XCTAssertTrue(marks.art(.provider("openai")).template, "Provider logos are drawn in the page's ink")
+        XCTAssertFalse(marks.art(.bundled("claude.svg")).template, "Bundled marks keep their colours")
+        XCTAssertNotNil(DesktopAssistantBrand.art(for: "Claude").image)
+        XCTAssertNil(DesktopAssistantBrand.art(for: "Maya's research helper").image)
+
+        let mcp = try XCTUnwrap(URL(string: "https://g-example.relay.example.com/mcp"))
+        let gateway = try XCTUnwrap(URL(string: "https://g-example.relay.example.com"))
+        try await render(ScrollView {
+            DesktopAssistantSteps(
+                steps: ["On the computer that runs OpenClaw, run one of these commands."],
+                address: mcp,
+                commands: DesktopAssistantKind.openclaw.commands(mcp: mcp, gateway: gateway, code: "ABCD-1234")
+            ).padding(24)
+        }, "library-assistant-openclaw-steps") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("assistant-copy-install", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("assistant-copy-connect", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Copy address", in: view))
+        }
+    }
 
     func testAssistantsPopulatedAndEmpty() async throws {
         let overview = try decode(AccessOverview.self, """

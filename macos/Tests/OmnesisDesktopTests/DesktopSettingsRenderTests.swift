@@ -203,6 +203,55 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
+    /// OpenAI connected with a key and answering with its smaller model.
+    private static func connectedOpenAI() throws -> ModelsOverview {
+        try decode(ModelsOverview.self, """
+        {
+          "assignmentDisplays": {"agent":{"providerId":"openai","providerLabel":"OpenAI","modelName":"fictional-small","available":true,"configured":true}},
+          "capabilities": \(capabilities),
+          "inference": {
+            "backends": {"openai":{"type":"http","status":"ok","url":"https://api.example.com/v1","models":["fictional-large","fictional-small"],
+                                   "hasApiKey":true,"preset":"openai"}},
+            "assignments": {"agent":{"kind":"http","available":true,"model":"fictional-small","onHost":false}},
+            "allowRemoteInference": true
+          },
+          "catalog": \(catalog),
+          "installed": [],
+          "presets": \(presets)
+        }
+        """)
+    }
+
+    func testAConnectedServiceShowsOnlyItsCardAndModelUntilTheKeyIsReplaced() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.connectedOpenAI())
+        let provider = DesktopAIProvider(kind: .preset(id: "openai"), name: "OpenAI", detail: "OpenAI API key", brandId: "openai", symbol: "key.fill")
+        try await render(
+            DesktopAIKeyPage(provider: provider, target: .preset("openai"), model: model),
+            store: store, name: "ai-key-connected"
+        ) { view in
+            XCTAssertTrue(try self.text("OpenAI is connected", in: view))
+            XCTAssertTrue(try self.text("Answering with fictional-small", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-credential-openai-apiKey", in: view), "No key field until Replace Key…")
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-credential-save-openai", in: view))
+            XCTAssertFalse(try self.text("Replace the key", in: view))
+            XCTAssertFalse(try self.text("Connected.", in: view), "The card is the only confirmation")
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ai-provider-actions-openai", in: view))
+            let picker = try DesktopAccessibilityDriver.element("ai-key-model-openai", in: view)
+            XCTAssertTrue(picker.accessibilityTextValue()?.contains("fictional-small") == true, "The model in use stays reachable")
+        }
+        try await render(
+            DesktopAIKeyPage(provider: provider, target: .preset("openai"), model: model, replacing: true),
+            store: store, name: "ai-key-replacing"
+        ) { view in
+            XCTAssertTrue(try self.text("Replace the key", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-credential-openai-apiKey", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-credential-save-openai", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-credential-cancel-openai", in: view))
+            XCTAssertFalse(try self.text("OpenAI is connected", in: view))
+        }
+    }
+
     func testChatGPTSignInInProgressShowsTheCodeAndWaitsByItself() async throws {
         let store = try store()
         let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: false, answering: false))

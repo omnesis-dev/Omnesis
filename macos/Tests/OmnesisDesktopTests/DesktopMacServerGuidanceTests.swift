@@ -48,4 +48,36 @@ final class DesktopMacServerGuidanceTests: XCTestCase {
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("mac-server-open-settings", in: view))
         }
     }
+
+    func testAKnownMacSeesOnlyItsOwnStepsWithTheDoneOnesTicked() async throws {
+        let cases: [(String, DesktopMacServerPowerObservation, String, String)] = [
+            ("laptop", DesktopMacServerPowerObservation(status: .sleepEnabled, laptop: true), "Keep the lid open", "On a desktop Mac"),
+            ("desktop", DesktopMacServerPowerObservation(status: .ready, autoRestart: false), "power failure", "On a MacBook"),
+        ]
+        for (name, observation, shown, hidden) in cases {
+            try await DesktopSnapshotRenderer.render(
+                DesktopMacServerGuidanceView(observation: observation), name: "mac-server-guide-\(name)", size: CGSize(width: 600, height: 560)
+            ) { view in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(shown, in: view))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains(hidden, in: view))
+            }
+        }
+    }
+
+    func testAPluggedInMacBookIsReadyAndToldToKeepItsLidOpen() async throws {
+        let store = DesktopStore(
+            startRuntime: false,
+            automaticStartup: DesktopAutomaticStartup(read: { .enabled }, register: {}, attempted: { _ in true }, remember: { _ in }),
+            serverPower: DesktopMacServerPowerFlow(probe: { DesktopMacServerPowerObservation(status: .ready, laptop: true) })
+        )
+        store.state = try JSONDecoder().decode(DesktopState.self, from: Data(#"{"phase":"ready","mode":"home","encrypted":true}"#.utf8))
+        await store.serverPower.refresh()
+        XCTAssertTrue(store.serverPower.ready)
+        try await DesktopSnapshotRenderer.render(
+            DesktopSetupChecklist(loadStatus: false).environment(store),
+            name: "mac-server-setup-laptop-ready", size: CGSize(width: 900, height: 720)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Keep the lid open", in: view))
+        }
+    }
 }

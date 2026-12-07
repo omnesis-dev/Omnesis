@@ -80,8 +80,9 @@ final class DesktopStatusMenuTests: XCTestCase {
         controller.install()
         let item = try XCTUnwrap(controller.statusItem)
         let button = try XCTUnwrap(item.button)
-        XCTAssertEqual(button.title, "Omnesis")
         XCTAssertEqual(button.accessibilityLabel(), "Omnesis")
+        XCTAssertEqual(item.autosaveName, DesktopStatusMenu.autosaveName)
+        XCTAssertTrue(item.isVisible)
         XCTAssertEqual(button.accessibilityIdentifier(), "Omnesis")
         XCTAssertEqual(button.image?.size, NSSize(width: 18, height: 18))
         XCTAssertEqual(button.imagePosition, .imageOnly)
@@ -100,7 +101,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         let controller = DesktopStatusMenu(store: .preview(), actions: Probe().actions)
         controller.install()
         defer { controller.invalidate() }
-        for title in ["Ask Omnesis", "Search", "Open Omnesis", "Settings…", "Quit Omnesis"] {
+        for title in ["Tell Omnesis…", "Ask Omnesis…", "Sync Now", "Open Omnesis", "Settings…", "Quit Omnesis"] {
             let matches = controller.menu.items.filter { $0.title == title }
             XCTAssertEqual(matches.count, 1)
             let item = try XCTUnwrap(matches.first)
@@ -122,14 +123,15 @@ final class DesktopStatusMenuTests: XCTestCase {
         XCTAssertNil(controller.menu.item(withTitle: "Review setup"))
         controller.menuWillOpen(controller.menu)
         let status = try XCTUnwrap(controller.menu.item(at: 0))
-        XCTAssertEqual(status.title, "Ready")
+        XCTAssertEqual(status.title, "Up to date")
         XCTAssertNotNil(status.image, "The status item carries a coloured dot")
         XCTAssertFalse(status.isEnabled, "A ready library is information only")
         probe.startup = .disabled
         store.automaticStartup.refresh()
         controller.menuWillOpen(controller.menu)
-        XCTAssertEqual(status.title, "Turn on Open at Login")
-        XCTAssertEqual(status.accessibilityLabel(), "Turn on Open at Login")
+        XCTAssertEqual(status.title, "Needs you: Turn on Open at Login")
+        XCTAssertEqual(status.accessibilityLabel(), "Needs you: Turn on Open at Login")
+        XCTAssertEqual(controller.statusItem?.button?.accessibilityValue() as? String, "Needs you")
         XCTAssertTrue(status.isEnabled)
         controller.menu.performActionForItem(at: 0)
         XCTAssertEqual(store.destination, .setup)
@@ -140,7 +142,8 @@ final class DesktopStatusMenuTests: XCTestCase {
         XCTAssertFalse(status.isEnabled)
         XCTAssertFalse(controller.menu.items.contains { $0.title.contains("invented library") },
                        "Raw runtime messages stay in the window and the log")
-        XCTAssertEqual(controller.menu.item(withTitle: "Ask Omnesis")?.isEnabled, false)
+        XCTAssertEqual(controller.menu.item(withTitle: "Ask Omnesis…")?.isEnabled, false)
+        XCTAssertEqual(controller.menu.item(withTitle: "Sync Now")?.isEnabled, false)
         XCTAssertEqual(controller.menu.item(withTitle: "Open Omnesis")?.isEnabled, true)
     }
 
@@ -151,7 +154,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         let controller = DesktopStatusMenu(store: store, actions: probe.actions)
         controller.install()
         defer { controller.invalidate() }
-        for (title, destination) in [("Ask Omnesis", DesktopStore.Destination.ask), ("Search", .search)] {
+        for (title, destination) in [("Ask Omnesis…", DesktopStore.Destination.ask), ("Tell Omnesis…", .notes)] {
             try press(title, in: controller)
             XCTAssertEqual(store.destination, destination)
         }
@@ -162,9 +165,9 @@ final class DesktopStatusMenuTests: XCTestCase {
         XCTAssertEqual(probe.quit, 1)
         // Simulate a queued menu action after its earlier enabled projection became stale.
         store.state = DesktopState(phase: .waiting)
-        try press("Ask Omnesis", in: controller)
+        try press("Ask Omnesis…", in: controller)
         XCTAssertEqual(probe.main, 2)
-        XCTAssertEqual(store.destination, .search)
+        XCTAssertEqual(store.destination, .notes)
         try press("Open Omnesis", in: controller)
         XCTAssertEqual(probe.main, 3)
         let queuedItem = try XCTUnwrap(controller.menu.item(withTitle: "Open Omnesis"))

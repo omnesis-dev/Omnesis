@@ -26,13 +26,19 @@ struct DesktopMacServerPrerequisite: View {
                 }
             }
             .onChange(of: scenePhase) { if scenePhase == .active { Task { await flow.refresh() } } }
-            .desktopPage(isPresented: $showSteps) { DesktopMacServerGuidanceView() }
+            .desktopPage(isPresented: $showSteps) { DesktopMacServerGuidanceView(observation: flow.observation) }
     }
 
     @ViewBuilder private var row: some View {
         switch flow.status {
         case .ready:
-            DesktopChecklistRow(kind: .ready, title: "Stays awake when plugged in")
+            DesktopChecklistRow(kind: .ready, title: "Stays awake when plugged in", detail: readyDetail) {
+                if flow.autoRestartOff {
+                    Button("Show Steps") { showSteps = true }.buttonStyle(DesktopButtonStyle(primary: false))
+                        .accessibilityIdentifier("mac-server-steps")
+                }
+            }
+            .accessibilityIdentifier("mac-server-power-status")
         case .needed, .checking:
             DesktopChecklistRow(kind: .working, title: "Checking sleep settings…")
         case .sleepEnabled, .onBattery, .unavailable:
@@ -42,6 +48,14 @@ struct DesktopMacServerPrerequisite: View {
             }
             .accessibilityIdentifier("mac-server-power-status")
         }
+    }
+
+    /// What still matters once sleep is off: a MacBook's lid, and starting up again after a power cut
+    /// on Macs that can.
+    private var readyDetail: String? {
+        if flow.laptop { return "Keep the lid open. Closing it puts a MacBook to sleep unless a display is connected." }
+        if flow.autoRestartOff { return "Also let it start up by itself after a power cut." }
+        return nil
     }
 
     private var title: String {
@@ -54,22 +68,29 @@ struct DesktopMacServerPrerequisite: View {
 
     private var detail: String {
         switch flow.status {
-        case .onBattery: "Your library needs this Mac on power to stay available."
+        case .onBattery: "Your library needs this Mac on power, with its lid open, to stay available."
         case .unavailable: "Follow the steps to make sure this Mac doesn’t sleep."
-        default: "Turn off automatic sleep so your other devices can always reach your library."
+        default: flow.laptop
+            ? "Turn off automatic sleep on power, and keep the lid open."
+            : "Turn off automatic sleep so your other devices can always reach your library."
         }
     }
 }
 
-/// How to keep the library's Mac awake, as a page in the window.
+/// How to keep the library's Mac awake, as a page in the window. The steps follow the last check: a
+/// known Mac sees only its own steps, with the ones already in place ticked.
 struct DesktopMacServerGuidanceView: View {
+    var observation: DesktopMacServerPowerObservation?
     var openSettings: @MainActor () -> Bool = {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app", isDirectory: true))
     }
 
     @State private var settingsUnavailable = false
-    private var energyPane: String {
-        DesktopMacServerGuidance.desktopEnergyPane(macOSMajorVersion: ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+    private var groups: [DesktopMacServerGuidance.StepGroup] {
+        DesktopMacServerGuidance.steps(
+            for: observation,
+            macOSMajorVersion: ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        )
     }
 
     var body: some View {
@@ -81,15 +102,9 @@ struct DesktopMacServerGuidanceView: View {
             Button("Open System Settings") { settingsUnavailable = !openSettings() }
                 .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("mac-server-open-settings")
         } content: {
-            steps("On a desktop Mac, like a Mac mini", symbol: "macmini", [
-                "Open System Settings, then \(energyPane).",
-                "Turn on “Prevent automatic sleeping when the display is off”.",
-            ])
-            steps("On a MacBook", symbol: "laptopcomputer", [
-                "Plug in its power adapter and keep the lid open.",
-                "Open System Settings, then Battery, then Options.",
-                "Turn on “Prevent automatic sleeping on power adapter when the display is off”.",
-            ])
+            ForEach(groups, id: \.machine) { group in
+                steps(group, labelled: groups.count > 1)
+            }
             if settingsUnavailable {
                 DesktopStatusCard(kind: .attention, title: "Open System Settings from the Apple menu", message: "Then follow the steps above.")
             }
@@ -101,18 +116,35 @@ struct DesktopMacServerGuidanceView: View {
         }
     }
 
-    private func steps(_ title: String, symbol: String, _ lines: [String]) -> some View {
+    private func steps(_ group: DesktopMacServerGuidance.StepGroup, labelled: Bool) -> some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            Label(title, systemImage: symbol).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+            if labelled {
+                Label(
+                    group.machine == .laptop ? "On a MacBook" : "On a desktop Mac, like a Mac mini",
+                    systemImage: group.machine == .laptop ? "laptopcomputer" : "macmini"
+                )
+                .font(DesktopDesignTokens.Typography.body.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
-                    Text("\(index + 1)").font(DesktopDesignTokens.Typography.metadata.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(DesktopTheme.accent)
-                        .frame(width: 20, height: 20).background(DesktopTheme.accent.opacity(0.12), in: Circle())
-                        .accessibilityHidden(true)
-                    Text(line).font(DesktopDesignTokens.Typography.body).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(group.steps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
+                    ZStack {
+                        Circle().fill((step.done ? DesktopTheme.success : DesktopTheme.accent).opacity(0.13))
+                        if step.done {
+                            Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(DesktopTheme.success)
+                        } else {
+                            Text("\(index + 1)").font(DesktopDesignTokens.Typography.metadata.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle(DesktopTheme.accent)
+                        }
+                    }
+                    .frame(width: 20, height: 20).accessibilityHidden(true)
+                    Text(step.text).font(DesktopDesignTokens.Typography.body)
+                        .foregroundStyle(step.done ? DesktopTheme.secondary : DesktopTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 1)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(Text(step.done ? "Done" : ""))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

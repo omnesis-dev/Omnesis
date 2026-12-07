@@ -84,6 +84,8 @@ export class DesktopCoordinator {
   private transportStartupCleanup?: () => Promise<void>;
   private transportIdentity: string | undefined;
   private firstHomeOffered = false;
+  /** The app's own device on this home library, once it has one. */
+  private appDeviceId: string | undefined;
   constructor(
     private readonly profile: DesktopProfile,
     dependencies: Partial<CoordinatorDependencies> = {},
@@ -354,8 +356,17 @@ export class DesktopCoordinator {
           message:
             "Local search isn't installed yet. Choose Install search to finish setting it up.",
         };
-      const connection = await this.deps.connection(this.profile);
       const collectorDeviceId = await this.deps.localCollectorDeviceId(this.profile);
+      if (!this.appDeviceId) {
+        try {
+          this.appDeviceId = await this.deps.appDevice(this.profile, collectorDeviceId, signal);
+        } catch (error) {
+          if (signal.aborted) throw error;
+          // The credential the app already holds keeps working; the next status tries again.
+          log.warn(`The app's own device is not ready yet: ${(error as Error).message}`);
+        }
+      }
+      const connection = await this.deps.connection(this.profile);
       const storageAdmission = await this.deps.request(this.profile, "/status", { signal }).then(
         (value) => desktopStorageAdmission(value),
         (error: unknown) => {
@@ -375,6 +386,7 @@ export class DesktopCoordinator {
         remoteRoute: desktopRemoteRoute(account),
         connection: {
           ...connection,
+          ...(this.appDeviceId ? { deviceId: this.appDeviceId } : {}),
           collectorDeviceId,
         },
       };

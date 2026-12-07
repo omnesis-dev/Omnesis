@@ -6,6 +6,8 @@ import SwiftUI
 
 /// Connects an AI service with an API key: one key field, the model for answers (the service's
 /// recommendation first), and one Connect button. Problems appear under the field in one sentence.
+/// Once connected the page shows only the connected card and the model for answers; the key field
+/// comes back only when the person chooses Replace Key… from the card's menu.
 struct DesktopAIKeyPage: View {
     enum Target: Equatable {
         /// An OpenAI-compatible service preset.
@@ -26,19 +28,23 @@ struct DesktopAIKeyPage: View {
     @State private var problem: String?
     @State private var done: String?
     @State private var confirmingRemoval = false
+    /// The person chose Replace Key…: the key field shows again for a connected service.
+    @State private var replacing: Bool
 
     init(
         provider: DesktopAIProvider,
         target: Target,
         model: DesktopAISettingsModel,
         initialKey: String = "",
-        initialProblem: String? = nil
+        initialProblem: String? = nil,
+        replacing: Bool = false
     ) {
         self.provider = provider
         self.target = target
         self.model = model
         _values = State(initialValue: initialKey.isEmpty ? [:] : ["apiKey": initialKey])
         _fieldProblem = State(initialValue: initialProblem)
+        _replacing = State(initialValue: replacing)
     }
 
     private var preset: ProviderPreset? {
@@ -58,6 +64,19 @@ struct DesktopAIKeyPage: View {
 
     private var connected: Bool {
         credential?.configured == true || backendKey != nil
+    }
+
+    /// Whether a model for answers can be chosen here: every key service but those Omnesis only stores.
+    private var choosesModel: Bool {
+        !models.isEmpty && (credential == nil || credential?.providerType == "anthropic")
+    }
+
+    /// The model this service answers with now, when it is the one answering.
+    private var answeringModel: String? {
+        guard let display = model.overview?.assignmentDisplays["agent"], display.configured,
+              display.providerId == provider.brandId || display.providerId == backendKey
+        else { return nil }
+        return model.overview?.inference.assignments["agent"]?.model
     }
 
     /// Fields the person fills in: the credential's own, or one API key.
@@ -94,46 +113,18 @@ struct DesktopAIKeyPage: View {
             subtitle: subtitle,
             icon: AnyView(DesktopProviderMark(brandId: provider.brandId, symbol: provider.symbol, size: 44, context: model.context))
         ) {
-            if connected { connectedCard }
-            DesktopSection(title: connected ? "Replace the key" : nil) {
-                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-                    ForEach(fields) { field in
-                        DesktopLabeledField(
-                            label: field.label,
-                            text: binding(field.name),
-                            secure: field.secret != false,
-                            placeholder: field.placeholder ?? "Paste your key",
-                            invalid: fieldProblem != nil,
-                            identifier: "model-credential-" + identifierKey + "-" + field.name
-                        )
-                    }
-                    if let fieldProblem { DesktopInlineNotice(tone: .error, text: fieldProblem) }
-                    if !models.isEmpty, credential == nil || credential?.providerType == "anthropic" {
-                        Picker("Model for answers", selection: $selectedModel) {
-                            ForEach(models) { entry in
-                                Text(entry.id == models.first?.id ? "\(entry.name) (recommended)" : entry.name).tag(entry.id)
-                            }
-                        }
-                        .frame(maxWidth: 360, alignment: .leading)
-                        .accessibilityIdentifier("ai-key-model-" + identifierKey)
-                    }
-                    HStack(spacing: DesktopDesignTokens.Space.medium) {
-                        Button(working ? "Connecting…" : connected ? "Save key" : "Connect") {
-                            model.context?.run { _ in await connect() }
-                        }
-                        .buttonStyle(DesktopButtonStyle(primary: true))
-                        .disabled(working)
-                        .keyboardShortcut(.defaultAction)
-                        .accessibilityIdentifier("model-credential-save-" + identifierKey)
-                        if working { ProgressView().controlSize(.small) }
-                    }
-                }
+            if connected && !replacing {
+                connectedCard
+                if choosesModel { answerModelSection }
+            } else {
+                keyForm
             }
             if let done { DesktopInlineNotice(tone: .success, text: done) }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
         }
         .onAppear { if selectedModel.isEmpty { selectedModel = models.first?.id ?? "" } }
         .onChange(of: models.map(\.id)) { _, ids in if !ids.contains(selectedModel) { selectedModel = ids.first ?? "" } }
+        .onChange(of: connected) { _, now in if !now { replacing = false } }
         .onDisappear { values.removeAll() }
         .confirmationDialog("Remove \(provider.name)?", isPresented: $confirmingRemoval) {
             Button("Remove \(provider.name)", role: .destructive) { model.context?.run { _ in await remove() } }
@@ -148,9 +139,83 @@ struct DesktopAIKeyPage: View {
         return "Answers use your \(provider.name) account. \(provider.name) receives what each answer needs and may charge for use."
     }
 
+    /// The key field, with the model for answers and Connect before the first connection, or Save Key
+    /// and Cancel when replacing the key of a connected service.
+    private var keyForm: some View {
+        DesktopSection(title: replacing ? "Replace the key" : nil) {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
+                ForEach(fields) { field in
+                    DesktopLabeledField(
+                        label: field.label,
+                        text: binding(field.name),
+                        secure: field.secret != false,
+                        placeholder: field.placeholder ?? "Paste your key",
+                        invalid: fieldProblem != nil,
+                        identifier: "model-credential-" + identifierKey + "-" + field.name
+                    )
+                }
+                if let fieldProblem { DesktopInlineNotice(tone: .error, text: fieldProblem) }
+                if choosesModel, !connected { modelPicker(selection: $selectedModel) }
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
+                    Button(working ? "Connecting…" : connected ? "Save Key" : "Connect") {
+                        model.context?.run { _ in await connect() }
+                    }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
+                    .disabled(working)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("model-credential-save-" + identifierKey)
+                    if replacing {
+                        Button("Cancel") {
+                            values.removeAll()
+                            fieldProblem = nil
+                            replacing = false
+                        }
+                        .buttonStyle(DesktopButtonStyle())
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("model-credential-cancel-" + identifierKey)
+                    }
+                    if working { ProgressView().controlSize(.small) }
+                }
+            }
+        }
+    }
+
+    /// The model for answers of a connected service; a choice applies at once.
+    private var answerModelSection: some View {
+        DesktopSection(title: nil) {
+            modelPicker(selection: Binding(
+                get: { answeringModel.flatMap { current in models.contains { $0.id == current } ? current : nil } ?? "" },
+                set: { chosen in
+                    guard !chosen.isEmpty, chosen != answeringModel else { return }
+                    model.context?.run { _ in await answer(with: chosen) }
+                }
+            ))
+            .disabled(working)
+        }
+    }
+
+    private func modelPicker(selection: Binding<String>) -> some View {
+        Picker("Model for answers", selection: selection) {
+            if connected, !replacing, answeringModel == nil || !models.contains(where: { $0.id == answeringModel }) {
+                Text("Not used for answers").tag("")
+            }
+            ForEach(models) { entry in
+                Text(entry.id == models.first?.id ? "\(entry.name) (recommended)" : entry.name).tag(entry.id)
+            }
+        }
+        .frame(maxWidth: 360, alignment: .leading)
+        .accessibilityIdentifier("ai-key-model-" + identifierKey)
+    }
+
     private var connectedCard: some View {
         DesktopStatusCard(kind: .ready, title: "\(provider.name) is connected", message: inUse) {
             Menu {
+                Button("Replace Key…") {
+                    problem = nil
+                    done = nil
+                    replacing = true
+                }
+                .accessibilityIdentifier("ai-replace-key-" + identifierKey)
                 Button("Remove \(provider.name)…", role: .destructive) { confirmingRemoval = true }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.system(size: 16))
@@ -202,31 +267,48 @@ struct DesktopAIKeyPage: View {
             if let credential {
                 try await model.saveCredential(credential, fields: typed)
                 values.removeAll()
-                if credential.providerType == "anthropic", !selectedModel.isEmpty {
-                    let choice = DesktopModelChoice(
-                        id: "anthropic/" + selectedModel, title: selectedModel, onHost: false,
-                        apply: .activate(selectedModel, "agent"), provider: provider.name
-                    )
-                    try await model.apply(choice, for: "agent")
-                    done = "Connected. Omnesis now answers with \(models.first { $0.id == selectedModel }?.name ?? provider.name)."
-                } else {
-                    done = "Key saved. Choose \(provider.name) for any kind of AI work in Settings › AI."
+                if !replacing, credential.providerType == "anthropic", !selectedModel.isEmpty {
+                    try await useForAnswers(selectedModel)
                 }
             } else if let preset {
                 let available = try await model.connect(preset: preset, apiKey: typed["apiKey"] ?? "")
                 values.removeAll()
                 let chosen = available.contains(selectedModel) ? selectedModel : available[0]
                 if !models.contains(where: { $0.id == chosen }) { offered = available }
-                try await model.useForAnswers(preset: preset, model: chosen)
+                if !replacing { try await useForAnswers(chosen) }
                 selectedModel = chosen
-                done = "Connected. Omnesis now answers with \(chosen)."
             }
+            replacing = false
         } catch DesktopAISettingsModel.ConnectFailure.keyRefused {
             fieldProblem = "\(provider.name) didn’t accept that key. Check it and try again."
         } catch DesktopAISettingsModel.ConnectFailure.noModels {
             problem = "That key works, but \(provider.name) offers no model for answers on this account."
         } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t connect \(provider.name). Try again.")
+        }
+    }
+
+    /// Makes this service answer with the chosen model.
+    private func answer(with chosen: String) async {
+        working = true
+        problem = nil
+        done = nil
+        defer { working = false }
+        do {
+            try await useForAnswers(chosen)
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t change the model for answers. Try again.")
+        }
+    }
+
+    private func useForAnswers(_ chosen: String) async throws {
+        if let preset {
+            try await model.useForAnswers(preset: preset, model: chosen)
+        } else if credential?.providerType == "anthropic" {
+            try await model.apply(DesktopModelChoice(
+                id: "anthropic/" + chosen, title: chosen, onHost: false,
+                apply: .activate(chosen, "agent"), provider: provider.name
+            ), for: "agent")
         }
     }
 
