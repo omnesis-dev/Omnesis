@@ -33,7 +33,7 @@
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*",
     "bonjour-service": "^1.4.4",
-    "libphonenumber-js": "^1.13.17",
+    "libphonenumber-js": "^1.13.18",
     "tinfoil": "^1.4.0",
     "turndown": "^7.2.5",
     "undici": "^8.14.0",
