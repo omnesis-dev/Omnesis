@@ -22,6 +22,7 @@ import {
   createDevice,
   createPairing,
   getDevice,
+  listDevices,
   peekPairing,
 } from "../../data/repositories/DeviceRepository.js";
 import { createToken, listTokens, lookupToken } from "../../data/repositories/TokenRepository.js";
@@ -95,6 +96,35 @@ describe("PairingService", () => {
     expect(peekPairing(db, pairing.pairingCode)).not.toBeNull();
     const admitted = await makeService({ isStorageProtected: () => true }).redeem(request);
     expect(admitted.outcome).toBe("paired-device");
+  });
+
+  test("refuses a code made for another kind before creating a device, and keeps the code", async () => {
+    const pairing = createPairing(db, { kind: "portal", scopes: [SCOPE_READ] });
+    const before = listDevices(db).length;
+
+    const refused = await makeService().redeem({
+      pairingCode: pairing.pairingCode,
+      deviceKind: "browser",
+      capabilities: { platform: "web", suggestedName: "invented browser profile" },
+    });
+
+    expect(refused).toMatchObject({ outcome: "conflict", code: "PAIRING_KIND_MISMATCH" });
+    expect(listDevices(db)).toHaveLength(before);
+    expect(peekPairing(db, pairing.pairingCode)).not.toBeNull();
+
+    const matching = await makeService().redeem({
+      pairingCode: pairing.pairingCode,
+      deviceKind: "portal",
+    });
+    expect(matching.outcome).toBe("paired-device");
+    if (matching.outcome !== "paired-device") throw new Error("expected paired-device");
+    expect(matching.device.kind).toBe("portal");
+  });
+
+  test("a client that does not name its kind redeems any code, as before", async () => {
+    const pairing = createPairing(db, { kind: "browser", scopes: [writeScope(SourceType("web"))] });
+    const result = await makeService().redeem({ pairingCode: pairing.pairingCode });
+    expect(result.outcome).toBe("paired-device");
   });
 
   test("returns a regular device credential when source cleanup fails", async () => {

@@ -69,7 +69,14 @@ export type PairingServiceResult =
       scopes: Scope[];
     }
   | { outcome: "invalid"; error: string }
-  | { outcome: "conflict"; error: string; code?: AgentPairingConflictCode };
+  | { outcome: "conflict"; error: string; code?: PairingConflictCode };
+
+/**
+ * Why a redemption was refused, for the client to say what to do next. Besides
+ * the agent conflicts, a client that names its own kind is told when the code
+ * was made for another kind of device.
+ */
+export type PairingConflictCode = AgentPairingConflictCode | "PAIRING_KIND_MISMATCH";
 
 export interface PairingServiceDeps {
   isStorageProtected?: () => boolean;
@@ -91,6 +98,8 @@ export interface PairingServiceDeps {
 export interface PairingServiceInput {
   pairingCode: string;
   capabilities?: DeviceCapability;
+  /** The kind the redeeming client is; a code minted for another kind is refused untouched. */
+  deviceKind?: DeviceKind;
   agentIntegration?: { harness: "openclaw" | "hermes" };
   /**
    * A credential the redeeming agent host still holds for the device it is
@@ -175,6 +184,15 @@ export class PairingService {
       return { outcome: "invalid", error: "invalid or expired pairing code" };
     }
 
+    // A client that says what it is never turns a code made for another kind of
+    // device into one: the code is refused before any write and stays pending.
+    if (input.deviceKind && preview && preview.kind !== input.deviceKind) {
+      return {
+        outcome: "conflict",
+        code: "PAIRING_KIND_MISMATCH",
+        error: `This pairing code is for another kind of device (${preview.kind}), not a ${input.deviceKind}.`,
+      };
+    }
     if (preview?.kind === "agent" || (!preview && input.agentIntegration && input.idempotencyKey)) {
       return this.redeemAgent(input, preview);
     }
