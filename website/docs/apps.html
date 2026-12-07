@@ -30,13 +30,13 @@
 
     <meta
       name="description"
-      content="The iOS and Android apps: getting the stable iOS app from the App Store or the beta through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
+      content="The iOS and Android apps: getting the stable iOS app from the App Store or the beta through TestFlight and the stable Android app from Google Play or the beta through Google Play testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
     />
     <link rel="canonical" href="https://omnesis.dev/docs/apps" />
     <meta property="og:title" content="Mobile apps — Omnesis Docs" />
     <meta
       property="og:description"
-      content="The iOS and Android apps: getting the stable iOS app from the App Store or the beta through TestFlight and the Android app through Google Play closed testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
+      content="The iOS and Android apps: getting the stable iOS app from the App Store or the beta through TestFlight and the stable Android app from Google Play or the beta through Google Play testing, or building either app yourself, pairing, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and fixing phone data that does not arrive."
     />
     <meta property="og:image" content="https://omnesis.dev/og-image.png" />
     <meta property="og:type" content="website" />
@@ -184,8 +184,14 @@
           <a href="https://testflight.apple.com/join/KpMV6HTy" target="_blank" rel="noopener"
             >TestFlight</a
           >
-          (limited to 10,000 testers). The official Android app is in closed testing on Google Play:
-          join the
+          (limited to 10,000 testers). Choose the stable Android app from
+          <a
+            href="https://play.google.com/store/apps/details?id=dev.omnesis.android"
+            target="_blank"
+            rel="noopener"
+            >Google Play</a
+          >
+          or the beta: join the
           <a href="https://groups.google.com/g/omnesis-alpha-testers" target="_blank" rel="noopener"
             >tester group</a
           >, then
@@ -195,11 +201,11 @@
             rel="noopener"
             >opt in</a
           >
-          with the same Google account and install the app from the Play listing that page links to.
-          When you choose iPhone or Android to pair in the portal's
+          with the same Google account, and Google Play then offers you beta builds as updates. When
+          you choose iPhone or Android to pair in the portal's
           <strong>Settings → Devices</strong>, the pairing screen shows a short line with the app's
-          install links (App Store or TestFlight beta for iOS; for Android, the tester group and
-          then the Google Play opt-in) and a link to this section.
+          install links (App Store or TestFlight beta for iOS; Google Play, or the tester group and
+          then the opt-in for the beta, for Android) and a link to this section.
         </p>
         <div class="table-wrap">
           <table>
@@ -230,7 +236,13 @@
               <tr>
                 <td>Android</td>
                 <td>
-                  Join the
+                  <a
+                    href="https://play.google.com/store/apps/details?id=dev.omnesis.android"
+                    target="_blank"
+                    rel="noopener"
+                    >Google Play (stable)</a
+                  >
+                  or the beta: join the
                   <a
                     href="https://groups.google.com/g/omnesis-alpha-testers"
                     target="_blank"
@@ -241,7 +253,7 @@
                     href="https://play.google.com/apps/testing/dev.omnesis.android"
                     target="_blank"
                     rel="noopener"
-                    >opt in on Google Play</a
+                    >opt in</a
                   >; does not include the Call Log source
                 </td>
                 <td><a href="#build-android">Build with Gradle</a>; includes Call Log</td>
