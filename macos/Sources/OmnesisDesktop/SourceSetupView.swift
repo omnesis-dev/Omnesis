@@ -412,7 +412,7 @@ struct SourceSignInStep: View {
                         .disabled((flow.answer["url"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityIdentifier("source-auth-submit")
                 }
-            }.accessibilityIdentifier("source-auth-paste")
+            }
         }
     }
 

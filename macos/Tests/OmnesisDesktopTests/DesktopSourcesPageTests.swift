@@ -295,7 +295,8 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertEqual(adds.compactMap { $0.accessibilityIdentifier() }, ["add-source-empty"], "One Add a source action")
             let starts = try DesktopAccessibilityDriver.elements(in: hosting)
                 .compactMap { $0.accessibilityIdentifier() }.filter { $0.hasPrefix("sources-start-") }
-            XCTAssertEqual(Array(starts.prefix(3)), ["sources-start-mail", "sources-start-messages", "sources-start-notes"])
+            // The tiles follow `DesktopAddSourceCatalog.suggestions`, whose order is checked above.
+            XCTAssertEqual(Set(starts), Set(DesktopAddSourceCatalog.suggestions(store.descriptors).map { "sources-start-\($0.id)" }))
             XCTAssertFalse(starts.contains("sources-start-bookmarks"), "Experimental types are not suggested")
             XCTAssertEqual(try DesktopAccessibilityDriver.element("sources-start-mail", in: hosting).accessibilityRole(), .button)
         }
