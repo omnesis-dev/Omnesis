@@ -50,7 +50,7 @@ struct DesktopAskView: View {
 
     var body: some View {
         let context = store.apiContext
-        DesktopAskContent(context: context, initialChat: initialChat, scrollObservation: scrollObservation)
+        DesktopAskContent(context: context, chat: initialChat ?? store.askChat(for: context), scrollObservation: scrollObservation)
             .id(context.map(ObjectIdentifier.init))
     }
 }
@@ -61,7 +61,9 @@ private struct DesktopAskContent: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
-    @State private var chat: DesktopChat
+    private let chat: DesktopChat
+    /// This page's claim on the chat, so a page SwiftUI replaced cannot detach it from its successor.
+    @State private var presence = UUID()
     @State private var artwork = DesktopSourceArtwork()
     @State private var navigation = AskNavigation()
     @State private var showHistory = false
@@ -74,15 +76,17 @@ private struct DesktopAskContent: View {
     @State private var liveScrolling = false
     /// Set while the transcript itself is moving to the end, so its own scrolling is not read as the reader's.
     @State private var pinning = false
+    /// Checks the end again after a scroll to it, while the scroll view catches up with grown content.
+    @State private var endSettling: Task<Void, Never>?
     private let scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
 
     @MainActor init(
         context: DesktopAPIContext?,
-        initialChat: DesktopChat?,
+        chat: DesktopChat,
         scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
     ) {
         self.context = context
-        _chat = State(initialValue: initialChat ?? DesktopChat())
+        self.chat = chat
         self.scrollObservation = scrollObservation
     }
 
@@ -101,8 +105,20 @@ private struct DesktopAskContent: View {
 
     /// Scrolls to the end once the current layout pass has finished. A scroll made inside the pass that resized the
     /// transcript lands against row heights SwiftUI is still estimating, and can stop short of the real end.
+    ///
+    /// The scroll view can also stop short because its document has not yet grown to the new content height. It then
+    /// stays there without reporting another geometry change, so the end is checked again for a moment afterwards
+    /// and scrolled to while the reader still follows the latest message and the end is still out of view.
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
         DispatchQueue.main.async { proxy.scrollTo("chat-bottom", anchor: .bottom) }
+        endSettling?.cancel()
+        endSettling = Task { @MainActor in
+            for _ in 0 ..< 10 {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                guard following, !liveScrolling, scrollGeometry?.nearLatest == false else { return }
+                proxy.scrollTo("chat-bottom", anchor: .bottom)
+            }
+        }
     }
 
     private var transcriptPosition: Binding<String?> {
@@ -140,7 +156,7 @@ private struct DesktopAskContent: View {
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
-            .onChange(of: layout.showsReading, initial: true) { if !layout.showsReading { composerFocused = false } }
+            .onChange(of: layout.showsReading, initial: true) { composerFocused = layout.showsReading }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if !engine.citations.isEmpty || !engine.recordCitations.isEmpty {
@@ -224,10 +240,13 @@ private struct DesktopAskContent: View {
             engine.appActiveChanged(scenePhase == .active)
             if scenePhase == .active { chat.requestModelCheck(in: context) }
         }
-        .onAppear { engine.agentSurfaceVisibilityChanged(true) }
+        .onAppear {
+            chat.present(by: presence)
+            engine.agentSurfaceVisibilityChanged(true)
+        }
         .onDisappear {
-            engine.agentSurfaceVisibilityChanged(false)
-            chat.detach()
+            endSettling?.cancel()
+            if chat.dismiss(by: presence) { engine.agentSurfaceVisibilityChanged(false) }
         }
     }
 

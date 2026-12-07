@@ -82,6 +82,19 @@ final class DesktopStore {
         approvals.count
     }
 
+    /// The Ask conversation for one library connection. The store owns it rather than the page: SwiftUI can build
+    /// the Ask page while a new window is still settling and then replace it, and a question placed by Ask Omnesis
+    /// or New Conversation must reach the composer the person actually sees. It is held with its context, so a later
+    /// context can never be mistaken for it.
+    @ObservationIgnored private var askChatSlot: (context: DesktopAPIContext?, chat: DesktopChat)?
+
+    func askChat(for context: DesktopAPIContext?) -> DesktopChat {
+        if let slot = askChatSlot, slot.context === context { return slot.chat }
+        let chat = DesktopChat()
+        askChatSlot = (context, chat)
+        return chat
+    }
+
     private(set) var sourceContextRevision = 0 {
         didSet { prerequisiteMonitor?.reconcile() }
     }
