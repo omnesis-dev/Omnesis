@@ -35,8 +35,17 @@ import {
   type StepResult,
   type UninstallComponent,
 } from "../uninstall/types.js";
+import { refuseManagedRuntime } from "../managed-refusal.js";
 import { parseInstanceFlag } from "./service.js";
 import type { Harness } from "../harness-skills.js";
+
+/** The components that are integrations with an agent, not part of the installation itself. */
+const AGENT_INTEGRATIONS: ReadonlySet<string> = new Set([
+  "openclaw",
+  "hermes",
+  "claude-code",
+  "codex",
+]);
 
 export interface UninstallOptions {
   components: UninstallComponent[];
@@ -194,6 +203,10 @@ export async function runUninstall(
   };
   let plan = planUninstall(inventory, request);
   const { c } = { c: io.colors };
+  // Agent integrations are this CLI's to remove; the installation itself belongs to the program
+  // that manages it, when one does.
+  if (plan.steps.some((step) => !AGENT_INTEGRATIONS.has(step.component)))
+    refuseManagedRuntime(inventory.configDir, "runtime.uninstall");
 
   if (plan.steps.length === 0) {
     if (options.json) io.out(JSON.stringify(report(plan, inventory, options.dryRun), null, 2));

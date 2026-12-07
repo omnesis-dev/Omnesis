@@ -1628,3 +1628,28 @@ describe("what the review found", () => {
     expect(existsSync(join(project, "index.html"))).toBe(true);
   });
 });
+
+describe("an installation another program manages", () => {
+  const declare = (m: Machine) =>
+    m.write(
+      join(m.configDir, "managed-installation.json"),
+      JSON.stringify({ version: 1, by: "the example app", owns: [{ kind: "runtime" }] }),
+    );
+
+  test("refuses to remove the installation and changes nothing", async () => {
+    const m = new Machine("linux").config().services().sourceInstall();
+    declare(m);
+    await expect(uninstall(m)).rejects.toThrow("Managed by the example app — change it there.");
+    expect(m.ran("systemctl", "--user", "disable")).toEqual([]);
+    expect(existsSync(m.path(".config", "systemd", "user", "omnesis-gateway.service"))).toBe(true);
+  });
+
+  test("still removes an agent integration on its own", async () => {
+    const m = new Machine("linux").config().services().sourceInstall();
+    m.openclaw();
+    declare(m);
+    const { code } = await uninstall(m, { components: ["openclaw"] });
+    expect(code).toBe(0);
+    expect(existsSync(m.path(".openclaw", "skills", "omnesis"))).toBe(false);
+  });
+});

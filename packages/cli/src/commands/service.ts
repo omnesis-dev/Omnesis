@@ -44,6 +44,7 @@ import {
 import { stableNodeBinDir } from "../service/node-bin-dir.js";
 import { createSupervisor, defaultExecRunner, type ExecRunner } from "../service/supervisor.js";
 import { dockerServiceRefusal } from "../service/docker-refusal.js";
+import { refuseManagedRuntime } from "../managed-refusal.js";
 import { defaultExecResolveDeps, resolveServiceExec } from "../service/exec-resolver.js";
 import {
   assertRootControlledCode,
@@ -169,15 +170,19 @@ function parseConfigDirFlag(raw: unknown): string {
 /**
  * Inside a Docker install the services are containers this command cannot
  * reach: say the host command instead of asking a service manager that is not
- * there (see `service/docker-refusal.ts`).
+ * there (see `service/docker-refusal.ts`). An installation another program
+ * manages is started, stopped and installed by that program.
  */
 function refuseInsideDocker(
   configDirFlag: unknown,
   verb: Parameters<typeof dockerServiceRefusal>[1],
   component: unknown,
 ): void {
-  const refusal = dockerServiceRefusal(parseConfigDirFlag(configDirFlag), verb, component);
+  const configDir = parseConfigDirFlag(configDirFlag);
+  const refusal = dockerServiceRefusal(configDir, verb, component);
   if (refusal) throw refusal;
+  // Reading the services is always fine; changing them belongs to a managing program.
+  if (verb !== "status" && verb !== "logs") refuseManagedRuntime(configDir, "runtime.service");
 }
 
 // ── Keyring wiring ─────────────────────────────────────────────────────
