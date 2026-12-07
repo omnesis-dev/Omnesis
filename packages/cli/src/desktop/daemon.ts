@@ -34,6 +34,7 @@ import { probeDesktopRemoteProtection, watchDesktopRemoteProtection } from "./re
 import { startDesktopDaemonControl } from "./daemon-control.js";
 import { desktopCollectorNearbyParent } from "./collector-nearby-channel.js";
 import { readDesktopRuntime } from "./runtime-state.js";
+import { ensureDesktopManagedInstallation } from "./managed-installation.js";
 
 export type DesktopComponent = "gateway" | "collector";
 export interface DesktopChildExit {
@@ -63,6 +64,8 @@ interface DaemonDependencies {
   restoreBlocked: typeof desktopRestoreBlocked;
   retired(profile: DesktopProfile): Promise<boolean>;
   readRuntime: typeof readDesktopRuntime;
+  /** Declares what the app owns before the gateway it launches starts. */
+  declareManaged: typeof ensureDesktopManagedInstallation;
   request: typeof requestDesktopGateway;
   lock: typeof acquireGatewayLock;
   encrypted(profile: DesktopProfile): boolean;
@@ -101,6 +104,7 @@ const defaults: DaemonDependencies = {
   restoreBlocked: desktopRestoreBlocked,
   retired: async (profile) => (await readDesktopRetirement(profile)) !== null,
   readRuntime: readDesktopRuntime,
+  declareManaged: ensureDesktopManagedInstallation,
   request: requestDesktopGateway,
   lock: acquireGatewayLock,
   encrypted: (profile) =>
@@ -271,6 +275,7 @@ export async function runDesktopDaemon(
     if (install.mode === "joined") {
       await superviseCollector(profile, env, signal, deps, emit, collectorRestart);
     } else {
+      await deps.declareManaged(profile);
       let attempt = 0;
       while (!signal.aborted) {
         const started = deps.now();

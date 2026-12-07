@@ -128,6 +128,20 @@ export class DesktopCoordinator {
    * so a failure only delays the next pass: soon while the collector is still pairing, and with a
    * growing wait when the gateway refused or could not be reached.
    */
+  /** Once both are known, the gateway keeps the app's device and this Mac's collector paired. */
+  private async declareManagedDevices(collectorDeviceId: string | undefined): Promise<void> {
+    if (!this.appDeviceId || !collectorDeviceId) return;
+    try {
+      await this.deps.declareManagedDevices(this.profile, {
+        appDeviceId: this.appDeviceId,
+        collectorDeviceId,
+      });
+    } catch (error) {
+      // The library works either way; the next status pass writes it again.
+      log.warn(`The app's devices are not protected yet: ${(error as Error).message}`);
+    }
+  }
+
   private async adoptAppDevice(
     collectorDeviceId: string | undefined,
     signal: AbortSignal,
@@ -435,6 +449,7 @@ export class DesktopCoordinator {
         };
       const collectorDeviceId = await this.deps.localCollectorDeviceId(this.profile);
       await this.adoptAppDevice(collectorDeviceId, signal);
+      await this.declareManagedDevices(collectorDeviceId);
       const connection = await this.deps.connection(this.profile);
       const storageAdmission = await this.deps.request(this.profile, "/status", { signal }).then(
         (value) => desktopStorageAdmission(value),
