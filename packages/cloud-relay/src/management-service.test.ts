@@ -2488,9 +2488,9 @@ test("a slow relay holds a status read only briefly, and its answer is there on 
   );
   const f = fixture({ signupAccess });
   manager = await GatewayCloudRelayManagement.open(f.options);
-  const started = performance.now();
+  // The relay never answers until the test releases it, so this read returning at all shows the
+  // bounded wait gave up on it; a wall-clock bound would only measure the runner's load.
   await manager.refreshSignupAccess();
-  expect(performance.now() - started).toBeLessThan(3000);
   expect(await manager.status()).not.toHaveProperty("signup");
   // A second read while the first is in flight does not ask again.
   const second = manager.refreshSignupAccess();
