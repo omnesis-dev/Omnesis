@@ -36,11 +36,23 @@ const createdSchema = z.object({ device: z.object({ id: z.string() }), token: z.
 
 export type DesktopAppDeviceDependencies = Pick<
   CoordinatorDependencies,
-  "request" | "saveToken" | "publish" | "name"
+  "request" | "readToken" | "saveToken" | "publish" | "name"
 > & {
   /** The device name the collector registers under before anyone names it. */
   defaultCollectorName(): string;
 };
+
+/** Where one adoption pass left the app's device. */
+export interface DesktopAppDeviceOutcome {
+  /** The app's own device, once the credential it holds is that device's. */
+  deviceId?: string;
+  /**
+   * Whether nothing is left to do: the first-start credential is forgotten and this Mac's
+   * collector is named. False while the collector has not paired yet, and when the gateway
+   * refused to forget the first-start credential; a later pass finishes the work.
+   */
+  settled: boolean;
+}
 
 /** The app's own device on a home library is named after the Mac it runs on. */
 export function desktopAppDeviceName(computerName: string): string {
@@ -52,49 +64,70 @@ export function desktopAppDeviceName(computerName: string): string {
  * credential, as that credential is meant to be: the gateway creates one admin device named
  * `bootstrap` so a first real device can be added, then expects it to be removed.
  *
- * The app holds that credential in `<configDir>/token` after setup. The first call here registers
- * "Omnesis on <Computer Name>" with the same scopes, saves its token in place of the bootstrap
- * one, then forgets the bootstrap device. Every step is safe to repeat: a crash before the new
- * token is saved leaves the bootstrap credential working and the next call replaces the half-made
- * device; a crash after it leaves a bootstrap device the next call forgets.
+ * The app holds that credential in `<configDir>/token` after setup. A pass registers
+ * "Omnesis on <Computer Name>" with the same scopes and saves its token in place of the bootstrap
+ * one. The whole pass runs under the install lease (`publish`), and the new token is written only while the
+ * file still holds the credential the pass started from, so two coordinators (a relaunched app,
+ * a recovery-copy cleanup) can never leave the file holding a device the other one forgot.
  *
- * It also names this Mac's collector after the Mac's Computer Name while the collector still
- * carries its automatic hostname-derived name, so a name the person chose is never overwritten.
+ * The bootstrap device is forgotten only once this Mac's collector has paired: the collector
+ * pairs itself with that same credential and keeps retrying for a while, so forgetting it earlier
+ * would refuse the collector. The same pass names the collector after the Mac's Computer Name
+ * while it still carries its automatic hostname-derived name, so a name the person chose is never
+ * overwritten.
  *
- * Returns the app's device id.
+ * Every step is safe to repeat: a crash before the new token is saved leaves the bootstrap
+ * credential working and the next pass replaces the half-made device; a crash after it leaves a
+ * bootstrap device the next pass forgets.
  */
 export async function adoptDesktopAppDevice(
   profile: DesktopProfile,
   collectorDeviceId: string | undefined,
   signal: AbortSignal,
   deps: DesktopAppDeviceDependencies,
-): Promise<string | undefined> {
+): Promise<DesktopAppDeviceOutcome> {
+  return deps.publish(profile, signal, () => adoptLocked(profile, collectorDeviceId, signal, deps));
+}
+
+async function adoptLocked(
+  profile: DesktopProfile,
+  collectorDeviceId: string | undefined,
+  signal: AbortSignal,
+  deps: DesktopAppDeviceDependencies,
+): Promise<DesktopAppDeviceOutcome> {
   const request = (
     path: string,
     options: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown } = {},
   ) => deps.request(profile, path, { ...options, signal });
+  const tokenPath = join(profile.configDir, "token");
   const computerName = deps.name();
+  const held = (await deps.readToken(tokenPath, desktopSecretOptions(profile)))?.trim();
   let me = whoAmISchema.parse(await request("/whoami"));
-  const bootstrapId = me.deviceName === BOOTSTRAP_NAME ? me.deviceId : null;
-  if (bootstrapId) {
+  if (me.deviceName === BOOTSTRAP_NAME && held) {
     const name = desktopAppDeviceName(computerName);
     const scopes = APP_SCOPES.filter((scope) => me.scopes.includes(scope));
     const created = createdSchema.parse(await createDevice(request, name, scopes));
-    await deps.publish(profile, signal, async () => {
-      signal.throwIfAborted();
-      await deps.saveToken(
-        join(profile.configDir, "token"),
-        created.token,
-        desktopSecretOptions(profile),
+    signal.throwIfAborted();
+    const current = (await deps.readToken(tokenPath, desktopSecretOptions(profile)))?.trim();
+    if (current === held) {
+      await deps.saveToken(tokenPath, created.token, desktopSecretOptions(profile));
+      log.info(
+        `Gave the app its own device ${created.device.id} in place of the first-start credential`,
       );
-    });
-    log.info(
-      `Gave the app its own device ${created.device.id} in place of the first-start credential`,
-    );
+    } else {
+      // Something else replaced the credential meanwhile; the device made here is nobody's.
+      await request(`/admin/devices/${encodeURIComponent(created.device.id)}?forget=true`, {
+        method: "DELETE",
+      });
+    }
     me = whoAmISchema.parse(await request("/whoami"));
   }
-  if (me.deviceName === BOOTSTRAP_NAME) return undefined;
+  if (me.deviceName === BOOTSTRAP_NAME) return { settled: false };
+  const deviceId = me.deviceId ?? undefined;
+  if (!collectorDeviceId) return { deviceId, settled: false };
+
   const devices = devicesSchema.parse(await request("/admin/devices")).items;
+  let settled = true;
   for (const device of devices) {
     if (
       device.name !== BOOTSTRAP_NAME ||
@@ -102,10 +135,17 @@ export async function adoptDesktopAppDevice(
       device.id === me.deviceId
     )
       continue;
-    await request(`/admin/devices/${encodeURIComponent(device.id)}?forget=true`, {
-      method: "DELETE",
-    });
-    log.info(`Retired the first-start credential ${device.id}`);
+    try {
+      await request(`/admin/devices/${encodeURIComponent(device.id)}?forget=true`, {
+        method: "DELETE",
+      });
+      log.info(`Retired the first-start credential ${device.id}`);
+    } catch (error) {
+      // The app's own credential works either way; a later pass tries again.
+      if (!(error instanceof DesktopGatewayRefusal)) throw error;
+      log.warn(`The first-start credential stays for now: the gateway answered ${error.status}`);
+      settled = false;
+    }
   }
   const collector = devices.find((device) => device.id === collectorDeviceId);
   if (
@@ -125,7 +165,7 @@ export async function adoptDesktopAppDevice(
       log.warn(`This Mac's name is taken by another device; the collector keeps its own name`);
     }
   }
-  return me.deviceId ?? undefined;
+  return { deviceId, settled };
 }
 
 /**

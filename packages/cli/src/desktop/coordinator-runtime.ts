@@ -38,7 +38,7 @@ import { connectDesktopAccount } from "./account-connect.js";
 import { withDesktopPublication, publishDesktopHint } from "./publication.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
 import { readDesktopRemoteProtection } from "./remote-protection.js";
-import { adoptDesktopAppDevice } from "./app-device.js";
+import { adoptDesktopAppDevice, type DesktopAppDeviceOutcome } from "./app-device.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
 
 export interface DesktopSessionTransport {
@@ -68,12 +68,12 @@ export interface CoordinatorDependencies {
   saveToken: typeof writeSecretTextFile;
   protected(profile: DesktopProfile): Promise<boolean>;
   localCollectorDeviceId(profile: DesktopProfile): Promise<string | undefined>;
-  /** Gives the app on a home library its own device and returns its id; see `app-device.ts`. */
+  /** Gives the app on a home library its own device; see `app-device.ts`. */
   appDevice(
     profile: DesktopProfile,
     collectorDeviceId: string | undefined,
     signal: AbortSignal,
-  ): Promise<string | undefined>;
+  ): Promise<DesktopAppDeviceOutcome>;
   startDaemon(
     profile: DesktopProfile,
     restoreActivation?: DesktopRestoreActivation,
@@ -146,6 +146,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   appDevice: (profile, collectorDeviceId, signal) =>
     adoptDesktopAppDevice(profile, collectorDeviceId, signal, {
       request: requestDesktopGateway,
+      readToken: readSecretTextFile,
       saveToken: writeSecretTextFile,
       publish: withDesktopPublication,
       name: () => computerDisplayName(),

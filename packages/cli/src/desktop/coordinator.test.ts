@@ -119,10 +119,13 @@ function fixture(mode?: "home" | "joined") {
       deviceId: "00000000-0000-4000-8000-000000000004",
       permissionRecheckRequired: true as const,
     })),
-    localCollectorDeviceId: vi.fn(async () => "00000000-0000-4000-8000-000000000004"),
-    appDevice: vi.fn<NonNullable<Dependencies["appDevice"]>>(
-      async () => "00000000-0000-4000-8000-000000000005",
+    localCollectorDeviceId: vi.fn<NonNullable<Dependencies["localCollectorDeviceId"]>>(
+      async () => "00000000-0000-4000-8000-000000000004",
     ),
+    appDevice: vi.fn<NonNullable<Dependencies["appDevice"]>>(async () => ({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: true,
+    })),
     connection: vi.fn(async () => ({
       url: "https://localhost:18601",
       token: "fictional-owner-token",
@@ -341,16 +344,92 @@ test("linked home waits for local search readiness and respects explicit downloa
   );
 });
 
-test("a home whose app device cannot be made yet still opens with the credential it holds", async () => {
-  const f = fixture("home");
-  f.setLinked(true);
-  f.deps.appDevice.mockRejectedValueOnce(new Error("fictional refusal"));
-  const state = await f.run("status");
-  expect(state).toMatchObject({ phase: "ready", connection: { token: "fictional-owner-token" } });
-  expect((state as { connection: { deviceId?: string } }).connection.deviceId).toBeUndefined();
-  expect(await f.run("status")).toMatchObject({
-    connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
-  });
+test("a home whose app device cannot be made yet still opens and retries after a wait", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const f = fixture("home");
+    f.setLinked(true);
+    f.deps.appDevice.mockRejectedValueOnce(new Error("fictional refusal"));
+    const state = await f.run("status");
+    expect(state).toMatchObject({ phase: "ready", connection: { token: "fictional-owner-token" } });
+    expect((state as { connection: { deviceId?: string } }).connection.deviceId).toBeUndefined();
+    // The next polls inside the wait leave the gateway alone.
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(31_000);
+    expect(await f.run("status")).toMatchObject({
+      connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
+    });
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a refused retirement keeps the app's device and is retried with a growing wait", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const f = fixture("home");
+    f.setLinked(true);
+    f.deps.appDevice.mockResolvedValue({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: false,
+    });
+    expect(await f.run("status")).toMatchObject({
+      connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
+    });
+    vi.advanceTimersByTime(31_000);
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(2);
+    // The second wait is twice the first.
+    vi.advanceTimersByTime(31_000);
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(30_000);
+    f.deps.appDevice.mockResolvedValue({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: true,
+    });
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(60 * 60_000);
+    await f.run("status");
+    expect(f.deps.appDevice).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the app's device waits for this Mac's collector before it is reported or finished", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const f = fixture("home");
+    f.setLinked(true);
+    f.deps.localCollectorDeviceId.mockResolvedValue(undefined);
+    f.deps.appDevice.mockResolvedValue({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: false,
+    });
+    const state = await f.run("status");
+    expect((state as { connection: { deviceId?: string } }).connection.deviceId).toBeUndefined();
+    expect(f.deps.appDevice).toHaveBeenLastCalledWith(f.profile, undefined, expect.anything());
+    vi.advanceTimersByTime(11_000);
+    f.deps.localCollectorDeviceId.mockResolvedValue("00000000-0000-4000-8000-000000000004");
+    f.deps.appDevice.mockResolvedValue({
+      deviceId: "00000000-0000-4000-8000-000000000005",
+      settled: true,
+    });
+    expect(await f.run("status")).toMatchObject({
+      connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
+    });
+    expect(f.deps.appDevice).toHaveBeenLastCalledWith(
+      f.profile,
+      "00000000-0000-4000-8000-000000000004",
+      expect.anything(),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("discovery outage does not create another home and an explicit empty account offers home choice", async () => {

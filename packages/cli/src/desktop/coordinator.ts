@@ -71,6 +71,11 @@ import {
 } from "./coordinator-input.js";
 
 const log = createLogger("cli:desktop");
+/** How soon the app's device is looked at again while this Mac's collector is still pairing. */
+const APP_DEVICE_COLLECTOR_WAIT_MS = 10_000;
+/** The first and longest waits after an adoption pass the gateway refused or could not take. */
+const APP_DEVICE_FIRST_BACKOFF_MS = 30_000;
+const APP_DEVICE_MAX_BACKOFF_MS = 30 * 60_000;
 const searchModelStorageMessage = `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`;
 
 /** Native views receive verified state; credentials stay on the private bridge and scoped files. */
@@ -84,8 +89,45 @@ export class DesktopCoordinator {
   private transportStartupCleanup?: () => Promise<void>;
   private transportIdentity: string | undefined;
   private firstHomeOffered = false;
-  /** The app's own device on this home library, once it has one. */
+  /** The app's own device on this home library, once it has one and this Mac's collector paired. */
   private appDeviceId: string | undefined;
+  /** Whether the app's device needs no more work; see `adoptDesktopAppDevice`. */
+  private appDeviceSettled = false;
+  /** When the next adoption pass may run, and how long the last failure waited. */
+  private appDeviceRetryAt = 0;
+  private appDeviceBackoffMs = 0;
+  /**
+   * One adoption pass when one is due. The app's credential keeps working whatever happens here,
+   * so a failure only delays the next pass: soon while the collector is still pairing, and with a
+   * growing wait when the gateway refused or could not be reached.
+   */
+  private async adoptAppDevice(
+    collectorDeviceId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (this.appDeviceSettled || Date.now() < this.appDeviceRetryAt) return;
+    try {
+      const outcome = await this.deps.appDevice(this.profile, collectorDeviceId, signal);
+      if (outcome.deviceId && collectorDeviceId) this.appDeviceId = outcome.deviceId;
+      if (outcome.settled) {
+        this.appDeviceSettled = true;
+        this.appDeviceBackoffMs = 0;
+        return;
+      }
+      if (!collectorDeviceId) {
+        this.appDeviceRetryAt = Date.now() + APP_DEVICE_COLLECTOR_WAIT_MS;
+        return;
+      }
+    } catch (error) {
+      if (signal.aborted) throw error;
+      log.warn(`The app's own device is not ready yet: ${(error as Error).message}`);
+    }
+    this.appDeviceBackoffMs = Math.min(
+      APP_DEVICE_MAX_BACKOFF_MS,
+      this.appDeviceBackoffMs ? this.appDeviceBackoffMs * 2 : APP_DEVICE_FIRST_BACKOFF_MS,
+    );
+    this.appDeviceRetryAt = Date.now() + this.appDeviceBackoffMs;
+  }
   constructor(
     private readonly profile: DesktopProfile,
     dependencies: Partial<CoordinatorDependencies> = {},
@@ -357,15 +399,7 @@ export class DesktopCoordinator {
             "Local search isn't installed yet. Choose Install search to finish setting it up.",
         };
       const collectorDeviceId = await this.deps.localCollectorDeviceId(this.profile);
-      if (!this.appDeviceId) {
-        try {
-          this.appDeviceId = await this.deps.appDevice(this.profile, collectorDeviceId, signal);
-        } catch (error) {
-          if (signal.aborted) throw error;
-          // The credential the app already holds keeps working; the next status tries again.
-          log.warn(`The app's own device is not ready yet: ${(error as Error).message}`);
-        }
-      }
+      await this.adoptAppDevice(collectorDeviceId, signal);
       const connection = await this.deps.connection(this.profile);
       const storageAdmission = await this.deps.request(this.profile, "/status", { signal }).then(
         (value) => desktopStorageAdmission(value),
