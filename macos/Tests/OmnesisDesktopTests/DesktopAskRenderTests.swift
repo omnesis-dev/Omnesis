@@ -82,15 +82,9 @@ final class DesktopAskRenderTests: XCTestCase {
         return chat
     }
 
-    private func render(
-        _ chat: DesktopChat,
-        name: String,
-        navigation: AskNavigation? = nil,
-        validate: ((NSView) throws -> Void)? = nil
-    ) async throws {
+    private func render(_ chat: DesktopChat, name: String, validate: ((NSView) throws -> Void)? = nil) async throws {
         try await DesktopSnapshotRenderer.render(
-            DesktopAskView(initialChat: chat, initialNavigation: navigation).environment(store())
-                .environment(\.askActivityFrozen, true),
+            DesktopAskView(initialChat: chat).environment(store()).environment(\.askActivityFrozen, true),
             name: name, size: Self.size, validate: validate
         )
     }
@@ -152,7 +146,7 @@ final class DesktopAskRenderTests: XCTestCase {
         }
     }
 
-    /// The citations open beside the answer as the same timeline the portal and phone apps show: day headings,
+    /// The citations dock beside the answer as the same timeline the portal and phone apps show: day headings,
     /// a rail in each source's colour, the agent's note, a barred passage from a file and chat bubbles from a
     /// conversation, with the person's own words on the right.
     func testCitationTimelineBesideTheAnswer() async throws {
@@ -192,10 +186,9 @@ final class DesktopAskRenderTests: XCTestCase {
           {"role":"assistant","parts":[{"kind":"text","text":"**On track.** The outline is done, Jamie Lopez has the first draft and the review moved to Thursday."}]}
         ]
         """#))
-        let navigation = AskNavigation()
-        navigation.showsSources = true
-        try await render(chat, name: "ask-citation-timeline", navigation: navigation) { view in
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-sources-close", in: view))
+        try await render(chat, name: "ask-citation-timeline") { view in
+            // Wide enough to dock: the timeline stands beside the answer without being opened, with no close button.
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("chat-sources-close", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-document-doc-plan", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-document-doc-chat", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("MON · SEP 1, 2025", in: view))

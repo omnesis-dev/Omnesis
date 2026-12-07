@@ -54,6 +54,40 @@ final class DesktopChatLayoutTests: XCTestCase {
         XCTAssertEqual(boundary.sourcesWidth, 260)
     }
 
+    func testCitedSourcesDockFromThePortalBreakpointWithThePortalColumnWidth() {
+        for width in [CGFloat(840), 1000, 1400] {
+            for requested in [false, true] {
+                let layout = DesktopChatLayout(width: width, historyRequested: false, sourcesRequested: requested, cited: true)
+                XCTAssertTrue(layout.docked)
+                XCTAssertTrue(layout.showsSources)
+                XCTAssertGreaterThanOrEqual(layout.sourcesWidth, 360)
+                XCTAssertLessThanOrEqual(layout.sourcesWidth, 440)
+                XCTAssertGreaterThanOrEqual(layout.readingWidth, 400)
+                XCTAssertEqual(layout.readingWidth + 1 + layout.sourcesWidth, width, accuracy: 0.001)
+            }
+        }
+        let withHistory = DesktopChatLayout(width: 1100, historyRequested: true, sourcesRequested: false, cited: true)
+        XCTAssertTrue(withHistory.docked)
+        XCTAssertTrue(withHistory.showsHistory)
+        XCTAssertEqual(190 + 1 + withHistory.readingWidth + 1 + withHistory.sourcesWidth, 1100, accuracy: 0.001)
+    }
+
+    func testBelowTheBreakpointOrWithoutCitationsSourcesOpenOnlyWhenAsked() {
+        let narrow = DesktopChatLayout(width: 839, historyRequested: false, sourcesRequested: false, cited: true)
+        XCTAssertFalse(narrow.docked)
+        XCTAssertFalse(narrow.showsSources)
+        let opened = DesktopChatLayout(width: 839, historyRequested: false, sourcesRequested: true, cited: true)
+        XCTAssertFalse(opened.docked)
+        XCTAssertTrue(opened.showsSources)
+        let history = DesktopChatLayout(width: 900, historyRequested: true, sourcesRequested: false, cited: true)
+        XCTAssertFalse(history.docked, "Requested history keeps its place when sources cannot dock beside it")
+        XCTAssertTrue(history.showsHistory)
+        XCTAssertFalse(history.showsSources)
+        let uncited = DesktopChatLayout(width: 1400, historyRequested: false, sourcesRequested: false, cited: false)
+        XCTAssertFalse(uncited.docked)
+        XCTAssertFalse(uncited.showsSources)
+    }
+
     func testInvalidGeometryCannotPublishInfiniteOrNegativeColumnWidths() {
         for width in [CGFloat(0), -1, .nan, .infinity, -.infinity] {
             for sources in [false, true] {
