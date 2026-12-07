@@ -43,12 +43,13 @@ export const googleCredentialsSpec: ProviderCredentialsSpec = {
   ],
   wizard: {
     intro:
-      "Gmail / Calendar / Drive / Contacts need OAuth credentials from your own Google Cloud project.",
+      "To read your Gmail, Calendar, Drive and Contacts, Omnesis needs a client ID and a " +
+      "client secret from a free Google Cloud project of your own.",
     why:
-      "Google requires per-developer verification for Gmail-scope access. " +
-      "Self-hosted Omnesis can't share one OAuth client across users — the project " +
-      "would hit Google's 100-test-user cap, and going past that needs a CASA audit. " +
-      "So every install creates its own OAuth client. Takes about 5 minutes.",
+      "Google lets an app read people's mail only after a paid security review, which a " +
+      "free app that runs on your own computer can't go through. A project of your own " +
+      "needs no review because it reads only your own account. You create it once, in " +
+      "about 5 minutes, and never need to open it again.",
     estMinutes: 5,
     steps: [
       {
@@ -84,13 +85,13 @@ export const googleCredentialsSpec: ProviderCredentialsSpec = {
           "`https://omnesis.dev/privacy` as the privacy policy, and add `omnesis.dev` " +
           "under **Authorized domains**, or use any public page you control. Don't " +
           "submit the app for verification.\n\n" +
-          "On the **Scopes** page, leave the defaults — Omnesis declares its scopes at " +
-          "auth time, you don't need to register them here.\n\n" +
+          "On the **Scopes** page, leave the defaults: Omnesis asks for the access it needs " +
+          "when you sign in.\n\n" +
           "**Publish the app.** On the **Audience** page (older console: the consent " +
           "screen's **Publishing status**), click **Publish app** and confirm so the " +
           "status is **In production**. This is the important step: an app left in " +
-          "**Testing** gets a refresh token that Google expires after 7 days, so every " +
-          "Google source would drop to needs-auth about once a week. Publishing stops " +
+          "**Testing** loses its sign-in after 7 days, so Omnesis would ask you to sign in " +
+          "to Google again every week. Publishing stops " +
           "that, and needs no Google verification for personal use — when you authorize, " +
           'just click through the one-time "Google hasn\'t verified this app" → ' +
           "**Advanced** → **Continue** warning.",

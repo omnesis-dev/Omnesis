@@ -105,6 +105,8 @@ struct SourceCompanionGuideView: View {
     let descriptor: DesktopDescriptor
     let openLink: (URL) -> Void
     var openPortal: (() -> Void)?
+    /// A pairing already under way, for a preview; normally the step starts its own.
+    var pairingModel: DesktopCodePairing?
     var body: some View {
         if let guide = SourceCompanionGuide.read(descriptor) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
@@ -128,6 +130,7 @@ struct SourceCompanionGuideView: View {
                             .accessibilityIdentifier("source-guide-link-\(index)")
                     }
                 }
+                if let pairing = guide.pairing { pairingStep(pairing) }
             }
         } else {
             DesktopStatusCard(
@@ -141,5 +144,19 @@ struct SourceCompanionGuideView: View {
                 }
             }.accessibilityIdentifier("source-guide-unavailable")
         }
+    }
+
+    /// Pairing the companion with this library, in place: the code is of the kind the guide names,
+    /// so the companion accepts it and nothing else does.
+    private func pairingStep(_ pairing: SourceCompanionGuide.Pairing) -> some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            Text(verbatim: pairing.label).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("source-guide-pairing")
+            Text("Open its settings and enter your library’s address and the code shown here. The code works once, for a few minutes.")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            DesktopInlineCodePairing(kind: pairing.deviceKind, buttonTitle: "Show a pairing code", pairing: pairingModel)
+        }
+        .padding(.top, DesktopDesignTokens.Space.small)
     }
 }

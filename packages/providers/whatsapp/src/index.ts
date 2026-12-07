@@ -25,6 +25,7 @@ const log = createLogger("provider:whatsapp");
 export default defineSource<WhatsAppSyncCursor>({
   id: "whatsapp-messages",
   name: "WhatsApp Messages",
+  catalogRank: 8,
   description: "Sync WhatsApp conversations via QR code pairing",
   provider: { id: "whatsapp", name: "WhatsApp" },
   permissionRequirements: [],

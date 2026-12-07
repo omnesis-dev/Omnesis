@@ -147,6 +147,7 @@ export default defineProvider<GoogleContext>({
     {
       id: "gmail",
       name: "Gmail",
+      catalogRank: 5,
       description: "Emails from your Gmail account",
       unitName: "emails",
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
@@ -248,6 +249,7 @@ export default defineProvider<GoogleContext>({
     {
       id: "google-calendar",
       name: "Google Calendar",
+      catalogRank: 6,
       description: "Events from your Google Calendar",
       unitName: "events",
       urlPatterns: [{ regex: "calendar\\.google\\.com/calendar/.*[?&]eid=([^&]+)" }],
@@ -290,6 +292,7 @@ export default defineProvider<GoogleContext>({
     {
       id: "google-drive",
       name: "Google Drive",
+      catalogRank: 10,
       description: "Files from your Google Drive",
       unitName: "files",
       urlPatterns: [
@@ -356,6 +359,7 @@ export default defineProvider<GoogleContext>({
     {
       id: "google-contacts",
       name: "Google Contacts",
+      catalogRank: 9,
       description: "Contacts from your Google account",
       unitName: "contacts",
       icon: {

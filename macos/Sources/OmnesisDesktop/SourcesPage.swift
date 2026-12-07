@@ -13,13 +13,18 @@ final class DesktopSourcesLive {
     }
 }
 
-/// The Sources page: every source with its icon, count, last collection and state. Problems come
-/// first, each with the one action that fixes it. The page keeps itself current while visible.
+/// The Sources page: a table of every source with its state, count, how much is searchable, its last
+/// collection, newest item and computer, as the browser shows it. Problems come first, each with the
+/// one action that fixes it. The page keeps itself current while visible.
 struct DesktopSourcesView: View {
     let context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var showAdd = false
+    @State private var starting: DesktopDescriptor?
+    @State private var browsingRecent: DesktopSource?
+    @State private var importing: DesktopSource?
+    @State private var detaching: DesktopSourceMember?
     @State private var repairing: DesktopSourceRepair?
     @State private var opened: DesktopSource?
     @State private var openedDeviceId: String?
@@ -52,16 +57,17 @@ struct DesktopSourcesView: View {
                 status: DesktopSourceStatus.make(source: source, health: health.statuses[source.id], devices: store.devices),
                 health: health.statuses[source.id]
             )
-        }.sorted { lhs, rhs in
-            if lhs.status?.needsPerson == true, rhs.status?.needsPerson != true { return true }
-            if rhs.status?.needsPerson == true, lhs.status?.needsPerson != true { return false }
-            return lhs.sortKey.localizedStandardCompare(rhs.sortKey) == .orderedAscending
-        }
+            // A stable order, so a live table never jumps; what needs the person is in the cards above it.
+        }.sorted { $0.sortKey.localizedStandardCompare($1.sortKey) == .orderedAscending }
+    }
+
+    private var hasSources: Bool {
+        !store.sources.isEmpty || !store.sourceRemovals.isEmpty
     }
 
     var body: some View {
         DesktopPage(title: "Sources") {
-            if !store.sources.isEmpty || store.api != nil {
+            if hasSources, store.api != nil {
                 Button { showAdd = true } label: { Label("Add a source", systemImage: "plus") }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -71,6 +77,20 @@ struct DesktopSourcesView: View {
             content
         }
         .desktopPage(isPresented: $showAdd) { DesktopAddSourcePage().environment(store) }
+        .desktopPage(item: $starting) { descriptor in
+            if let api = store.api {
+                SourceSetupView(flow: store.sourceDraft(descriptor, api: api)).environment(store).id(ObjectIdentifier(api))
+            }
+        }
+        .desktopPage(item: $browsingRecent) { source in
+            DesktopSourceRecentPage(source: source, name: name(source)).environment(store)
+        }
+        .desktopPage(item: $importing) { source in
+            if let api = store.api, let descriptor = store.descriptors.first(where: { $0.id == source.type }),
+               let spec = descriptor.historyImport {
+                DesktopHistoryImportPage(source: source, descriptor: descriptor, spec: spec, api: api).environment(store)
+            }
+        }
         .desktopPage(item: $opened, onDismiss: { openedDeviceId = nil }) { source in
             DesktopSourceDetailDestination(source: source, focusDeviceId: openedDeviceId, health: health, live: live)
                 .environment(store)
@@ -96,6 +116,18 @@ struct DesktopSourcesView: View {
             Text(DesktopSourceResyncButtons.message(source: source, name: name(source)))
         }
         .confirmationDialog(
+            "Stop collecting \(detaching.map { name($0.source) } ?? "this source") on \(detaching.map { computer($0.deviceId) } ?? "this computer")?",
+            isPresented: Binding(get: { detaching != nil }, set: { if !$0 { detaching = nil } }),
+            presenting: detaching
+        ) { member in
+            Button("Stop collecting", role: .destructive) { perform(.detach(member.deviceId), on: member.source) }
+            Button("Cancel", role: .cancel) {}
+        } message: { member in
+            Text(member.source.multiDeviceMode == "partitioned"
+                ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
+                : "What it already collected stays in your library. The other computers keep collecting.")
+        }
+        .confirmationDialog(
             "Remove \(removing.map(name) ?? "this source")?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             presenting: removing
@@ -109,6 +141,9 @@ struct DesktopSourcesView: View {
             opened = nil
             repairing = nil
             showAdd = false
+            starting = nil
+            browsingRecent = nil
+            importing = nil
         }
         .onChange(of: store.sources.isEmpty, initial: true) { if !store.sources.isEmpty { sawSources = true } }
         .onChange(of: scenePhase) { if scenePhase == .active { healthRevision += 1 } }
@@ -146,7 +181,9 @@ struct DesktopSourcesView: View {
                 )
             }
             ForEach(rows.filter { $0.status?.needsPerson == true }) { row in problemCard(row) }
-            DesktopRowList(items: rows) { row in sourceRow(row) }
+            if !store.sources.isEmpty {
+                DesktopSourcesTable(lines: rows.map(line), open: { opened = $0 }) { source in actions(for: source) }
+            }
             if !store.sourceRemovals.isEmpty { removals }
             suggestions
         }
@@ -163,7 +200,10 @@ struct DesktopSourcesView: View {
         let label = needing > 0
             ? (needing == 1 ? "1 source needs you" : "\(needing) sources need you")
             : collecting ? "Collecting" : "All up to date"
-        let facts = [all.count == 1 ? "1 source" : "\(all.count) sources"] + (total > 0 ? [DesktopSourceText.count(total, unitName: "items")] : [])
+        let facts = [all.count == 1 ? "1 source" : "\(all.count) sources"] + (total > 0 ? [DesktopSourceText.count(
+            total,
+            unitName: "items"
+        )] : [])
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
             DesktopStatusBadge(kind: kind, label: label)
             Text(facts.joined(separator: " · ")).font(DesktopDesignTokens.Typography.secondary)
@@ -218,65 +258,67 @@ struct DesktopSourcesView: View {
 
     // MARK: - Rows
 
-    private func sourceRow(_ row: DesktopSourceRow) -> some View {
-        var label = row.status?.label
+    private func line(_ row: DesktopSourceRow) -> DesktopSourcesTableLine {
+        var state = row.status.map { (kind: $0.kind, label: $0.label) }
         if let progress = row.status?.progress, row.status?.kind == .working {
-            label = "Collecting \(Int((progress * 100).rounded()))%"
+            state?.label = "Collecting \(Int((progress * 100).rounded()))%"
         }
-        return DesktopListRow(
-            title: row.name,
-            detail: detail(row),
-            art: row.art,
-            status: row.status.map { ($0.kind, label ?? $0.label) },
-            action: { opened = row.source }
-        ) {
-            Menu {
-                actions(for: row.source)
-            } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 15)).foregroundStyle(DesktopTheme.secondary)
-            }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .accessibilityIdentifier("source-actions-\(row.source.id)")
-        }
-        .contextMenu { actions(for: row.source) }
-        // The row is one combined accessibility element, so its actions are offered as named actions on it.
-        .accessibilityActions { actions(for: row.source) }
-        // The row holds its own menu, so it is a container that needs its name and state said for it.
-        .accessibilityLabel([row.name, label ?? row.status?.label].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityIdentifier("source-row-\(row.source.id)")
-    }
-
-    private func detail(_ row: DesktopSourceRow) -> String {
-        var parts: [String] = []
-        if let account = row.account { parts.append(account) }
-        if let count = live.counts.items[row.source.id] { parts.append(DesktopSourceText.count(count, unitName: row.descriptor?.unitName)) }
-        if let date = row.health?.lastSyncDate ?? live.counts.latestActivity[row.source.id] {
-            parts.append("updated " + DesktopSourceText.relative(date))
-        }
-        let local = store.api?.connection.collectorDeviceId
+        let id = row.source.id
         let members = DesktopSourceActionPolicy(source: row.source, devices: store.devices).members
-        if members.count > 1 {
-            parts.append("on \(members.count) computers")
-        } else if let only = members.first, only != local {
-            parts.append("on " + DesktopSourceText.computer(only, devices: store.devices, localId: local))
-        }
-        return parts.isEmpty ? (row.descriptor?.description ?? "") : parts.joined(separator: " · ")
+        let collectedBy = members.count > 1 ? "\(members.count) computers" : computer(members.first)
+        return DesktopSourcesTableLine(
+            row: row,
+            state: state,
+            count: live.counts.items[id].map { DesktopSourceText.count($0, unitName: row.descriptor?.unitName) },
+            indexed: live.counts.indexed[id].map { "\($0)%" },
+            lastSync: (row.health?.lastSyncDate ?? row.source.lastSyncedAt.flatMap(DesktopSourceText.date))
+                .map { DesktopSourceText.relative($0) },
+            lastActivity: live.counts.latestActivity[id].map { DesktopSourceText.relative($0) },
+            collectedBy: collectedBy
+        )
     }
 
+    private func computer(_ id: String?) -> String {
+        guard id != nil else { return "No computer" }
+        return DesktopSourceText.computer(id, devices: store.devices, localId: store.api?.connection.collectorDeviceId)
+    }
+
+    /// The browser's row actions, in its order: recent items, collect, pause, the computers, settings,
+    /// reading again, importing history and removing.
     @ViewBuilder private func actions(for source: DesktopSource) -> some View {
         let policy = DesktopSourceActionPolicy(source: source, devices: store.devices)
-        Button("Collect now", systemImage: "arrow.clockwise") { perform(.sync, on: source) }.disabled(!policy.canSync)
-        if source.enabled {
-            Button("Pause", systemImage: "pause") { perform(.pause, on: source) }
-        } else {
-            Button("Resume", systemImage: "play") { perform(.resume, on: source) }.disabled(!policy.canResume)
+        let descriptor = store.descriptors.first(where: { $0.id == source.type })
+        Button("Recent items", systemImage: "clock") { browsingRecent = source }
+        if !policy.historical {
+            Button("Collect now", systemImage: "arrow.clockwise") { perform(.sync, on: source) }.disabled(!policy.canSync)
+            if source.enabled {
+                Button("Pause", systemImage: "pause") { perform(.pause, on: source) }
+            } else {
+                Button("Resume", systemImage: "play") { perform(.resume, on: source) }.disabled(!policy.canResume)
+            }
         }
-        if !DesktopSourceResyncButtons.modes(source).isEmpty {
-            Button("Read everything again…", systemImage: "arrow.triangle.2.circlepath") { resyncing = source }
-                .disabled(policy.historical)
+        if DesktopSourceMember.shared(source) {
+            let candidates = (source.joinCandidates ?? []).sorted()
+            Menu("Collect on another computer", systemImage: "plus.rectangle.on.rectangle") {
+                ForEach(candidates, id: \.self) { id in
+                    Button(computer(id)) { perform(.join(id), on: source) }
+                }
+            }.disabled(candidates.isEmpty)
+            Menu("Stop collecting on", systemImage: "minus.rectangle") {
+                ForEach(policy.members, id: \.self) { id in
+                    Button(computer(id)) { detaching = DesktopSourceMember(source: source, deviceId: id) }
+                }
+            }.disabled(policy.members.count < 2)
         }
         Divider()
-        Button("Open", systemImage: "info.circle") { opened = source }
+        Button("Settings…", systemImage: "slider.horizontal.3") { opened = source }
+        if !DesktopSourceResyncButtons.modes(source).isEmpty, !policy.historical {
+            Button("Read everything again…", systemImage: "arrow.triangle.2.circlepath") { resyncing = source }
+        }
+        if let spec = descriptor?.historyImport, !policy.historical {
+            Button("\(spec.label)…", systemImage: "square.and.arrow.down") { importing = source }
+        }
+        Divider()
         Button("Remove…", systemImage: "trash", role: .destructive) { removing = source }
     }
 
@@ -304,11 +346,14 @@ struct DesktopSourcesView: View {
                     detail: "Add your health data, photos and notes from your phone.",
                     art: DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0", symbol: "iphone")
                 ) { store.destination = .devices }
-                DesktopIconTile(
-                    title: "Browser extension",
-                    detail: "Keep the web pages you read so you can find them again.",
-                    art: DesktopIdentityArt(color: "#FFFFFF", background: "#2E9E7B", symbol: "globe")
-                ) { if let url = URL(string: "https://omnesis.dev/docs/setup#browser-extension") { store.openBrowser(url) } }
+                if let capture = DesktopAddSourceCatalog.browserCapture(store.descriptors), store.api != nil {
+                    DesktopIconTile(
+                        title: "Browser extension",
+                        detail: "Keep the web pages you read so you can find them again.",
+                        art: capture.art
+                    ) { starting = capture }
+                        .accessibilityIdentifier("sources-browser-extension")
+                }
                 DesktopIconTile(
                     title: "Connect an assistant",
                     detail: "Let Claude, ChatGPT and others ask Omnesis.",
@@ -330,12 +375,15 @@ struct DesktopSourcesView: View {
                         .accessibilityIdentifier("add-source-empty")
                 }
             }
-            let popular = DesktopAddSourceCatalog.choices(store.descriptors).filter { $0.experimental != true }.prefix(8)
+            let popular = DesktopAddSourceCatalog.suggestions(store.descriptors)
             if !popular.isEmpty, store.api != nil {
                 DesktopSection(title: "Pick one to start") {
                     DesktopTileGrid {
-                        ForEach(Array(popular)) { descriptor in
-                            DesktopIconTile(title: descriptor.name, art: descriptor.art) { showAdd = true }
+                        ForEach(popular) { descriptor in
+                            DesktopIconTile(title: descriptor.name, detail: descriptor.provider?.name, art: descriptor.art) {
+                                starting = descriptor
+                            }
+                            .accessibilityIdentifier("sources-start-\(descriptor.id)")
                         }
                     }
                 }
@@ -370,6 +418,10 @@ struct DesktopSourcesView: View {
                 case .sync: try await scope.mutateSourceCollection(source.id, sync: true)
                 case .pause: try await scope.mutateSourceCollection(source.id, sync: false, enabled: false)
                 case .resume: try await scope.mutateSourceCollection(source.id, sync: false, enabled: true)
+                case .join(let device):
+                    try await scope.mutate("POST", "admin/sources/\(pathPart(source.id))/members", body: ["deviceId": device])
+                case .detach(let device):
+                    try await scope.mutate("DELETE", "admin/sources/\(pathPart(source.id))/members/\(pathPart(device))")
                 case .resync(let mode):
                     try await scope.perform { try await $0.admin.resyncSource(sourceId: source.id, mode: mode) }
                 case .remove:
@@ -387,7 +439,10 @@ struct DesktopSourcesView: View {
                     source: source,
                     action: action,
                     title: action.failureTitle(sourceName),
-                    message: DesktopSourceText.plain(error, fallback: "Omnesis couldn’t finish this. Check that the computer collecting it is on.")
+                    message: DesktopSourceText.plain(
+                        error,
+                        fallback: "Omnesis couldn’t finish this. Check that the computer collecting it is on."
+                    )
                 )
             }
         }
@@ -445,6 +500,7 @@ struct DesktopSourceRow: Identifiable {
 enum DesktopSourceAction: Equatable {
     case sync, pause, resume, remove
     case resync(SourceResyncMode)
+    case join(String), detach(String)
 
     func failureTitle(_ name: String) -> String {
         switch self {
@@ -453,7 +509,20 @@ enum DesktopSourceAction: Equatable {
         case .resume: "Couldn’t resume \(name)"
         case .remove: "Couldn’t remove \(name)"
         case .resync: "Couldn’t read \(name) again"
+        case .join: "Couldn’t add a computer to \(name)"
+        case .detach: "Couldn’t stop collecting \(name) there"
         }
+    }
+}
+
+/// One computer collecting a source that several computers can share.
+struct DesktopSourceMember {
+    let source: DesktopSource
+    let deviceId: String
+
+    /// Whether several computers can collect this source together.
+    static func shared(_ source: DesktopSource) -> Bool {
+        ["replicated", "partitioned", "handoff"].contains(source.multiDeviceMode ?? "")
     }
 }
 

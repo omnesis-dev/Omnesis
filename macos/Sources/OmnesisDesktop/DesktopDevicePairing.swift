@@ -12,7 +12,10 @@ struct DesktopAddDeviceView: View {
     @Environment(DesktopStore.self) private var store
     @State private var chosen: DesktopDeviceKind?
 
-    static let offered: [DesktopDeviceKind] = [.ios, .android, .collector, .browser, .portal, .cli]
+    /// What a person can connect from here. A browser that only opens the library is not offered: it
+    /// sits beside the extension and issues a code the extension refuses, and the Mac app already is
+    /// the library's full window. A browser that was connected before still reconnects from its row.
+    static let offered: [DesktopDeviceKind] = [.ios, .android, .collector, .browser, .cli]
 
     static func detail(_ kind: DesktopDeviceKind) -> String {
         switch kind {
@@ -178,6 +181,14 @@ struct DesktopCodePairingView: View {
         return url.absoluteString
     }
 
+    /// The extension's install link, from the source that declares the browser extension's guide.
+    private var extensionInstall: (label: String, url: URL)? {
+        guard let capture = DesktopAddSourceCatalog.browserCapture(store.descriptors),
+              let link = SourceCompanionGuide.read(capture)?.links.first,
+              let url = SourceCompanionGuide.safeURL(link.url) else { return nil }
+        return (link.label, url)
+    }
+
     private var title: String {
         if let repairing { return "Reconnect \(repairing.name)" }
         switch kind {
@@ -193,7 +204,7 @@ struct DesktopCodePairingView: View {
         let enter = repairing == nil ? "When it asks, enter the code below." : "When it asks to reconnect, enter the code below."
         switch kind {
         case .collector: return ["Install Omnesis on the other computer.", "Sign in with the same Omnesis account. It appears here for you to approve.", "If it asks for a code instead, enter the code below."]
-        case .browser: return ["Install the Omnesis extension in your browser.", "Open its options and enter your library’s address.", enter]
+        case .browser: return ["Install the Omnesis extension in your browser.", "Open its settings and enter your library’s address.", enter]
         case .portal: return ["On the other computer, open your library’s address in a browser.", enter]
         case .cli: return ["Install the Omnesis command line.", "Copy the command below, paste it into a terminal and press Return."]
         default: return [enter]
@@ -217,8 +228,11 @@ struct DesktopCodePairingView: View {
                 }
             }
             if kind == .collector || kind == .cli {
-                Link("How to install Omnesis", destination: URL(string: "https://omnesis.dev/docs/install")!).desktopTextLink()
+                Link("Get Omnesis", destination: URL(string: "https://omnesis.dev/#install")!).desktopTextLink()
                     .font(DesktopDesignTokens.Typography.secondary)
+            } else if kind == .browser, let install = extensionInstall {
+                Button(install.label) { store.openBrowser(install.url) }.buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("pairing-install-extension")
             }
             if let failure = pairing.failure {
                 DesktopStatusCard(kind: .failed, title: failure) {
@@ -253,8 +267,21 @@ struct DesktopCodePairingView: View {
     }
 
     private func codeCard(_ code: PendingPairing) -> some View {
+        DesktopPairingCodeCard(code: code, address: address, command: kind == .cli) { create(renewal: true) }
+    }
+}
+
+/// A one-time code and the library's address to type beside it, or for the command line the whole
+/// command, with how long the code still works.
+struct DesktopPairingCodeCard: View {
+    let code: PendingPairing
+    let address: String?
+    var command = false
+    let renew: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            if kind == .cli, let address {
+            if command, let address {
                 Label("Your one-time command is ready", systemImage: "terminal").font(DesktopDesignTokens.Typography.body.weight(.medium))
                 DesktopCopyButton(title: "Copy command", value: "omnesis pair \(code.pairingCode) --gateway-url \(address)")
             } else {
@@ -278,11 +305,71 @@ struct DesktopCodePairingView: View {
                     }
                 }
             }
-            DesktopPairingExpiry(expiresAt: code.expiresAt) { create(renewal: true) }
+            DesktopPairingExpiry(expiresAt: code.expiresAt, renew: renew)
         }
         .padding(DesktopDesignTokens.Space.regular)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+    }
+}
+
+/// Pairing in place, on a page about something else: a button that issues a one-time code of one
+/// kind, then the code and the address to enter. The code is withdrawn when the page closes.
+struct DesktopInlineCodePairing: View {
+    /// Optional so the step can be mounted on its own (a preview, a guide shown outside the app
+    /// window); without a library the button stays disabled.
+    @Environment(DesktopStore.self) private var store: DesktopStore?
+    let kind: String
+    let buttonTitle: String
+    @State private var pairing: DesktopCodePairing
+    @State private var connections = DesktopConnections()
+    @State private var requested = false
+
+    @MainActor init(kind: String, buttonTitle: String, pairing: DesktopCodePairing? = nil) {
+        self.kind = kind
+        self.buttonTitle = buttonTitle
+        _pairing = State(initialValue: pairing ?? DesktopCodePairing())
+        _requested = State(initialValue: pairing?.code != nil)
+    }
+
+    private var address: String? {
+        if let origin = connections.gatewayOrigin { return origin.absoluteString }
+        guard let url = store?.api?.connection.url, url.scheme == "https",
+              !["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host ?? "") else { return nil }
+        return url.absoluteString
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            if let failure = pairing.failure {
+                DesktopStatusCard(kind: .failed, title: failure) {
+                    Button("Try again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
+                }.accessibilityIdentifier("inline-pairing-error")
+            } else if let code = pairing.code {
+                DesktopPairingCodeCard(code: code, address: address) { create() }
+            } else if requested {
+                DesktopLoadingRows(count: 1)
+            } else {
+                Button(buttonTitle) {
+                    requested = true
+                    create()
+                }
+                .buttonStyle(DesktopButtonStyle())
+                .disabled(store?.apiContext == nil)
+                .accessibilityIdentifier("inline-pairing-create")
+            }
+        }
+        .task(id: store?.apiContextEpoch) { await pairing.follow(store?.apiContext) }
+        // The address is read only once a code is asked for: showing the step contacts nothing.
+        .task(id: requested ? store?.apiContextEpoch : nil) {
+            if requested, let context = store?.apiContext { await connections.load(context: context) }
+        }
+        .onDisappear { Task { await pairing.close() } }
+    }
+
+    private func create() {
+        store?.apiContext?.run { scope in await pairing.create(kind: kind, repairDeviceId: nil, context: scope) }
     }
 }
 

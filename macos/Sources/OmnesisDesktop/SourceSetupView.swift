@@ -306,6 +306,21 @@ struct SourceSignInStep: View {
     @Environment(DesktopStore.self) private var store
     let flow: DesktopSourceFlow
     let auth: AuthSnapshot
+    /// When the person opened the sign-in page in their browser, for a redirect that comes back here.
+    @State private var openedAt: Date?
+    /// The browser has had long enough to come back and has not: its redirect most likely failed.
+    @State private var redirectStalled = false
+
+    /// How long a sign-in that should finish by itself may take before the step offers to take the
+    /// link from the browser's address bar instead.
+    static let redirectPatience: Duration = .seconds(90)
+
+    init(flow: DesktopSourceFlow, auth: AuthSnapshot, openedAt: Date? = nil, redirectStalled: Bool = false) {
+        self.flow = flow
+        self.auth = auth
+        _openedAt = State(initialValue: openedAt)
+        _redirectStalled = State(initialValue: redirectStalled)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
@@ -315,6 +330,11 @@ struct SourceSignInStep: View {
             } else if auth.state != "error" {
                 content
             }
+        }
+        .task(id: openedAt) {
+            guard openedAt != nil, !redirectStalled else { return }
+            do { try await Task.sleep(for: Self.redirectPatience) } catch { return }
+            redirectStalled = true
         }
     }
 
@@ -336,16 +356,87 @@ struct SourceSignInStep: View {
     }
 
     @ViewBuilder private func challengeView(_ pending: AuthSnapshot.Pending) -> some View {
+        if pending.challenge.kind == "redirect", let url = pending.challenge.url {
+            redirectView(pending, url: url)
+        } else {
+            otherChallengeView(pending)
+        }
+    }
+
+    /// A browser sign-in that comes back by itself: one button, then a quiet wait that moves on when
+    /// the browser returns. The link from the browser's address bar is asked for only when the
+    /// browser cannot return here (another computer collects this source) or plainly did not.
+    @ViewBuilder private func redirectView(_ pending: AuthSnapshot.Pending, url: URL) -> some View {
         let challenge = pending.challenge
+        let provider = flow.descriptor.provider?.name ?? flow.descriptor.name
+        let elsewhere = challenge.via == "loopback" && flow.deviceId != flow.api.connection.collectorDeviceId
+        let askForLink = pending.expectsAnswer && (elsewhere || redirectStalled)
         SourceFieldGroup {
             Text(challenge.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
             if let instructions = challenge.instructions {
                 Text(.init(instructions)).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if challenge.via == "loopback", flow.deviceId != flow.api.connection.collectorDeviceId {
-                Text("This sign-in finishes on the computer that collects this source. Finish it there, or paste the link you end up on below.")
+            if openedAt == nil {
+                Button { open(url) } label: {
+                    Label("Sign in with \(provider)", systemImage: "arrow.up.forward.app")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large).keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("source-auth-open")
+            } else {
+                waiting("Waiting for you to finish signing in with \(provider) in your browser…")
+                Button("Open the sign-in page again") { open(url) }.buttonStyle(.link)
+                    .accessibilityIdentifier("source-auth-reopen")
+            }
+        }
+        if askForLink {
+            SourceFieldGroup {
+                Text(elsewhere ? "Finish the sign-in here" : "Did your browser show an error page?")
+                    .font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                Text(elsewhere
+                    ? "\(computerName) collects this source, so your browser can’t return the sign-in to it. After you approve, your browser shows a page that doesn’t load. Copy the whole address from its address bar and paste it here."
+                    :
+                    "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Address of that page").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                    SecureField("Address of that page", text: binding("url")).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Address of that page").accessibilityIdentifier("source-auth-answer")
+                }
+                HStack {
+                    Spacer()
+                    Button("Continue") { Task { await flow.submitAnswer() } }
+                        .buttonStyle(DesktopButtonStyle(primary: openedAt != nil))
+                        .disabled((flow.answer["url"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityIdentifier("source-auth-submit")
+                }
+            }
+        }
+    }
+
+    private var computerName: String {
+        DesktopSourceText.computer(
+            flow.deviceId,
+            devices: store.devices,
+            localId: flow.api.connection.collectorDeviceId,
+            hosts: flow.advertisedHosts
+        )
+    }
+
+    private func open(_ url: URL) {
+        store.openBrowser(url)
+        openedAt = Date()
+        redirectStalled = false
+    }
+
+    @ViewBuilder private func otherChallengeView(_ pending: AuthSnapshot.Pending) -> some View {
+        let challenge = pending.challenge
+        SourceFieldGroup {
+            Text(challenge.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+            if let instructions = challenge.instructions {
+                Text(.init(instructions)).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let data = challenge.data { QRCodeView(payload: data) }
@@ -360,7 +451,7 @@ struct SourceSignInStep: View {
                 SourceParameterField(param: param, value: binding(param.name), allowsFilePicker: false)
             }
             if pending.expectsAnswer, challenge.kind == "code" || challenge.kind == "redirect" {
-                let label = challenge.kind == "code" ? "Confirmation code" : "Link from your browser"
+                let label = challenge.kind == "code" ? "Confirmation code" : "Address of the page your browser shows"
                 VStack(alignment: .leading, spacing: 6) {
                     Text(label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     SecureField(label, text: binding(challenge.kind == "code" ? "code" : "url"))

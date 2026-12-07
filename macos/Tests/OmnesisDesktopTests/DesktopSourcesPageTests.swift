@@ -3,6 +3,7 @@
 
 import AppKit
 import DesktopCore
+import Omnesis
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
@@ -27,8 +28,14 @@ final class DesktopSourcesPageTests: XCTestCase {
     }
 
     func testTextNeverShowsInternalNames() throws {
-        let local = try decode(DesktopSource.self, #"{"id":"notes:local","type":"notes","accountId":"local","enabled":true,"deviceId":"d1"}"#)
-        let typed = try decode(DesktopSource.self, #"{"id":"notes:notes","type":"notes","accountId":"notes","enabled":true,"deviceId":"d1"}"#)
+        let local = try decode(
+            DesktopSource.self,
+            #"{"id":"notes:local","type":"notes","accountId":"local","enabled":true,"deviceId":"d1"}"#
+        )
+        let typed = try decode(
+            DesktopSource.self,
+            #"{"id":"notes:notes","type":"notes","accountId":"notes","enabled":true,"deviceId":"d1"}"#
+        )
         let person = try decode(
             DesktopSource.self,
             #"{"id":"mail:maya","type":"mail","accountId":"maya.reeves@example.com","enabled":true,"deviceId":"d1"}"#
@@ -51,7 +58,10 @@ final class DesktopSourcesPageTests: XCTestCase {
         let fallback = "Omnesis couldn’t finish this."
         XCTAssertEqual(DesktopSourceText.plain(DesktopAPIError.message("Choose a folder."), fallback: fallback), "Choose a folder.")
         XCTAssertEqual(
-            DesktopSourceText.plain(DesktopAPIError.refusal(status: 409, code: "revision_conflict", message: "expectedRevision stale"), fallback: fallback),
+            DesktopSourceText.plain(
+                DesktopAPIError.refusal(status: 409, code: "revision_conflict", message: "expectedRevision stale"),
+                fallback: fallback
+            ),
             fallback
         )
         XCTAssertFalse(DesktopSourceText.plain(URLError(.notConnectedToInternet), fallback: fallback).contains("URLError"))
@@ -78,7 +88,10 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(syncing.progress ?? 0, 0.25, accuracy: 0.001)
         XCTAssertFalse(syncing.needsPerson)
         XCTAssertEqual(try status(#"{"sourceId":"s","state":"synced"}"#)?.label, "Up to date")
-        let paused = try decode(DesktopSource.self, #"{"id":"s","type":"t","accountId":"a","enabled":false,"deviceId":"d1","members":["d1"]}"#)
+        let paused = try decode(
+            DesktopSource.self,
+            #"{"id":"s","type":"t","accountId":"a","enabled":false,"deviceId":"d1","members":["d1"]}"#
+        )
         XCTAssertEqual(DesktopSourceStatus.make(source: paused, health: nil, devices: devices)?.label, "Paused")
     }
 
@@ -89,7 +102,16 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(try DesktopAddSourceCatalog.group(XCTUnwrap(byId["mail"])), .accounts)
         XCTAssertEqual(try DesktopAddSourceCatalog.group(XCTUnwrap(byId["health"])), .apps)
         XCTAssertEqual(try DesktopAddSourceCatalog.group(XCTUnwrap(byId["bookmarks"])), .experimental)
-        XCTAssertEqual(DesktopAddSourceCatalog.choices(descriptors).map(\.name).first, "Bookmarks")
+        XCTAssertEqual(
+            DesktopAddSourceCatalog.choices(descriptors).map(\.id),
+            ["mail", "messages", "notes", "calendar", "files", "tasks", "web", "bookmarks", "health"],
+            "Ranked types first, in the order their descriptors ask for, then the rest by name"
+        )
+        XCTAssertEqual(
+            DesktopAddSourceCatalog.suggestions(descriptors, limit: 4).map(\.id), ["mail", "messages", "notes", "calendar"]
+        )
+        XCTAssertFalse(DesktopAddSourceCatalog.suggestions(descriptors, limit: 20).contains { $0.experimental == true })
+        XCTAssertEqual(DesktopAddSourceCatalog.browserCapture(descriptors)?.id, "web")
         XCTAssertTrue(try DesktopAddSourceCatalog.matches(XCTUnwrap(byId["mail"]), query: "example mail"))
         XCTAssertFalse(try DesktopAddSourceCatalog.matches(XCTUnwrap(byId["notes"]), query: "calendar"))
     }
@@ -120,14 +142,30 @@ final class DesktopSourcesPageTests: XCTestCase {
             name: "sources-populated",
             size: CGSize(width: 1000, height: 820)
         ) { hosting in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("maya.reeves@example.com", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("18,204 emails", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Collecting 42%", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Paused", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("sources-table", in: hosting))
+            let mail = try DesktopAccessibilityDriver.element("source-row-mail:maya", in: hosting).accessibilityLabel() ?? ""
+            for fact in [
+                "Mail",
+                "maya.reeves@example.com",
+                "Collecting 42%",
+                "18,204 emails",
+                "87% searchable",
+                "collected 1 hour ago",
+                "newest item 30 minutes ago",
+                "collected by This Mac",
+            ] {
+                XCTAssertTrue(mail.contains(fact), "The mail row says \(fact): \(mail)")
+            }
+            let files = try DesktopAccessibilityDriver.element("source-row-files:projects", in: hosting).accessibilityLabel() ?? ""
+            XCTAssertTrue(files.contains("Paused"))
+            XCTAssertFalse(files.contains("searchable"), "Nothing indexed is said only as a dash")
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("local", in: hosting), "Internal account keys stay hidden")
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Refresh", in: hosting))
-            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("add-source", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Mail", in: hosting))
+            let adds = try DesktopAccessibilityDriver.elements(in: hosting)
+                .filter { ($0.accessibilityIdentifier() ?? "").hasPrefix("add-source") }
+            XCTAssertEqual(adds.compactMap { $0.accessibilityIdentifier() }, ["add-source"], "One Add a source action")
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("sources-browser-extension", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-actions-mail:maya", in: hosting))
             XCTAssertNil(try DesktopAccessibilityDriver.elements(in: hosting).first {
                 ($0.accessibilityIdentifier() ?? "").hasPrefix("source-fix-")
             }, "Nothing needs the person")
@@ -198,7 +236,7 @@ final class DesktopSourcesPageTests: XCTestCase {
         let flow = DesktopSourceSettingsFlow(source: source, descriptor: descriptor, api: library.api)
         await flow.load()
         XCTAssertNil(flow.error)
-        let health = DesktopSourceHealthMonitor(initialStatuses: try SourceRenderFixtures.health(messagesNeedAccess: false))
+        let health = try DesktopSourceHealthMonitor(initialStatuses: SourceRenderFixtures.health(messagesNeedAccess: false))
         try await DesktopSnapshotRenderer.render(
             NavigationStack {
                 DesktopSourceSettingsView(flow: flow, health: health, live: DesktopSourcesLive(counts: SourceRenderFixtures.counts))
@@ -220,13 +258,226 @@ final class DesktopSourcesPageTests: XCTestCase {
         flow.cancelPresentation()
     }
 
+    func testRowActionsFollowTheBrowsersOrder() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let shared = try decode(
+            DesktopSource.self,
+            #"{"id":"notes:shared","type":"notes","accountId":"local","enabled":true,"deviceId":"local","members":["local","studio"],"multiDeviceMode":"replicated","joinCandidates":["spare"]}"#
+        )
+        XCTAssertTrue(DesktopSourceMember.shared(shared))
+        XCTAssertFalse(try DesktopSourceMember.shared(XCTUnwrap(store.sources.first { $0.id == "mail:maya" })))
+        XCTAssertEqual(DesktopSourceAction.join("spare").failureTitle("Notes"), "Couldn’t add a computer to Notes")
+        XCTAssertEqual(DesktopSourceAction.detach("studio").failureTitle("Notes"), "Couldn’t stop collecting Notes there")
+    }
+
+    func testTableDropsLeastNeededColumnsFirstOnNarrowWindows() {
+        XCTAssertEqual(DesktopSourcesTableColumn.fitting(2000), DesktopSourcesTableColumn.allCases)
+        let narrow = DesktopSourcesTableColumn.fitting(780)
+        XCTAssertTrue(narrow.contains(.state))
+        XCTAssertFalse(narrow.contains(.lastActivity))
+        XCTAssertEqual(DesktopSourcesTableColumn.fitting(300), [.state])
+    }
+
+    func testEmptySourcesOffersOneAddActionAndRankedStarts() async throws {
+        let library = try SourceRenderFixtures.library(sources: "[]")
+        defer { library.close() }
+        let store = await store(library.api)
+        XCTAssertTrue(store.sources.isEmpty)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopSourcesView(observeHealth: false) }.environment(store),
+            name: "sources-empty-start",
+            size: CGSize(width: 1000, height: 760)
+        ) { hosting in
+            let adds = try DesktopAccessibilityDriver.elements(in: hosting)
+                .filter { ($0.accessibilityIdentifier() ?? "").hasPrefix("add-source") }
+            XCTAssertEqual(adds.compactMap { $0.accessibilityIdentifier() }, ["add-source-empty"], "One Add a source action")
+            let starts = try DesktopAccessibilityDriver.elements(in: hosting)
+                .compactMap { $0.accessibilityIdentifier() }.filter { $0.hasPrefix("sources-start-") }
+            // The tiles follow `DesktopAddSourceCatalog.suggestions`, whose order is checked above.
+            XCTAssertEqual(Set(starts), Set(DesktopAddSourceCatalog.suggestions(store.descriptors).map { "sources-start-\($0.id)" }))
+            XCTAssertFalse(starts.contains("sources-start-bookmarks"), "Experimental types are not suggested")
+            XCTAssertEqual(try DesktopAccessibilityDriver.element("sources-start-mail", in: hosting).accessibilityRole(), .button)
+        }
+    }
+
+    func testBrowserExtensionSetupLinksTheStoreAndPairsInPlace() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let web = try XCTUnwrap(DesktopAddSourceCatalog.browserCapture(store.descriptors))
+        let pairing = DesktopCodePairing(code: PendingPairing(
+            pairingCode: "B4R-71K",
+            expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 540_000
+        ))
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack {
+                ScrollView {
+                    SourceCompanionGuideView(descriptor: web, openLink: { _ in }, pairingModel: pairing).padding(32)
+                }
+            }.environment(store),
+            name: "source-browser-extension",
+            size: CGSize(width: 760, height: 720)
+        ) { hosting in
+            XCTAssertEqual(try DesktopAccessibilityDriver.element("source-guide-link-0", in: hosting).accessibilityRole(), .button)
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Install browser extension", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Already installed? Pair it", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("B4R-71K", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("docs", in: hosting))
+        }
+    }
+
+    func testConnectADeviceOffersNoBrowserCodeTheExtensionWouldRefuse() {
+        XCTAssertFalse(DesktopAddDeviceView.offered.contains(.portal))
+        XCTAssertTrue(DesktopAddDeviceView.offered.contains(.browser))
+    }
+
+    func testBrowserSignInIsOneButtonThenAWaitAndAsksForTheLinkOnlyWhenNeeded() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let mail = try XCTUnwrap(store.descriptors.first { $0.id == "mail" })
+        let auth = try decode(
+            AuthSnapshot.self,
+            #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"redirect","title":"Allow Omnesis to read your mail","instructions":"Sign in and approve the access Omnesis asks for.","url":"https://accounts.example.com/authorize","via":"loopback"}}}"#
+        )
+        func render(
+            _ name: String,
+            host: String? = nil,
+            openedAt: Date? = nil,
+            stalled: Bool = false,
+            validate: @escaping (NSView) throws -> Void
+        ) async throws {
+            let flow = DesktopSourceFlow(descriptor: mail, api: library.api, hostId: host)
+            flow.auth = auth
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 16) {
+                        SourceSignInStep(flow: flow, auth: auth, openedAt: openedAt, redirectStalled: stalled)
+                    }.frame(width: 600).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }.environment(store),
+                name: name,
+                size: CGSize(width: 700, height: 560),
+                validate: validate
+            )
+        }
+        try await render("source-sign-in-start") { hosting in
+            let open = try DesktopAccessibilityDriver.element("source-auth-open", in: hosting)
+            XCTAssertEqual(open.accessibilityRole(), .button)
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in with Example Mail", in: hosting))
+            XCTAssertNil(
+                try DesktopAccessibilityDriver.elements(in: hosting).first { $0.accessibilityIdentifier() == "source-auth-answer" },
+                "No link to paste by default"
+            )
+        }
+        try await render("source-sign-in-waiting", openedAt: Date()) { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-waiting", in: hosting))
+            XCTAssertNil(try DesktopAccessibilityDriver.elements(in: hosting)
+                .first { $0.accessibilityIdentifier() == "source-auth-answer" })
+            XCTAssertNil(try DesktopAccessibilityDriver.elements(in: hosting).first { $0.accessibilityIdentifier() == "source-auth-open" })
+        }
+        try await render("source-sign-in-stalled", openedAt: Date().addingTimeInterval(-120), stalled: true) { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-answer", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Did your browser show an error page?", in: hosting))
+        }
+        try await render("source-sign-in-elsewhere", host: "studio") { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-open", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-answer", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish the sign-in here", in: hosting))
+        }
+    }
+
+    func testCredentialStepsOpenEachPageThenAskForTheNamedValues() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let descriptor = try decode(
+            DesktopDescriptor.self,
+            #"{"id":"invented-mail","name":"Invented Mail","description":"Mail from an invented provider","hasAuthFlow":true,"hasDiscover":false,"provider":{"id":"invented","name":"Example Cloud"},"devices":[{"id":"local","name":"This Mac"}],"credentials":{"fileKey":"invented","required":true,"fields":[{"name":"client_id","label":"Client ID","placeholder":"1234-abc.example.com","pattern":"^[0-9]+-[a-z]+\\.example\\.com$","patternHint":"Looks like 1234-abc.example.com"},{"name":"client_secret","label":"Client secret","secret":true}],"wizard":{"intro":"Omnesis needs a client ID and a client secret from a free project of your own.","why":"The provider reviews apps that read mail; a project of your own reads only your account.","estMinutes":5,"steps":[{"kind":"open-url","title":"Create a project","body":"Open the console and create a project with any name.","url":"https://console.cloud.example.com/projectcreate"},{"kind":"open-url","title":"Create the client","body":"Choose **Desktop app**, then **Create**.","url":"https://console.cloud.example.com/credentials"}]}}}"#
+        )
+        XCTAssertEqual(try SourceCredentialsView.names(XCTUnwrap(descriptor.credentials).fields), "Client ID and Client secret")
+        XCTAssertEqual(SourceCredentialsView.siteName("console.cloud.example.com"), "Example Cloud")
+        let first = DesktopSourceFlow(descriptor: descriptor, api: library.api)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { SourceCredentialsView(flow: first).padding(32).frame(width: 640) }.environment(store),
+            name: "source-credentials-step",
+            size: CGSize(width: 700, height: 560)
+        ) { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-credentials-why", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Open Example Cloud", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Step 1 of 2", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("docs", in: hosting))
+        }
+        let pasting = DesktopSourceFlow(descriptor: descriptor, api: library.api)
+        pasting.credentialsStep = 2
+        pasting.credentials = ["client_id": "not-a-client-id"]
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { SourceCredentialsView(flow: pasting).padding(32).frame(width: 640) }.environment(store),
+            name: "source-credentials-paste",
+            size: CGSize(width: 700, height: 520)
+        ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Paste your Client ID and Client secret", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Looks like 1234-abc.example.com", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-credentials-steps", in: hosting))
+        }
+    }
+
+    func testRecentItemsAndHistoryImportPages() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let mail = try XCTUnwrap(store.sources.first { $0.id == "mail:maya" })
+        let client = SearchClient(baseURL: library.api.connection.url, token: library.api.connection.token, session: library.api.session)
+        guard case .documents(let recent) = try await client.recentItems(sourceId: mail.id, limit: 50).content else {
+            return XCTFail("The invented library lists recent mail")
+        }
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopSourceRecentPage(source: mail, name: "Mail", documents: recent) }.environment(store),
+            name: "source-recent-items",
+            size: CGSize(width: 1000, height: 560)
+        ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Q4 budget review", in: hosting))
+        }
+        let spec = try decode(
+            DesktopDescriptor.HistoryImport.self,
+            #"{"label":"Import full history","description":"Read an older backup into your library.","fields":[{"key":"kind","label":"Backup from","type":"select","required":true,"options":[{"value":"phone","label":"A phone backup"},{"value":"export","label":"An export file"}]},{"key":"folder","label":"Backup folder","type":"directory","required":true,"when":{"field":"kind","equals":"phone"}},{"key":"file","label":"Export file","type":"file","required":true,"when":{"field":"kind","equals":"export"}},{"key":"password","label":"Backup password","type":"secret"}]}"#
+        )
+        XCTAssertEqual(DesktopHistoryImport.visible(spec.fields, values: ["kind": "phone"]).map(\.key), ["kind", "folder", "password"])
+        XCTAssertTrue(DesktopHistoryImport.missingRequired(spec.fields, values: ["kind": "phone"]))
+        XCTAssertFalse(DesktopHistoryImport.missingRequired(spec.fields, values: ["kind": "phone", "folder": "/Backups"]))
+        XCTAssertEqual(
+            DesktopHistoryImport.submission(spec.fields, values: ["kind": "phone", "folder": "/Backups", "file": "/stale.zip"]),
+            ["kind": "phone", "folder": "/Backups"], "A hidden branch sends nothing"
+        )
+        let descriptor = try XCTUnwrap(store.descriptors.first { $0.id == "mail" })
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopHistoryImportPage(source: mail, descriptor: descriptor, spec: spec, api: library.api) }
+                .environment(store),
+            name: "source-history-import",
+            size: CGSize(width: 1000, height: 620)
+        ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Backup folder", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Export file", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.element("history-import-start", in: hosting).isAccessibilityEnabled())
+        }
+    }
+
     func testAccessPageOffersOneActionAndWatchesForTheGrant() async throws {
         let library = try SourceRenderFixtures.library(permission: "denied")
         defer { library.close() }
         let store = await store(library.api)
-        store.accessFocus = DesktopAccessTarget(
+        let target = DesktopAccessTarget(
             descriptorId: "messages", deviceId: "local", sourceId: "messages:local", accountId: "local", params: [:]
         )
+        store.accessFocus = target
+        // The page adopts the app's shared access check for its target. Answer that check before the
+        // first render, so the assertions read the settled page instead of racing the library's reply,
+        // which a slow runner may not have delivered within the renderer's first layout passes.
+        store.collectionAccess.configure(targets: [target], api: library.api, context: "render-\(target.id)")
+        let flow = try XCTUnwrap(store.collectionAccess.flows[target.id])
+        await flow.check(api: library.api)
+        XCTAssertEqual(flow.state, .denied)
         try await DesktopSnapshotRenderer.render(
             NavigationStack { DesktopAccessCoach() }.environment(store),
             name: "source-access-repair",

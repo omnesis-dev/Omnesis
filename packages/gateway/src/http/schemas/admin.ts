@@ -11,7 +11,7 @@
  */
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { PERSON_ROLES, RESYNC_MODES } from "@omnesis/types";
+import { DEVICE_KINDS, PERSON_ROLES, RESYNC_MODES } from "@omnesis/types";
 import { DOCUMENT_FIELD_SEMANTICS } from "@omnesis/source-sdk";
 import { isSafeUrlCanonicalizerPattern } from "../../known-url-pattern-safety.js";
 import { accountDescriptorSchema } from "./account-descriptor.js";
@@ -437,6 +437,12 @@ export const consumePairingBody = z.object({
     .regex(/^[A-Za-z0-9_-]{43,128}$/u)
     .optional(),
   capabilities: deviceCapabilitySchema.optional(),
+  /**
+   * The kind of device the redeeming client is. When it is present and the
+   * code was minted for another kind, the code is refused before any device
+   * is created, and stays redeemable by the client it was made for.
+   */
+  deviceKind: z.enum(DEVICE_KINDS).optional(),
   agentIntegration: z
     .object({
       harness: z.enum(["openclaw", "hermes"]),
