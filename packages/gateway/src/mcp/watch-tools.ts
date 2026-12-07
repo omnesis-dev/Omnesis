@@ -203,6 +203,9 @@ const routeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("stream"), open: z.boolean() }),
   z.object({ kind: z.literal("hook"), host: z.string(), suspended: z.boolean() }),
   z.object({ kind: z.literal("none") }),
+  z
+    .object({ kind: z.literal("pending") })
+    .describe("While the watch compiles: its route is decided once it is a watch."),
 ]);
 
 const watchViewSchema = z.object({
@@ -285,6 +288,10 @@ const createWatchOutputSchema = watchViewSchema.partial().extend({
     .describe(
       "true when this answers with an earlier watch of yours still compiling instead of starting a new one.",
     ),
+  next: z
+    .string()
+    .optional()
+    .describe("What to do next while the watch compiles, for a compiling answer."),
 });
 
 export interface McpWatchClient {
@@ -352,7 +359,11 @@ function describe(view: z.infer<typeof watchViewSchema>): string {
   const change = view.instructionsChange
     ? " A change of its instructions waits for the user's approval; firings keep the approved instructions until then."
     : "";
-  return `Watch ${view.watchId} (${name}) is ${statusText(view)}. ${describeWatchRoute(view.route)}${task}${change}`;
+  const route =
+    view.route.kind === "pending"
+      ? "Where its firings go is decided once it has compiled."
+      : describeWatchRoute(view.route);
+  return `Watch ${view.watchId} (${name}) is ${statusText(view)}. ${route}${task}${change}`;
 }
 
 function statusText(view: Pick<ConnectionWatchReport, "status"> & { deniedBy?: string }): string {
@@ -418,27 +429,35 @@ function failure(tool: string, error: unknown) {
 }
 
 /**
- * What create_watch says about a watch still compiling. Text starting
- * `Watch <id> is compiling` is what the Omnesis plugin reads the id from.
+ * What create_watch says about a watch still compiling: the head sentence,
+ * and the next step. Text starting `Watch <id> is compiling` is what the
+ * Omnesis plugin reads the id from. The next step is also the structured
+ * answer's `next`, for clients that show only structured content.
  */
-function describeCompiling(
+function compilingNext(
   started: Extract<ConnectionWatchStart, { status: "compiling" }>,
   plugin: boolean,
 ): string {
-  const head = `Watch ${started.watchId} is compiling.`;
   if (plugin) {
     return started.alreadyCompiling
-      ? `${head} A watch from this connection is still compiling, so no new watch was started; the plugin follows it. Create the next watch once it has finished compiling, or delete this one with delete_watch first if it is not what the user wants.`
-      : `${head} The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.`;
+      ? "A watch from this connection is still compiling, so no new watch was started; the plugin follows it. Create the next watch once it has finished compiling, or delete this one with delete_watch first if it is not what the user wants."
+      : "The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.";
   }
   const follow =
     `Check it with get_watch (watchId ${started.watchId}) about once a minute until its status is no longer compiling; ` +
     "it may then wait for the user's approval in Omnesis (pending_approval) before it becomes active, or be refused with a reason.";
   return started.alreadyCompiling
-    ? `${head} A watch from this connection is still compiling (requestId ${started.requestId}), so no new watch was started. Compiling usually takes one to several minutes. ${follow} ` +
+    ? `A watch from this connection is still compiling (requestId ${started.requestId}), so no new watch was started. Compiling usually takes one to several minutes. ${follow} ` +
         "If you want a different watch, create it once this one has finished compiling, or delete this one with delete_watch first if it is not what the user wants."
-    : `${head} Compiling runs a model and usually takes one to several minutes. Do not call create_watch again for it, and never with the condition in other words. ${follow} ` +
+    : `Compiling runs a model and usually takes one to several minutes. Do not call create_watch again for it, and never with the condition in other words. ${follow} ` +
         `If you must retry this same request, reuse requestId ${started.requestId}.`;
+}
+
+function describeCompiling(
+  started: Extract<ConnectionWatchStart, { status: "compiling" }>,
+  plugin: boolean,
+): string {
+  return `Watch ${started.watchId} is compiling. ${compilingNext(started, plugin)}`;
 }
 
 const deliveryTicketSchema = z.object({
@@ -535,6 +554,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
               requestId: started.requestId,
               watchId: started.watchId,
               ...(started.alreadyCompiling ? { alreadyCompiling: true } : {}),
+              next: compilingNext(started, plugin),
             },
           };
         }

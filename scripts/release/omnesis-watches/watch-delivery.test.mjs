@@ -11,6 +11,7 @@ import {
   isTicketTool,
   markAnnounced,
   mcpUrlFrom,
+  moreStatusesLine,
   parseHelperLine,
   parseSessionDelivery,
   promptFor,
@@ -399,6 +400,32 @@ describe("watch status line", () => {
     expect(visibleStatuses(state, NOW + 5).map(([id]) => id)).toEqual(["a", "d", "c"]);
   });
 
+  it("counts the watches the status line leaves out, and points to them all", () => {
+    let state = emptyDelivery(NOW);
+    for (const [index, id] of ["a", "b", "c"].entries())
+      state = applyHelperLine(state, lifecycle(id, "approved"), NOW + index);
+    expect(moreStatusesLine(state, NOW + 5, "https://gateway.example.com")).toBeNull();
+    state = applyHelperLine(state, lifecycle("d", "approved"), NOW + 3);
+    expect(moreStatusesLine(state, NOW + 5, "https://gateway.example.com")).toBe(
+      "Omnesis: +1 more watch — Open https://gateway.example.com/portal/watches",
+    );
+    state = applyHelperLine(state, lifecycle("e", "denied"), NOW + 4);
+    expect(moreStatusesLine(state, NOW + 5, null)).toBe("Omnesis: +2 more watches");
+    // A watch that ended long ago is forgotten, and no longer counted.
+    expect(moreStatusesLine(state, NOW + 4 + TERMINAL_STATUS_MS, null)).toBe(
+      "Omnesis: +1 more watch",
+    );
+  });
+
+  it("keeps a removed watch's label when its last transition carries none", () => {
+    let state = applyHelperLine(emptyDelivery(NOW), lifecycle("a", "approved"), NOW);
+    state = applyHelperLine(state, lifecycle("a", "ended", { label: null }), NOW + 1);
+    const [[, ended]] = visibleStatuses(state, NOW + 2);
+    expect(statusLine("a", ended, null, at)).toBe("Omnesis: Watch a · removed");
+    state = applyHelperLine(state, lifecycle("b", "refused", { label: "" }), NOW + 3);
+    expect(state.pending.at(-1)).toMatchObject({ watchId: "b", label: "" });
+  });
+
   it("shows an ended watch for a while, then forgets it", () => {
     let state = applyHelperLine(
       emptyDelivery(NOW),
@@ -464,5 +491,44 @@ describe("watch status line", () => {
     expect(statusLine("a", state.statuses.a, "https://gateway.example.com", at)).toBe(
       "Omnesis: Watch a · awaiting approval — Open https://gateway.example.com/portal/watches/approvals/approval%201",
     );
+  });
+});
+
+describe("decisions on held answers", () => {
+  const decided = {
+    type: "answer",
+    watchId: "watch-1",
+    eventId: "evt_decided",
+    taskId: "task-1",
+    decision: "approved",
+    cursor: "c1_3_0",
+  };
+
+  it("reads the helper's answer line", () => {
+    expect(parseHelperLine(JSON.stringify(decided))).toEqual(decided);
+    expect(parseHelperLine(JSON.stringify({ ...decided, decision: "maybe" }))).toBeNull();
+  });
+
+  it("queues the decision once and tells the session to read the outcome", () => {
+    let state = applyHelperLine(streaming(), firing("firing-1"), NOW);
+    state = markAnnounced(state, ["firing-1"], NOW);
+    state = applyHelperLine(state, decided, NOW);
+    state = applyHelperLine(state, decided, NOW);
+    expect(state.streams["watch-1"].cursor).toBe("c1_3_0");
+    expect(state.pending).toEqual([
+      {
+        firingId: "evt_decided",
+        watchId: "watch-1",
+        label: "new mail",
+        answerTaskId: "task-1",
+        decision: "approved",
+      },
+    ]);
+    expect(parseSessionDelivery(JSON.parse(JSON.stringify(state)), NOW)).toEqual(state);
+    expect(promptFor(state.pending)).toBe(
+      "The owner approved the held Omnesis answer about watch new mail; call get_answer_status taskId=task-1 to read the outcome.",
+    );
+    state = markAnnounced(state, ["evt_decided"], NOW);
+    expect(applyHelperLine(state, decided, NOW).pending).toEqual([]);
   });
 });

@@ -70,7 +70,7 @@ import {
   type TraceMark,
   type WatchTrace,
 } from "./trace.js";
-import { containsTerm, normalizeForMatch } from "./lexical.js";
+import { lexicalHitOffset, lexicalHits, type LexicalMatch } from "./lexical.js";
 import type { WatchValueTypes } from "../validator/diagnostics.js";
 import type { ValueType } from "../dsl/value-type.js";
 import type { QueryResult, SqlParameter } from "../universe/analytics.js";
@@ -116,9 +116,15 @@ export interface DocumentTextEvidence {
   readonly matchedTerms: readonly string[];
 }
 
+/**
+ * Reads a document's body for the lexical arm. `match` says how `terms` are to
+ * be matched; a reader that predates regular expressions and ignores it reads
+ * patterns as literals, which match nothing they should not.
+ */
 export type DocumentTextReader = (
   document: DocEvent,
   terms: readonly string[],
+  match?: LexicalMatch,
 ) => Promise<string | DocumentTextEvidence | null>;
 
 export interface EngineOptions {
@@ -307,7 +313,12 @@ type OffHostNeed =
   | {
       readonly kind: "text";
       readonly cacheKey: string;
-      readonly request: { nodeId: string; document: DocEvent; terms: readonly string[] };
+      readonly request: {
+        nodeId: string;
+        document: DocEvent;
+        terms: readonly string[];
+        match: LexicalMatch;
+      };
     };
 
 const DAY_MS = 86_400_000;
@@ -982,7 +993,11 @@ export class WatchEngine {
           ? await this.options.judge.judge(need.request)
           : need.kind === "recall"
             ? await this.options.recall.score(need.request)
-            : await this.options.documentText!(need.request.document, need.request.terms);
+            : await this.options.documentText!(
+                need.request.document,
+                need.request.terms,
+                need.request.match,
+              );
       this.offHost.set(need.cacheKey, answer);
     } catch (error) {
       // Attributed to the node that asked. A provider outage recorded against
@@ -1022,13 +1037,14 @@ export class WatchEngine {
   ): string | DocumentTextEvidence | null {
     if (!this.options.documentText) return null;
     const terms = node.recall?.lexical?.terms ?? [];
-    const cacheKey = `text:${document.docId}:${document.contentHash ?? ""}:${JSON.stringify(terms)}`;
+    const match = node.recall?.lexical?.match ?? "token";
+    const cacheKey = `text:${document.docId}:${document.contentHash ?? ""}:${match}:${JSON.stringify(terms)}`;
     if (this.offHost.has(cacheKey))
       return this.offHost.get(cacheKey) as string | DocumentTextEvidence | null;
     this.needed.set(cacheKey, {
       kind: "text",
       cacheKey,
-      request: { nodeId: node.id, document, terms },
+      request: { nodeId: node.id, document, terms, match },
     });
     return null;
   }
@@ -1611,15 +1627,14 @@ export class WatchEngine {
 
     if (recall.lexical && (!nominated || recall.lexical.exact)) {
       const body = this.documentText(node, document);
-      const haystack = normalizeForMatch(document.title ?? "");
-      const bodyHaystack = typeof body === "string" ? normalizeForMatch(body) : "";
-      const hit = recall.lexical.terms.find(
-        (term) =>
-          containsTerm(haystack, term) ||
-          containsTerm(bodyHaystack, term) ||
-          (typeof body === "object" && body !== null && body.matchedTerms.includes(term)),
-      );
-      if (hit !== undefined) {
+      const arm = recall.lexical;
+      const hit =
+        lexicalHits(arm, document.title ?? "").length > 0 ||
+        (typeof body === "string" && lexicalHits(arm, body).length > 0) ||
+        (typeof body === "object" &&
+          body !== null &&
+          body.matchedTerms.some((term) => arm.terms.includes(term)));
+      if (hit) {
         nominated = true;
         literalMatch = true;
       } else reasons.push(`no lexical term of ${recall.lexical.terms.length} matched`);
@@ -1686,10 +1701,8 @@ export class WatchEngine {
   ): JudgeRequest {
     const text = this.documentText(node, document);
     const body = typeof text === "string" ? text : (text?.excerpt ?? null);
-    const term = node.recall?.lexical?.terms.find((term) =>
-      containsTerm(normalizeForMatch(body ?? ""), term),
-    );
-    const position = term ? (body ?? "").toLowerCase().indexOf(term.toLowerCase()) : 0;
+    const arm = node.recall?.lexical;
+    const position = arm && body !== null ? (lexicalHitOffset(arm, body) ?? 0) : 0;
     const start = Math.max(0, position - 2000);
     return {
       watch: this.watchId,

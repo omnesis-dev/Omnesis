@@ -3,6 +3,21 @@
 
 package dev.omnesis.android.screenshots
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.transport.dto.PrivacyWatchInstructions
+import dev.omnesis.android.transport.dto.PrivacyWatchPrefer
+import dev.omnesis.android.transport.dto.WatchInstructionsChange
+import dev.omnesis.android.transport.dto.WatchInstructionsDecision
+import dev.omnesis.android.transport.dto.WatchInstructionsState
+import dev.omnesis.android.ui.watches.WatchInstructionChangeCard
+import dev.omnesis.android.ui.watches.WatchInstructionChangeUi
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -353,4 +368,84 @@ class WatchesScreenshotTest {
             )
         }
     }
+
+    private fun instructionChange() = WatchInstructionChangeUi(
+        state = WatchInstructionsState(
+            current = PrivacyWatchInstructions(
+                "Remind me in this conversation two days before the invoice is due.",
+                PrivacyWatchPrefer.SAME_CONVERSATION,
+            ),
+            change = WatchInstructionsChange(
+                id = "change-example",
+                proposed = PrivacyWatchInstructions(
+                    "File the invoice under Bills, then draft a payment reminder for me to review.",
+                    PrivacyWatchPrefer.FRESH_RUN,
+                ),
+                requestedAt = null,
+            ),
+        ),
+    )
+
+    private fun instructionChangeDetail(dark: Boolean, name: String) {
+        capture(name, dark = dark) {
+            WatchDetailContent(
+                state = WatchDetailUiState(
+                    loading = false,
+                    watch = watches()[1],
+                    firings = emptyList(),
+                    disclosure = disclosure(),
+                ),
+                onRetry = {},
+                onShowDefinition = {},
+                instructionChange = instructionChange(),
+            )
+        }
+    }
+
+    /**
+     * An agent asked to change what its watch does when it fires: the decision at the top of the
+     * watch's page, what firings do now beside what the agent asked for, and the two answers.
+     */
+    @Test fun watchDetailWithAnInstructionChange() = instructionChangeDetail(dark = true, name = "watch-detail-instruction-change")
+
+    @Test fun watchDetailWithAnInstructionChangeLight() =
+        instructionChangeDetail(dark = false, name = "watch-detail-instruction-change-light")
+
+    /**
+     * The same decision where approving asks for the owner's passkey, a change that removes the
+     * instructions after a gateway that decides only in its portal refused it, and the line left
+     * once a change is approved.
+     */
+    @Test fun watchInstructionChangeStates() {
+        val waiting = instructionChange()
+        capture("watch-instruction-change-states", dark = true) {
+            Column(
+                Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                WatchInstructionChangeCard(waiting.copy(stepUpRequired = true), "Hermes", onDecide = {})
+                WatchInstructionChangeCard(
+                    WatchInstructionChangeUi(
+                        state = WatchInstructionsState(
+                            current = PrivacyWatchInstructions("Summarise the invoice for me.", null),
+                            change = WatchInstructionsChange("change-removal", proposed = null, requestedAt = null),
+                        ),
+                        decidable = false,
+                        portalUrl = "https://gateway.example.test:7942/portal/watches/watch-invoices",
+                    ),
+                    "Hermes",
+                    onDecide = {},
+                )
+                WatchInstructionChangeCard(
+                    WatchInstructionChangeUi(
+                        state = WatchInstructionsState(waiting.state.change?.proposed, null),
+                        decided = WatchInstructionsDecision.APPROVE,
+                    ),
+                    "Hermes",
+                    onDecide = {},
+                )
+            }
+        }
+    }
 }
+

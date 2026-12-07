@@ -347,3 +347,40 @@ describe("lifecycle receipts", () => {
     expect(lines.at(-1)).toMatchObject({ type: "stopped", reason: "ended" });
   });
 });
+
+describe("decisions on held answers", () => {
+  it("asks for them and reports one as an answer line, never as a firing", async () => {
+    const { done, requests, lines } = run([
+      () =>
+        sse([
+          active("c1_0_0"),
+          frame({
+            jsonrpc: "2.0",
+            method: "notifications/events/event",
+            params: {
+              name: "omnesis.answer.decided",
+              eventId: "evt_decided",
+              cursor: "c1_1_0",
+              data: {
+                taskId: "task-1",
+                firingId: "firing-1",
+                watchId: "watch-1",
+                decision: "approved",
+              },
+            },
+          }),
+        ]),
+    ]);
+    await done;
+    expect(requests[0].body.params.includeAnswers).toBe(true);
+    expect(lines.filter((line) => line.type === "event")).toEqual([]);
+    expect(lines.find((line) => line.type === "answer")).toEqual({
+      type: "answer",
+      watchId: "watch-1",
+      eventId: "evt_decided",
+      taskId: "task-1",
+      decision: "approved",
+      cursor: "c1_1_0",
+    });
+  });
+});

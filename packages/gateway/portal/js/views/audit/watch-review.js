@@ -42,6 +42,7 @@ import {
 } from "./exchange-detail.js";
 import {
   CallerMark,
+  ExternalAgentGlyph,
   PRIVACY_PROSE_QUOTE_CLASS,
   PrivacyActor,
   PrivacyFindingChips,
@@ -75,8 +76,8 @@ export function watchReviewAgentName(approval) {
 export function watchReviewCaller(approval) {
   return {
     externalAgent: {
-      clientName: approval?.integration?.clientName ?? null,
-      deviceKind: approval?.integrationDevice?.kind ?? null,
+      clientName: approval?.integration?.clientName ?? approval?.externalAgent?.clientName ?? null,
+      deviceKind: approval?.integrationDevice?.kind ?? approval?.integration?.deviceKind ?? null,
     },
   };
 }
@@ -374,7 +375,8 @@ export function WatchReviewRow({ approval }) {
     <span class="privacy-feed-main">
       <span class="privacy-feed-question">
         <strong class="privacy-feed-asker"
-          ><${CallerMark} caller=${watchReviewCaller(approval)} size=${14} class="privacy-feed-device" />${watchReviewRowSentence(approval)}</strong
+          ><${CallerMark} caller=${watchReviewCaller(approval)} size=${14} class="privacy-feed-device"
+            fallback=${html`<span class="privacy-feed-device"><${ExternalAgentGlyph} /></span>`} />${watchReviewRowSentence(approval)}</strong
         >${" "}<span class="privacy-feed-quote">“${subscriptionSummary(approval)}”</span>
       </span>
       <span class="privacy-feed-meta"><${WatchReviewOutcomeMark} approval=${approval} /></span>

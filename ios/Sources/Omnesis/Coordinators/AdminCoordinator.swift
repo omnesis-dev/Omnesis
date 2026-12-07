@@ -301,7 +301,7 @@ final class AdminCoordinator {
         do {
             privacyPendingCount = try await privacyPendingDecisionTotal(
                 client: client,
-                includesWatchRequests: statusSnapshot?.watchesEnabled == true
+                watches: statusSnapshot?.watchesEnabled == true ? watchesClient : nil
             )
         } catch {
             privacyPendingCount = 0

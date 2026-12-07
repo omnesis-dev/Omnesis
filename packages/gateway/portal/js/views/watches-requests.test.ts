@@ -25,6 +25,8 @@ vi.mock("../lib/portal-signals.js", async (importOriginal) =>
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { WatchesView } from "./watches.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { agentWatchRequestHref } from "./watches/requests.js";
 
 const request = (id: string) => ({
   id,
@@ -140,11 +142,12 @@ test("shows no compile notice while the model can run", async () => {
   expect(host.querySelector(".privacy-banner.warning")).toBeNull();
 });
 
-test("pins an agent's request while it compiles, linking nothing until it has a transcript", async () => {
+test("pins an agent's request while it compiles, opening the page its watch will have", async () => {
   api.listWatchAgentRequests.mockResolvedValue({
     requests: [
       {
         id: "req-1",
+        watchId: "watch-1",
         status: "compiling",
         condition: "A fictional parcel ships.",
         externalAgent: { displayName: "Assistant", narrativeName: "Assistant" },
@@ -176,5 +179,12 @@ test("pins an agent's request while it compiles, linking nothing until it has a 
   expect(host.textContent).toContain("could not be compiled");
   const links = [...host.querySelectorAll("a.privacy-approval-row")].map((a) => a.getAttribute("href"));
   expect(links).toContain("/portal/watches/compiles/run_refused");
-  expect(host.querySelectorAll(".watch-request-compiling")).toHaveLength(1);
+  // The compiling request opens its watch's page, where the compile is followed.
+  expect(links).toContain("/portal/watches/watch-1");
+});
+
+test("a compiling request from a gateway that names no watch still opens, by the request's id", () => {
+  expect(agentWatchRequestHref({ id: "req-2", status: "compiling" })).toBe("/portal/watches/req-2");
+  expect(agentWatchRequestHref({ id: "req-2", watchId: "watch-2", status: "compiling" })).toBe("/portal/watches/watch-2");
+  expect(agentWatchRequestHref({ id: "run_1", status: "failed", compileRunId: "run_1" })).toBe("/portal/watches/compiles/run_1");
 });

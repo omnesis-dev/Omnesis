@@ -32,7 +32,6 @@ import {
   WATCH_HISTORY_PAGE,
   findWatchPath,
   readWatchHistory,
-  watchDebugHref,
   watchKeyDisplay,
   watchNodeVerdict,
   watchPathSummary,
@@ -40,6 +39,7 @@ import {
   watchPathVerdicts,
   watchTransition,
 } from "../../lib/watch-trace.js";
+import { watchTechnicalHref } from "../../lib/watch-paths.js";
 import { DocChip } from "../../components/doc-chip.js";
 import { WATCH_SINK_ID } from "../../lib/watch-dsl.js";
 import { errorMessage, formatPrivacyDate } from "../shared/privacy-vocabulary.js";
@@ -179,7 +179,7 @@ export function WatchHistoryList({ lens, names = null, onSelect = () => {} }) {
     <p class="watch-pane-note">${t("debug.watchHistory.intro")}</p>
     <ul class="watch-history-list">
       ${lens.paths.map((path) => {
-        const href = watchDebugHref(lens.watchId, path.seq);
+        const href = watchTechnicalHref(lens.watchId, path.seq);
         const selected = path.seq === lens.selectedSeq;
         return html`<li key=${path.seq}>
           <a
@@ -295,6 +295,27 @@ export function WatchHistoryPane({
       <button type="button" class="btn-tiny" onClick=${onClose}>${t("debug.watchPane.close")}</button>
     </div>
     <div class="sources-drawer-body">
+      <${WatchEventTrace} path=${path} names=${names} lineage=${lineage} documents=${documents}
+        exchanges=${exchanges} auditHref=${auditHref} />
+    </div>
+  </div>`;
+}
+
+/**
+ * One journal event's trace: what happened, the path it took node by node,
+ * what it said and where that went, and what the judge was asked. The body of
+ * the Technical tab's event pane, and the Technical section of a firing's page.
+ */
+export function WatchEventTrace({
+  path,
+  names = null,
+  lineage = {},
+  documents = {},
+  exchanges = [],
+  auditHref = null,
+}) {
+  if (!path) return null;
+  return html`
       <${Section} title=${t("debug.watchHistory.sectionWhatHappened")}>
         <${Rows}
           rows=${[
@@ -339,7 +360,22 @@ export function WatchHistoryPane({
       <${Firings} path=${path} lineage=${lineage} documents=${documents} auditHref=${auditHref} />
       <${JudgeExchanges} path=${path} exchanges=${exchanges} />
       <${WatchRawJson} value=${path} />
-    </div>
+  `;
+}
+
+/**
+ * The trace of the journal event one firing happened on, for the firing's
+ * page. Says so plainly when that event is older than the history the runtime
+ * still serves, rather than showing a different one.
+ */
+export function WatchFiringTrace({ watchId, seq }) {
+  const lens = useWatchHistoryLens(watchId, seq);
+  if (lens.loading) return html`<p class="watch-pane-note">${t("debug.watchHistory.loading")}</p>`;
+  if (lens.error) return html`<div class="debug-error" role="alert">${lens.error}</div>`;
+  if (!lens.path) return html`<p class="watch-pane-note">${t("debug.watchHistory.firingNotOnPage")}</p>`;
+  return html`<div class="watch-firing-trace">
+    <${WatchEventTrace} path=${lens.path} lineage=${lens.lineage} documents=${lens.documents}
+      exchanges=${lens.exchanges} />
   </div>`;
 }
 

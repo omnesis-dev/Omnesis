@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -61,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -86,9 +88,11 @@ import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.DirectAuditSession
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
+import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.ui.agent.WorkingDots
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.watches.watchInstructionsAgentName
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -365,15 +369,19 @@ private fun AuditTimelinePane(
             }
         }
 
-        if (view.pinnedWatches.isNotEmpty()) {
+        val watchesWaiting = view.pinnedWatches.size + view.pinnedInstructionChanges.size
+        if (watchesWaiting > 0) {
             item("watch-requests-heading") {
                 PrivacySectionHeading(
-                    if (view.pinnedWatches.size == 1) {
+                    if (watchesWaiting == 1) {
                         "One watch is waiting for you"
                     } else {
-                        "${view.pinnedWatches.size} watches are waiting for you"
+                        "$watchesWaiting watches are waiting for you"
                     },
                 )
+            }
+            items(view.pinnedInstructionChanges, key = { "instruction-change:${it.id}" }) { watch ->
+                PendingInstructionChangeCard(watch) { onOpenWatch(watch.id) }
             }
             items(view.pinnedWatches, key = { "watch-request:${it.id}" }) { approval ->
                 PendingWatchCard(approval) { onOpenSubscriptionApproval(approval.id) }
@@ -923,6 +931,51 @@ private fun PendingWatchCard(
                 overflow = TextOverflow.Ellipsis,
             )
             AuditStatusLine(status, working = false)
+        }
+        Icon(
+            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = c.textMuted,
+        )
+    }
+}
+
+/**
+ * A watch whose agent asked to change what it does when it fires. The change is decided on the
+ * watch's page, which the card opens.
+ */
+@Composable
+private fun PendingInstructionChangeCard(
+    watch: WatchRecordDto,
+    onClick: () -> Unit,
+) {
+    val c = OmTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(OmRadius.medium))
+            .background(c.bgSecondary)
+            .clickable(onClick = onClick)
+            .padding(OmSpacing.md)
+            .testTag("privacy-watch-instruction-change"),
+        horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.EditNote, contentDescription = null, tint = c.warning, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
+            Text(
+                "${watchInstructionsAgentName(watch.disclosure)} wants to change what a watch does when it fires",
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = c.textPrimary,
+            )
+            Text(
+                watch.request?.takeIf { it.isNotBlank() } ?: watch.name,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            AuditStatusLine(AuditStatus("Waiting for you", AuditTone.KEPT), working = false)
         }
         Icon(
             Icons.AutoMirrored.Outlined.KeyboardArrowRight,

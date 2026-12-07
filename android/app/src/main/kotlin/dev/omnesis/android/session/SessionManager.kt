@@ -378,6 +378,13 @@ class SessionManager @Inject constructor(
      */
     private val _watchApprovalStepUp = MutableStateFlow(false)
     val watchApprovalStepUp: StateFlow<Boolean> = _watchApprovalStepUp.asStateFlow()
+
+    /**
+     * Whether this app may decide a change an agent asked for to a watch's instructions. A gateway
+     * without it takes that decision only in its portal, so the app shows the change read-only.
+     */
+    private val _watchInstructionsDecide = MutableStateFlow(false)
+    val watchInstructionsDecide: StateFlow<Boolean> = _watchInstructionsDecide.asStateFlow()
     @Volatile private var tailscaleJoinNotified = false
 
     /** A `tailscale-join` notification was opened: only a gateway with its own Tailscale device sends one. */
@@ -615,6 +622,7 @@ class SessionManager @Inject constructor(
         tailscaleJoinNotified = false
         _tailscaleEmbed.value = false
         _watchApprovalStepUp.value = false
+        _watchInstructionsDecide.value = false
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
         _taskConversationsAvailable.value = false
@@ -999,6 +1007,7 @@ class SessionManager @Inject constructor(
         _developerEnabled.value = status.developer
         _tailscaleEmbed.value = status.tailscaleEmbed || tailscaleJoinNotified
         _watchApprovalStepUp.value = status.watchApprovalStepUp
+        _watchInstructionsDecide.value = status.watchInstructionsDecide
         val tasksWereAvailable = _tasksAvailable.value
         _tasksAvailable.value = status.tasksAvailable
         if (!_tasksAvailable.value) TaskWidgetUpdates.tasksDisabled(applicationContext)

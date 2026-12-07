@@ -29,3 +29,22 @@ it("reads the full matching body and never borrows a future revision or deleted 
     db.close();
   }
 });
+
+it("matches regex terms as patterns and centres the excerpt on the match", () => {
+  const db = new Database(":memory:") as unknown as Db;
+  db.exec("CREATE TABLE documents (id TEXT PRIMARY KEY, content TEXT, content_hash TEXT)");
+  const body = "Ordinary material. ".repeat(1000) + "Settle INV-20481 by Friday.";
+  db.prepare("INSERT INTO documents VALUES (?, ?, ?)").run("doc", body, "current");
+  const event = { docId: "doc", contentHash: "current" } as DocEvent;
+  try {
+    const read = readWatchDocumentText(db, event, ["INV-\\d{4,6}", "PO-\\d+"], "regex");
+    expect(read?.matchedTerms).toEqual(["INV-\\d{4,6}"]);
+    expect(read?.truncated).toBe(true);
+    expect(read?.excerpt).toContain("INV-20481");
+    expect(read?.excerpt.length).toBeLessThan(body.length);
+    // The same strings read as literal terms are text nobody wrote.
+    expect(readWatchDocumentText(db, event, ["INV-\\d{4,6}"])?.matchedTerms).toEqual([]);
+  } finally {
+    db.close();
+  }
+});

@@ -42,6 +42,7 @@ struct WatchDetailView: View {
     @State private var confirmRevoke = false
     @State private var revoking = false
     @State private var actionError: Error?
+    @State private var instructionChange = WatchInstructionChangeController()
 
     var body: some View {
         WatchDetailContent(
@@ -65,7 +66,16 @@ struct WatchDetailView: View {
             egressLoading: egressLoading,
             egressError: egressError,
             actionError: actionError,
-            onRevoke: { confirmRevoke = true }
+            onRevoke: { confirmRevoke = true },
+            instructionChange: instructionChange.presentation(
+                agentName: watchInstructionsAgentName(disclosure ?? watch?.disclosure),
+                portalURL: store.pairing.flatMap {
+                    watchPortalURL(baseURL: $0.url, token: $0.token, watchId: watchId)
+                }
+            ),
+            onDecideInstructions: { decision in
+                Task { await instructionChange.decide(decision, watchId: watchId, store: store) }
+            }
         )
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
@@ -131,6 +141,7 @@ struct WatchDetailView: View {
             loadError = error
         }
         await loadEgress()
+        await instructionChange.load(watchId: watchId, store: store)
     }
 
     /// Everything this watch has actually sent, when it wakes an agent.
@@ -220,6 +231,10 @@ struct WatchDetailContent: View {
     var egressError: Error?
     var actionError: Error?
     var onRevoke: (() -> Void)?
+    /// A change to the watch's instructions its agent asked for, waiting for
+    /// the owner, or the decision just taken on one.
+    var instructionChange: WatchInstructionChangePresentation?
+    var onDecideInstructions: (WatchInstructionsDecision) -> Void = { _ in }
 
     var body: some View {
         Group {
@@ -230,6 +245,17 @@ struct WatchDetailContent: View {
             } else {
                 ScrollViewReader { proxy in
                     List {
+                        // First: it waits on the owner, and it is what a
+                        // notification about the change opens this page for.
+                        if let instructionChange {
+                            Section {
+                                WatchInstructionChangeCard(
+                                    presentation: instructionChange,
+                                    onDecide: onDecideInstructions
+                                )
+                            }
+                            .listRowBackground(Theme.bgPrimary)
+                        }
                         if let watch {
                             Section { WatchSummary(watch: watch, disclosed: disclosed) }
                                 .listRowBackground(Theme.bgPrimary)

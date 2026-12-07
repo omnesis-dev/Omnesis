@@ -169,6 +169,7 @@ interface WatchView {
 interface ApprovalDetail {
   id: string;
   subscriptionId: string;
+  integration: { clientName?: string | null; connectionName?: string | null };
   status: string;
   condition: { description: string };
   connection: { grantId: string } | null;
@@ -588,6 +589,18 @@ describe("a connection's watches under the privacy policy, and their firings", (
       60_000,
     );
     expect(pending).toMatchObject({ status: "pending", resolvedBy: null });
+    // Named as the Audit names the connection: the app it signed in from and
+    // its installation, which a client draws the agent's logo from.
+    expect(pending.integration).toMatchObject({
+      clientName: "Omnesis MCP E2E client",
+      connectionName: "Fictional mail desktop",
+    });
+    const { approvals: listed } = await harness.gatewayJson<{
+      approvals: Array<{ id: string; integration: { clientName?: string | null } }>;
+    }>("/admin/privacy/subscription-approvals");
+    expect(listed.find((row) => row.id === pending.id)?.integration.clientName).toBe(
+      "Omnesis MCP E2E client",
+    );
     expect(pending.privacyReview?.findings).toEqual([
       expect.objectContaining({ category: "private correspondence", disposition: "approval" }),
     ]);
@@ -716,7 +729,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
       firingId,
     });
     expect(answered.isError, JSON.stringify(answered)).not.toBe(true);
-    await waitFor(
+    const handled = await waitFor(
       "the firing recorded as handled",
       async () => {
         const firing = await firingView(allowedId, firingId);
@@ -724,6 +737,25 @@ describe("a connection's watches under the privacy policy, and their firings", (
       },
       60_000,
     );
+    // The firing's own page says the same: the app received it, its agent
+    // asked about it and what it asked, and which connection it was.
+    const { firing: page } = await harness.gatewayJson<{
+      firing: {
+        connectionDelivery?: Record<string, unknown>;
+        answerTasks: Array<{ question?: string }>;
+      };
+    }>(
+      `/admin/privacy/subscriptions/${encodeURIComponent(handled.subscriptionId)}/firings/${encodeURIComponent(firingId)}`,
+    );
+    expect(page.connectionDelivery).toMatchObject({
+      state: "handled",
+      route: "webhook",
+      deliveredAt: expect.any(Number),
+      handledAt: expect.any(Number),
+      streamOpen: null,
+      connection: { grantId: connection.grantId },
+    });
+    expect(page.answerTasks).toEqual([expect.objectContaining({ question: QUESTION })]);
 
     // The feed shows the firing's delivery once. The agent asking about it is
     // its Answer, which the Answer audit links to the firing, so the feed adds

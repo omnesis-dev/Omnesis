@@ -807,6 +807,7 @@ function toExchangePresentation(
     question: row.question,
     status,
     outcome: toOutcome(status, externallyShared),
+    waitingOn: waitingOn(toOutcome(status, externallyShared)),
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
     sharedAt,
@@ -1472,6 +1473,13 @@ function toOutcome(
     default:
       return assertNever(status);
   }
+}
+
+/** Who an exchange in `outcome` waits on: the owner to decide, or the agent to collect it. */
+function waitingOn(outcome: PrivacyExchangeOutcome): "owner" | "agent" | null {
+  if (outcome === "needs_review") return "owner";
+  if (outcome === "ready") return "agent";
+  return null;
 }
 
 function encodeCursor(createdAt: number, id: string): string {

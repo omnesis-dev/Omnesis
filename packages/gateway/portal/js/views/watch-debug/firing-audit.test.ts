@@ -15,7 +15,7 @@ import { useWatchFiringAuditHref, watchFiringAuditHref } from "./firing-audit.js
 const path = { seq: -2, firings: [{ nodeId: "scheduled", keyHash: "instance" }] };
 const watch = { id: "watch-example", disclosure: { subscriptionId: "subscription-example" } };
 const sent = { id: "firing-example", watchId: watch.id, seq: path.seq };
-const href = "/portal/watches/subscription-example/firings/firing-example";
+const href = "/portal/watches/watch-example/firings/firing-example";
 
 describe("firing audit identity", () => {
   test("links one runtime firing to one matching egress record, including negative sequences", () => {
@@ -86,9 +86,9 @@ describe("optional firing audit read", () => {
     const other = { id: "watch-other", disclosure: { subscriptionId: "subscription-other" } };
     listPrivacySubscriptionFirings.mockResolvedValue({ firings: [{ ...sent, watchId: other.id, id: "other" }] });
     await show(other);
-    expect(host.textContent).toBe("/portal/watches/subscription-other/firings/other");
+    expect(host.textContent).toBe("/portal/watches/watch-other/firings/other");
     await act(async () => { finish({ firings: [sent] }); });
-    expect(host.textContent).toBe("/portal/watches/subscription-other/firings/other");
+    expect(host.textContent).toBe("/portal/watches/watch-other/firings/other");
   });
 
   test("does not read a ledger without a disclosure", async () => {

@@ -10,7 +10,7 @@
  * `delivery: null` for every other watch.
  */
 
-import { formatPrivacyDate } from "../shared/privacy-vocabulary.js";
+import { formatPrivacyTimeOfDay } from "../shared/privacy-vocabulary.js";
 import { t } from "../../lib/i18n.js";
 
 /** One sentence naming where a watch's firings go. */
@@ -41,64 +41,153 @@ export function watchRouteText(route) {
   return t("content.watches.delivery.noRoute");
 }
 
-/** Compact route state for the activity header; configuration stays in Delivery settings. */
-export function watchRouteSummary(route) {
-  if (route?.suspended) return { label: "Delivery suspended", tone: "warning" };
+/**
+ * When a session of the app that reads a push stream was last connected, as
+ * the gateway reports it on the route; null when it does not say.
+ */
+export function routeLastOpenAt(route) {
+  const at = route?.lastConnectedAt ?? route?.lastOpenAt ?? route?.lastSeenAt ?? null;
+  return Number.isFinite(at) ? at : typeof at === "string" && Number.isFinite(Date.parse(at)) ? Date.parse(at) : null;
+}
+
+/**
+ * Compact route state for the watch page's header, in the app's own name when
+ * the page knows it ("Waiting for Claude Code"), so the header and each
+ * firing's row say the same thing.
+ */
+export function watchRouteSummary(route, app = null) {
+  const name = app ?? t("content.watches.delivery.theApp");
+  if (route?.suspended) return { label: t("content.watches.delivery.routeSuspended"), tone: "warning" };
   if (route?.kind === "stream") return route.open
-    ? { label: "App connected", tone: "success" }
-    : { label: "Waiting for app", tone: "warning" };
+    ? { label: t("content.watches.delivery.appConnected", { app: name }), tone: "success" }
+    : { label: t("content.watches.delivery.waitingFor", { app: name }), tone: "warning" };
   if (route?.kind === "watch_hook" || route?.kind === "webhook" || route?.kind === "hook") {
-    return { label: route.host ? `Delivers to ${route.host}` : "Delivery configured", tone: "muted" };
+    return {
+      label: route.host
+        ? t("content.watches.delivery.deliversTo", { host: route.host })
+        : t("content.watches.delivery.deliveryConfigured"),
+      tone: "muted",
+    };
   }
-  return { label: "No delivery route", tone: "warning" };
+  return { label: t("content.watches.delivery.noDeliveryRoute"), tone: "warning" };
 }
 
-const FIRING_STATES = {
-  sending: { label: "Sending", tone: "muted" },
-  delivered: { label: "Delivered", tone: "warning" },
-  handled: { label: "Handled", tone: "success" },
-  gave_up: { label: "Not delivered", tone: "error" },
-  no_route: { label: "Nowhere to go", tone: "error" },
-  untracked: { label: "Not tracked", tone: "muted" },
-};
-
-const UNKNOWN_STATE = { label: "Unknown", tone: "muted" };
-
-/** The chip for one firing's delivery state; a state this build does not know reads as unknown. */
-export function firingStateChip(state) {
-  switch (state) {
-    case "sending": return { label: t("content.watches.delivery.stateSending"), tone: "muted" };
-    case "delivered": return { label: t("content.watches.delivery.stateDelivered"), tone: "warning" };
-    case "handled": return { label: t("content.watches.delivery.stateHandled"), tone: "success" };
-    case "gave_up": return { label: t("content.watches.delivery.stateGaveUp"), tone: "error" };
-    case "no_route": return { label: t("content.watches.delivery.stateNoRoute"), tone: "error" };
-    case "untracked": return { label: t("content.watches.delivery.stateUntracked"), tone: "muted" };
-    default: return { label: t("content.watches.delivery.stateUnknown"), tone: "muted" };
-  }
-}
-
-/** What a firing's state means, said in full for the chip's title. */
-export function firingStateDetail(firing) {
-  switch (firing?.state) {
-    case "handled":
-      return t("content.watches.delivery.detailHandled", { date: formatPrivacyDate(firing.handledAt) });
+/**
+ * What became of one firing, in the words the watch page's rows, its header
+ * and the firing's own page all use.
+ *
+ * `delivery` is a firing's delivery record (`state`, `deliveredAt` — when the
+ * app received it — `handledAt`, `ownerToldAt`); `route` is where the watch's
+ * firings go now, which is what tells a firing still being sent to a closed
+ * push stream ("Waiting for Claude Code") from one in flight to a webhook.
+ * `app` names the connected app; without it the sentence says "the app".
+ *
+ * Returns `{ label, tone, detail }`: the short status, its tone, and one
+ * sentence saying what it means and what happens next.
+ */
+export function firingDeliveryStatus(delivery, { route = null, app = null } = {}) {
+  const name = app ?? t("content.watches.delivery.theApp");
+  switch (delivery?.state) {
+    case "sending": {
+      if (route?.kind === "stream" && !route.open) {
+        const since = routeLastOpenAt(route);
+        return {
+          label: t("content.watches.delivery.waitingFor", { app: name }),
+          tone: "warning",
+          detail: since !== null
+            ? t("content.watches.delivery.waitingSince", { app: name, time: formatPrivacyTimeOfDay(since) })
+            : t("content.watches.delivery.waitingNoSession", { app: name }),
+        };
+      }
+      return {
+        label: t("content.watches.delivery.sendingTo", { app: name }),
+        tone: "muted",
+        detail: t("content.watches.delivery.detailSending"),
+      };
+    }
     case "delivered":
-      return firing.ownerToldAt
-        ? t("content.watches.delivery.detailDeliveredTold")
-        : t("content.watches.delivery.detailDelivered");
+      return {
+        label: Number.isFinite(delivery.deliveredAt)
+          ? t("content.watches.delivery.receivedByAt", { app: name, time: formatPrivacyTimeOfDay(delivery.deliveredAt) })
+          : t("content.watches.delivery.receivedBy", { app: name }),
+        tone: "success",
+        detail: delivery.ownerToldAt
+          ? t("content.watches.delivery.detailDeliveredTold", { app: name })
+          : t("content.watches.delivery.detailDelivered", { app: name }),
+      };
+    case "handled":
+      return {
+        label: Number.isFinite(delivery.handledAt)
+          ? t("content.watches.delivery.handledByAt", { app: name, time: formatPrivacyTimeOfDay(delivery.handledAt) })
+          : t("content.watches.delivery.handledBy", { app: name }),
+        tone: "success",
+        detail: Number.isFinite(delivery.deliveredAt)
+          ? t("content.watches.delivery.detailHandled", { app: name, time: formatPrivacyTimeOfDay(delivery.deliveredAt) })
+          : null,
+      };
     case "gave_up":
-      return firing.ownerToldAt
-        ? t("content.watches.delivery.detailGaveUpTold")
-        : t("content.watches.delivery.detailGaveUp");
+      return {
+        label: Number.isFinite(delivery.gaveUpAt)
+          ? t("content.watches.delivery.gaveUpAt", { time: formatPrivacyTimeOfDay(delivery.gaveUpAt) })
+          : t("content.watches.delivery.gaveUp"),
+        tone: "error",
+        detail: delivery.ownerToldAt
+          ? t("content.watches.delivery.detailGaveUpTold")
+          : t("content.watches.delivery.detailGaveUp"),
+      };
     case "no_route":
-      return firing.ownerToldAt ? t("content.watches.delivery.detailNoRouteTold") : t("content.watches.delivery.detailNoRoute");
+      return {
+        label: t("content.watches.delivery.stateNoRoute"),
+        tone: "error",
+        detail: delivery.ownerToldAt ? t("content.watches.delivery.detailNoRouteTold") : t("content.watches.delivery.detailNoRoute"),
+      };
     case "untracked":
-      return t("content.watches.delivery.detailUntracked");
-    case "sending":
-      return t("content.watches.delivery.detailSending");
+      return {
+        label: t("content.watches.delivery.stateUntracked"),
+        tone: "muted",
+        detail: t("content.watches.delivery.detailUntracked"),
+      };
     default:
-      return t("content.watches.delivery.detailUnknown");
+      return {
+        label: t("content.watches.delivery.stateUnknown"),
+        tone: "muted",
+        detail: t("content.watches.delivery.detailUnknown"),
+      };
   }
+}
+
+/**
+ * The route a firing's own delivery record names, in the shape the wording
+ * reads: a push stream (the app's plugin) with whether a session is connected
+ * and since when, or a webhook. Null when the record names no route.
+ */
+export function connectionDeliveryRoute(record) {
+  if (record?.route === "plugin") {
+    return {
+      kind: "stream",
+      open: record.streamOpen === true,
+      lastConnectedAt: Number.isFinite(record.lastConnectedAt) ? record.lastConnectedAt : null,
+    };
+  }
+  if (record?.route === "webhook") return { kind: "webhook" };
+  return null;
+}
+
+/**
+ * A runtime firing's receipt from the app it was sent to, as a delivery
+ * record, when the gateway reports one (`delivery.received` on a firing sent
+ * as an app event). Null otherwise: an older firing carries no receipt, and
+ * its `delivered` count only says it was handed over.
+ */
+export function runtimeFiringDeliveryRecord(firing) {
+  const received = firing?.delivery?.received;
+  if (!received || typeof received.state !== "string") return null;
+  return {
+    state: received.state,
+    deliveredAt: received.receivedAt ?? null,
+    handledAt: received.askedAt ?? null,
+    gaveUpAt: received.gaveUpAt ?? null,
+  };
 }
 
 /** What a Send test came back with, as one line. */

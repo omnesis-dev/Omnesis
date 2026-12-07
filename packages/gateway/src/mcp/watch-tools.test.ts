@@ -516,8 +516,12 @@ describe("a watch still compiling", () => {
     const { handlers } = tools({ create: async () => compiling });
     const answer = await handlers.get("create_watch")!(base);
     expect(answer["isError"]).toBeUndefined();
-    expect(answer["structuredContent"]).toEqual(compiling);
     const text = textOf(answer);
+    // Clients that show only structured content get the same next step.
+    expect(answer["structuredContent"]).toEqual({
+      ...compiling,
+      next: text.slice("Watch watch-slow is compiling. ".length),
+    });
     // The plugin reads the id from this opening, whichever client it is.
     expect(text).toMatch(/^Watch watch-slow is compiling\./);
     expect(text).toContain("one to several minutes");
@@ -528,10 +532,13 @@ describe("a watch still compiling", () => {
 
   it("tells the plugin's session that its plugin follows it, as before", async () => {
     const { handlers } = tools({ create: async () => compiling, issueTicket: async () => TICKET });
-    const text = textOf(await handlers.get("create_watch")!(base));
-    expect(text).toBe(
+    const answer = await handlers.get("create_watch")!(base);
+    expect(textOf(answer)).toBe(
       "Watch watch-slow is compiling. The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.",
     );
+    expect(answer["structuredContent"]).toMatchObject({
+      next: "The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.",
+    });
   });
 
   it("says when it answers with an earlier watch still compiling instead of starting one", async () => {
@@ -546,6 +553,7 @@ describe("a watch still compiling", () => {
       ...compiling,
       requestId: "request-earlier",
       alreadyCompiling: true,
+      next: expect.stringContaining("A watch from this connection is still compiling"),
     });
     const text = textOf(answer);
     expect(text).toMatch(/^Watch watch-slow is compiling\./);

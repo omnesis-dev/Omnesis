@@ -7,12 +7,16 @@
 import { describe, expect, test } from "vitest";
 
 import {
-  firingStateChip,
-  firingStateDetail,
+  connectionDeliveryRoute,
+  firingDeliveryStatus,
+  runtimeFiringDeliveryRecord,
   routeTestSummary,
+  watchRouteSummary,
   watchRouteText,
   // @ts-expect-error — portal is plain JS without sibling declarations.
 } from "./delivery.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { formatPrivacyTimeOfDay } from "../shared/privacy-vocabulary.js";
 
 describe("a watch's route", () => {
   test("names the watch's own hook first, by format", () => {
@@ -57,21 +61,72 @@ describe("a watch's route", () => {
 });
 
 describe("a firing's delivery state", () => {
-  test("handled is the one good end; giving up and having no route are failures", () => {
-    expect(firingStateChip("handled")).toEqual({ label: "Handled", tone: "success" });
-    expect(firingStateChip("gave_up").tone).toBe("error");
-    expect(firingStateChip("no_route").tone).toBe("error");
-    expect(firingStateChip("something new").label).toBe("Unknown");
-    expect(firingStateChip("untracked").label).toBe("Not tracked");
+  const app = "deskbot 5";
+  const closed = { kind: "stream", open: false, lastConnectedAt: 1_800_000_000_000 };
+  const time = (at: number) => formatPrivacyTimeOfDay(at);
+
+  test("a firing for a closed stream waits for the app, and says since when", () => {
+    expect(firingDeliveryStatus({ state: "sending" }, { route: closed, app })).toEqual({
+      label: "Waiting for deskbot 5…",
+      tone: "warning",
+      detail: `No session connected since ${time(1_800_000_000_000)}. deskbot 5 gets it when a session starts.`,
+    });
+    expect(firingDeliveryStatus({ state: "sending" }, { route: { kind: "stream", open: false }, app }).detail)
+      .toBe("No session of deskbot 5 is connected. It gets this when a session starts.");
+    expect(firingDeliveryStatus({ state: "sending" }, { route: { kind: "webhook", host: "hooks.example.com" }, app }).label)
+      .toBe("Sending to deskbot 5…");
   });
 
-  test("a received firing nobody handled says the owner was told", () => {
-    expect(firingStateDetail({ state: "delivered", ownerToldAt: null })).toBe(
-      "Received; no agent has asked Omnesis about it yet.",
-    );
-    expect(firingStateDetail({ state: "delivered", ownerToldAt: 1_800_000_000_000 })).toContain(
-      "you were told",
-    );
+  test("received and handled name the app and the time; handled says when it was received", () => {
+    expect(firingDeliveryStatus({ state: "delivered", deliveredAt: 1_800_000_000_000 }, { app })).toEqual({
+      label: `Received by deskbot 5 at ${time(1_800_000_000_000)}`,
+      tone: "success",
+      detail: "deskbot 5 has not asked Omnesis about it yet.",
+    });
+    expect(firingDeliveryStatus({ state: "delivered", ownerToldAt: 1 }, { app }).detail).toContain("you were told");
+    expect(
+      firingDeliveryStatus({ state: "handled", deliveredAt: 1_800_000_000_000, handledAt: 1_800_000_060_000 }, { app }),
+    ).toEqual({
+      label: `deskbot 5 asked Omnesis about it at ${time(1_800_000_060_000)}`,
+      tone: "success",
+      detail: `deskbot 5 received it at ${time(1_800_000_000_000)}.`,
+    });
+    expect(firingDeliveryStatus({ state: "handled" }, { app }).detail).toBeNull();
+  });
+
+  test("without an app name it says the app; failures and unknown states stay named", () => {
+    expect(firingDeliveryStatus({ state: "delivered" }).label).toBe("Received by the app");
+    expect(firingDeliveryStatus({ state: "gave_up" })).toMatchObject({ label: "Gave up", tone: "error" });
+    expect(firingDeliveryStatus({ state: "gave_up", gaveUpAt: 1_800_000_000_000 }).label)
+      .toBe(`Gave up at ${time(1_800_000_000_000)}`);
+    expect(firingDeliveryStatus({ state: "no_route" }).tone).toBe("error");
+    expect(firingDeliveryStatus({ state: "untracked" }).label).toBe("Not tracked");
+    expect(firingDeliveryStatus({ state: "something new" }).label).toBe("Unknown");
+  });
+
+  test("the page header says the same thing about the route as the rows", () => {
+    expect(watchRouteSummary(closed, app)?.label).toBe("Waiting for deskbot 5…");
+    expect(watchRouteSummary({ kind: "stream", open: true }, app)?.label).toBe("deskbot 5 connected");
+  });
+});
+
+describe("receipts in the shape the wording reads", () => {
+  test("a firing's connection delivery names its route: the app's plugin stream, or a webhook", () => {
+    expect(connectionDeliveryRoute({ route: "plugin", streamOpen: false, lastConnectedAt: 7 }))
+      .toEqual({ kind: "stream", open: false, lastConnectedAt: 7 });
+    expect(connectionDeliveryRoute({ route: "plugin", streamOpen: true, lastConnectedAt: null }))
+      .toEqual({ kind: "stream", open: true, lastConnectedAt: null });
+    expect(connectionDeliveryRoute({ route: "webhook" })).toEqual({ kind: "webhook" });
+    expect(connectionDeliveryRoute({ route: "none" })).toBeNull();
+    expect(connectionDeliveryRoute(undefined)).toBeNull();
+  });
+
+  test("a runtime firing's receipt from the app reads as a delivery record; an older firing has none", () => {
+    expect(runtimeFiringDeliveryRecord({
+      delivery: { kind: "mcp-event", delivered: 1, received: { state: "handled", receivedAt: 5, askedAt: 9, gaveUpAt: null } },
+    })).toEqual({ state: "handled", deliveredAt: 5, handledAt: 9, gaveUpAt: null });
+    expect(runtimeFiringDeliveryRecord({ delivery: { kind: "mcp-event", delivered: 1 } })).toBeNull();
+    expect(runtimeFiringDeliveryRecord({ delivery: { kind: "none" } })).toBeNull();
   });
 });
 

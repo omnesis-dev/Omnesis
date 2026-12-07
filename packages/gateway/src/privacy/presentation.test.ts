@@ -888,6 +888,8 @@ describe("privacy exchange presentation", () => {
 
     expect(exchanges(reduced.conversationId)[0]).toMatchObject({
       outcome: "ready",
+      // Released, so nothing waits on the owner: the agent has yet to collect it.
+      waitingOn: "agent",
       sharedAnswer: null,
       sharedAt: null,
       pendingCandidate: null,
@@ -902,6 +904,7 @@ describe("privacy exchange presentation", () => {
     });
     expect(exchanges(reduced.conversationId)[0]).toMatchObject({
       outcome: "shared_with_reductions",
+      waitingOn: null,
       sharedAnswer: "Available later this week.",
       sharedAt: 260,
       pendingCandidate: null,
@@ -931,6 +934,7 @@ describe("privacy exchange presentation", () => {
 
     expect(exchanges(pending.conversationId)[0]).toMatchObject({
       outcome: "needs_review",
+      waitingOn: "owner",
       sharedAnswer: null,
       pendingCandidate: candidate,
       approval: { id: "approval-pending", status: "pending" },

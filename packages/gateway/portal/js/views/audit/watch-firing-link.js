@@ -14,6 +14,7 @@ import { useEffect, useState } from "preact/hooks";
 import { getWatchV2Watch } from "../../api.js";
 import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
+import { watchFiringPageHref } from "../../lib/watch-paths.js";
 import { installedWatchDocument, installedWatchSummary } from "../watches/vocabulary.js";
 
 const present = (value) => typeof value === "string" && value.length > 0;
@@ -30,8 +31,9 @@ export function exchangeWatchFiring(exchange) {
   };
 }
 
+/** The firing's page, under its watch when the link names one. */
 export function watchFiringHref(link) {
-  return `/portal/watches/${encodeURIComponent(link.subscriptionId)}/firings/${encodeURIComponent(link.firingId)}`;
+  return watchFiringPageHref(link.watchId ?? link.subscriptionId, link.firingId);
 }
 
 /** The muted note on an Answer row; the row stays one link to the exchange. */

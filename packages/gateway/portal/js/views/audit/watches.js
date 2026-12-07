@@ -6,7 +6,8 @@
 import { html } from "htm/preact";
 
 import { navigate } from "../../lib/router.js";
-import { CallerMark, externalAgentNarrativeName } from "./shared.js";
+import { CallerMark, ExternalAgentGlyph, externalAgentNarrativeName } from "./shared.js";
+import { watchFiringPageHref, watchPageHref } from "../../lib/watch-paths.js";
 import { SubscriptionApprovalRoute } from "../watches/approval.js";
 import {
   formatPrivacyDate,
@@ -63,8 +64,18 @@ function watchName(watch) {
   return name ? `“${name}”` : null;
 }
 
-function watchLink(watchId) {
-  return watchId ? { href: `/portal/watches/${encodeURIComponent(watchId)}`, label: t("access.audit.watches.openWatch") } : null;
+/**
+ * The watch one activity row is about, whichever field this kind of row
+ * carries it in; null when the row names no watch.
+ */
+export function watchActivityWatchId(item) {
+  const id = item?.watchId ?? item?.watch?.watchId ?? item?.subject?.watchId ?? null;
+  return typeof id === "string" && id.length > 0 ? id : null;
+}
+
+/** Where a row about a watch opens: the watch's page under Watches. */
+function watchHref(watchId) {
+  return watchId ? watchPageHref(watchId) : null;
 }
 
 /** The action a call took, said with what it was about where the ledger recorded it. */
@@ -100,7 +111,7 @@ function callAction(item) {
   }
 }
 
-/** What one activity row says: a sentence, an optional status chip, a detail line and a link. */
+/** What one activity row says: a sentence, an optional status chip, a detail line, and where the row opens. */
 export function watchActivityDisplay(item) {
   const agent = externalAgentNarrativeName(item?.connection);
   if (item?.kind === "call") {
@@ -119,7 +130,7 @@ export function watchActivityDisplay(item) {
         [item.webhookHost ? t("access.audit.watches.webhookOnHost", { host: item.webhookHost }) : null, gone ? t("access.audit.watches.watchGone") : null]
           .filter(Boolean)
           .join(" · ") || null,
-      link: item.watch ? watchLink(item.watch.watchId) : null,
+      href: item.watch ? watchHref(item.watch.watchId) : null,
     };
   }
   const name = watchName(item?.watch);
@@ -129,22 +140,19 @@ export function watchActivityDisplay(item) {
       sentence: `${verb} ${what} ${name ?? "a watch"}, which ${agent} asked to change`,
       chip: null,
       detail: null,
-      link: watchLink(item.watchId),
+      href: watchHref(item.watchId),
     };
   }
-  const firingLink =
-    item?.subscriptionId && item?.firingId
-      ? {
-          href: `/portal/watches/${encodeURIComponent(item.subscriptionId)}/firings/${encodeURIComponent(item.firingId)}`,
-          label: t("access.audit.watches.openFiring"),
-        }
-      : null;
+  // A firing opens under its watch; a row from before firings named their
+  // watch opens by the record that authorised it, which the page resolves.
+  const firingOwner = watchActivityWatchId(item) ?? item?.subscriptionId ?? null;
+  const firingLink = firingOwner && item?.firingId ? watchFiringPageHref(firingOwner, item.firingId) : null;
   if (item?.kind === "outcome") {
     return {
       sentence: name ? t("access.audit.watches.toldUnhandledNamed", { name }) : t("access.audit.watches.toldUnhandled"),
       chip: { label: t("access.audit.watches.chipNotHandled"), tone: "review" },
       detail: followUpReason(item.reason),
-      link: firingLink,
+      href: firingLink,
     };
   }
   if (item?.kind === "unsent") {
@@ -154,18 +162,22 @@ export function watchActivityDisplay(item) {
         : t("access.audit.watches.unsentUnnamed", { agent }),
       chip: { label: t("access.audit.watches.chipNotSent"), tone: "failed" },
       detail: t("access.audit.watches.unsentDetail"),
-      link: firingLink,
+      href: firingLink,
     };
   }
+  // A firing written to the app's own push stream: received once a connected
+  // session took it, in the words the watch's page and the firing's page use.
   if (item?.kind === "delivery" && item.channel === "stream") {
-    const sentence = name ? `Omnesis told ${agent} that ${name} fired` : `Omnesis told ${agent} a watch fired`;
+    const sentence = name
+      ? t("access.audit.watches.toldNamedFired", { agent, name })
+      : t("access.audit.watches.toldFired", { agent });
     switch (item.status) {
       case "delivered":
-        return { sentence, chip: { label: "Delivered", tone: "released" }, detail: "to its session", link: firingLink };
+        return { sentence, chip: { label: t("access.audit.watches.chipReceived"), tone: "released" }, detail: t("access.audit.watches.streamReceived"), href: firingLink };
       case "abandoned":
-        return { sentence, chip: { label: "Not delivered", tone: "failed" }, detail: "Its session never collected it.", link: firingLink };
+        return { sentence, chip: { label: t("access.audit.watches.chipNotDelivered"), tone: "failed" }, detail: t("access.audit.watches.streamAbandoned"), href: firingLink };
       default:
-        return { sentence, chip: { label: "Waiting", tone: "waiting" }, detail: "for its session to collect it", link: firingLink };
+        return { sentence, chip: { label: t("access.audit.watches.chipWaiting"), tone: "waiting" }, detail: t("access.audit.watches.streamWaiting"), href: firingLink };
     }
   }
   const sentence =
@@ -175,7 +187,7 @@ export function watchActivityDisplay(item) {
         ? t("access.audit.watches.toldNamedFired", { agent, name })
         : t("access.audit.watches.toldFired", { agent });
   const host = item?.webhookHost ? t("access.audit.watches.toHost", { host: item.webhookHost }) : null;
-  const link = item?.deliveryKind === "terminated" ? null : firingLink;
+  const href = item?.deliveryKind === "terminated" ? null : firingLink;
   switch (item?.status) {
     case "delivered":
       return {
@@ -184,17 +196,17 @@ export function watchActivityDisplay(item) {
         detail: [host, item.attempts > 1 ? t("access.audit.watches.afterAttempts", { attempts: item.attempts }) : null]
           .filter(Boolean)
           .join(" · "),
-        link,
+        href,
       };
     case "abandoned":
       return {
         sentence,
         chip: { label: t("access.audit.watches.chipNotDelivered"), tone: "failed" },
         detail: [host, item.lastError].filter(Boolean).join(" · "),
-        link,
+        href,
       };
     case "cancelled":
-      return { sentence, chip: { label: t("access.audit.watches.chipWithdrawn"), tone: "unknown" }, detail: host, link };
+      return { sentence, chip: { label: t("access.audit.watches.chipWithdrawn"), tone: "unknown" }, detail: host, href };
     default:
       return {
         sentence,
@@ -202,7 +214,7 @@ export function watchActivityDisplay(item) {
         detail: [host, item?.lastError ? t("access.audit.watches.lastTry", { error: item.lastError }) : null]
           .filter(Boolean)
           .join(" · "),
-        link,
+        href,
       };
   }
 }
@@ -211,29 +223,25 @@ function Chip({ chip }) {
   return chip ? html`<${StatusMark} tone=${chip.tone} label=${chip.label} />` : null;
 }
 
+/**
+ * One watch activity row. Like an answer row, the whole row is the link — to
+ * the firing it is about, else the watch — with the chevron saying so. A row
+ * about nothing that still exists stays plain text.
+ */
 export function ActivityRow({ item }) {
-  const { sentence, chip, detail, link } = watchActivityDisplay(item);
-  return html`<div class="privacy-feed-row privacy-watch-audit-row">
+  const { sentence, chip, detail, href } = watchActivityDisplay(item);
+  const body = html`
     <span class="privacy-feed-main">
       <span class="privacy-feed-question">
         <span class="privacy-feed-asker"
-          ><${CallerMark} caller=${item.connection} size=${14} class="privacy-feed-device" />${sentence}</span
+          ><${CallerMark} caller=${item.connection} size=${14} class="privacy-feed-device"
+            fallback=${html`<span class="privacy-feed-device"><${ExternalAgentGlyph} /></span>`} />${sentence}</span
         >
       </span>
-      ${chip || detail || link
+      ${chip || detail
         ? html`<span class="privacy-feed-meta">
             <${Chip} chip=${chip} />
             ${detail ? html`<span>${detail}</span>` : null}
-            ${link
-              ? html`<a
-                  href=${link.href}
-                  onClick=${(event) => {
-                    event.preventDefault();
-                    navigate(link.href);
-                  }}
-                  >${link.label}</a
-                >`
-              : null}
           </span>`
         : null}
     </span>
@@ -242,8 +250,19 @@ export function ActivityRow({ item }) {
       datetime=${privacyDateTimeAttribute(item.at)}
       title=${formatPrivacyDate(item.at)}
       >${formatPrivacyTimeOfDay(item.at)}</time
-    >
-  </div>`;
+    >`;
+  if (!href) {
+    return html`<div class="privacy-feed-row privacy-watch-audit-row">${body}<span class="privacy-row-chevron is-placeholder" aria-hidden="true"></span></div>`;
+  }
+  return html`<a
+    class="privacy-feed-row privacy-watch-audit-row"
+    href=${href}
+    onClick=${(event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      event.preventDefault();
+      navigate(href);
+    }}
+  >${body}<span class="privacy-row-chevron" aria-hidden="true">›</span></a>`;
 }
 
 const WATCH_AUDIT_BACK = { href: "/portal/audit/watches", label: "Watches" };

@@ -18,7 +18,7 @@ describe("an agent's watch call", () => {
   test("reads as what the agent did, with a chip only when it did not work", () => {
     expect(
       watchActivityDisplay({ kind: "call", connection, method: "create_watch", outcome: "ok" }),
-    ).toEqual({ sentence: "Assistant created a watch", chip: null, detail: null, link: null });
+    ).toEqual({ sentence: "Assistant created a watch", chip: null, detail: null, href: null });
     expect(
       watchActivityDisplay({ kind: "call", connection, method: "events/subscribe", outcome: "refused" }),
     ).toMatchObject({ sentence: "Assistant tried to register a webhook", chip: { label: "Refused" } });
@@ -40,7 +40,7 @@ describe("a webhook Omnesis sent", () => {
       sentence: "Omnesis told Assistant a watch fired",
       chip: { label: "Delivered", tone: "released" },
       detail: "to hooks.example.com",
-      link: null,
+      href: null,
     });
     expect(watchActivityDisplay({ ...base, status: "delivered", attempts: 3 }).detail).toBe(
       "to hooks.example.com · after 3 attempts",
@@ -70,7 +70,7 @@ describe("what a call or firing was about", () => {
       watchActivityDisplay({ kind: "call", connection, method: "create_watch", outcome: "ok", subject: { watchId: "w1" }, watch }),
     ).toMatchObject({
       sentence: "Assistant created a watch: “Parcel”",
-      link: { href: "/portal/watches/w1", label: "Open watch" },
+      href: "/portal/watches/w1",
     });
     expect(
       watchActivityDisplay({
@@ -97,7 +97,7 @@ describe("what a call or firing was about", () => {
     ).toBe("That watch no longer exists.");
   });
 
-  test("names the watch that fired and links to the firing", () => {
+  test("names the watch that fired and opens the firing under its watch", () => {
     expect(
       watchActivityDisplay({
         kind: "delivery",
@@ -112,8 +112,16 @@ describe("what a call or firing was about", () => {
       }),
     ).toMatchObject({
       sentence: "Omnesis told Assistant that “Parcel” fired",
-      link: { href: "/portal/watches/sub_1/firings/sf_1", label: "Open firing" },
+      href: "/portal/watches/w1/firings/sf_1",
     });
+  });
+});
+
+describe("where a row opens", () => {
+  test("a firing from before firings named their watch opens by its record", () => {
+    expect(
+      watchActivityDisplay({ kind: "delivery", connection, deliveryKind: "event", status: "delivered", attempts: 1, subscriptionId: "sub_1", firingId: "sf_1", watch: null }).href,
+    ).toBe("/portal/watches/sub_1/firings/sf_1");
   });
 });
 
@@ -141,12 +149,12 @@ describe("a firing the agent's session collects", () => {
     watch: { watchId: "w1", condition: "A parcel ships", label: "Parcel" },
   };
 
-  test("is delivered once the session took it, never a missing webhook", () => {
+  test("is received once a connected session took it, never a missing webhook", () => {
     expect(watchActivityDisplay({ ...base, status: "delivered", attempts: 1 })).toEqual({
       sentence: "Omnesis told Assistant that “Parcel” fired",
-      chip: { label: "Delivered", tone: "released" },
-      detail: "to its session",
-      link: { href: "/portal/watches/sub_1/firings/sf_1", label: "Open firing" },
+      chip: { label: "Received", tone: "released" },
+      detail: "by a connected session",
+      href: "/portal/watches/w1/firings/sf_1",
     });
     expect(watchActivityDisplay({ ...base, status: "pending" }).chip).toEqual({ label: "Waiting", tone: "waiting" });
   });
@@ -161,7 +169,7 @@ describe("the owner's decision on an instruction change", () => {
       sentence: "You approved new instructions for “Parcel”, which Assistant asked to change",
       chip: null,
       detail: null,
-      link: { href: "/portal/watches/w1", label: "Open watch" },
+      href: "/portal/watches/w1",
     });
     expect(
       watchActivityDisplay({ kind: "decision", decision: "instructions_kept", connection, watchId: "w1", watch: null }).sentence,
@@ -186,7 +194,7 @@ describe("what became of a firing", () => {
       sentence: "Omnesis told you no agent handled a firing",
       chip: { label: "Not handled" },
       detail: "No agent asked about it within 30 minutes.",
-      link: null,
+      href: "/portal/watches/w1/firings/sf_1",
     });
   });
 });

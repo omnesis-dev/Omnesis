@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("../../api.js", () => ({
   approvePrivacyApproval: vi.fn(), denyPrivacyApproval: vi.fn(), getPrivacyApproval: vi.fn(),
   listPrivacyExchangeFeed: vi.fn(), listDirectAuditSessions: vi.fn(),
-  listSubscriptionApprovals: vi.fn(), listWatchAgentActivity: vi.fn(),
+  listSubscriptionApprovals: vi.fn(), listWatchAgentActivity: vi.fn(), getWatchV2Watch: vi.fn(),
 }));
 vi.mock("../../lib/router.js", () => ({ navigate: vi.fn() }));
 vi.mock("../../lib/portal-signals.js", () => ({ usePortalSignal: vi.fn() }));
@@ -18,9 +18,9 @@ vi.mock("../../components/agent/assistant-markdown.js", () => ({
 }));
 
 // @ts-expect-error — portal modules are plain JS.
-import { AuditTimeline, auditTimelineEntry, auditTimelineWindow } from "./timeline.js";
+import { AuditTimeline, auditEntryAboutWatch, auditTimelineEntry, auditTimelineWindow } from "./timeline.js";
 // @ts-expect-error — portal modules are plain JS.
-import { listPrivacyExchangeFeed, listDirectAuditSessions, listSubscriptionApprovals, listWatchAgentActivity } from "../../api.js";
+import { getWatchV2Watch, listPrivacyExchangeFeed, listDirectAuditSessions, listSubscriptionApprovals, listWatchAgentActivity } from "../../api.js";
 
 const at = (n: number) => 1_800_000_000_000 + n * 1000;
 const answer = (id: string, time: number, extra = {}) => ({
@@ -224,4 +224,44 @@ test("the themed agent filter exposes radio choices and supports arrow keys and 
   await act(async () => key(menu, "Escape"));
   expect(host.querySelector('[role="menu"]')).toBeNull();
   expect(document.activeElement).toBe(trigger);
+});
+
+describe("Audit narrowed to one watch", () => {
+  test("an entry is about a watch by its id, or by the record that authorised it", () => {
+    const about = (source: string, value: unknown) => auditEntryAboutWatch({ source, value }, "w1", "sub-1");
+    expect(about("watches", { watch: { watchId: "w1" } })).toBe(true);
+    expect(about("watches", { subject: { watchId: "w2" } })).toBe(false);
+    expect(about("watches", { subscriptionId: "sub-1" })).toBe(true);
+    expect(about("reviews", { subscriptionId: "sub-1" })).toBe(true);
+    expect(about("answer", { watchFiring: { watchId: "w1" } })).toBe(true);
+    expect(about("answer", {})).toBe(false);
+    // Direct reads are never about a watch.
+    expect(about("direct", { watchId: "w1" })).toBe(false);
+    expect(auditEntryAboutWatch({ source: "direct", value: {} }, null)).toBe(true);
+  });
+
+  test("shows only that watch's rows, names it in a removable filter, and asks the gateway for it", async () => {
+    vi.mocked(getWatchV2Watch).mockResolvedValue({
+      watch: { id: "w1", name: "parcel", status: "active", request: "Tell me when a fictional parcel ships", disclosure: { subscriptionId: "sub-1" } },
+    });
+    vi.mocked(listWatchAgentActivity).mockResolvedValue({
+      items: [
+        { ...activity("mine", 7), method: "create_watch", subject: { watchId: "w1" }, watch: { watchId: "w1", label: "Parcel" } },
+        { ...activity("other", 6), method: "create_watch", subject: { watchId: "w2" }, watch: { watchId: "w2", label: "Other" } },
+      ],
+      nextCursor: null,
+    });
+    await mount({ watchId: "w1" });
+    await act(async () => {});
+    expect(listWatchAgentActivity).toHaveBeenCalledWith(expect.objectContaining({ watchId: "w1" }));
+    const rows = [...host.querySelectorAll(".audit-timeline-feed .privacy-feed-row")];
+    expect(rows).toHaveLength(1);
+    // A row about a watch is one link to it, with the chevron answer rows carry.
+    expect(rows[0].tagName).toBe("A");
+    expect(rows[0].getAttribute("href")).toBe("/portal/watches/w1");
+    expect(rows[0].querySelector(".privacy-row-chevron")).not.toBeNull();
+    const filter = host.querySelector(".audit-watch-filter");
+    expect(filter?.textContent).toContain("Tell me when a fictional parcel ships");
+    expect(filter?.querySelector("a")?.getAttribute("href")).toBe("/portal/audit/watches");
+  });
 });

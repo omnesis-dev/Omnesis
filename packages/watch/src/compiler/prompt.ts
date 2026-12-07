@@ -34,6 +34,12 @@
  * answers tells it the section contains answers.
  */
 
+import {
+  MAX_PATTERN_LENGTH,
+  MAX_PATTERN_SIZE,
+  MAX_PATTERN_TEXT,
+  MAX_PATTERNS_PER_ARM,
+} from "../runtime/pattern.js";
 import { ontologyDigest } from "./ontology-digest.js";
 import { MODEL_REFUSAL_CODES } from "./refusal.js";
 import { dslSchemaReference } from "./schema-reference.js";
@@ -304,9 +310,25 @@ when the request permits; terms may also be common. Do
 not refuse a request just because its literal term occurs frequently. The compile
 replay estimates firing frequency and a high rate requires the owner's confirmation.
 
+Declare \`match: "regex"\` when the request is about a *shape* rather than one literal: "any
+invoice number like INV- and four to six digits", "a tracking code of two letters and nine
+digits", "an order number after #". Each entry of \`terms\` is then a regular expression
+(JavaScript syntax, written as a JSON string, so a backslash is doubled: \`"INV-\\\\d{4,6}"\`).
+Use regex only when no fixed list of terms can say it; a word or phrase belongs in
+\`token\` or \`phrase\`, which ignore punctuation the way people write it. A pattern
+matches anywhere in the title or body, always ignores case, and is not normalized: write
+the punctuation you expect. \`\\w\` and \`\\b\` count letters and digits of every script.
+Supported: literals, \`.\`, classes such as \`[A-Z0-9]\` and \`\\d \\w \\s \\p{L}\`, groups,
+\`|\`, \`? * + {n} {n,m}\` and \`\\b\`. Not supported: backreferences, lookahead or
+lookbehind, and the \`^\`/\`$\` anchors. A pattern is at most ${MAX_PATTERN_LENGTH} characters, and at most
+${MAX_PATTERN_SIZE} characters long once its counts are written out (so prefer \`+\` to \`{1,80}\`); an
+arm holds at most ${MAX_PATTERNS_PER_ARM} patterns; and a pattern that can match an empty string is refused,
+because it would match every document. Only the first ${MAX_PATTERN_TEXT.toLocaleString("en-US")} characters of a text are searched.
+
 When the complete condition is just “a document contains this literal term”, set
 \`recall.lexical.exact: true\` and omit both semantic recall and the judge. The
-runtime proves the literal condition without calling a model.
+runtime proves the literal condition without calling a model. The same holds for a
+pattern: "a document mentions something shaped like INV-1234" is an exact regex arm.
 It fires only once per document, when the term first appears. Include both
 \`created\` and \`updated\` events so a growing day document or edited note can
 match later. Do not set exact when a term merely nominates documents for a richer

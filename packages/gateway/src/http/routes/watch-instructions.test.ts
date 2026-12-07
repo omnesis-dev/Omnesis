@@ -84,6 +84,19 @@ beforeEach(() => {
         csrfToken: CSRF,
       });
     }
+    const app = c.req.header("X-Test-App");
+    if (app) {
+      // A paired phone app: a bearer token carrying the scope the test names.
+      c.set("auth", {
+        authMethod: "bearer",
+        deviceId: "device-phone",
+        tokenId: TokenId("00000000-0000-4000-8000-000000000002"),
+        scopes: [Scope(app)],
+      } as never);
+    }
+    // A gateway that requires a passkey step-up for loosening actions.
+    if (c.req.header("X-Test-Step-Ups") === "required")
+      c.set("stepUps", { required: () => true } as never);
     await next();
   });
   mountWatchInstructionsRoutes(app, {
@@ -94,12 +107,18 @@ beforeEach(() => {
   });
 });
 
-async function call(method: string, path = "", body?: unknown, watchId = "watch-1") {
+async function call(
+  method: string,
+  path = "",
+  body?: unknown,
+  watchId = "watch-1",
+  headers: Record<string, string> = PORTAL,
+) {
   const response = await app.request(
     `${ORIGIN}/admin/watch/watches/${watchId}/instructions${path}`,
     {
       method,
-      headers: { "Content-Type": "application/json", ...PORTAL },
+      headers: { "Content-Type": "application/json", ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     },
   );
@@ -134,8 +153,23 @@ describe("a watch's instructions, from its watch page", () => {
         instructions: "Archive the fictional invoice.",
         prefer: "fresh_run",
         requestedAt: new Date(NOW + 1).toISOString(),
+        stepUpRequired: false,
       },
     });
+  });
+
+  test("says whether approving will ask this caller for a passkey", async () => {
+    seed();
+    const stepUps = { "X-Test-Step-Ups": "required" };
+    const read = async (headers: Record<string, string>) =>
+      (await call("GET", "", undefined, "watch-1", headers)).body["change"]?.stepUpRequired;
+    expect(await read({ ...PORTAL, ...stepUps })).toBe(true);
+    // An app that did not say it can confirm with a passkey is exempt, as for watch approvals.
+    expect(await read({ "X-Test-App": "admin", ...stepUps })).toBe(false);
+    expect(await read({ "X-Test-App": "admin", "X-Omnesis-App-Step-Up": "1", ...stepUps })).toBe(
+      true,
+    );
+    expect(await read(PORTAL)).toBe(false);
   });
 
   test("approving the change makes it the approved version", async () => {
@@ -169,6 +203,26 @@ describe("a watch's instructions, from its watch page", () => {
       prefer: "same_conversation",
       change: null,
     });
+  });
+
+  test("a paired app with the admin scope decides a change, as it approves a watch", async () => {
+    const changeId = seed();
+    const pending = await call("GET", "", undefined, "watch-1", { "X-Test-App": "admin" });
+    expect(pending.body["change"]).toMatchObject({ id: changeId });
+    const decided = await call("POST", "/decide", { changeId, decision: "approve" }, "watch-1", {
+      "X-Test-App": "admin",
+    });
+    expect(decided.status).toBe(200);
+    expect(decided.body).toMatchObject({ instructions: "Archive the fictional invoice." });
+  });
+
+  test("a token without the admin scope cannot decide", async () => {
+    const changeId = seed();
+    const refused = await call("POST", "/decide", { changeId, decision: "approve" }, "watch-1", {
+      "X-Test-App": "read",
+    });
+    expect(refused.status).toBe(403);
+    expect(getWatchInstructions(db, "watch-1")?.change?.id).toBe(changeId);
   });
 
   test("refuses a decision about a change that no longer waits", async () => {

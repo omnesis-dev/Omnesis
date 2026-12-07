@@ -17,7 +17,7 @@ import { createLogger } from "@omnesis/core";
 import { z } from "zod";
 import { NotFoundError } from "../errors.js";
 import { scope } from "../scope.js";
-import { requireStepUp } from "../step-up.js";
+import { appWithoutStepUp, requireStepUp, stepUpRequired } from "../step-up.js";
 import { validateJson } from "../validate.js";
 import { noStore } from "./oauth-access-shared.js";
 import type { ConnectionWatchService } from "../../subscriptions/connection-watches.js";
@@ -41,8 +41,11 @@ export interface WatchInstructionsRoutesDeps {
   now?: () => number;
 }
 
-/** The state as the portal reads it: times as ISO strings. */
-function document(state: WatchInstructionsState) {
+/**
+ * The state as the portal and apps read it: times as ISO strings. A waiting
+ * change says whether approving it will ask this caller for a passkey.
+ */
+function document(state: WatchInstructionsState, approveNeedsStepUp = false) {
   return {
     instructions: state.current.instructions,
     prefer: state.current.prefer,
@@ -54,6 +57,7 @@ function document(state: WatchInstructionsState) {
             instructions: state.change.instructions,
             prefer: state.change.prefer,
             requestedAt: new Date(state.change.requestedAt).toISOString(),
+            stepUpRequired: approveNeedsStepUp,
           },
   };
 }
@@ -64,10 +68,15 @@ export function mountWatchInstructionsRoutes(
 ): void {
   const now = deps.now ?? Date.now;
   // Approving the agent's change loosens what a firing tells it to do;
-  // keeping the current instructions does not.
-  const stepUp = requireStepUp(
+  // keeping the current instructions does not. Decided with the same
+  // authority as a watch approval: the portal, or a paired app with the admin
+  // scope, and an app that did not say it can confirm with a passkey is
+  // exempt from the step-up as it is for watch approvals (see
+  // `APP_STEP_UP_HEADER`).
+  const guard = requireStepUp(
     (body) => (body as { decision?: unknown } | null)?.decision === "keep",
   );
+  const stepUp: typeof guard = (c, next) => (appWithoutStepUp(c) ? next() : guard(c, next));
 
   const stateOf = (watchId: string): WatchInstructionsState => {
     const service = deps.isEnabled() ? deps.connectionWatches() : undefined;
@@ -78,13 +87,13 @@ export function mountWatchInstructionsRoutes(
   };
 
   app.get("/admin/watch/watches/:id/instructions", noStore, scope.admin(), (c) =>
-    c.json(document(stateOf(c.req.param("id")))),
+    c.json(document(stateOf(c.req.param("id")), stepUpRequired(c) && !appWithoutStepUp(c))),
   );
 
   app.post(
     "/admin/watch/watches/:id/instructions/decide",
     noStore,
-    scope.portalAdmin(),
+    scope.admin(),
     stepUp,
     validateJson(decideBody),
     async (c) => {

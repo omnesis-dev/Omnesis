@@ -17,7 +17,22 @@
  * nominate any document containing 'XR-4471'" stops being true the moment the
  * matcher starts being clever. An order number is exactly the case where
  * cleverness costs precision — `XR-4471` and `XR-4472` differ by a character.
+ *
+ * An arm declared `match: "regex"` holds patterns instead of literals. They are
+ * matched against the composed text as written, ignoring case, by the linear
+ * matcher in `pattern.ts`; the helpers below are where the two kinds part.
  */
+
+import { compileWatchPattern } from "./pattern.js";
+
+/** What kind of strings a lexical arm holds. */
+export type LexicalMatch = "token" | "phrase" | "regex";
+
+/** The part of a lexical arm that decides whether a text matches it. */
+export interface LexicalArm {
+  readonly terms: readonly string[];
+  readonly match: LexicalMatch;
+}
 
 /** Composed, case folded, punctuation to spaces, whitespace collapsed, padded. */
 export function normalizeForMatch(text: string): string {
@@ -65,4 +80,43 @@ export function containsTerm(normalizedHaystack: string, term: string): boolean 
 export interface DocumentFrequency {
   /** Documents containing this term, and the corpus size it was counted over. */
   frequency(term: string): { documents: number; corpus: number };
+}
+
+/**
+ * The terms (or patterns) of an arm that a text contains, in the arm's order.
+ *
+ * A pattern that does not compile matches nothing. The validator refuses such
+ * a pattern before a watch is stored, so reaching one here means a definition
+ * this build would not have accepted, and nominating nothing is the answer
+ * that cannot fire a watch on a misreading.
+ */
+export function lexicalHits(arm: LexicalArm, text: string): string[] {
+  if (arm.match === "regex") {
+    return arm.terms.filter((source) => {
+      const compiled = compileWatchPattern(source);
+      return compiled.ok && compiled.pattern.find(text) !== null;
+    });
+  }
+  const normalized = normalizeForMatch(text);
+  return arm.terms.filter((term) => containsTerm(normalized, term));
+}
+
+/**
+ * Roughly where in a text an arm first matches, for centring an excerpt on it:
+ * the offset of a literal term, the end of a pattern's first match. Null when
+ * nothing matches.
+ */
+export function lexicalHitOffset(arm: LexicalArm, text: string): number | null {
+  if (arm.match === "regex") {
+    for (const source of arm.terms) {
+      const compiled = compileWatchPattern(source);
+      const end = compiled.ok ? compiled.pattern.find(text) : null;
+      if (end !== null) return end;
+    }
+    return null;
+  }
+  const normalized = normalizeForMatch(text);
+  const term = arm.terms.find((each) => containsTerm(normalized, each));
+  if (term === undefined) return null;
+  return Math.max(0, text.toLowerCase().indexOf(term.toLowerCase()));
 }

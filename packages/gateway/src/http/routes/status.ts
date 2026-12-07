@@ -156,9 +156,18 @@ function appCapabilities(
     ...GENERAL_CAPABILITIES,
     ...(lab.recordings && transcriberWired ? { recordings: { min: 1, max: 1 } } : {}),
     // The owner's pause and resume (`POST /admin/watch/watches/:id/pause|resume`),
-    // and `X-Omnesis-App-Step-Up` on watch approvals.
+    // `X-Omnesis-App-Step-Up` on watch approvals, and deciding an agent's
+    // change of a watch's instructions with an app's admin token
+    // (`POST /admin/watch/watches/:id/instructions/decide`), and a connected
+    // app's request read on its watch page while it compiles, with the
+    // compile's transcript live (`GET /admin/watch/watches/:id/compile[/events]`).
     ...(lab.watches
-      ? { watchOwnerPause: { min: 1, max: 1 }, watchApprovalStepUp: { min: 1, max: 1 } }
+      ? {
+          watchOwnerPause: { min: 1, max: 1 },
+          watchApprovalStepUp: { min: 1, max: 1 },
+          watchInstructionsDecide: { min: 1, max: 1 },
+          watchCompileTranscript: { min: 1, max: 1 },
+        }
       : {}),
   };
 }

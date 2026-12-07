@@ -9,9 +9,20 @@ import dev.omnesis.android.transport.dto.WatchFiringsDto
 import dev.omnesis.android.transport.dto.WatchListDto
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchAgentActivityPage
+import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.WatchInstructionsDecision
+import dev.omnesis.android.transport.dto.WatchInstructionsState
+import dev.omnesis.android.transport.dto.WatchPendingDecisions
+import dev.omnesis.android.transport.dto.watchInstructionsState
 import dev.omnesis.android.transport.http.GatewayHttp
+import dev.omnesis.android.transport.http.GatewayStepUp
+import dev.omnesis.android.transport.http.JSON_MEDIA
+import dev.omnesis.android.transport.http.StepUpConfirm
+import dev.omnesis.android.transport.http.decodeBody
 import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.getPrivateJson
+import kotlinx.serialization.Serializable
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -24,9 +35,11 @@ import kotlinx.serialization.json.jsonObject
  * view of what their index is being asked, which is not something a paired
  * integration is granted.
  *
- * Reads only. A watch is created by asking for one in conversation or from the
- * CLI, and removed the same way; a phone that could delete one from a list
- * would be the easiest place to do it by accident.
+ * Reads, plus one decision. A watch is created by asking for one in
+ * conversation or from the CLI, and removed the same way; a phone that could
+ * delete one from a list would be the easiest place to do it by accident. The
+ * one write is the owner's answer to a change an agent asked for to what its
+ * watch does when it fires, which waits for the owner wherever they are.
  */
 class WatchesClient(private val http: GatewayHttp) {
 
@@ -90,6 +103,53 @@ class WatchesClient(private val http: GatewayHttp) {
                 cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
             },
         )
+
+    /**
+     * `GET /admin/watch/watches/:id/instructions` — what the watch says to do when it fires, and
+     * a change waiting for the owner. 404 for a watch no connected app keeps, and on a gateway
+     * without the surface; the caller reads that as nothing to decide.
+     */
+    suspend fun instructions(watchId: String): WatchInstructionsState =
+        watchInstructionsState(
+            http.getPrivateJson<JsonElement>(listOf("admin", "watch", "watches", watchId, "instructions")),
+        )
+
+    /**
+     * `POST /admin/watch/watches/:id/instructions/decide` — approve the change or keep the current
+     * instructions, naming the change the owner read.
+     *
+     * Approving loosens what a firing tells the agent, so a gateway with a confirmed passkey asks
+     * for it first (428 `STEP_UP_REQUIRED`), and asks an app only when it says it can confirm
+     * (`X-Omnesis-App-Step-Up`). With [confirm] — pass it only where the gateway advertises
+     * `watchApprovalStepUp` — the app says so and the confirmation runs on the gateway's page.
+     * Keeping never asks. A 404 means the change no longer waits: the agent asked for another, or
+     * it was decided elsewhere.
+     */
+    suspend fun decideInstructions(
+        watchId: String,
+        changeId: String,
+        decision: WatchInstructionsDecision,
+        confirm: StepUpConfirm? = null,
+    ): WatchInstructionsState {
+        val body = OmnesisJson.encodeToString(
+            DecideBody.serializer(),
+            DecideBody(changeId = changeId, decision = decision.wire),
+        )
+        val stepUp = confirm.takeIf { decision == WatchInstructionsDecision.APPROVE }
+        val request = http.newRequest(
+            http.urlForSegments(listOf("admin", "watch", "watches", watchId, "instructions", "decide")),
+        ).apply { if (stepUp != null) GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
+            .post(body.toRequestBody(JSON_MEDIA)).build()
+        val answer = if (stepUp == null) http.execute(request) else GatewayStepUp(http, stepUp).send(request)
+        return watchInstructionsState(decodeBody<JsonElement>(answer))
+    }
+
+    /** `GET /admin/watch/pending-decisions` — how many decisions wait across Watches. */
+    suspend fun pendingDecisions(): WatchPendingDecisions =
+        http.getPrivateJson(listOf("admin", "watch", "pending-decisions"))
+
+    @Serializable
+    private data class DecideBody(val changeId: String, val decision: String)
 
     private suspend fun readWatch(watchId: String): WatchDetailDto =
         http.getPrivateJson(listOf("admin", "watch", "watches", watchId))
