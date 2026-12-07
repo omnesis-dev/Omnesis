@@ -110,7 +110,7 @@ fun savedSettingInput(field: SourceSettingField, current: SettingValue?): Settin
             (value as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull?.let { SettingDraft.Flag(it) } ?: SettingDraft.Unset
         field.kind == "boolean" ->
             SettingDraft.Flag(((value ?: field.defaultValue) as? JsonPrimitive)?.booleanOrNull == true)
-        field.kind == "secret" -> SettingDraft.Text("")
+        field.kind == "secret" -> SettingDraft.Text(text = "")
         else -> SettingDraft.Text(settingText(value ?: field.defaultValue))
     }
 }
@@ -121,7 +121,7 @@ fun shownSettingInput(field: SourceSettingField, current: SettingValue?, draft: 
     SettingDraft.Unset -> when {
         isThreeWaySwitch(field) -> SettingDraft.Unset
         field.kind == "boolean" -> SettingDraft.Flag(false)
-        else -> SettingDraft.Text("")
+        else -> SettingDraft.Text(text = "")
     }
     else -> draft
 }

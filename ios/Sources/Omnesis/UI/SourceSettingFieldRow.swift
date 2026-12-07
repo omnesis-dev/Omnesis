@@ -141,7 +141,7 @@ struct SourceSettingFieldRow: View {
     /// Where the value comes from, what changing it does, and Undo or Use inherited value.
     private var meta: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(SourceSettingsCopy.status(draft: draft, current: current)) · \(SourceSettingsCopy.change(field))")
+            Text(verbatim: "\(SourceSettingsCopy.status(draft: draft, current: current)) · \(SourceSettingsCopy.change(field))")
                 .scaledFont(size: 11)
                 .foregroundStyle(draft == nil ? Theme.textMuted : Theme.accent)
                 .fixedSize(horizontal: false, vertical: true)

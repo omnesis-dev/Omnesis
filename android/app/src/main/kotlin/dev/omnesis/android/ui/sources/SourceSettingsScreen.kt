@@ -269,7 +269,7 @@ private fun SettingFieldRow(
             else -> SourceSettingsCopy.origin(current?.origin)
         }
         Text(
-            "$status · ${SourceSettingsCopy.change(field)}",
+            text = "$status · ${SourceSettingsCopy.change(field)}",
             fontSize = 12.sp,
             lineHeight = 16.sp,
             color = if (draft != null) c.accent else c.textMuted,

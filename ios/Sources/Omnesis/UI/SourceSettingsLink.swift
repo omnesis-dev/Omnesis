@@ -33,7 +33,7 @@ struct SourceSettingsLink: View {
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: 20)
-                    Text("Settings")
+                    Text(String(localized: "Settings"))
                         .scaledFont(size: 14)
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
