@@ -164,15 +164,19 @@ struct DesktopOwnerQuestionCard: View {
                     .foregroundStyle(DesktopTheme.accent))
             ) {
                 if let candidate {
-                    Button("Not Now") { question.deferSuggestion() }
-                        .accessibilityIdentifier("owner-question-later")
-                    Button("Someone Else…", action: choose)
-                        .accessibilityIdentifier("owner-question-choose")
-                    Button(question.saving ? "Saving…" : "Yes, That’s Me") {
-                        store.apiContext?.run { scope in await question.answer(.email(candidate), context: scope) }
+                    // The buttons keep their full labels; on a narrow page the message wraps instead.
+                    Group {
+                        Button("Not Now") { question.deferSuggestion() }
+                            .accessibilityIdentifier("owner-question-later")
+                        Button("Someone Else…", action: choose)
+                            .accessibilityIdentifier("owner-question-choose")
+                        Button(question.saving ? "Saving…" : "Yes, That’s Me") {
+                            store.apiContext?.run { scope in await question.answer(.email(candidate), context: scope) }
+                        }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("owner-question-yes")
                     }
-                    .buttonStyle(DesktopButtonStyle(primary: true))
-                    .accessibilityIdentifier("owner-question-yes")
+                    .fixedSize()
                 } else {
                     Button("Choose…", action: choose).buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("owner-question-choose")
