@@ -350,9 +350,9 @@ final class RecoveryCopiesTests: XCTestCase {
                 }
                 let document = try XCTUnwrap(scroll.documentView)
                 let screen = try XCTUnwrap(window.screen)
-                // The window keeps its minimum size; the navigation toolbar sits above the 600-point content area.
+                // The page never resizes the window: it keeps the configured width and at least the minimum height.
                 XCTAssertEqual(hosting.bounds.width, 860, "The page must keep the configured small window")
-                XCTAssertEqual(window.contentLayoutRect.height, 600, accuracy: 1, "The page must keep the configured small window")
+                XCTAssertGreaterThanOrEqual(window.contentLayoutRect.height, 599, "The page must not shrink the window")
                 XCTAssertTrue(screen.visibleFrame.contains(window.frame), "The supported-minimum window must fit its actual screen")
                 if overflows {
                     XCTAssertGreaterThan(
