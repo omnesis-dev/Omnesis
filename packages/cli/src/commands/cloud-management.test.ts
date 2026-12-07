@@ -648,6 +648,14 @@ test("a chosen new account that already existed is said, with the invite left un
   await connectGateway({ invite: "https://relay.example.test/invite#fictional.invite.token" });
   expect(printed(output)).not.toContain("Your invite wasn't used");
   expect(paths()).not.toContain("/admin/cloud-relay/connect/acknowledge");
+  // Chosen without an invite, there is no invite to mention.
+  output.mockClear();
+  gatewayReplies(ready, waiting, { ...done, connect: { state: "done", existingAccount: true } });
+  await connectGateway({ create: true });
+  expect(printed(output)).toContain(
+    "You already had an Omnesis account, so this gateway is now linked to it.\n",
+  );
+  expect(printed(output)).not.toContain("invite");
 });
 
 test("connect prints the relay's short address in place of its own when the gateway reports one", async () => {

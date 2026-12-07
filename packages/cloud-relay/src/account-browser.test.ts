@@ -801,6 +801,22 @@ test("a sign-in that no account uses says so, and where an account can be create
     await press(f, "Create an account instead");
     await f.wait("Create your Omnesis account");
   }
+  // While accounts are closed it says so instead of offering to create one.
+  const closed = setup();
+  closed.location.search = `?failed=no-account&${signupOperation.slice(1)}`;
+  closed.session({
+    ...signedOut,
+    pending: {
+      purpose: "gateway-signup",
+      gatewayName: "Fictional gateway",
+      needsProof: true,
+      intent: "existing",
+      signupClosed: true,
+    },
+  });
+  installAccountUI();
+  await vi.waitFor(() => expect(closed.alert()).toBe(`${none} ${signupClosed}`));
+  expect(closed.button("Create an account instead")).toBeUndefined();
 });
 
 test("a desktop sign-in hands off only to the desktop's loopback callback, and says when approval is needed", async () => {
@@ -3373,6 +3389,36 @@ test("while the relay creates no accounts, the invite page says so and offers no
     expect(f.visible("invite-about")).toBe(false);
     expect(f.status()).toBe("");
   }
+});
+
+test("a later answer that new accounts need an invite puts the invite's words back", async () => {
+  let answerAccess!: () => void;
+  const accessHeld = new Promise<void>((resolve) => (answerAccess = resolve));
+  const f = inviteSetup();
+  f.readAccess.mockImplementationOnce(async () => {
+    await accessHeld;
+    return Response.json(inviteOnlyAccess);
+  });
+  f.request.mockImplementationOnce(async () => Response.json({ status: "closed" }));
+  installInviteUI();
+  await vi.waitFor(() =>
+    expect(f.text("invite-heading")).toBe("Omnesis accounts are closed for now"),
+  );
+  answerAccess();
+  await vi.waitFor(() => expect(f.text("invite-heading")).toBe("You're invited to Omnesis"));
+  expect(f.visible("invite-closed")).toBe(false);
+  expect(f.visible("invite-use")).toBe(true);
+  expect(f.visible("invite-row")).toBe(true);
+  expect(f.command()).toBe(`omnesis cloud connect --invite '${f.href}'`);
+});
+
+test("a link with no invite in it gets no command, whoever may create an account", async () => {
+  const f = inviteSetup("", {});
+  installInviteUI();
+  await vi.waitFor(() => expect(f.readAccess).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(f.shown()).toEqual({ missing: true, found: false });
+  expect(f.command()).toBe("");
 });
 
 test("the invite page's command keeps a quote in the link inside the shell quoting", () => {

@@ -492,6 +492,15 @@ test("an invite check that fails for another reason is not reported as a refusal
   expect(() => f.signup.checkInvite({ invite: invite() })).toThrow("paused");
 });
 
+test("outside invite-only, an invite check that fails for another reason still fails the start", () => {
+  const configuration = inviteOnly(),
+    f = fixture(configuration, {}, () => "open");
+  vi.spyOn(configuration.invites!, "verify").mockImplementation(() => {
+    throw new Error("unexpected");
+  });
+  expect(() => f.signup.start(f.request({}, "create", invite()).signed)).toThrow("unexpected");
+});
+
 test("the choice to create can't be made on an operation that is refused, approved or cancelled", async () => {
   const f = fixture({ policy: "closed" });
   const denied = f.launched({}, "create");

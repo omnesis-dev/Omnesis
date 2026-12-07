@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createServer } from "node:http";
 import { expect, test, vi } from "vitest";
 import {
   SignupPolicySource,
@@ -8,6 +9,7 @@ import {
   type SignupPolicy,
   type SignupPolicyStore,
 } from "./signup-policy.js";
+import type { AddressInfo } from "node:net";
 
 const flagIds = {
   accountId: "0123456789abcdef0123456789abcdef",
@@ -115,6 +117,50 @@ test("a policy the store can't save still applies", async () => {
   });
   expect(await source.refresh()).toBe("open");
   expect(source.current()).toBe("open");
+  // Whatever the store throws.
+  const odd = new SignupPolicySource({
+    configured: "invite",
+    flag,
+    store: {
+      load: () => undefined,
+      save: () => {
+        throw "disk full";
+      },
+    },
+  });
+  expect(await odd.refresh()).toBe("open");
+});
+
+test("a failure that is not an Error still keeps the last known policy", async () => {
+  const fetch = vi.fn(() => Promise.reject("offline")) as unknown as typeof globalThis.fetch;
+  const source = new SignupPolicySource({ configured: "closed", flag: { ...flagIds, fetch } });
+  expect(await source.refresh()).toBe("closed");
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+test("without an injected fetch the flag is asked over HTTP with the token", async () => {
+  const seen: { url?: string; auth?: string } = {};
+  const server = createServer((req, res) => {
+    seen.url = req.url;
+    seen.auth = req.headers.authorization;
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ flagKey: "signup-policy", value: "open", reason: "STATIC" }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const source = new SignupPolicySource({
+      configured: "invite",
+      flag: { ...flagIds, apiBase: `http://127.0.0.1:${port}` },
+    });
+    expect(await source.refresh()).toBe("open");
+    expect(seen.url).toBe(
+      `/accounts/${flagIds.accountId}/flagship/apps/${flagIds.appId}/evaluate?flagKey=signup-policy`,
+    );
+    expect(seen.auth).toBe(`Bearer ${flagIds.token}`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test("while the flag cannot be read the last known policy stays, whatever it was", async () => {

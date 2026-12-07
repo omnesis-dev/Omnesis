@@ -436,14 +436,9 @@ export class GatewaySignup implements AccountOperationBroker {
         !this.options.inviteRedeemed(operation.invite.id))
     );
   }
-  /** Why creating an account was refused, for the page to say. */
-  private refusal(): { inviteRequired?: true; signupClosed?: true } {
-    const policy = this.policy();
-    return policy === "invite"
-      ? { inviteRequired: true }
-      : policy === "closed"
-        ? { signupClosed: true }
-        : {};
+  /** Why creating an account was refused, for the page to say. Never asked under `open`. */
+  private refusal(): { inviteRequired: true } | { signupClosed: true } {
+    return this.policy() === "closed" ? { signupClosed: true } : { inviteRequired: true };
   }
   private startInvite(input: string): VerifiedInvite | undefined {
     if (this.policy() === "invite") return this.verifiedInvite(input);
