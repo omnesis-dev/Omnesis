@@ -41,26 +41,17 @@ struct DesktopModelObservation: Equatable {
 struct DesktopAskView: View {
     @Environment(DesktopStore.self) private var store
     private let initialChat: DesktopChat?
-    private let initialNavigation: AskNavigation?
     private let scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
 
-    @MainActor init(
-        initialChat: DesktopChat? = nil,
-        initialNavigation: AskNavigation? = nil,
-        scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)? = nil
-    ) {
+    @MainActor init(initialChat: DesktopChat? = nil, scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)? = nil) {
         self.initialChat = initialChat
-        self.initialNavigation = initialNavigation
         self.scrollObservation = scrollObservation
     }
 
     var body: some View {
         let context = store.apiContext
-        DesktopAskContent(
-            context: context, chat: initialChat ?? store.askChat(for: context), navigation: initialNavigation,
-            scrollObservation: scrollObservation
-        )
-        .id(context.map(ObjectIdentifier.init))
+        DesktopAskContent(context: context, chat: initialChat ?? store.askChat(for: context), scrollObservation: scrollObservation)
+            .id(context.map(ObjectIdentifier.init))
     }
 }
 
@@ -75,7 +66,7 @@ private struct DesktopAskContent: View {
     /// This page's claim on the chat, so a page SwiftUI replaced cannot detach it from its successor.
     @State private var presence = UUID()
     @State private var artwork = DesktopSourceArtwork()
-    @State private var navigation: AskNavigation
+    @State private var navigation = AskNavigation()
     @State private var showHistory = false
     @FocusState private var composerFocused: Bool
     @State private var scrollGeometry: DesktopChatScrollGeometry?
@@ -93,12 +84,10 @@ private struct DesktopAskContent: View {
     @MainActor init(
         context: DesktopAPIContext?,
         chat: DesktopChat,
-        navigation: AskNavigation?,
         scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
     ) {
         self.context = context
         self.chat = chat
-        _navigation = State(initialValue: navigation ?? AskNavigation())
         self.scrollObservation = scrollObservation
     }
 
@@ -140,7 +129,8 @@ private struct DesktopAskContent: View {
     var body: some View {
         GeometryReader { geometry in
             let layout = DesktopChatLayout(
-                width: geometry.size.width, historyRequested: showHistory, sourcesRequested: navigation.showsSources
+                width: geometry.size.width, historyRequested: showHistory, sourcesRequested: navigation.showsSources,
+                cited: !engine.trailAnnotations.byDoc.isEmpty || !engine.recordCitations.isEmpty
             )
             HStack(spacing: 0) {
                 if layout.showsHistory {
@@ -157,15 +147,16 @@ private struct DesktopAskContent: View {
                     if layout.showsReading {
                         Rectangle().fill(DesktopTheme.border).frame(width: DesktopChatLayout.separatorWidth)
                     }
-                    DesktopChatSourcesView { navigation.showsSources = false }
+                    DesktopChatSourcesView(close: layout.docked ? nil : { navigation.showsSources = false })
                         .frame(width: layout.sourcesWidth).frame(maxHeight: .infinity).clipped()
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .onChange(of: layout.showsReading, initial: true) { composerFocused = layout.showsReading }
+            .onChange(of: layout.docked, initial: true) { navigation.sourcesDocked = layout.docked }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if !engine.citations.isEmpty || !engine.recordCitations.isEmpty {
+                    if !layout.docked, !engine.citations.isEmpty || !engine.recordCitations.isEmpty {
                         Button("Sources", systemImage: "doc.text.magnifyingglass") { navigation.showsSources.toggle() }
                             .accessibilityIdentifier("chat-evidence").help("Read the documents this conversation cites")
                             .disabled(chat.opening)
@@ -504,10 +495,7 @@ struct AskModelHeader: View {
         HStack(spacing: 6) {
             if let logoId = DesktopProviderMark.logoId(model.providerId),
                let mark = artwork.providerMark(logoId, dark: colorScheme == .dark) {
-                Image(nsImage: mark).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(
-                    width: 12,
-                    height: 12
-                )
+                Image(nsImage: mark).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 12, height: 12)
             } else {
                 Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold))
             }
@@ -614,8 +602,7 @@ struct DesktopChatScrollGeometry: Equatable, Sendable {
 /// Tells the transcript when the reader starts and stops scrolling it by hand: a trackpad or Magic Mouse gesture, or
 /// dragging the scroller. Placed inside the scroll view's content so it finds that scroll view and no other.
 ///
-/// It also keeps the end of the transcript in view while it grows. The transcript's document can reach its new height after SwiftUI has
-/// measured the content and scrolled to the
+/// It also keeps the end of the transcript in view while it grows. The transcript's document can reach its new height after SwiftUI has measured the content and scrolled to the
 /// end, and SwiftUI then reports nothing further, which leaves the newest text below the window. So while the reader
 /// follows the latest message, every change in the document's height scrolls the scroll view itself to its end.
 private struct AskLiveScroll: NSViewRepresentable {

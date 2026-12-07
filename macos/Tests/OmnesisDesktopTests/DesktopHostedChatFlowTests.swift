@@ -121,18 +121,14 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         stage = "closing conversation history"
         try DesktopAccessibilityDriver.press("chat-history", in: hosting)
         try await capture(window, name: "hosted-chat-complete")
-        requestedContentSize = window.contentLayoutRect.size
-        stage = "settling the fitted window before opening sources"
-        try await settlePresentation(.closed, in: hosting, window: window, name: "hosted-chat-sources-fitted-origin")
-        stage = "opening sources from the fitted window"
-        try await wait { (try? DesktopAccessibilityDriver.element("chat-evidence", in: hosting)) != nil }
-        try DesktopAccessibilityDriver.press("chat-evidence", in: hosting)
-        try await settlePresentation(.open, in: hosting, window: window, name: "hosted-chat-sources-fitted-open")
-        try await capture(window, name: "hosted-chat-sources-fitted-open")
-        try requirePresentation(.open, in: hosting, window: window, name: "hosted-chat-sources-fitted-open")
-        stage = "closing sources before choosing the minimum window"
-        try DesktopAccessibilityDriver.press("chat-sources-close", in: hosting)
-        try await settlePresentation(.closed, in: hosting, window: window, name: "hosted-chat-sources-fitted-closed")
+        // A wide window docks the cited sources beside the answer by themselves, as the portal does.
+        requestedContentSize = NSSize(width: 1200, height: 740)
+        hosting.frame = try NSRect(origin: .zero, size: XCTUnwrap(requestedContentSize))
+        window.setContentSize(hosting.frame.size)
+        stage = "docking the cited sources by themselves in a wide window"
+        try await settlePresentation(.docked, in: hosting, window: window, name: "hosted-chat-sources-docked")
+        try await capture(window, name: "hosted-chat-sources-docked")
+        try requirePresentation(.docked, in: hosting, window: window, name: "hosted-chat-sources-docked")
 
         // Select the documented minimum only while closed, never to repair an open inspector.
         requestedContentSize = NSSize(width: 860, height: 600)
@@ -251,7 +247,7 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         try await capture(window, name: "hosted-chat-cancelled")
     }
 
-    private enum PresentationPhase: String { case open, closed, document, documentDismissed }
+    private enum PresentationPhase: String { case open, closed, docked, document, documentDismissed }
     private struct PresentationObservation {
         let valid: Bool
         let frames: [NSRect]
@@ -300,6 +296,15 @@ final class DesktopHostedChatFlowTests: XCTestCase {
                 let frame = content.accessibilityFrame()
                 valid = valid && usable.insetBy(dx: -pixel, dy: -pixel).contains(NSPoint(x: frame.minX, y: frame.maxY))
                     && frame.minX >= usable.minX - pixel && frame.maxX <= usable.maxX + pixel
+            }
+        } else if phase == .docked {
+            // Docked sources stand beside the answer with no heading, close button or toolbar toggle.
+            requireInWindow("chat-document-fictional-document")
+            requireInWindow("chat-transcript")
+            for id in ["chat-sources-title", "chat-sources-close", "chat-evidence"] {
+                let present = elements.contains { $0.accessibilityIdentifier() == id }
+                controls[id] = ["present": present]
+                valid = valid && !present
             }
         } else {
             for id in sources {

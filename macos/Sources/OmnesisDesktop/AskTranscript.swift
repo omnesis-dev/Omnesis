@@ -11,7 +11,10 @@ import SwiftUI
 @MainActor @Observable
 final class AskNavigation {
     var document: AgentDocRef?
+    /// The sources the person opened in a window too narrow for them to dock by themselves.
     var showsSources = false
+    /// Whether the sources stand beside the conversation already, so nothing needs to open them.
+    var sourcesDocked = false
 }
 
 /// One question or one answer.
@@ -429,7 +432,7 @@ private struct AskAnswerFooter: View {
             Spacer(minLength: 0)
             if count > 0 {
                 let label = "\(count) citation\(count == 1 ? "" : "s")"
-                Button { navigation.showsSources = true } label: {
+                Button { if !navigation.sourcesDocked { navigation.showsSources = true } } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "quote.opening").font(.system(size: 9, weight: .semibold))
                         Text(label).font(.system(size: 11))

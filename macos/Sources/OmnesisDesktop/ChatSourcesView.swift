@@ -15,21 +15,25 @@ struct DesktopChatSourcesView: View {
     @Environment(AgentCoordinator.self) private var engine
     @Environment(DesktopSourceArtwork.self) private var artwork
     @Environment(AskNavigation.self) private var navigation
-    let close: () -> Void
+    /// Closes sources the person opened; docked sources have none, as on the portal.
+    let close: (() -> Void)?
 
     var body: some View {
         let events = AgentTimelineBuilder.buildUnifiedTimeline(
             byDoc: engine.trailAnnotations.byDoc, records: engine.recordCitations
         )
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Sources").font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                    .accessibilityIdentifier("chat-sources-title").accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Close sources", systemImage: "xmark", action: close).labelStyle(.iconOnly)
-                    .buttonStyle(DesktopButtonStyle(iconOnly: true)).help("Close sources")
-                    .accessibilityIdentifier("chat-sources-close")
-            }.padding(.horizontal, DesktopDesignTokens.Space.regular).padding(.vertical, DesktopDesignTokens.Space.small)
+            // Sources the person opened carry a heading and a close button; docked ones stand on their own.
+            if let close {
+                HStack {
+                    Text("Sources").font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                        .accessibilityIdentifier("chat-sources-title").accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("Close sources", systemImage: "xmark", action: close).labelStyle(.iconOnly)
+                        .buttonStyle(DesktopButtonStyle(iconOnly: true)).help("Close sources")
+                        .accessibilityIdentifier("chat-sources-close")
+                }.padding(.horizontal, DesktopDesignTokens.Space.regular).padding(.vertical, DesktopDesignTokens.Space.small)
+            }
             ScrollView {
                 if events.isEmpty {
                     Text("Documents an answer cites appear here.")
