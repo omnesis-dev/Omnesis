@@ -67,6 +67,17 @@ struct DesktopWaitingStep: View {
                     }.buttonStyle(DesktopButtonStyle()).controlSize(.large)
                 }
             }
+        } else if store.state.stopped == true {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                DesktopStatusCard(
+                    kind: .off,
+                    title: "Omnesis is stopped on this Mac",
+                    message: "Your phone, the browser extension and your assistants can’t reach your library until you start it. Nothing collects meanwhile."
+                ).accessibilityIdentifier("waiting-stopped-summary")
+                Button("Start Omnesis") { store.command("connect") }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                    .accessibilityIdentifier("waiting-stopped-start")
+            }
         } else if store.state.waitingForLocalLibrary {
             DesktopStatusCard(
                 kind: .working,

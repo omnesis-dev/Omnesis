@@ -91,6 +91,8 @@ export interface DesktopState {
   nearby?: "finding" | "ready" | "denied" | "unavailable";
   retired?: true;
   retirement?: Pick<DesktopRetirement, "mode" | "phase">;
+  /** The owner stopped the library on this Mac; it stays stopped until they start it. */
+  stopped?: true;
 }
 export type DesktopStateCommand = Exclude<
   DesktopProtocolRequest["command"],

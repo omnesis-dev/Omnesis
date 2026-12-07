@@ -90,7 +90,7 @@ struct DesktopOnboardingView: View {
         case .signIn: return DesktopSignInStep.title(policy: store.state.signup?.policy, intent: accountIntent)
         case .preparing: return "Preparing your library"
         case .waiting:
-            if store.state.retired == true { return "Omnesis is stopped" }
+            if store.state.retired == true || store.state.stopped == true { return "Omnesis is stopped" }
             return store.state.waitingForLocalLibrary ? "Starting your library" : "Looking for your library"
         case .verifying: return "Checking your library"
         case .error:

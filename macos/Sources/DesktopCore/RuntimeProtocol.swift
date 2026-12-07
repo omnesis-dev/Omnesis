@@ -31,6 +31,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let remoteRoute: DesktopServiceAdmission?
     /// Optional display evidence. Unknown future values cannot alter library authorization.
     public let nearby: String?
+    /// The owner stopped the library on this Mac; it stays stopped until they start it.
+    public let stopped: Bool?
 
     public struct Signup: Codable, Equatable, Sendable {
         public let policy: String?
@@ -62,7 +64,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         installationId: String? = nil,
         storageAdmission: DesktopServiceAdmission? = nil,
         remoteRoute: DesktopServiceAdmission? = nil,
-        nearby: String? = nil
+        nearby: String? = nil,
+        stopped: Bool? = nil
     ) {
         self.phase = phase
         self.mode = mode
@@ -78,6 +81,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.storageAdmission = storageAdmission
         self.remoteRoute = remoteRoute
         self.nearby = nearby
+        self.stopped = stopped
     }
 
     /// Opening a library requires verified protection for this Mac and its library home.
@@ -86,7 +90,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
     }
 
     public var statusLabel: String {
-        if retired == true { return "Omnesis is stopped" }
+        if retired == true || stopped == true { return "Omnesis is stopped" }
         return switch phase {
         case .welcome: "Welcome to Omnesis"
         case .accountRequired: "Connect your Omnesis account"

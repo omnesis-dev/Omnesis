@@ -105,6 +105,26 @@ final class DesktopOnboardingUXTests: XCTestCase {
         }
     }
 
+    func testAStoppedLibraryOffersStartAndSaysWhatCannotReachIt() async throws {
+        let store = try store(#"{"phase":"waiting","mode":"home","stopped":true,"message":"Omnesis is stopped on this Mac."}"#)
+        XCTAssertFalse(store.state.waitingForLocalLibrary, "A stopped library is not starting")
+        XCTAssertEqual(store.state.statusLabel, "Omnesis is stopped")
+        try await render(DesktopOnboardingView().environment(store), "waiting-stopped") { view in
+            XCTAssertEqual(try self.title(in: view), "Omnesis is stopped")
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("waiting-stopped-summary", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("browser extension", in: view))
+            XCTAssertEqual(try self.buttons(in: view), ["Start Omnesis"])
+        }
+    }
+
+    func testStoppingSaysWhatStopsWorkingAndHowItComesBack() {
+        let home = DesktopGeneralSettingsView.stopExplanation(home: true)
+        for part in ["phone", "browser extension", "assistants", "Start Omnesis", "open Omnesis again"] {
+            XCTAssertTrue(home.contains(part), "The confirmation names \(part)")
+        }
+        XCTAssertTrue(DesktopGeneralSettingsView.stopExplanation(home: false).contains("open Omnesis again"))
+    }
+
     func testMissingTermsExplainsInPlainWordsAndDisablesConsentWithoutARetryButton() async throws {
         let store = try store(#"{"phase":"accountRequired","signup":{"policy":"invite"}}"#)
         var appearances = 0

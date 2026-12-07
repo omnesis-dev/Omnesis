@@ -573,6 +573,47 @@ test("stopping reports success only after owned daemon acknowledgement and close
   expect(f.transport.close).toHaveBeenCalledOnce();
 });
 
+test("a home library the owner stopped stays stopped until they start it", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  expect(await f.run("stop")).toEqual({
+    phase: "waiting",
+    mode: "home",
+    stopped: true,
+    message: "Omnesis is stopped on this Mac.",
+  });
+  f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
+  f.deps.request.mockClear();
+  // Later status checks neither probe nor start the stopped library.
+  expect(await f.run("status")).toMatchObject({ stopped: true });
+  expect(await f.run("status")).toMatchObject({ stopped: true });
+  expect(f.deps.request).not.toHaveBeenCalled();
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+});
+
+test("Start brings a stopped home library back", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  await f.run("status");
+  await f.run("stop");
+  expect(await f.run("connect")).toMatchObject({ phase: "ready" });
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+  const state = await f.run("status");
+  expect(state).toMatchObject({ phase: "ready" });
+  expect((state as { stopped?: true }).stopped).toBeUndefined();
+});
+
+test("opening the app starts a home library that is not running, once", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
+  expect(await f.run("status")).toMatchObject({ phase: "waiting", mode: "home" });
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+  await f.run("status");
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+});
+
 test("home reconnect resumes its owned runtime without linking an already connected account again", async () => {
   const f = fixture("home");
   f.setLinked(true);

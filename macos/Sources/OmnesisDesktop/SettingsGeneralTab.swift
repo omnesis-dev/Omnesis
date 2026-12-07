@@ -95,8 +95,8 @@ struct DesktopGeneralSettingsView: View {
             DesktopSection(title: "Maintenance") {
                 DesktopRowGroup {
                     DesktopSettingsRow(
-                        title: "Stop Omnesis",
-                        detail: home ? "Your other devices can’t reach your library until it starts again." : "Collection pauses until you open Omnesis again.",
+                        title: "Stop Omnesis on this Mac",
+                        detail: home ? "Your other devices can’t reach your library until you start it again." : "Collection pauses until you open Omnesis again.",
                         symbol: "stop.circle"
                     ) {
                         Button("Stop…") { confirmingStop = true }.disabled(store.busy).accessibilityIdentifier("settings-stop")
@@ -129,8 +129,15 @@ struct DesktopGeneralSettingsView: View {
         .confirmationDialog("Stop Omnesis on this Mac?", isPresented: $confirmingStop) {
             Button("Stop Omnesis", role: .destructive) { store.command("stop") }
         } message: {
-            Text("Your information stays on this Mac. Omnesis starts again when you open it.")
+            Text(Self.stopExplanation(home: home))
         }
+    }
+
+    /// What stops working, said before the owner stops Omnesis, and how it comes back.
+    static func stopExplanation(home: Bool) -> String {
+        home
+            ? "Your phone, the browser extension and your assistants can’t reach your library, and nothing is collected, until you start it again. Your information stays on this Mac. To start it, choose Start Omnesis in this window or open Omnesis again."
+            : "Nothing is collected on this Mac until you open Omnesis again. Your library and its information are not affected."
     }
 
     // MARK: Library
