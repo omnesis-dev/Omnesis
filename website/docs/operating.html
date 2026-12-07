@@ -201,6 +201,17 @@
           does not grant a permission or prove that macOS attributed it to the expected app.
         </p>
 
+        <p>
+          The portal and the CLI stay available on the Mac that stores the library, for anything the
+          app does not cover. They refuse only the changes that would break the app, and say
+          <em>Managed by the Omnesis app on this Mac — change it there</em>: revoking or forgetting
+          the app's own device or this Mac's collector, or deleting their credentials; unlinking the
+          Omnesis account, starting over or turning the relay off; and updating, stopping or
+          removing the installation with <code>omnesis update</code>,
+          <code>omnesis service</code> or <code>omnesis uninstall</code>. Renaming those devices,
+          other devices, sources, models, Tailscale and configuration settings stay editable.
+        </p>
+
         <h2 id="services">Services</h2>
         <p>
           If the gateway runs on a Mac, also configure its
