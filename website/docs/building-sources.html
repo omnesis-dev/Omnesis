@@ -283,6 +283,13 @@
           corpus resolves to its document; without them, those links are dropped.
         </p>
         <p>
+          A source most people have can declare <code>catalogRank</code>, a positive integer that
+          places it among the first suggestions when someone adds a source: 1 comes first, ranked
+          sources come before unranked ones, and unranked sources follow by name. Ranks are distinct
+          across the providers in this repository. The rank orders suggestions only; it never hides
+          or enables a source.
+        </p>
+        <p>
           Declare settings with <code>config.object()</code>: string, path, number, boolean, select,
           secret, and list fields produce both the form and the typed value passed to
           <code>create()</code>. Defaults must match their field types. Required whitespace is

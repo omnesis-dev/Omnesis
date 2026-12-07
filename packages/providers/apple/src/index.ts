@@ -245,6 +245,7 @@ export default defineProvider<AppleContext>({
         appleFileReadAccess(NOTES_DB_PATH)({ signal }),
       ),
       name: "Apple Notes",
+      catalogRank: 1,
       description: "Notes from Apple Notes app",
       unitName: "notes",
       contract: {
@@ -281,6 +282,7 @@ export default defineProvider<AppleContext>({
         probeAppleStoresReadAccess(REMINDERS_DIR, "reminders", signal),
       ),
       name: "Apple Reminders",
+      catalogRank: 7,
       description: "Tasks and reminders from Apple Reminders",
       unitName: "reminders",
       contract: {
@@ -370,6 +372,7 @@ export default defineProvider<AppleContext>({
         appleFileReadAccess(IMESSAGE_DB_PATH)({ signal }),
       ),
       name: "Apple iMessage",
+      catalogRank: 4,
       description: "Messages from iMessage",
       unitName: "messages",
       // Voice clips are transcribed inline into the conversation rather than
@@ -445,6 +448,7 @@ export default defineProvider<AppleContext>({
       // logical person.
       multiDevice: { mode: "exclusive" },
       name: "Apple Contacts",
+      catalogRank: 3,
       description: "Contacts from Apple Contacts app",
       unitName: "contacts",
       contract: {
@@ -489,6 +493,7 @@ export default defineProvider<AppleContext>({
       // Keep this exclusive until the provider owns a stable cross-host key.
       multiDevice: { mode: "exclusive" },
       name: "Apple Calendar",
+      catalogRank: 2,
       description: "Events from Apple Calendar app",
       unitName: "events",
       contract: {
@@ -531,6 +536,7 @@ export default defineProvider<AppleContext>({
         appleFileReadAccess(CALL_LOG_DB_PATH)({ signal }),
       ),
       name: "Apple Call Log",
+      catalogRank: 15,
       description: "Phone and FaceTime calls (macOS iCloud call-history sync)",
       unitName: "calls",
       contract: {

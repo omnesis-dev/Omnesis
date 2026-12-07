@@ -189,7 +189,8 @@ through the registry. Verify:
 - `name`, `description`, `unitName` (plural noun: "emails", "workouts")
   are set on every source entry. `primaryCount` is set when the source emits
   both documents and analytics rows, or the headline count shows the wrong
-  plane.
+  plane. `catalogRank` is set only for a source most people have; it must not
+  repeat another provider's rank.
 - `experimental: true` until the source has run against real data for long
   enough to trust; the collector then hides it from the add-source picker
   unless `OMNESIS_EXPERIMENTAL=1`. An experimental source is documented on
