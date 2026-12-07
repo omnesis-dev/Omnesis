@@ -79,8 +79,9 @@ const children = [];
  * exiting with `status`. With `hang` it prints nothing more and never exits on
  * its own. A fake JDK's `jcmd -l` lists those three, a JVM that is not part of
  * the build (this test's own process, named like a Gradle daemon) and jcmd
- * itself; it records each call and creates `dumped` when asked for a thread
- * dump. The build daemon has a log under GRADLE_USER_HOME.
+ * itself; it records each call and creates `dumped` once it has dumped the
+ * test executor, the last JVM a quiet-period report reaches. The build daemon
+ * has a log under GRADLE_USER_HOME.
  */
 function run({ status = 0, quiet = false, hang = false, env = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-ci-gradlew-"));
@@ -104,14 +105,14 @@ if [ "$1" = "-l" ]; then
   echo "${process.pid} org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.11.1"
   echo "4244 jdk.jcmd/sun.tools.jcmd.JCmd -l"
 else
-  if [ "$1" = "$executor" ]; then cat "${testDump}"; else cat "${dump}"; fi
-  touch "${dumped}"
+  if [ "$1" = "$executor" ]; then cat "${testDump}"; touch "${dumped}"; else cat "${dump}"; fi
 fi`,
   );
-  // The fake build goes quiet until the script has reported it, then
-  // finishes. The bound only keeps a broken script from hanging the test.
+  // The fake build goes quiet until the script has reported it, then gives
+  // the report a second to finish printing and finishes. The bound only keeps
+  // a broken script from hanging the test.
   const wait = quiet
-    ? `i=0; while [ ! -e "${dumped}" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done`
+    ? `i=0; while [ ! -e "${dumped}" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done; sleep 1`
     : "";
   // A hung build: bounded only so that a broken script cannot hang the test.
   const hung = hang ? "i=0; while [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done" : "";
