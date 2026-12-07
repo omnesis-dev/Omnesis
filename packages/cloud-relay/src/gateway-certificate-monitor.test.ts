@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, readdir, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { GatewayCertificateMonitor } from "./gateway-certificate-monitor.js";
+import { gatewayCredentialOptions } from "./gateway-secret-storage.js";
 import * as credentials from "./google-credentials.js";
 import type { CertificateMonitorOptions, CertificateMonitorStatus } from "./certificate-monitor.js";
 let directory: string;
@@ -524,6 +525,51 @@ test("a record not yet seen is not drift: a resolver may serve its cached absenc
   await moved.monitor.checkCaa();
   expect(moved.drift).not.toHaveBeenCalled();
   await moved.monitor.close();
+});
+
+test("a record seen again keeps its first observation instead of rewriting it", async () => {
+  const observed = join(directory, "cloud-relay/caa-observed.json");
+  const { monitor } = caaMonitor(() => BOUND);
+  await monitor.checkCaa();
+  const first = await stat(observed);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await monitor.checkCaa();
+  expect((await stat(observed)).mtimeMs).toBe(first.mtimeMs);
+  await monitor.close();
+});
+
+test("only an observation of this name and account, in the expected shape, makes an absence drift", async () => {
+  const observed = join(directory, "cloud-relay/caa-observed.json");
+  const options = gatewayCredentialOptions(directory, {
+    OMNESIS_CLOUD_RELAY_CERTIFICATE_MONITOR_ENABLED: "1",
+  });
+  // An observation of another name says nothing about this one.
+  await credentials.savePrivateJson(
+    observed,
+    { version: 1, hostname: "other.example.test", accountUri: ACCOUNT },
+    options,
+  );
+  const otherName = caaMonitor(() => []);
+  await otherName.monitor.checkCaa();
+  expect(otherName.drift).not.toHaveBeenCalled();
+  await otherName.monitor.close();
+  // Nor does a file in an unknown shape.
+  await credentials.savePrivateJson(
+    observed,
+    { version: 2, hostname: "gateway.example.test" },
+    options,
+  );
+  const unknown = caaMonitor(() => []);
+  await unknown.monitor.checkCaa();
+  expect(unknown.drift).not.toHaveBeenCalled();
+  await unknown.monitor.close();
+  // An observation that cannot be read is no evidence either: the check fails and runs again later.
+  await rm(observed, { force: true });
+  await mkdir(observed, { recursive: true });
+  const unreadable = caaMonitor(() => []);
+  await expect(unreadable.monitor.checkCaa()).resolves.toBeUndefined();
+  expect(unreadable.drift).not.toHaveBeenCalled();
+  await unreadable.monitor.close();
 });
 
 test("the CAA check runs at the monitor's interval only while the monitor runs", async () => {
