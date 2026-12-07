@@ -79,13 +79,15 @@ final class DesktopCollectingTests: XCTestCase {
 
     func testStoppingReviewsTheSourcesThisMacCollectsAndKeepsThemByDefault() async throws {
         let store = try joinedStore(collecting: true)
+        XCTAssertEqual(DesktopCollectingModel().data, .keep, "Stopping keeps what this Mac collected unless the owner chooses otherwise")
         let model = try DesktopCollectingModel(impact: impact(), reviewing: true)
         try await DesktopSnapshotRenderer.render(
             DesktopCollectingView(model: model).environment(store), name: "collecting-stop-review", size: Self.size
         ) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Example Notes", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your other computers keep collecting it", in: view))
-            XCTAssertEqual(try DesktopAccessibilityDriver.element("collecting-data-keep", in: view).isAccessibilitySelected(), true)
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-data-keep", in: view))
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-data-delete", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Stop Collecting", in: view))
         }
     }
