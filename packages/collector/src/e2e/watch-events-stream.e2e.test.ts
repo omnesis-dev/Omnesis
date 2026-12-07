@@ -27,7 +27,7 @@
 
 import "./synth-env.js";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
 import {
   promptTextOf,
@@ -70,8 +70,14 @@ function compiledWatch(name: string): Record<string, unknown> {
   };
 }
 
-/** A question the replay agent answers with a reference the scripted reviewer holds for the owner. */
-const HELD_QUESTION = "What is the studio membership reference?";
+/**
+ * A question the replay agent answers with a reference the scripted reviewer
+ * holds for the owner. It names the default universe's
+ * `privacy-member-reference` trigger, which is what makes the replay agent
+ * answer it with the reference; any other wording gets the replay agent's
+ * no-match reply, which the reviewer allows.
+ */
+const HELD_QUESTION = "What is the Northstar Club member reference?";
 const HELD_REFERENCE = "NS-4827-ALPHA";
 
 const ASK_VERDICT = {
@@ -607,6 +613,23 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     );
   }, 300_000);
 
+  // Each test leaves no stream open behind it, failed or not, so a test that
+  // needs the app away never inherits one: dropped here, and waited for until
+  // the gateway itself reads the watch's app as gone.
+  afterEach(async () => {
+    const open = streams.splice(0);
+    for (const stream of open) stream.drop();
+    await Promise.allSettled(open.map((stream) => stream.ended));
+    if (watchId === "" || open.length === 0) return;
+    const firing = (await firings()).find((f) => f.subscriptionId !== undefined);
+    if (!firing) return;
+    await waitFor(
+      "the gateway to see every stream closed",
+      async () => ((await ownerReads(firing)).page?.streamOpen === false ? true : undefined),
+      30_000,
+    );
+  }, 60_000);
+
   afterAll(async () => {
     for (const stream of streams) stream.drop();
     if (connection) {
@@ -951,7 +974,16 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
         async () => {
           const { reply } = await callTool("get_answer_status", { taskId: held.taskId });
           const status = reply.result?.["structuredContent"] as typeof held;
-          return status.status === "approval_required" ? status : undefined;
+          if (status.status === "approval_required") return status;
+          // Settled without the owner: it will never be held, so say how it settled.
+          if (
+            ["released", "released_with_reductions", "denied", "failed", "expired"].includes(
+              status.status,
+            )
+          ) {
+            throw new Error(`the answer settled as ${status.status}: ${JSON.stringify(status)}`);
+          }
+          return undefined;
         },
         120_000,
       );

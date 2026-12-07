@@ -45,11 +45,21 @@ public struct WatchInstructionsChange: Equatable, Sendable {
     /// the instructions altogether.
     public let proposed: PrivacyWatchInstructions?
     public let requestedAt: Date?
+    /// Approving will ask for the owner's passkey: the gateway says so for
+    /// this request. Absent (an older gateway) reads as false; the gateway's
+    /// own 428 still asks when it must.
+    public let stepUpRequired: Bool
 
-    public init(id: String, proposed: PrivacyWatchInstructions?, requestedAt: Date?) {
+    public init(
+        id: String,
+        proposed: PrivacyWatchInstructions?,
+        requestedAt: Date?,
+        stepUpRequired: Bool = false
+    ) {
         self.id = id
         self.proposed = proposed
         self.requestedAt = requestedAt
+        self.stepUpRequired = stepUpRequired
     }
 }
 
@@ -70,7 +80,7 @@ public struct WatchInstructionsState: Decodable, Equatable, Sendable {
     }
 
     private enum ChangeKeys: String, CodingKey {
-        case id, requestedAt
+        case id, requestedAt, stepUpRequired
     }
 
     /// The current version sits at the top level beside `change`. A change
@@ -93,7 +103,8 @@ public struct WatchInstructionsState: Decodable, Equatable, Sendable {
         change = WatchInstructionsChange(
             id: id,
             proposed: proposed?.saysSomething == true ? proposed : nil,
-            requestedAt: requestedAt
+            requestedAt: requestedAt,
+            stepUpRequired: (try? keys.decodeIfPresent(Bool.self, forKey: .stepUpRequired)) ?? false
         )
     }
 }
@@ -135,6 +146,14 @@ public struct WatchPendingDecisions: Decodable, Equatable, Sendable {
     }
 }
 
+/// Whether a gateway with these capabilities takes this app's decision on an
+/// instruction change; nil is a status not read yet, which offers the two
+/// answers: a gateway that decides only in its portal refuses the decision
+/// with a plain 403, and the card then turns read-only.
+func gatewayTakesWatchInstructionsDecision(_ capabilities: GatewayCapabilities?) -> Bool {
+    capabilities?.supportsWatchInstructionsDecide ?? true
+}
+
 /// A plain 403: the gateway takes this decision only from its portal (one that
 /// predates the app's decision). A passkey refusal is a 403 too, and reads as a
 /// step-up error instead (`StepUpRefusal.forbidden`), so it is not this.
@@ -144,10 +163,11 @@ func watchInstructionsDecidedOnlyInPortal(_ error: Error) -> Bool {
 }
 
 /// The watch's page in the gateway's portal, where a gateway that takes the
-/// decision only there decides it. The device token rides as a `token` query
-/// item for one-click sign-in, as Manage notes does; the portal strips it on
-/// arrival.
-public func watchPortalURL(baseURL: URL, token: String, watchId: String) -> URL? {
+/// decision only there decides it. The address carries no credential: the
+/// app's device token is long-lived and administers the gateway, and a link
+/// opened in a browser lands in its history and may be shared. The owner signs
+/// in to the portal as they normally do.
+public func watchPortalURL(baseURL: URL, watchId: String) -> URL? {
     var segment = CharacterSet.urlPathAllowed
     segment.remove("/")
     guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
@@ -157,10 +177,7 @@ public func watchPortalURL(baseURL: URL, token: String, watchId: String) -> URL?
         ? String(components.percentEncodedPath.dropLast())
         : components.percentEncodedPath
     components.percentEncodedPath = "\(base)/portal/watches/\(id)"
-    components.queryItems = [URLQueryItem(name: "token", value: token)]
-    // `URLComponents` leaves `+` unescaped in a query value, where it would
-    // form-decode to a space; tokens are opaque and may hold one.
-    components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    components.query = nil
     components.fragment = nil
     return components.url
 }
@@ -177,27 +194,29 @@ extension WatchesClient {
     /// `GET /admin/watch/watches/:id/instructions` — what the watch says to do
     /// when it fires, and a change waiting for the owner. 404 (`notFound`) for
     /// a watch no connected app keeps, and on a gateway without the surface.
+    /// The read says this app runs the passkey step-up, so the change's
+    /// `stepUpRequired` answers for the approval this app would send.
     public func fetchInstructions(watchId: String) async throws -> WatchInstructionsState {
         let path = "/admin/watch/watches/\(percentEncode(watchId))/instructions"
-        let (data, _) = try await dispatch(method: "GET", path: path)
+        let (data, _) = try await dispatch(method: "GET", path: path, headers: PrivacyClient.appStepUpHeaders)
         return try decodeOrThrow(WatchInstructionsState.self, from: data)
     }
 
     /// `POST /admin/watch/watches/:id/instructions/decide` — approve the change
     /// or keep the current instructions, naming the change the owner read.
     ///
-    /// Approving loosens what a firing tells the agent, so a gateway with a
-    /// confirmed passkey asks for it first (428 `STEP_UP_REQUIRED`), and asks
-    /// an app only when it says it can confirm (`X-Omnesis-App-Step-Up`).
-    /// `stepUp` says so and runs the confirmation on the gateway's page; pass
-    /// it only where the gateway advertises `watchApprovalStepUp`. Keeping
-    /// never asks. A 404 means the change no longer waits: the agent asked for
-    /// another, or it was decided elsewhere.
+    /// Approving loosens what a firing tells the agent, so a gateway that
+    /// requires a step-up for this request asks for the owner's passkey first
+    /// (428 `STEP_UP_REQUIRED`), whatever the app says; an approval therefore
+    /// always says this app confirms (`X-Omnesis-App-Step-Up`) and runs
+    /// `stepUp` on the gateway's page when asked. Keeping never asks. A 404
+    /// means the change no longer waits: the agent asked for another, or it was
+    /// decided elsewhere.
     public func decideInstructions(
         watchId: String,
         changeId: String,
         decision: WatchInstructionsDecision,
-        stepUp: GatewayStepUp.Confirm? = nil
+        stepUp: @escaping GatewayStepUp.Confirm
     ) async throws
         -> WatchInstructionsState {
         struct Body: Encodable {

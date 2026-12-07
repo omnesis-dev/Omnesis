@@ -380,11 +380,12 @@ class SessionManager @Inject constructor(
     val watchApprovalStepUp: StateFlow<Boolean> = _watchApprovalStepUp.asStateFlow()
 
     /**
-     * Whether this app may decide a change an agent asked for to a watch's instructions. A gateway
-     * without it takes that decision only in its portal, so the app shows the change read-only.
+     * Whether the gateway's status says it takes this app's decision on a change an agent asked for
+     * to a watch's instructions; null until a status has been read. A gateway without it takes
+     * that decision only in its portal, so the app shows the change read-only.
      */
-    private val _watchInstructionsDecide = MutableStateFlow(false)
-    val watchInstructionsDecide: StateFlow<Boolean> = _watchInstructionsDecide.asStateFlow()
+    private val _watchInstructionsDecide = MutableStateFlow<Boolean?>(null)
+    val watchInstructionsDecide: StateFlow<Boolean?> = _watchInstructionsDecide.asStateFlow()
     @Volatile private var tailscaleJoinNotified = false
 
     /** A `tailscale-join` notification was opened: only a gateway with its own Tailscale device sends one. */
@@ -622,7 +623,7 @@ class SessionManager @Inject constructor(
         tailscaleJoinNotified = false
         _tailscaleEmbed.value = false
         _watchApprovalStepUp.value = false
-        _watchInstructionsDecide.value = false
+        _watchInstructionsDecide.value = null
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
         _taskConversationsAvailable.value = false

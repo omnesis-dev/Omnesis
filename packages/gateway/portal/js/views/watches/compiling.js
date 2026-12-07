@@ -48,6 +48,12 @@ import { WatchInstructionsVersion, watchInstructionsSaySomething } from "./watch
 const POLL_MS = 3_000;
 
 /**
+ * How many transcript entries the page keeps, as the gateway does: the first
+ * (the request) and the newest after it.
+ */
+export const MAX_COMPILE_ENTRIES = 400;
+
+/**
  * The compiling (or just refused) watch a detail read returned, or null for
  * any other answer. Only a gateway that serves compiling watches answers this
  * way; every other watch is an installed one.
@@ -90,7 +96,8 @@ export async function findCompilingRequest(id) {
 /**
  * The transcript with one entry put in place: a growing reply is re-sent
  * under the same `seq` with longer text, so an entry replaces the one with its
- * sequence rather than being appended twice.
+ * sequence rather than being appended twice. Past `MAX_COMPILE_ENTRIES` the
+ * oldest entries after the first are dropped, as the gateway drops them.
  */
 export function upsertCompileEntry(entries, entry) {
   if (!Number.isFinite(entry?.seq)) return entries;
@@ -102,7 +109,9 @@ export function upsertCompileEntry(entries, entry) {
   }
   const next = [...entries, entry];
   if (next.length > 1 && next[next.length - 2].seq > entry.seq) next.sort((a, b) => a.seq - b.seq);
-  return next;
+  return next.length > MAX_COMPILE_ENTRIES
+    ? [next[0], ...next.slice(next.length - MAX_COMPILE_ENTRIES + 1)]
+    : next;
 }
 
 /**
@@ -162,7 +171,14 @@ export function useCompileTranscript(watchId, enabled) {
       });
       source.addEventListener("entry", (event) => {
         const entry = parse(event);
-        if (live && entry) setState((current) => ({ ...current, mode: "live", entries: upsertCompileEntry(current.entries, entry) }));
+        if (!live || !entry) return;
+        setState((current) => {
+          const entries = upsertCompileEntry(current.entries, entry);
+          // An entry that grew the transcript yet left it no longer dropped one.
+          const dropped = entries.length === current.entries.length
+            && !current.entries.some((existing) => existing.seq === entry.seq);
+          return { ...current, mode: "live", entries, truncated: current.truncated || dropped };
+        });
       });
       source.addEventListener("done", (event) => {
         const done = parse(event) ?? {};
@@ -283,9 +299,16 @@ export function CompilingWatchView({ watch, transcript = null, transcriptAvailab
   const agent = externalAgentConnectionName(caller) ?? externalAgentNarrativeName(caller);
   const refused = watch.status === "refused";
   const title = compilingWatchTitle(watch);
-  const addedAt = watchInstant(watch.addedAt) ?? (Number.isFinite(watch.compile?.startedAt) ? watch.compile.startedAt : null);
+  const addedAt = watchInstant(watch.addedAt)
+    ?? (Number.isFinite(watch.addedAt) ? watch.addedAt : null)
+    ?? (Number.isFinite(watch.compile?.startedAt) ? watch.compile.startedAt : null);
   const instructions = { instructions: watch.instructions ?? null, prefer: watch.prefer ?? null };
   const entries = transcript?.entries ?? [];
+  // The title already says the request when it has no label; the section
+  // says only what the title does not.
+  const conditionBeyondTitle = Boolean(watch.condition) && watch.condition !== title;
+  const hasInstructions = watchInstructionsSaySomething(instructions);
+  const askedMore = conditionBeyondTitle || Boolean(watch.purpose) || hasInstructions;
   return html`<div class="privacy-conversation-detail privacy-subscription-detail watch-compiling">
     <header class="privacy-detail-header watch-detail-header">
       <div>
@@ -308,21 +331,23 @@ export function CompilingWatchView({ watch, transcript = null, transcriptAvailab
     ${refused && watch.refusedReason
       ? html`<div class="privacy-banner warning" role="alert">${watch.refusedReason}</div>`
       : null}
-    <section class="watch-compiling-part" aria-labelledby="watch-compiling-asked">
-      <h2 id="watch-compiling-asked">${t("content.watches.compiling.askedHeading")}</h2>
-      ${watch.condition && watch.condition !== title
-        ? html`<p class="watch-compiling-request">${watch.condition}</p>`
-        : null}
-      ${watch.purpose ? html`<p class="watch-compiling-note">${t("content.watches.compiling.purpose", { purpose: watch.purpose })}</p>` : null}
-      ${watchInstructionsSaySomething(instructions)
-        ? html`<div class="watch-compiling-instructions">
-            <h3>${t("watches.settings.instructions")}</h3>
-            <${WatchInstructionsVersion} version=${instructions} />
-          </div>`
-        : null}
-    </section>
+    ${askedMore
+      ? html`<section class="watch-compiling-part" aria-labelledby="watch-compiling-asked">
+          <h2 id="watch-compiling-asked">${t("content.watches.compiling.askedHeading")}</h2>
+          ${conditionBeyondTitle ? html`<p class="watch-compiling-request">${watch.condition}</p>` : null}
+          ${watch.purpose ? html`<p class="watch-compiling-note">${t("content.watches.compiling.purpose", { purpose: watch.purpose })}</p>` : null}
+          ${hasInstructions
+            ? html`<div class="watch-compiling-instructions">
+                <h3>${t("watches.settings.instructions")}</h3>
+                <${WatchInstructionsVersion} version=${instructions} />
+              </div>`
+            : null}
+        </section>`
+      : null}
     <section class="watch-compiling-part" aria-labelledby="watch-compiling-transcript">
-      <h2 id="watch-compiling-transcript">${t("content.watches.compiling.transcriptHeading")}</h2>
+      <h2 id="watch-compiling-transcript">${refused
+        ? t("content.watches.compiling.transcriptHeadingRefused")
+        : t("content.watches.compiling.transcriptHeading")}</h2>
       ${!transcriptAvailable || transcript?.mode === "unavailable"
         ? html`<p class="watch-compiling-note">${refused
             ? t("content.watches.compiling.noTranscriptRefused")
@@ -349,7 +374,10 @@ export function CompilingWatchRoute({ watch: initial, onSettled, onGone }) {
   // A request an older gateway names by its request id only is never a watch
   // this page can read; it is followed through the list of requests.
   const readable = initial.requestId === undefined || initial.id !== initial.requestId;
-  const transcript = useCompileTranscript(watch.id, supported === true && readable && watch.status === "compiling");
+  // The transcript is followed whatever the watch's status: a compile that
+  // ends refused keeps the transcript it showed, and a refused watch opened
+  // later reads the one the gateway still holds.
+  const transcript = useCompileTranscript(watch.id, supported === true && readable);
   const settling = useRef(false);
 
   useEffect(() => setWatch(initial), [initial]);

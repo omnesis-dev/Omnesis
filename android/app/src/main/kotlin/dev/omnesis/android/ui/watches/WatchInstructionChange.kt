@@ -60,7 +60,10 @@ import java.time.Instant
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /*
@@ -153,13 +156,25 @@ internal fun watchInstructionsDecidedOnlyInPortal(error: Throwable): Boolean =
     error is GatewayException.Forbidden && stepUpRefusal(error) == null
 
 /**
- * The watch's page in the gateway's portal. The device token rides as a `token` query item for
- * one-click sign-in, as Manage notes does; the portal strips it on arrival.
+ * The watch's page in the gateway's portal. The address carries no credential: the app's device
+ * token is long-lived and administers the gateway, and a link opened in a browser lands in its
+ * history and may be shared. The owner signs in to the portal as they normally do.
  */
-internal fun watchPortalUrl(baseUrl: String, token: String, watchId: String): String {
-    fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
-    return "${baseUrl.trimEnd('/')}/portal/watches/${encode(watchId)}?token=${URLEncoder.encode(token, "UTF-8")}"
+internal fun watchPortalUrl(baseUrl: String, watchId: String): String {
+    val encoded = URLEncoder.encode(watchId, "UTF-8").replace("+", "%20")
+    return "${baseUrl.substringBefore('?').substringBefore('#').trimEnd('/')}/portal/watches/$encoded"
 }
+
+/**
+ * Whether a gateway whose status says [capability] takes this app's decision; null is a status
+ * not read yet, which offers the two answers: a gateway that decides only in its portal refuses the
+ * decision with a plain 403, and the card then turns read-only.
+ */
+internal fun watchInstructionsDecidable(capability: Boolean?): Boolean = capability ?: true
+
+/** What the card says when the change it showed no longer waits (the same words on iOS). */
+internal const val WATCH_INSTRUCTIONS_ALREADY_DECIDED = "This change was already decided."
+internal const val WATCH_INSTRUCTIONS_SUPERSEDED = "The agent asked for another change since. This is what waits now."
 
 /** What a gateway that decides only in its portal says in place of the two answers. */
 internal const val WATCH_INSTRUCTIONS_PORTAL_ONLY =
@@ -185,8 +200,15 @@ class WatchInstructionChangeViewModel @Inject constructor(
     private val resolutionBus: PrivacySubscriptionResolutionBus,
 ) : ViewModel() {
     private val watchId: String = checkNotNull(savedStateHandle["watchId"])
+
+    /** The card as read and decided here; its `decidable` is false once the portal-only 403 came. */
     private val _state = MutableStateFlow<WatchInstructionChangeUi?>(null)
-    val state = _state.asStateFlow()
+
+    /** The card as shown: a status that arrives after the page opened updates it. */
+    val state: StateFlow<WatchInstructionChangeUi?> =
+        combine(_state, session.watchInstructionsDecide) { ui, capability ->
+            ui?.copy(decidable = ui.decidable && watchInstructionsDecidable(capability))
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private var generation = 0L
 
     init {
@@ -210,37 +232,27 @@ class WatchInstructionChangeViewModel @Inject constructor(
             }
             if (current != generation) return@launch
             val portalUrl = runCatching { session.requireSession().pairing }.getOrNull()
-                ?.let { watchPortalUrl(it.url, it.token, watchId) }
-            _state.value = (_state.value ?: WatchInstructionChangeUi(loaded))
-                .copy(state = loaded, decidable = session.watchInstructionsDecide.value, portalUrl = portalUrl)
-            if (loaded.change == null || !session.watchInstructionsDecide.value || !session.watchApprovalStepUp.value) {
-                return@launch
-            }
-            val required = try {
-                gateway.admin.privacySubscriptionApprovals(limit = 1, appStepUp = true).stepUpRequired
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                false
-            }
-            if (current == generation) _state.value = _state.value?.copy(stepUpRequired = required == true)
+                ?.let { watchPortalUrl(it.url, watchId) }
+            _state.value = (_state.value ?: WatchInstructionChangeUi(loaded)).copy(
+                state = loaded,
+                stepUpRequired = loaded.change?.stepUpRequired ?: false,
+                portalUrl = portalUrl,
+            )
         }
     }
 
     fun decide(decision: WatchInstructionsDecision) {
+        if (state.value?.decidable != true) return
         val ui = _state.value ?: return
         val change = ui.state.change ?: return
-        if (ui.deciding != null || !ui.decidable) return
+        if (ui.deciding != null) return
         val gateway = session.session ?: return
         ++generation
-        // Where the gateway guards watch decisions for apps that can confirm, this app says so and
-        // answers its passkey request on the gateway's page.
-        val confirm = if (session.watchApprovalStepUp.value) stepUpBrowser::confirm else null
         _state.value = ui.copy(deciding = decision, message = null, decided = null)
         viewModelScope.launch {
             val outcome = decideWatchInstructionsAndReconcile(
                 changeId = change.id,
-                decide = { gateway.watches.decideInstructions(watchId, change.id, decision, confirm) },
+                decide = { gateway.watches.decideInstructions(watchId, change.id, decision, stepUpBrowser::confirm) },
                 reload = { gateway.watches.instructions(watchId) },
             )
             val latest = _state.value ?: ui
@@ -254,11 +266,12 @@ class WatchInstructionChangeViewModel @Inject constructor(
                     val state = outcome.latest ?: latest.state
                     latest.copy(
                         state = state,
+                        stepUpRequired = state.change?.stepUpRequired ?: latest.stepUpRequired,
                         deciding = null,
                         message = if (state.change == null) {
-                            "This change was already decided."
+                            WATCH_INSTRUCTIONS_ALREADY_DECIDED
                         } else {
-                            "The agent asked for another change since. This is what waits now."
+                            WATCH_INSTRUCTIONS_SUPERSEDED
                         },
                     )
                 }

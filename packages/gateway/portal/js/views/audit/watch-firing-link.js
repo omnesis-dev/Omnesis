@@ -13,7 +13,7 @@ import { useEffect, useState } from "preact/hooks";
 
 import { getWatchV2Watch } from "../../api.js";
 import { t } from "../../lib/i18n.js";
-import { navigate } from "../../lib/router.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import { watchFiringPageHref } from "../../lib/watch-paths.js";
 import { installedWatchDocument, installedWatchSummary } from "../watches/vocabulary.js";
 
@@ -33,7 +33,7 @@ export function exchangeWatchFiring(exchange) {
 
 /** The firing's page, under its watch when the link names one. */
 export function watchFiringHref(link) {
-  return watchFiringPageHref(link.watchId ?? link.subscriptionId, link.firingId);
+  return watchFiringPageHref(link.watchId ?? link.subscriptionId, link.firingId, link.subscriptionId);
 }
 
 /** The muted note on an Answer row; the row stays one link to the exchange. */
@@ -73,11 +73,7 @@ export function ExchangeWatchFiring({ exchange }) {
     <a
       class="watch-link"
       href=${href}
-      onClick=${(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-        event.preventDefault();
-        navigate(href);
-      }}
+      onClick=${plainNavigation(href)}
     >${t("audit.watchFiring.open")}</a>
   </p>`;
 }

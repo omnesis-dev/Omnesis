@@ -720,6 +720,28 @@ describe("an owner's decision on a held Answer", () => {
     },
   );
 
+  it("belongs to the watch's record, and records nothing once that record is gone", () => {
+    logEvent("grant-a", "watch-1");
+    heldAnswer("task-1", "access-grant:grant-a", "firing-1");
+    recordAnswerDecided(db, { taskId: "task-1", decision: "approved", now: NOW + 5 });
+    expect(
+      db
+        .prepare("SELECT subscription_id FROM mcp_events WHERE event_name = ?")
+        .get(ANSWER_DECIDED_EVENT),
+    ).toEqual({ subscription_id: "sub-anchor" });
+
+    // The record is gone: no keeper is left to tell, and nothing reaches the
+    // connection's own stream in its place.
+    db.prepare("DELETE FROM mcp_events WHERE event_name = ?").run(ANSWER_DECIDED_EVENT);
+    db.prepare("DELETE FROM subscriptions WHERE id = 'sub-anchor'").run();
+    recordAnswerDecided(db, { taskId: "task-1", decision: "approved", now: NOW + 6 });
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM mcp_events WHERE event_name = ?")
+        .get(ANSWER_DECIDED_EVENT),
+    ).toEqual({ n: 0 });
+  });
+
   it("records nothing for an Answer that is not a connection's question about its firing", () => {
     logEvent("grant-a", "watch-1");
     heldAnswer("task-device", "device:phone-1", "firing-1");

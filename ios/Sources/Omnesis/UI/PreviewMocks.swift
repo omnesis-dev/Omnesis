@@ -2720,6 +2720,46 @@ enum PreviewMocks {
         )
     )
 
+    /// The owner tapped Approve and the gateway has not answered yet.
+    static var watchInstructionChangeDeciding: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.deciding = .approve
+        return presentation
+    }
+
+    /// The decision did not go through; the change still waits.
+    static var watchInstructionChangeFailed: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.message = watchInstructionsFailure(URLError(.notConnectedToInternet))
+        return presentation
+    }
+
+    /// The agent asked for another change while the owner read the first one.
+    static var watchInstructionChangeSuperseded: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.state = WatchInstructionsState(
+            current: presentation.state.current,
+            change: WatchInstructionsChange(
+                id: "change-newer",
+                proposed: PrivacyWatchInstructions(
+                    instructions: "Draft a payment reminder for me to review; do not file anything.",
+                    prefer: .sameConversation
+                ),
+                requestedAt: Date(timeIntervalSinceNow: -120)
+            )
+        )
+        presentation.message = watchInstructionsSuperseded
+        return presentation
+    }
+
+    /// The change was decided elsewhere (the portal, another phone) meanwhile.
+    static var watchInstructionChangeAlreadyDecided: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.state = WatchInstructionsState(current: presentation.state.current, change: nil)
+        presentation.message = watchInstructionsAlreadyDecided
+        return presentation
+    }
+
     /// The invoice watch with an instruction change waiting, as the listing marks it.
     static let watchWithInstructionChange = WatchRecord(
         id: "w-invoice",

@@ -2982,10 +2982,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
                   anywhere in the title and the first million characters of the body.
                   Backreferences, lookaround and <code>^</code>/<code>$</code> are refused, as are
                   patterns longer than 200 characters, larger than 100 positions once counts like
-                  <code>{2,5}</code> are written out, or able to match empty text; an arm holds at
-                  most 10 patterns. The matcher reads each character once, so a pattern cannot stall
-                  the gateway. A gateway older than regex support refuses such a watch, and pauses
-                  one it already stores.
+                  <code>{2,5}</code> are written out, with so many alternatives or optional parts
+                  that they need more than 300 steps per character, that repeat a part reading no
+                  text (an empty group or <code>\b</code>), or able to match empty text; an arm
+                  holds at most 10 patterns. The matcher reads each character once with a bounded
+                  amount of work, and a search that runs past its step limit on text built to defeat
+                  it stops and counts as no match for that document, with a warning in the gateway
+                  log, so a pattern cannot stall the gateway. A gateway older than regex support
+                  refuses such a watch, and pauses one it already stores.
                 </td>
               </tr>
               <tr>
@@ -3439,7 +3443,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <strong>Approve change</strong> and <strong>Keep current</strong>. Until you approve, the
           watch keeps firing with the version you approved, and <code>get_watch</code> shows the
           change as waiting. Approving replaces the current version; keeping it drops the change.
-          The change is decided on the watch's page in the portal.
+          The change is decided on the watch's page in the portal or in an updated iOS or Android
+          app. On a gateway that asks for your passkey, approving a change asks for it wherever you
+          approve; keeping the current version never does.
         </p>
         <p>
           To be woken, the agent registers a webhook with <code>events/subscribe</code>, or holds a

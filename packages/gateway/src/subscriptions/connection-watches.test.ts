@@ -2780,8 +2780,12 @@ describe("a watch's instructions", () => {
     });
     await h.service.changeInstructions(maya, view.watchId, { instructions: "Something else." });
     expect(h.service.ownerPendingDecisions().instructionChanges).toBe(1);
+    expect(h.service.ownerInstructionChanges().has(view.watchId)).toBe(true);
 
     h.db.prepare("UPDATE access_grants SET revoked_at = ? WHERE id = 'grant-maya'").run(h.now);
+
+    // The owner's list and pages leave it out as the count does.
+    expect(h.service.ownerInstructionChanges().has(view.watchId)).toBe(false);
 
     expect(h.service.ownerPendingDecisions()).toEqual({
       total: 0,

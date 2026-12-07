@@ -112,7 +112,7 @@ describe("what a call or firing was about", () => {
       }),
     ).toMatchObject({
       sentence: "Omnesis told Assistant that “Parcel” fired",
-      href: "/portal/watches/w1/firings/sf_1",
+      href: "/portal/watches/w1/firings/sf_1?record=sub_1",
     });
   });
 });
@@ -154,7 +154,7 @@ describe("a firing the agent's session collects", () => {
       sentence: "Omnesis told Assistant that “Parcel” fired",
       chip: { label: "Received", tone: "released" },
       detail: "by a connected session",
-      href: "/portal/watches/w1/firings/sf_1",
+      href: "/portal/watches/w1/firings/sf_1?record=sub_1",
     });
     expect(watchActivityDisplay({ ...base, status: "pending" }).chip).toEqual({ label: "Waiting", tone: "waiting" });
   });

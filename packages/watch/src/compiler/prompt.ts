@@ -35,6 +35,7 @@
  */
 
 import {
+  MAX_PATTERN_INSTRUCTIONS,
   MAX_PATTERN_LENGTH,
   MAX_PATTERN_SIZE,
   MAX_PATTERN_TEXT,
@@ -323,7 +324,9 @@ Supported: literals, \`.\`, classes such as \`[A-Z0-9]\` and \`\\d \\w \\s \\p{L
 lookbehind, and the \`^\`/\`$\` anchors. A pattern is at most ${MAX_PATTERN_LENGTH} characters, and at most
 ${MAX_PATTERN_SIZE} characters long once its counts are written out (so prefer \`+\` to \`{1,80}\`); an
 arm holds at most ${MAX_PATTERNS_PER_ARM} patterns; and a pattern that can match an empty string is refused,
-because it would match every document. Only the first ${MAX_PATTERN_TEXT.toLocaleString("en-US")} characters of a text are searched.
+because it would match every document. Repeating something that reads no text (an empty
+group or a bare \`\\b\`) is refused, and so is a pattern whose alternatives and optional copies
+add up to more than ${MAX_PATTERN_INSTRUCTIONS} steps; keep alternations short. Only the first ${MAX_PATTERN_TEXT.toLocaleString("en-US")} characters of a text are searched.
 
 When the complete condition is just “a document contains this literal term”, set
 \`recall.lexical.exact: true\` and omit both semantic recall and the judge. The

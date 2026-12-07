@@ -70,7 +70,7 @@ import {
   type TraceMark,
   type WatchTrace,
 } from "./trace.js";
-import { lexicalHitOffset, lexicalHits, type LexicalMatch } from "./lexical.js";
+import { lexicalHitOffset, scanLexical, type LexicalMatch, type LexicalScan } from "./lexical.js";
 import type { WatchValueTypes } from "../validator/diagnostics.js";
 import type { ValueType } from "../dsl/value-type.js";
 import type { QueryResult, SqlParameter } from "../universe/analytics.js";
@@ -1628,16 +1628,30 @@ export class WatchEngine {
     if (recall.lexical && (!nominated || recall.lexical.exact)) {
       const body = this.documentText(node, document);
       const arm = recall.lexical;
+      const scans: LexicalScan[] = [];
+      const found = (text: string): boolean => {
+        const scan = scanLexical(arm, text);
+        scans.push(scan);
+        return scan.terms.length > 0;
+      };
       const hit =
-        lexicalHits(arm, document.title ?? "").length > 0 ||
-        (typeof body === "string" && lexicalHits(arm, body).length > 0) ||
+        found(document.title ?? "") ||
+        (typeof body === "string" && found(body)) ||
         (typeof body === "object" &&
           body !== null &&
           body.matchedTerms.some((term) => arm.terms.includes(term)));
       if (hit) {
         nominated = true;
         literalMatch = true;
-      } else reasons.push(`no lexical term of ${recall.lexical.terms.length} matched`);
+      } else {
+        reasons.push(`no lexical term of ${recall.lexical.terms.length} matched`);
+        const exhausted = new Set(scans.flatMap((scan) => scan.exhausted));
+        if (exhausted.size > 0) {
+          reasons.push(
+            `${exhausted.size} pattern(s) stopped at their step limit before the end of the text`,
+          );
+        }
+      }
     }
 
     if (!nominated) {
@@ -1700,7 +1714,9 @@ export class WatchEngine {
     document: DocEvent,
   ): JudgeRequest {
     const text = this.documentText(node, document);
-    const body = typeof text === "string" ? text : (text?.excerpt ?? null);
+    // Composed, as a reader's excerpt is, so a pattern's offset into the
+    // composed text points at the same place in the body it slices.
+    const body = typeof text === "string" ? text.normalize("NFC") : (text?.excerpt ?? null);
     const arm = node.recall?.lexical;
     const position = arm && body !== null ? (lexicalHitOffset(arm, body) ?? 0) : 0;
     const start = Math.max(0, position - 2000);

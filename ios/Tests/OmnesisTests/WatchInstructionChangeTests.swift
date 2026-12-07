@@ -48,6 +48,29 @@ final class WatchInstructionChangeTests: XCTestCase {
         XCTAssertFalse(try capabilities("{}").supportsWatchInstructionsDecide)
     }
 
+    func testAStatusNotReadYetOffersTheDecisionAndOnlyAnOlderGatewayWithdrawsIt() throws {
+        func capabilities(_ json: String) throws -> GatewayCapabilities {
+            try JSONDecoder().decode(GatewayCapabilities.self, from: Data(json.utf8))
+        }
+        XCTAssertTrue(gatewayTakesWatchInstructionsDecision(nil))
+        XCTAssertTrue(gatewayTakesWatchInstructionsDecision(try capabilities(#"{"watchInstructionsDecide":{"min":1,"max":1}}"#)))
+        XCTAssertFalse(gatewayTakesWatchInstructionsDecision(try capabilities("{}")))
+    }
+
+    func testTheChangeSaysWhetherApprovingAsksForThePasskey() throws {
+        XCTAssertFalse(try XCTUnwrap(decode(waiting).change).stepUpRequired)
+        let guarded = waiting.replacingOccurrences(of: #""id":"change-1","#, with: #""id":"change-1","stepUpRequired":true,"#)
+        XCTAssertTrue(try XCTUnwrap(decode(guarded).change).stepUpRequired)
+        let unreadable = waiting.replacingOccurrences(of: #""id":"change-1","#, with: #""id":"change-1","stepUpRequired":"yes","#)
+        XCTAssertFalse(try XCTUnwrap(decode(unreadable).change).stepUpRequired)
+    }
+
+    func testTheReadSaysThisAppConfirmsWithAPasskey() async throws {
+        let http = SafariScriptedHTTP([(200, waiting)])
+        _ = try await client(http).fetchInstructions(watchId: "w-invoice")
+        XCTAssertEqual(http.requests.first?.value(forHTTPHeaderField: "X-Omnesis-App-Step-Up"), "1")
+    }
+
     func testReadsTheCurrentAndTheProposedInstructions() throws {
         let state = try decode(waiting)
         XCTAssertEqual(
@@ -146,16 +169,30 @@ final class WatchInstructionChangeTests: XCTestCase {
         XCTAssertEqual(http.requests[3].value(forHTTPHeaderField: "X-Omnesis-Step-Up"), "stepup_1")
     }
 
-    func testAnApprovalWithoutTheCeremonyIsTheRequestAnOlderAppSends() async throws {
+    func testAnApprovalTheGatewayTakesWithoutAPasskeyStillSaysThisAppConfirms() async throws {
         let http = SafariScriptedHTTP([(200, settled)])
-        _ = try await client(http).decideInstructions(watchId: "w-invoice", changeId: "change-1", decision: .approve)
-        XCTAssertNil(http.requests.first?.value(forHTTPHeaderField: "X-Omnesis-App-Step-Up"))
+        let shown = Shown()
+        _ = try await client(http).decideInstructions(
+            watchId: "w-invoice",
+            changeId: "change-1",
+            decision: .approve
+        ) { page, scheme in
+            shown.record(page, scheme)
+            return page
+        }
+        XCTAssertEqual(http.requests.count, 1)
+        XCTAssertEqual(http.requests.first?.value(forHTTPHeaderField: "X-Omnesis-App-Step-Up"), "1")
+        XCTAssertTrue(shown.pages.isEmpty)
     }
 
     func testAGatewayThatDecidesOnlyInItsPortalSaysWhereToDecide() async throws {
         let http = SafariScriptedHTTP([(403, #"{"error":"portal session required"}"#)])
         do {
-            _ = try await client(http).decideInstructions(watchId: "w-invoice", changeId: "change-1", decision: .keep)
+            _ = try await client(http).decideInstructions(
+                watchId: "w-invoice",
+                changeId: "change-1",
+                decision: .keep
+            ) { page, _ in page }
             XCTFail("expected the refusal")
         } catch {
             guard case GatewayClient.Error.forbidden = error else {
@@ -172,10 +209,15 @@ final class WatchInstructionChangeTests: XCTestCase {
         XCTAssertFalse(watchInstructionsDecidedOnlyInPortal(GatewayClient.Error.notFound))
     }
 
-    func testThePortalLinkOpensTheWatchAndSignsInWithTheDeviceToken() {
+    func testThePortalLinkOpensTheWatchAndCarriesNoCredential() {
         XCTAssertEqual(
-            watchPortalURL(baseURL: baseURL, token: "omn_a+b", watchId: "w invoice/1")?.absoluteString,
-            "https://gateway.example.test:17600/portal/watches/w%20invoice%2F1?token=omn_a%2Bb"
+            watchPortalURL(baseURL: baseURL, watchId: "w invoice/1")?.absoluteString,
+            "https://gateway.example.test:17600/portal/watches/w%20invoice%2F1"
+        )
+        let withQuery = URL(string: "https://gateway.example.test:17600/?token=omn_secret")!
+        XCTAssertEqual(
+            watchPortalURL(baseURL: withQuery, watchId: "w-1")?.absoluteString,
+            "https://gateway.example.test:17600/portal/watches/w-1"
         )
     }
 

@@ -367,12 +367,14 @@ export function parseRoute() {
     const watchId = decodePathSegment(watchFiringMatch[1]);
     const watchFiringId = decodePathSegment(watchFiringMatch[2]);
     if (watchId === null || watchFiringId === null) return { view: "search" };
-    const canonical = watchFiringPageHref(watchId, watchFiringId);
+    const watchRecordId = new URLSearchParams(location.search).get("record") || null;
+    const canonical = watchFiringPageHref(watchId, watchFiringId, watchRecordId);
     return {
       view: "watches",
       watchApprovalId: null,
       watchId,
       watchFiringId,
+      ...(watchRecordId ? { watchRecordId } : {}),
       ...(path.startsWith("/portal/watches/") ? {} : { redirectTo: canonical }),
     };
   }
@@ -602,11 +604,10 @@ export function parseRoute() {
     };
   }
 
-  // Watch debug: engine-wide state at the bare `/portal/debug/watch`. One
-  // watch's canvas and event trace used to live under it as
-  // `/portal/debug/watch/<watchId>[/history[/<seq>]]`; those addresses now
-  // redirect to the watch's own Technical tab, so a bookmark or an old link in
-  // a notification still lands on the same canvas. A sequence number may be
+  // Watch debug: engine-wide state at the bare `/portal/debug/watch`.
+  // `/portal/debug/watch/<watchId>[/history[/<seq>]]` redirects to that
+  // watch's Technical tab, which draws its canvas and event trace, so a
+  // bookmark or a link in a notification lands there. A sequence number may be
   // negative, because the runtime journals its own timers counting down from
   // -1. Matched ahead of the single-segment `debugMatch`, which would otherwise
   // drop a nested path through to search.

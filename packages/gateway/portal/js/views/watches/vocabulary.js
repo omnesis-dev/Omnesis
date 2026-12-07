@@ -186,7 +186,6 @@ export function firingDeliveryStatusLabel(status) {
   return labels[status] ?? "Unknown";
 }
 
-
 // --- Watches installed in the runtime ---
 //
 // A watch compiled from a request — asked for in conversation, or added from

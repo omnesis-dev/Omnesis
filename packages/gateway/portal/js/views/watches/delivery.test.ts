@@ -11,6 +11,7 @@ import {
   firingDeliveryStatus,
   runtimeFiringDeliveryRecord,
   routeTestSummary,
+  watchDeliveryRoute,
   watchRouteSummary,
   watchRouteText,
   // @ts-expect-error — portal is plain JS without sibling declarations.
@@ -119,6 +120,18 @@ describe("receipts in the shape the wording reads", () => {
     expect(connectionDeliveryRoute({ route: "webhook" })).toEqual({ kind: "webhook" });
     expect(connectionDeliveryRoute({ route: "none" })).toBeNull();
     expect(connectionDeliveryRoute(undefined)).toBeNull();
+  });
+
+  test("a watch's stream route carries when a session was last connected, which the gateway reports beside it", () => {
+    const delivery = { route: { kind: "stream", open: false }, lastConnectedAt: 1_800_000_000_000 };
+    expect(watchDeliveryRoute(delivery)).toEqual({ kind: "stream", open: false, lastConnectedAt: 1_800_000_000_000 });
+    expect(firingDeliveryStatus({ state: "sending" }, { route: watchDeliveryRoute(delivery), app: "deskbot 5" }).detail)
+      .toBe(`No session connected since ${formatPrivacyTimeOfDay(1_800_000_000_000)}. deskbot 5 gets it when a session starts.`);
+    // An older gateway sends no time; other routes carry none.
+    expect(watchDeliveryRoute({ route: { kind: "stream", open: false } })).toEqual({ kind: "stream", open: false });
+    expect(watchDeliveryRoute({ route: { kind: "webhook", host: "hooks.example.com" }, lastConnectedAt: 5 }))
+      .toEqual({ kind: "webhook", host: "hooks.example.com" });
+    expect(watchDeliveryRoute(null)).toBeNull();
   });
 
   test("a runtime firing's receipt from the app reads as a delivery record; an older firing has none", () => {

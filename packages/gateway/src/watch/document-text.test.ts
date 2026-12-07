@@ -48,3 +48,30 @@ it("matches regex terms as patterns and centres the excerpt on the match", () =>
     db.close();
   }
 });
+
+it("reads a body built to defeat one pattern as no match for it and keeps the others", () => {
+  const db = new Database(":memory:") as unknown as Db;
+  db.exec("CREATE TABLE documents (id TEXT PRIMARY KEY, content TEXT, content_hash TEXT)");
+  let state = 5;
+  const run: string[] = [];
+  for (let i = 0; i < 1_000_000; i += 1) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    run.push(state & 1 ? "a" : "b");
+  }
+  // Decomposed accents before the match: the excerpt is centred on the match
+  // in the composed text the pattern read.
+  const body = `${"é".repeat(6000)} Settle INV-20481 today. ${run.join("")}`;
+  db.prepare("INSERT INTO documents VALUES (?, ?, ?)").run("doc", body, "current");
+  const event = { docId: "doc", contentHash: "current" } as DocEvent;
+  try {
+    const hostile = "(?:[ab]?){45}[ab]*a[ab]{40}#";
+    const read = readWatchDocumentText(db, event, [hostile, "INV-\\d{5}"], "regex");
+    expect(read?.matchedTerms).toEqual(["INV-\\d{5}"]);
+    expect(read?.excerpt.startsWith(`${"\u00e9".repeat(1983)} Settle`)).toBe(true);
+    expect(read?.excerpt).toContain("Settle INV-20481 today.");
+  } finally {
+    db.close();
+  }
+});

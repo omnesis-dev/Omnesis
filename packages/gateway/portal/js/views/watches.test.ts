@@ -27,6 +27,7 @@ import {
   approveSubscriptionApproval,
   denySubscriptionApproval,
   getPrivacySubscription,
+  getPrivacySubscriptionFiring,
   getSubscriptionApproval,
   getWatchV2Watch,
   revokePrivacySubscription,
@@ -40,7 +41,7 @@ import {
   resolveSubscriptionApprovalRequest,
 } from "./watches/approval.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { WatchFiringDetail, firingApp, firingDeliveryRecord, firingRoute } from "./watches/firing.js";
+import { WatchFiringDetail, firingApp, firingDeliveryRecord, firingRoute, loadWatchFiring } from "./watches/firing.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import {
   InstalledWatchDetail,
@@ -976,7 +977,7 @@ describe("one watch, one page", () => {
     const text = nodes.map((node) => node.text).join(" ");
     expect(text).not.toContain("firing-example");
     expect(text).toContain("Firing sent to the integration");
-    expect(openHref(nodes)).toBe("/portal/watches/watch-shipment-example/firings/firing-example");
+    expect(openHref(nodes)).toBe("/portal/watches/watch-shipment-example/firings/firing-example?record=subscription-example");
   });
 
   test("one firing caught and sent is one row, and one link to the firing's page", () => {
@@ -993,7 +994,7 @@ describe("one watch, one page", () => {
     expect(rows).toHaveLength(1);
     expect(String(rows[0].props.class)).toContain("is-link");
     expect(nodes.filter((node) => node.tag === "a" && String(node.class).includes("watch-match-open"))).toHaveLength(1);
-    expect(openHref(nodes)).toBe("/portal/watches/watch-shipment-example/firings/firing-example");
+    expect(openHref(nodes)).toBe("/portal/watches/watch-shipment-example/firings/firing-example?record=subscription-example");
   });
 
   const dimmed = (nodes: any[]) => nodes.filter((node) => String(node.class).includes("watch-link--absent"));
@@ -1006,7 +1007,7 @@ describe("one watch, one page", () => {
 
   test("a sent-only firing retains its delivery record without guessing a matching explanation", () => {
     const nodes = detail({ egress: [{ id: "firing-example", createdAt: 1_700_000_500_000, deliveryStatus: "delivered" }] });
-    expect(openHref(nodes)).toBe("/portal/watches/watch-shipment-example/firings/firing-example");
+    expect(openHref(nodes)).toBe("/portal/watches/watch-shipment-example/firings/firing-example?record=subscription-example");
     expect(dimmed(nodes)).toHaveLength(0);
   });
 
@@ -1068,6 +1069,60 @@ describe("one watch, one page", () => {
       .join(" ");
     expect(text).toContain("Firing history is unavailable.");
     expect(text).not.toContain("It has never reached out.");
+  });
+});
+
+describe("a firing's address", () => {
+  const notFound = () => Object.assign(new Error("Not found"), { status: 404 });
+  const WATCH = { id: "watch-gone", name: "Fictional parcel", status: "active", disclosure: { subscriptionId: SUBSCRIPTION.id } };
+  const RECORD = { ...SUBSCRIPTION, watchId: "watch-gone", status: "revoked" };
+
+  test("a removed watch's firing opens from an Audit link through the record it carries", async () => {
+    vi.mocked(getWatchV2Watch).mockReset().mockRejectedValue(notFound());
+    vi.mocked(getPrivacySubscription).mockReset().mockResolvedValue({ subscription: RECORD });
+    vi.mocked(getPrivacySubscriptionFiring).mockReset().mockResolvedValue({ firing: FIRING_DETAIL });
+
+    const loaded = await loadWatchFiring({ ownerId: "watch-gone", firingId: FIRING_DETAIL.id, recordId: SUBSCRIPTION.id });
+
+    expect(getPrivacySubscriptionFiring).toHaveBeenCalledWith(SUBSCRIPTION.id, FIRING_DETAIL.id);
+    expect(loaded).toMatchObject({ watch: null, firing: { id: FIRING_DETAIL.id }, subscription: { id: SUBSCRIPTION.id }, redirectTo: null });
+  });
+
+  test("a legacy address by record stays put once its watch is removed", async () => {
+    vi.mocked(getWatchV2Watch).mockReset().mockRejectedValue(notFound());
+    vi.mocked(getPrivacySubscription).mockReset().mockResolvedValue({ subscription: RECORD });
+    vi.mocked(getPrivacySubscriptionFiring).mockReset().mockResolvedValue({ firing: FIRING_DETAIL });
+
+    const loaded = await loadWatchFiring({ ownerId: SUBSCRIPTION.id, firingId: FIRING_DETAIL.id });
+
+    // The record's watch was asked about and is gone: no redirect to an address that cannot load.
+    expect(getWatchV2Watch).toHaveBeenCalledWith("watch-gone");
+    expect(loaded).toMatchObject({ watch: null, firing: { id: FIRING_DETAIL.id }, redirectTo: null });
+  });
+
+  test("a legacy address by record settles on its watch's address while the watch exists, keeping the record", async () => {
+    vi.mocked(getWatchV2Watch).mockReset().mockImplementation(async (id: string) => {
+      if (id === "watch-gone") return { watch: WATCH };
+      throw notFound();
+    });
+    vi.mocked(getPrivacySubscription).mockReset().mockResolvedValue({ subscription: RECORD });
+    vi.mocked(getPrivacySubscriptionFiring).mockReset().mockResolvedValue({ firing: FIRING_DETAIL });
+
+    const loaded = await loadWatchFiring({ ownerId: SUBSCRIPTION.id, firingId: FIRING_DETAIL.id });
+
+    expect(loaded.redirectTo).toBe(`/portal/watches/watch-gone/firings/${FIRING_DETAIL.id}?record=${SUBSCRIPTION.id}`);
+  });
+
+  test("a live watch's firing is read through the watch's own record", async () => {
+    vi.mocked(getWatchV2Watch).mockReset().mockResolvedValue({ watch: WATCH });
+    vi.mocked(getPrivacySubscription).mockReset();
+    vi.mocked(getPrivacySubscriptionFiring).mockReset().mockResolvedValue({ firing: FIRING_DETAIL });
+
+    const loaded = await loadWatchFiring({ ownerId: "watch-gone", firingId: FIRING_DETAIL.id });
+
+    expect(getPrivacySubscription).not.toHaveBeenCalled();
+    expect(getPrivacySubscriptionFiring).toHaveBeenCalledWith(SUBSCRIPTION.id, FIRING_DETAIL.id);
+    expect(loaded).toMatchObject({ watch: { id: "watch-gone" }, redirectTo: null });
   });
 });
 

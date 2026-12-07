@@ -100,11 +100,12 @@ export const ownPushClaimToken = (body: unknown, c: Context<AppEnv>): boolean =>
 /**
  * The header an app sends on a watch approval it can confirm with a passkey: `1`.
  *
- * Approving a watch an agent asked for is guarded like approving a change of a
- * watch's instructions. The portal's session always is. An app is only when it
- * says it can run the ceremony, because apps released before this guard
- * approve watches with the same request and have no way to answer a 428; they
- * would lose watch approvals on every relayed or automatically joined phone.
+ * Approving a watch an agent asked for is guarded for the portal's session
+ * always, and for an app only when it says it can run the ceremony, because
+ * apps released before this guard approve watches with the same request and
+ * have no way to answer a 428; they would lose watch approvals on every
+ * relayed or automatically joined phone. Approving a change of a watch's
+ * instructions has no such exemption: no released app decides those.
  * The header is the client's own word, so for app requests the guard binds
  * honest apps, not a hostile device — the same standing as Answer approvals,
  * which no app steps up for. Once those releases are out of use the exemption

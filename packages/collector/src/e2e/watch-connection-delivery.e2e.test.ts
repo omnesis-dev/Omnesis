@@ -769,6 +769,20 @@ describe("a connection's watches under the privacy policy, and their firings", (
     expect(items.filter((item) => item.kind === "outcome" && item.outcome === "handled")).toEqual(
       [],
     );
+
+    // Opened from the watch, the feed holds that watch's rows alone, and says
+    // it applied the filter.
+    const forWatch = await harness.gatewayJson<{
+      watchId?: string;
+      items: Array<{ kind: string; watchId?: string | null; subject?: { watchId?: string } }>;
+    }>(`/admin/watch/agents/activity?limit=50&watchId=${encodeURIComponent(allowedId)}`);
+    expect(forWatch.watchId).toBe(allowedId);
+    expect(forWatch.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "delivery", firingId })]),
+    );
+    for (const item of forWatch.items) {
+      expect(item.kind === "call" ? item.subject?.watchId : item.watchId).toBe(allowedId);
+    }
   }, 300_000);
 
   test("a firing with nowhere to go is brought to the owner", async () => {

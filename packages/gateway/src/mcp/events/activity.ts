@@ -212,12 +212,24 @@ interface ActivityRow {
  *
  * A delivery is placed at the moment it was queued, which never changes, so a
  * page boundary holds still while it is retried and settled.
+ *
+ * With `watchId`, only that watch's rows: the calls that named it, its
+ * events and their follow-ups, and the owner's decisions on it. Each part then
+ * reads through an index keyed by the watch
+ * (`2026-12-07-watch-activity-by-watch`), so a watch's older rows are found
+ * however much other activity came after them.
  */
 export function listWatchAgentActivity(
   db: Db,
-  input: { limit: number; after?: WatchActivityCursor; describeWatch?: DescribeWatch },
+  input: {
+    limit: number;
+    after?: WatchActivityCursor;
+    watchId?: string;
+    describeWatch?: DescribeWatch;
+  },
 ): { items: WatchAgentActivity[]; next: WatchActivityCursor | null } {
   const after = input.after;
+  const watchId = input.watchId;
   const rows = db
     .prepare<Record<string, string | number>, ActivityRow>(
       `SELECT * FROM (
@@ -235,6 +247,7 @@ export function listWatchAgentActivity(
            FROM access_audit_events e
           WHERE ${WATCH_LEDGER_PREDICATE}
             AND json_extract(e.detail, '$.tool') NOT IN (${HIDDEN_CALLS.map((name) => `'${name}'`).join(", ")})
+            ${watchId !== undefined ? "AND json_extract(e.detail, '$.subject.watchId') = @watchId" : ""}
             ${after ? "AND (e.occurred_at < @afterAt OR (e.occurred_at = @afterAt AND e.id < @afterId))" : ""}
           ORDER BY e.occurred_at DESC, e.id DESC
           LIMIT @take
@@ -252,7 +265,9 @@ export function listWatchAgentActivity(
            FROM mcp_event_deliveries d
            JOIN mcp_event_subscriptions s ON s.id = d.event_subscription_id
            LEFT JOIN mcp_events ev ON ev.sequence = d.event_sequence
-          ${after ? "WHERE (d.created_at < @afterAt OR (d.created_at = @afterAt AND d.id < @afterId))" : ""}
+          WHERE 1 = 1
+            ${watchId !== undefined ? "AND ev.watch_id = @watchId" : ""}
+            ${after ? "AND (d.created_at < @afterAt OR (d.created_at = @afterAt AND d.id < @afterId))" : ""}
           ORDER BY d.created_at DESC, d.id DESC
           LIMIT @take
        )
@@ -275,6 +290,7 @@ export function listWatchAgentActivity(
            FROM mcp_events ev
            JOIN subscription_firings f ON f.id = ev.firing_id
           WHERE ev.firing_id IS NOT NULL
+            ${watchId !== undefined ? "AND ev.watch_id = @watchId" : ""}
             AND NOT EXISTS (
                   SELECT 1 FROM mcp_event_deliveries d WHERE d.event_sequence = ev.sequence
                 )
@@ -297,6 +313,15 @@ export function listWatchAgentActivity(
            JOIN mcp_events ev ON ev.firing_id = a.firing_id
           WHERE ${FIRING_OUTCOME_INDEX_TERM}
             AND a.event_type = 'firing_followed_up'
+            ${
+              watchId !== undefined
+                ? `AND ev.watch_id = @watchId
+                   AND a.subscription_id IN (
+                         SELECT w.subscription_id FROM mcp_events w
+                          WHERE w.watch_id = @watchId AND w.subscription_id IS NOT NULL
+                       )`
+                : ""
+            }
             ${after ? "AND (a.created_at < @afterAt OR (a.created_at = @afterAt AND a.id < @afterId))" : ""}
           ORDER BY a.created_at DESC, a.id DESC
           LIMIT @take
@@ -313,6 +338,7 @@ export function listWatchAgentActivity(
                 e.event_type AS event_type, NULL AS reason, NULL AS channel
            FROM access_audit_events e
           WHERE ${DECISION_PREDICATE}
+            ${watchId !== undefined ? "AND json_extract(e.detail, '$.watchId') = @watchId" : ""}
             ${after ? "AND (e.occurred_at < @afterAt OR (e.occurred_at = @afterAt AND e.id < @afterId))" : ""}
           ORDER BY e.occurred_at DESC, e.id DESC
           LIMIT @take
@@ -323,6 +349,7 @@ export function listWatchAgentActivity(
     .all({
       take: input.limit + 1,
       ...(after ? { afterAt: after.at, afterId: after.id } : {}),
+      ...(watchId !== undefined ? { watchId } : {}),
     });
   const page = rows.slice(0, input.limit);
   const last = page.at(-1);

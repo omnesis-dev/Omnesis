@@ -21206,8 +21206,6 @@ div.privacy-watch-audit-row:hover {
 .watch-setting-state.warning .watch-setting-dot { background: var(--warning); }
 .watch-setting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
 .watch-setting-actions .privacy-item-status { white-space: normal; }
-.watch-setting-links { display: flex; flex-wrap: wrap; gap: 6px 20px; }
-.watch-setting-name { font-size: 12.5px; }
 .watch-estimate { display: grid; gap: 4px; }
 .watch-estimate .watch-replay-samples { margin-top: 8px; }
 @media (max-width: 720px) {
@@ -21269,7 +21267,7 @@ div.privacy-watch-audit-row:hover {
 .watch-firing-head time { font-variant-numeric: tabular-nums; }
 .watch-firing-byline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .watch-firing-byline-app { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); font-weight: 500; }
-.watch-firing-byline-app .external-agent-glyph, .watch-firing-byline-app svg { width: 14px; height: 14px; }
+.watch-firing-byline-app svg { width: 14px; height: 14px; }
 .watch-firing-part { display: grid; gap: 8px; }
 .watch-firing-part h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .watch-firing-lede { margin: 0; max-width: 68ch; color: var(--text-primary); font-size: 14px; line-height: 1.6; }
@@ -21279,7 +21277,7 @@ div.privacy-watch-audit-row:hover {
 .watch-firing-destination strong { font-weight: 600; }
 .watch-firing-destination.is-success strong { color: var(--success); }
 .watch-firing-destination.is-warning strong { color: var(--warning); }
-.watch-firing-destination.is-danger strong { color: var(--danger); }
+.watch-firing-destination.is-error strong { color: var(--danger); }
 .watch-firing-app-mark { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bg-secondary); }
 .watch-firing-error { margin: 0; color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
 .watch-firing-asks { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }

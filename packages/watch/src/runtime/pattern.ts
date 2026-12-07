@@ -12,21 +12,29 @@
  * for minutes. This module never hands a watch pattern to `RegExp`. It parses a
  * deliberately small dialect itself and runs it as an automaton: one pass over
  * the text, each character costing at most the size of the compiled pattern.
+ * (The platform's `RegExp` is used only to answer whether one character belongs
+ * to one character class, which has nothing to backtrack over.)
  *
- * Three bounds make that cost a constant an operator can reason about:
+ * Four bounds make that cost a constant an operator can reason about:
  *
  * - a pattern is at most {@link MAX_PATTERN_LENGTH} characters;
- * - its compiled size — every position a character can be matched at, with a
- *   counted repetition `{n,m}` counting `m` times — is at most
- *   {@link MAX_PATTERN_SIZE};
- * - at most {@link MAX_PATTERN_TEXT} characters of any one text are read.
+ * - its compiled size is at most {@link MAX_PATTERN_SIZE} character positions,
+ *   with a counted repetition `{n,m}` counting `m` times, and at most
+ *   {@link MAX_PATTERN_INSTRUCTIONS} automaton instructions, which also counts
+ *   alternatives, optional copies and word boundaries. Nothing may repeat a
+ *   part that reads no text, so building the automaton is bounded too;
+ * - at most {@link MAX_PATTERN_TEXT} characters of any one text are read;
+ * - one search spends at most {@link MAX_PATTERN_STEPS} steps. Ordinary text
+ *   uses about one step per character; a text built to defeat the automaton's
+ *   memo runs out instead of holding the thread, and is reported as not
+ *   matching.
  *
- * The dialect is JavaScript's for everything it accepts, with two deliberate
- * differences: matching always ignores case, as literal terms do, and `\w` and
- * `\b` treat a letter or digit of any script as a word character, so `\bcafé\b`
- * means what it says. What it refuses is what a linear automaton cannot do or a
- * document makes meaningless: backreferences, lookaround, and the `^`/`$`
- * anchors (a document is not a line).
+ * The dialect is JavaScript's `iu` dialect for everything it accepts, with two
+ * deliberate differences: matching always ignores case, as literal terms do,
+ * and `\w` and `\b` treat a letter or digit of any script as a word character,
+ * so `\bcafé\b` means what it says. What it refuses is what a linear automaton
+ * cannot do or a document makes meaningless: backreferences, lookaround, and
+ * the `^`/`$` anchors (a document is not a line).
  *
  * Re2 is in the gateway's dependency tree, and is not used here for two
  * measured reasons. Its WebAssembly heap is a fixed 16 MiB shared by every
@@ -42,14 +50,27 @@
 export const MAX_PATTERN_LENGTH = 200;
 
 /**
- * The largest compiled pattern: the number of character positions it holds once
- * counted repetitions are written out. Each character of text costs at most this
- * many steps, so it is the constant in the matcher's linear bound.
+ * The most character positions a compiled pattern holds once counted
+ * repetitions are written out.
  */
 export const MAX_PATTERN_SIZE = 100;
 
+/**
+ * The most instructions a compiled pattern holds: one per character position
+ * and word boundary, plus one per alternative and optional copy. Each character
+ * of text the memo has not seen costs at most this many steps.
+ */
+export const MAX_PATTERN_INSTRUCTIONS = 300;
+
 /** How many characters of one text a pattern reads. The rest is not searched. */
 export const MAX_PATTERN_TEXT = 1_000_000;
+
+/**
+ * The most steps one search of one text may take. A character the memo has
+ * seen in the same state costs one step; any other costs up to
+ * {@link MAX_PATTERN_INSTRUCTIONS}. A search that runs out reports no match.
+ */
+export const MAX_PATTERN_STEPS = 3_000_000;
 
 /** The most patterns one lexical arm may hold. */
 export const MAX_PATTERNS_PER_ARM = 10;
@@ -67,15 +88,25 @@ export type PatternCompilation =
   | { readonly ok: true; readonly pattern: WatchPattern }
   | { readonly ok: false; readonly problem: PatternProblem };
 
+/** One search's outcome. `exhausted` means it ran out of steps before deciding. */
+export interface PatternSearch {
+  /** Where the first match ends in the searched text, or null. */
+  readonly end: number | null;
+  readonly exhausted: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // Characters
 // ---------------------------------------------------------------------------
 
-type CodePointTest = (cp: number) => boolean;
+/** Whether one character belongs to a set; `char` is `cp` as a string. */
+type CharTest = (cp: number, char: string) => boolean;
 
 const WORD = /^[\p{L}\p{N}\p{M}_]$/u;
 const SPACE = /^\s$/u;
 const LINE_TERMINATORS = new Set([0x0a, 0x0d, 0x2028, 0x2029]);
+/** `\w` written as a class body the platform understands. */
+const WORD_CLASS_SOURCE = "\\p{L}\\p{N}\\p{M}_";
 
 function isWordCodePoint(cp: number): boolean {
   if (cp < 0) return false;
@@ -90,27 +121,26 @@ function isWordCodePoint(cp: number): boolean {
   return WORD.test(String.fromCodePoint(cp));
 }
 
-const isDigit: CodePointTest = (cp) => cp >= 0x30 && cp <= 0x39;
-const isSpace: CodePointTest = (cp) => SPACE.test(String.fromCodePoint(cp));
+const isDigit: CharTest = (cp) => cp >= 0x30 && cp <= 0x39;
+const isSpace: CharTest = (_cp, char) => SPACE.test(char);
+const isWord: CharTest = (cp) => isWordCodePoint(cp);
 
-/** The case variants a case-insensitive comparison treats as one character. */
-function caseVariants(cp: number): number[] {
-  const char = String.fromCodePoint(cp);
-  const variants = [cp];
-  for (const other of [char.toLowerCase(), char.toUpperCase()]) {
-    // A variant that is several characters (ß → SS) is not a one-character
-    // equivalent, and a one-character match cannot use it.
-    const points = Array.from(other);
-    if (points.length !== 1) continue;
-    const point = points[0]!.codePointAt(0)!;
-    if (!variants.includes(point)) variants.push(point);
-  }
-  return variants;
+function codePointSource(point: number): string {
+  return `\\u{${point.toString(16)}}`;
 }
 
-function foldCase(cp: number): number {
-  const lower = Array.from(String.fromCodePoint(cp).toLowerCase());
-  return lower.length === 1 ? lower[0]!.codePointAt(0)! : cp;
+/**
+ * A one-character test answered by the platform under the `iu` flags, so case
+ * folding (`s` and `ſ`, `k` and the Kelvin sign) and property classes behave
+ * exactly as JavaScript's do, inside a class or out.
+ */
+function caseless(body: string): CharTest {
+  const expression = new RegExp(`^${body}$`, "iu");
+  return (_cp, char) => expression.test(char);
+}
+
+function isAsciiLetter(point: number): boolean {
+  return (point >= 0x41 && point <= 0x5a) || (point >= 0x61 && point <= 0x7a);
 }
 
 // ---------------------------------------------------------------------------
@@ -118,7 +148,7 @@ function foldCase(cp: number): number {
 // ---------------------------------------------------------------------------
 
 type Node =
-  | { readonly kind: "char"; readonly test: CodePointTest }
+  | { readonly kind: "char"; readonly test: CharTest }
   | { readonly kind: "seq"; readonly items: readonly Node[] }
   | { readonly kind: "alt"; readonly options: readonly Node[] }
   | {
@@ -142,8 +172,13 @@ const SYNTAX_CHARACTERS = new Set(Array.from("^$\\.*+?()[]{}|/-"));
 /** A counted repetition past this is refused before it is written out. */
 const MAX_REPEAT_COUNT = 1000;
 
-/** One class item: a single code point, or a set such as `\d`. */
-type ClassItem = { readonly point: number } | { readonly set: CodePointTest };
+/**
+ * One class item: a single code point, or a set such as `\d` with the class
+ * body that writes it for the platform. `\W` has no such body (a class cannot
+ * hold a negated property union), so it carries none and is tested directly.
+ */
+type ClassItem =
+  { readonly point: number } | { readonly set: CharTest; readonly classSource: string | null };
 
 class Parser {
   private readonly chars: string[];
@@ -197,6 +232,13 @@ class Parser {
     if (quantifier === null) return atom;
     if (atom.kind === "boundary") {
       throw this.invalid(`A word boundary (\\b or \\B) cannot be repeated in '${this.source}'.`);
+    }
+    if (!consumes(atom)) {
+      // Repeating something that reads no text changes nothing a match can
+      // do, and written out it would cost work without bound.
+      throw this.invalid(
+        `'${this.source}' repeats a part that reads no text, such as an empty group or a word boundary. Repeat something that matches a character, or drop the repetition.`,
+      );
     }
     // A lazy marker changes which match is reported, never whether one exists.
     if (this.peek() === "?") this.at += 1;
@@ -350,17 +392,17 @@ class Parser {
     this.at += 1;
     switch (char) {
       case "d":
-        return { set: isDigit };
+        return { set: isDigit, classSource: "\\d" };
       case "D":
-        return { set: (cp) => !isDigit(cp) };
+        return { set: (cp, text) => !isDigit(cp, text), classSource: "\\D" };
       case "w":
-        return { set: isWordCodePoint };
+        return { set: isWord, classSource: WORD_CLASS_SOURCE };
       case "W":
-        return { set: (cp) => !isWordCodePoint(cp) };
+        return { set: (cp) => !isWordCodePoint(cp), classSource: null };
       case "s":
-        return { set: isSpace };
+        return { set: isSpace, classSource: "\\s" };
       case "S":
-        return { set: (cp) => !isSpace(cp) };
+        return { set: (cp, text) => !isSpace(cp, text), classSource: "\\S" };
       case "b":
       case "B":
         if (inClass) {
@@ -369,7 +411,7 @@ class Parser {
         return { boundary: char === "b" };
       case "p":
       case "P":
-        return { set: this.property(char === "P") };
+        return this.property(char === "P");
       case "t":
         return { point: 0x09 };
       case "n":
@@ -416,7 +458,20 @@ class Parser {
   }
 
   private unicodeEscape(): number {
-    if (this.peek() !== "{") return this.hex(4);
+    if (this.peek() !== "{") {
+      const unit = this.hex(4);
+      // `😀` is one character, as it is to the platform's `u` flag:
+      // a high surrogate escape followed by a low one names their pair.
+      if (unit >= 0xd800 && unit <= 0xdbff && this.peek() === "\\" && this.peek(1) === "u") {
+        const digits = this.chars.slice(this.at + 2, this.at + 6).join("");
+        const low = /^[0-9A-Fa-f]{4}$/.test(digits) ? Number.parseInt(digits, 16) : NaN;
+        if (low >= 0xdc00 && low <= 0xdfff) {
+          this.at += 6;
+          return 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00);
+        }
+      }
+      return unit;
+    }
     const close = this.chars.indexOf("}", this.at);
     const digits = close < 0 ? "" : this.chars.slice(this.at + 1, close).join("");
     const point = /^[0-9A-Fa-f]{1,6}$/.test(digits) ? Number.parseInt(digits, 16) : NaN;
@@ -428,13 +483,10 @@ class Parser {
   }
 
   /**
-   * A Unicode property class, `\p{L}` or `\p{Script=Greek}`.
-   *
-   * Answered by the platform's own `RegExp` one character at a time: a test of
-   * a single character against `^\p{...}$` has nothing to backtrack over, so
-   * it is constant-time, and it keeps property names exactly the platform's.
+   * A Unicode property class, `\p{L}` or `\p{Script=Greek}`, answered by the
+   * platform so property names and their case behaviour are exactly its own.
    */
-  private property(negated: boolean): CodePointTest {
+  private property(negated: boolean): ClassItem {
     if (this.peek() !== "{") {
       throw this.invalid(`\\p needs a property in braces, as in \\p{L}.`);
     }
@@ -443,16 +495,15 @@ class Parser {
     if (!/^[A-Za-z_]+(?:=[A-Za-z_]+)?$/.test(name)) {
       throw this.invalid(`'${this.source}' has a malformed \\p{...} property.`);
     }
-    let property: RegExp;
+    const classSource = `\\${negated ? "P" : "p"}{${name}}`;
+    let set: CharTest;
     try {
-      property = new RegExp(`^\\p{${name}}$`, "u");
+      set = caseless(classSource);
     } catch {
       throw this.invalid(`'\\p{${name}}' is not a Unicode property. Try \\p{L} for letters.`);
     }
     this.at = close + 1;
-    return negated
-      ? (cp) => !property.test(String.fromCodePoint(cp))
-      : (cp) => property.test(String.fromCodePoint(cp));
+    return { set, classSource };
   }
 
   private characterClass(): Node {
@@ -462,8 +513,8 @@ class Parser {
       negated = true;
       this.at += 1;
     }
-    const items: ClassItem[] = [];
-    const ranges: Array<[number, number]> = [];
+    const parts: string[] = [];
+    let nonWord = false;
     let first = true;
     for (;;) {
       const char = this.peek();
@@ -489,19 +540,22 @@ class Parser {
             `The range in '${this.source}' runs backwards. Write the lower character first.`,
           );
         }
-        ranges.push([item.point, upper.point]);
+        parts.push(`${codePointSource(item.point)}-${codePointSource(upper.point)}`);
         continue;
       }
-      items.push(item);
+      if ("point" in item) parts.push(codePointSource(item.point));
+      else if (item.classSource === null) nonWord = true;
+      else parts.push(item.classSource);
     }
     if (first && !negated) {
       throw this.invalid(`'[]' is an empty class and can never match.`);
     }
-    const raw = (cp: number): boolean =>
-      ranges.some(([low, high]) => cp >= low && cp <= high) ||
-      items.some((item) => ("point" in item ? item.point === cp : item.set(cp)));
-    const member = (cp: number): boolean => caseVariants(cp).some(raw);
-    return { kind: "char", test: negated ? (cp) => !member(cp) : member };
+    // The platform answers membership with the same case folding a literal
+    // gets; `\W`, which a class body cannot express, is tested beside it.
+    const listed = parts.length > 0 ? caseless(`[${parts.join("")}]`) : null;
+    const member: CharTest = (cp, char) =>
+      (listed !== null && listed(cp, char)) || (nonWord && !isWordCodePoint(cp));
+    return { kind: "char", test: negated ? (cp, char) => !member(cp, char) : member };
   }
 
   private classItem(): ClassItem {
@@ -515,27 +569,71 @@ class Parser {
 }
 
 function literal(point: number): Node {
-  const folded = foldCase(point);
-  const variants = caseVariants(point);
-  return {
-    kind: "char",
-    test: (cp) => cp === point || foldCase(cp) === folded || variants.includes(cp),
-  };
+  // Punctuation, digits and controls have no case variants; anything else is
+  // folded by the platform, which knows that `s` and `ſ` are one letter.
+  if (point < 0x80 && !isAsciiLetter(point)) {
+    return { kind: "char", test: (cp) => cp === point };
+  }
+  return { kind: "char", test: caseless(codePointSource(point)) };
+}
+
+/** Whether a node reads at least one character whenever it matches anything. */
+function consumes(node: Node): boolean {
+  switch (node.kind) {
+    case "char":
+      return true;
+    case "boundary":
+      return false;
+    case "seq":
+      return node.items.some(consumes);
+    case "alt":
+      return node.options.some(consumes);
+    case "repeat":
+      return node.max !== 0 && consumes(node.node);
+  }
 }
 
 /** Character positions once counted repetitions are written out. */
-function sizeOf(node: Node): number {
+function positionsOf(node: Node): number {
   switch (node.kind) {
     case "char":
       return 1;
     case "boundary":
       return 0;
     case "seq":
-      return node.items.reduce((sum, item) => sum + sizeOf(item), 0);
+      return node.items.reduce((sum, item) => sum + positionsOf(item), 0);
     case "alt":
-      return node.options.reduce((sum, option) => sum + sizeOf(option), 0);
+      return node.options.reduce((sum, option) => sum + positionsOf(option), 0);
     case "repeat":
-      return sizeOf(node.node) * Math.max(1, node.max ?? node.min);
+      return positionsOf(node.node) * Math.max(1, node.max ?? node.min);
+  }
+}
+
+/**
+ * Instructions {@link assemble} writes for a node, counting an empty sequence
+ * as one so the figure also bounds the work of writing it.
+ */
+function instructionsOf(node: Node): number {
+  switch (node.kind) {
+    case "char":
+    case "boundary":
+      return 1;
+    case "seq":
+      return Math.max(
+        1,
+        node.items.reduce((sum, item) => sum + instructionsOf(item), 0),
+      );
+    case "alt":
+      return (
+        node.options.reduce((sum, option) => sum + instructionsOf(option), 0) +
+        node.options.length -
+        1
+      );
+    case "repeat": {
+      const body = instructionsOf(node.node);
+      if (node.max === null) return Math.max(1, node.min) * body + 1;
+      return node.max * body + (node.max - node.min);
+    }
   }
 }
 
@@ -559,105 +657,326 @@ function nullable(node: Node): boolean {
 // Automaton
 // ---------------------------------------------------------------------------
 
-type Instruction =
-  | { op: "char"; test: CodePointTest; next: number }
-  | { op: "split"; a: number; b: number }
-  | { op: "boundary"; word: boolean; next: number }
-  | { op: "match" };
+const OP_MATCH = 0;
+const OP_CHAR = 1;
+const OP_SPLIT = 2;
+const OP_BOUNDARY = 3;
+
+/**
+ * A Thompson automaton in flat arrays. `next` is where an instruction goes;
+ * a split also goes to `alt`; `arg` is a char's test index or a boundary's
+ * kind (1 for `\b`, 0 for `\B`).
+ */
+interface Program {
+  readonly op: Uint8Array;
+  readonly next: Int32Array;
+  readonly alt: Int32Array;
+  readonly arg: Int32Array;
+  /** Each distinct character test once; copies of a repeated part share theirs. */
+  readonly tests: readonly CharTest[];
+  readonly start: number;
+  readonly boundaries: boolean;
+}
 
 /** Thompson construction, built back to front so each piece knows where it goes next. */
-function assemble(root: Node): { program: Instruction[]; start: number; boundaries: boolean } {
-  const program: Instruction[] = [{ op: "match" }];
+function assemble(root: Node): Program {
+  const op: number[] = [OP_MATCH];
+  const next: number[] = [-1];
+  const alt: number[] = [-1];
+  const arg: number[] = [0];
+  const tests: CharTest[] = [];
+  const testIndex = new Map<CharTest, number>();
   let boundaries = false;
-  const emit = (instruction: Instruction): number => program.push(instruction) - 1;
+  const emit = (code: number, to: number, other = -1, value = 0): number => {
+    if (op.length > MAX_PATTERN_INSTRUCTIONS * 2) {
+      // instructionsOf() is checked before assembly, so this is unreachable
+      // for an accepted pattern; it keeps a mistake there from running away.
+      throw new PatternError("REGEX_TOO_COMPLEX", "The pattern compiles to too many instructions.");
+    }
+    op.push(code);
+    next.push(to);
+    alt.push(other);
+    arg.push(value);
+    return op.length - 1;
+  };
 
-  const build = (node: Node, next: number): number => {
+  const build = (node: Node, to: number): number => {
     switch (node.kind) {
-      case "char":
-        return emit({ op: "char", test: node.test, next });
+      case "char": {
+        let index = testIndex.get(node.test);
+        if (index === undefined) {
+          index = tests.push(node.test) - 1;
+          testIndex.set(node.test, index);
+        }
+        return emit(OP_CHAR, to, -1, index);
+      }
       case "boundary":
         boundaries = true;
-        return emit({ op: "boundary", word: node.word, next });
+        return emit(OP_BOUNDARY, to, -1, node.word ? 1 : 0);
       case "seq":
-        return node.items.reduceRight((to, item) => build(item, to), next);
+        return node.items.reduceRight((after, item) => build(item, after), to);
       case "alt": {
-        const starts = node.options.map((option) => build(option, next));
-        return starts.reduceRight((rest, start) => emit({ op: "split", a: start, b: rest }));
+        const starts = node.options.map((option) => build(option, to));
+        return starts.reduceRight((rest, start) => emit(OP_SPLIT, start, rest));
       }
       case "repeat": {
-        let to = next;
+        let after = to;
         if (node.max === null) {
           // The last required copy loops back on itself; with none required,
           // the loop may also be skipped.
-          const loop = emit({ op: "split", a: -1, b: next });
+          const loop = emit(OP_SPLIT, -1, to);
           const body = build(node.node, loop);
-          (program[loop] as { a: number }).a = body;
-          to = node.min === 0 ? loop : body;
-          for (let i = 1; i < node.min; i += 1) to = build(node.node, to);
-          return to;
+          next[loop] = body;
+          after = node.min === 0 ? loop : body;
+          for (let i = 1; i < node.min; i += 1) after = build(node.node, after);
+          return after;
         }
         for (let i = node.min; i < node.max; i += 1) {
-          to = emit({ op: "split", a: build(node.node, to), b: to });
+          after = emit(OP_SPLIT, build(node.node, after), after);
         }
-        for (let i = 0; i < node.min; i += 1) to = build(node.node, to);
-        return to;
+        for (let i = 0; i < node.min; i += 1) after = build(node.node, after);
+        return after;
       }
     }
   };
 
   const start = build(root, 0);
-  return { program, start, boundaries };
+  return {
+    op: Uint8Array.from(op),
+    next: Int32Array.from(next),
+    alt: Int32Array.from(alt),
+    arg: Int32Array.from(arg),
+    tests,
+    start,
+    boundaries,
+  };
 }
 
 /** The automaton's states are memoised; past this many transitions the memo starts over. */
 const MAX_MEMO_TRANSITIONS = 20_000;
+/** Code points a pattern remembers between searches; past this the map starts over. */
+const MAX_REMEMBERED_CODE_POINTS = 8_192;
+/** Steps charged for a transition the memo did not hold, besides its visits. */
+const MEMO_MISS_STEPS = 24;
+/** After the memo starts over this many times in one search, the search runs unmemoised. */
+const MEMO_RESTARTS_BEFORE_SIMULATING = 2;
+/** New code points one search classifies before it gives itself a flat table. */
+const TABLE_AFTER = 1_024;
+/** The flat table covers the planes that hold every common script (BMP, SMP, SIP). */
+const TABLE_LIMIT = 0x30000;
+/** Steps charged for classifying a new code point, besides one per test. */
+const CLASSIFY_STEPS = 16;
+/** Distinct character classes; past this every memo starts over. */
+const MAX_CHARACTER_CLASSES = 4_096;
 const MATCHED = -1;
+/** The class of "end of text", which no character test accepts. */
+const END_CLASS = 0;
 
-/** A compiled watch pattern. Searching never backtracks. */
+/**
+ * A compiled watch pattern. Searching never backtracks.
+ *
+ * Characters are first sorted into classes — the set of the pattern's tests
+ * each one passes — so a text in a script the pattern never names (every CJK
+ * ideograph against `INV-\d+`) is one class, and the memo of transitions,
+ * keyed by state and class, keeps hitting however many distinct characters
+ * the text holds.
+ */
 export class WatchPattern {
-  private readonly program: Instruction[];
-  private readonly start: number;
-  private readonly boundaries: boolean;
-  /** State id by its sorted instruction list. */
+  private readonly program: Program;
   private stateIds = new Map<string, number>();
-  private states: number[][] = [];
+  private states: Int32Array[] = [];
   private transitions: Array<Map<number, number>> = [];
   private memoized = 0;
+  private classOf = new Map<number, number>();
+  /**
+   * Class + 1 by code point (0 when unknown) for the search under way, once its
+   * text has shown many distinct characters. Dropped when the search ends.
+   */
+  private table: Uint16Array | null = null;
+  private classifiedThisSearch = 0;
+  private classIds = new Map<string, number>();
+  private classAccepts: Uint8Array[] = [];
+  private classIsWord: boolean[] = [];
+  // Scratch space for one step, reused so a step allocates only its result.
+  private readonly visited: Uint32Array;
+  private readonly reachedAt: Uint32Array;
+  private readonly stack: Int32Array;
+  private readonly reached: Int32Array;
+  private stamp = 0;
+  /** Steps taken by every search so far; a search's budget is measured against it. */
+  private work = 0;
+  /** Incremented whenever the memo starts over, invalidating state ids. */
+  private generation = 0;
 
   constructor(
     readonly source: string,
     root: Node,
   ) {
-    const assembled = assemble(root);
-    this.program = assembled.program;
-    this.start = assembled.start;
-    this.boundaries = assembled.boundaries;
+    this.program = assemble(root);
+    const size = this.program.op.length;
+    this.visited = new Uint32Array(size);
+    this.reachedAt = new Uint32Array(size);
+    // Every instruction is expanded once per step and pushes at most two more.
+    this.stack = new Int32Array(size * 3 + 1);
+    this.reached = new Int32Array(size);
+    this.resetClasses();
+  }
+
+  /** How many instructions the compiled automaton holds. */
+  get size(): number {
+    return this.program.op.length;
   }
 
   /**
-   * Where the first match in a text ends, or null when there is none.
+   * Where the first match in a text ends, or null when there is none or the
+   * search ran out of steps.
    *
    * The text is composed (NFC) first, as literal terms compose theirs, and the
-   * offset is into the composed text. Only the first {@link MAX_PATTERN_TEXT}
-   * characters are read.
+   * offset is into {@link composeForPattern}'s result. Only the first
+   * {@link MAX_PATTERN_TEXT} characters are read.
    */
   find(text: string): number | null {
-    const composed = text.slice(0, MAX_PATTERN_TEXT).normalize("NFC");
-    let state = this.stateFor([]);
-    let previousWord = false;
-    for (let i = 0; i < composed.length;) {
-      const cp = composed.codePointAt(i)!;
-      const next = this.step(state, previousWord, cp);
-      if (next === MATCHED) return i;
-      state = next;
-      if (this.boundaries) previousWord = isWordCodePoint(cp);
-      i += cp > 0xffff ? 2 : 1;
-    }
-    return this.step(state, previousWord, -1) === MATCHED ? composed.length : null;
+    return this.search(composeForPattern(text)).end;
   }
 
-  private stateFor(instructions: number[]): number {
-    const key = instructions.join(",");
+  /**
+   * Search a text already passed through {@link composeForPattern}, so several
+   * patterns can share one composition of a document.
+   */
+  search(composed: string): PatternSearch {
+    try {
+      return this.run(composed);
+    } finally {
+      this.table = null;
+      this.classifiedThisSearch = 0;
+    }
+  }
+
+  private run(composed: string): PatternSearch {
+    const limit = this.work + MAX_PATTERN_STEPS;
+    const boundaries = this.program.boundaries;
+    let generation = this.generation;
+    let restarts = 0;
+    // The current set of instructions, as a memoised state while the memo
+    // earns its keep, and as a plain list once it keeps starting over.
+    let instructions: Int32Array = new Int32Array(0);
+    let count = 0;
+    let state = this.stateFor(instructions);
+    let simulating = false;
+    let spare: Int32Array = new Int32Array(this.reached.length);
+    let previousWord = false;
+    const length = Math.min(composed.length, MAX_PATTERN_TEXT);
+    for (let i = 0; i <= length;) {
+      const cp = i < length ? composed.codePointAt(i)! : -1;
+      const cls = cp < 0 ? END_CLASS : this.classify(cp);
+      this.work += 1;
+      if (simulating) {
+        // Text that defeats the memo is cheaper to run directly: one pass
+        // over the live instructions per character, with nothing interned.
+        const reached = this.advance(instructions, count, previousWord, cls);
+        if (reached < 0) return { end: i, exhausted: false };
+        spare.set(this.reached.subarray(0, reached));
+        [instructions, spare] = [spare, instructions];
+        count = reached;
+      } else {
+        if (this.generation !== generation) {
+          // The memo started over while classifying; carry the current state
+          // into the new one.
+          generation = this.generation;
+          restarts += 1;
+          state = this.stateFor(instructions);
+        }
+        const key = boundaries ? cls * 2 + (previousWord ? 1 : 0) : cls;
+        let next = this.transitions[state]!.get(key);
+        if (next === undefined) next = this.step(state, previousWord, cls, key);
+        if (next === MATCHED) return { end: i, exhausted: false };
+        state = next;
+        instructions = this.states[state]!;
+        count = instructions.length;
+        if (this.generation !== generation) {
+          generation = this.generation;
+          restarts += 1;
+        }
+        if (restarts >= MEMO_RESTARTS_BEFORE_SIMULATING) {
+          simulating = true;
+          // Two full-size buffers from here on, swapped after each character.
+          const current = new Int32Array(spare.length);
+          current.set(instructions);
+          instructions = current;
+        }
+      }
+      if (cp < 0) return { end: null, exhausted: false };
+      if (this.work > limit) return { end: null, exhausted: true };
+      if (boundaries) previousWord = this.classIsWord[cls]!;
+      i += cp > 0xffff ? 2 : 1;
+    }
+    return { end: null, exhausted: false };
+  }
+
+  /** The class of one code point: which of the pattern's tests it passes. */
+  private classify(cp: number): number {
+    const table = this.table;
+    const tabled = table !== null && cp < TABLE_LIMIT;
+    if (tabled) {
+      const stored = table[cp]!;
+      if (stored !== 0) return stored - 1;
+    }
+    let cls = this.classOf.get(cp);
+    if (cls === undefined) {
+      cls = this.classifyNew(cp);
+      this.classifiedThisSearch += 1;
+      if (this.classOf.size >= MAX_REMEMBERED_CODE_POINTS) this.classOf.clear();
+      this.classOf.set(cp, cls);
+      if (table === null && this.classifiedThisSearch >= TABLE_AFTER) {
+        // A text of many distinct characters: a flat table is cheaper than a
+        // map that keeps filling and starting over.
+        this.table = new Uint16Array(TABLE_LIMIT);
+        for (const [point, known] of this.classOf) {
+          if (point < TABLE_LIMIT) this.table[point] = known + 1;
+        }
+      }
+    }
+    if (tabled) table[cp] = cls + 1;
+    return cls;
+  }
+
+  private classifyNew(cp: number): number {
+    const char = String.fromCodePoint(cp);
+    const tests = this.program.tests;
+    this.work += CLASSIFY_STEPS + tests.length;
+    const accepts = new Uint8Array(tests.length);
+    let signature = "";
+    for (let i = 0; i < tests.length; i += 1) {
+      const passes = tests[i]!(cp, char);
+      accepts[i] = passes ? 1 : 0;
+      signature += passes ? "1" : "0";
+    }
+    const word = this.program.boundaries && isWordCodePoint(cp);
+    if (this.program.boundaries) signature += word ? "w" : "-";
+    let cls = this.classIds.get(signature);
+    if (cls === undefined) {
+      if (this.classAccepts.length >= MAX_CHARACTER_CLASSES) this.resetClasses();
+      cls = this.classAccepts.length;
+      this.classAccepts.push(accepts);
+      this.classIsWord.push(word);
+      this.classIds.set(signature, cls);
+    }
+    return cls;
+  }
+
+  private resetClasses(): void {
+    this.classOf = new Map();
+    this.table?.fill(0);
+    this.classIds = new Map();
+    this.classAccepts = [new Uint8Array(this.program.tests.length)];
+    this.classIsWord = [false];
+    // Transitions are keyed by class, so they go with it.
+    this.forget();
+  }
+
+  private stateFor(instructions: Int32Array): number {
+    // Instruction indices are far below 0xffff, so each is one string unit.
+    const key = String.fromCharCode(...instructions);
     const known = this.stateIds.get(key);
     if (known !== undefined) return known;
     const id = this.states.length;
@@ -668,55 +987,83 @@ export class WatchPattern {
   }
 
   /**
-   * One character's step: the state after reading `cp`, or MATCHED when a
-   * match ends before it. `cp` is -1 at the end of the text.
+   * One character's step from a memoised state: the state after reading a
+   * character of class `cls`, or MATCHED when a match ends before it.
    */
-  private step(state: number, previousWord: boolean, cp: number): number {
-    const key = this.boundaries ? cp * 2 + (previousWord ? 1 : 0) : cp;
-    const memo = this.transitions[state]!.get(key);
-    if (memo !== undefined) return memo;
-
-    const nextWord = this.boundaries && isWordCodePoint(cp);
-    // Every position is a place a match may start: the search is unanchored.
-    const pending = [...this.states[state]!, this.start];
-    const seen = new Set<number>();
-    const reached: number[] = [];
-    let matched = false;
-    while (pending.length > 0) {
-      const at = pending.pop()!;
-      if (seen.has(at)) continue;
-      seen.add(at);
-      const instruction = this.program[at]!;
-      switch (instruction.op) {
-        case "match":
-          matched = true;
-          break;
-        case "split":
-          pending.push(instruction.a, instruction.b);
-          break;
-        case "boundary":
-          if ((previousWord !== nextWord) === instruction.word) pending.push(instruction.next);
-          break;
-        case "char":
-          if (cp >= 0 && instruction.test(cp)) reached.push(instruction.next);
-          break;
-      }
-    }
-    if (matched) {
+  private step(state: number, previousWord: boolean, cls: number, key: number): number {
+    const from = this.states[state]!;
+    const reachedCount = this.advance(from, from.length, previousWord, cls);
+    this.work += MEMO_MISS_STEPS;
+    if (reachedCount < 0) {
       this.remember(state, key, MATCHED);
       return MATCHED;
     }
-    const unique = [...new Set(reached)].sort((a, b) => a - b);
+    const reached = this.reached.slice(0, reachedCount).sort();
     if (this.memoized >= MAX_MEMO_TRANSITIONS) {
       // Adversarial text can visit many distinct states. Starting the memo
       // over bounds its memory; the state just reached is registered afresh
       // and the search carries on from it, so only speed is lost.
       this.forget();
-      return this.stateFor(unique);
+      return this.stateFor(reached);
     }
-    const next = this.stateFor(unique);
-    this.remember(state, key, next);
-    return next;
+    const result = this.stateFor(reached);
+    this.remember(state, key, result);
+    return result;
+  }
+
+  /**
+   * Run the automaton over one character from the first `count` instructions
+   * of `from`: the instructions reached, written to `this.reached`, and their
+   * number — or -1 when a match ends before the character. Each instruction
+   * visited is a step of work.
+   */
+  private advance(from: Int32Array, count: number, previousWord: boolean, cls: number): number {
+    const { op, next, alt, arg, start } = this.program;
+    const accepts = this.classAccepts[cls]!;
+    const nextWord = this.classIsWord[cls]!;
+    this.stamp += 1;
+    if (this.stamp === 0xffffffff) {
+      this.visited.fill(0);
+      this.reachedAt.fill(0);
+      this.stamp = 1;
+    }
+    const stamp = this.stamp;
+    const stack = this.stack;
+    let depth = 0;
+    // Every position is a place a match may start: the search is unanchored.
+    stack[depth++] = start;
+    for (let i = 0; i < count; i += 1) stack[depth++] = from[i]!;
+    let reachedCount = 0;
+    let visits = 0;
+    let matched = false;
+    while (depth > 0) {
+      const at = stack[--depth]!;
+      if (this.visited[at] === stamp) continue;
+      this.visited[at] = stamp;
+      visits += 1;
+      switch (op[at]) {
+        case OP_MATCH:
+          matched = true;
+          break;
+        case OP_SPLIT:
+          stack[depth++] = next[at]!;
+          stack[depth++] = alt[at]!;
+          break;
+        case OP_BOUNDARY:
+          if ((previousWord !== nextWord) === (arg[at] === 1)) stack[depth++] = next[at]!;
+          break;
+        case OP_CHAR: {
+          const to = next[at]!;
+          if (cls !== END_CLASS && accepts[arg[at]!] === 1 && this.reachedAt[to] !== stamp) {
+            this.reachedAt[to] = stamp;
+            this.reached[reachedCount++] = to;
+          }
+          break;
+        }
+      }
+    }
+    this.work += visits;
+    return matched ? -1 : reachedCount;
   }
 
   private remember(state: number, key: number, result: number): void {
@@ -725,11 +1072,23 @@ export class WatchPattern {
   }
 
   private forget(): void {
+    this.generation += 1;
     this.stateIds = new Map();
     this.states = [];
     this.transitions = [];
     this.memoized = 0;
   }
+}
+
+/**
+ * A text as patterns read it: its first {@link MAX_PATTERN_TEXT} characters,
+ * composed (NFC). Composition can lengthen a text, so the bound is applied
+ * again afterwards. A caller searching one text with several patterns composes
+ * it once and passes the result to {@link WatchPattern.search}.
+ */
+export function composeForPattern(text: string): string {
+  const composed = text.slice(0, MAX_PATTERN_TEXT).normalize("NFC");
+  return composed.length > MAX_PATTERN_TEXT ? composed.slice(0, MAX_PATTERN_TEXT) : composed;
 }
 
 // ---------------------------------------------------------------------------
@@ -769,11 +1128,18 @@ function compileUncached(source: string): PatternCompilation {
     if (error instanceof PatternError) return refuse(error.code, error.message);
     throw error;
   }
-  const size = sizeOf(root);
-  if (size > MAX_PATTERN_SIZE) {
+  const positions = positionsOf(root);
+  if (positions > MAX_PATTERN_SIZE) {
     return refuse(
       "REGEX_TOO_COMPLEX",
-      `'${source}' is too large to match safely: written out it holds ${size} character positions and the limit is ${MAX_PATTERN_SIZE}. Use + or * instead of large {n,m} counts, or split it into several patterns.`,
+      `'${source}' is too large to match safely: written out it holds ${positions} character positions and the limit is ${MAX_PATTERN_SIZE}. Use + or * instead of large {n,m} counts, or split it into several patterns.`,
+    );
+  }
+  const instructions = instructionsOf(root);
+  if (instructions > MAX_PATTERN_INSTRUCTIONS) {
+    return refuse(
+      "REGEX_TOO_COMPLEX",
+      `'${source}' is too large to match safely: written out it needs ${instructions} steps per character and the limit is ${MAX_PATTERN_INSTRUCTIONS}. Use a class such as [abc] instead of a|b|c, fewer optional copies, or several patterns.`,
     );
   }
   if (nullable(root)) {
@@ -782,7 +1148,12 @@ function compileUncached(source: string): PatternCompilation {
       `'${source}' can match without reading any text, so it would match every document. Require at least one character, for example + instead of *.`,
     );
   }
-  return { ok: true, pattern: new WatchPattern(source, root) };
+  try {
+    return { ok: true, pattern: new WatchPattern(source, root) };
+  } catch (error) {
+    if (error instanceof PatternError) return refuse(error.code, error.message);
+    throw error;
+  }
 }
 
 function refuse(code: PatternProblemCode, message: string): PatternCompilation {

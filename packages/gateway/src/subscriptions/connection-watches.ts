@@ -1525,19 +1525,41 @@ export class ConnectionWatchService {
     await this.publishLifecycle(keeper, watch);
   }
 
-  /** Instruction changes waiting for the owner, by watch, for the owner's list and pages. */
+  /**
+   * Instruction changes waiting for the owner, by watch, for the owner's list
+   * and pages: the same ones the pending-decisions count holds, so a list never
+   * shows a change the badge does not count.
+   */
   ownerInstructionChanges(): Map<string, WatchInstructionsChangeRef> {
+    const now = this.now();
     const rows = this.deps.db
       .prepare<[], { watch_id: string; change_id: string; change_requested_at: number }>(
         `SELECT watch_id, change_id, change_requested_at FROM watch_instructions
           WHERE change_id IS NOT NULL`,
       )
-      .all();
+      .all()
+      .filter((row) => this.instructionChangeDecidable(row.watch_id, now));
     return new Map(
       rows.map((row) => [
         row.watch_id,
         { id: row.change_id, requestedAt: new Date(row.change_requested_at).toISOString() },
       ]),
+    );
+  }
+
+  /**
+   * Whether the owner can still decide a change waiting on `watchId`. A change
+   * on a watch that is gone or retired, or whose connection or keeper is gone,
+   * cannot be; the sweep forgets it.
+   */
+  private instructionChangeDecidable(watchId: string, now: number): boolean {
+    const watch = this.deps.definitions.get(watchId);
+    if (!watch || watch.status === "retired") return false;
+    const keeper = this.keeperOf(watchId);
+    return (
+      keeper !== null &&
+      connectionGrantLive(this.deps.db, keeper.grantId, now) &&
+      watchKeeperLive(this.deps.db, keeper.grantId, keeper.agent, now)
     );
   }
 
@@ -1676,8 +1698,6 @@ export class ConnectionWatchService {
         watchIds.add(plan.predicate.watchId);
       }
     }
-    // A change on a watch whose connection or keeper is gone cannot be
-    // decided; the sweep forgets it.
     const now = this.now();
     const changes = this.deps.db
       .prepare<[number], { watch_id: string }>(
@@ -1685,16 +1705,7 @@ export class ConnectionWatchService {
       )
       .all(limit)
       .map((row) => row.watch_id)
-      .filter((watchId) => {
-        const watch = this.deps.definitions.get(watchId);
-        if (!watch || watch.status === "retired") return false;
-        const keeper = this.keeperOf(watchId);
-        return (
-          keeper !== null &&
-          connectionGrantLive(this.deps.db, keeper.grantId, now) &&
-          watchKeeperLive(this.deps.db, keeper.grantId, keeper.agent, now)
-        );
-      });
+      .filter((watchId) => this.instructionChangeDecidable(watchId, now));
     for (const watchId of changes) watchIds.add(watchId);
     return {
       total: newWatches + changes.length,

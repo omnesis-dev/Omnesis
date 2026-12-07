@@ -16,6 +16,7 @@ import { Loading } from "../../components/loading.js";
 import { RowActionMenu } from "../../components/row-action-menu.js";
 import { Segmented } from "../../components/segmented.js";
 import { usePortalSignal } from "../../lib/portal-signals.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import { navigate } from "../../lib/router.js";
 import { useCursorPage } from "../../lib/use-cursor-page.js";
 import {
@@ -180,7 +181,7 @@ function useTimelinePages(watchesAvailable, watchId = null) {
     selectItems: (payload) => payload?.approvals ?? [],
   });
   const watches = useCursorPage({
-    resetKey: "audit-timeline-watches", enabled: watchesAvailable, pageSize: 50,
+    resetKey: `audit-timeline-watches:${watchId ?? ""}`, enabled: watchesAvailable, pageSize: 50,
     loadPage: ({ limit, cursor }) => listWatchAgentActivity(watchId ? { limit, cursor, watchId } : { limit, cursor }),
     itemKey: (item) => `${item.kind}:${item.id}`,
   });
@@ -262,11 +263,7 @@ export function AuditTimeline({ initialKind = "all", watchesAvailable = false, w
           <span class="audit-filter-label">${t("audit.timeline.watch")}</span>
           <span class="audit-watch-filter-value">${watchScope.label ?? t("audit.timeline.oneWatch")}</span>
           <a class="audit-watch-filter-clear" href="/portal/audit/watches" aria-label=${t("audit.timeline.clearWatch")}
-            onClick=${(event) => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-              event.preventDefault();
-              navigate("/portal/audit/watches");
-            }}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></a>
+            onClick=${plainNavigation("/portal/audit/watches")}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></a>
         </span>` : null}
       </header>
       ${errors.map(({ source, label, page }) => html`<div class="privacy-banner error" role="alert" key=${source}>${t("audit.timeline.loadError", { label, error: errorMessage(page.error) })} <button class="btn-secondary" onClick=${page.reload}>${t("audit.timeline.retry")}</button></div>`)}

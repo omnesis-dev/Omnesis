@@ -41,6 +41,11 @@ struct WatchInstructionChangePresentation: Equatable {
 let watchInstructionsPortalOnly =
     "Your gateway takes this decision only in its web portal. Open the watch there to decide."
 
+/// What the card says when the change it showed no longer waits (the same
+/// words on Android).
+let watchInstructionsAlreadyDecided = "This change was already decided."
+let watchInstructionsSuperseded = "The agent asked for another change since. This is what waits now."
+
 /// The approve button's words: a passkey the gateway will ask for is named
 /// before the owner taps (the same words on Android).
 func watchInstructionsApproveLabel(stepUpRequired: Bool) -> String {
@@ -64,10 +69,12 @@ func watchInstructionsAgentName(_ disclosure: WatchDisclosure?) -> String {
 
 @available(iOS 17.0, *)
 extension AppStore {
-    /// Whether this app may decide an instruction change here. False until
-    /// `/status` has been read, and on a gateway that decides only in its portal.
+    /// Whether this app may decide an instruction change here: false only once
+    /// `/status` shows a gateway that decides in its portal alone. Before the
+    /// status arrives the two answers are offered, and the decision's own 403
+    /// still turns the card read-only on such a gateway.
     var watchInstructionsDecidable: Bool {
-        statusSnapshot?.capabilities.supportsWatchInstructionsDecide ?? false
+        gatewayTakesWatchInstructionsDecision(statusSnapshot?.capabilities)
     }
 }
 
@@ -79,20 +86,22 @@ extension AppStore {
 @Observable
 final class WatchInstructionChangeController {
     private(set) var state: WatchInstructionsState?
-    private(set) var stepUpRequired = false
-    private(set) var decidable = true
+    /// The gateway refused this app's decision as one only its portal takes.
+    private(set) var portalOnly = false
     private(set) var deciding: WatchInstructionsDecision?
     private(set) var message: String?
     private(set) var decided: WatchInstructionsDecision?
     private var generation = 0
 
-    func presentation(agentName: String, portalURL: URL?) -> WatchInstructionChangePresentation? {
+    /// `decidable` is read from the store on every render, so a status that
+    /// arrives after the page opened updates the card.
+    func presentation(agentName: String, decidable: Bool, portalURL: URL?) -> WatchInstructionChangePresentation? {
         guard let state else { return nil }
         let presentation = WatchInstructionChangePresentation(
             agentName: agentName,
             state: state,
-            stepUpRequired: stepUpRequired,
-            decidable: decidable,
+            stepUpRequired: state.change?.stepUpRequired ?? false,
+            decidable: decidable && !portalOnly,
             deciding: deciding,
             message: message,
             decided: decided,
@@ -113,28 +122,23 @@ final class WatchInstructionChangeController {
             let loaded = try await client.fetchInstructions(watchId: watchId)
             guard current == generation else { return }
             state = loaded
-            decidable = store.watchInstructionsDecidable
         } catch is CancellationError {
             return
         } catch {
             // Nothing to decide on a watch the gateway keeps no instructions
             // for; any other failure leaves the last answer standing.
             if current == generation, case GatewayClient.Error.notFound = error { state = nil }
-            return
         }
-        guard state?.change != nil, decidable, let privacy = store.privacy else { return }
-        let required = await watchApprovalStepUpRequired(privacy, supported: store.watchApprovalStepUpEnabled)
-        if current == generation { stepUpRequired = required }
     }
 
     func decide(_ decision: WatchInstructionsDecision, watchId: String, store: AppStore) async {
-        guard deciding == nil, decidable, let change = state?.change, let client = store.watches else { return }
+        guard deciding == nil, store.watchInstructionsDecidable, !portalOnly,
+              let change = state?.change, let client = store.watches else { return }
         generation += 1
         deciding = decision
         message = nil
         decided = nil
         defer { deciding = nil }
-        let stepUp = store.watchApprovalStepUpEnabled ? StepUpSystemBrowser.confirm : nil
         do {
             let (outcome, error) = try await decideWatchInstructionsAndReconcile(
                 changeId: change.id,
@@ -143,7 +147,7 @@ final class WatchInstructionChangeController {
                         watchId: watchId,
                         changeId: change.id,
                         decision: decision,
-                        stepUp: stepUp
+                        stepUp: StepUpSystemBrowser.confirm
                     )
                 },
                 reload: { try await client.fetchInstructions(watchId: watchId) }
@@ -152,17 +156,20 @@ final class WatchInstructionChangeController {
             case .decided(let latest):
                 state = latest
                 decided = decision
+                // The drawer's Privacy count holds this change until re-read.
+                await store.refreshPrivacyPendingCount()
             case .superseded(let latest):
                 if let latest { state = latest }
                 message = state?.change == nil
-                    ? "This change was already decided."
-                    : "The agent asked for another change since. This is what waits now."
+                    ? watchInstructionsAlreadyDecided
+                    : watchInstructionsSuperseded
+                await store.refreshPrivacyPendingCount()
             case .failed(let latest):
                 if let latest { state = latest }
                 if let error, watchInstructionsDecidedOnlyInPortal(error) {
                     // Only the portal decides here: show the change read-only
                     // with the link, instead of two answers that cannot work.
-                    decidable = false
+                    portalOnly = true
                 } else {
                     message = watchInstructionsFailure(error)
                 }
@@ -402,6 +409,26 @@ private struct WatchInstructionChangeHarness: View {
     presentation.decidable = false
     presentation.portalURL = URL(string: "https://gateway.example.test:7942/portal/watches/w-invoice")
     return WatchInstructionChangeHarness(presentation: presentation)
+}
+
+@available(iOS 17.0, *)
+#Preview("Instruction change — deciding") {
+    WatchInstructionChangeHarness(presentation: PreviewMocks.watchInstructionChangeDeciding)
+}
+
+@available(iOS 17.0, *)
+#Preview("Instruction change — failed") {
+    WatchInstructionChangeHarness(presentation: PreviewMocks.watchInstructionChangeFailed)
+}
+
+@available(iOS 17.0, *)
+#Preview("Instruction change — superseded") {
+    WatchInstructionChangeHarness(presentation: PreviewMocks.watchInstructionChangeSuperseded)
+}
+
+@available(iOS 17.0, *)
+#Preview("Instruction change — decided elsewhere") {
+    WatchInstructionChangeHarness(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided)
 }
 
 @available(iOS 17.0, *)

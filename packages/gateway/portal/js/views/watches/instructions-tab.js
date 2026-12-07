@@ -17,7 +17,7 @@ import { useEffect, useState } from "preact/hooks";
 
 import { listWatchAgentActivity } from "../../api.js";
 import { t } from "../../lib/i18n.js";
-import { navigate } from "../../lib/router.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import { watchAuditHref } from "../../lib/watch-paths.js";
 import { watchActivityDisplay, watchActivityWatchId } from "../audit/watches.js";
 import {
@@ -31,6 +31,15 @@ import { installedWatchRequest, watchInstant } from "./vocabulary.js";
 
 /** How many activity rows one read asks for; a watch's decisions are few. */
 const ACTIVITY_LIMIT = 200;
+
+/**
+ * Whether an activity page holds only this watch's rows: the gateway echoes
+ * the `watchId` it narrowed the page to. An older gateway sends the whole
+ * timeline without the echo.
+ */
+export function activityPageIsWatchOnly(payload, watchId) {
+  return typeof payload?.watchId === "string" && payload.watchId === watchId;
+}
 
 /** Which activity rows are decisions or changes of this watch's request and instructions. */
 export function watchDecisionActivity(items, watchId, subscriptionId = null) {
@@ -46,6 +55,20 @@ export function watchDecisionActivity(items, watchId, subscriptionId = null) {
 }
 
 /**
+ * The decisions on one page of agent activity read for this watch. A page the
+ * gateway narrowed to the watch holds only its rows, so each counts even where
+ * it names the watch some other way. An older gateway's page is the newest of
+ * the whole timeline, narrowed here, so it can miss older decisions.
+ */
+export function watchActivityPageDecisions(payload, watchId, subscriptionId = null) {
+  const items = privacyCollection(payload, "items") ?? [];
+  const mine = activityPageIsWatchOnly(payload, watchId)
+    ? items.map((item) => (watchActivityWatchId(item) ? item : { ...item, watchId }))
+    : items;
+  return watchDecisionActivity(mine, watchId, subscriptionId);
+}
+
+/**
  * The agent activity about this watch's instructions, newest first. A gateway
  * without the timeline (404) reads as no history rather than an error.
  */
@@ -57,8 +80,7 @@ function useWatchDecisionActivity(watchId, subscriptionId) {
     listWatchAgentActivity({ limit: ACTIVITY_LIMIT, watchId })
       .then((payload) => {
         if (!live) return;
-        const items = privacyCollection(payload, "items") ?? [];
-        setState({ loading: false, items: watchDecisionActivity(items, watchId, subscriptionId), error: null });
+        setState({ loading: false, items: watchActivityPageDecisions(payload, watchId, subscriptionId), error: null });
       })
       .catch((err) => {
         if (!live) return;
@@ -150,11 +172,7 @@ export function WatchInstructionsTab({ watch, disclosure = null, instructions = 
       <${SettingRow} label=${t("content.watches.instructionsTab.request")}>
         <p>${asked ?? watch.name}</p>
         ${compileHref
-          ? html`<p class="watch-setting-detail"><a class="watch-link" href=${compileHref} onClick=${(event) => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-              event.preventDefault();
-              navigate(compileHref);
-            }}>${t("watches.settings.transcript")}</a></p>`
+          ? html`<p class="watch-setting-detail"><a class="watch-link" href=${compileHref} onClick=${plainNavigation(compileHref)}>${t("watches.settings.transcript")}</a></p>`
           : null}
       <//>
       ${interpretation
@@ -182,11 +200,7 @@ export function WatchInstructionsTab({ watch, disclosure = null, instructions = 
       ${activity.error ? html`<p class="watch-setting-detail" role="alert">${t("content.watches.instructionsTab.historyFailed")}</p>` : null}
       ${disclosure
         ? html`<p class="watch-setting-detail">
-            <a class="watch-link" href=${auditHref} onClick=${(event) => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-              event.preventDefault();
-              navigate(auditHref);
-            }}>${t("content.watches.seeInAudit")}</a>
+            <a class="watch-link" href=${auditHref} onClick=${plainNavigation(auditHref)}>${t("content.watches.seeInAudit")}</a>
           </p>`
         : null}
     </section>

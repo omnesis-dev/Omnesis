@@ -11952,6 +11952,22 @@ extension PreviewSnapshotTests {
         snapshot(view, name: "345-watch-instruction-change-states", size: CGSize(width: 393, height: 1700))
     }
 
+    /// A decision on its way, one that did not go through, a change the agent
+    /// replaced while the owner read it, and one decided elsewhere.
+    func testWatchInstructionChangeCardOutcomes() {
+        let view = ScrollView {
+            VStack(spacing: Theme.Spacing.lg) {
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeDeciding)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeFailed)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeSuperseded)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided)
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1550))
+    }
+
     /// Privacy's watch requests: a watch whose agent asked to change its
     /// instructions waits beside a request for a new watch.
     func testPrivacyWatchRequestsInstructionChange() {

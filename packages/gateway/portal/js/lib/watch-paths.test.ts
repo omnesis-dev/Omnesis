@@ -29,6 +29,9 @@ describe("one home for every watch link", () => {
 
   test("a firing lives under its watch, and Audit narrows to a watch by query", () => {
     expect(watchFiringPageHref("w/1", "f/1")).toBe("/portal/watches/w%2F1/firings/f%2F1");
+    // The record that keeps the firing rides along, so the page outlives its watch.
+    expect(watchFiringPageHref("w1", "f1", "sub/1")).toBe("/portal/watches/w1/firings/f1?record=sub%2F1");
+    expect(watchFiringPageHref("sub1", "f1", "sub1")).toBe("/portal/watches/sub1/firings/f1");
     expect(watchAuditHref("w 1")).toBe("/portal/audit/watches?watch=w%201");
   });
 });

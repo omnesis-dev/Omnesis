@@ -942,6 +942,7 @@ function App() {
               watchApprovalId=${route.watchApprovalId}
               watchId=${route.watchId}
               watchFiringId=${route.watchFiringId}
+              watchRecordId=${route.watchRecordId ?? null}
               watchCompileId=${route.watchCompileId ?? null}
               watchTab=${route.watchTab ?? "activity"}
               watchSeq=${route.watchSeq ?? null}

@@ -40,20 +40,24 @@ export function recordAnswerDecided(
     .get(input.taskId);
   if (!task?.subscription_firing_id || !task.owner_id.startsWith(GRANT_OWNER_PREFIX)) return;
   const grantId = task.owner_id.slice(GRANT_OWNER_PREFIX.length);
-  // The event the firing reached the connection by names its watch and keeper.
+  // The event the firing reached the connection by names its watch, and its
+  // record names the keeper. The decision goes on that record, so it reaches
+  // the keeper's stream alone and goes when the record does; once the record
+  // is gone there is no watch left to tell about, and nothing is recorded.
   const fired = db
     .prepare<
       [string, string],
       {
         watch_id: string;
+        subscription_id: string;
         host_issuer: string | null;
         host_person: string | null;
         host_agent: string | null;
       }
     >(
-      `SELECT e.watch_id, s.host_issuer, s.host_person, s.host_agent
+      `SELECT e.watch_id, s.id AS subscription_id, s.host_issuer, s.host_person, s.host_agent
          FROM mcp_events e
-         LEFT JOIN subscriptions s ON s.id = e.subscription_id
+         JOIN subscriptions s ON s.id = e.subscription_id
         WHERE e.firing_id = ? AND e.access_grant_id = ?`,
     )
     .get(task.subscription_firing_id, grantId);
@@ -61,11 +65,12 @@ export function recordAnswerDecided(
   db.prepare(
     `INSERT INTO mcp_events
       (access_grant_id, event_name, event_id, subscription_id, firing_id, watch_id, data_json, occurred_at, created_at, host_issuer, host_person, host_agent)
-      VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+      VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     grantId,
     ANSWER_DECIDED_EVENT,
     `evt_${randomUUID()}`,
+    fired.subscription_id,
     fired.watch_id,
     JSON.stringify({
       taskId: input.taskId,

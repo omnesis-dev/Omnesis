@@ -4,6 +4,8 @@
 import { describe, expect, it } from "vitest";
 import {
   compileWatchPattern,
+  composeForPattern,
+  MAX_PATTERN_INSTRUCTIONS,
   MAX_PATTERN_LENGTH,
   MAX_PATTERN_TEXT,
   type WatchPattern,
@@ -17,6 +19,16 @@ function pattern(source: string): WatchPattern {
 
 function matches(source: string, text: string): boolean {
   return pattern(source).find(text) !== null;
+}
+
+function xorshift(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return state >>> 0;
+  };
 }
 
 function refusal(source: string): { code: string; message: string } {
@@ -49,6 +61,26 @@ describe("watch patterns", () => {
     expect(matches("\\p{Script=Greek}+", "alpha is α")).toBe(true);
     expect(matches("\\P{L}{3}", "abc")).toBe(false);
     expect(matches("[à-ÿ]", "À")).toBe(true);
+  });
+
+  it("fold case as the platform's iu flags do, inside a class or out", () => {
+    // Long s and the Kelvin sign fold to s and k.
+    expect(matches("s", "ſ")).toBe(true);
+    expect(matches("ſ", "S")).toBe(true);
+    expect(matches("k", "\u212a")).toBe(true);
+    expect(matches("[s-t]", "ſ")).toBe(true);
+    // A case property ignores case the same way alone and in a class.
+    expect(matches("\\p{Lu}", "a")).toBe(new RegExp("\\p{Lu}", "iu").test("a"));
+    expect(matches("[\\p{Lu}]", "a")).toBe(matches("\\p{Lu}", "a"));
+    expect(matches("[^a]", "A")).toBe(false);
+    expect(matches("[\\W]", "S")).toBe(false);
+    expect(matches("[\\Wx]", "-")).toBe(true);
+  });
+
+  it("read a surrogate pair escape as the one character it names", () => {
+    expect(matches("\\uD83D\\uDE00", "smile 😀")).toBe(true);
+    expect(matches("\\u{1F600}", "smile 😀")).toBe(true);
+    expect(matches("[\\uD83D\\uDE00-\\uD83D\\uDE4F]", "🙂")).toBe(true);
   });
 
   it("agree with the platform's RegExp on the dialect they share", () => {
@@ -137,6 +169,34 @@ describe("watch patterns", () => {
     }
   });
 
+  it("refuses repeating a part that reads no text, before writing anything out", () => {
+    // Nested counts of empty groups and boundaries: written out they once ran
+    // to hundreds of thousands of instructions, or exhausted the heap.
+    for (const source of [
+      "(?:(?:|){1000}){100}x",
+      "(?:(?:(?:){1000}){1000}){100}x",
+      "(?:(?:(?:|){1000}){1000}){1000}x",
+      "(?:\\b\\B)+x",
+      "(?:\\b)*x",
+      "(?:a{0}){1000}x",
+      "(?:){5}x",
+    ]) {
+      const started = performance.now();
+      expect(refusal(source).code, source).toBe("REGEX_INVALID");
+      expect(performance.now() - started, source).toBeLessThan(50);
+    }
+  });
+
+  it("bounds the instructions alternatives and optional copies add", () => {
+    const alternatives = `(?:a${"|".repeat(90)}){100}x`;
+    expect(refusal(alternatives).code).toBe("REGEX_TOO_COMPLEX");
+    expect(refusal("(?:\\b(?:a|)\\B){1000}").code).toBe("REGEX_TOO_COMPLEX");
+    expect(pattern("(?:\\w?){99}#").size).toBeLessThanOrEqual(MAX_PATTERN_INSTRUCTIONS + 1);
+    expect(pattern("\\b(?:a|b|c|d|e|f|g){4}\\b#").size).toBeLessThanOrEqual(
+      MAX_PATTERN_INSTRUCTIONS + 1,
+    );
+  });
+
   it("bounds a pattern's length and compiled size", () => {
     expect(refusal("a".repeat(MAX_PATTERN_LENGTH + 1)).code).toBe("REGEX_TOO_COMPLEX");
     expect(refusal(".{0,200}x").code).toBe("REGEX_TOO_COMPLEX");
@@ -156,22 +216,58 @@ describe("watch patterns", () => {
     expect(pattern("(?:a+)+b").find(`${run}b`)).not.toBeNull();
   });
 
-  it("keeps finding matches after its memo starts over", () => {
-    // Every distinct character is a new transition, so this text overflows the
-    // memo before it reaches the match.
+  it("reads a text of many distinct characters as few classes", () => {
+    // Every ideograph is a character the pattern never names, so they share
+    // one class and the memo keeps hitting.
     let text = "";
-    for (let cp = 0x4e00; cp < 0x4e00 + 60_000 && cp <= 0x9fff; cp += 1) {
-      text += String.fromCodePoint(cp);
-    }
+    for (let cp = 0x4e00; cp <= 0x9fff; cp += 1) text += String.fromCodePoint(cp);
     text += " ref QX-9921";
-    expect(pattern("QX-\\d{4}").find(text)).not.toBeNull();
+    expect(pattern("QX-\\d{4}").search(composeForPattern(text))).toEqual({
+      end: text.length,
+      exhausted: false,
+    });
     expect(pattern("QX-\\d{5}").find(text)).toBeNull();
+  });
+
+  it("keeps the earliest match when the memo starts over and the search runs unmemoised", () => {
+    // Every arrangement of the last 15 characters is its own state, so random
+    // a/b text visits more states than the memo holds, and it starts over
+    // until the search stops memoising.
+    const random = xorshift(7);
+    const chars: string[] = [];
+    for (let i = 0; i < 60_000; i += 1) chars.push(random() & 1 ? "a" : "b");
+    chars[59_000] = "c";
+    chars[59_000 - 15] = "a";
+    const search = pattern("[ab]*a[ab]{14}c").search(chars.join(""));
+    expect(search).toEqual({ end: 59_001, exhausted: false });
+  });
+
+  it("gives up on a text built to defeat it within its step limit, and says so", () => {
+    // Every position of a long a/b run is a fresh state for this pattern, and
+    // each step from one visits every optional copy.
+    const random = xorshift(11);
+    let text = "";
+    for (let i = 0; i < MAX_PATTERN_TEXT; i += 1) text += random() & 1 ? "a" : "b";
+    const hostile = pattern("(?:[ab]?){45}[ab]*a[ab]{40}#");
+    const started = performance.now();
+    const search = hostile.search(text);
+    expect(search).toEqual({ end: null, exhausted: true });
+    expect(performance.now() - started).toBeLessThan(2_000);
+    // An ordinary pattern reads the same million characters to the end.
+    expect(pattern("INV-\\d{4}").search(text)).toEqual({ end: null, exhausted: false });
   });
 
   it("reads only a bounded prefix of a long text", () => {
     const filler = "x".repeat(MAX_PATTERN_TEXT);
     expect(pattern("ZQ-\\d{3}").find(`${filler} ZQ-123`)).toBeNull();
     expect(pattern("ZQ-\\d{3}").find(`ZQ-123 ${filler}`)).not.toBeNull();
+  });
+
+  it("bounds the composed text, which can be longer than the text it came from", () => {
+    // U+0958 has no composed form: composing writes it as two characters.
+    const expanding = "\u0958".repeat(MAX_PATTERN_TEXT);
+    expect(expanding.normalize("NFC").length).toBe(MAX_PATTERN_TEXT * 2);
+    expect(composeForPattern(expanding).length).toBe(MAX_PATTERN_TEXT);
   });
 
   it("reports where its first match ends", () => {

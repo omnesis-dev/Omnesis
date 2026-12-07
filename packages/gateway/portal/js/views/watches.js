@@ -415,6 +415,7 @@ export function WatchesView({
   watchApprovalId = null,
   watchId = null,
   watchFiringId = null,
+  watchRecordId = null,
   watchCompileId = null,
   watchTab = "activity",
   watchSeq = null,
@@ -430,6 +431,7 @@ export function WatchesView({
       key=${`${watchId}:${watchFiringId}`}
       ownerId=${watchId}
       firingId=${watchFiringId}
+      recordId=${watchRecordId}
     />`;
   }
   if (watchId) {

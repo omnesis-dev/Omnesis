@@ -5,7 +5,7 @@
 
 import { html } from "htm/preact";
 
-import { navigate } from "../../lib/router.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import { CallerMark, ExternalAgentGlyph, externalAgentNarrativeName } from "./shared.js";
 import { watchFiringPageHref, watchPageHref } from "../../lib/watch-paths.js";
 import { SubscriptionApprovalRoute } from "../watches/approval.js";
@@ -146,7 +146,7 @@ export function watchActivityDisplay(item) {
   // A firing opens under its watch; a row from before firings named their
   // watch opens by the record that authorised it, which the page resolves.
   const firingOwner = watchActivityWatchId(item) ?? item?.subscriptionId ?? null;
-  const firingLink = firingOwner && item?.firingId ? watchFiringPageHref(firingOwner, item.firingId) : null;
+  const firingLink = firingOwner && item?.firingId ? watchFiringPageHref(firingOwner, item.firingId, item?.subscriptionId ?? null) : null;
   if (item?.kind === "outcome") {
     return {
       sentence: name ? t("access.audit.watches.toldUnhandledNamed", { name }) : t("access.audit.watches.toldUnhandled"),
@@ -257,11 +257,7 @@ export function ActivityRow({ item }) {
   return html`<a
     class="privacy-feed-row privacy-watch-audit-row"
     href=${href}
-    onClick=${(event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-      event.preventDefault();
-      navigate(href);
-    }}
+    onClick=${plainNavigation(href)}
   >${body}<span class="privacy-row-chevron" aria-hidden="true">›</span></a>`;
 }
 

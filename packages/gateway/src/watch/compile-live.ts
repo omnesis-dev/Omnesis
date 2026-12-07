@@ -20,6 +20,11 @@
  * a client renders them with the viewer it already has, with the streamed
  * text of one message coalesced into one entry that grows. Each also carries
  * a short display text for a client without that viewer.
+ *
+ * A growing entry's text is bounded like every other: once it reaches its
+ * display length it stops changing, so the rest of a long reply costs nothing
+ * here. While it grows, a live stream hears it again at most once per
+ * `growEmitMs`, and always before the next entry or the end.
  */
 
 import type { AgentEvent } from "@omnesis/core";
@@ -90,6 +95,8 @@ export interface LiveCompileLimits {
   retainMs: number;
   /** Open live streams across every compile. */
   maxListeners: number;
+  /** The least time between two re-sends of a growing entry to live streams. */
+  growEmitMs: number;
 }
 
 export const LIVE_COMPILE_LIMITS: LiveCompileLimits = {
@@ -100,7 +107,17 @@ export const LIVE_COMPILE_LIMITS: LiveCompileLimits = {
   maxCompiles: 20,
   retainMs: 15 * 60_000,
   maxListeners: 16,
+  growEmitMs: 150,
 };
+
+interface Growing {
+  key: string;
+  index: number;
+  /** The streamed text so far, kept only up to one character past the display length. */
+  text: string;
+  /** Changed since live streams last heard it. */
+  unsent: boolean;
+}
 
 interface Held {
   doc: LiveCompileDocument;
@@ -108,7 +125,9 @@ interface Held {
   totalBytes: number;
   nextSeq: number;
   /** The entry the streamed text of the current message grows, by message and kind. */
-  growing: { key: string; index: number } | null;
+  growing: Growing | null;
+  /** The pending re-send of the growing entry to live streams. */
+  growTimer: ReturnType<typeof setTimeout> | null;
   /** Tool names by call id, for the result's display text. */
   tools: Map<string, string>;
   sawUserMessage: boolean;
@@ -131,7 +150,7 @@ export class LiveCompileTranscripts {
   start(watchId: string): CompileObserver {
     this.prune();
     const existing = this.held.get(watchId);
-    if (existing) this.close(existing);
+    if (existing) this.end(existing, null);
     const held: Held = {
       doc: {
         watchId,
@@ -148,6 +167,7 @@ export class LiveCompileTranscripts {
       totalBytes: 0,
       nextSeq: 1,
       growing: null,
+      growTimer: null,
       tools: new Map(),
       sawUserMessage: false,
       listeners: new Set(),
@@ -177,7 +197,20 @@ export class LiveCompileTranscripts {
    */
   finish(watchId: string, watchStatus: string | null): void {
     const held = this.held.get(watchId);
-    if (!held || held.doc.state === "done") return;
+    if (held) this.end(held, watchStatus);
+  }
+
+  /**
+   * Mark a held compile done, if it is not yet, and tell its live streams so
+   * they end: settled, replaced by a newer compile of the same watch, or
+   * dropped to make room. A stream never just goes quiet.
+   */
+  private end(held: Held, watchStatus: string | null): void {
+    if (held.doc.state === "done") {
+      this.close(held);
+      return;
+    }
+    this.sendGrowing(held);
     held.doc.state = "done";
     held.doc.watchStatus = watchStatus;
     held.doc.finishedAt = this.now();
@@ -221,7 +254,7 @@ export class LiveCompileTranscripts {
   private record(held: Held, event: AgentEvent): void {
     switch (event.type) {
       case "agent.user.message": {
-        held.growing = null;
+        this.stopGrowing(held);
         const kind = held.sawUserMessage ? "feedback" : "request";
         held.sawUserMessage = true;
         this.append(held, event, kind, event.payload.text);
@@ -231,32 +264,32 @@ export class LiveCompileTranscripts {
       case "agent.thinking.delta": {
         const kind = event.type === "agent.text.delta" ? "reply" : "thinking";
         const key = `${kind}:${event.payload.messageId}`;
-        const growing =
-          held.growing?.key === key ? held.doc.entries[held.growing.index] : undefined;
-        if (growing) {
-          const delta = `${String(growing.payload["delta"] ?? "")}${event.payload.delta}`;
-          this.replace(held, held.growing!.index, { ...event.payload, delta }, delta);
+        if (held.growing?.key === key) {
+          this.grow(held, held.growing, event.payload.delta);
           return;
         }
-        held.growing = { key, index: this.append(held, event, kind, event.payload.delta) };
+        this.stopGrowing(held);
+        const text = event.payload.delta.slice(0, this.limits.maxTextChars + 1);
+        const index = this.append(held, event, kind, text);
+        held.growing = { key, index, text, unsent: false };
         return;
       }
       case "agent.tool.start": {
-        held.growing = null;
+        this.stopGrowing(held);
         held.tools.set(event.payload.toolCallId, event.payload.tool);
         const args = event.payload.argsSummary ?? compactJson(event.payload.args);
         this.append(held, event, "tool_call", `${event.payload.tool} ${args}`.trim());
         return;
       }
       case "agent.tool.result": {
-        held.growing = null;
+        this.stopGrowing(held);
         const tool = held.tools.get(event.payload.toolCallId);
         const summary = toolResultText(event.payload.result);
         this.append(held, event, "tool_result", tool ? `${tool}: ${summary}` : summary);
         return;
       }
       case "agent.error":
-        held.growing = null;
+        this.stopGrowing(held);
         this.append(held, event, "error", event.payload.message);
         return;
       default:
@@ -266,18 +299,24 @@ export class LiveCompileTranscripts {
 
   /** Add an entry; its index. */
   private append(held: Held, event: AgentEvent, kind: LiveCompileEntryKind, text: string): number {
+    // A prompt ends with the request and the diagnostics handed back, after
+    // a long fixed preamble: a long one keeps its end.
+    const shown =
+      kind === "request" || kind === "feedback"
+        ? clipStart(text, this.limits.maxTextChars)
+        : this.clip(text);
+    const payload = event.payload as Record<string, unknown>;
     const entry: LiveCompileEntry = {
       seq: held.nextSeq++,
       at: this.now(),
       type: event.type,
-      payload: this.boundedPayload(event.payload as Record<string, unknown>),
+      // A streamed message's delta is the text it shows, bounded the same way.
+      payload:
+        kind === "reply" || kind === "thinking"
+          ? { ...payload, delta: shown }
+          : this.boundedPayload(payload),
       kind,
-      // A prompt ends with the request and the diagnostics handed back, after
-      // a long fixed preamble: a long one keeps its end.
-      text:
-        kind === "request" || kind === "feedback"
-          ? clipStart(text, this.limits.maxTextChars)
-          : this.clip(text),
+      text: shown,
     };
     held.doc.entries.push(entry);
     const size = entrySize(entry);
@@ -288,19 +327,55 @@ export class LiveCompileTranscripts {
     return held.doc.entries.length - 1;
   }
 
-  private replace(held: Held, index: number, payload: Record<string, unknown>, text: string): void {
-    const previous = held.doc.entries[index]!;
-    const entry: LiveCompileEntry = {
+  /**
+   * More streamed text for the growing entry. Past its display length the
+   * entry no longer changes, so nothing is done; otherwise the entry is
+   * rewritten in place, its size adjusted by the difference, and live streams
+   * hear it on the next re-send.
+   */
+  private grow(held: Held, growing: Growing, delta: string): void {
+    const max = this.limits.maxTextChars;
+    if (growing.text.length > max) return;
+    growing.text = `${growing.text}${delta.slice(0, max + 1 - growing.text.length)}`;
+    const previous = held.doc.entries[growing.index]!;
+    const shown = this.clip(growing.text);
+    held.doc.entries[growing.index] = {
       ...previous,
-      payload: this.boundedPayload(payload),
-      text: this.clip(text),
+      payload: { ...previous.payload, delta: shown },
+      text: shown,
     };
-    held.doc.entries[index] = entry;
-    const size = entrySize(entry);
-    held.totalBytes += size - held.bytes[index]!;
-    held.bytes[index] = size;
+    // The text appears twice, as the display text and as the delta.
+    const added = 2 * (shown.length - previous.text.length);
+    held.bytes[growing.index] = held.bytes[growing.index]! + added;
+    held.totalBytes += added;
+    growing.unsent = true;
     this.trim(held);
-    this.emit(held, { kind: "entry", entry });
+    if (held.growTimer === null && held.listeners.size > 0) {
+      held.growTimer = setTimeout(() => {
+        held.growTimer = null;
+        this.sendGrowing(held);
+      }, this.limits.growEmitMs);
+      held.growTimer.unref?.();
+    }
+  }
+
+  /** The growing entry is complete: send what live streams have not heard of it yet. */
+  private stopGrowing(held: Held): void {
+    this.sendGrowing(held);
+    held.growing = null;
+  }
+
+  /** Send the growing entry to live streams if it changed since they last heard it. */
+  private sendGrowing(held: Held): void {
+    if (held.growTimer !== null) {
+      clearTimeout(held.growTimer);
+      held.growTimer = null;
+    }
+    const growing = held.growing;
+    if (!growing?.unsent) return;
+    growing.unsent = false;
+    const entry = held.doc.entries[growing.index];
+    if (entry) this.emit(held, { kind: "entry", entry });
   }
 
   /**
@@ -322,16 +397,14 @@ export class LiveCompileTranscripts {
     }
     if (dropped > 0 && held.growing) {
       const index = held.growing.index - dropped;
-      held.growing = index >= 1 ? { key: held.growing.key, index } : null;
+      if (index >= 1) held.growing.index = index;
+      else held.growing = null;
     }
   }
 
   private boundedPayload(payload: Record<string, unknown>): Record<string, unknown> {
     const size = compactJsonLength(payload);
     if (size <= this.limits.maxPayloadBytes) return payload;
-    if ("delta" in payload && typeof payload["delta"] === "string") {
-      return { ...payload, delta: this.clip(payload["delta"], this.limits.maxPayloadBytes / 2) };
-    }
     if ("text" in payload && typeof payload["text"] === "string") {
       return { ...payload, text: clipStart(payload["text"], this.limits.maxPayloadBytes / 2) };
     }
@@ -363,6 +436,10 @@ export class LiveCompileTranscripts {
   }
 
   private close(held: Held): void {
+    if (held.growTimer !== null) {
+      clearTimeout(held.growTimer);
+      held.growTimer = null;
+    }
     this.listenerCount -= held.listeners.size;
     held.listeners.clear();
   }
@@ -387,7 +464,7 @@ export class LiveCompileTranscripts {
           a.doc.startedAt - b.doc.startedAt,
       );
       const [watchId, held] = ordered[0]!;
-      this.close(held);
+      this.end(held, null);
       this.held.delete(watchId);
     }
   }

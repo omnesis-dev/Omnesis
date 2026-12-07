@@ -29,6 +29,8 @@ import {
 } from "../../api.js";
 import {
   CompilingWatchRoute,
+  CompilingWatchView,
+  MAX_COMPILE_ENTRIES,
   compilingRequestAsWatch,
   compilingWatchDocument,
   findCompilingRequest,
@@ -75,6 +77,15 @@ describe("compiling watches, read", () => {
     expect(entries.map((entry: any) => [entry.seq, entry.text])).toEqual([
       [1, "Compile this"], [2, "Looking at the request"], [3, "hmm"], [4, "validate"],
     ]);
+  });
+
+  test("a long transcript keeps its first entry and the newest, as the gateway does", () => {
+    let entries: any[] = [];
+    for (let seq = 1; seq <= MAX_COMPILE_ENTRIES + 5; seq += 1) entries = upsertCompileEntry(entries, ENTRY(seq, seq === 1 ? "request" : "reply", `step ${seq}`));
+    expect(entries).toHaveLength(MAX_COMPILE_ENTRIES);
+    expect(entries[0].text).toBe("step 1");
+    expect(entries[1].seq).toBe(7);
+    expect(entries.at(-1).seq).toBe(MAX_COMPILE_ENTRIES + 5);
   });
 
   test("the capability gates the transcript", () => {
@@ -226,5 +237,57 @@ describe("a compiling watch's page, mounted", () => {
     await settle();
     expect(FakeEventSource.last!.closed).toBe(true);
     expect(text()).toContain("Polled step");
+  });
+
+  test("a compile refused after a live transcript keeps showing that transcript", async () => {
+    vi.mocked(getStatus).mockResolvedValue({ capabilities: { watchCompileTranscript: { min: 1, max: 1 } } });
+    vi.mocked(getWatchV2Compile).mockResolvedValue({
+      watchId: "watch-parcel", runId: "run-1", state: "compiling", outcome: null, watchStatus: null,
+      startedAt: 1, finishedAt: null, truncated: false, entries: [ENTRY(1, "request", "Compile: a parcel ships")],
+    });
+    await act(async () => {
+      render(h(CompilingWatchRoute as any, { watch: COMPILING, onSettled: vi.fn(), onGone: vi.fn() }), host);
+    });
+    await settle();
+    const source = FakeEventSource.last!;
+    await act(async () => { source.emit("entry", ENTRY(2, "error", "The request names no source")); });
+
+    vi.mocked(getWatchV2Watch).mockResolvedValue({
+      watch: { ...COMPILING, status: "refused", refusedReason: "Omnesis could not turn this into a watch." },
+    });
+    await act(async () => { source.emit("done", { outcome: "refused", watchStatus: "refused", finishedAt: 9, runId: "run-1" }); });
+    await settle();
+
+    expect(text()).toContain("Omnesis could not turn this into a watch.");
+    expect(text()).toContain("Compile: a parcel ships");
+    expect(text()).toContain("The request names no source");
+    expect(text()).not.toContain("no longer kept");
+    expect(host.querySelector(".watch-compile-working")).toBeNull();
+  });
+
+  test("a refused watch opened later reads the transcript the gateway still holds", async () => {
+    vi.mocked(getStatus).mockResolvedValue({ capabilities: { watchCompileTranscript: { min: 1, max: 1 } } });
+    vi.mocked(getWatchV2Compile).mockResolvedValue({
+      watchId: "watch-parcel", runId: "run-1", state: "done", outcome: "refused", watchStatus: "refused",
+      startedAt: 1, finishedAt: 9, truncated: false,
+      entries: [ENTRY(1, "request", "Compile: a parcel ships"), ENTRY(2, "error", "The request names no source")],
+    });
+    vi.mocked(getWatchV2Watch).mockResolvedValue({ watch: { ...COMPILING, status: "refused", refusedReason: "Refused." } });
+    const refused = { ...COMPILING, status: "refused", refusedReason: "Refused." };
+    await act(async () => {
+      render(h(CompilingWatchRoute as any, { watch: refused, onSettled: vi.fn(), onGone: vi.fn() }), host);
+    });
+    await settle();
+    expect(text()).toContain("The request names no source");
+    expect(FakeEventSource.last).toBeNull();
+  });
+
+  test("a request read from the list says when it was added, from its epoch start time", async () => {
+    const startedAt = Date.now() - 5 * 60_000;
+    const watch = compilingRequestAsWatch({ id: "req-1", status: "compiling", condition: COMPILING.condition, externalAgent: AGENT, startedAt });
+    await act(async () => {
+      render(h(CompilingWatchView as any, { watch, transcript: null, transcriptAvailable: false }), host);
+    });
+    expect(text()).toMatch(/Added .*5 minutes ago/);
   });
 });

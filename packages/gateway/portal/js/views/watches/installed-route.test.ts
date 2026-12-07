@@ -60,6 +60,8 @@ import {
 import { InstalledWatchRoute } from "./installed.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { navigate } from "../../lib/router.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { formatPrivacyTimeOfDay } from "../shared/privacy-vocabulary.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -219,7 +221,7 @@ describe("one watch's screen, mounted", () => {
       // One firing, both halves, and one link: the firing's own page.
       expect(host.querySelectorAll(".privacy-subscription-firing-row")).toHaveLength(1);
       expect(host.querySelector(".watch-match-open")?.getAttribute("href"))
-        .toBe("/portal/watches/watch-shipment-example/firings/sf-41");
+        .toBe("/portal/watches/watch-shipment-example/firings/sf-41?record=subscription-example");
 
       await act(() => render(null, host));
     }
@@ -456,8 +458,22 @@ describe("one watch's screen, mounted", () => {
     expect(row?.querySelector(".watch-match-delivery-help")).toBeNull();
     expect(row?.querySelector("button")).toBeNull();
     expect(row?.classList.contains("is-link")).toBe(true);
-    expect(row?.querySelector(".watch-match-open")?.getAttribute("href")).toBe("/portal/watches/watch-shipment-example/firings/sf-41");
+    expect(row?.querySelector(".watch-match-open")?.getAttribute("href")).toBe("/portal/watches/watch-shipment-example/firings/sf-41?record=subscription-example");
     expect(row?.querySelector(".privacy-row-chevron")).not.toBeNull();
+  });
+
+  test("a match still waiting for the app says, on its row, since when no session was connected", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [CAUGHT] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [SENT] });
+    const lastConnectedAt = 1_777_000_030_000;
+    await mount({
+      ...WATCH,
+      delivery: { route: { kind: "stream", open: false }, lastConnectedAt, firings: [{ firingId: SENT.id, state: "sending" }] },
+    });
+    const row = host.querySelector(".watch-match-row");
+    expect(row?.textContent).toContain("Waiting for Fictional OpenClaw integration");
+    expect(row?.querySelector(".watch-match-delivery-help")?.textContent)
+      .toBe(`No session connected since ${formatPrivacyTimeOfDay(lastConnectedAt)}. Fictional OpenClaw integration gets it when a session starts.`);
   });
 
   test("the owner pauses and resumes from the header, and the page shows what the gateway answered", async () => {

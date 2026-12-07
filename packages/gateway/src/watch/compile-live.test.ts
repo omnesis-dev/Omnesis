@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveCompileTranscripts, toolResultText, type LiveCompileSignal } from "./compile-live.js";
 import type { AgentEvent } from "@omnesis/core";
 
@@ -37,6 +37,10 @@ const toolResult = (id: string): AgentEvent =>
       result: { kind: "search.results", query: "invoice", durationMs: 12, results: [{}, {}] },
     },
   }) as AgentEvent;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("a compile as it happens", () => {
   it("keeps the request, tool calls, feedback and a growing reply as entries", () => {
@@ -157,6 +161,74 @@ describe("a compile as it happens", () => {
     now += 1_001;
     expect(live.read("watch-c")).toBeNull();
     expect(live.read("watch-d")).not.toBeNull();
+  });
+
+  it("re-sends a growing reply at most once per interval, and the rest before the next entry", () => {
+    vi.useFakeTimers();
+    const live = new LiveCompileTranscripts(() => 0, { growEmitMs: 150 });
+    const observe = live.start("watch-t");
+    const heard: LiveCompileSignal[] = [];
+    live.subscribe("watch-t", (signal) => heard.push(signal));
+    observe.event(user("request"));
+    for (let i = 0; i < 50; i++) observe.event(delta("m1", "a"));
+    // Begun, then nothing more until the interval passes.
+    expect(heard).toHaveLength(2);
+    vi.advanceTimersByTime(150);
+    expect(heard).toHaveLength(3);
+    expect(heard.at(-1)).toMatchObject({ kind: "entry", entry: { seq: 2, text: "a".repeat(50) } });
+    for (let i = 0; i < 5; i++) observe.event(delta("m1", "b"));
+    observe.event(toolStart("t1"));
+    // The growth was sent before the tool call, and no timer is left behind.
+    expect(
+      heard.slice(3).map((s) => (s.kind === "entry" ? [s.entry.seq, s.entry.text] : s)),
+    ).toEqual([
+      [2, `${"a".repeat(50)}bbbbb`],
+      [3, 'search_documents "invoice"'],
+    ]);
+    vi.advanceTimersByTime(1_000);
+    expect(heard).toHaveLength(5);
+  });
+
+  it("keeps the start of a long reply and stops changing it past its display length", () => {
+    vi.useFakeTimers();
+    const live = new LiveCompileTranscripts(() => 0, { maxTextChars: 10, growEmitMs: 10 });
+    const observe = live.start("watch-l");
+    const heard: LiveCompileSignal[] = [];
+    live.subscribe("watch-l", (signal) => heard.push(signal));
+    observe.event(delta("m1", "0123"));
+    observe.event(delta("m1", "4567"));
+    observe.event(delta("m1", "89ab"));
+    vi.advanceTimersByTime(10);
+    const reply = live.read("watch-l")!.entries[0]!;
+    expect(reply.text).toBe("012345678…");
+    expect(reply.payload["delta"]).toBe(reply.text);
+    const sent = heard.length;
+    for (let i = 0; i < 100; i++) observe.event(delta("m1", "zzzz"));
+    vi.advanceTimersByTime(100);
+    expect(heard).toHaveLength(sent);
+    expect(live.read("watch-l")!.entries[0]!.text).toBe("012345678…");
+  });
+
+  it("ends a live stream when its compile is replaced or dropped to make room", () => {
+    let now = 0;
+    const live = new LiveCompileTranscripts(() => now, { maxCompiles: 1 });
+    const replaced: LiveCompileSignal[] = [];
+    live.start("watch-r").begin("run_first");
+    live.subscribe("watch-r", (signal) => replaced.push(signal));
+    now = 5;
+    live.start("watch-r");
+    expect(replaced).toEqual([
+      {
+        kind: "done",
+        done: { outcome: null, watchStatus: null, finishedAt: 5, runId: "run_first" },
+      },
+    ]);
+    const dropped: LiveCompileSignal[] = [];
+    live.subscribe("watch-r", (signal) => dropped.push(signal));
+    live.start("watch-other");
+    expect(dropped).toEqual([expect.objectContaining({ kind: "done" })]);
+    expect(live.read("watch-r")).toBeNull();
+    expect(live.hasRoom()).toBe(true);
   });
 
   it("names a tool result in a few words", () => {

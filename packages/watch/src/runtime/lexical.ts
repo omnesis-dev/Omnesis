@@ -23,7 +23,7 @@
  * matcher in `pattern.ts`; the helpers below are where the two kinds part.
  */
 
-import { compileWatchPattern } from "./pattern.js";
+import { compileWatchPattern, composeForPattern } from "./pattern.js";
 
 /** What kind of strings a lexical arm holds. */
 export type LexicalMatch = "token" | "phrase" | "regex";
@@ -82,41 +82,68 @@ export interface DocumentFrequency {
   frequency(term: string): { documents: number; corpus: number };
 }
 
+/** What one read of a text against an arm found. */
+export interface LexicalScan {
+  /** The terms (or patterns) the text contains, in the arm's order. */
+  readonly terms: readonly string[];
+  /**
+   * Roughly where the first of them matches, for centring an excerpt: the
+   * offset of a literal term in the text, or where a pattern's first match ends
+   * in the composed text. Null when nothing matches.
+   */
+  readonly offset: number | null;
+  /** Patterns that ran out of steps before reading the whole text. */
+  readonly exhausted: readonly string[];
+}
+
 /**
- * The terms (or patterns) of an arm that a text contains, in the arm's order.
+ * Read a text against an arm once.
  *
  * A pattern that does not compile matches nothing. The validator refuses such
  * a pattern before a watch is stored, so reaching one here means a definition
  * this build would not have accepted, and nominating nothing is the answer
- * that cannot fire a watch on a misreading.
+ * that cannot fire a watch on a misreading. A pattern that runs out of steps
+ * on a text built to defeat it matches nothing in that text either, and is
+ * named in `exhausted` so the host can say so.
  */
-export function lexicalHits(arm: LexicalArm, text: string): string[] {
+export function scanLexical(arm: LexicalArm, text: string): LexicalScan {
   if (arm.match === "regex") {
-    return arm.terms.filter((source) => {
+    // Composed once for every pattern of the arm.
+    const composed = composeForPattern(text);
+    const terms: string[] = [];
+    const exhausted: string[] = [];
+    let offset: number | null = null;
+    for (const source of arm.terms) {
       const compiled = compileWatchPattern(source);
-      return compiled.ok && compiled.pattern.find(text) !== null;
-    });
+      if (!compiled.ok) continue;
+      const search = compiled.pattern.search(composed);
+      if (search.exhausted) exhausted.push(source);
+      if (search.end === null) continue;
+      terms.push(source);
+      offset ??= search.end;
+    }
+    return { terms, offset, exhausted };
   }
   const normalized = normalizeForMatch(text);
-  return arm.terms.filter((term) => containsTerm(normalized, term));
+  const terms = arm.terms.filter((term) => containsTerm(normalized, term));
+  const first = terms[0];
+  return {
+    terms,
+    offset:
+      first === undefined ? null : Math.max(0, text.toLowerCase().indexOf(first.toLowerCase())),
+    exhausted: [],
+  };
+}
+
+/** The terms (or patterns) of an arm that a text contains, in the arm's order. */
+export function lexicalHits(arm: LexicalArm, text: string): string[] {
+  return [...scanLexical(arm, text).terms];
 }
 
 /**
- * Roughly where in a text an arm first matches, for centring an excerpt on it:
- * the offset of a literal term, the end of a pattern's first match. Null when
- * nothing matches.
+ * Roughly where in a text an arm first matches, for centring an excerpt on it.
+ * See {@link LexicalScan.offset}.
  */
 export function lexicalHitOffset(arm: LexicalArm, text: string): number | null {
-  if (arm.match === "regex") {
-    for (const source of arm.terms) {
-      const compiled = compileWatchPattern(source);
-      const end = compiled.ok ? compiled.pattern.find(text) : null;
-      if (end !== null) return end;
-    }
-    return null;
-  }
-  const normalized = normalizeForMatch(text);
-  const term = arm.terms.find((each) => containsTerm(normalized, each));
-  if (term === undefined) return null;
-  return Math.max(0, text.toLowerCase().indexOf(term.toLowerCase()));
+  return scanLexical(arm, text).offset;
 }

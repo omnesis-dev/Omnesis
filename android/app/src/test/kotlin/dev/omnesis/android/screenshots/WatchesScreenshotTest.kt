@@ -11,13 +11,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.PrivacyWatchInstructions
 import dev.omnesis.android.transport.dto.PrivacyWatchPrefer
 import dev.omnesis.android.transport.dto.WatchInstructionsChange
 import dev.omnesis.android.transport.dto.WatchInstructionsDecision
 import dev.omnesis.android.transport.dto.WatchInstructionsState
+import dev.omnesis.android.ui.watches.WATCH_INSTRUCTIONS_ALREADY_DECIDED
+import dev.omnesis.android.ui.watches.WATCH_INSTRUCTIONS_SUPERSEDED
 import dev.omnesis.android.ui.watches.WatchInstructionChangeCard
 import dev.omnesis.android.ui.watches.WatchInstructionChangeUi
+import dev.omnesis.android.ui.watches.watchInstructionsFailure
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -440,6 +444,60 @@ class WatchesScreenshotTest {
                     WatchInstructionChangeUi(
                         state = WatchInstructionsState(waiting.state.change?.proposed, null),
                         decided = WatchInstructionsDecision.APPROVE,
+                    ),
+                    "Hermes",
+                    onDecide = {},
+                )
+            }
+        }
+    }
+
+    /**
+     * A decision on its way, one that did not go through, a change the agent replaced while the
+     * owner read it, and one decided elsewhere meanwhile.
+     */
+    @Test fun watchInstructionChangeOutcomes() {
+        val waiting = instructionChange()
+        capture("watch-instruction-change-outcomes", dark = true) {
+            Column(
+                Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                WatchInstructionChangeCard(waiting.copy(deciding = WatchInstructionsDecision.APPROVE), "Hermes", onDecide = {})
+                WatchInstructionChangeCard(
+                    waiting.copy(message = watchInstructionsFailure(GatewayException.ServerError(500, "boom"))),
+                    "Hermes",
+                    onDecide = {},
+                )
+            }
+        }
+        capture("watch-instruction-change-replaced", dark = true) {
+            Column(
+                Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                WatchInstructionChangeCard(
+                    waiting.copy(
+                        state = WatchInstructionsState(
+                            waiting.state.current,
+                            WatchInstructionsChange(
+                                id = "change-newer",
+                                proposed = PrivacyWatchInstructions(
+                                    "Draft a payment reminder for me to review; do not file anything.",
+                                    PrivacyWatchPrefer.SAME_CONVERSATION,
+                                ),
+                                requestedAt = null,
+                            ),
+                        ),
+                        message = WATCH_INSTRUCTIONS_SUPERSEDED,
+                    ),
+                    "Hermes",
+                    onDecide = {},
+                )
+                WatchInstructionChangeCard(
+                    WatchInstructionChangeUi(
+                        state = WatchInstructionsState(waiting.state.current, null),
+                        message = WATCH_INSTRUCTIONS_ALREADY_DECIDED,
                     ),
                     "Hermes",
                     onDecide = {},

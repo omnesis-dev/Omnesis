@@ -205,6 +205,20 @@ describe("Watches portal routes", () => {
     });
   });
 
+  test("a firing's address keeps the record that holds it", () => {
+    expect(route("/portal/watches/watch-1/firings/firing-1", "?record=sub%2F1")).toEqual({
+      view: "watches",
+      watchApprovalId: null,
+      watchId: "watch-1",
+      watchFiringId: "firing-1",
+      watchRecordId: "sub/1",
+    });
+    expect(route("/portal/audit/subscriptions/watch-1/firings/firing-1", "?record=sub-1")).toMatchObject({
+      watchRecordId: "sub-1",
+      redirectTo: "/portal/watches/watch-1/firings/firing-1?record=sub-1",
+    });
+  });
+
   test("the retired privacy paths resolve to the same page and say where it moved", () => {
     expect(route("/portal/audit/subscriptions/watch%2Fexample")).toEqual({
       view: "watches",

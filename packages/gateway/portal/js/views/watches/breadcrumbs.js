@@ -12,16 +12,8 @@
 import { html } from "htm/preact";
 
 import { t } from "../../lib/i18n.js";
-import { navigate } from "../../lib/router.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import { WATCHES_PATH } from "../../lib/watch-paths.js";
-
-function plainNavigation(href) {
-  return (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    event.preventDefault();
-    navigate(href);
-  };
-}
 
 /**
  * @param trail The levels below Watches, outermost first: `{ label, href }`,

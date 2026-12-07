@@ -21,8 +21,9 @@ import {
 } from "../../api.js";
 import { t } from "../../lib/i18n.js";
 import { lazy } from "../../lib/lazy.js";
-import { navigate, replaceRoute } from "../../lib/router.js";
-import { watchFiringPageHref, watchPageHref, watchTechnicalHref } from "../../lib/watch-paths.js";
+import { plainNavigation } from "../../lib/navigation.js";
+import { replaceRoute } from "../../lib/router.js";
+import { watchAuditHref, watchFiringPageHref, watchPageHref, watchTechnicalHref } from "../../lib/watch-paths.js";
 import { DocChip } from "../../components/doc-chip.js";
 import { Loading } from "../../components/loading.js";
 import {
@@ -40,7 +41,7 @@ import {
   privacyDateTimeAttribute,
 } from "../shared/privacy-vocabulary.js";
 import { WatchBreadcrumbs } from "./breadcrumbs.js";
-import { connectionDeliveryRoute, firingDeliveryStatus } from "./delivery.js";
+import { connectionDeliveryRoute, firingDeliveryStatus, watchDeliveryRoute } from "./delivery.js";
 import {
   installedWatchDocument,
   installedWatchRequest,
@@ -68,14 +69,6 @@ function outboxStatusLabel(status) {
     case "failed": return t("content.watches.firing.statusFailed");
     default: return t("content.watches.delivery.stateUnknown");
   }
-}
-
-function plainNavigation(href) {
-  return (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    event.preventDefault();
-    navigate(href);
-  };
 }
 
 /**
@@ -106,7 +99,7 @@ export function firingDeliveryRecord(firing, watch = null) {
 
 /** The route the firing's delivery is read against: the firing's own, else the watch's now. */
 export function firingRoute(firing, watch) {
-  return connectionDeliveryRoute(firing?.connectionDelivery) ?? watch?.delivery?.route ?? null;
+  return connectionDeliveryRoute(firing?.connectionDelivery) ?? watchDeliveryRoute(watch?.delivery);
 }
 
 /**
@@ -277,49 +270,64 @@ export function WatchFiringDetail({ firing, watch = null, subscription = null })
   </article>`;
 }
 
-/**
- * Which watch and record a firing address names. The address carries the
- * watch's id; an older link carries the id of the record that authorised the
- * watch instead, and resolves to the same firing under its watch.
- */
-async function resolveFiringOwner(ownerId) {
+/** The installed watch an id names, or null when the runtime has none by it. */
+async function readInstalledWatch(watchId) {
   try {
-    const watch = installedWatchDocument(await getWatchV2Watch(ownerId));
-    const subscriptionId = watchDisclosure(watch)?.subscriptionId ?? null;
-    if (watch && subscriptionId) return { watch, subscriptionId };
+    return installedWatchDocument(await getWatchV2Watch(watchId));
   } catch {
-    // Not a watch id, or a runtime that could not say: try it as a record.
+    // Not a watch id, a watch since removed, or a runtime that could not say.
+    return null;
   }
-  return { watch: null, subscriptionId: ownerId };
 }
 
-export function WatchFiringRoute({ ownerId, firingId }) {
+/**
+ * Everything a firing's page shows, read from its address.
+ *
+ * The address names the firing under its watch. The firing itself is kept
+ * by the record that authorised the watch, so the page reads the watch to
+ * learn that record's id. A watch since removed can no longer say it; the
+ * address then carries the record's id as `recordId`. An older address names
+ * the record instead of the watch, and settles on the watch's address while
+ * that watch still exists — a removed watch's firing stays where it is.
+ *
+ * Returns `{ watch, subscription, firing, redirectTo }`; `redirectTo` is the
+ * address to settle on, or null to show this one.
+ */
+export async function loadWatchFiring({ ownerId, firingId, recordId = null }) {
+  const named = await readInstalledWatch(ownerId);
+  const watchRecord = watchDisclosure(named)?.subscriptionId ?? null;
+  const watch = named && watchRecord ? named : null;
+  const subscriptionId = watchRecord ?? recordId ?? ownerId;
+  const [subscriptionPayload, firingPayload] = await Promise.all([
+    // The record's own summary names a watch that is gone; the firing does
+    // not depend on it.
+    watch ? Promise.resolve(null) : getPrivacySubscription(subscriptionId).catch(() => null),
+    getPrivacySubscriptionFiring(subscriptionId, firingId),
+  ]);
+  const firing = privacySubscriptionFiringDocument(firingPayload);
+  if (!firing) throw new Error(t("content.watches.firing.incompleteResponse"));
+  const subscription = subscriptionPayload ? privacySubscriptionDocument(subscriptionPayload) : null;
+  const owner = watch?.id ?? subscription?.watchId ?? firing.watchId ?? null;
+  if (!watch && owner && owner !== ownerId && await readInstalledWatch(owner)) {
+    return { watch: null, subscription, firing, redirectTo: watchFiringPageHref(owner, firingId, subscriptionId) };
+  }
+  return { watch, subscription, firing, redirectTo: null };
+}
+
+export function WatchFiringRoute({ ownerId, firingId, recordId = null }) {
   const [state, setState] = useState({ loading: true, error: null, watch: null, subscription: null, firing: null });
   const generation = useRef(0);
 
   useEffect(() => {
     const current = ++generation.current;
     setState({ loading: true, error: null, watch: null, subscription: null, firing: null });
-    (async () => {
-      const { watch, subscriptionId } = await resolveFiringOwner(ownerId);
-      const [subscriptionPayload, firingPayload] = await Promise.all([
-        watch ? Promise.resolve(null) : getPrivacySubscription(subscriptionId),
-        getPrivacySubscriptionFiring(subscriptionId, firingId),
-      ]);
-      const firing = privacySubscriptionFiringDocument(firingPayload);
-      if (!firing) throw new Error(t("content.watches.firing.incompleteResponse"));
-      const subscription = subscriptionPayload ? privacySubscriptionDocument(subscriptionPayload) : null;
+    loadWatchFiring({ ownerId, firingId, recordId }).then(({ watch, subscription, firing, redirectTo }) => {
+      if (generation.current !== current) return;
       // A record's address settles on its watch's, so the breadcrumbs and the
       // way back go up the one tree of watches.
-      const owner = watch?.id ?? subscription?.watchId ?? firing.watchId ?? null;
-      if (!watch && owner && owner !== ownerId) {
-        if (generation.current === current) replaceRoute(watchFiringPageHref(owner, firingId));
-        return;
-      }
-      if (generation.current === current) {
-        setState({ loading: false, error: null, watch, subscription, firing });
-      }
-    })().catch((err) => {
+      if (redirectTo) replaceRoute(redirectTo);
+      else setState({ loading: false, error: null, watch, subscription, firing });
+    }).catch((err) => {
       if (generation.current === current) {
         setState({ loading: false, error: errorMessage(err), watch: null, subscription: null, firing: null });
       }
@@ -327,19 +335,27 @@ export function WatchFiringRoute({ ownerId, firingId }) {
     return () => {
       if (generation.current === current) generation.current += 1;
     };
-  }, [ownerId, firingId]);
+  }, [ownerId, firingId, recordId]);
 
   const { watch, subscription, firing } = state;
   const watchLabel = watch ? installedWatchSummary(watch) : subscription ? subscriptionSummary(subscription) : null;
   const firedAt = firing ? (Number.isFinite(firing.firedAt) ? firing.firedAt : firing.createdAt) : null;
+  // A firing read without its watch outlived it: the watch's page is gone,
+  // and what remains of the watch is its activity in Audit.
+  const removedWatchId = !state.loading && firing && !watch ? subscription?.watchId ?? firing.watchId ?? ownerId : null;
   const trail = [
-    { label: watchLabel, href: watchPageHref(watch?.id ?? ownerId) },
+    { label: watchLabel, href: removedWatchId ? null : watchPageHref(watch?.id ?? ownerId) },
     { label: firing ? t("content.watches.firing.crumb", { time: formatPrivacyTimeOfDay(firedAt) }) : t("content.watches.firing.crumbLoading") },
   ];
+  const auditHref = removedWatchId ? watchAuditHref(removedWatchId) : null;
 
   return html`<div class="privacy-view">
     <${WatchBreadcrumbs} trail=${trail} />
     ${state.loading ? html`<${Loading} label=${t("content.watches.firing.loading")} />` : null}
+    ${auditHref
+      ? html`<p class="privacy-banner watch-firing-removed">${t("content.watches.firing.watchRemoved")}
+          <a class="watch-link" href=${auditHref} onClick=${plainNavigation(auditHref)}>${t("content.watches.seeInAudit")}</a></p>`
+      : null}
     ${!state.loading && firing
       ? html`<${WatchFiringDetail} firing=${firing} watch=${watch} subscription=${subscription} />`
       : null}

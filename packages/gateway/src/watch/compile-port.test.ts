@@ -319,6 +319,40 @@ describe("a compile as it happens", () => {
     expect((await result).status).toBe("refused");
     expect(seen.slice(4)).toEqual(["agent.text.delta", "agent.message.end", "settled refused"]);
   });
+
+  it("ends the message it began when the model fails", async () => {
+    const seen: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const port = createCompilePort({
+      timeoutMs: () => 60_000,
+      record: () => null,
+      backend: () => ({
+        complete: () => Promise.reject(new Error("The fictional backend is unreachable")),
+      }),
+      people: () => [],
+      session: () => null,
+    });
+    await port({
+      authoredBy: "integration",
+      request: "tell me when a parcel ships",
+      ontology,
+      observe: {
+        begin: () => undefined,
+        event: (event) => seen.push(event as never),
+        settled: () => undefined,
+      },
+    }).catch(() => undefined);
+    expect(seen.map((event) => event.type)).toEqual([
+      "agent.user.message",
+      "agent.message.start",
+      "agent.error",
+      "agent.message.end",
+    ]);
+    expect(seen[2]!.payload).toMatchObject({ message: "The fictional backend is unreachable" });
+    expect(seen[3]!.payload).toMatchObject({
+      messageId: seen[1]!.payload["messageId"],
+      stopReason: "error",
+    });
+  });
 });
 
 describe("a compile that ran out of time", () => {

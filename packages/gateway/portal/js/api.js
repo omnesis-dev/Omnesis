@@ -1693,8 +1693,10 @@ export const getWatchCompileTranscript = (runId, fileName) =>
 // What connected agents did with watches (Audit → Watches). Ids, outcomes and
 // webhook hosts only.
 export const listWatchAgentWebhooks = () => watchV2Request("GET", "/admin/watch/agents/webhooks");
-// `watchId` narrows the timeline to one watch on a gateway that supports it;
-// an older one ignores it, so callers still filter what comes back.
+// `watchId` narrows the timeline to one watch on the gateway, paged like the
+// whole timeline; the page then echoes `watchId` at its top level. A page
+// without the echo is the whole timeline (an older gateway ignores the
+// parameter), and the caller narrows the rows itself.
 export const listWatchAgentActivity = ({ limit = 50, cursor = null, watchId = null } = {}) =>
   watchV2Request("GET", "/admin/watch/agents/activity", {
     query: { limit, ...(cursor ? { cursor } : {}), ...(watchId ? { watchId } : {}) },

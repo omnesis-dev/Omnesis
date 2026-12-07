@@ -200,6 +200,41 @@ describe("regex lexical recall: runtime", () => {
     }
   });
 
+  it("shows the judge the matched passage of a body written decomposed", async () => {
+    const raw = dsl({ terms: ["INV-\\d{5}"], match: "regex" }) as {
+      watch: { nodes: Array<Record<string, unknown>> };
+    };
+    raw.watch.nodes[0]!.judge = {
+      proposition: "The note asks to pay an invoice",
+      output_schema: {},
+    };
+    const judged = watchDslSchema.parse(raw).watch;
+    // Decomposed accents before the match: the composed text is shorter than
+    // the text as written, so an offset into one must slice the other.
+    const body = `${"e\u0301".repeat(10_000)} Settle INV-20481 today.`;
+    const judge = vi.fn((_request: { evidence: { body?: string } }) => ({
+      fired: false,
+      output: {},
+    }));
+    const store = new WatchStateStore();
+    try {
+      await new WatchEngine({
+        watch: judged,
+        ontology,
+        journal: [event(1, "decomposed")],
+        analytics: { query: async () => ({ columns: [], rows: [] }) },
+        judge: { judge },
+        recall: { score: () => 0 },
+        store,
+        documentText: async () => body,
+      }).run();
+      expect(judge).toHaveBeenCalledTimes(1);
+      expect(judge.mock.calls[0]![0].evidence.body).toContain("INV-20481");
+    } finally {
+      store.close();
+    }
+  });
+
   it("still asks the body reader for literal matching on a literal arm", async () => {
     const literal = watchDslSchema.parse(
       dsl({ terms: ["ZX-5042"], match: "token", exact: true }),

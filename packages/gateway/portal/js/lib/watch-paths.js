@@ -42,10 +42,18 @@ export function watchTechnicalHref(watchId, seq = null) {
  * One firing's page. `watchOrSubscriptionId` is the watch's id where the
  * caller knows it; a firing record names only the subscription that
  * authorised it, and the firing page resolves that to its watch.
+ *
+ * `recordId` is that subscription's id, when the caller knows it and it is
+ * not already the path's id. It rides along as `?record=` so the page can
+ * still read the firing once its watch has been removed: the firing record
+ * outlives the watch, and the watch's id alone no longer finds it.
  */
-export function watchFiringPageHref(watchOrSubscriptionId, firingId) {
-  return `${WATCHES_PATH}/${encodeURIComponent(watchOrSubscriptionId)}`
+export function watchFiringPageHref(watchOrSubscriptionId, firingId, recordId = null) {
+  const path = `${WATCHES_PATH}/${encodeURIComponent(watchOrSubscriptionId)}`
     + `/firings/${encodeURIComponent(firingId)}`;
+  return typeof recordId === "string" && recordId.length > 0 && recordId !== watchOrSubscriptionId
+    ? `${path}?record=${encodeURIComponent(recordId)}`
+    : path;
 }
 
 /** The Audit timeline, narrowed to one watch's activity. */

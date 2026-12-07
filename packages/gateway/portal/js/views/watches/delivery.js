@@ -43,11 +43,22 @@ export function watchRouteText(route) {
 
 /**
  * When a session of the app that reads a push stream was last connected, as
- * the gateway reports it on the route; null when it does not say.
+ * the route the wording reads carries it; null when the gateway does not say.
  */
 export function routeLastOpenAt(route) {
-  const at = route?.lastConnectedAt ?? route?.lastOpenAt ?? route?.lastSeenAt ?? null;
-  return Number.isFinite(at) ? at : typeof at === "string" && Number.isFinite(Date.parse(at)) ? Date.parse(at) : null;
+  return Number.isFinite(route?.lastConnectedAt) ? route.lastConnectedAt : null;
+}
+
+/**
+ * A watch's route now, in the shape the wording reads. The gateway reports
+ * when a session of a push stream's app was last connected beside the route
+ * (`delivery.lastConnectedAt`), not on it, so it is carried onto the route
+ * here. Null for a watch without a delivery block.
+ */
+export function watchDeliveryRoute(delivery) {
+  const route = delivery?.route ?? null;
+  if (route?.kind !== "stream" || !Number.isFinite(delivery.lastConnectedAt)) return route;
+  return { ...route, lastConnectedAt: delivery.lastConnectedAt };
 }
 
 /**

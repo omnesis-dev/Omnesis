@@ -69,7 +69,10 @@ class WatchInstructionsClientTest {
 
         val state = client().instructions("w-invoice")
 
-        assertEquals("/admin/watch/watches/w-invoice/instructions", server.takeRequest().path)
+        val request = server.takeRequest()
+        assertEquals("/admin/watch/watches/w-invoice/instructions", request.path)
+        assertEquals("1", request.getHeader("X-Omnesis-App-Step-Up"))
+        assertFalse(state.change!!.stepUpRequired)
         assertEquals(
             PrivacyWatchInstructions("Remind me two days before it is due.", PrivacyWatchPrefer.SAME_CONVERSATION),
             state.current,
@@ -77,6 +80,14 @@ class WatchInstructionsClientTest {
         assertEquals("change-1", state.change?.id)
         assertEquals(PrivacyWatchInstructions("File it under Bills.", PrivacyWatchPrefer.FRESH_RUN), state.change?.proposed)
         assertEquals("2026-03-02T09:15:00.000Z", state.change?.requestedAt)
+    }
+
+    @Test fun `the change says whether approving asks for the passkey`() = runTest {
+        server.enqueue(MockResponse().setBody(waiting.replace("\"id\":\"change-1\",", "\"id\":\"change-1\",\"stepUpRequired\":true,")))
+        server.enqueue(MockResponse().setBody(waiting.replace("\"id\":\"change-1\",", "\"id\":\"change-1\",\"stepUpRequired\":\"yes\",")))
+
+        assertTrue(client().instructions("w-invoice").change!!.stepUpRequired)
+        assertFalse(client().instructions("w-invoice").change!!.stepUpRequired)
     }
 
     @Test fun `a change that removes the instructions, and one without an id, read correctly`() = runTest {
@@ -163,19 +174,21 @@ class WatchInstructionsClientTest {
         assertNull(state.change)
     }
 
-    @Test fun `an approval without the ceremony is the request an older app sends`() = runTest {
+    @Test fun `an approval the gateway takes without a passkey still says this app confirms`() = runTest {
         server.enqueue(MockResponse().setBody(settled))
 
-        client().decideInstructions("w-invoice", "change-1", WatchInstructionsDecision.APPROVE)
+        client().decideInstructions("w-invoice", "change-1", WatchInstructionsDecision.APPROVE, returning)
 
-        assertNull(server.takeRequest().getHeader("X-Omnesis-App-Step-Up"))
+        assertEquals("1", server.takeRequest().getHeader("X-Omnesis-App-Step-Up"))
+        assertEquals(1, server.requestCount)
+        assertTrue(pages.isEmpty())
     }
 
     @Test fun `a gateway that decides only in its portal refuses with a plain 403`() = runTest {
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"portal session required"}"""))
 
         try {
-            client().decideInstructions("w-invoice", "change-1", WatchInstructionsDecision.KEEP)
+            client().decideInstructions("w-invoice", "change-1", WatchInstructionsDecision.KEEP, returning)
             fail("expected the refusal")
         } catch (error: GatewayException.Forbidden) {
             assertNull(error.code)

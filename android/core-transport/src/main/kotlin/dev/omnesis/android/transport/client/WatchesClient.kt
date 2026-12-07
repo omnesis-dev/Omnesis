@@ -107,29 +107,33 @@ class WatchesClient(private val http: GatewayHttp) {
     /**
      * `GET /admin/watch/watches/:id/instructions` — what the watch says to do when it fires, and
      * a change waiting for the owner. 404 for a watch no connected app keeps, and on a gateway
-     * without the surface; the caller reads that as nothing to decide.
+     * without the surface; the caller reads that as nothing to decide. The read says this app runs
+     * the passkey step-up, so the change's `stepUpRequired` answers for the approval it would send.
      */
     suspend fun instructions(watchId: String): WatchInstructionsState =
         watchInstructionsState(
-            http.getPrivateJson<JsonElement>(listOf("admin", "watch", "watches", watchId, "instructions")),
+            http.getPrivateJson<JsonElement>(
+                listOf("admin", "watch", "watches", watchId, "instructions"),
+                emptyMap(),
+                GatewayStepUp.APP_HEADERS,
+            ),
         )
 
     /**
      * `POST /admin/watch/watches/:id/instructions/decide` — approve the change or keep the current
      * instructions, naming the change the owner read.
      *
-     * Approving loosens what a firing tells the agent, so a gateway with a confirmed passkey asks
-     * for it first (428 `STEP_UP_REQUIRED`), and asks an app only when it says it can confirm
-     * (`X-Omnesis-App-Step-Up`). With [confirm] — pass it only where the gateway advertises
-     * `watchApprovalStepUp` — the app says so and the confirmation runs on the gateway's page.
-     * Keeping never asks. A 404 means the change no longer waits: the agent asked for another, or
-     * it was decided elsewhere.
+     * Approving loosens what a firing tells the agent, so a gateway that requires a step-up for
+     * this request asks for the owner's passkey first (428 `STEP_UP_REQUIRED`), whatever the app
+     * says; an approval therefore always says this app confirms (`X-Omnesis-App-Step-Up`) and runs
+     * [confirm] on the gateway's page when asked. Keeping never asks. A 404 means the change no
+     * longer waits: the agent asked for another, or it was decided elsewhere.
      */
     suspend fun decideInstructions(
         watchId: String,
         changeId: String,
         decision: WatchInstructionsDecision,
-        confirm: StepUpConfirm? = null,
+        confirm: StepUpConfirm,
     ): WatchInstructionsState {
         val body = OmnesisJson.encodeToString(
             DecideBody.serializer(),

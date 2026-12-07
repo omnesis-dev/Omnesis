@@ -8,6 +8,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  watchActivityPageDecisions,
   watchApprovalSentence,
   watchDecisionActivity,
   watchDecisionEntries,
@@ -31,6 +32,24 @@ describe("which activity is a decision about this watch", () => {
     ];
     expect(watchDecisionActivity(items, "w1", "sub-1").map((item: { id: string }) => item.id)).toEqual(["1", "2", "3", "7"]);
     expect(watchDecisionActivity(items, "w1").map((item: { id: string }) => item.id)).toEqual(["1", "2", "3"]);
+  });
+});
+
+describe("a page of activity read for this watch", () => {
+  const decision = (id: string, extra: object) => ({ id, kind: "decision", decision: "instructions_kept", connection, ...extra });
+
+  test("a page the gateway narrowed to the watch is taken whole", () => {
+    // The echo says the gateway applied the filter: a row naming the watch
+    // only some other way is still this watch's.
+    const payload = { watchId: "w1", items: [decision("1", { watchId: "w1" }), decision("2", {})] };
+    expect(watchActivityPageDecisions(payload, "w1").map((item: { id: string }) => item.id)).toEqual(["1", "2"]);
+  });
+
+  test("an older gateway's whole timeline is narrowed here", () => {
+    const payload = { items: [decision("1", { watchId: "w1" }), decision("2", {}), decision("3", { watchId: "w2" })] };
+    expect(watchActivityPageDecisions(payload, "w1").map((item: { id: string }) => item.id)).toEqual(["1"]);
+    // An echo for another watch is not this watch's page.
+    expect(watchActivityPageDecisions({ ...payload, watchId: "w2" }, "w1").map((item: { id: string }) => item.id)).toEqual(["1"]);
   });
 });
 

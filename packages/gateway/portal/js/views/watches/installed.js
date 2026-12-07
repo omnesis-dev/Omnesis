@@ -23,7 +23,7 @@ import {
   resumeWatchV2Watch,
   testWatchV2Route,
 } from "../../api.js";
-import { firingDeliveryStatus, runtimeFiringDeliveryRecord, watchRouteSummary } from "./delivery.js";
+import { firingDeliveryStatus, runtimeFiringDeliveryRecord, watchDeliveryRoute, watchRouteSummary } from "./delivery.js";
 import { CallerMark, externalAgentConnectionName, externalAgentNarrativeName } from "../audit/shared.js";
 import { RowActionMenu } from "../../components/row-action-menu.js";
 import { WatchSettingsView } from "./settings.js";
@@ -38,6 +38,7 @@ import { purgePrivacySubscription, revokePrivacySubscriptionRequest } from "./re
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { DocChip } from "../../components/doc-chip.js";
 import { Loading } from "../../components/loading.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import { navigate } from "../../lib/router.js";
 import { lazy } from "../../lib/lazy.js";
 import {
@@ -119,10 +120,7 @@ export function InstalledWatchList({ watches, showEmpty = true }) {
         <a
           class=${needsDecision ? "privacy-conversation-row watch-row-needs-decision" : "privacy-conversation-row"}
           href=${href}
-          onClick=${(event) => {
-            event.preventDefault();
-            navigate(href);
-          }}
+          onClick=${plainNavigation(href)}
         >
           <span class="privacy-conversation-main">
             <strong>${installedWatchSummary(watch)}</strong>
@@ -340,21 +338,15 @@ function WatchMatchReason({ firing, condition }) {
   </p>`;
 }
 
-function plainNavigation(href) {
-  return (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    event.preventDefault();
-    navigate(href);
-  };
-}
-
 /**
  * Where one row of the Activity list opens: the firing's own page when the
  * firing was sent anywhere (it has a record), else the moment it happened on
- * the Technical tab. Null for a row with neither.
+ * the Technical tab. Null for a row with neither. `recordId` is the record
+ * that authorised the watch, which keeps the firing's page readable after the
+ * watch is removed.
  */
-export function watchFiringRowHref(watchId, row) {
-  if (row.sent?.id) return watchFiringPageHref(watchId, row.sent.id);
+export function watchFiringRowHref(watchId, row, recordId = null) {
+  if (row.sent?.id) return watchFiringPageHref(watchId, row.sent.id, recordId);
   if (Number.isFinite(row.firing?.seq)) return watchTechnicalHref(watchId, row.firing.seq);
   return null;
 }
@@ -364,10 +356,10 @@ export function watchFiringRowHref(watchId, row) {
  * words the firing's own page and the page header use. The whole row opens
  * the firing; the documents inside it stay their own links.
  */
-function WatchFiringRow({ watchId, row, condition = null, deliveryState = null, delivers = false, route = null, app = null, onOpenDelivery = null }) {
+function WatchFiringRow({ watchId, recordId = null, row, condition = null, deliveryState = null, delivers = false, route = null, app = null, onOpenDelivery = null }) {
   const { firing, sent } = row;
   const at = firingRowInstant(row);
-  const href = watchFiringRowHref(watchId, row);
+  const href = watchFiringRowHref(watchId, row, recordId);
   const evidence = firing ? firingEvidence(firing) : null;
   // The app's receipt, from the watch's list of its latest firings or the
   // runtime's own record of the firing, read in the same words as the firing's
@@ -397,6 +389,7 @@ function WatchFiringRow({ watchId, row, condition = null, deliveryState = null, 
         ${delivery}
       </div>
       <${WatchMatchReason} firing=${firing} condition=${condition} />
+      ${status?.tone === "warning" && status.detail ? html`<p class="watch-match-delivery-help">${status.detail}</p>` : null}
       ${missingReceipt ? html`<p class="watch-match-delivery-help">${t("watches.delivery.missingReceipt")}</p>` : null}
       ${missingReceipt && onOpenDelivery
         ? html`<button type="button" class="btn-secondary watch-firing-record" onClick=${onOpenDelivery}>${t("watches.delivery.settings")}</button>`
@@ -445,11 +438,7 @@ function WatchApprovalDecisionCard({ agentName, approvalId, busy, error, onAppro
       <button type="button" class="btn-secondary" disabled=${Boolean(busy)} onClick=${onDeny}>
         ${busy === "deny" ? t("watches.decision.declining") : t("watches.decision.deny")}
       </button>
-      <a class="watch-link" href=${href} onClick=${(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-        event.preventDefault();
-        navigate(href);
-      }}>${t("watches.decision.fullRequest")}</a>
+      <a class="watch-link" href=${href} onClick=${plainNavigation(href)}>${t("watches.decision.fullRequest")}</a>
     </div>
     ${error ? html`<p class="access-error" role="alert">${error}</p>` : null}
   </section>`;
@@ -637,10 +626,10 @@ export function InstalledWatchDetail({
         ${egressError ? html`<div class="privacy-banner error" role="alert">${t("content.watches.installed.egressFailed", { error: egressError })}</div>` : null}
         ${firingsLoading || egressLoading ? html`<${Loading} label=${t("content.watches.installed.loadingFirings")} />`
           : rows.length ? html`<ol class="watch-match-list">${rows.map((row) => html`<${WatchFiringRow}
-              key=${row.key} watchId=${watch.id} row=${row}
+              key=${row.key} watchId=${watch.id} recordId=${disclosure?.subscriptionId ?? null} row=${row}
               condition=${disclosure?.interpretation || installedWatchRequest(watch)}
               deliveryState=${deliveryStates.get(row.sent?.id) ?? null}
-              route=${watch.delivery?.route ?? null} app=${app}
+              route=${watchDeliveryRoute(watch.delivery)} app=${app}
               delivers=${pushDelivery.delivers || Boolean(watch.delivery)} onOpenDelivery=${() => onSelectTab("delivery")} />`)}</ol>`
           : firingsError || egressError ? null : html`<div class="watch-matches-empty"><strong>${t("content.watches.installed.noMatchesTitle")}</strong><p>${t("content.watches.installed.noMatchesBody")}</p></div>`}
       </section>

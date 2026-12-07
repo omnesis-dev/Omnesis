@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -35,6 +36,11 @@ data class WatchInstructionsChange(
     val proposed: PrivacyWatchInstructions?,
     /** ISO 8601, as the gateway sends it. */
     val requestedAt: String?,
+    /**
+     * Approving will ask for the owner's passkey: the gateway says so for this request. Absent (an
+     * older gateway) reads as false; the gateway's own 428 still asks when it must.
+     */
+    val stepUpRequired: Boolean = false,
 )
 
 /** A watch's instructions: the version that serves firings, and a change that waits. */
@@ -79,6 +85,8 @@ fun watchInstructionsState(element: JsonElement): WatchInstructionsState {
                 id = it,
                 proposed = PrivacyWatchInstructions.from(change),
                 requestedAt = change.text("requestedAt"),
+                stepUpRequired = ((change as? JsonObject)?.get("stepUpRequired") as? JsonPrimitive)
+                    ?.takeIf { !it.isString }?.booleanOrNull ?: false,
             )
         },
     )

@@ -81,11 +81,21 @@ class WatchInstructionChangeTest {
         assertFalse(watchInstructionsDecidedOnlyInPortal(GatewayException.ServerError(500, "boom")))
     }
 
-    @Test fun `the portal link opens the watch's page and signs in with the device token`() {
+    @Test fun `the portal link opens the watch's page and carries no credential`() {
         assertEquals(
-            "https://gateway.example.test:17600/portal/watches/w%20invoice%2F1?token=omn_a%2Bb",
-            watchPortalUrl("https://gateway.example.test:17600/", "omn_a+b", "w invoice/1"),
+            "https://gateway.example.test:17600/portal/watches/w%20invoice%2F1",
+            watchPortalUrl("https://gateway.example.test:17600/", "w invoice/1"),
         )
+        assertEquals(
+            "https://gateway.example.test:17600/portal/watches/w-1",
+            watchPortalUrl("https://gateway.example.test:17600/?token=omn_secret", "w-1"),
+        )
+    }
+
+    @Test fun `a status not read yet offers the decision and only an older gateway withdraws it`() {
+        assertTrue(watchInstructionsDecidable(null))
+        assertTrue(watchInstructionsDecidable(true))
+        assertFalse(watchInstructionsDecidable(false))
     }
 
     @Test fun `what a failed decision says`() {

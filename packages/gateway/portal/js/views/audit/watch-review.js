@@ -18,7 +18,7 @@
  */
 
 import { html } from "htm/preact";
-import { navigate } from "../../lib/router.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import {
   formatPrivacyDate,
   formatPrivacyRelativeDate,
@@ -366,11 +366,7 @@ export function WatchReviewRow({ approval }) {
   return html`<a
     class="privacy-feed-row"
     href=${href}
-    onClick=${(event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-      event.preventDefault();
-      navigate(href);
-    }}
+    onClick=${plainNavigation(href)}
   >
     <span class="privacy-feed-main">
       <span class="privacy-feed-question">

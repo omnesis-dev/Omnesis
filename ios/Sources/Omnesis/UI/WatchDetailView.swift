@@ -69,9 +69,8 @@ struct WatchDetailView: View {
             onRevoke: { confirmRevoke = true },
             instructionChange: instructionChange.presentation(
                 agentName: watchInstructionsAgentName(disclosure ?? watch?.disclosure),
-                portalURL: store.pairing.flatMap {
-                    watchPortalURL(baseURL: $0.url, token: $0.token, watchId: watchId)
-                }
+                decidable: store.watchInstructionsDecidable,
+                portalURL: store.pairing.flatMap { watchPortalURL(baseURL: $0.url, watchId: watchId) }
             ),
             onDecideInstructions: { decision in
                 Task { await instructionChange.decide(decision, watchId: watchId, store: store) }

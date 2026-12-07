@@ -19,7 +19,7 @@ export function watchFiringAuditHref(watchId, subscriptionId, path, firings) {
   const matches = firings.filter((firing) => firing.watchId === watchId && firing.seq === path.seq);
   const match = matches.length === 1 ? matches[0] : null;
   return typeof match?.id === "string" && match.id.length > 0
-    ? watchFiringPageHref(watchId, match.id)
+    ? watchFiringPageHref(watchId, match.id, subscriptionId)
     : null;
 }
 

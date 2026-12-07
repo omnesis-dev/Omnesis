@@ -206,7 +206,29 @@ function chatModel(
       const events = (reply: string) =>
         synthesizeSingleShotTurn({ sessionId, turn, prompt: shown, reply });
       for (const event of events("").slice(0, 2)) record(event);
-      const text = await backend.complete(prompt, { maxTokens: 8_000 });
+      let text: string;
+      try {
+        text = await backend.complete(prompt, { maxTokens: 8_000 });
+      } catch (error) {
+        // The message the transcript began is ended, as a session ends one
+        // that failed, so the stored and live transcripts never hold a reply
+        // that is still waiting.
+        const messageId = `${sessionId}-m${turn}`;
+        record({
+          type: "agent.error",
+          payload: {
+            sessionId,
+            messageId,
+            code: "internal_error",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        });
+        record({
+          type: "agent.message.end",
+          payload: { sessionId, messageId, stopReason: "error" },
+        });
+        throw error;
+      }
       for (const event of events(text).slice(2)) record(event);
       // The backend reports no usage through this interface; the compiler
       // sums what it is given, so zero is the honest contribution rather than

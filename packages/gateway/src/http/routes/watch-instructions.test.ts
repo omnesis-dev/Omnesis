@@ -21,6 +21,7 @@ import {
 } from "../../subscriptions/watch-instructions.js";
 import { directWriteGate } from "../../write-gate.js";
 import { errorResponse, HttpError } from "../errors.js";
+import { StepUps } from "../step-up.js";
 import { mountWatchInstructionsRoutes } from "./watch-instructions.js";
 import type { ConnectionWatchService } from "../../subscriptions/connection-watches.js";
 import type { Db } from "../../data/types.js";
@@ -96,7 +97,19 @@ beforeEach(() => {
     }
     // A gateway that requires a passkey step-up for loosening actions.
     if (c.req.header("X-Test-Step-Ups") === "required")
-      c.set("stepUps", { required: () => true } as never);
+      c.set("stepUps", { required: () => true, available: () => true, take: () => false } as never);
+    // A gateway whose owner confirmed a passkey, with the gateway's own rule
+    // for who must step up: requests through the relay, and devices that
+    // joined by signing in on their own.
+    const joined = c.req.header("X-Test-Joined");
+    if (joined)
+      c.set(
+        "stepUps",
+        new StepUps({
+          enrollment: () => ({ stepUpRequired: () => true, gatewayPasskey: () => ({}) }) as never,
+          enrollmentMethod: (deviceId) => (deviceId === "device-phone" ? joined : undefined),
+        }),
+      );
     await next();
   });
   mountWatchInstructionsRoutes(app, {
@@ -164,12 +177,40 @@ describe("a watch's instructions, from its watch page", () => {
     const read = async (headers: Record<string, string>) =>
       (await call("GET", "", undefined, "watch-1", headers)).body["change"]?.stepUpRequired;
     expect(await read({ ...PORTAL, ...stepUps })).toBe(true);
-    // An app that did not say it can confirm with a passkey is exempt, as for watch approvals.
-    expect(await read({ "X-Test-App": "admin", ...stepUps })).toBe(false);
+    // An app is asked whether or not it says it can confirm with a passkey.
+    expect(await read({ "X-Test-App": "admin", ...stepUps })).toBe(true);
     expect(await read({ "X-Test-App": "admin", "X-Omnesis-App-Step-Up": "1", ...stepUps })).toBe(
       true,
     );
     expect(await read(PORTAL)).toBe(false);
+  });
+
+  test("an app's approval needs a passkey step-up wherever the gateway asks for one, header or not", async () => {
+    const changeId = seed();
+    const stepUps = { "X-Test-Step-Ups": "required" };
+    for (const headers of [
+      { "X-Test-App": "admin", ...stepUps },
+      { "X-Test-App": "admin", "X-Omnesis-App-Step-Up": "1", ...stepUps },
+      { ...PORTAL, ...stepUps },
+    ]) {
+      const refused = await call(
+        "POST",
+        "/decide",
+        { changeId, decision: "approve" },
+        "watch-1",
+        headers,
+      );
+      expect(refused.status).toBe(428);
+      expect(refused.body["code"]).toBe("STEP_UP_REQUIRED");
+    }
+    expect(getWatchInstructions(db, "watch-1")?.change?.id).toBe(changeId);
+    // Keeping the current instructions makes nothing looser and asks for nothing.
+    const kept = await call("POST", "/decide", { changeId, decision: "keep" }, "watch-1", {
+      "X-Test-App": "admin",
+      ...stepUps,
+    });
+    expect(kept.status).toBe(200);
+    expect(kept.body["change"]).toBeNull();
   });
 
   test("approving the change makes it the approved version", async () => {
@@ -203,6 +244,41 @@ describe("a watch's instructions, from its watch page", () => {
       prefer: "same_conversation",
       change: null,
     });
+  });
+
+  test("an app request through the relay or from a device that joined on its own is asked for a passkey", async () => {
+    const changeId = seed();
+    const asked: Array<Record<string, string>> = [
+      { "X-Test-App": "admin", "X-Test-Joined": "code", "X-Omnesis-Cloud-Relay": "1" },
+      { "X-Test-App": "admin", "X-Test-Joined": "automatic" },
+    ];
+    for (const headers of asked) {
+      expect((await call("GET", "", undefined, "watch-1", headers)).body["change"]).toMatchObject({
+        stepUpRequired: true,
+      });
+      const refused = await call(
+        "POST",
+        "/decide",
+        { changeId, decision: "approve" },
+        "watch-1",
+        headers,
+      );
+      expect(refused.status).toBe(428);
+      expect(refused.body["code"]).toBe("STEP_UP_REQUIRED");
+    }
+    // A phone paired by code on the home network is not asked.
+    const local = { "X-Test-App": "admin", "X-Test-Joined": "code" };
+    expect((await call("GET", "", undefined, "watch-1", local)).body["change"]).toMatchObject({
+      stepUpRequired: false,
+    });
+    const approved = await call(
+      "POST",
+      "/decide",
+      { changeId, decision: "approve" },
+      "watch-1",
+      local,
+    );
+    expect(approved.status).toBe(200);
   });
 
   test("a paired app with the admin scope decides a change, as it approves a watch", async () => {
