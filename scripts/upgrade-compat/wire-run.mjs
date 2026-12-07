@@ -194,17 +194,27 @@ async function document(gateway, externalId, sourceId) {
 
 /**
  * Read a historical collector's source's settings on the candidate gateway and
- * save a change to one of Omnesis's own: the view is built from the
- * description that release's collector sends, and the change is written where
- * a collector of any version receives it.
+ * save a change to one of Omnesis's own. While that release's collector is
+ * connected, the view is built from the description it sends; once it has
+ * gone, nothing describes the source's own settings, but Omnesis's own still
+ * save. Either way the change is written where a collector of any version
+ * receives it.
  */
-async function changeSourceSettings(gateway, sourceId) {
+async function changeSourceSettings(gateway, sourceId, { hostOnline }) {
   const path = `/admin/sources/${encodeURIComponent(sourceId)}/settings`;
   const before = await requestJson(gateway.base, gateway.token, path);
-  assert.ok(
-    ["legacy", "declared"].includes(before.providerSettings),
-    `The settings of ${sourceId} must be built from its collector's description`,
-  );
+  if (hostOnline) {
+    assert.ok(
+      ["legacy", "declared"].includes(before.providerSettings),
+      `The settings of ${sourceId} must be built from its connected collector's description`,
+    );
+  } else {
+    assert.equal(
+      before.providerSettings,
+      "unavailable",
+      `The settings of ${sourceId} must say nothing connected can describe them`,
+    );
+  }
   assert.equal(
     before.fields.find((field) => field.name === "syncInterval")?.change,
     "next-sync",
@@ -361,9 +371,10 @@ export async function runWireCompatibility(options) {
       "Document identity must survive actual gateway migration",
     );
     check("gateway-upgrade-retains-device-credential-source-document");
-    for (const sourceId of ["upgrade-wire:fixture", "upgrade-wire:persistent"]) {
-      await changeSourceSettings(gateway, sourceId);
-    }
+    // The persistent collector is connected; the one that added the fixture
+    // source ran its sync and left.
+    await changeSourceSettings(gateway, "upgrade-wire:persistent", { hostOnline: true });
+    await changeSourceSettings(gateway, "upgrade-wire:fixture", { hostOnline: false });
     check("historical-collector-sources-show-and-save-settings-on-current-gateway");
     await sync(baselineCheckout, "old-collector-new-gateway", 3, 2, [
       "wire-seed",
