@@ -31,9 +31,15 @@ final class DesktopChat {
     /// Changes whenever the chat is attached to a different library connection.
     private(set) var attachRevision = 0
     private(set) var model: ModelDisplay?
-    private(set) var checkingModel = false
+    /// True exactly while a model check for the current binding is running; a check that ends in any way, including
+    /// cancelled or superseded, clears it, so Send never waits on a check that will not report.
+    var checkingModel: Bool {
+        modelCheckID != nil
+    }
+
     private(set) var modelCheckFailure: String?
-    private var modelGeneration = UUID()
+    /// The running model check, the only one whose result is kept.
+    private var modelCheckID: UUID?
     private(set) var lastAnswerStopped = false
     var needsModel: Bool {
         model.map { !$0.configured || !$0.available } ?? false
@@ -96,7 +102,7 @@ final class DesktopChat {
         var interrupt = false
     }
 
-    private enum WorkKind { case stream, conversation, metadata }
+    private enum WorkKind { case stream, conversation, modelCheck }
     private struct Work {
         let task: Task<Void, Never>
         let kind: WorkKind
@@ -140,12 +146,12 @@ final class DesktopChat {
     @discardableResult private func launch(
         _ kind: WorkKind,
         binding: Binding,
+        id: UUID = UUID(),
         finished: @escaping @MainActor () -> Void = {},
         operation: @escaping @MainActor () async -> Void
     )
         -> Task<Void, Never>? {
         guard accepts(binding) else { return nil }
-        let id = UUID()
         let task = Task { @MainActor [self] in
             defer {
                 finished()
@@ -153,6 +159,7 @@ final class DesktopChat {
                     owned.context?.releaseCleanup(token)
                 }
                 if streamID == id { streamID = nil }
+                if modelCheckID == id { modelCheckID = nil }
             }
             guard accepts(binding) else { return }
             await operation()
@@ -168,6 +175,7 @@ final class DesktopChat {
             } catch { task.cancel() }
         }
         if kind == .stream { streamID = id }
+        if kind == .modelCheck { modelCheckID = id }
         return task
     }
 
@@ -232,7 +240,15 @@ final class DesktopChat {
 
     @discardableResult func requestModelCheck(in context: DesktopAPIContext?) -> Task<Void, Never>? {
         guard let binding = currentBinding, binding.context === context else { return nil }
-        return launch(.metadata, binding: binding) { [self] in await checkModel(binding) }
+        return startModelCheck(binding)
+    }
+
+    /// Replaces any running model check with a new one for this binding.
+    @discardableResult private func startModelCheck(_ binding: Binding) -> Task<Void, Never>? {
+        if let running = modelCheckID { work[running]?.task.cancel() }
+        modelCheckID = nil
+        let id = UUID()
+        return launch(.modelCheck, binding: binding, id: id) { [self] in await fetchModel(binding, check: id) }
     }
 
     private func isBound(_ binding: Binding) -> Bool {
@@ -267,7 +283,6 @@ final class DesktopChat {
         }
         if attached, boundAPI === api, boundContext === context, streamID != nil { return }
         let replaced = boundAPI !== api || boundContext !== context
-        let interruptedCheck = checkingModel
         detach()
         boundAPI = api
         boundContext = context
@@ -280,17 +295,10 @@ final class DesktopChat {
             modelCheckFailure = nil
             cursor = nil
         }
-        checkingModel = model == nil
         guard let binding = currentBinding else { return }
         launch(.stream, binding: binding) { [self] in await listen(binding) }
-        // Rebinding drops a model check still in flight, which would otherwise leave Send waiting on a check that
-        // never reports; run it again for the new binding, unless another check has started by then.
-        if interruptedCheck, model == nil {
-            let generation = modelGeneration
-            launch(.metadata, binding: binding) { [self] in
-                if modelGeneration == generation { await checkModel(binding) }
-            }
-        }
+        // Until a model is known, Send waits on a check this binding owns.
+        if model == nil { startModelCheck(binding) }
     }
 
     /// Preparing a draft neither submits a question nor changes an existing server conversation.
@@ -419,24 +427,24 @@ final class DesktopChat {
             : "This conversation can't continue. Start a new conversation to keep asking."
     }
 
+    /// Checks the model again and waits for that check to end.
     func checkModel(_ api: DesktopAPI) async {
         guard let binding = currentBinding, binding.api === api else { return }
         await checkModel(binding)
     }
 
     private func checkModel(_ binding: Binding) async {
-        guard accepts(binding) else { return }
-        let generation = UUID()
-        modelGeneration = generation
-        checkingModel = true
-        defer { if isBound(binding), modelGeneration == generation { checkingModel = false } }
+        await startModelCheck(binding)?.value
+    }
+
+    private func fetchModel(_ binding: Binding, check: UUID) async {
         do {
             let display: ModelDisplay = try await perform(binding) { api in try await api.request("GET", "agent/model") }
-            guard accepts(binding), modelGeneration == generation else { return }
+            guard accepts(binding), modelCheckID == check else { return }
             model = display
             modelCheckFailure = nil
         } catch is CancellationError {} catch {
-            guard accepts(binding), modelGeneration == generation else { return }
+            guard accepts(binding), modelCheckID == check else { return }
             model = nil
             modelCheckFailure = "Omnesis couldn't reach your AI model. It will try again in a moment."
         }
@@ -537,10 +545,9 @@ final class DesktopChat {
             owned.task.cancel()
         }
         streamID = nil
+        modelCheckID = nil
         openGeneration = UUID()
-        modelGeneration = UUID()
         opening = false
-        checkingModel = false
     }
 
     /// The page currently showing this chat. A page SwiftUI replaces can disappear after its successor appeared.
