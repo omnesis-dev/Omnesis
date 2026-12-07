@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   MultiCollectorHarness,
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 test("an additive member-config upgrade resumes before an offline peer upgrades without widening mutations", async () => {
   const harness = new MultiCollectorHarness();
@@ -188,4 +193,4 @@ test("an additive member-config upgrade resumes before an offline peer upgrades 
   } finally {
     await harness.destroy();
   }
-}, 60_000);
+});

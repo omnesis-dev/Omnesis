@@ -8198,6 +8198,54 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    /// Once the watch is approved, a Claude task still waiting offers the
+    /// owner's two answers where the gateway takes them from the app, and
+    /// sends the owner to the portal where it does not.
+    func testPrivacySubscriptionApprovalClaudeTaskStillWaiting() {
+        let answerable = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
+            )
+        }
+        .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotWatchTaskConfirm))
+        snapshot(
+            answerable,
+            name: "111tsfc-privacy-subscription-claude-task-waiting",
+            size: CGSize(width: 393, height: 1900)
+        )
+        let portalOnly = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            portalOnly,
+            name: "111tsfd-privacy-subscription-claude-task-portal-only",
+            size: CGSize(width: 393, height: 1900)
+        )
+    }
+
+    /// The task section's answers: on their way, and refused.
+    func testPrivacyWatchTaskSectionAnswers() {
+        let states: [(String, PrivacyWatchTaskActionsState)] = [
+            ("confirming", PrivacyWatchTaskActionsState(busy: .confirm)),
+            ("failed", PreviewMocks.watchTaskActionFailed),
+        ]
+        for (name, actions) in states {
+            let view = ScrollView {
+                PrivacyWatchTaskSection(
+                    task: PreviewMocks.watchTaskAwaiting,
+                    requestPending: false,
+                    actions: actions
+                )
+                .padding(Theme.Spacing.lg)
+            }
+            .background(Theme.bgPrimary)
+            snapshot(view, name: "111tsfe-privacy-watch-task-\(name)", size: CGSize(width: 393, height: 520))
+        }
+    }
+
     /// The privacy policy allowed the watch: its check, and no actions.
     func testPrivacySubscriptionApprovalPolicyAllowed() {
         let view = NavigationStack {

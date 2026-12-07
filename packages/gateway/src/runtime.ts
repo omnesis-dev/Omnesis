@@ -253,7 +253,10 @@ import { agentWakeDelivery } from "./watch/wake.js";
 import { createWakeAnchors, watchAnchorBreaches, wakesAnAgent } from "./watch/anchors.js";
 import { readWatchOwnerSample } from "./watch/owner-sample.js";
 import { watchPauses } from "./watch/pause.js";
-import { ConnectionWatchService } from "./subscriptions/connection-watches.js";
+import {
+  ConnectionWatchService,
+  DEFAULT_AUTO_APPROVED_FIRINGS_PER_DAY,
+} from "./subscriptions/connection-watches.js";
 import { watchDisclosure, watchDisclosureSummaries } from "./watch/disclosure.js";
 import { LiveRecall } from "./watch/recall.js";
 import { createCompilePort, DEFAULT_COMPILE_TIMEOUT_MS } from "./watch/compile-port.js";
@@ -2809,7 +2812,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       ownerWatchSample: (seq) => readWatchOwnerSample(watchV2.store, seq),
       maxAutoApprovedFiringsPerDay: () => {
         const gateway = configStore.get().gateway;
-        return (gateway?.watch ?? gateway?.watchV2)?.maxAutoApprovedFiringsPerDay ?? 10;
+        return (
+          (gateway?.watch ?? gateway?.watchV2)?.maxAutoApprovedFiringsPerDay ??
+          DEFAULT_AUTO_APPROVED_FIRINGS_PER_DAY
+        );
       },
       db,
       writeGate,

@@ -101,4 +101,16 @@
         <item quantity="one">One watch is waiting for you</item>
         <item quantity="other">%d watches are waiting for you</item>
     </plurals>
+
+    <!-- A Claude task an agent supplied as its watch's destination, waiting on an approved watch. -->
+    <string name="privacy_watch_task_waiting">Waiting for you to confirm it. Until then it receives nothing.</string>
+    <string name="privacy_watch_task_confirm">Confirm task</string>
+    <string name="privacy_watch_task_remove">Remove</string>
+    <string name="privacy_watch_task_cancel">Cancel</string>
+    <string name="privacy_watch_task_remove_title">Remove this Claude task?</string>
+    <string name="privacy_watch_task_remove_message">The watch keeps running, but its firings no longer reach this task.</string>
+    <string name="privacy_watch_task_removed">Task removed. The watch\'s firings no longer reach it.</string>
+    <string name="privacy_watch_task_failed">Your decision could not be saved. Refresh and try again.</string>
+    <string name="privacy_watch_task_portal_only">Your gateway confirms this task only in its web portal. Open the watch there to confirm it.</string>
+    <string name="privacy_watch_task_open_portal">Open in the portal</string>
 </resources>

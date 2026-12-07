@@ -28,7 +28,7 @@ import { Ontology, type AnalyticsPort } from "@omnesis/watch";
 import { runSchemaSetup } from "../data/schema.js";
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
 import { buildOntologySnapshot } from "./ontology.js";
-import { preflight } from "./preflight.js";
+import { perReadCeiling, preflight } from "./preflight.js";
 import { WatchJournalStore } from "./store.js";
 import { journalDocumentHistories } from "./journal-document.js";
 import type { Db } from "../data/types.js";
@@ -516,6 +516,50 @@ describe("a replay with a journal history reader", () => {
       expect(asked).toEqual([`${first}@2`, `${second}@4`]);
     } finally {
       reader.close();
+    }
+  });
+});
+
+describe("historical bodies a replay could not read", () => {
+  it("bounds what they could add on a watch with no state between events", async () => {
+    journal.commit({
+      events: [
+        mail(1, "d0000000-0000-4000-8000-000000000011", "one"),
+        mail(2, "d0000000-0000-4000-8000-000000000012", "two"),
+      ],
+    });
+    const dsl = fromAlice(await fingerprint()) as { nodes: Record<string, unknown>[] };
+    dsl.nodes[0]!.recall = {
+      lexical: { terms: ["itinerary"], match: "token", exact: true },
+    };
+    const outcome = await preflight({ ...deps(), documentText: async () => null }, dsl as never);
+    expect(outcome.outcome).toBe("probed");
+    if (outcome.outcome !== "probed") return;
+    expect(outcome.report.unavailableBodyRevisions).toBe(2);
+    // Two unreadable reads, each adding at most one reach per node and one firing.
+    expect(outcome.report.unavailableBodyCeiling).toBe(4);
+  });
+
+  it("leaves a watch that keeps state between events unbounded", () => {
+    const stateless = {
+      nodes: [
+        { id: "mail", type: "source.document_event" },
+        { id: "shape", type: "stateless.transform" },
+      ],
+    };
+    expect(perReadCeiling(stateless as never)).toBe(3);
+    expect(
+      perReadCeiling({
+        nodes: [...stateless.nodes, { id: "count", type: "stateful.threshold" }],
+      } as never),
+    ).toBeNull();
+    // A model-judged node's instances can outlive the event, with or without
+    // a collision policy or deadline.
+    for (const check of [
+      { id: "check", type: "llm", mode: "judge" },
+      { id: "check", type: "llm", mode: "judge", on_collision: "spawn" },
+    ]) {
+      expect(perReadCeiling({ nodes: [...stateless.nodes, check] } as never)).toBeNull();
     }
   });
 });

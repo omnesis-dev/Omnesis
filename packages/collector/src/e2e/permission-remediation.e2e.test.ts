@@ -13,13 +13,18 @@
  * hit the failure carries it; it survives a gateway restart; and the member's
  * own recovery clears it.
  */
-import { describe, test, expect, beforeAll, afterAll } from "vitest";
+import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
 import {
   MultiCollectorHarness,
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { SyncRemediation } from "@omnesis/types";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 const REPLICATED = "notes-synth:shared@example.com";
 const EXCLUSIVE = "gmail-synth:shared@example.com";
@@ -217,7 +222,7 @@ describe("structured remediation on a source's status", () => {
     expect(member).toMatchObject({ state: "error", remediation: REMEDY });
     const sibling = await memberOf(REPLICATED, macbook.deviceId);
     if (sibling) expect(sibling).not.toMatchObject({ state: "error" });
-  }, 60_000);
+  });
 
   test("a retry remains access-degraded until this member actually completes", async () => {
     linuxbox.ws.emitEvent("sync.status", {
@@ -268,5 +273,5 @@ describe("structured remediation on a source's status", () => {
     expect(await remedyPersistedFor(linuxbox.deviceId)).toBe(false);
     const after = await memberOf(REPLICATED, linuxbox.deviceId);
     if (after) expect(after).not.toMatchObject({ state: "error" });
-  }, 60_000);
+  });
 });

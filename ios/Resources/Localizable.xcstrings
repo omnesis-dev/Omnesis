@@ -161,6 +161,16 @@
         }
       }
     },
+    "Confirm task": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma attività"
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "it": {
@@ -411,12 +421,42 @@
         }
       }
     },
+    "Remove": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi"
+          }
+        }
+      }
+    },
+    "Remove task": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi attività"
+          }
+        }
+      }
+    },
     "Remove the instructions.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Rimuovi le istruzioni."
+          }
+        }
+      }
+    },
+    "Remove this Claude task?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovere questa attività Claude?"
           }
         }
       }
@@ -511,12 +551,32 @@
         }
       }
     },
+    "The watch keeps running, but its firings no longer reach this task.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il Watch resta attivo, ma le sue attivazioni non raggiungono più questa attività."
+          }
+        }
+      }
+    },
     "This change was already decided.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Su questa modifica è già stata presa una decisione."
+          }
+        }
+      }
+    },
+    "This task no longer waits for you.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa attività non attende più la tua conferma."
           }
         }
       }
@@ -567,6 +627,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ti aspetta"
+          }
+        }
+      }
+    },
+    "Waiting for you to confirm it in your gateway's web portal. Until then it receives nothing.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa della tua conferma nel portale web del gateway. Fino ad allora non riceve nulla."
+          }
+        }
+      }
+    },
+    "Waiting for you to confirm it. Until then it receives nothing.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa della tua conferma. Fino ad allora non riceve nulla."
           }
         }
       }

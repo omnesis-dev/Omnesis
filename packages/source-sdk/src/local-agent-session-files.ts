@@ -125,6 +125,20 @@ export interface LocalAgentSessionFileState {
   /** A failed parse retains IDs from an earlier complete parse of this file. */
   lastKnownComplete?: boolean;
   /**
+   * For a file that has never parsed in full but whose parser still named its
+   * session: the ids of the documents its readable part would produce.
+   *
+   * They are held in its root's claim and nowhere else. The file's documents
+   * are never emitted, so these ids must not compete with another file's for
+   * the same id or count toward the whole-source snapshot; their one job is to
+   * keep a document this file could still feed — typically a day of the same
+   * session that another file also wrote — from being swept while the file
+   * remains. Holding them lets the root be claimed instead of withheld, so one
+   * permanently damaged transcript no longer stops deletion detection for
+   * every healthy one beside it.
+   */
+  pinnedExternalIds?: string[];
+  /**
    * The root this file was found under, so the ids it holds can be attributed
    * to a partition when the source vouches for its roots separately.
    *

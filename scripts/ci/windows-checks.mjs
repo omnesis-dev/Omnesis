@@ -53,6 +53,7 @@ export const FOCUSED_UNIT_FILES = [
   "scripts/ci/ios-trust-asset-block.test.mjs",
 
   "scripts/ci/production-network.test.mjs",
+  "scripts/ci/production-dns-proxy.test.mjs",
   "packages/config/src/dotenv-writer.test.ts",
   "packages/config/src/load-dotenv.test.ts",
   "packages/config/src/dotenv-bootstrap.test.ts",

@@ -5955,14 +5955,54 @@ extension PreviewMocks {
 
     /// A connected app's watch whose agent supplied a Claude scheduled task as
     /// its destination, waiting for the owner to approve both.
-    static let subscriptionApprovalClaudeTaskDetail: PrivacySubscriptionApprovalDetail = {
+    static let subscriptionApprovalClaudeTaskDetail = claudeTaskApproval(status: "pending", resolvedAt: nil)
+
+    /// The same watch once approved without its task, which still waits for
+    /// the owner to confirm or remove it.
+    static let subscriptionApprovalClaudeTaskApprovedDetail = claudeTaskApproval(
+        status: "approved",
+        resolvedAt: subscriptionApprovalConnectionDetail.createdAt + 60000
+    )
+
+    /// A Claude task waiting for the owner, as a watch request shows it.
+    static let watchTaskAwaiting = PrivacyWatchTaskDestination(
+        watchId: "watch-juniper-invoices",
+        triggerId: "trig_01ExampleInvoices",
+        awaitingOwner: true,
+        askGrantId: "grant-juniper-example",
+        askConnectionName: "Juniper Notes on the studio laptop"
+    )
+
+    /// The same task once the owner confirmed it.
+    static let watchTaskConfirmed = PrivacyWatchTaskDestination(
+        watchId: watchTaskAwaiting.watchId,
+        triggerId: watchTaskAwaiting.triggerId,
+        awaitingOwner: false,
+        askGrantId: watchTaskAwaiting.askGrantId,
+        askConnectionName: watchTaskAwaiting.askConnectionName
+    )
+
+    /// A confirmation the gateway could not save.
+    static let watchTaskActionFailed = PrivacyWatchTaskActionsState(
+        message: watchTaskActionFailure(URLError(.networkConnectionLost))
+    )
+
+    /// A gateway that takes this app's answers on a watch's Claude task.
+    static let statusSnapshotWatchTaskConfirm = StatusSnapshot(
+        documents: statusSnapshot.documents,
+        dbSizeBytes: statusSnapshot.dbSizeBytes,
+        latestActivityBySource: statusSnapshot.latestActivityBySource,
+        capabilities: GatewayCapabilities(watchTaskConfirm: GatewayCapabilityRange(min: 1, max: 1))
+    )
+
+    private static func claudeTaskApproval(status: String, resolvedAt: Int64?) -> PrivacySubscriptionApprovalDetail {
         let base = subscriptionApprovalConnectionDetail
         return PrivacySubscriptionApprovalDetail(
             id: "subscription-approval-juniper-task",
             subscriptionId: base.subscriptionId,
             workflowHandle: base.workflowHandle,
             integration: base.integration,
-            status: "pending",
+            status: status,
             interpretedCondition: base.interpretedCondition,
             interpretation: base.interpretation,
             workflowId: base.workflowId,
@@ -5974,25 +6014,19 @@ extension PreviewMocks {
             revision: base.revision,
             createdAt: base.createdAt,
             expiresAt: base.expiresAt,
-            resolvedAt: nil,
+            resolvedAt: resolvedAt,
             condition: base.condition,
             reaction: base.reaction,
             categories: base.categories,
             policyRevision: base.policyRevision,
-            deliverTo: PrivacyWatchTaskDestination(
-                watchId: "watch-juniper-invoices",
-                triggerId: "trig_01ExampleInvoices",
-                awaitingOwner: true,
-                askGrantId: "grant-juniper-example",
-                askConnectionName: "Juniper Notes on the studio laptop"
-            ),
+            deliverTo: watchTaskAwaiting,
             instructions: PrivacyWatchInstructions(
                 instructions: "Add the invoice's amount and due date to the fictional budget sheet, "
                     + "then file the invoice under Bills.",
                 prefer: .freshRun
             )
         )
-    }()
+    }
 
     /// The privacy policy's review of a watch request: whether the bare signal
     /// that an invented condition occurred may leave Omnesis.

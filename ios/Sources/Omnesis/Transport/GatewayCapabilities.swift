@@ -25,6 +25,10 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// The gateway takes an app's decision on a change an agent asked for to
     /// a watch's instructions. Absent where only its portal decides.
     public let watchInstructionsDecide: GatewayCapabilityRange?
+    /// The gateway takes this app's confirmation or removal of a Claude task an
+    /// agent supplied as its watch's destination. Absent where only its portal
+    /// does, and where Watches is off.
+    public let watchTaskConfirm: GatewayCapabilityRange?
 
     /// The `taskConversations` version this app speaks.
     static let taskConversationsVersion = 1
@@ -36,7 +40,8 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         deviceKeyBinding: GatewayCapabilityRange? = nil,
         appStepUp: GatewayCapabilityRange? = nil,
         watchApprovalStepUp: GatewayCapabilityRange? = nil,
-        watchInstructionsDecide: GatewayCapabilityRange? = nil
+        watchInstructionsDecide: GatewayCapabilityRange? = nil,
+        watchTaskConfirm: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
         self.taskNoteCapture = taskNoteCapture
@@ -45,11 +50,12 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         self.appStepUp = appStepUp
         self.watchApprovalStepUp = watchApprovalStepUp
         self.watchInstructionsDecide = watchInstructionsDecide
+        self.watchTaskConfirm = watchTaskConfirm
     }
 
     private enum CodingKeys: String, CodingKey {
         case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
-        case watchInstructionsDecide
+        case watchInstructionsDecide, watchTaskConfirm
     }
 
     public init(from decoder: Decoder) throws {
@@ -65,6 +71,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
             GatewayCapabilityRange.self,
             forKey: .watchInstructionsDecide
         )
+        watchTaskConfirm = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchTaskConfirm)
     }
 
     /// Whether the Safari extension may be given its web-only token here.
@@ -91,6 +98,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Whether this app may decide a change to a watch's instructions here.
     public var supportsWatchInstructionsDecide: Bool {
         watchInstructionsDecide?.contains(1) ?? false
+    }
+
+    /// Whether this app may confirm or remove a Claude task waiting on a watch here.
+    public var supportsWatchTaskConfirm: Bool {
+        watchTaskConfirm?.contains(1) ?? false
     }
 
     /// Whether this app can confirm a step-up on the gateway's own page.

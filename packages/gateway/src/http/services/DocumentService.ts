@@ -25,7 +25,10 @@ import { readBoundStorageRetentionPolicies } from "../../storage/retention-bindi
 import { readActiveStorageTrimCutoff } from "../../storage/trim-job-authority.js";
 import { isBeforeRetentionCutoff, retentionCutoff } from "../../storage/retention-policy.js";
 import { getInitialSourceInventory } from "../../data/repositories/SourceInventoryRepository.js";
-import { isKnowledgeDocumentReadable } from "../../brain/knowledge/retrieval-fence.js";
+import {
+  isKnowledgeDocumentReadable,
+  matchReadableDocumentIdPrefix,
+} from "../../brain/knowledge/retrieval-fence.js";
 import {
   fetchDocumentProjections,
   getDocumentCount,
@@ -82,7 +85,6 @@ import {
   type AnalyticsRecentCursor,
 } from "../../analytics-db.js";
 import { epochScope, type SourceWriteEpochFence } from "../../source-write-epoch-fence.js";
-import { matchDocumentIdPrefix } from "../../data/like-prefix-seek.js";
 import { settleIndexCleanup, type IndexWriteGate } from "../../indexer/index-write-gate.js";
 import { partitionCapturableDocuments, redactWebDocuments } from "../../sources/web/ingest.js";
 import { MembershipInventoryService } from "./MembershipInventoryService.js";
@@ -1788,9 +1790,7 @@ export class DocumentService {
   }
 
   resolveIdPrefix(idPrefix: string): string[] {
-    return matchDocumentIdPrefix(this.deps.db, idPrefix).filter((id) =>
-      isKnowledgeDocumentReadable(this.deps.db, id),
-    );
+    return matchReadableDocumentIdPrefix(this.deps.db, idPrefix);
   }
 
   listAnnotations(
