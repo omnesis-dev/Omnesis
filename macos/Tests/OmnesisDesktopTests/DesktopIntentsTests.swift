@@ -24,7 +24,6 @@ final class DesktopIntentsTests: XCTestCase {
             try await harness.mount()
             XCTAssertFalse(harness.store.state.canOpenLibrary)
             try await harness.wait { harness.holdsQuestionNotice }
-            try await harness.capture("intent-held-before-library")
             XCTAssertNotNil(DesktopActionRouter.shared.pending, "A library that is not open must not consume the question")
             let before = try await fixture.status()
             XCTAssertEqual(before.creates, 0)
@@ -82,7 +81,6 @@ final class DesktopIntentsTests: XCTestCase {
             try await harness.waitForQuestion(question, sendEnabled: false)
             XCTAssertNil(DesktopActionRouter.shared.pending)
             try await harness.wait { harness.element("chat-held-question") }
-            try await harness.capture("intent-held-for-model")
             try await harness.assertNoSubmission(fixture)
             try await harness.configure(fixture, session: "held-question", held: false, configured: true)
             let api = try XCTUnwrap(harness.store.api), context = try XCTUnwrap(harness.store.apiContext)
@@ -115,6 +113,26 @@ final class DesktopIntentsTests: XCTestCase {
             }
             try await harness.assertNoSubmission(fixture)
             XCTAssertEqual(chat.input, question + " And when?")
+        }
+    }
+
+    /// On-screen captures of both held-question sentences. Each capture is the test's last step, since a locked
+    /// screen skips the remainder of a test at its capture.
+    func testHeldQuestionSentencesOnScreen() async throws {
+        try await withHarness { harness in
+            try await Self.ask("Which invented plan is due first?")
+            try await harness.mount()
+            try await harness.wait { harness.holdsQuestionNotice }
+            try await harness.capture("intent-held-before-library")
+        }
+        try await withHarness { harness in
+            let fixture = try await harness.startFixture(controlled: true)
+            try await harness.configure(fixture, session: "shown-question", held: false, configured: false)
+            try harness.bind(fixture)
+            try await harness.mount()
+            try await Self.ask("Which invented plan is due first?")
+            try await harness.wait { harness.element("chat-held-question") }
+            try await harness.capture("intent-held-for-model")
         }
     }
 

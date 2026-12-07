@@ -383,6 +383,21 @@ final class DesktopRenderTests: XCTestCase {
         try await render(DesktopSourcesView().environment(DesktopStore.preview()), name: "sources-empty")
     }
 
+    /// A question asked from Spotlight or Siri while the library is still starting: the starting screen says it is kept.
+    func testStartingScreenKeepsAQuestionAskedFromSiri() async throws {
+        let previous = DesktopActionRouter.shared.pending
+        defer { DesktopActionRouter.shared.pending = previous }
+        DesktopActionRouter.shared.ask("Which invented plan is due first?")
+        let store = DesktopStore.preview(phase: .waiting)
+        try await DesktopSnapshotRenderer.render(
+            DesktopRootView().environment(store),
+            name: "held-question-before-library",
+            size: CGSize(width: 1080, height: 740)
+        ) { hosting in
+            _ = try DesktopAccessibilityDriver.element("held-question-notice", in: hosting)
+        }
+    }
+
     func testAskEmpty() async throws {
         try await DesktopSnapshotRenderer.render(
             DesktopAskView().environment(DesktopStore.preview()),
