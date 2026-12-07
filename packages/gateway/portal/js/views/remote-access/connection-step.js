@@ -11,6 +11,11 @@
 // that pairs is offered first.
 // Each option links to the full page that manages it.
 
+import {
+  keepsAccountLinked,
+  managedReason,
+  useManagedInstallation,
+} from "../../lib/managed-installation.js";
 import { html } from "htm/preact";
 import { t, tRich } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
@@ -155,6 +160,9 @@ export function ConnectionStep({
   const phase = relayPhase(relayStatus);
   const relayReady = relayEstablished(phase);
   const relayOn = relayReady && relayStatus.enabled === true;
+  // A program that manages this gateway reaches it through the relay, which stays on.
+  const managed = useManagedInstallation();
+  const keepRelay = keepsAccountLinked(managed);
   const relayBusy = Boolean(relay?.busy) && relay.busy !== "refresh";
   const tailscaleOn = tailscale?.state?.enabled === true;
   const tailscaleBusy = Boolean(tailscale?.busy) && tailscale.busy !== "refresh";
@@ -235,11 +243,12 @@ export function ConnectionStep({
         title=${t("access.remote.conn.relayTitle")}
         text=${relayText}
         checked=${shown(relay.busy, relayOn)}
-        disabled=${!relayReady || relayBusy || !(relayOn ? relayStatus.can?.disable : relayStatus.can?.enable)}
+        disabled=${!relayReady || relayBusy || !(relayOn ? relayStatus.can?.disable : relayStatus.can?.enable) || (relayOn && keepRelay)}
         onChange=${chooseRelay}
         body=${(relayReady || relay.error) &&
         html`${relayOn && html`<${RelayInline} status=${relayStatus} phase=${phase} />`}
           ${relay.error && html`<p class="remote-access-problem" role="alert">${relay.error}</p>`}
+          ${relayOn && keepRelay && html`<p class="relay-hint relay-managed">${managedReason(managed)}</p>`}
           ${relayReady &&
           html`<p class="remote-access-more">
             <${ManageButton} href=${RELAY_PAGE} label=${t("access.remote.conn.manageRelay")} />

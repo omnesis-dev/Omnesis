@@ -29,6 +29,11 @@ import {
   setDeviceAccessLevel,
 } from "../api.js";
 import { DeviceForgetDialog } from "./device-forget.js";
+import {
+  keepsDevicePaired,
+  managedReason,
+  useManagedInstallation,
+} from "../lib/managed-installation.js";
 import { RowActionMenu } from "../components/row-action-menu.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { CopyBlock, CopyValue } from "../components/copy-button.js";
@@ -157,11 +162,14 @@ const KIND_LABELS = {
 };
 
 
-function DeviceActionMenu({ onRepair, repairDisabled, onRevoke, onForget, onUpdate, revoked }) {
+function DeviceActionMenu({ onRepair, repairDisabled, onRevoke, onForget, onUpdate, revoked, managedReason }) {
+  // A device a managing program depends on stays paired: its revoke and forget are greyed out
+  // with the reason, and every other action stays available.
+  const managed = managedReason ? { disabled: true, hint: managedReason } : {};
   const items = [
     ...(onUpdate ? [{ label: t("access.devices.menu.update"), onSelect: onUpdate }] : []),
     ...(onRepair ? [{ label: t("access.devices.menu.repair"), onSelect: onRepair, disabled: repairDisabled, title: repairDisabled ? t("access.devices.menu.repairDisabledTitle") : undefined }] : []),
-    revoked ? { label: t("access.devices.menu.forget"), danger: true, onSelect: onForget } : { label: t("access.devices.menu.revoke"), danger: true, onSelect: onRevoke },
+    revoked ? { label: t("access.devices.menu.forget"), danger: true, onSelect: onForget, ...managed } : { label: t("access.devices.menu.revoke"), danger: true, onSelect: onRevoke, ...managed },
   ];
   return html`<${RowActionMenu} label=${t("access.devices.menu.actionsAria")}
     className="source-action-menu" triggerClass="source-action-trigger"
@@ -461,7 +469,7 @@ function AwayFromHomeHint({ hint, platform, phone }) {
 }
 
 /** One credential row inside an expanded device card. */
-function TokenRow({ token, onRevoke }) {
+function TokenRow({ token, onRevoke, managedReason }) {
   return html`
     <div class="devices-token">
       <span class="devices-token-label">
@@ -473,7 +481,7 @@ function TokenRow({ token, onRevoke }) {
       <span class="devices-token-meta">
         ${t("access.devices.token.meta", { created: relativeTime(token.createdAt), used: token.lastUsedAt ? relativeTime(token.lastUsedAt) : t("access.devices.token.never") })}
       </span>
-      <button class="btn-tiny danger devices-token-revoke" onClick=${() => onRevoke(token.id)}>${t("access.devices.token.revoke")}</button>
+      <button class="btn-tiny danger devices-token-revoke" disabled=${Boolean(managedReason)} title=${managedReason || undefined} onClick=${() => onRevoke(token.id)}>${t("access.devices.token.revoke")}</button>
     </div>
   `;
 }
@@ -834,6 +842,7 @@ export function DeviceCard({
   onRevokeToken,
   accessOverview,
   onSetDeviceLevel,
+  managed = null,
 }) {
   const d = device;
   const hostname = d.capabilities?.hostname;
@@ -864,6 +873,7 @@ export function DeviceCard({
   // integration that an update lets follow the renewal is offered that update
   // here, while the certificate it trusts is still served.
   const tlsTrust = revoked ? null : (d.tlsTrust ?? null);
+  const managedNote = keepsDevicePaired(managed, d.id) ? managedReason(managed) : "";
 
   return html`
     <div id=${`device-${d.id}`} class=${`devices-card ${expanded ? "expanded" : ""} ${isThis ? "is-this" : ""} ${revoked ? "revoked" : ""} ${needsPairing ? "needs-pairing" : ""} ${activeNow ? "online" : "offline"}`}>
@@ -897,11 +907,13 @@ export function DeviceCard({
             onRevoke=${() => onRevokeDevice(d)}
             onForget=${() => onForgetDevice(d.id, d.name)}
             onUpdate=${onUpdateDevice ? () => onUpdateDevice(d) : null}
+            managedReason=${managedNote}
           />
         </div>
       </div>
       ${expanded && html`
         <div class="devices-card-body">
+          ${managedNote && html`<p class="devices-card-managed">${managedNote}</p>`}
           <div class="devices-card-meta">
             <span>${t("access.devices.card.paired", { time: relativeTime(d.pairedAt) })}</span>
             <span class="devices-card-meta-sep">·</span>
@@ -971,7 +983,7 @@ export function DeviceCard({
             <div class="devices-card-creds-head">${t("access.devices.card.credentials")}</div>
             ${tokens.length === 0
               ? html`<div class="devices-muted devices-card-creds-empty">${t("access.devices.card.noTokens")}</div>`
-              : tokens.map((t) => html`<${TokenRow} key=${t.id} token=${t} onRevoke=${onRevokeToken} />`)}
+              : tokens.map((t) => html`<${TokenRow} key=${t.id} token=${t} onRevoke=${onRevokeToken} managedReason=${managedNote} />`)}
             <div class="devices-muted devices-card-creds-hint">
               ${tRich("access.devices.card.extraCreds", {
                 cmd: html`<code>omnesis tokens create --device ${"<device>"} --scopes …</code>`,
@@ -1277,6 +1289,7 @@ export function resolvePairKindRequest(pairKindRequest) {
 
 export function DevicesView({ pairKindRequest = null, focusDeviceId = null, deviceActionRequest = null, tailscaleEmbed = false } = {}) {
   const requestedPairKind = resolvePairKindRequest(pairKindRequest);
+  const managed = useManagedInstallation();
   const [devices, setDevices] = useState([]);
   const [tokens, setTokens] = useState([]);
   const [doctorByDevice, setDoctorByDevice] = useState(() => new Map());
@@ -1809,6 +1822,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
       onRevokeToken=${handleRevokeToken}
       accessOverview=${accessOverview}
       onSetDeviceLevel=${handleSetDeviceLevel}
+      managed=${managed}
     />`;
 
   return html`

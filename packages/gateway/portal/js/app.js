@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // First, so a sign-in handed over in the URL fragment leaves the address bar before anything reads it.
+import { setManagedInstallation } from "./lib/managed-installation.js";
 import {
   redeemPortalHandoff,
   takeAccountSignIn,
@@ -464,6 +465,7 @@ function App() {
         recordings: status?.lab?.recordings === true,
       });
       setTailscaleEmbed(status?.tailscaleEmbed === true);
+      setManagedInstallation(status?.managed ?? null);
       setDeveloper(status?.developer === true);
       setDemo(status?.demo === true);
       setTestInstance(status?.testInstance ?? null);
