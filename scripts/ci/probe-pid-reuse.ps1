@@ -1,35 +1,38 @@
 $ErrorActionPreference = 'Continue'
-$all = Get-CimInstance Win32_Process
-$byId = @{}; foreach ($p in $all) { $byId[[int]$p.ProcessId] = $p }
-foreach ($name in 'Runner.Listener.exe','Runner.Worker.exe','Runner.Listener','provisioner.exe') {
-  foreach ($p in $all | Where-Object Name -eq $name) {
-    $parent = $byId[[int]$p.ParentProcessId]
-    Write-Host ("[lineage] {0} pid {1} created {2} parent {3} {4}" -f $p.Name, $p.ProcessId, $p.CreationDate, $p.ParentProcessId,
-      ($(if ($parent) { "alive: $($parent.Name) created $($parent.CreationDate)" } else { 'DEAD' })))
+python --version
+$base = Get-Content (Join-Path $env:RUNNER_TEMP 'production-network/baseline.json') -Raw | ConvertFrom-Json
+Write-Host "[dns] proxy pid $($base.pid) alive: $([bool](Get-Process -Id $base.pid -ErrorAction SilentlyContinue))"
+Write-Host "::notice title=live annotation probe::emitted at $((Get-Date).ToUniversalTime().ToString('o'))"
+function Probe([string] $label) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  try { $r = Resolve-DnsName -Name "github.com" -Server 127.0.0.1 -Type A -DnsOnly -QuickTimeout -ErrorAction Stop; $ok = "ok $(@($r).Count) records" } catch { $ok = "FAILED $($_.Exception.Message)" }
+  Write-Host ("[dns] {0}: {1} in {2} ms; proxy alive {3}" -f $label, $ok, $sw.ElapsedMilliseconds, [bool](Get-Process -Id $base.pid -ErrorAction SilentlyContinue))
+}
+Probe 'before'
+$js = @'
+const dgram = require("node:dgram");
+function query(id, name) {
+  const header = Buffer.from([id >> 8, id & 255, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+  const labels = name.split(".").map((l) => Buffer.concat([Buffer.from([l.length]), Buffer.from(l)]));
+  return Buffer.concat([header, ...labels, Buffer.from([0, 0, 1, 0, 1])]);
+}
+let sent = 0;
+(async () => {
+  for (let i = 0; i < Number(process.argv[1]); i++) {
+    const s = dgram.createSocket("udp4");
+    await new Promise((r) => s.send(query(i, `n${i}-${Date.now()}.github.com`), 53, "127.0.0.1", r));
+    s.close(); sent++;
   }
-}
-$orphans = $all | Where-Object { -not $byId.ContainsKey([int]$_.ParentProcessId) }
-Write-Host "[lineage] processes whose parent PID is not running: $($orphans.Count)"
-$orphans | ForEach-Object { Write-Host ("  {0} pid {1} parent {2}" -f $_.Name, $_.ProcessId, $_.ParentProcessId) }
-
-# Does taskkill /T follow a stale parent PID to an unrelated process?
-$parent = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','Start-Process ping -WindowStyle Hidden -ArgumentList ''-n'',''900'',''127.0.0.1''; Start-Sleep 900'
+  console.log(`[dns] sent ${sent} abandoned queries`);
+})();
+'@
+node -e $js 5
+Start-Sleep 3
+Probe 'after 5 abandoned queries'
+node -e $js 200
 Start-Sleep 5
-$child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($parent.Id) AND Name='PING.EXE'"
-Write-Host "[taskkill] parent $($parent.Id), orphan-to-be $($child.ProcessId)"
-Stop-Process -Id $parent.Id -Force
-Start-Sleep 1
-$target = $parent.Id; $hit = $null; $tries = 0
-$deadline = (Get-Date).AddSeconds(150)
-while (-not $hit -and (Get-Date) -lt $deadline) {
-  $batch = 1..20 | ForEach-Object { Start-Process ping -PassThru -WindowStyle Hidden -ArgumentList '-n','900','127.0.0.1' }
-  $tries += 20
-  foreach ($p in $batch) { if ($p.Id -eq $target) { $hit = $p } else { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
-}
-if (-not $hit) { Write-Host "[taskkill] PID $target not reused after $tries processes"; exit 0 }
-Write-Host "[taskkill] PID $target reused by a new process after $tries processes"
-$before = [bool](Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue)
-taskkill /PID $target /T /F
-Start-Sleep 1
-$after = [bool](Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue)
-Write-Host "[taskkill] unrelated orphan alive before: $before, after taskkill /T of the reused PID: $after"
+Probe 'after 200 more abandoned queries'
+Start-Sleep 5
+Probe 'later'
+Start-Sleep 150
+Probe 'end'
