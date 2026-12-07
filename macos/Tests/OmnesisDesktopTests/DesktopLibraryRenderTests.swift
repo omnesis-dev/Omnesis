@@ -200,6 +200,9 @@ final class DesktopLibraryRenderTests: XCTestCase {
         XCTAssertEqual(DesktopAssistantKind.reported("openai-mcp"), .chatgpt)
         XCTAssertEqual(DesktopAssistantKind.reported("Hermes Agent"), .hermes)
         XCTAssertNil(DesktopAssistantKind.reported("Maya's research helper"))
+        // A name the owner gave a connection never picks a mark; only what the assistant reported does.
+        XCTAssertNil(DesktopAssistantBrand.kind(for: PrivacyExternalAgent(displayName: "Claude notes", integrationSlug: nil, source: .principal)))
+        XCTAssertEqual(DesktopAssistantBrand.kind(for: PrivacyExternalAgent(displayName: "Claude notes", integrationSlug: "chatgpt", source: .principal)), .chatgpt)
 
         let mcp = try XCTUnwrap(URL(string: "https://g-example.relay.example.com/mcp"))
         let gateway = try XCTUnwrap(URL(string: "https://g-example.relay.example.com"))

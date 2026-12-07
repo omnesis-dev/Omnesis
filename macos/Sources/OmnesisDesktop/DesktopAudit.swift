@@ -184,7 +184,7 @@ struct DesktopAuditView: View {
                             title: exchange.question,
                             detail: "\(exchange.externalAgent.displayName) · " +
                                 Date(timeIntervalSince1970: Double(exchange.createdAt) / 1000).formatted(date: .omitted, time: .shortened),
-                            art: DesktopAssistantBrand.art(for: exchange.externalAgent.integrationSlug ?? exchange.externalAgent.displayName),
+                            art: DesktopAssistantBrand.art(for: exchange.externalAgent),
                             status: DesktopAuditOutcome.status(exchange.outcome),
                             action: { opened = exchange }
                         ).accessibilityIdentifier("audit-exchange-\(exchange.id)")
@@ -208,7 +208,7 @@ struct DesktopAuditView: View {
                         session.eventCount == 1 ? "1 request" : "\(session.eventCount) requests",
                         DesktopFriendlyDate.short(DesktopFriendlyDate.date(milliseconds: session.lastEventAt)),
                     ].compactMap { $0 }.joined(separator: " · "),
-                    art: DesktopAssistantBrand.art(for: session.principalName)
+                    art: DesktopAssistantBrand.art(for: session.clientName)
                 )
             }
         }

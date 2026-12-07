@@ -193,7 +193,7 @@ struct DesktopApprovalsSection: View {
                             title: "\(Self.assistantName(approval.externalAgent)) wants an answer",
                             detail: "Asked \(DesktopFriendlyDate.relative(Date(timeIntervalSince1970: Double(approval.createdAt) / 1000)) ?? "just now") · " +
                                 Self.expiry(approval.expiresAt),
-                            art: DesktopAssistantBrand.art(for: approval.externalAgent?.integrationSlug ?? approval.externalAgent?.displayName),
+                            art: DesktopAssistantBrand.art(for: approval.externalAgent),
                             status: (.attention, "Needs you"),
                             action: { openedAnswer = approval }
                         ).accessibilityIdentifier("approval-answer-\(approval.id)")
@@ -203,7 +203,7 @@ struct DesktopApprovalsSection: View {
                         DesktopListRow(
                             title: "\(request.clientName) wants to connect",
                             detail: Self.expiry(request.expiresAt),
-                            art: DesktopAssistantBrand.art(for: nil),
+                            art: DesktopAssistantBrand.art(for: request.clientName),
                             status: (.attention, "Needs you"),
                             action: { openedConnection = request }
                         ).accessibilityIdentifier("approval-connection-\(request.id)")
