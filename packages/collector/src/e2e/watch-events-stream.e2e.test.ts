@@ -365,9 +365,9 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
 
   /**
    * The firing the test's own mail made. The watch also fires on mail the
-   * corpus already holds, and those firings carry that mail's old dates; the
-   * watch detail lists the latest-dated first, so the test's mail, dated now,
-   * leads it.
+   * corpus already holds, but those are all sent before the test's mail is
+   * pushed; the watch detail lists the latest sent first, so the firing for
+   * the test's mail leads it.
    */
   async function firingSince(since: number): Promise<FiringDelivery | undefined> {
     return (await firings()).find((firing) => firing.firedAt >= since);
@@ -483,6 +483,48 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     const gmail = harness.getSourceIds().filter((id) => id.startsWith("gmail:"));
     expect(gmail).not.toHaveLength(0);
     for (const id of gmail) await harness.triggerSyncAndWait(id, 60_000);
+
+    // A watch compiled before the watch journal holds a measured span of mail
+    // has an unknown firing rate, and an unknown rate correctly waits for the
+    // owner rather than the privacy policy: its record never becomes active
+    // here, and every firing is dropped for want of one. The synced mail
+    // reaches the journal on the materializer's own schedule, possibly in one
+    // batch sharing one timestamp, so two seeds in two materialization turns
+    // are waited for before any watch is created.
+    async function replayHistory() {
+      try {
+        return await harness.gatewayJson<{ window: { events: number; observedMs: number } }>(
+          "/admin/watch/preflight",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              dsl: { watch: compiledWatch("fixture-history")["watch"] },
+              days: 90,
+            }),
+          },
+        );
+      } catch {
+        return undefined;
+      }
+    }
+    await pushMail("Fictional replay seed one");
+    await waitFor(
+      "the first replay seed to materialize",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.events > 0 ? report : undefined;
+      },
+      60_000,
+    );
+    await pushMail("Fictional replay seed two");
+    await waitFor(
+      "a measured replay observation span",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.observedMs > 0 ? report : undefined;
+      },
+      60_000,
+    );
     ({ authToken: phoneAuth } = await harness.registerFakeIosDevice("Fictional owner phone"));
 
     connection = await authorizeMcpClient(
@@ -649,8 +691,18 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       },
       60_000,
     );
-    const read = await callTool("get_watch", { watchId });
-    expect(read.reply.error, JSON.stringify(read.reply)).toBeUndefined();
+    // Running is not enough to fire: the policy has to approve the watch's
+    // record too, and until it does every firing is dropped.
+    const read = await waitFor(
+      "the privacy policy to approve the watch",
+      async () => {
+        const answer = await callTool("get_watch", { watchId });
+        expect(answer.reply.error, JSON.stringify(answer.reply)).toBeUndefined();
+        const view = answer.reply.result?.["structuredContent"] as WatchView;
+        return view.status === "active" ? answer : undefined;
+      },
+      60_000,
+    );
     expect((read.reply.result?.["structuredContent"] as WatchView).route).toMatchObject({
       kind: "stream",
     });
