@@ -39,11 +39,7 @@ import {
 import { toRecentDocumentDto, toListedDocumentDto } from "../dto/document-dto.js";
 import { assertExternalDocumentWrite, isGatewayInternalSource } from "../../internal-sources.js";
 import { documentsMetadataCodec, syncStateCursorCodec } from "../../data/json-columns.js";
-import {
-  documentIdPrefixFilter,
-  likePrefixSeek,
-  matchDocumentIdPrefix,
-} from "../../data/like-prefix-seek.js";
+import { documentIdPrefixFilter, likePrefixSeek } from "../../data/like-prefix-seek.js";
 import { getExtractedDatesForDocument } from "../../enrichment/dates/storage.js";
 import { BadRequestError, NotFoundError } from "../errors.js";
 import { decodePageCursor, encodePageCursor } from "../pagination-cursor.js";
@@ -870,7 +866,7 @@ export function mountDocumentRefsRoute(
 
   app.get("/documents/:id/refs", scope.read(), (c) => {
     const id = c.req.param("id");
-    const matches = matchDocumentIdPrefix(db, id);
+    const matches = documentService.resolveIdPrefix(id);
     if (matches.length === 0) throw new NotFoundError("Document not found");
     if (matches.length > 1) throw new BadRequestError("Ambiguous ID prefix", { matches });
 
@@ -927,7 +923,7 @@ export function mountDocumentRefsRoute(
    */
   app.get("/documents/:id/dates", scope.read(), (c) => {
     const id = c.req.param("id");
-    const matches = matchDocumentIdPrefix(db, id);
+    const matches = documentService.resolveIdPrefix(id);
     if (matches.length === 0) throw new NotFoundError("Document not found");
     if (matches.length > 1) throw new BadRequestError("Ambiguous ID prefix", { matches });
 
@@ -996,7 +992,7 @@ export function mountDocumentRefsRoute(
    */
   app.get("/documents/:id/edges", scope.read(), (c) => {
     const id = c.req.param("id");
-    const matches = matchDocumentIdPrefix(db, id);
+    const matches = documentService.resolveIdPrefix(id);
     if (matches.length === 0) throw new NotFoundError("Document not found");
     if (matches.length > 1) throw new BadRequestError("Ambiguous ID prefix", { matches });
 
@@ -1066,7 +1062,8 @@ export function mountDocumentRefsRoute(
         `SELECT id, provider_id, source_id, external_id, stream_id FROM documents
           WHERE ${parentFilter.sql} ORDER BY rowid LIMIT 2`,
       )
-      .all(...parentFilter.params);
+      .all(...parentFilter.params)
+      .filter((row) => isKnowledgeDocumentReadable(db, row.id, row.source_id));
 
     if (parents.length === 0) {
       throw new NotFoundError("Document not found");
@@ -1106,7 +1103,10 @@ export function mountDocumentRefsRoute(
         childPattern,
       );
 
-    const children = rows.map((r) => {
+    const readableRows = rows.filter((row) =>
+      isKnowledgeDocumentReadable(db, row.id, parent.source_id),
+    );
+    const children = readableRows.map((r) => {
       const meta = documentsMetadataCodec.parseWithFallback(r.metadata, { rowId: r.id }) as {
         extra?: Record<string, unknown>;
         sourceUrl?: string;

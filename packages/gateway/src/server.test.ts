@@ -9365,7 +9365,11 @@ describe("GET /documents/:id/attachments", () => {
       // A parent whose external id starts with a wildcard has no upper bound.
       expect((await attachmentsOf("9a1ead00-0000-4000-8000-0000000000a4")).status).toBe(200);
     });
-    expect(reads).toHaveLength(6);
+    // Each request reads the parent and its children; the readability fence
+    // adds a primary-key lookup per document it judges.
+    const fenceReads = reads.filter(({ sql }) => /WHERE id\s*=\s*\?$/.test(sql.trim()));
+    expect(reads.length - fenceReads.length).toBe(6);
+    expect(fenceReads).toHaveLength(5);
     expectEveryReadSeeks(reads);
   });
 });

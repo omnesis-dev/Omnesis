@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isKnowledgeDocumentReadable } from "../brain/knowledge/retrieval-fence.js";
 import { readActiveAlgoVersion } from "./meta.js";
 import type { Db } from "../data/types.js";
 import type { NearDupEdgeDto, NearDupEdgesResponse } from "./types.js";
@@ -158,7 +159,9 @@ export function getNearDupEdges(
   const edges: NearDupEdgeDto[] = [];
   for (const r of trimmed) {
     const meta = docMeta.get(r.other_id);
-    if (!meta) continue; // doc was deleted; FK cascade will eventually clean the edge
+    // A deleted neighbour waits for the FK cascade to clean its edge; one the
+    // reader may not see, such as a removed source's, is left out the same way.
+    if (!meta || !isKnowledgeDocumentReadable(db, r.other_id, meta.sourceId)) continue;
     edges.push({
       otherDocId: r.other_id,
       otherTitle: meta.title,
