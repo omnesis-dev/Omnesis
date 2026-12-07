@@ -50,13 +50,3 @@ export function keepsDevicePaired(managed, deviceId) {
 export function keepsAccountLinked(managed) {
   return Boolean(managed?.owns.some((item) => item.kind === "account-link"));
 }
-
-/** Whether the managing program installs, updates and removes this installation. */
-export function ownsRuntime(managed) {
-  return Boolean(managed?.owns.some((item) => item.kind === "runtime"));
-}
-
-/** The `omnesis.json` paths whose values are fixed. */
-export function fixedConfigKeys(managed) {
-  return (managed?.owns ?? []).flatMap((item) => (item.kind === "config" ? [item.key] : []));
-}

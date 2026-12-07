@@ -25,6 +25,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { assertNever } from "./utils.js";
 
 export const MANAGED_INSTALLATION_FILE = "managed-installation.json";
 
@@ -36,7 +37,7 @@ const configKey = z
   .max(200)
   .regex(/^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/);
 
-export const managedItemSchema = z.discriminatedUnion("kind", [
+const managedItemSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("device"), id: z.string().min(1).max(200) }).strict(),
   z.object({ kind: z.literal("account-link") }).strict(),
   z.object({ kind: z.literal("config"), key: configKey }).strict(),
@@ -72,7 +73,7 @@ export interface ManagedRefusal {
 }
 
 /** The plain sentence every client shows beside a managed control. */
-export function managedRefusalMessage(by: string): string {
+function managedRefusalMessage(by: string): string {
   return `Managed by ${by} — change it there.`;
 }
 
@@ -119,6 +120,8 @@ export function managedRefusal(
     case "runtime.uninstall":
       refused = ownsKind("runtime");
       break;
+    default:
+      assertNever(change);
   }
   return refused
     ? {
@@ -127,13 +130,6 @@ export function managedRefusal(
         message: managedRefusalMessage(declaration.by),
       }
     : undefined;
-}
-
-/** The device ids a declaration keeps paired. */
-export function managedDeviceIds(declaration: ManagedInstallation | undefined): Set<string> {
-  return new Set(
-    (declaration?.owns ?? []).flatMap((item) => (item.kind === "device" ? [item.id] : [])),
-  );
 }
 
 function valueAt(root: unknown, key: string): unknown {

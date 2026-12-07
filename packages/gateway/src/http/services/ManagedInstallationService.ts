@@ -3,7 +3,6 @@
 
 import {
   createLogger,
-  managedDeviceIds,
   managedRefusal,
   ManagedInstallationReader,
   type ManagedChange,
@@ -55,11 +54,6 @@ export class ManagedInstallationService {
     if (!refusal) return;
     log.info(`Refused ${change.action}: managed by ${refusal.by}`);
     throw new ManagedSettingError(refusal.message, refusal.by);
-  }
-
-  /** The devices that must stay paired, for flows that pick devices in bulk. */
-  ownedDeviceIds(): Set<string> {
-    return managedDeviceIds(this.source.declaration());
   }
 
   /** The config-store guard: a write that changes a fixed value is refused. */
