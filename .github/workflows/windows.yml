@@ -76,6 +76,10 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - name: TEMPORARY probe PID reuse
+        if: ${{ matrix.lane == 'unit' }}
+        run: ./scripts/ci/probe-pid-reuse.ps1
+
       - name: Keep this job off production Omnesis services
         id: production-network
         shell: bash
