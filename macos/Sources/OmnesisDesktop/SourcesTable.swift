@@ -16,21 +16,23 @@ struct DesktopSourcesTable<Actions: View>: View {
     @State private var width: CGFloat = 0
 
     var body: some View {
-        let columns = Column.fitting(width == 0 ? .infinity : width)
-        DesktopRowGroup {
-            header(columns)
-            DesktopRowSeparator()
-            ForEach(lines) { line in
-                DesktopSourcesTableRow(line: line, columns: columns, open: { open(line.row.source) }) {
-                    actions(line.row.source)
+        let columns = Column.fitting(width)
+        VStack(spacing: 0) {
+            // Measures the width the page offers, not the table's own width: the table's fixed
+            // columns would otherwise hold it as wide as its first layout and push the page sideways.
+            Color.clear.frame(maxWidth: .infinity).frame(height: 0)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            DesktopRowGroup {
+                header(columns)
+                DesktopRowSeparator()
+                ForEach(lines) { line in
+                    DesktopSourcesTableRow(line: line, columns: columns, open: { open(line.row.source) }) {
+                        actions(line.row.source)
+                    }
+                    if line.id != lines.last?.id { DesktopRowSeparator() }
                 }
-                if line.id != lines.last?.id { DesktopRowSeparator() }
             }
         }
-        .background(GeometryReader { geometry in
-            Color.clear.preference(key: DesktopSourcesTableWidth.self, value: geometry.size.width)
-        })
-        .onPreferenceChange(DesktopSourcesTableWidth.self) { if $0.isFinite, $0 > 0 { width = $0 } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sources-table")
     }
@@ -193,12 +195,5 @@ enum DesktopSourcesTableColumn: CaseIterable {
     private static func needed(_ columns: [DesktopSourcesTableColumn]) -> CGFloat {
         let fixed = columns.reduce(0) { $0 + $1.width + spacing }
         return sourceMinimum + fixed + menuWidth + spacing + 2 * DesktopDesignTokens.Space.medium
-    }
-}
-
-private struct DesktopSourcesTableWidth: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
     }
 }
