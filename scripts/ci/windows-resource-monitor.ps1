@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Adrien Conrath
 
-# Samples a hosted Windows runner's memory, commit charge, CPU, scratch disk
-# and largest processes into a file, so a lane that exhausts the machine
+# Samples a hosted Windows runner's memory, commit charge, CPU, free disk,
+# DNS answers and largest processes into a file, so a lane that exhausts the machine
 # leaves a record of how it got there. -Summarize prints that record with its
 # extremes; the sampler itself writes only to the file.
 param(
@@ -38,6 +38,15 @@ function Write-Sample {
   # scratch directory, which may be another volume.
   $drives = @('C', ($env:RUNNER_TEMP ?? 'C:').Substring(0, 1)) | Select-Object -Unique |
     ForEach-Object { '{0}: {1}' -f $_, (Format-GiB (Get-PSDrive -Name $_).Free) }
+  # Every resolver on the runner, its own connection to GitHub included, asks
+  # the job's loopback DNS proxy; record whether it still answers.
+  $dns = [Diagnostics.Stopwatch]::StartNew()
+  try {
+    $null = Resolve-DnsName -Name github.com -Type A -Server 127.0.0.1 -DnsOnly -QuickTimeout -ErrorAction Stop
+    $dnsResult = "$($dns.ElapsedMilliseconds) ms"
+  } catch {
+    $dnsResult = 'FAILED'
+  }
   $processes = Get-Process
   $node = @($processes | Where-Object ProcessName -eq 'node')
   $nodePrivate = ($node | Measure-Object PrivateMemorySize64 -Sum).Sum
@@ -50,12 +59,12 @@ function Write-Sample {
       '{0}#{1} {2}/{3}' -f (Get-ProcessTag $_.ProcessName $commandLines[$_.Id]), $_.Id,
         (Format-GiB $_.PrivateMemorySize64), (Format-GiB $_.WorkingSet64)
     }
-  '{0} ram {1}/{2} GiB avail {3} commit {4}/{5} GiB cpu {6}% disk free {7} GiB procs {8} node {9} ({10} GiB) | {11}' -f
+  '{0} ram {1}/{2} GiB avail {3} commit {4}/{5} GiB cpu {6}% disk free {7} GiB dns {11} procs {8} node {9} ({10} GiB) | {12}' -f
     (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'),
     (Format-GiB ($total - $available)), (Format-GiB $total), (Format-GiB $available),
     (Format-GiB $commitUsed), (Format-GiB $commitLimit), [int] $cpu,
     ($drives -join ' '), $processes.Count, $node.Count, (Format-GiB $nodePrivate),
-    ($largest -join '; ')
+    $dnsResult, ($largest -join '; ')
 }
 
 if ($Summarize) {
@@ -78,8 +87,10 @@ if ($Summarize) {
   $low = $parsed | Sort-Object Available | Select-Object -First 1
   $high = $parsed | Sort-Object Commit -Descending | Select-Object -First 1
   $mostNode = $parsed | Sort-Object Node -Descending | Select-Object -First 1
-  Write-Host ("[resources] {0} samples; lowest available memory {1} GiB; highest commit {2}/{3} GiB; most Node processes {4}" -f
-    $parsed.Count, $low.Available, $high.Commit, $high.CommitLimit, $mostNode.Node)
+  $dnsFailures = @($parsed | Where-Object { $_.Line -match ' dns FAILED ' })
+  Write-Host ("[resources] {0} samples; lowest available memory {1} GiB; highest commit {2}/{3} GiB; most Node processes {4}; DNS failures {5}" -f
+    $parsed.Count, $low.Available, $high.Commit, $high.CommitLimit, $mostNode.Node, $dnsFailures.Count)
+  if ($dnsFailures.Count) { Write-Host "[resources] first DNS failure: $($dnsFailures[0].Line)" }
   Write-Host "[resources] lowest available: $($low.Line)"
   Write-Host "[resources] highest commit:   $($high.Line)"
   Write-Host "[resources] most Node:        $($mostNode.Line)"
