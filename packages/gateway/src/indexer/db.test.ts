@@ -8,8 +8,10 @@ import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import Database from "better-sqlite3";
 import { bm25Search } from "../search/bm25.js";
+import { browseByRecency } from "../search/browse.js";
 import { targetLexicalVersion } from "../search/lexical-versions.js";
 import {
+  CHUNK_RECENCY_INDEX,
   CHUNK_STATS_INDEX,
   EMBEDDING_DIM,
   createIndexDatabase,
@@ -184,6 +186,28 @@ describe("schema", () => {
       });
     } finally {
       reopened.close();
+    }
+  });
+  test("an index database that predates the recency index gets it on reopen, populated", () => {
+    const path = join(tmpdir(), `omnesis-indexer-test-${randomUUID()}.db`);
+    const older = createIndexDatabase(path);
+    upsertChunks(older, [makeChunk("doc-1", 0), makeChunk("doc-2", 0), makeChunk("doc-2", 1)]);
+    older.exec(`DROP INDEX ${CHUNK_RECENCY_INDEX}`);
+    older.close();
+
+    const reopened = createIndexDatabase(path);
+    try {
+      const entries = reopened
+        .prepare<[], { n: number }>(
+          `SELECT COUNT(*) AS n FROM chunks INDEXED BY ${CHUNK_RECENCY_INDEX} WHERE source_created_at > ''`,
+        )
+        .get();
+      expect(entries?.n).toBe(3);
+      const browsed = browseByRecency(reopened, { sourceIds: ["test-source"] }, undefined, 10);
+      expect(browsed.map((c) => c.documentId).sort()).toEqual(["doc-1", "doc-2"]);
+    } finally {
+      reopened.close();
+      for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
     }
   });
 });
