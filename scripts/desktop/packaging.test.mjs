@@ -17,7 +17,7 @@ import {
 } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { assertNodeRuntimeSupported } from "@omnesis/core/runtime-node";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { stagePinnedDuckDbExtensions } from "./pinned-extensions.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -537,6 +537,93 @@ describe("prebuilt native shell integration", () => {
       "Contents/Library/LoginItems/OmnesisBackground.app",
     );
   });
+
+  test("signs the Safari extension, the helper and the app with their team's app group", async () => {
+    const { distribute, nestedCodeBundles } = await import("./distribute.mjs");
+    const options = await inputs();
+    const shellApp = join(options.root, "shell/Omnesis.app");
+    await put(shellApp, "Contents/MacOS/Omnesis", thin("arm64"));
+    await put(shellApp, "Contents/Info.plist", appPlist(options.version));
+    await put(
+      shellApp,
+      "Contents/Library/LoginItems/OmnesisBackground.app/Contents/MacOS/OmnesisBackground",
+      thin("arm64"),
+    );
+    await put(
+      shellApp,
+      "Contents/Library/LoginItems/OmnesisBackground.app/Contents/Info.plist",
+      "invented metadata",
+    );
+    const extension = "Contents/PlugIns/OmnesisSafariExtension.appex";
+    await put(shellApp, `${extension}/Contents/MacOS/OmnesisSafariExtension`, thin("arm64"));
+    await put(shellApp, `${extension}/Contents/Resources/manifest.json`, "{}");
+    await assembleApp({ ...options, executable: undefined, shellApp });
+    expect(nestedCodeBundles(await inventoryBundle(options.output, "arm64"))).toContain(extension);
+
+    const signed = new Map();
+    const run = (command, args) => {
+      if (command === "/usr/bin/plutil")
+        return JSON.stringify({
+          CFBundleIdentifier: args.at(-1).includes("LoginItems")
+            ? "dev.omnesis.desktop.background"
+            : "dev.omnesis.desktop",
+          OmnesisBuildConfiguration: "Release",
+        });
+      if (command === "codesign" && args.includes("--sign")) {
+        const at = args.indexOf("--entitlements");
+        signed.set(args.at(-1), at < 0 ? null : readFileSync(args[at + 1], "utf8"));
+      }
+      if (command === "hdiutil") writeFileSync(args.at(-1), "invented installer");
+    };
+    await distribute({
+      app: options.output,
+      architecture: "arm64",
+      identity: "Developer ID Application: example.com (ABCDE12345)",
+      output: join(options.root, "Omnesis.dmg"),
+      run,
+      platform: "darwin",
+    });
+    const group = "<string>ABCDE12345.dev.omnesis.desktop</string>";
+    for (const bundle of [extension, "Contents/Library/LoginItems/OmnesisBackground.app", ""]) {
+      const plist = signed.get(bundle ? join(options.output, bundle) : options.output);
+      expect(plist).toContain(group);
+      expect(plist).not.toContain("$(");
+    }
+    expect(signed.get(join(options.output, extension))).toContain("com.apple.security.app-sandbox");
+    expect(signed.get(options.output)).not.toContain("com.apple.security.app-sandbox");
+  });
+
+  test("refuses to sign without knowing the team the app group belongs to", async () => {
+    const { distribute } = await import("./distribute.mjs");
+    const options = await inputs();
+    await assembleApp(options);
+    await put(
+      options.output,
+      "Contents/Library/LoginItems/OmnesisBackground.app/Contents/Info.plist",
+      "invented metadata",
+    );
+    const run = vi.fn((command, args) =>
+      command === "/usr/bin/plutil"
+        ? JSON.stringify({
+            CFBundleIdentifier: args.at(-1).includes("LoginItems")
+              ? "dev.omnesis.desktop.background"
+              : "dev.omnesis.desktop",
+            OmnesisBuildConfiguration: "Release",
+          })
+        : undefined,
+    );
+    await expect(
+      distribute({
+        app: options.output,
+        architecture: "arm64",
+        identity: "Invented identity",
+        output: join(options.root, "Omnesis.dmg"),
+        run,
+        platform: "darwin",
+      }),
+    ).rejects.toThrow("signing team");
+    expect(run.mock.calls.some(([command]) => command === "codesign")).toBe(false);
+  });
 });
 
 describe("packaging command boundary", () => {
@@ -574,6 +661,7 @@ describe("packaging command boundary", () => {
         app: options.output,
         architecture: "arm64",
         identity: "Invented signing identity",
+        team: "ABCDE12345",
         output: installer,
         platform: "darwin",
         run,
@@ -773,7 +861,7 @@ test("isolated release Keychain is used for every signature and both notarizatio
     distribute({
       app: options.output,
       architecture: "arm64",
-      identity: "Invented identity",
+      identity: "Developer ID Application: example.com (ABCDE12345)",
       output,
       keychain,
       notaryProfile: "invented-profile",

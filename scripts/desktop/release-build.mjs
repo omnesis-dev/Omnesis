@@ -279,6 +279,7 @@ export async function signDesktopRelease({
       app: join(build, "Omnesis.app"),
       architecture,
       identity: input.SIGNING_IDENTITY,
+      team: input.TEAM_ID,
       output,
       notaryProfile: profile,
       keychain,

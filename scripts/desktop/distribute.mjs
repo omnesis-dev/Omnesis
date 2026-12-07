@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFileSync } from "node:child_process";
-import { cp, lstat, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,7 @@ export function nestedCodeBundles(entries) {
   for (const entry of entries) {
     const parts = entry.path.split("/");
     for (let index = 0; index < parts.length - 1; index += 1)
-      if (/\.(?:app|framework|xpc)$/u.test(parts[index]))
+      if (/\.(?:app|appex|framework|xpc)$/u.test(parts[index]))
         bundles.add(parts.slice(0, index + 1).join("/"));
   }
   return [...bundles].sort(
@@ -25,11 +25,36 @@ export function nestedCodeBundles(entries) {
   );
 }
 
+/**
+ * The entitlements each signed bundle carries, from the files the Xcode project names. All three
+ * share the app group whose container holds the Safari capture socket; the Safari extension is
+ * also sandboxed, which Safari requires of every web extension.
+ */
+export const BUNDLE_ENTITLEMENTS = new Map([
+  ["Contents/PlugIns/OmnesisSafariExtension.appex", "OmnesisSafariExtension.entitlements"],
+  ["Contents/Library/LoginItems/OmnesisBackground.app", "OmnesisBackground.entitlements"],
+  ["", "OmnesisDesktop.entitlements"],
+]);
+
+/** The team a Developer ID identity names, as `Developer ID Application: Name (TEAMID)`. */
+export function teamOfIdentity(identity) {
+  return /\(([A-Z0-9]{10})\)\s*$/u.exec(identity)?.[1];
+}
+
+/** An entitlements file with Xcode's team prefix filled in, as codesign takes it. */
+export async function expandEntitlements(source, team, output) {
+  const plist = (await readFile(source, "utf8")).replaceAll("$(TeamIdentifierPrefix)", `${team}.`);
+  if (plist.includes("$(")) throw new Error(`Unexpanded build setting in ${basename(source)}`);
+  await writeFile(output, plist, { flag: "wx" });
+  return output;
+}
+
 /** Signing and notarization are explicit build operations; this never publishes an artifact. */
 export async function distribute({
   app,
   architecture,
   identity,
+  team,
   output,
   notaryProfile,
   keychain,
@@ -50,6 +75,9 @@ export async function distribute({
     if (error.code !== "ENOENT") throw error;
   }
   await assertReleaseApplication(app, run);
+  team ??= teamOfIdentity(identity);
+  if (!/^[A-Z0-9]{10}$/u.test(team ?? ""))
+    throw new Error("Name the signing team, or sign with an identity that names it");
   const entries = await inventoryBundle(app, architecture);
   const exec = (command, args) => {
     if (keychain && command === "codesign" && args.includes("--sign"))
@@ -59,45 +87,51 @@ export async function distribute({
     return run(command, args, { stdio: "inherit" });
   };
   const nodeEntitlements = fileURLToPath(new URL("./node-entitlements.plist", import.meta.url));
-  // Sign nested code individually, deepest paths first. --deep is verification,
-  // never a substitute for explicitly signing each native dependency.
-  for (const entry of entries
-    .filter((item) => item.architectures)
-    .sort((a, b) => b.path.length - a.path.length)) {
-    const args = ["--force", "--options", "runtime", "--timestamp", "--sign", identity];
-    if (entry.path === "Contents/Resources/runtime/node")
-      args.push("--entitlements", nodeEntitlements);
-    // A bare tool has no Info.plist to name it, so codesign would identify it by file
-    // name. The background helper only trusts the launcher under its bundle identifier.
-    if (basename(entry.path) === "runtime-exec")
-      args.push("--identifier", "dev.omnesis.desktop.runtime-exec");
-    exec("codesign", [...args, join(app, entry.path)]);
-  }
-  for (const bundle of nestedCodeBundles(entries))
-    exec("codesign", [
-      "--force",
-      "--options",
-      "runtime",
-      "--timestamp",
-      "--sign",
-      identity,
-      join(app, bundle),
-    ]);
-  // codesign changes Mach-O bytes, so the unsigned build inventory is stale.
-  // Seal these updated runtime hashes inside the outer app signature.
-  await refreshRuntimeInventory(join(app, "Contents/Resources/runtime"), architecture);
-  exec("codesign", ["--force", "--options", "runtime", "--timestamp", "--sign", identity, app]);
-  exec("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app]);
-  // Apple signatures can change native dependency bytes or vendor signature
-  // trailers. Qualify the signed runtime, including offline encrypted DuckDB,
-  // before making an installer; an unsigned build's smoke is insufficient.
-  exec(process.execPath, [
-    fileURLToPath(new URL("./smoke-runtime.mjs", import.meta.url)),
-    "--runtime",
-    join(app, "Contents/Resources/runtime"),
-  ]);
   const temporary = await mkdtemp(join(tmpdir(), "omnesis-desktop-package-"));
   try {
+    const entitlements = new Map();
+    for (const [bundle, file] of BUNDLE_ENTITLEMENTS)
+      entitlements.set(
+        bundle,
+        await expandEntitlements(
+          fileURLToPath(new URL(`../../macos/${file}`, import.meta.url)),
+          team,
+          join(temporary, file),
+        ),
+      );
+    const sign = (path, bundle) => {
+      const args = ["--force", "--options", "runtime", "--timestamp", "--sign", identity];
+      if (entitlements.has(bundle)) args.push("--entitlements", entitlements.get(bundle));
+      exec("codesign", [...args, path]);
+    };
+    // Sign nested code individually, deepest paths first. --deep is verification,
+    // never a substitute for explicitly signing each native dependency.
+    for (const entry of entries
+      .filter((item) => item.architectures)
+      .sort((a, b) => b.path.length - a.path.length)) {
+      const args = ["--force", "--options", "runtime", "--timestamp", "--sign", identity];
+      if (entry.path === "Contents/Resources/runtime/node")
+        args.push("--entitlements", nodeEntitlements);
+      // A bare tool has no Info.plist to name it, so codesign would identify it by file
+      // name. The background helper only trusts the launcher under its bundle identifier.
+      if (basename(entry.path) === "runtime-exec")
+        args.push("--identifier", "dev.omnesis.desktop.runtime-exec");
+      exec("codesign", [...args, join(app, entry.path)]);
+    }
+    for (const bundle of nestedCodeBundles(entries)) sign(join(app, bundle), bundle);
+    // codesign changes Mach-O bytes, so the unsigned build inventory is stale.
+    // Seal these updated runtime hashes inside the outer app signature.
+    await refreshRuntimeInventory(join(app, "Contents/Resources/runtime"), architecture);
+    sign(app, "");
+    exec("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app]);
+    // Apple signatures can change native dependency bytes or vendor signature
+    // trailers. Qualify the signed runtime, including offline encrypted DuckDB,
+    // before making an installer; an unsigned build's smoke is insufficient.
+    exec(process.execPath, [
+      fileURLToPath(new URL("./smoke-runtime.mjs", import.meta.url)),
+      "--runtime",
+      join(app, "Contents/Resources/runtime"),
+    ]);
     if (notaryProfile) {
       const zip = join(temporary, "Omnesis.zip");
       exec("ditto", ["-c", "-k", "--keepParent", app, zip]);
@@ -143,13 +177,14 @@ export async function distribute({
 
 if (import.meta.main) {
   const options = parseArguments(process.argv.slice(2), {
-    values: ["app", "arch", "identity", "out", "notary-profile", "keychain"],
+    values: ["app", "arch", "identity", "team", "out", "notary-profile", "keychain"],
     required: ["app", "arch", "identity", "out"],
   });
   await distribute({
     app: options.get("app"),
     architecture: options.get("arch"),
     identity: options.get("identity"),
+    team: options.get("team"),
     output: options.get("out"),
     notaryProfile: options.get("notary-profile"),
     keychain: options.get("keychain"),

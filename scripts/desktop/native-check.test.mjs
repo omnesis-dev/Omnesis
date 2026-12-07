@@ -391,15 +391,18 @@ posixTest("shell arguments preserve literal spaces, quotes and command substitut
   expect(result.stdout).toBe(value);
 });
 
-posixTest("claims a private scratch directory before syncing only pure native sources", () => {
+posixTest("claims a private scratch directory before syncing the native sources", () => {
   const { options } = fixture();
   const calls = [];
   runNativeCheck(options, runner(calls));
   expect(calls[0].command).toBe("ssh");
   expect(existsSync(join(options.worktree, ".omnesis-desktop-scratch"))).toBe(true);
   const syncs = calls.filter((call) => call.command === "rsync");
-  expect(syncs).toHaveLength(1);
-  expect(syncs[0].args.at(-2)).toMatch(/\/macos\/$/);
+  // The desktop package links the shared Swift client, so the logic lane carries it too.
+  expect(syncs.map((call) => call.args.at(-2))).toEqual([
+    expect.stringMatching(/\/macos\/$/),
+    expect.stringMatching(/\/ios\/$/),
+  ]);
   expect(calls.at(-1).options.input).toContain("swift test --package-path macos");
 });
 
@@ -480,6 +483,7 @@ posixTest("real rsync preserves a remote filespec with spaces and quotes", () =>
   const source = join(root, "source");
   mkdirSync(join(source, "macos"), { recursive: true });
   writeFileSync(join(source, "macos", "Package.swift"), "// fixture package\n");
+  mkdirSync(join(source, "ios"), { recursive: true });
   const ssh = join(root, "fixture-ssh");
   writeFileSync(ssh, '#!/bin/sh\nshift\nexec /bin/sh -c "$*"\n', { mode: 0o700 });
   const calls = [];
