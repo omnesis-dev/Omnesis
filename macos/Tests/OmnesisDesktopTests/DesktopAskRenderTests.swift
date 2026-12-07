@@ -79,9 +79,15 @@ final class DesktopAskRenderTests: XCTestCase {
         return chat
     }
 
-    private func render(_ chat: DesktopChat, name: String, validate: ((NSView) throws -> Void)? = nil) async throws {
+    private func render(
+        _ chat: DesktopChat,
+        name: String,
+        navigation: AskNavigation? = nil,
+        validate: ((NSView) throws -> Void)? = nil
+    ) async throws {
         try await DesktopSnapshotRenderer.render(
-            DesktopAskView(initialChat: chat).environment(store()).environment(\.askActivityFrozen, true),
+            DesktopAskView(initialChat: chat, initialNavigation: navigation).environment(store())
+                .environment(\.askActivityFrozen, true),
             name: name, size: Self.size, validate: validate
         )
     }
@@ -138,10 +144,71 @@ final class DesktopAskRenderTests: XCTestCase {
         ]
         """#))
         try await render(chat, name: "ask-answer-citations") { view in
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-citation-doc-mail", in: view))
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-citation-doc-chat", in: view))
+            XCTAssertEqual(try DesktopAccessibilityDriver.element("chat-citations", in: view).accessibilityLabel(), "2 citations")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Nothing else asks for a reply.", in: view))
         }
+    }
+
+    /// The citations open beside the answer as the same timeline the portal and phone apps show: day headings,
+    /// a rail in each source's colour, the agent's note, a barred passage from a file and chat bubbles from a
+    /// conversation, with the person's own words on the right.
+    func testCitationTimelineBesideTheAnswer() async throws {
+        let refs = #"""
+        [
+          {"documentId":"doc-plan","sourceType":"example-notes","sourceId":"example-notes:work","documentType":"file",
+           "title":"Spring plan.pdf","mimeType":"application/pdf","ts":1756728000000},
+          {"documentId":"doc-mail","sourceType":"example-mail","sourceId":"example-mail:maya","documentType":"email",
+           "title":"Re: Draft review on Thursday","ts":1756729200000},
+          {"documentId":"doc-chat","sourceType":"example-chat","sourceId":"example-chat:team","documentType":"conversation",
+           "title":"Planning group","ts":1757764800000}
+        ]
+        """#
+        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(refs.utf8)) as? [[String: Any]])
+        func ref(_ index: Int) throws -> String {
+            try XCTUnwrap(String(bytes: JSONSerialization.data(withJSONObject: all[index]), encoding: .utf8))
+        }
+        let chat = try await conversation(messages(#"""
+        [
+          {"role":"user","parts":[{"kind":"text","text":"Is the spring plan on track?"}]},
+          {"role":"assistant","parts":[
+            {"kind":"tool_use","toolCallId":"cite-1","tool":"annotate","args":{"documentId":"doc-plan"}},
+            {"kind":"tool_use","toolCallId":"cite-2","tool":"annotate","args":{"documentId":"doc-mail"}},
+            {"kind":"tool_use","toolCallId":"cite-3","tool":"annotate","args":{"documentId":"doc-chat"}},
+            {"kind":"tool_use","toolCallId":"cite-4","tool":"annotate","args":{"documentId":"doc-chat"}}
+          ]},
+          {"role":"user","parts":[
+            {"kind":"tool_result","toolCallId":"cite-1","result":{"kind":"annotate.recorded","documentId":"doc-plan","ref":\#(ref(0)),
+             "quote":"Three milestones: outline, first draft, review."}},
+            {"kind":"tool_result","toolCallId":"cite-2","result":{"kind":"annotate.recorded","documentId":"doc-mail","ref":\#(ref(1)),
+             "note":"Maya moved the review, which sets the new date"}},
+            {"kind":"tool_result","toolCallId":"cite-3","result":{"kind":"annotate.recorded","documentId":"doc-chat","ref":\#(ref(2)),
+             "quote":"I can take the first draft this week.","quoteAuthor":"Jamie Lopez"}},
+            {"kind":"tool_result","toolCallId":"cite-4","result":{"kind":"annotate.recorded","documentId":"doc-chat","ref":\#(ref(2)),
+             "quote":"Thanks, that keeps us on plan.","quoteAuthor":"Sarah Mendez","quoteIsSelf":true,"note":"The plan's owner agreed"}}
+          ]},
+          {"role":"assistant","parts":[{"kind":"text","text":"**On track.** The outline is done, Jamie Lopez has the first draft and the review moved to Thursday."}]}
+        ]
+        """#))
+        let navigation = AskNavigation()
+        navigation.showsSources = true
+        try await render(chat, name: "ask-citation-timeline", navigation: navigation) { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-sources-close", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-document-doc-plan", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-document-doc-chat", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("MON · SEP 1, 2025", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("I can take the first draft this week.", in: view))
+            XCTAssertEqual(try DesktopAccessibilityDriver.element("chat-citations", in: view).accessibilityLabel(), "4 citations")
+        }
+    }
+
+    /// Day headings and times read the same as on the portal.
+    func testTimelineDatesMatchThePortal() {
+        // Midday UTC is the same calendar day in every time zone a test host runs in.
+        XCTAssertEqual(AskTimelineFormat.dayLabel("2025-09-13T12:00:00.000Z"), "SAT · SEP 13, 2025")
+        XCTAssertEqual(AskTimelineFormat.dayLabel("2025-09-13T12:00:00Z"), "SAT · SEP 13, 2025")
+        XCTAssertEqual(AskTimelineFormat.dayKey("2025-09-13T10:10:00.000Z"), "2025-09-13")
+        XCTAssertEqual(AskTimelineFormat.dayLabel(nil), "—")
+        XCTAssertNil(AskTimelineFormat.time("not a date"))
     }
 
     func testDeepResearchReport() async throws {
@@ -166,7 +233,7 @@ final class DesktopAskRenderTests: XCTestCase {
         """#))
         try await render(chat, name: "ask-deep-research-report") { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Still open", in: view))
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chat-citation-doc-notes", in: view))
+            XCTAssertEqual(try DesktopAccessibilityDriver.element("chat-citations", in: view).accessibilityLabel(), "3 citations")
         }
     }
 

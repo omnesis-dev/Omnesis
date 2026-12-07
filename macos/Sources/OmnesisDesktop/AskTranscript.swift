@@ -387,7 +387,8 @@ struct AskAnswerFailure: View {
     }
 }
 
-/// Under a finished answer: the documents it cites, each with its source icon, and Copy.
+/// Under a finished answer: how many citations it made, which opens them on the timeline beside the
+/// conversation, and Copy.
 private struct AskAnswerFooter: View {
     @Environment(AgentCoordinator.self) private var engine
     @Environment(AskNavigation.self) private var navigation
@@ -423,25 +424,24 @@ private struct AskAnswerFooter: View {
     }
 
     var body: some View {
-        let cited = cited
+        let count = max(answer.citationCount, cited.count)
         HStack(spacing: DesktopDesignTokens.Space.small) {
-            ForEach(cited.prefix(3)) { ref in
-                Button { navigation.document = ref } label: {
-                    HStack(spacing: 6) {
-                        AskSourceIcon(sourceId: ref.sourceId, sourceType: ref.sourceType, size: 14)
-                        Text(ref.title ?? "Document").font(DesktopDesignTokens.Typography.metadata).lineLimit(1)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 4).frame(maxWidth: 220, alignment: .leading)
-                    .background(DesktopTheme.panel, in: Capsule())
-                    .overlay(Capsule().strokeBorder(DesktopTheme.border))
-                }.buttonStyle(.plain).help("Read \(ref.title ?? "this document")")
-                    .accessibilityIdentifier("chat-citation-" + ref.documentId)
-            }
-            if cited.count > 3 {
-                Button("\(cited.count - 3) more") { navigation.showsSources = true }.buttonStyle(.borderless)
-                    .font(DesktopDesignTokens.Typography.metadata)
-            }
             Spacer(minLength: 0)
+            if count > 0 {
+                let label = "\(count) citation\(count == 1 ? "" : "s")"
+                Button { navigation.showsSources = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "quote.opening").font(.system(size: 9, weight: .semibold))
+                        Text(label).font(.system(size: 11))
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .overlay(Capsule().strokeBorder(DesktopTheme.border))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain).foregroundStyle(DesktopTheme.accent)
+                .help("Show the cited documents").accessibilityLabel(label)
+                .accessibilityIdentifier("chat-citations")
+            }
             Button {
                 copyToPasteboard(Self.text(of: answer))
                 copied = true
