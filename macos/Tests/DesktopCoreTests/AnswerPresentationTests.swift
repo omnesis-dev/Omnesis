@@ -13,7 +13,7 @@ final class AnswerPresentationTests: XCTestCase {
                 ),
             [
                 .heading("Summary"), .paragraph("First **finding**."), .bullet("[Source](https://example.com/source)"),
-                .numbered("2", "Next"), .quote("Note"), .code("not executed"),
+                .numbered("2", "Next"), .quote("Note"), .code("not executed", language: "text"),
             ]
         )
         XCTAssertEqual(
