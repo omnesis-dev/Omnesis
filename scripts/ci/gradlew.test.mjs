@@ -173,7 +173,14 @@ function alive(pid) {
   }
 }
 
-describe("scripts/ci/gradlew.sh", () => {
+// The script runs Gradle only on the Linux and macOS runners, and every case
+// here depends on the POSIX process model: the script finds the build's JVMs
+// by walking the tree that `ps -A -o pid= -o ppid=` prints, and this file
+// checks and stops the fake JVMs by the PIDs the shell reports for them. On
+// Windows, the MSYS `ps` takes neither `-A` nor `-o`, so no JVM is ever found,
+// and an MSYS PID is not a Windows PID, so signalling one from Node could reach
+// an unrelated process.
+describe.skipIf(process.platform === "win32")("scripts/ci/gradlew.sh", () => {
   test("runs the wrapper with its arguments and exits with its status", () => {
     const ok = run();
     expect(ok.stdout).toContain("gradlew :app:test --no-daemon\n");
