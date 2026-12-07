@@ -17,17 +17,21 @@
 # those checks into many minutes of silence (#1228).
 #
 # Whenever Gradle has printed nothing for OMNESIS_GRADLE_QUIET_SECONDS (180 by
-# default), this prints a warning and the stacks of the Gradle JVMs' threads
-# that are on the network or resolving dependencies, and again after each
+# default), this prints a warning, the stacks of the Gradle JVMs' threads that
+# are on the network or resolving dependencies, and the stacks of the threads
+# running tests in each test executor the build forked, and again after each
 # further quiet period. Gradle reports repository retries only at info level,
 # so without this a stall in resolution shows nothing at all.
 #
 # Once Gradle has printed nothing for OMNESIS_GRADLE_STALL_SECONDS (900 by
-# default), this prints every thread of every Gradle JVM, their open TCP
-# connections and the end of the build daemon's log, stops the build and fails
-# with status 124, so a hung build names what it was stuck on and fails well
-# inside the job's time limit instead of running into it (#1562). The longest
-# quiet stretch of a passing lane is about 140 s (a large unit-test task), and
+# default), this prints every thread of every JVM the build started (the
+# launcher, the build daemon, its test executors and worker processes, and the
+# Kotlin daemon), their open TCP connections and the end of the build daemon's
+# log, stops the build and fails with status 124, so a hung build names what it
+# was stuck on and fails well inside the job's time limit instead of running
+# into it (#1562). Test tasks print a line for each test class they finish
+# (android/build.gradle.kts), so a passing lane stays quiet for no longer than
+# its slowest test class or task, a few minutes at most on a slow runner, and
 # one repository request that exhausts the retries in gradle.properties is
 # silent for at most about 875 s before Gradle fails it with an error.
 set -uo pipefail
@@ -48,19 +52,53 @@ output="${work}/output"
 mkfifo "$output"
 jcmd="${JAVA_HOME:+$JAVA_HOME/bin/}jcmd"
 
-# "<pid> <main class>" for each running Gradle JVM: the launcher and the build
-# daemon it forks.
+# "<pid> <name>" for each running JVM the build started: every JVM that
+# descends from the wrapper's process. The name is the main class (or jar),
+# followed by the start of its arguments, such as "GradleWorkerMain 'Gradle
+# Test Executor 3'". JVMs that do not belong to this build are left alone.
+build_jvms() {
+  local pid main rest
+  "$jcmd" -l 2>/dev/null | while read -r pid main rest; do
+    [[ "$main" == *JCmd ]] && continue
+    main="${main##*/}"
+    [[ "$main" == *.jar ]] || main="${main##*.}"
+    is_build_process "$pid" && echo "$pid ${main}${rest:+ ${rest:0:80}}"
+  done
+}
+
+# Whether <pid> is the wrapper's process or one of its descendants.
+is_build_process() {
+  ps -A -o pid= -o ppid= 2>/dev/null | awk -v root="$gradle" -v want="$1" '
+    { parent[$1] = $2 }
+    END {
+      for (p = want; p != "" && p > 1; p = parent[p]) {
+        if (p == root) exit 0
+        if (++hops > 64) break
+      }
+      exit 1
+    }'
+}
+
+# The JVMs among those that run Gradle itself rather than tests or workers.
 gradle_jvms() {
-  local pid main
-  "$jcmd" -l 2>/dev/null | while read -r pid main _; do
-    [[ "$main" =~ GradleDaemon|GradleWrapperMain|GradleMain ]] && echo "$pid ${main##*.}"
+  build_jvms | while read -r pid name; do
+    [[ "$name" =~ ^(GradleDaemon|GradleWrapperMain|GradleMain) ]] && echo "$pid $name"
+  done
+}
+
+# The JVMs the build forked to run tests.
+test_jvms() {
+  build_jvms | while read -r pid name; do
+    [[ "$name" == *"Test Executor"* ]] && echo "$pid $name"
   done
 }
 
 # The threads of each Gradle JVM that are resolving dependencies or talking to
 # a repository, with the top 20 frames of each: a thread asleep in the retry
 # code is waiting out a repository error, one in the HTTP client is waiting on
-# a response.
+# a response. Then, in each test executor, the threads running tests with their
+# top 40 frames: Gradle's "Test worker" and, for Robolectric tests, the "SDK <n>
+# Main Thread" that runs the test body, which show the test and where it waits.
 print_gradle_threads() {
   local pid name
   gradle_jvms | while read -r pid name; do
@@ -76,16 +114,29 @@ print_gradle_threads() {
       }
       END { if (shown == 0) print "(no thread resolving dependencies or talking to a repository)" }'
   done
+  test_jvms | while read -r pid name; do
+    echo "--- ${name} (pid ${pid}): the threads running tests ---"
+    "$jcmd" "$pid" Thread.print 2>&1 | awk '
+      BEGIN { RS = ""; shown = 0 }
+      /^"(Test worker|SDK [0-9]+ Main Thread)"/ {
+        n = split($0, lines, "\n")
+        for (i = 1; i <= n && i <= 42; i++) print lines[i]
+        if (n > 42) print "\t..."
+        print ""
+        shown++
+      }
+      END { if (shown == 0) print "(no thread running tests)" }'
+  done
 }
 
-# Everything known about a stalled build: every thread of each Gradle JVM (a
-# stall outside dependency resolution, such as a wait on a cache lock, shows
-# only here), each JVM's TCP connections with the remote address and, on Linux,
-# how long ago each last received anything, and the end of the build daemon's
-# own log.
+# Everything known about a stalled build: every thread of each JVM the build
+# started (a stall outside dependency resolution, such as a wait on a cache
+# lock or a test that never returns, shows only here), each JVM's TCP
+# connections with the remote address and, on Linux, how long ago each last
+# received anything, and the end of the build daemon's own log.
 print_stall() {
   local pid name log
-  gradle_jvms | while read -r pid name; do
+  build_jvms | while read -r pid name; do
     echo "--- ${name} (pid ${pid}): every thread ---"
     "$jcmd" "$pid" Thread.print 2>&1
     echo "--- ${name} (pid ${pid}): open TCP connections ---"
@@ -111,7 +162,7 @@ watch_quiet() {
     last="$(stat -c %Y "$beat" 2>/dev/null || stat -f %m "$beat")"
     quiet=$((now - last))
     if ((quiet >= stall_limit)); then
-      echo "::error::Gradle has printed nothing for ${quiet} s, past the ${stall_limit} s limit. Stopping it. What each Gradle JVM was doing:"
+      echo "::error::Gradle has printed nothing for ${quiet} s, past the ${stall_limit} s limit. Stopping it. What each JVM of the build was doing:"
       print_stall
       : >"$stalled"
       kill -TERM "$gradle" 2>/dev/null
@@ -124,7 +175,7 @@ watch_quiet() {
     fi
     ((last > warned)) && warned="$last"
     if ((now - warned >= quiet_limit)); then
-      echo "::warning::Gradle has printed nothing for ${quiet} s. Its threads resolving dependencies or talking to a repository:"
+      echo "::warning::Gradle has printed nothing for ${quiet} s. Its threads resolving dependencies or talking to a repository, and the threads running tests:"
       print_gradle_threads
       warned="$now"
     fi
