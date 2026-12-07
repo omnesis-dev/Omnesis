@@ -145,6 +145,7 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
     })),
     request: vi.fn<NonNullable<Dependencies["request"]>>(async (_profile, path) => {
       calls.push(path);
+      if (path === "/admin/devices/pair") return { pairingCode: "0A1B2C3D4E" };
       return path === "/health"
         ? { status: "ok" }
         : {
@@ -643,12 +644,33 @@ test("joined status waits on missing/revoked identity and closes only its own pr
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
 });
 
-test("advanced portal link uses the canonical account address and carries no bearer", async () => {
+test("the library's web page opens signed in through a one-minute single-use code, never the bearer", async () => {
   const f = fixture("home");
   f.setLinked(true);
   expect(await f.run("openPortal")).toMatchObject({ phase: "ready" });
-  expect(f.prompts[0]).toMatchObject({ kind: "openBrowser", url: `${origin}/portal/` });
+  expect(f.deps.request).toHaveBeenCalledWith(expect.anything(), "/admin/devices/pair", {
+    method: "POST",
+    body: { kind: "portal", ttlMs: 60_000 },
+    signal: expect.any(AbortSignal),
+  });
+  expect(f.prompts[0]).toMatchObject({
+    kind: "openBrowser",
+    url: `${origin}/portal/?token=0A1B2C3D4E`,
+  });
   expect(JSON.stringify(f.prompts)).not.toContain("fictional-owner-token");
+});
+
+test("a Mac using a library elsewhere opens its web page without minting a sign-in", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  expect(await f.run("openPortal")).toMatchObject({ phase: "ready" });
+  expect(f.deps.request).not.toHaveBeenCalledWith(
+    expect.anything(),
+    "/admin/devices/pair",
+    expect.anything(),
+  );
+  expect(f.prompts[0]?.url).toMatch(/\/portal\/$/);
 });
 
 test("preparing another Mac first neither allocates local state nor starts a competing gateway", async () => {
