@@ -15,6 +15,9 @@ final class DesktopAskRenderTests: XCTestCase {
     private static let session = "fixture-session"
     private static let size = CGSize(width: 1080, height: 740)
 
+    /// Each family's accent colour, which tints its stretch of the citation timeline.
+    private static let accents = ["example-mail": "#3467C5", "example-chat": "#297D62", "example-notes": "#B8860B"]
+
     /// Three invented source families, each with its own drawn mark in the format descriptors ship: an SVG data URI.
     private static let marks = [
         "example-mail": mark("#3467C5", #"<rect x="5" y="7" width="14" height="10" rx="1.5"/><path d="M5 8.5l7 5 7-5"/>"#),
@@ -38,7 +41,7 @@ final class DesktopAskRenderTests: XCTestCase {
         let store = DesktopStore.preview()
         let descriptors = [("example-mail", "Example Mail"), ("example-chat", "Example Chat"), ("example-notes", "Example Notes")]
             .map { id, name in
-                #"{"id":"\#(id)","name":"\#(name)","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"icon":{"imageDataUri":"\#(Self.marks[id]!)"}}"#
+                #"{"id":"\#(id)","name":"\#(name)","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"icon":{"imageDataUri":"\#(Self.marks[id]!)","color":"\#(Self.accents[id]!)"}}"#
             }
         store.descriptors = try JSONDecoder().decode([DesktopDescriptor].self, from: Data("[\(descriptors.joined(separator: ","))]".utf8))
         return store
