@@ -2,6 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 package dev.omnesis.android.ui.access
 
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.*
 
 enum class AccessLevelPage { OVERVIEW, NAME, PERMISSIONS, ANSWER_DATA, DIRECT_CHOICE, DIRECT_DATA, FUTURE, RELEASE, REVIEW }
@@ -16,13 +20,13 @@ internal val AccessCapability.title: String get() = when (this) {
     AccessCapability.DIRECT -> "Direct"
     AccessCapability.NOTES -> "Notes"
 }
-internal val AccessCapability.explanation: String get() = when (this) {
-    AccessCapability.ANSWER -> "Ask questions to the Omnesis agent using allowed sources. A privacy policy can review every answer before it is released."
-    AccessCapability.DIRECT -> "Search and read original matching records from allowed sources."
-    AccessCapability.NOTES -> "Save notes with Tell Omnesis. The agent’s name is recorded with each note. This does not grant access to read existing notes."
-}
+internal val AccessCapability.explanation: String @Composable get() = stringResource(when (this) {
+    AccessCapability.ANSWER -> R.string.access_flow_answer_explanation
+    AccessCapability.DIRECT -> R.string.access_flow_direct_explanation
+    AccessCapability.NOTES -> R.string.access_flow_notes_explanation
+})
 /** What allowing the capability gives up, said beside its explanation. */
-internal val AccessCapability.warning: String? get() = if (this == AccessCapability.DIRECT) "Direct is not protected by a privacy policy." else null
+internal val AccessCapability.warning: String? @Composable get() = if (this == AccessCapability.DIRECT) stringResource(R.string.access_flow_direct_warning) else null
 /**
  * The steps of a new level. Direct is one step: beside Answer it first asks whether to use Answer's
  * sources ([AccessLevelPage.DIRECT_CHOICE]), and lists Direct's own accounts on the same screen when not.
@@ -41,18 +45,21 @@ internal fun AccessLevelPage.capability(): AccessCapability? = when (this) {
     else -> null
 }
 /** The question a step asks. One title serves Direct whether its accounts are edited alone or chosen beside Answer. */
-internal fun AccessLevelPage.question(creating: Boolean): String = when (this) {
-    AccessLevelPage.OVERVIEW -> "What would you like to change?"
-    AccessLevelPage.NAME -> "What should this access level be called?"
-    AccessLevelPage.PERMISSIONS -> "What should this connection be allowed to do?"
-    AccessLevelPage.ANSWER_DATA -> "Which sources can Answer use?"
-    AccessLevelPage.DIRECT_CHOICE, AccessLevelPage.DIRECT_DATA -> "Which sources can Direct read?"
-    AccessLevelPage.FUTURE -> "What about new sources?"
-    AccessLevelPage.RELEASE -> "How should answers be released?"
-    AccessLevelPage.REVIEW -> if (creating) "Ready to create this access level?" else "Review your changes"
+@StringRes
+internal fun AccessLevelPage.questionRes(creating: Boolean): Int = when (this) {
+    AccessLevelPage.OVERVIEW -> R.string.access_flow_question_overview
+    AccessLevelPage.NAME -> R.string.access_flow_question_name
+    AccessLevelPage.PERMISSIONS -> R.string.access_flow_question_permissions
+    AccessLevelPage.ANSWER_DATA -> R.string.access_flow_question_answer_data
+    AccessLevelPage.DIRECT_CHOICE, AccessLevelPage.DIRECT_DATA -> R.string.access_flow_question_direct_data
+    AccessLevelPage.FUTURE -> R.string.access_flow_question_future
+    AccessLevelPage.RELEASE -> R.string.access_flow_question_release
+    AccessLevelPage.REVIEW -> if (creating) R.string.access_flow_question_review_create else R.string.access_flow_question_review_edit
 }
-internal val AccessLevelPage.subtitle: String? get() = when (this) {
-    AccessLevelPage.DIRECT_CHOICE, AccessLevelPage.DIRECT_DATA -> "Direct allows the agent to read allowed original records directly without Answer’s privacy review."
+@Composable
+internal fun AccessLevelPage.question(creating: Boolean): String = stringResource(questionRes(creating))
+internal val AccessLevelPage.subtitle: String? @Composable get() = when (this) {
+    AccessLevelPage.DIRECT_CHOICE, AccessLevelPage.DIRECT_DATA -> stringResource(R.string.access_flow_direct_subtitle)
     else -> null
 }
 internal const val NO_PERMISSION_MESSAGE = "Choose at least one permission."
@@ -183,24 +190,22 @@ internal fun releaseSummary(rule: AccessGrantRule?, overview: AccessOverview): S
 internal const val WATCHES_NEED_ANSWER_MESSAGE =
     "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer."
 
-/** What the watches box says while Answer is narrower than every source or filtered. */
-internal const val WATCHES_BLOCKED_DETAIL = WATCHES_NEED_ANSWER_MESSAGE +
-    " Allow every source for Answer, without filters, and allow new sources automatically."
+/** What the watches box says while Answer is narrower than every source or filtered: [WATCHES_NEED_ANSWER_MESSAGE] and how to meet it. */
+internal val WATCHES_BLOCKED_DETAIL: String @Composable get() = stringResource(R.string.access_flow_watches_blocked_detail)
 
 /** What the watches box says when it can be checked. */
-internal const val WATCHES_DETAIL = "An agent can ask Omnesis to tell it when something happens."
+internal val WATCHES_DETAIL: String @Composable get() = stringResource(R.string.access_flow_watches_detail)
 
 /** One way of approving the watches Answer's connections create, as the release step offers it. */
-data class AccessWatchApprovalOption(val value: AccessWatchApproval, val title: String, val detail: String)
+data class AccessWatchApprovalOption(val value: AccessWatchApproval, @StringRes val titleRes: Int, @StringRes val detailRes: Int) {
+    val title: String @Composable get() = stringResource(titleRes)
+    val detail: String @Composable get() = stringResource(detailRes)
+}
 
 /** The two ways a checked watches box can approve each watch, in the order the portal offers them. */
 internal val WATCH_APPROVAL_OPTIONS = listOf(
-    AccessWatchApprovalOption(
-        AccessWatchApproval.POLICY,
-        "Follow the privacy policy",
-        "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.",
-    ),
-    AccessWatchApprovalOption(AccessWatchApproval.ASK, "Ask me for every watch", "Nothing an agent creates starts watching until you approve it."),
+    AccessWatchApprovalOption(AccessWatchApproval.POLICY, R.string.access_flow_watch_approval_policy, R.string.access_flow_watch_approval_policy_detail),
+    AccessWatchApprovalOption(AccessWatchApproval.ASK, R.string.access_flow_watch_approval_ask, R.string.access_flow_watch_approval_ask_detail),
 )
 
 /** The review's line under Answer for a grant that keeps watches: who approves each one. Null when watches are off. */
@@ -209,8 +214,8 @@ internal fun watchesReviewSummary(watches: AccessWatchApproval): String? = when 
     AccessWatchApproval.POLICY -> "Keeps watches your privacy policy allows."
     AccessWatchApproval.ASK -> "Keeps watches you approve."
 }
-internal const val DIRECT_SAME_AS_ANSWER_LABEL = "Use same sources and filters as Answer"
-internal const val DIRECT_OWN_LIST_LABEL = "Choose different sources"
+internal val DIRECT_SAME_AS_ANSWER_LABEL: String @Composable get() = stringResource(R.string.access_flow_direct_same_as_answer)
+internal val DIRECT_OWN_LIST_LABEL: String @Composable get() = stringResource(R.string.access_flow_direct_own_list)
 
 /** Which of Answer, Direct and Notes a level allows, as its capability pills show them. */
 internal data class AccessCapabilityHoldings(val answer: Boolean, val direct: Boolean, val notes: Boolean) {
@@ -327,7 +332,7 @@ internal fun AccessLevelDraft.unchangedDecisions(overview: AccessOverview): List
     return levelDecisions(name.trim(), serializedRules, overview, directLinked).filter { it.page !in changed && (held == null || it.page in held) }
 }
 
-internal const val ACCESS_LEVEL_NAME_LABEL = "Access level name"
+internal val ACCESS_LEVEL_NAME_LABEL: String @Composable get() = stringResource(R.string.access_flow_level_name_label)
 internal const val NO_LEVEL_NAME_MESSAGE = "Enter a name for this access level."
 /** What a connection or access level name longer than the gateway accepts says. */
 internal const val NAME_TOO_LONG_MESSAGE = "Use at most $MAX_ACCESS_NAME_LENGTH characters."

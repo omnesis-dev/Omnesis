@@ -3,13 +3,15 @@
 
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 import { sourceAccountOf } from "../lib/source-id.js";
 import { Modal } from "./modal.js";
 import { SourceFilterPicker, ExactIdentifierInput } from "./source-filter-picker.js";
 import { SourceFilterTable } from "./source-filter-table.js";
 import { SourceAccountHeader } from "./source-account-header.js";
 import { CapabilityPill, FilterModePill } from "./access-pills.js";
-import { FilterPreview, RETRY_COUNTS_LABEL, useSourceFilterPreview } from "./source-filter-preview.js";
+import { FilterPreview, retryCountsLabel, useSourceFilterPreview } from "./source-filter-preview.js";
 import { rememberScopeLabels, useScopeLabelGeneration } from "./source-filter-labels.js";
 import {
   FilterFieldState,
@@ -20,16 +22,16 @@ import {
   waitingFieldGroups,
 } from "./source-filter-fields.js";
 import {
-  FILTER_EDITING_OFF_NOTICE,
-  UNEDITABLE_FILTER_NOTICE,
   cloneFilter,
   newSourcePolicy,
   editableSourcePolicy,
   filterDraftError,
+  filterEditingOffNotice,
   filterModeAction,
   policyFilterMode,
   setFilterMode,
   toggleScopeRef,
+  uneditableFilterNotice,
 } from "./source-filter-state.js";
 import { capabilityName, sourceId as accountIdOf, sourceLabel } from "./grant-builder-state.js";
 
@@ -104,7 +106,7 @@ export function SourceFilterEditor({
     } catch (failure) {
       setResync({
         starting: false,
-        error: filterApiError(failure, "The resync could not start. Try again."),
+        error: filterApiError(failure, t("filters.editor.resyncError")),
       });
     }
   };
@@ -119,10 +121,10 @@ export function SourceFilterEditor({
   // Counts never hold back Apply: the gateway checks the filter when the level is saved.
   const applyBlocked = connected ? Boolean(error) : !narrowed;
   const title = readOnly
-    ? "Saved source filter"
+    ? t("filters.editor.titleSaved")
     : step === "mode"
-      ? "What should be shared?"
-      : "Choose matching content";
+      ? t("filters.editor.titleMode")
+      : t("filters.editor.titleBuilder");
   const freshItems =
     preview.pending || preview.error
       ? []
@@ -146,7 +148,12 @@ export function SourceFilterEditor({
     open
     onClose=${onClose}
     title=${title}
-    ariaLabel=${`${title}: ${sourceLabel(source) || "Source"}, ${sourceAccountOf(sourceId) || "Connected account"}, ${capabilityName(capability)}`}
+    ariaLabel=${t("filters.editor.ariaLabel", {
+      title,
+      source: sourceLabel(source) || t("filters.editor.sourceFallback"),
+      account: sourceAccountOf(sourceId) || t("filters.account.connected"),
+      capability: capabilityName(capability),
+    })}
     size="lg"
     initialFocus=${() => heading.current}
   >
@@ -158,14 +165,14 @@ export function SourceFilterEditor({
       </div>
       <div class="filter-task-scroll">
         <h3 ref=${heading} tabindex="-1" class="sr-only">${title}</h3>
-        ${readOnly ? html`<p class="source-filter-notice" role="status">${!enabled ? FILTER_EDITING_OFF_NOTICE : UNEDITABLE_FILTER_NOTICE}</p>` : null}
+        ${readOnly ? html`<p class="source-filter-notice" role="status">${!enabled ? filterEditingOffNotice() : uneditableFilterNotice()}</p>` : null}
         ${
           !readOnly && step === "mode"
             ? html`<div class="source-filter-mode">
                 ${[
-                  ["all", "All content", "Allow all content from this account."],
-                  ["only", "Only matching content", "Continue to select filters that define which content gets shared."],
-                  ["except", "Everything except matching content", "Continue to select filters that define which content never gets shared."],
+                  ["all", t("filters.editor.modeAll"), t("filters.editor.modeAllDetail")],
+                  ["only", t("filters.editor.modeOnly"), t("filters.editor.modeOnlyDetail")],
+                  ["except", t("filters.editor.modeExcept"), t("filters.editor.modeExceptDetail")],
                 ].map(
                   ([id, label, detail]) =>
                     html`<label
@@ -177,7 +184,7 @@ export function SourceFilterEditor({
                       /><span><strong>${label}</strong><small>${detail}</small></span></label
                     >`,
                 )}
-                ${savedPolicy && mode === "all" ? html`<p class="source-filter-mode-note">This removes the saved filter for this account.</p>` : null}
+                ${savedPolicy && mode === "all" ? html`<p class="source-filter-mode-note">${t("filters.editor.removesSaved")}</p>` : null}
               </div>`
             : null
         }
@@ -189,9 +196,9 @@ export function SourceFilterEditor({
                         !connected
                           ? profileNotice
                           : fields.error
-                            ? html`<div class="source-filter-count-error" role="status"><p>${fields.error}</p><button type="button" class="btn-secondary" onClick=${fields.reload}>${RETRY_COUNTS_LABEL}</button></div>`
+                            ? html`<div class="source-filter-count-error" role="status"><p>${fields.error}</p><button type="button" class="btn-secondary" onClick=${fields.reload}>${retryCountsLabel()}</button></div>`
                             : !editor
-                              ? html`<p role="status">Loading…</p>`
+                              ? html`<p role="status">${t("filters.common.loading")}</p>`
                               : profileNotice
                       }
                       ${
@@ -232,7 +239,8 @@ export function SourceFilterEditor({
                       )}
                     </div>` : null}
                 <div class="filter-selection-heading">
-                  <strong>Selected filters</strong><span>${selected.length} selected</span>
+                  <strong>${t("filters.editor.selectedHeading")}</strong
+                  ><span>${t("filters.editor.selectedCount", { count: selected.length, n: formatNumber(selected.length) })}</span>
                 </div>
                 <${SourceFilterTable}
                   source=${source}
@@ -241,7 +249,7 @@ export function SourceFilterEditor({
                   pending=${connected && preview.pending}
                   onRemove=${readOnly ? undefined : (ref) => toggle(ref)}
                 />
-                ${!selected.length && ready.length ? html`<p class="filter-selection-empty">Search above to choose matching content.</p>` : null}
+                ${!selected.length && ready.length ? html`<p class="filter-selection-empty">${t("filters.editor.searchAbove")}</p>` : null}
                 ${selected.length && connected ? html`<${FilterPreview} preview=${preview} />` : null}
                 ${!readOnly && connected && error && selected.length ? html`<p class="access-field-error" role="alert">${error}</p>` : null}
               </div>`
@@ -250,7 +258,7 @@ export function SourceFilterEditor({
       </div>
       <footer class="source-filter-actions guided-filter-footer">
         <button type="button" class=${readOnly ? "btn-secondary" : "btn-ghost"} onClick=${onClose}>
-          ${readOnly ? "Close" : "Cancel"}
+          ${readOnly ? t("filters.editor.close") : t("filters.editor.cancel")}
         </button>
         ${
           !readOnly
@@ -265,7 +273,7 @@ export function SourceFilterEditor({
                           setStep("mode");
                         }}
                       >
-                        Back
+                        ${t("filters.editor.back")}
                       </button>`
                     : null
                 }
@@ -276,7 +284,7 @@ export function SourceFilterEditor({
                         class="btn-primary"
                         onClick=${() => setStep("builder")}
                       >
-                        Continue
+                        ${t("filters.editor.continue")}
                       </button>`
                     : html`<button
                         type="button"
@@ -289,7 +297,7 @@ export function SourceFilterEditor({
                           } else if (!applyBlocked) onApply(draft);
                         }}
                       >
-                        ${mode === "all" ? "Done" : "Apply filter"}
+                        ${mode === "all" ? t("filters.editor.done") : t("filters.editor.apply")}
                       </button>`
                 }
               </span>`

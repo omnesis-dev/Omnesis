@@ -141,7 +141,7 @@ struct AccessLevelChangeReview {
             return (.init(status: AccessAccountStatus(allowed: allowed, policy: nil), counts: nil, items: []), nil)
         }
         let total = totals[canonicalAccessPolicy(policy)]
-        let counts = total.map { "\($0.shared.formatted()) shared · \($0.hidden.formatted()) hidden" }
+        let counts = total.map { String(localized: "\($0.shared.formatted()) shared · \($0.hidden.formatted()) hidden") }
         let side = AccessAccountSide(
             status: accessFilterModeStatus(policy),
             counts: counts,

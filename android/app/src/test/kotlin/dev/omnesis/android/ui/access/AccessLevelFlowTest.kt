@@ -30,7 +30,7 @@ class AccessLevelFlowTest {
         assertFalse(AccessLevelPage.DIRECT_DATA in linked.createPages())
         val separate = linked.withDirectSameAsAnswer(false)
         assertEquals(linked.createPages(), separate.createPages())
-        assertEquals(AccessLevelPage.DIRECT_CHOICE.question(creating = true), AccessLevelPage.DIRECT_DATA.question(creating = false))
+        assertEquals(AccessLevelPage.DIRECT_CHOICE.questionRes(creating = true), AccessLevelPage.DIRECT_DATA.questionRes(creating = false))
         val emptied = separate.setBoundary(AccessSourceBoundary(AccessSourceMode.ALLOWLIST, emptyList()), AccessCapability.DIRECT, true)
         assertNotNull(emptied.pageError(AccessLevelPage.DIRECT_CHOICE, overview))
         assertEquals(linked.rule(AccessCapability.ANSWER)!!.sources, separate.rule(AccessCapability.DIRECT)!!.sources)
@@ -164,7 +164,5 @@ class AccessLevelFlowTest {
     }
     @Test fun theReleaseChoiceAndTheEmptySearchUseTheWordsEveryClientShares() {
         assertEquals("Choose a privacy policy for Answer, or explicitly choose unreviewed release.", RELEASE_CHOICE_MESSAGE)
-        assertEquals("Counts could not be loaded.", COUNTS_UNAVAILABLE_MESSAGE)
-        assertEquals("Counting…", COUNTING_MESSAGE)
     }
 }

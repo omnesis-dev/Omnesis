@@ -5,6 +5,7 @@ import { html } from "htm/preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { setRouteLeaveGuard } from "../../lib/router.js";
+import { t } from "../../lib/i18n.js";
 
 export function useLevelExitGuard(dirty, busy, onClose, inFlight) {
   const active = useRef(dirty);
@@ -24,7 +25,7 @@ export function useLevelExitGuard(dirty, busy, onClose, inFlight) {
   // taken right after a route change asks this page and not the one it replaced.
   useLayoutEffect(() => {
     setRouteLeaveGuard(() =>
-      blocked() ? false : active.current ? "Discard your unsaved access-level changes?" : null,
+      blocked() ? false : active.current ? t("access.flow.exit.leavePrompt") : null,
     );
     const warn = (event) => {
       if (active.current) {
@@ -62,10 +63,10 @@ export function useLevelExitGuard(dirty, busy, onClose, inFlight) {
     confirmation: html`<div class="guided-exit-confirmation">
       <${ConfirmModal}
         open=${confirm}
-        title="Discard this draft?"
-        body="Your saved access level will not change. Unsaved choices in this draft will be lost."
-        confirmLabel="Discard draft"
-        cancelLabel="Keep editing"
+        title=${t("access.flow.exit.title")}
+        body=${t("access.flow.exit.body")}
+        confirmLabel=${t("access.flow.exit.confirm")}
+        cancelLabel=${t("access.flow.exit.cancel")}
         confirmDisabled=${busy}
         cancelDisabled=${busy}
         onCancel=${keepEditing}

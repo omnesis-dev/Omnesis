@@ -13,45 +13,8 @@ import {
 } from "./grant-builder-state.js";
 
 /** The question the capabilities answer, wherever it is asked. */
-export const PERMISSIONS_QUESTION = "What should this connection be allowed to do?";
-
-/**
- * Whether Answer's connections may keep watches: ask Omnesis to tell them when
- * something happens. Turned on, each watch an agent creates is decided by the
- * privacy policy, or brought to the owner when they ask to approve every one
- * themselves. Offered only where `offerWatches` says the gateway has Omnesis
- * Lab's Watches on, and kept wherever watches are already on so they can be
- * turned off. Watches need Answer over every source, so the box is disabled,
- * with the reason, while Answer is narrower.
- */
-export function AnswerWatches({ rule, everySource, disabled, onChange, idPrefix }) {
-  const on = keepsWatches({ answer: rule });
-  const mode = ruleWatches(rule);
-  const blocked = !everySource && !on;
-  const helpId = `${idPrefix}-watches-help`;
-  return html`<fieldset class="grant-builder-watches" disabled=${disabled}>
-    <legend>${t("access.grant.watchesLegend")}</legend>
-    <label class="grant-builder-release-choice" for=${`${idPrefix}-watches`}>
-      <input id=${`${idPrefix}-watches`} type="checkbox" checked=${on} disabled=${blocked}
-        aria-describedby=${helpId}
-        onChange=${(event) => onChange(withWatches(rule, event.currentTarget.checked ? "policy" : "off"))} />
-      <span><strong>${t("access.grant.letAgentsKeepWatches")}</strong><small id=${helpId}>${blocked
-        ? t("access.grant.watchesBlockedHelp", { prefix: WATCHES_NEED_ANSWER_MESSAGE })
-        : t("access.grant.watchesHelp")}</small></span>
-    </label>
-    ${on && html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label=${t("access.grant.whoApprovesWatch")}>
-      <label>
-        <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "policy"}
-          onChange=${() => onChange(withWatches(rule, "policy"))} />
-        <span><strong>${t("access.grant.followPrivacyPolicy")}</strong><small>${t("access.grant.followPrivacyPolicyHelp")}</small></span>
-      </label>
-      <label>
-        <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "ask"}
-          onChange=${() => onChange(withWatches(rule, "ask"))} />
-        <span><strong>${t("access.grant.askEveryWatch")}</strong><small>${t("access.grant.askEveryWatchHelp")}</small></span>
-      </label>
-    </div>`}
-  </fieldset>`;
+export function permissionsQuestion() {
+  return t("access.grant.capabilitiesLegend");
 }
 
 /**
@@ -96,12 +59,12 @@ export function CapabilityPicker({ value, onChange, policies = [], disabled = fa
   const capabilities = [
     {
       id: "answer",
-      detail: "Ask questions to the Omnesis agent using allowed sources. A privacy policy can review every answer before it is released.",
+      detail: t("access.grant.capAnswerDetail"),
       locked: requiresAnswer,
     },
     {
       id: "direct",
-      detail: "Search and read matching original records from allowed sources.",
+      detail: t("access.grant.capDirectDetail"),
       // Sits inside the card's own description and turns red once the card is
       // chosen, so the consequence is loudest exactly when it applies.
       warning: t("access.grant.capDirectWarning"),
@@ -109,12 +72,12 @@ export function CapabilityPicker({ value, onChange, policies = [], disabled = fa
     },
     {
       id: "notes",
-      detail: "Save notes with Tell Omnesis. The agent’s name is recorded with each note. This does not grant access to read existing notes.",
+      detail: t("access.grant.capNotesDetail"),
     },
   ];
   const requiredNoteId = `${idPrefix}-answer-required`;
   return html`<fieldset class="access-capability-presets" disabled=${disabled}>
-    <legend class="sr-only">${PERMISSIONS_QUESTION}</legend>
+    <legend class="sr-only">${permissionsQuestion()}</legend>
     ${capabilities.map((capability) => html`<label class=${`access-capability-preset${capability.risk ? " is-risk" : ""}`} key=${capability.id}>
       <input
         type="checkbox"
@@ -136,6 +99,6 @@ export function CapabilityPicker({ value, onChange, policies = [], disabled = fa
       />
       <span><strong>${capabilityName(capability.id)}</strong><small>${capability.detail}${capability.warning && html` <b class="access-capability-warning">${capability.warning}</b>`}</small></span>
     </label>`)}
-    ${requiresAnswer && html`<p class="access-required-note" id=${requiredNoteId}>Answer is required by this integration.</p>`}
+    ${requiresAnswer && html`<p class="access-required-note" id=${requiredNoteId}>${t("access.grant.answerRequiredNote")}</p>`}
   </fieldset>`;
 }

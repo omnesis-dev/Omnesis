@@ -19,7 +19,7 @@ import {
   NewLevelChoice,
   validNewLevelName,
 } from "./name-fields.js";
-import { LEVEL_HELPER, accessRules } from "./shared.js";
+import { accessRules, levelHelper } from "./shared.js";
 
 /**
  * The first name a new level can take without colliding with a live one:
@@ -60,7 +60,7 @@ export function MoveConnectionDialog({ entry, levels, overview, busy = false, er
 
   return html`<${Modal} open title=${t("access.move.title")} subtitle=${entry.name} onClose=${busy ? () => {} : onClose}>
     <form class="access-dialog-form" onSubmit=${submit}>
-      <p class="access-dialog-note">${LEVEL_HELPER}</p>
+      <p class="access-dialog-note">${levelHelper()}</p>
       <fieldset class="access-choice-list" disabled=${busy}>
         <legend class="sr-only">${t("access.move.legend", { name: entry.name })}</legend>
         ${others.map((level) => html`<${LevelChoice}

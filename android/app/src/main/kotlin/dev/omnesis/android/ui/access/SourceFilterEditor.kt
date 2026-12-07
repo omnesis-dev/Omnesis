@@ -9,9 +9,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.dto.*
 import kotlinx.coroutines.CancellationException
@@ -116,13 +118,13 @@ internal fun SourceFilterEditor(
     Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
             AccessTaskScaffold(
-                title = "$title filter",
-                question = if (stage == SourceFilterStage.MODE) "What should be shared?" else "Review this filter",
-                primary = when {
-                    !writable || allContent -> "Done"
-                    stage == SourceFilterStage.MODE -> "Continue"
-                    else -> "Apply filter"
-                },
+                title = stringResource(R.string.access_filter_title, title),
+                question = stringResource(if (stage == SourceFilterStage.MODE) R.string.access_filter_question_mode else R.string.access_filter_question_review),
+                primary = stringResource(when {
+                    !writable || allContent -> R.string.access_action_done
+                    stage == SourceFilterStage.MODE -> R.string.access_action_continue
+                    else -> R.string.access_filter_apply
+                }),
                 enabled = when {
                     !writable || stage == SourceFilterStage.MODE -> true
                     removeOnly -> refs.map(::filterRefKey) != savedRefs.map(::filterRefKey)
@@ -138,20 +140,20 @@ internal fun SourceFilterEditor(
                     }
                 },
                 // The first screen only cancels; a later step goes back, with Cancel beside it to leave the editor.
-                leading = if (!writable) "Close" else if (stage == SourceFilterStage.MODE || removeOnly) "Cancel" else "Back",
+                leading = stringResource(if (!writable) R.string.access_action_close else if (stage == SourceFilterStage.MODE || removeOnly) R.string.access_action_cancel else R.string.access_action_back),
                 onLeading = ::back, onCancel = if (pickable && stage != SourceFilterStage.MODE) onClose else null,
                 focusKey = result.failure, account = { AccessAccountLine(source.accountName(nameFor), icon) },
             ) {
                 if (stage == SourceFilterStage.MODE) {
                     AccessOptions {
-                        AccessChoice(ALL_CONTENT, "Allow all content from this account.", boundary == SourceFilterBoundary.ALL) { choose(SourceFilterBoundary.ALL) }
-                        AccessChoice("Only matching content", "Continue to select filters that define which content gets shared.", boundary == SourceFilterBoundary.ONLY) { choose(SourceFilterBoundary.ONLY) }
-                        AccessChoice("Everything except matching content", "Continue to select filters that define which content never gets shared.", boundary == SourceFilterBoundary.EXCEPT) { choose(SourceFilterBoundary.EXCEPT) }
+                        AccessChoice(ALL_CONTENT, stringResource(R.string.access_filter_mode_all_detail), boundary == SourceFilterBoundary.ALL) { choose(SourceFilterBoundary.ALL) }
+                        AccessChoice(stringResource(R.string.access_filter_mode_only), stringResource(R.string.access_filter_mode_only_detail), boundary == SourceFilterBoundary.ONLY) { choose(SourceFilterBoundary.ONLY) }
+                        AccessChoice(stringResource(R.string.access_filter_mode_except), stringResource(R.string.access_filter_mode_except_detail), boundary == SourceFilterBoundary.EXCEPT) { choose(SourceFilterBoundary.EXCEPT) }
                     }
                 } else {
                     val notice = when {
-                        !policy.editable -> "This filter uses settings this editor cannot change. It stays in force as saved."
-                        !writable -> "Source filter editing requires experimental mode. This saved filter stays in force and is shown here."
+                        !policy.editable -> stringResource(R.string.access_filter_uneditable)
+                        !writable -> stringResource(R.string.access_filter_editing_off)
                         // A gone account, or one with nothing to filter on, is explained in the gateway's words.
                         removeOnly -> editor?.profileText
                         else -> null
@@ -160,26 +162,26 @@ internal fun SourceFilterEditor(
                     AccessPill(scopePolicyActionLabel(policy), scopePolicyTone(policy))
                     AccessGap(AccessUi.ContentGap)
                     if (policy.editable) {
-                        AccessSectionHeading(SELECTED_FILTERS_TITLE)
+                        AccessSectionHeading(stringResource(R.string.access_filter_selected_title))
                         AccessGap(4.dp)
-                        if (refs.isEmpty()) Text("No filters left. Applying shares all content from this account.", style = AccessType.RowSecondary, color = colors.secondary, modifier = Modifier.padding(vertical = 8.dp))
+                        if (refs.isEmpty()) Text(stringResource(R.string.access_filter_none_left), style = AccessType.RowSecondary, color = colors.secondary, modifier = Modifier.padding(vertical = 8.dp))
                         // An item saved by its id alone has no name until a preview or the choices supply one.
                         refs.forEachIndexed { index, ref ->
                             AccessSelectedFilterRow(ref, source.id, editor.fieldOf(ref), hints, last = index == refs.lastIndex, preview = result.preview,
                                 count = result.count(ref), counting = previewing && result.counting,
                                 remove = if (removeOnly) { { setRefs(refs.filterNot { filterRefKey(it) == filterRefKey(ref) }) } } else null)
                         }
-                        if (pickable && !policy.withinLimits) { AccessGap(12.dp); AccessNotice(FILTER_LIMIT_MESSAGE, error = true) }
+                        if (pickable && !policy.withinLimits) { AccessGap(12.dp); AccessNotice(filterLimitMessage(), error = true) }
                     } else SavedRules(policy, source, editor, hints)
                     if (policy.editable && previewing) {
                         AccessGap(AccessUi.SectionGap)
-                        AccessSectionHeading("Result")
+                        AccessSectionHeading(stringResource(R.string.access_filter_result))
                         AccessGap(AccessUi.HeadingGap)
                         val failure = result.failure
                         val preview = result.preview
                         when {
-                            failure != null -> { AccessNotice(COUNTS_UNAVAILABLE_MESSAGE, error = true); AccessTextAction("Try again", onClick = result.retry) }
-                            preview == null || !result.settled -> AccessProgressLine(COUNTING_MESSAGE)
+                            failure != null -> { AccessNotice(stringResource(R.string.access_filter_counts_unavailable), error = true); AccessTextAction(stringResource(R.string.access_action_try_again), onClick = result.retry) }
+                            preview == null || !result.settled -> AccessProgressLine(stringResource(R.string.access_filter_counting))
                             !preview.connected -> Unit
                             else -> FilterResult(preview)
                         }
@@ -204,13 +206,18 @@ private fun FilterResult(result: FilterPreview) {
 @Composable
 private fun SavedRules(policy: SourceFilter, source: AccessSourceInstance, editor: FilterEditor?, hints: Map<Pair<String, String>, FilterEntryHint>) {
     val colors = AccessUi.colors
-    AccessSectionHeading("Saved rules")
+    AccessSectionHeading(stringResource(R.string.access_filter_saved_rules))
     AccessGap(AccessUi.HeadingGap)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         policy.rules.forEach { rule ->
-            Text("${rule.action.replaceFirstChar { it.uppercase() }} matching records", style = AccessType.RowTitle, color = colors.primary)
+            val action = when (rule.action) {
+                "share" -> stringResource(R.string.access_filter_saved_rule_share)
+                "hide" -> stringResource(R.string.access_filter_saved_rule_hide)
+                else -> stringResource(R.string.access_filter_saved_rule_other, rule.action.replaceFirstChar { it.uppercase() })
+            }
+            Text(action, style = AccessType.RowTitle, color = colors.primary)
             rule.match.forEach { ref -> AccessDetailText(filterItemLabel(ref, source.id, hints) ?: savedSelectionName(editor.fieldOf(ref))) }
         }
-        Text("Otherwise: ${policy.otherwise}", style = AccessType.RowSecondary, color = colors.secondary)
+        Text(stringResource(R.string.access_filter_saved_rule_otherwise, policy.otherwise), style = AccessType.RowSecondary, color = colors.secondary)
     }
 }

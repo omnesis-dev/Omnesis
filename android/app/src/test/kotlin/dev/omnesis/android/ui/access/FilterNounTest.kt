@@ -24,11 +24,11 @@ class FilterNounTest {
     }
     @Test fun aKnownPersonListsTheAddressesTheyAreMatchedByAndATypedAddressListsNone() {
         fun email(value: String) = FilterIdentifier("email", value)
-        assertEquals("maya@example.com, m.reeves@example.org", personAddressLine(FilterRef.person("Maya Reeves", listOf(email("maya@example.com"), email("m.reeves@example.org")))))
-        assertEquals("jamie1@example.io, jamie2@example.io, jamie3@example.io and 2 more", personAddressLine(FilterRef.person("Jamie Lopez", (1..5).map { email("jamie$it@example.io") })))
-        assertNull(personAddressLine(FilterRef.person("david@example.com", listOf(email("david@example.com")))))
-        assertEquals("david@example.com", personAddressLine(FilterRef.person("David Lin", listOf(email("david@example.com")))))
-        assertNull(personAddressLine(ref(labels, "a")))
+        assertEquals(PersonAddresses("maya@example.com, m.reeves@example.org", 0), personAddresses(FilterRef.person("Maya Reeves", listOf(email("maya@example.com"), email("m.reeves@example.org")))))
+        assertEquals(PersonAddresses("jamie1@example.io, jamie2@example.io, jamie3@example.io", 2), personAddresses(FilterRef.person("Jamie Lopez", (1..5).map { email("jamie$it@example.io") })))
+        assertNull(personAddresses(FilterRef.person("david@example.com", listOf(email("david@example.com")))))
+        assertEquals(PersonAddresses("david@example.com", 0), personAddresses(FilterRef.person("David Lin", listOf(email("david@example.com")))))
+        assertNull(personAddresses(ref(labels, "a")))
     }
     @Test fun aPerDeviceTreeStartsAtTheDevicesOnlyWhenTheAccountHasSeveral() {
         assertEquals("All devices", folders.rootLabel(showDeviceLevel = true))

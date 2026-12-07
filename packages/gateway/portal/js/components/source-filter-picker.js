@@ -4,6 +4,8 @@
 import { html } from "htm/preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { checkFilterIdentifier } from "../api.js";
+import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 import { useScopeLabelGeneration } from "./source-filter-labels.js";
 import { readFilterOptions } from "./source-filter-requests.js";
 import {
@@ -178,7 +180,7 @@ export function SourceFilterPicker({
           ...old,
           identity,
           pending: false,
-          error: filterApiError(error, "This list could not be loaded. Your selection is kept."),
+          error: filterApiError(error, t("filters.picker.loadError")),
         }));
     } finally {
       requests.current.delete(controller);
@@ -261,14 +263,20 @@ export function SourceFilterPicker({
     setQuery("");
     setTrail(next);
   };
-  const levelNoun = (ref, depth) => (isDeviceRef(ref) ? "device" : fieldLevelNoun(field, depth));
-  const rootLabel = deviceLevel ? "All devices" : `All ${fieldLevelNoun(field, 0, true)}`;
+  const selectThis = (ref, depth) =>
+    isDeviceRef(ref)
+      ? t("filters.picker.selectThisDevice")
+      : t("filters.picker.selectThis", { noun: fieldLevelNoun(field, depth) });
+  const rootLabel = deviceLevel
+    ? t("filters.picker.allDevices")
+    : t("filters.picker.allItems", { nouns: fieldLevelNoun(field, 0, true) });
   const many = fieldNoun(field, true);
+  const matching = (count) => t("filters.picker.matching", { count, n: formatNumber(count) });
   const keys = new Set(selected.map(scopeRefKey));
   const openable = (item) => browsable && !query && (item.hasChildren || isDeviceRef(item.ref));
   return html`<section
     class=${`source-filter-picker${overlay ? " source-filter-picker-overlay" : ""}`}
-    aria-label=${`Choose ${many}`}
+    aria-label=${t("filters.picker.choose", { nouns: many })}
     ref=${root}
     onFocusOut=${(event) => {
       if (overlay && open && event.relatedTarget && !root.current?.contains(event.relatedTarget))
@@ -319,15 +327,15 @@ export function SourceFilterPicker({
     <div class="source-filter-results" id=${resultsId} hidden=${overlay && !open} ref=${results}>
       ${
         browsable && !query
-          ? html`<nav class="source-filter-breadcrumbs" aria-label="Location">
-                <span class="source-filter-location">Location</span>
+          ? html`<nav class="source-filter-breadcrumbs" aria-label=${t("filters.picker.location")}>
+                <span class="source-filter-location">${t("filters.picker.location")}</span>
                 ${location ? html`<button type="button" onClick=${() => navigate([])}>${rootLabel}</button>` : html`<span aria-current="location">${rootLabel}</span>`}${trail.map((item, index) => (index === trail.length - 1 ? html`<span aria-current="location">${item.label}</span>` : html`<button type="button" onClick=${() => navigate(trail.slice(0, index + 1))}>${item.label}</button>`))}
               </nav>
               ${field.insideText ? html`<p class="filter-option-hint">${field.insideText}</p>` : null}
-              ${location ? html`<label class="source-filter-select-location"><input type="checkbox" checked=${keys.has(scopeRefKey(location.ref))} disabled=${disabled} onChange=${() => onToggle(location.ref, location.item)} /><span>Select this ${levelNoun(location.ref, location.item.depth)}</span>${Number.isFinite(location.item.count) ? html`<small>${location.item.count.toLocaleString()} matching</small>` : null}</label>` : null}`
+              ${location ? html`<label class="source-filter-select-location"><input type="checkbox" checked=${keys.has(scopeRefKey(location.ref))} disabled=${disabled} onChange=${() => onToggle(location.ref, location.item)} /><span>${selectThis(location.ref, location.item.depth)}</span>${Number.isFinite(location.item.count) ? html`<small>${matching(location.item.count)}</small>` : null}</label>` : null}`
           : null
       }
-      ${visible.pending ? html`<p role="status">Loading…</p>` : null}
+      ${visible.pending ? html`<p role="status">${t("filters.common.loading")}</p>` : null}
       ${
         visible.error
           ? html`<div role="status" class="source-filter-count-error">
@@ -340,7 +348,7 @@ export function SourceFilterPicker({
                   load(null, false);
                 }}
               >
-                Try again
+                ${t("filters.common.tryAgain")}
               </button>
             </div>`
           : null
@@ -364,13 +372,13 @@ export function SourceFilterPicker({
                 disabled=${disabled}
                 aria-describedby=${shown ? cardId : undefined}
                 onChange=${() => onToggle(item.ref, item)}
-              /><span>${label}</span>${Number.isFinite(item.count) ? html`<small>${item.count.toLocaleString()} matching</small>` : html`<${CountSpinner} />`}</label
+              /><span>${label}</span>${Number.isFinite(item.count) ? html`<small>${matching(item.count)}</small>` : html`<${CountSpinner} />`}</label
             >
-            ${openable(item) ? html`<button type="button" class="btn-tiny" aria-label=${`Open ${label}`} onClick=${() => navigate([...trail, { ref: item.ref, label, item }])}><span aria-hidden="true">›</span></button>` : null}
+            ${openable(item) ? html`<button type="button" class="btn-tiny" aria-label=${t("filters.picker.open", { label })} onClick=${() => navigate([...trail, { ref: item.ref, label, item }])}><span aria-hidden="true">›</span></button>` : null}
           </li>`;
         })}
       </ul>
-      ${!visible.pending && !visible.error && !visible.items.length ? html`<p>${query ? `No ${many} match this search.` : `No ${many} here.`}</p>` : null}
+      ${!visible.pending && !visible.error && !visible.items.length ? html`<p>${query ? t("filters.picker.noMatch", { nouns: many }) : t("filters.picker.empty", { nouns: many })}</p>` : null}
       ${
         visible.nextCursor
           ? html`<button
@@ -382,7 +390,7 @@ export function SourceFilterPicker({
                 load(visible.nextCursor, true);
               }}
             >
-              Load more
+              ${t("filters.picker.loadMore")}
             </button>`
           : null
       }
@@ -400,22 +408,33 @@ export function SourceFilterPicker({
             }}
           >
             <strong>${card.label}</strong>
-            <span>${card.addresses.length === 1 ? "Matched by this address" : `Matched by any of these ${card.addresses.length} addresses`}</span>
+            <span>${t("filters.picker.matchedBy", { count: card.addresses.length, n: formatNumber(card.addresses.length) })}</span>
             <ul>
               ${card.addresses.slice(0, CARD_ADDRESSES).map((id) => html`<li key=${`${id.type}:${id.value}`}>${id.value}</li>`)}
             </ul>
-            ${card.addresses.length > CARD_ADDRESSES ? html`<span>${`and ${card.addresses.length - CARD_ADDRESSES} more`}</span>` : null}
+            ${card.addresses.length > CARD_ADDRESSES ? html`<span>${t("filters.picker.andMore", { count: card.addresses.length - CARD_ADDRESSES, n: formatNumber(card.addresses.length - CARD_ADDRESSES) })}</span>` : null}
           </div>`
         : null
     }
   </section>`;
 }
 
-/** Each address type: its option label, placeholder, noun and the article the noun takes. */
+/** Each address type: its option label and an example value for its placeholder. */
 const IDENTIFIER_CHOICES = {
-  email: ["Email address", "person@example.com", "email", "an"],
-  domain: ["Domain", "example.com", "domain", "a"],
-  phone: ["Phone number", "+15550100123", "phone number", "a"],
+  email: [() => t("filters.identifier.email"), "person@example.com"],
+  domain: [() => t("filters.identifier.domain"), "example.com"],
+  phone: [() => t("filters.identifier.phone"), "+15550100123"],
+};
+
+/** The field's prompt for each combination of address types it takes, in their fixed order. */
+const IDENTIFIER_PROMPTS = {
+  email: () => t("filters.identifier.addEmail"),
+  domain: () => t("filters.identifier.addDomain"),
+  phone: () => t("filters.identifier.addPhone"),
+  "email domain": () => t("filters.identifier.addEmailDomain"),
+  "email phone": () => t("filters.identifier.addEmailPhone"),
+  "domain phone": () => t("filters.identifier.addDomainPhone"),
+  "email domain phone": () => t("filters.identifier.addEmailDomainPhone"),
 };
 
 /**
@@ -429,9 +448,7 @@ export function ExactIdentifierInput({
   disabled = false,
 }) {
   const types = ["email", "domain", "phone"].filter((item) => declaredTypes.includes(item));
-  const nouns = types.map((item) => IDENTIFIER_CHOICES[item][2]);
-  const article = types.length ? IDENTIFIER_CHOICES[types[0]][3] : "";
-  const prompt = `Add ${article} ${nouns.length > 1 ? `${nouns.slice(0, -1).join(", ")} or ${nouns.at(-1)}` : nouns[0]}`;
+  const prompt = IDENTIFIER_PROMPTS[types.join(" ")]?.() ?? "";
   const [type, setType] = useState(types[0]);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
@@ -450,9 +467,9 @@ export function ExactIdentifierInput({
         const ref = identifierRef(result.identifier);
         if (!selected.some((item) => scopeRefKey(item) === scopeRefKey(ref))) onToggle(ref);
         setTyped("");
-      } else setError(result?.error || "This could not be checked. Try again.");
+      } else setError(result?.error || t("filters.identifier.checkError"));
     } catch (failure) {
-      setError(filterApiError(failure, "This could not be checked. Try again."));
+      setError(filterApiError(failure, t("filters.identifier.checkError")));
     } finally {
       inFlight.current = false;
       setChecking(false);
@@ -464,17 +481,17 @@ export function ExactIdentifierInput({
       <legend class="sr-only">${prompt}</legend>
       <span>${prompt}</span>
       <select
-        aria-label="Type"
+        aria-label=${t("filters.identifier.type")}
         value=${typedType}
         onChange=${(event) => {
           setType(event.currentTarget.value);
           setError("");
         }}
       >
-        ${types.map((item) => html`<option value=${item}>${IDENTIFIER_CHOICES[item][0]}</option>`)}
+        ${types.map((item) => html`<option value=${item}>${IDENTIFIER_CHOICES[item][0]()}</option>`)}
       </select>
       <input
-        aria-label="Value"
+        aria-label=${t("filters.identifier.value")}
         value=${typed}
         maxlength="512"
         placeholder=${IDENTIFIER_CHOICES[typedType][1]}
@@ -489,7 +506,9 @@ export function ExactIdentifierInput({
           }
         }}
       />
-      <button type="button" class="btn-secondary" disabled=${checking} onClick=${add}>Add</button>
+      <button type="button" class="btn-secondary" disabled=${checking} onClick=${add}>
+        ${t("filters.identifier.add")}
+      </button>
     </fieldset>
     ${error ? html`<p class="access-field-error" role="alert">${error}</p>` : null}
   </div>`;

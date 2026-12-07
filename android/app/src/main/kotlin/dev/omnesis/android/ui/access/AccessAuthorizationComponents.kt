@@ -12,13 +12,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.transport.dto.AccessAuthorizationRequest
 import dev.omnesis.android.transport.dto.AccessOverview
-
-/** What the approval is titled once its request is on screen, and what heads its last step. */
-internal const val REVIEW_ACCESS_TITLE = "Review access"
 
 /**
  * The last look before access is granted: which connection gets it and which access level it uses.
@@ -43,16 +42,19 @@ internal fun ReviewStep(
     val connection = positions.firstOrNull { it.step == AccessAuthorizationStep.CONNECTION }
     val permissions = positions.firstOrNull { it.step == AccessAuthorizationStep.PERMISSIONS }
     Column {
-        AccessSectionHeading(REVIEW_ACCESS_TITLE)
+        AccessSectionHeading(stringResource(R.string.access_auth_review_title))
         AccessGap(AccessUi.HeadingGap)
-        val identity = listOfNotNull("Connection" to review.connectionName, review.accessLevel?.let { "Access level" to it }, review.replaces?.let { "Replaces" to it })
+        val levelTitle = stringResource(R.string.access_auth_review_row_level)
+        val identity = listOfNotNull(stringResource(R.string.access_auth_review_row_connection) to review.connectionName,
+            review.accessLevel?.let { levelTitle to if (review.newLevel) stringResource(R.string.access_auth_review_new_level, it) else it },
+            review.replaces?.let { stringResource(R.string.access_auth_review_row_replaces) to stringResource(R.string.access_auth_review_replaces_value, it) })
         // This approval decides a new level's permissions, or the client's own on a gateway without connections;
         // those decisions follow as rows, Permissions with its pills. An existing level is taken as it is: its
         // row carries the pills it was listed with, so the thing being approved looks like the thing picked.
         val decides = form.decidesPermissions
         identity.forEach { (title, value) ->
-            AccessDecisionRow(title, value, action = "Change".takeIf { connection != null }, actionDescription = changeDescription(title),
-                capabilities = AccessCapabilityHoldings.of(review.rules).takeIf { title == "Access level" && !decides }) { connection?.let(change) }
+            AccessDecisionRow(title, value, action = stringResource(R.string.access_action_change).takeIf { connection != null }, actionDescription = changeDescription(title),
+                capabilities = AccessCapabilityHoldings.of(review.rules).takeIf { title == levelTitle && !decides }) { connection?.let(change) }
         }
         // An existing level is listed read-only under its row, decision by decision as the level page states them.
         if (!decides && review.accessLevel != null && review.replaces == null) {
@@ -69,7 +71,7 @@ internal fun ReviewStep(
             AccessDetailText(it)
             AccessGap(OmSpacing.sm)
         }
-        AccessDetailText("Access can be edited or revoked later from Settings \u2192 Access in the Omnesis Portal.")
+        AccessDetailText(stringResource(R.string.access_auth_review_footnote))
     }
 }
 
@@ -95,8 +97,8 @@ internal fun WizardActions(
     ) {
         note?.let { AccessDetailText(it) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OmSpacing.md), verticalAlignment = Alignment.CenterVertically) {
-            AccessTextAction(if (first) "Deny" else "Back", Modifier.padding(horizontal = OmSpacing.md), enabled = !deciding, danger = first, style = AccessType.Button, alignment = Alignment.Center, onClick = if (first) onDeny else onBack)
-            AccessPrimaryButton(if (last) "Allow access" else "Continue", enabled = canContinue && !deciding, modifier = Modifier.weight(1f), onClick = if (last) onAllow else onContinue)
+            AccessTextAction(stringResource(if (first) R.string.access_auth_action_deny else R.string.access_action_back), Modifier.padding(horizontal = OmSpacing.md), enabled = !deciding, danger = first, style = AccessType.Button, alignment = Alignment.Center, onClick = if (first) onDeny else onBack)
+            AccessPrimaryButton(stringResource(if (last) R.string.access_auth_action_allow else R.string.access_action_continue), enabled = canContinue && !deciding, modifier = Modifier.weight(1f), onClick = if (last) onAllow else onContinue)
         }
     }
 }

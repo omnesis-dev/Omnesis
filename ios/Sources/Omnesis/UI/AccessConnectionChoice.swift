@@ -23,59 +23,61 @@ enum AccessConnectionPath: Equatable, Sendable {
 let accessConnectionNameMaxLength = 120
 
 enum AccessConnectionCopy {
-    static let nameLabel = "Connection name"
-    static let nameEmpty = "Enter a name for this connection."
-    static let levelSection = "Access level"
-    static let levelHelper = "Connections that use the same access level share its permissions."
-    static let suggestedTag = "Suggested"
-    static let needsAnswer = "This agent needs Answer."
-    static let newLevel = "New access level"
-    static let connectAgent = "Connect an agent"
-    static let reviewAccess = "Review access"
-    static let levelNameLabel = "Access level name"
-    static let replaceEntry = "Signing in again? Replace a connection"
-    static let replaceTitle = "Replace a connection"
-    static let replaceHelper = "The new sign-in takes over the chosen connection's name and access level. "
-        + "Its old sign-in stops working."
-    static let newConnectionEntry = "Connect as a new connection instead"
-    static let alreadyConnectedHere = "Already connected on this device."
-    static let neverUsed = "Never used"
+    static let nameLabel = String(localized: "Connection name")
+    static let nameEmpty = String(localized: "Enter a name for this connection.")
+    static let levelSection = String(localized: "Access level")
+    static let levelHelper = String(localized: "Connections that use the same access level share its permissions.")
+    static let suggestedTag = String(localized: "Suggested")
+    static let needsAnswer = String(localized: "This agent needs Answer.")
+    static let newLevel = String(localized: "New access level")
+    static let connectAgent = String(localized: "Connect an agent")
+    static let reviewAccess = String(localized: "Review access")
+    static let levelNameLabel = String(localized: "Access level name")
+    static let replaceEntry = String(localized: "Signing in again? Replace a connection")
+    static let replaceTitle = String(localized: "Replace a connection")
+    static let replaceHelper = String(localized: "The new sign-in takes over the chosen connection's name and access level.") + " "
+        + String(localized: "Its old sign-in stops working.")
+    static let newConnectionEntry = String(localized: "Connect as a new connection instead")
+    static let alreadyConnectedHere = String(localized: "Already connected on this device.")
+    static let neverUsed = String(localized: "Never used")
 
     static func usesLevel(connection: String) -> String {
-        "\(connection) uses this access level."
+        String(localized: "\(connection) uses this access level.")
     }
 
     static func connectionCount(_ count: Int) -> String {
         switch count {
-        case 0: "No connections"
-        case 1: "1 connection"
-        default: "\(count) connections"
+        case 0: String(localized: "No connections")
+        case 1: String(localized: "1 connection")
+        default: String(localized: "\(count) connections")
         }
     }
 
     static func lastUsed(_ millis: Int64?) -> String {
         guard let millis else { return neverUsed }
-        return "Last used \(formatUnixMillisAgo(millis))"
+        return String(localized: "Last used \(formatUnixMillisAgo(millis))")
     }
 
     /// The replace-mode row's line naming the access level a connection uses.
     /// Labelled as a level because several connections can share one, and a
     /// level is often named after the agent it was first made for.
     static func connectionLevel(_ level: String) -> String {
-        "Access level: \(level)"
+        String(localized: "Access level: \(level)")
     }
 
     static func newLevelName(_ name: String) -> String {
-        "\(name) (new)"
+        String(localized: "\(name) (new)")
     }
 
     static func replaces(connection: String) -> String {
-        "The current sign-in of \(connection)"
+        String(localized: "The current sign-in of \(connection)")
     }
 
     static func sharedLevel(otherConnections count: Int) -> String {
-        "Also used by \(count) other connection\(count == 1 ? "" : "s"). "
-            + "Changing this access level later changes all of them."
+        (count == 1
+            ? String(localized: "Also used by 1 other connection.")
+            : String(localized: "Also used by \(count) other connections."))
+            + " " + String(localized: "Changing this access level later changes all of them.")
     }
 }
 

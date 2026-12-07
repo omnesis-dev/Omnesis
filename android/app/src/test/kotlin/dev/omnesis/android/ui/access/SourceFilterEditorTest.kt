@@ -83,7 +83,7 @@ class SourceFilterEditorTest {
         // Outside inspection mode, where a render stays as first drawn, so asking again runs as it does on a device.
         show(true, gatewayOf(previewFor = { if (++previews < 3) pendingPreview(1_000) else preview }), frozen = false) { saved = it }
         reviewFilter()
-        compose.onNodeWithText(COUNTING_MESSAGE).assertExists()
+        compose.onNodeWithText("Counting…").assertExists()
         compose.onNodeWithText("Apply filter").assertIsEnabled()
         compose.onNodeWithText("Refresh", substring = true).assertDoesNotExist()
         val asked = previews
@@ -92,7 +92,7 @@ class SourceFilterEditorTest {
         assertEquals(asked + 1, previews)
         compose.mainClock.advanceTimeBy(1_500)
         compose.waitForIdle()
-        compose.onNodeWithText(COUNTING_MESSAGE).assertDoesNotExist()
+        compose.onNodeWithText("Counting…").assertDoesNotExist()
         compose.onNodeWithText("shared").assertExists()
         val settled = previews
         compose.mainClock.advanceTimeBy(ACCESS_REFRESH_INTERVAL_MILLIS * 3)
@@ -170,7 +170,7 @@ class SourceFilterEditorTest {
         states.forEach { state ->
             current = state
             compose.waitForIdle()
-            compose.onNodeWithText(state.text ?: FIELD_UNAVAILABLE_MESSAGE).assertExists()
+            compose.onNodeWithText(state.text ?: "This version of Omnesis can’t use this filter yet.").assertExists()
             compose.onNodeWithText("Resync", substring = true).assertDoesNotExist()
         }
     }
@@ -245,7 +245,7 @@ class SourceFilterEditorTest {
 
     @Test fun anApprovalWhoseDirectUsesAnswersSourcesListsThemWithoutASecondFilterEntry() {
         showConsent(AccessLevelPage.DIRECT_CHOICE, linked = true) { _, _ -> error("No filter is opened from Answer's list") }
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).assertIsSelected()
+        compose.onNodeWithText("Use same sources and filters as Answer").assertIsSelected()
         compose.onNodeWithText("Cedar account").assertExists()
         compose.onNodeWithText("Change").assertDoesNotExist()
     }
@@ -253,7 +253,7 @@ class SourceFilterEditorTest {
     @Test fun aDirectOnlyApprovalAsksForDirectsOwnAccounts() {
         val calls = mutableListOf<AccessCapability>()
         showConsent(AccessLevelPage.DIRECT_DATA, answer = false, linked = true) { _, capability -> calls += capability }
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).assertDoesNotExist()
+        compose.onNodeWithText("Use same sources and filters as Answer").assertDoesNotExist()
         compose.onNodeWithContentDescription("Change Cedar account for Direct").performClick()
         assertEquals(listOf(AccessCapability.DIRECT), calls)
     }
@@ -275,7 +275,7 @@ class SourceFilterEditorTest {
 
     @Test fun anApprovalCannotPointDirectAtAnswersSavedFilterWhileFilterEditingIsOff() {
         showConsent(AccessLevelPage.DIRECT_CHOICE, enabled = false, saved = true)
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).assertIsNotEnabled()
+        compose.onNodeWithText("Use same sources and filters as Answer").assertIsNotEnabled()
         compose.onNodeWithText("Cedar account").assertIsEnabled()
         compose.onNodeWithText("Change").assertDoesNotExist()
     }
@@ -291,7 +291,7 @@ class SourceFilterEditorTest {
         } }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Change Direct data").performClick()
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).assertIsNotEnabled()
+        compose.onNodeWithText("Use same sources and filters as Answer").assertIsNotEnabled()
         compose.onNodeWithText("Change").assertDoesNotExist()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithContentDescription("Change Answer data").performClick()

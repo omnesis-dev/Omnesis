@@ -20,6 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -30,6 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.annotation.StringRes
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.dto.*
 import kotlinx.coroutines.CancellationException
@@ -85,6 +89,8 @@ internal fun SourceFilterPicker(
     val addresses = field?.identifiers.orEmpty().takeIf { field?.capability == FilterRef.PERSON && ready }.orEmpty()
     val withinLimits = SourceFilter.empty(source.id, NEW_ACCESS_LEVEL_ID, capability).copy(rules = listOf(FilterRule(refs, "hide"))).withinLimits
     var checking by remember { mutableStateOf(false) }
+    val genericAddressMessage = stringResource(R.string.access_filter_address_invalid)
+    val alreadySelectedMessage = stringResource(R.string.access_filter_address_already_selected)
     // The gateway reads a typed address into its standard form, or says why it cannot.
     fun addAddress() {
         val type = picker.identifierType.takeIf { it in addresses } ?: return
@@ -97,8 +103,8 @@ internal fun SourceFilterPicker(
                 if (picker.typed != typed) return@launch
                 val identifier = result.identifier
                 when {
-                    identifier == null -> picker.identifierError = result.error ?: GENERIC_ADDRESS_MESSAGE
-                    refs.any { identifier in it.identifiers.orEmpty() } -> picker.identifierError = ALREADY_SELECTED_MESSAGE
+                    identifier == null -> picker.identifierError = result.error ?: genericAddressMessage
+                    refs.any { identifier in it.identifiers.orEmpty() } -> picker.identifierError = alreadySelectedMessage
                     else -> {
                         setRefs(refs + FilterRef.person(identifier.value, listOf(identifier)))
                         picker.typed = ""; picker.identifierError = null; picker.enteringIdentifier = false
@@ -159,24 +165,24 @@ internal fun SourceFilterPicker(
     Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
             AccessTaskScaffold(
-                title = if (compact && !picker.enteringIdentifier) "$title · ${account.source}" else "$title filter",
-                question = if (picker.enteringIdentifier) addAddressLabel(addresses) else "Choose matching content",
-                primary = if (picker.enteringIdentifier) "Add" else "Review filter",
+                title = if (compact && !picker.enteringIdentifier) "$title · ${account.source}" else stringResource(R.string.access_filter_title, title),
+                question = stringResource(if (picker.enteringIdentifier) addAddressLabel(addresses) else R.string.access_filter_question_choose),
+                primary = stringResource(if (picker.enteringIdentifier) R.string.access_filter_address_add else R.string.access_filter_review),
                 enabled = if (picker.enteringIdentifier) picker.typed.isNotBlank() && !checking else refs.isNotEmpty() && withinLimits,
                 onPrimary = { if (picker.enteringIdentifier) addAddress() else selected(refs) },
-                leading = "Back", onLeading = ::back, onCancel = onClose, scrollable = picker.enteringIdentifier || (field != null && !ready),
+                leading = stringResource(R.string.access_action_back), onLeading = ::back, onCancel = onClose, scrollable = picker.enteringIdentifier || (field != null && !ready),
                 compactHeader = compact && !picker.enteringIdentifier, busy = checking,
                 account = { AccessAccountLine(account, icon) },
             ) {
                 if (picker.enteringIdentifier) {
                     if (addresses.size > 1) {
-                        AccessKindTabs(addresses.map { it to addressTitle(it) }, picker.identifierType) { picker.identifierType = it; picker.typed = ""; picker.identifierError = null }
+                        AccessKindTabs(addresses.map { it to stringResource(addressTitle(it)) }, picker.identifierType) { picker.identifierType = it; picker.typed = ""; picker.identifierError = null }
                         AccessGap(16.dp)
                     }
-                    AccessTextField(picker.typed, { picker.typed = it; picker.identifierError = null }, label = addressTitle(picker.identifierType), error = picker.identifierError)
+                    AccessTextField(picker.typed, { picker.typed = it; picker.identifierError = null }, label = stringResource(addressTitle(picker.identifierType)), error = picker.identifierError)
                     if (picker.identifierError == null) {
                         AccessGap(12.dp)
-                        Text(if (picker.identifierType == "phone") "Include the international country code." else "Only this exact entry will be added.",
+                        Text(stringResource(if (picker.identifierType == "phone") R.string.access_filter_address_phone_hint else R.string.access_filter_address_exact_hint),
                             style = AccessType.RowSecondary, color = colors.secondary)
                     }
                 } else {
@@ -192,9 +198,9 @@ internal fun SourceFilterPicker(
                 when {
                     editor == null && failure != null -> {
                         Text(accessManagementError(failure, reading = true), style = AccessType.RowSecondary, color = colors.danger)
-                        AccessTextAction("Try again", onClick = loaded.retry)
+                        AccessTextAction(stringResource(R.string.access_action_try_again), onClick = loaded.retry)
                     }
-                    editor == null -> Box(Modifier.padding(vertical = 12.dp)) { AccessProgressLine(LOADING_MESSAGE) }
+                    editor == null -> Box(Modifier.padding(vertical = 12.dp)) { AccessProgressLine(stringResource(R.string.access_state_loading)) }
                     // An account with nothing to filter on says why, in the gateway's words.
                     field == null -> editor.profileText?.let { AccessNotice(it) }
                     !ready -> FilterFieldStateBlock(field.state, account.source, onResync = resync)
@@ -202,34 +208,35 @@ internal fun SourceFilterPicker(
                         AccessTextField(picker.query, { picker.query = it }, label = field.searchPrompt, search = true)
                         AccessGap(8.dp)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${refs.size} selected", style = AccessType.RowSecondary.copy(fontWeight = FontWeight.SemiBold), color = colors.primary, modifier = Modifier.weight(1f))
-                            AccessTextAction("View selected", enabled = refs.isNotEmpty(), alignment = Alignment.CenterEnd) { viewing = true }
+                            Text(pluralStringResource(R.plurals.access_filter_selected_count, refs.size, refs.size), style = AccessType.RowSecondary.copy(fontWeight = FontWeight.SemiBold), color = colors.primary, modifier = Modifier.weight(1f))
+                            AccessTextAction(stringResource(R.string.access_filter_view_selected), enabled = refs.isNotEmpty(), alignment = Alignment.CenterEnd) { viewing = true }
                         }
-                        if (!withinLimits) Text(FILTER_LIMIT_MESSAGE, style = AccessType.RowSecondary, color = colors.danger, modifier = Modifier.padding(bottom = 8.dp))
+                        if (!withinLimits) Text(filterLimitMessage(), style = AccessType.RowSecondary, color = colors.danger, modifier = Modifier.padding(bottom = 8.dp))
                         val browsing = field.tree && picker.query.isBlank()
                         if (field.tree) {
                             FolderLocation(field.rootLabel(editor.showDeviceLevel), picker.ancestors.map { it.shortLabel ?: it.label }, picker::goToAncestor)
                             field.insideText?.let { Text(it, style = AccessType.RowSecondary, color = colors.secondary, modifier = Modifier.padding(bottom = 4.dp)) }
                             AccessGap(4.dp)
                         }
-                        picker.error?.let { Text(it, style = AccessType.RowSecondary, color = colors.danger); AccessTextAction("Try again") { page.retry++ } }
-                        if (picker.loading && picker.options == null) Box(Modifier.padding(vertical = 12.dp)) { AccessProgressLine(LOADING_MESSAGE) }
+                        picker.error?.let { Text(it, style = AccessType.RowSecondary, color = colors.danger); AccessTextAction(stringResource(R.string.access_action_try_again)) { page.retry++ } }
+                        if (picker.loading && picker.options == null) Box(Modifier.padding(vertical = 12.dp)) { AccessProgressLine(stringResource(R.string.access_state_loading)) }
                         val options = picker.options?.items.orEmpty()
                         val current = opened
                         val more = picker.options?.nextCursor
                         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = picker.listState) {
                             if (current != null) item(key = "current-folder") {
-                                val level = if (current.ref.isDevice) DEVICE_NOUN.one else (field.levelNoun(current.depth) ?: field.noun).one
-                                ChoiceRow("Select this $level", isSelected(current.ref), picker.countOf(current), last = options.isEmpty() && addresses.isEmpty()) { toggle(current.ref) }
+                                val label = if (current.ref.isDevice) stringResource(R.string.access_filter_select_this_device)
+                                    else stringResource(R.string.access_filter_select_this, (field.levelNoun(current.depth) ?: field.noun).one)
+                                ChoiceRow(label, isSelected(current.ref), picker.countOf(current), last = options.isEmpty() && addresses.isEmpty()) { toggle(current.ref) }
                             }
                             itemsIndexed(options, key = { _, item -> filterRefKey(item.ref) }) { index, item ->
-                                ChoiceRow(if (browsing) item.shortLabel ?: item.label else item.label, isSelected(item.ref), item.count, detail = personAddressLine(item.ref),
+                                ChoiceRow(if (browsing) item.shortLabel ?: item.label else item.label, isSelected(item.ref), item.count, detail = personAddressText(item.ref),
                                     last = index == options.lastIndex && more == null && addresses.isEmpty(),
                                     open = if (item.hasChildren == true) { { picker.open(item) } } else null) { toggle(item.ref) }
                             }
-                            if (!picker.loading && picker.error == null && options.isEmpty() && current == null) item { Text(if (picker.query.isBlank()) "No ${field.noun.many} here." else "No ${field.noun.many} match this search.", style = AccessType.RowSecondary, color = colors.secondary, modifier = Modifier.padding(vertical = 16.dp)) }
-                            if (more != null) item { AccessTextAction("Load more", Modifier.fillMaxWidth().padding(vertical = 6.dp), enabled = !picker.loading) { page.cursor = more } }
-                            if (addresses.isNotEmpty()) item { AccessAddRow(addAddressLabel(addresses)) { picker.enteringIdentifier = true } }
+                            if (!picker.loading && picker.error == null && options.isEmpty() && current == null) item { Text(stringResource(if (picker.query.isBlank()) R.string.access_filter_choices_empty else R.string.access_filter_choices_no_match, field.noun.many), style = AccessType.RowSecondary, color = colors.secondary, modifier = Modifier.padding(vertical = 16.dp)) }
+                            if (more != null) item { AccessTextAction(stringResource(R.string.access_filter_load_more), Modifier.fillMaxWidth().padding(vertical = 6.dp), enabled = !picker.loading) { page.cursor = more } }
+                            if (addresses.isNotEmpty()) item { AccessAddRow(stringResource(addAddressLabel(addresses))) { picker.enteringIdentifier = true } }
                         }
                     }
                 }
@@ -237,8 +244,8 @@ internal fun SourceFilterPicker(
             }
         }
     }
-    if (viewing) AccessDialog(title = SELECTED_FILTERS_TITLE, confirm = "Done", onConfirm = { viewing = false }, onDismiss = { viewing = false }) {
-        if (refs.isEmpty()) Text("Nothing is selected.", style = AccessType.Subtitle, color = colors.secondary)
+    if (viewing) AccessDialog(title = stringResource(R.string.access_filter_selected_title), confirm = stringResource(R.string.access_action_done), onConfirm = { viewing = false }, onDismiss = { viewing = false }) {
+        if (refs.isEmpty()) Text(stringResource(R.string.access_filter_nothing_selected), style = AccessType.Subtitle, color = colors.secondary)
         refs.forEachIndexed { index, ref ->
             AccessSelectedFilterRow(ref, source.id, editor.fieldOf(ref), hints, last = index == refs.lastIndex) { setRefs(refs.filterNot { filterRefKey(it) == filterRefKey(ref) }) }
         }
@@ -247,16 +254,6 @@ internal fun SourceFilterPicker(
 
 /** How many pages of its parent's listing are read to find an opened item's count. */
 private const val MAX_PARENT_PAGES = 20
-
-/** What a resync that could not be started says. */
-internal const val RESYNC_FAILED_MESSAGE = "The resync could not be started. Try again."
-/** What a typed address already in the filter says. */
-internal const val ALREADY_SELECTED_MESSAGE = "This one is already selected."
-/** What a typed address the gateway refused without a sentence says. */
-private const val GENERIC_ADDRESS_MESSAGE = "Enter a valid address."
-
-/** The action that reads an account again so a field can take new entries: "Resync Gmail". */
-internal fun resyncActionLabel(source: String): String = "Resync $source"
 
 /**
  * Why a field cannot take new entries yet, in the gateway's words, where its choices would be: with the button that
@@ -270,7 +267,7 @@ internal fun FilterFieldStateBlock(state: FilterFieldState, source: String, onRe
     var starting by remember(state.status) { mutableStateOf(false) }
     var started by remember(state.status) { mutableStateOf(false) }
     var failed by remember(state.status) { mutableStateOf(false) }
-    val text = state.text ?: FIELD_UNAVAILABLE_MESSAGE
+    val text = state.text ?: stringResource(R.string.access_filter_field_unavailable)
     Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(14.dp)).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // A first read has no total to measure against: its count is in the sentence, beside a spinner.
@@ -286,9 +283,9 @@ internal fun FilterFieldStateBlock(state: FilterFieldState, source: String, onRe
             AccessProgressBar(if (total > 0) (state.processed ?: 0).toFloat() / total else 0f)
         }
         // Once asked for, the resync is shown starting until the gateway reports it running.
-        if (state.status == FilterFieldState.NEEDS_RESYNC && (starting || started)) AccessProgressLine("Resyncing $source…")
+        if (state.status == FilterFieldState.NEEDS_RESYNC && (starting || started)) AccessProgressLine(stringResource(R.string.access_filter_resyncing, source))
         else if (state.status == FilterFieldState.NEEDS_RESYNC) {
-            AccessSecondaryButton(resyncActionLabel(source)) {
+            AccessSecondaryButton(stringResource(R.string.access_filter_resync, source)) {
                 starting = true; failed = false
                 scope.launch {
                     try { onResync(); started = true }
@@ -297,21 +294,19 @@ internal fun FilterFieldStateBlock(state: FilterFieldState, source: String, onRe
                     finally { starting = false }
                 }
             }
-            if (failed) Text(RESYNC_FAILED_MESSAGE, style = AccessType.RowSecondary, color = colors.danger)
+            if (failed) Text(stringResource(R.string.access_filter_resync_failed), style = AccessType.RowSecondary, color = colors.danger)
         }
     }
 }
 
-/** What stands where choices will be while they are read. */
-internal const val LOADING_MESSAGE = "Loading…"
-
-/** What a field in a state the gateway gave no words for says. */
-internal const val FIELD_UNAVAILABLE_MESSAGE = "This version of Omnesis can’t use this filter yet."
+/** What separates the entries of a folder location; a symbol, not a word. */
+private const val LOCATION_SEPARATOR = "›"
 
 /** One choice: a tick box, its name, how many records it matches (a spinner while counted), and for a folder with subfolders a way in. */
 @Composable
 private fun ChoiceRow(label: String, checked: Boolean, count: Long?, last: Boolean, detail: String? = null, open: (() -> Unit)? = null, toggle: () -> Unit) {
     val colors = AccessUi.colors
+    val openDescription = stringResource(R.string.access_filter_open, label)
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).toggleable(value = checked, role = Role.Checkbox, onValueChange = { toggle() }).padding(vertical = 14.dp),
@@ -323,7 +318,7 @@ private fun ChoiceRow(label: String, checked: Boolean, count: Long?, last: Boole
                 }
                 if (count != null) AccessMatchCount(count) else AccessSpinner()
             }
-            if (open != null) Box(Modifier.size(44.dp).clickable(role = Role.Button, onClick = open).semantics { contentDescription = "Open $label" }, contentAlignment = Alignment.CenterEnd) {
+            if (open != null) Box(Modifier.size(44.dp).clickable(role = Role.Button, onClick = open).semantics { contentDescription = openDescription }, contentAlignment = Alignment.CenterEnd) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(22.dp))
             }
         }
@@ -340,40 +335,61 @@ private fun FolderLocation(root: String, trail: List<String>, goTo: (Int) -> Uni
     val colors = AccessUi.colors
     val entries = listOf(root) + trail
     Column(Modifier.padding(top = 8.dp)) {
-        Text("Location", style = AccessType.Small, color = colors.secondary)
+        Text(stringResource(R.string.access_filter_location), style = AccessType.Small, color = colors.secondary)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
             entries.forEachIndexed { index, label ->
-                if (index > 0) Text("›", style = AccessType.RowTitle, color = colors.muted, modifier = Modifier.padding(horizontal = 8.dp))
-                if (index == entries.lastIndex) Text(label, style = AccessType.RowTitle, color = colors.primary, modifier = Modifier.semantics { contentDescription = "Current location: $label" })
-                else Text(label, style = AccessType.RowTitle, color = colors.accent,
-                    modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Go up to $label") { goTo(index - 1) }.padding(vertical = 12.dp))
+                if (index > 0) Text(LOCATION_SEPARATOR, style = AccessType.RowTitle, color = colors.muted, modifier = Modifier.padding(horizontal = 8.dp))
+                if (index == entries.lastIndex) {
+                    val currentDescription = stringResource(R.string.access_filter_location_current, label)
+                    Text(label, style = AccessType.RowTitle, color = colors.primary, modifier = Modifier.semantics { contentDescription = currentDescription })
+                } else Text(label, style = AccessType.RowTitle, color = colors.accent,
+                    modifier = Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.access_filter_location_go_up, label)) { goTo(index - 1) }.padding(vertical = 12.dp))
             }
         }
     }
 }
 
-private fun addressTitle(type: String): String = when (type) {
-    "phone" -> "Phone number"
-    "email" -> "Email address"
-    "domain" -> "Email domain"
-    else -> "Address"
+@StringRes
+private fun addressTitle(type: String): Int = when (type) {
+    "phone" -> R.string.access_filter_address_phone
+    "email" -> R.string.access_filter_address_email
+    "domain" -> R.string.access_filter_address_domain
+    else -> R.string.access_filter_address_other
 }
+
+/** The addresses shown under a known person's name: the first three, joined, and how many more there are. */
+internal data class PersonAddresses(val shown: String, val more: Int)
 
 /**
  * The addresses a known person is matched by, for the line under their name: the first three, then how many more.
  * Null for any other entry, and for an address typed by hand, which is already its own name.
  */
-internal fun personAddressLine(ref: FilterRef): String? {
+internal fun personAddresses(ref: FilterRef): PersonAddresses? {
     val identifiers = ref.identifiers.orEmpty().takeIf { ref.isPerson && it.isNotEmpty() } ?: return null
     if (identifiers.size == 1 && identifiers.single().value == ref.label) return null
-    val shown = identifiers.take(3).joinToString(", ") { it.value }
-    return if (identifiers.size > 3) "$shown and ${identifiers.size - 3} more" else shown
+    return PersonAddresses(identifiers.take(3).joinToString(", ") { it.value }, (identifiers.size - 3).coerceAtLeast(0))
+}
+
+/** [personAddresses] as the line under a person's name: "a, b, c and 2 more". */
+@Composable
+internal fun personAddressText(ref: FilterRef): String? = personAddresses(ref)?.let {
+    if (it.more > 0) pluralStringResource(R.plurals.access_filter_addresses_and_more, it.more, it.shown, it.more) else it.shown
 }
 
 /** The action that adds a typed address, naming only the kinds the source accepts: "Add an email, domain or phone number". */
-internal fun addAddressLabel(types: List<String>): String {
-    val words = listOf("email" to "an email", "domain" to "a domain", "phone" to "a phone number").filter { it.first in types }.map { it.second }
-    if (words.isEmpty()) return "Add an address"
-    val rest = words.drop(1).map { it.substringAfter(' ') }
-    return "Add " + if (rest.isEmpty()) words.first() else (listOf(words.first()) + rest.dropLast(1)).joinToString(", ") + " or " + rest.last()
+@StringRes
+internal fun addAddressLabel(types: List<String>): Int {
+    val email = "email" in types
+    val domain = "domain" in types
+    val phone = "phone" in types
+    return when {
+        email && domain && phone -> R.string.access_filter_add_email_domain_phone
+        email && domain -> R.string.access_filter_add_email_domain
+        email && phone -> R.string.access_filter_add_email_phone
+        domain && phone -> R.string.access_filter_add_domain_phone
+        email -> R.string.access_filter_add_email
+        domain -> R.string.access_filter_add_domain
+        phone -> R.string.access_filter_add_phone
+        else -> R.string.access_filter_add_address
+    }
 }

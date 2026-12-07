@@ -159,7 +159,8 @@ data class AccessFilterEdit(val source: AccessSourceInstance, val capability: Ac
  */
 data class AccessPolicyPreview(
     val familyId: String,
-    val name: String,
+    /** The family's name, or null when the overview does not name it. */
+    val name: String?,
     val loading: Boolean = true,
     val document: PrivacyPolicyDocument? = null,
     val error: String? = null,
@@ -167,7 +168,7 @@ data class AccessPolicyPreview(
     companion object {
         /** The sheet as it opens, before the policy's text arrives: named as [overview] names the family. */
         fun opening(familyId: String, overview: AccessOverview?): AccessPolicyPreview =
-            AccessPolicyPreview(familyId, overview?.policyFamilies?.firstOrNull { it.id == familyId }?.name ?: "Privacy policy")
+            AccessPolicyPreview(familyId, overview?.policyFamilies?.firstOrNull { it.id == familyId }?.name)
     }
 }
 

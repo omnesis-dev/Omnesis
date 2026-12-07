@@ -46,11 +46,9 @@ function useDraftLock(busy) {
   return { inFlightRef, locked, whenIdle };
 }
 
-const CHANGED_ELSEWHERE_MESSAGE =
-  "This access level changed elsewhere. Your changes are kept. Load the latest version before saving.";
+const changedElsewhereMessage = () => t("access.levelEditor.changedElsewhere");
 /** Shown for a refused selection when the gateway does not say why. */
-const INVALID_SELECTION_MESSAGE =
-  "These permissions cannot be saved as chosen. A saved source filter must stay with a source this access level allows.";
+const invalidSelectionMessage = () => t("access.levelEditor.invalidSelection");
 
 /**
  * @param {object} props
@@ -127,7 +125,7 @@ export function LevelEditorPage({
   useEffect(() => {
     if (level.revision !== baseline.revision) {
       setStale(true);
-      setError(CHANGED_ELSEWHERE_MESSAGE);
+      setError(changedElsewhereMessage());
     }
   }, [level.revision, baseline.revision]);
 
@@ -162,7 +160,7 @@ export function LevelEditorPage({
         setError(
           errorMessage(
             error,
-            "The latest access level could not be loaded. Your changes are kept.",
+            t("access.levelEditor.reloadErrorKept"),
           ),
         );
     } finally {
@@ -194,18 +192,16 @@ export function LevelEditorPage({
     } catch (error) {
       if (!mounted.current) return;
       if (error?.serverMessage === "invalid-selection") {
-        setError(error.serverDetail || INVALID_SELECTION_MESSAGE);
+        setError(error.serverDetail || invalidSelectionMessage());
       } else if (error?.status === 409 && error?.serverMessage !== "level-in-use") {
         setStale(true);
-        setError(CHANGED_ELSEWHERE_MESSAGE);
+        setError(changedElsewhereMessage());
       } else if (error?.serverMessage === "level-name-taken") {
         setError(levelNameTakenMessage());
       } else if (error?.status === 404) {
         await onGone();
       } else if (error?.serverMessage === "level-in-use") {
-        setError(
-          "Integrations on this access level ask it for answers. Put them on another level before removing Answer.",
-        );
+        setError(t("access.levelEditor.levelInUseError"));
       } else {
         setError(errorMessage(error, t("access.levelEditor.updateError")));
       }
@@ -219,8 +215,8 @@ export function LevelEditorPage({
   const devices = levelDevices(level);
   return html`<${Fragment}><div class="access-editor-page">
     <${PageHeader}
-      eyebrow="Access level"
-      title=${`Edit ${level.name}`}
+      eyebrow=${t("access.levelEditor.eyebrow")}
+      title=${t("access.levelEditor.editTitle", { name: level.name })}
       busy=${busy}
       backTo=${step === "overview" ? "access" : level.name}
       onClose=${step === "overview" ? exit.close : hub ? () => moveTo("overview") : cancelDecision}
@@ -244,28 +240,22 @@ export function LevelEditorPage({
       error=${error || (step === "changes" ? validationError : "")}
       impact=${html` <section
         class="access-impact"
-        aria-label="Affected connections and integrations"
+        aria-label=${t("access.levelEditor.impactAria")}
       >
-        <strong>Affected</strong>
+        <strong>${t("access.levelEditor.affected")}</strong>
         ${
           count || devices.length
             ? html`<ul>
                   ${connections.map((connection) => html`<li key=${connection.id}>${connection.name}</li>`)}
-                  ${devices.map((device) => html`<li key=${device.id}>${device.name} <span class="portal-pill">Integration</span></li>`)}
+                  ${devices.map((device) => html`<li key=${device.id}>${device.name} <span class="portal-pill">${t("access.levelEditor.integrationPill")}</span></li>`)}
                 </ul>
-                <p>
-                  Connected agents receive the new permissions when they refresh. They do not need
-                  to reconnect.
-                </p>
+                <p>${t("access.levelEditor.impactNote")}</p>
                 ${
                   keepsWatches(initial) && !keepsWatches(value)
-                    ? html`<p class="access-impact-watches">
-                        Their watches are held while watches are off, and resume once you turn
-                        watches back on for this access level.
-                      </p>`
+                    ? html`<p class="access-impact-watches">${t("access.levelEditor.impactWatchesNote")}</p>`
                     : null
                 }`
-            : html`<p>No connections use this access level yet.</p>`
+            : html`<p>${t("access.list.noConnectionsYet")}</p>`
         }
       </section>`}
       unchanged=${unchanged}
@@ -283,9 +273,9 @@ export function LevelEditorPage({
           />
         </div>`,
       }}
-      recovery=${stale ? html`<button type="button" class="btn-secondary guided-conflict-recovery" disabled=${busy} onClick=${reloadLatest}>Load the latest version and discard my changes</button>` : null}
-      leadAction=${step === "changes" ? null : html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${hub ? exit.close : cancelDecision}>Cancel</button>`}
-      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || stale || unchanged || !nameValid || Boolean(validationError)} onClick=${save}>${busy ? "Saving…" : "Save changes"}</button>`}
+      recovery=${stale ? html`<button type="button" class="btn-secondary guided-conflict-recovery" disabled=${busy} onClick=${reloadLatest}>${t("access.levelEditor.reloadDiscard")}</button>` : null}
+      leadAction=${step === "changes" ? null : html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${hub ? exit.close : cancelDecision}>${t("access.levelEditor.cancel")}</button>`}
+      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || stale || unchanged || !nameValid || Boolean(validationError)} onClick=${save}>${busy ? t("access.levelEditor.saving") : t("access.levelEditor.saveChanges")}</button>`}
     />
   </div>
     ${exit.confirmation}
@@ -357,8 +347,8 @@ export function NewLevelPage({ overview, offerWatches = false, onCreated, onClos
         error?.serverMessage === "level-name-taken"
           ? levelNameTakenMessage()
           : error?.serverMessage === "invalid-selection"
-            ? error.serverDetail || INVALID_SELECTION_MESSAGE
-            : errorMessage(error, "The access level could not be created."),
+            ? error.serverDetail || invalidSelectionMessage()
+            : errorMessage(error, t("access.levelEditor.createError")),
       );
     } finally {
       inFlightRef.current = false;
@@ -368,8 +358,8 @@ export function NewLevelPage({ overview, offerWatches = false, onCreated, onClos
 
   return html`<${Fragment}><div class="access-editor-page">
     <${PageHeader}
-      eyebrow="Access level"
-      title="New access level"
+      eyebrow=${t("access.levelEditor.eyebrow")}
+      title=${t("access.levelEditor.newTitle")}
       busy=${busy}
       onClose=${exit.close}
       headingRef=${headingRef}
@@ -402,8 +392,8 @@ export function NewLevelPage({ overview, offerWatches = false, onCreated, onClos
           disabled=${busy}
         />
       </div>`}
-      leadAction=${html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${exit.close}>Cancel</button>`}
-      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || !ready} onClick=${create}>${busy ? "Creating…" : "Create access level"}</button>`}
+      leadAction=${html`<button type="button" class="btn-ghost" disabled=${busy} onClick=${exit.close}>${t("access.levelEditor.cancel")}</button>`}
+      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || !ready} onClick=${create}>${busy ? t("access.levelEditor.creating") : t("access.levelEditor.createBtn")}</button>`}
     />
   </div>
     ${exit.confirmation}

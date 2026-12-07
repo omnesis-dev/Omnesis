@@ -102,8 +102,9 @@ struct AccessLevelEditorView: View {
 
     var body: some View {
         AccessFrame {
-            AccessTopBar(title: isEditing ? "Edit access level" : AccessConnectionCopy.newLevel) { leadingAction } trailing: {
-                if !isEditing, !inDecision, !atEntry { AccessBarButton("Cancel") { leave() } }
+            let title = isEditing ? String(localized: "Edit access level") : AccessConnectionCopy.newLevel
+            AccessTopBar(title: title) { leadingAction } trailing: {
+                if !isEditing, !inDecision, !atEntry { AccessBarButton(String(localized: "Cancel")) { leave() } }
             }
         } content: {
             AccessScroll {
@@ -144,18 +145,20 @@ struct AccessLevelEditorView: View {
         .alert("Replace your draft with the latest version?", isPresented: $confirmReload) {
             Button("Discard draft and reload", role: .destructive) { Task { await reload() } }
             Button("Keep draft", role: .cancel) {}
-        } message: { Text("Your unsaved decisions will be discarded. Review the latest settings before making changes again.") }
+        } message: {
+            Text(String(localized: "Your unsaved decisions will be discarded. Review the latest settings before making changes again."))
+        }
         .accessFilterEditor($filter, decisions: decisions, labels: $scopeLabels, client: openedClient)
         .navigationDestination(item: $policyText) { PrivacyPolicyScreen(familyId: $0.familyId, name: $0.name) }
     }
 
     @ViewBuilder private var leadingAction: some View {
         if inDecision {
-            AccessBarButton("Cancel") { if let entered = navigation.cancelDecision() { draft = entered } }
+            AccessBarButton(String(localized: "Cancel")) { if let entered = navigation.cancelDecision() { draft = entered } }
         } else if atEntry {
-            AccessBarButton("Close") { leave() }
+            AccessBarButton(String(localized: "Close")) { leave() }
         } else {
-            AccessBarButton("Back") { navigation.back(draft: draft, isEditing: isEditing) }
+            AccessBarButton(String(localized: "Back")) { navigation.back(draft: draft, isEditing: isEditing) }
         }
     }
 
@@ -188,42 +191,49 @@ struct AccessLevelEditorView: View {
     @ViewBuilder var notices: some View {
         if conflict {
             if missingLevel {
-                AccessBanner(message: "This access level was deleted. This draft cannot be saved.", action: "Return to access levels") {
+                AccessBanner(
+                    message: String(localized: "This access level was deleted. This draft cannot be saved."),
+                    action: String(localized: "Return to access levels")
+                ) {
                     leave()
                 }
             } else if let recoveryFailure {
                 let unreadable = recoveryFailure as? GatewayClient.Error == .invalidResponse
                 AccessBanner(
                     message: unreadable
-                        ? "The gateway returned an unreadable response. Your changes are kept."
-                        : "The latest access level could not be loaded. Your changes are kept.",
-                    action: "Try loading latest again"
+                        ? String(localized: "The gateway returned an unreadable response. Your changes are kept.")
+                        : String(localized: "The latest access level could not be loaded. Your changes are kept."),
+                    action: String(localized: "Try loading latest again")
                 ) { confirmReload = true }
             } else {
                 AccessBanner(
-                    message: "This access level changed elsewhere. Your changes are kept. Load the latest version before saving.",
-                    action: "Load the latest version and discard my changes"
+                    message: String(
+                        localized: "This access level changed elsewhere. Your changes are kept. Load the latest version before saving."
+                    ),
+                    action: String(localized: "Load the latest version and discard my changes")
                 ) { confirmReload = true }
             }
         } else if levelInUse {
             AccessBanner(
-                message: "Integrations on this access level ask it for answers. Put them on another level before removing Answer.",
-                action: original.rule("answer") == nil ? nil : "Restore Answer access"
+                message: String(
+                    localized: "Integrations on this access level ask it for answers. Put them on another level before removing Answer."
+                ),
+                action: original.rule("answer") == nil ? nil : String(localized: "Restore Answer access")
             ) { if draft.restoreAnswer(from: original) { levelInUse = false } }
         }
     }
 
     var question: String {
-        current == .review && !isEditing ? "Ready to create this access level?" : AccessStepCopy.title(current)
+        current == .review && !isEditing ? String(localized: "Ready to create this access level?") : AccessStepCopy.title(current)
     }
 
     var primaryTitle: String {
         if current == .review {
-            guard isEditing else { return saving ? "Creating…" : "Create access level" }
-            return saving ? "Saving…" : "Save changes"
+            guard isEditing else { return saving ? String(localized: "Creating…") : String(localized: "Create access level") }
+            return saving ? String(localized: "Saving…") : String(localized: "Save changes")
         }
-        if current == .overview { return "Review changes" }
-        return inDecision ? "Done" : "Continue"
+        if current == .overview { return String(localized: "Review changes") }
+        return inDecision ? String(localized: "Done") : String(localized: "Continue")
     }
 
     var primaryDisabled: Bool {

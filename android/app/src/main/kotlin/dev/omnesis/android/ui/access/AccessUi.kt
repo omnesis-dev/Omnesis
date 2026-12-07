@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 package dev.omnesis.android.ui.access
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -63,6 +64,9 @@ import dev.omnesis.android.transport.dto.AccessCapability
 import dev.omnesis.android.transport.dto.AccessSourceInstance
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import dev.omnesis.android.R
 import kotlinx.coroutines.delay
 
 internal val LocalAccessEditingEnabled = staticCompositionLocalOf { true }
@@ -195,7 +199,7 @@ internal fun AccessTaskScaffold(
     val focus = remember { FocusRequester() }
     Column(Modifier.fillMaxSize().background(colors.background)) {
         AccessTopBar(title, leading, onLeading, enabled = !busy,
-            trailing = if (onCancel != null) { { AccessTextAction("Cancel", enabled = !busy, style = AccessType.BarAction, alignment = Alignment.CenterEnd, onClick = onCancel) } } else null)
+            trailing = if (onCancel != null) { { AccessTextAction(stringResource(R.string.access_action_cancel), enabled = !busy, style = AccessType.BarAction, alignment = Alignment.CenterEnd, onClick = onCancel) } } else null)
         Column(Modifier.weight(1f).fillMaxWidth().then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
             .padding(horizontal = AccessUi.Inset).padding(top = if (compactHeader) 4.dp else 12.dp, bottom = if (scrollable) 24.dp else 0.dp)) {
             if (banner != null) { banner(); AccessGap(20.dp) }
@@ -578,7 +582,7 @@ internal fun AccessKindTabs(kinds: List<Pair<String, String>>, selected: String,
 internal fun AccessBeforeAfterRow(after: Boolean, pill: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val colors = AccessUi.colors
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(if (after) "After" else "Before", style = AccessType.RowSecondary.copy(fontWeight = FontWeight.Medium), color = if (after) colors.accent else colors.secondary,
+        Text(stringResource(if (after) R.string.access_ui_after else R.string.access_ui_before), style = AccessType.RowSecondary.copy(fontWeight = FontWeight.Medium), color = if (after) colors.accent else colors.secondary,
             modifier = Modifier.width(AccessUi.BeforeAfterLabelWidth).padding(top = if (pill) 2.dp else 0.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
@@ -591,7 +595,7 @@ internal fun AccessChangeValue(text: String, after: Boolean) {
     Text(text, style = AccessType.RowSecondary, color = if (after) colors.primary else colors.secondary)
 }
 
-internal enum class FilterItemMark(val label: String) { ADDED("Added"), REMOVED("Removed") }
+internal enum class FilterItemMark(@StringRes val label: Int) { ADDED(R.string.access_ui_mark_added), REMOVED(R.string.access_ui_mark_removed) }
 
 /**
  * One item of a filter: its type as a small caption when known, its name, and how many records it matches at the
@@ -609,7 +613,7 @@ internal fun AccessFilterItemRow(caption: String?, name: String, count: Long?, l
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(name, style = AccessType.RowTitle.copy(fontWeight = FontWeight.Normal, textDecoration = if (removed) TextDecoration.LineThrough else null),
                     color = if (removed) colors.secondary else colors.primary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                mark?.let { AccessPill(it.label, if (it == FilterItemMark.ADDED) AccessPillTone.SUCCESS else AccessPillTone.DANGER) }
+                mark?.let { AccessPill(stringResource(it.label), if (it == FilterItemMark.ADDED) AccessPillTone.SUCCESS else AccessPillTone.DANGER) }
             }
             detail?.let { Text(it, style = AccessType.RowSecondary, color = colors.secondary) }
         }
@@ -624,18 +628,21 @@ internal fun AccessFilterItemRow(caption: String?, name: String, count: Long?, l
 /** A count of records as every access screen writes it, with its thousands grouped. */
 internal fun accessCount(value: Long): String = "%,d".format(value)
 
+/** A count of records as the plural quantity a string resource is chosen by. */
+internal fun accessQuantity(value: Long): Int = value.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+
 /** How many records an item matches. */
 @Composable
 internal fun AccessMatchCount(count: Long) {
-    Text("${accessCount(count)} matching", style = AccessType.RowSecondary, color = AccessUi.colors.secondary, maxLines = 1)
+    Text(pluralStringResource(R.plurals.access_ui_match_count, accessQuantity(count), accessCount(count)), style = AccessType.RowSecondary, color = AccessUi.colors.secondary, maxLines = 1)
 }
 
 /** What a filter shares and hides, as two equal tiles. */
 @Composable
 internal fun AccessStatPair(shared: Long, hidden: Long) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AccessStat(shared, "shared", Modifier.weight(1f))
-        AccessStat(hidden, "hidden", Modifier.weight(1f))
+        AccessStat(shared, pluralStringResource(R.plurals.access_ui_stat_shared, accessQuantity(shared)), Modifier.weight(1f))
+        AccessStat(hidden, pluralStringResource(R.plurals.access_ui_stat_hidden, accessQuantity(hidden)), Modifier.weight(1f))
     }
 }
 
@@ -655,7 +662,7 @@ private fun AccessStat(value: Long, label: String, modifier: Modifier) {
 @Composable
 internal fun AccessUnchangedBlock(rows: List<AccessDecision>) {
     val colors = AccessUi.colors
-    AccessSectionHeading("Unchanged")
+    AccessSectionHeading(stringResource(R.string.access_ui_unchanged))
     AccessGap(AccessUi.HeadingGap)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         rows.forEach { row ->

@@ -10,12 +10,13 @@ import {
   sourceId,
 } from "../../components/grant-builder-state.js";
 import {
-  SAVED_FILTER_LABEL,
+  savedFilterLabel,
   sourcePolicy,
   editableSourcePolicy,
 } from "../../components/source-filter-state.js";
 import { filterModeLabel } from "../../components/access-pills.js";
 import { sourceLabel as sourceTypeLabel } from "../../lib/format.js";
+import { t } from "../../lib/i18n.js";
 
 /**
  * The decisions a level is made of, in the order every page lists them: the
@@ -81,12 +82,15 @@ export function levelSourceInventory(sources, ...rules) {
   return [...result.values()];
 }
 export function sourceBoundarySummary(rule, source) {
-  if (!isSourceAllowed(rule, sourceId(source))) return "Not shared";
+  if (!isSourceAllowed(rule, sourceId(source))) return t("access.flow.boundary.notShared");
   const policy = sourcePolicy(rule, sourceId(source));
-  if (!policy) return "All content";
-  if (!editableSourcePolicy(policy)) return SAVED_FILTER_LABEL;
+  if (!policy) return t("access.flow.boundary.allContent");
+  if (!editableSourcePolicy(policy)) return savedFilterLabel();
   const count = policy.rules[0].match?.length ?? 0;
-  return `${filterModeLabel(policy.rules[0].action)} · ${count.toLocaleString()} ${count === 1 ? "item" : "items"}`;
+  return t("access.flow.boundary.filtered", {
+    mode: filterModeLabel(policy.rules[0].action),
+    count,
+  });
 }
 export const sameDecision = sameGrantIntent;
 /** Whether Direct reads exactly what Answer uses: the same accounts under the same filters. */

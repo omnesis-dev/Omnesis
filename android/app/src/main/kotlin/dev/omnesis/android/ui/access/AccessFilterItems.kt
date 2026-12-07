@@ -5,7 +5,10 @@ package dev.omnesis.android.ui.access
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -115,23 +118,15 @@ internal fun AccessSelectedFilterRow(
             known == null && !counting -> NAME_UNAVAILABLE
             else -> null
         },
-        trailing = if (remove != null) { { AccessTextAction("Remove", danger = true, alignment = Alignment.CenterEnd, description = "Remove $name", onClick = remove) } } else null)
+        trailing = if (remove != null) { { AccessTextAction(stringResource(R.string.access_filter_remove), danger = true, alignment = Alignment.CenterEnd, description = stringResource(R.string.access_filter_remove_item, name), onClick = remove) } } else null)
 }
 
 /** The field of an account an entry belongs to, once the account's fields are known. */
 internal fun FilterEditor?.fieldOf(ref: FilterRef): FilterEditorField? = this?.field(ref.fieldPath)
 
-/** What heads the list of a filter's selected items. */
-internal const val SELECTED_FILTERS_TITLE = "Selected filters"
-
 /** What a filter with more entries than the gateway accepts says. */
-internal const val FILTER_LIMIT_MESSAGE = "A filter can include at most $MAX_FILTER_ENTRIES items."
-
-/** What stands where counts will be while the gateway works them out. */
-internal const val COUNTING_MESSAGE = "Counting…"
-
-/** What stands where counts would be when they could not be read. */
-internal const val COUNTS_UNAVAILABLE_MESSAGE = "Counts could not be loaded."
+@Composable
+internal fun filterLimitMessage(): String = pluralStringResource(R.plurals.access_filter_limit, MAX_FILTER_ENTRIES, MAX_FILTER_ENTRIES)
 
 /**
  * The preview of exactly [policy]; [preview] stays null until a response for that policy has arrived, and [failure] is
@@ -183,13 +178,13 @@ internal fun PolicyCounts(state: PolicyPreviewState, after: Boolean) {
     when {
         !state.policy.editable -> Unit
         state.failed -> {
-            AccessChangeValue(COUNTS_UNAVAILABLE_MESSAGE, after)
-            AccessTextAction("Try again", onClick = state.retry)
+            AccessChangeValue(stringResource(R.string.access_filter_counts_unavailable), after)
+            AccessTextAction(stringResource(R.string.access_action_try_again), onClick = state.retry)
         }
-        preview == null || !state.settled -> AccessProgressLine(COUNTING_MESSAGE)
+        preview == null || !state.settled -> AccessProgressLine(stringResource(R.string.access_filter_counting))
         // An account that is no longer connected has nothing to count.
         !preview.connected -> Unit
-        else -> AccessChangeValue("${accessCount(preview.visible)} shared · ${accessCount(preview.hidden)} hidden", after)
+        else -> AccessChangeValue(stringResource(R.string.access_filter_counts_line, accessCount(preview.visible), accessCount(preview.hidden)), after)
     }
 }
 

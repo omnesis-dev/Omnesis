@@ -66,7 +66,11 @@ struct SourceFilterPickerView: View {
     }
 
     var identifierPlaceholder: String {
-        identifierType == "phone" ? "International phone number" : identifierType == "domain" ? "example.org" : "person@example.org"
+        switch identifierType {
+        case "phone": String(localized: "International phone number")
+        case "domain": "example.org"
+        default: "person@example.org"
+        }
     }
 
     init(
@@ -147,7 +151,9 @@ struct SourceFilterPickerView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     let adding = scopeAddIdentifierTitle(declaration?.identifiers ?? [])
-                    AccessHeader(title: enteringIdentifier ? adding : "Choose matching content") { AccessAccountLine(source: source) }
+                    AccessHeader(title: enteringIdentifier ? adding : String(localized: "Choose matching content")) {
+                        AccessAccountLine(source: source)
+                    }
                         .id(ScopePickerAnchor.top)
                     if enteringIdentifier { identifierEntry } else { catalogue }
                     if loading { SourceFilterLoadingLine().padding(.vertical, 8) }
@@ -254,13 +260,14 @@ struct SourceFilterPickerView: View {
     }
 
     @ViewBuilder private var items: some View {
-        AccessSearchField(prompt: scopeSearchPrompt(declaration), text: $query, accessibilityLabel: "Search matches")
+        AccessSearchField(prompt: scopeSearchPrompt(declaration), text: $query, accessibilityLabel: String(localized: "Search matches"))
         HStack {
-            Text("\(selectedRefs.count) selected").accessText(.label)
+            Text(selectedRefs.count == 1 ? String(localized: "1 selected") : String(localized: "\(selectedRefs.count) selected"))
+                .accessText(.label)
             Spacer()
             if let manageSelection {
                 Button(action: manageSelection) {
-                    Text("View selected")
+                    Text(String(localized: "View selected"))
                         .accessText(.rowTitle, color: selectedRefs.isEmpty ? AccessUI.muted : Theme.accent)
                         .fontWeight(.regular)
                         .frame(minHeight: 44)
@@ -278,13 +285,13 @@ struct SourceFilterPickerView: View {
         }
         if let next = options?.nextCursor {
             Button { Task { await load(cursor: next) } } label: {
-                Text("Load more").accessText(.rowTitle, color: Theme.accent).frame(minHeight: 44)
+                Text(String(localized: "Load more")).accessText(.rowTitle, color: Theme.accent).frame(minHeight: 44)
             }
             .buttonStyle(.plain)
             .disabled(loading)
         }
         if !loading, error == nil, options?.items.isEmpty == true {
-            Text(scopePickerEmptyText(declaration?.noun.many ?? "items", searching: !query.isEmpty))
+            Text(scopePickerEmptyText(declaration?.noun.many ?? String(localized: "items"), searching: !query.isEmpty))
                 .accessText(.rowSecondary, color: AccessUI.secondary)
                 .padding(.vertical, 12)
         }
@@ -307,30 +314,31 @@ struct SourceFilterPickerView: View {
     /// what choosing an item takes in; inside an item, its own row selects it.
     var folderLocation: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Location").accessText(.caption, color: AccessUI.secondary).fontWeight(.regular)
+            Text(String(localized: "Location")).accessText(.caption, color: AccessUI.secondary).fontWeight(.regular)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Array(folderTrail.enumerated()), id: \.offset) { depth, name in
-                        if depth > 0 { Text("›").accessText(.rowTitle, color: AccessUI.muted).accessibilityHidden(true) }
+                        if depth > 0 { Text(verbatim: "›").accessText(.rowTitle, color: AccessUI.muted).accessibilityHidden(true) }
                         if depth == folderTrail.count - 1 {
                             Text(name).accessText(.rowTitle)
                         } else {
                             Button { openAncestor(depth: depth) } label: { Text(name).accessText(.rowTitle, color: Theme.accent) }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("Go up to \(name)")
+                                .accessibilityLabel(String(localized: "Go up to \(name)"))
                         }
                     }
                 }
                 .frame(minHeight: 32)
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Current location: " + folderScopeText)
+            .accessibilityLabel(String(localized: "Current location: \(folderScopeText)"))
             if let inside = declaration?.insideText {
                 Text(inside).accessText(.rowSecondary, color: AccessUI.secondary).padding(.top, 4)
             }
             if let open = ancestors.last {
                 AccessRow(dividerInset: AccessUI.controlSize + AccessUI.iconGap) {
-                    checkButton("Select this " + (scopeFieldNoun(open.ref, fields: fields, depth: open.depth) ?? "folder"), item: open)
+                    let noun = scopeFieldNoun(open.ref, fields: fields, depth: open.depth) ?? String(localized: "folder")
+                    checkButton(String(localized: "Select this \(noun)"), item: open)
                 }
             }
         }
@@ -341,7 +349,7 @@ struct SourceFilterPickerView: View {
         let title = scopePickerRowTitle(item, inTree: declaration?.isTree == true, searching: !query.isEmpty)
         return AccessRow(last: last, dividerInset: AccessUI.controlSize + AccessUI.iconGap) {
             HStack(spacing: 12) {
-                checkButton(title, item: item).accessibilityLabel("Select \(title)")
+                checkButton(title, item: item).accessibilityLabel(String(localized: "Select \(title)"))
                     .accessibilityValue(scopePickerAddressLine(item.ref) ?? "")
                 if item.hasChildren == true, query.isEmpty {
                     Button { open(item) } label: {
@@ -352,7 +360,7 @@ struct SourceFilterPickerView: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Browse inside \(title)")
+                    .accessibilityLabel(String(localized: "Browse inside \(title)"))
                 }
             }
         }
@@ -498,16 +506,17 @@ extension SourceFilterPickerView {
                 .modifier(AccessFieldChrome())
                 .onSubmit { Task { await addTyped() } }
             AccessProblemText(text: typedProblem, top: 0)
-            Text("Only content that matches exactly what you enter is matched.").accessText(.rowSecondary, color: AccessUI.secondary)
+            Text(String(localized: "Only content that matches exactly what you enter is matched."))
+                .accessText(.rowSecondary, color: AccessUI.secondary)
             HStack(spacing: 24) {
                 Button { Task { await addTyped() } } label: {
                     let enabled = !typed.trimmingCharacters(in: .whitespaces).isEmpty && !checkingIdentifier
-                    Text("Add").accessText(.button, color: enabled ? Theme.accent : AccessUI.muted).frame(minHeight: 44)
+                    Text(String(localized: "Add")).accessText(.button, color: enabled ? Theme.accent : AccessUI.muted).frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty || checkingIdentifier)
                 Button { enteringIdentifier = false } label: {
-                    Text("Back to the list").accessText(.rowTitle, color: Theme.accent).frame(minHeight: 44)
+                    Text(String(localized: "Back to the list")).accessText(.rowTitle, color: Theme.accent).frame(minHeight: 44)
                 }.buttonStyle(.plain)
             }
         }

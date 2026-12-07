@@ -138,7 +138,6 @@ class AccessLevelDraftTest {
         fun holding(vararg refs: FilterRef) = policy.copy(rules = listOf(FilterRule(refs.toList(), "hide")))
         assertTrue(holding(*Array(254) { FilterRef.item(FilterRef.MEMBERSHIP, "extra.labelIds", "label-$it") }, person).withinLimits)
         assertFalse(holding(*Array(255) { FilterRef.item(FilterRef.MEMBERSHIP, "extra.labelIds", "label-$it") }, person).withinLimits)
-        assertEquals("A filter can include at most 256 items.", FILTER_LIMIT_MESSAGE)
     }
 
     @Test fun missingPrivacyPolicyNeverDefaultsToUnreviewedRelease() {

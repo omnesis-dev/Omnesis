@@ -74,7 +74,6 @@ import { HostAgents, hostLevelUses } from "./access/host-agents.js";
 import { HostBindingDialog } from "./access/host-binding.js";
 import { LevelEditorPage, NewLevelPage } from "./access/level-editor.js";
 import { MoveConnectionDialog } from "./access/move-dialog.js";
-import { LEVEL_NAME_TAKEN_MESSAGE } from "./access/name-fields.js";
 import { BackButton } from "./access/page-header.js";
 import { PendingRequests } from "./access/pending-requests.js";
 import {
@@ -502,8 +501,8 @@ export function AccessView({
     } catch (error) {
       setLevelDeletion(null);
       setError(error?.serverMessage === "level-in-use"
-        ? "This access level is still in use. Move its connections and integrations off it first."
-        : errorMessage(error, "The access level could not be deleted."));
+        ? t("access.view.levelDeleteBlocked")
+        : errorMessage(error, t("access.view.levelDeleteError")));
       await refresh({ background: true });
     } finally {
       inFlightRef.current = false;
@@ -629,7 +628,7 @@ export function AccessView({
     if (!level) {
       return html`<div class="access-view access-detail-state">
         <${BackButton} onClick=${backToAccess} />
-        <p class="access-error" role="alert">This access level is no longer available.</p>
+        <p class="access-error" role="alert">${t("access.view.levelUnavailable")}</p>
       </div>`;
     }
     return html`<div class="access-view">
@@ -679,8 +678,8 @@ export function AccessView({
         <div>
           <h2 ref=${accessHeadingRef} tabIndex="-1">${t("access.view.title")}</h2>
           <p>
-            Who may read your data or save notes, and under which policy.
-            ${" "}${activeConnectionCount} active connection${activeConnectionCount === 1 ? "" : "s"}.
+            ${t("access.view.subtitle")}
+            ${" "}${activeConnectionCount === 1 ? t("access.view.activeConnOne") : t("access.view.activeConnMany", { count: activeConnectionCount })}
           </p>
         </div>
         <div class="access-actions">
@@ -819,9 +818,9 @@ export function AccessView({
 
       <${ConfirmModal}
         open=${Boolean(levelDeletion)}
-        title=${`Delete “${levelDeletion?.name ?? ""}”?`}
-        body="This cannot be undone."
-        confirmLabel=${confirming ? "Deleting…" : "Delete"}
+        title=${t("access.view.deleteTitle", { name: levelDeletion?.name ?? "" })}
+        body=${t("access.view.deleteBody")}
+        confirmLabel=${confirming ? t("access.view.deleting") : t("access.view.delete")}
         destructive
         confirmDisabled=${confirming}
         cancelDisabled=${confirming}

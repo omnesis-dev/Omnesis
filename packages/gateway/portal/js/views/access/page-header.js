@@ -5,11 +5,15 @@
 // created or edited, a connection being approved — and the way back from it.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 
-/** The way back from a detail page: to the Access list, or to the page named by `to`. */
+/**
+ * The way back from a detail page: to the Access list, or to the page named by
+ * `to`. `"access"`, like no `to` at all, names the Access list.
+ */
 export function BackButton({ to = "access", disabled = false, onClick }) {
   return html`<button type="button" class="doc-back access-page-back" disabled=${disabled} onClick=${onClick}>
-    ← Back to ${to}
+    ${!to || to === "access" ? t("access.view.backToAccess") : t("access.flow.header.backTo", { name: to })}
   </button>`;
 }
 

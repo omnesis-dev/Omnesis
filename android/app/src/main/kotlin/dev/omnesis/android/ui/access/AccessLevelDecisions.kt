@@ -21,7 +21,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.dto.*
 
@@ -32,7 +34,7 @@ internal fun AccessPermissionsQuestion(draft: AccessLevelDraft, overview: Access
         ACCESS_CAPABILITIES.forEach { cap ->
             AccessToggleChoice(cap.title, cap.explanation, draft.rule(cap) != null, cap.warning, locked = requiredAnswer && cap == AccessCapability.ANSWER) { update(draft.enabled(cap, it, overview)) }
         }
-        if (requiredAnswer) AccessDetailText("Answer is required by this integration.")
+        if (requiredAnswer) AccessDetailText(stringResource(R.string.access_decision_answer_required))
     }
 }
 
@@ -82,20 +84,21 @@ internal fun AccessDataQuestion(
     fun choose(next: AccessSourceSelectionState) { update(draft.setBoundary(next.boundary(known), capability, authoring)) }
     fun permitted(next: AccessSourceSelectionState) = draft.canSetBoundary(next.boundary(known), capability, authoring)
     Column {
-        if (sources.isEmpty()) AccessNotice("No connected accounts are available. Connect a source before granting data access.")
+        if (sources.isEmpty()) AccessNotice(stringResource(R.string.access_decision_no_accounts))
         else {
-            AccessTextField(query, { query = it }, label = "Search sources", enabled = editing, search = true); AccessGap(8.dp)
+            AccessTextField(query, { query = it }, label = stringResource(R.string.access_decision_search_sources), enabled = editing, search = true); AccessGap(8.dp)
             // The bulk actions reach the accounts the search shows.
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 val all = selection.settingAll(visible, true)
                 val none = selection.settingAll(visible, false)
-                Text("${sources.count { selection.allows(it.id) }} of ${sources.size} allowed", style = AccessType.RowSecondary, color = colors.secondary, modifier = Modifier.weight(1f))
-                AccessTextAction("Allow all", enabled = editing && permitted(all), alignment = Alignment.CenterEnd) { choose(all) }
-                AccessTextAction("Block all", enabled = editing && permitted(none), alignment = Alignment.CenterEnd) { choose(none) }
+                Text(stringResource(R.string.access_decision_allowed_count, sources.count { selection.allows(it.id) }, sources.size), style = AccessType.RowSecondary, color = colors.secondary, modifier = Modifier.weight(1f))
+                AccessTextAction(stringResource(R.string.access_decision_allow_all), enabled = editing && permitted(all), alignment = Alignment.CenterEnd) { choose(all) }
+                AccessTextAction(stringResource(R.string.access_decision_block_all), enabled = editing && permitted(none), alignment = Alignment.CenterEnd) { choose(none) }
             }
             AccessDivider()
-            if (visible.isEmpty()) Text("No sources match this search.", style = AccessType.Subtitle, color = colors.secondary, modifier = Modifier.padding(top = 14.dp))
+            if (visible.isEmpty()) Text(stringResource(R.string.access_decision_no_match), style = AccessType.Subtitle, color = colors.secondary, modifier = Modifier.padding(top = 14.dp))
         }
+        val change = stringResource(R.string.access_action_change)
         visible.forEachIndexed { index, source ->
             val allowed = selection.allows(source.id)
             val policy = rule.scopePolicies.firstOrNull { it.sourceId == source.id }
@@ -105,14 +108,14 @@ internal fun AccessDataQuestion(
             // An account that is no longer connected can be taken out of the level, but not put back in.
             AccessAccountRow(name, accessSourceIcon(source, iconFor), last = index == visible.lastIndex, checked = allowed,
                 enabled = editing && (source.available || allowed) && permitted(next), onToggle = { choose(next) },
-                action = "Change".takeIf { filterable }, actionDescription = "Change ${name.source} for ${capability.title}", onAction = { filter(source, capability) }) {
+                action = change.takeIf { filterable }, actionDescription = stringResource(R.string.access_decision_change_account, name.source, capability.title), onAction = { filter(source, capability) }) {
                 AccountStatus(allowed, policy)
             }
         }
     }
     if (authoring != true && rule.scopePolicies.isNotEmpty()) {
         AccessGap(16.dp)
-        AccessNotice("Saved filters cannot be changed right now. They stay in force. You can still turn off a permission.")
+        AccessNotice(stringResource(R.string.access_decision_filters_locked))
     }
 }
 
@@ -120,7 +123,7 @@ internal fun AccessDataQuestion(
 @Composable
 internal fun AccessAccountList(rule: AccessGrantRule, overview: AccessOverview, iconFor: (String) -> SourceIconModel, nameFor: (String) -> String?) {
     val listed = accountInventory(rule, overview, nameFor).filter { sourceAllowed(rule.sources, it.id) }
-    if (listed.isEmpty()) Text("No accounts selected.", style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
+    if (listed.isEmpty()) Text(stringResource(R.string.access_decision_no_accounts_selected), style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
     Column {
         listed.forEachIndexed { index, source ->
             AccessAccountRow(source.accountName(nameFor), accessSourceIcon(source, iconFor), last = index == listed.lastIndex) {
@@ -187,11 +190,11 @@ internal fun AccessFutureQuestion(draft: AccessLevelDraft, overview: AccessOverv
         val value = AccessSourceSelectionState.from(rule.sources, known)
         fun set(allowed: Boolean) { if (allowed != value.futureSourcesAllowed) update(draft.setBoundary(value.setFutureSourcesAllowed(allowed, known).boundary(known), cap, overview.sourceFilters?.enabled)) }
         if (index > 0) AccessGap(AccessUi.SectionGap)
-        AccessSectionHeading(if (linked) "Answer and Direct" else cap.title)
+        AccessSectionHeading(if (linked) stringResource(R.string.access_decision_answer_and_direct) else cap.title)
         AccessGap(AccessUi.HeadingGap)
         AccessOptions {
-            AccessChoice("Keep new sources blocked", "I will allow each new source when I am ready.", !value.futureSourcesAllowed) { set(false) }
-            AccessChoice("Allow new sources automatically", "New sources will be included without another approval.", value.futureSourcesAllowed) { set(true) }
+            AccessChoice(stringResource(R.string.access_decision_future_blocked), stringResource(R.string.access_decision_future_blocked_detail), !value.futureSourcesAllowed) { set(false) }
+            AccessChoice(stringResource(R.string.access_decision_future_allowed), stringResource(R.string.access_decision_future_allowed_detail), value.futureSourcesAllowed) { set(true) }
         }
     }
 }
@@ -203,19 +206,19 @@ internal fun AccessReleaseQuestion(draft: AccessLevelDraft, overview: AccessOver
     val reviewed = draft.requireAnswerPolicySelection || answer.release?.mode == AccessAnswerReleaseMode.REVIEWED
     val chosen = answer.release?.policyFamilyId?.takeIf { answer.release?.mode == AccessAnswerReleaseMode.REVIEWED && !draft.requireAnswerPolicySelection }
     AccessOptions {
-        AccessChoice("Review answers with a privacy policy", "The selected privacy policy reviews each answer before it is released.", reviewed) {
+        AccessChoice(stringResource(R.string.access_decision_release_reviewed), stringResource(R.string.access_decision_release_reviewed_detail), reviewed) {
             if (!reviewed) {
                 val family = overview.startingPolicyId
                 update(if (family == null) draft.copy(requireAnswerPolicySelection = true) else draft.setRule(answer.copy(release = AccessAnswerRelease.reviewed(family))).copy(requireAnswerPolicySelection = false))
             }
         }
         if (reviewed) {
-            if (overview.policyFamilies.isEmpty()) AccessNotice("No published privacy policy is available. Publish one in Privacy, then return here. Releasing without privacy review is a separate choice below.")
+            if (overview.policyFamilies.isEmpty()) AccessNotice(stringResource(R.string.access_decision_no_policy))
             else PolicyPicker(overview.policyFamilies, chosen) { family -> update(draft.setRule(answer.copy(release = AccessAnswerRelease.reviewed(family))).copy(requireAnswerPolicySelection = false)) }
-            if (chosen != null && overview.policyFamilies.none { it.id == chosen }) AccessNotice("The saved privacy policy is no longer published. It stays in force until you choose a different release setting.")
-            else if (chosen != null && readPolicy != null) AccessTextAction("Read this policy") { readPolicy(chosen) }
+            if (chosen != null && overview.policyFamilies.none { it.id == chosen }) AccessNotice(stringResource(R.string.access_decision_policy_unpublished))
+            else if (chosen != null && readPolicy != null) AccessTextAction(stringResource(R.string.access_decision_read_policy)) { readPolicy(chosen) }
         }
-        AccessChoice("Release without privacy review", "The agent can only see data from allowed records, but no privacy reviewer checks the answer.", !reviewed) {
+        AccessChoice(stringResource(R.string.access_decision_release_unreviewed), stringResource(R.string.access_decision_release_unreviewed_detail), !reviewed) {
             update(draft.setRule(answer.copy(release = AccessAnswerRelease.unreviewed())).copy(requireAnswerPolicySelection = false))
         }
     }
@@ -232,9 +235,9 @@ internal fun AccessReleaseQuestion(draft: AccessLevelDraft, overview: AccessOver
 private fun AccessWatchesChoice(draft: AccessLevelDraft, update: (AccessLevelDraft) -> Unit) {
     val keeps = draft.watches != AccessWatchApproval.OFF
     val blocked = !keeps && !draft.answerReadsEverySource
-    AccessSectionHeading("Watches", Modifier.padding(top = 24.dp))
+    AccessSectionHeading(stringResource(R.string.access_decision_watches), Modifier.padding(top = 24.dp))
     AccessOptions {
-        AccessToggleChoice("Let agents keep watches", if (blocked) WATCHES_BLOCKED_DETAIL else WATCHES_DETAIL, keeps, locked = blocked) {
+        AccessToggleChoice(stringResource(R.string.access_decision_watches_toggle), if (blocked) WATCHES_BLOCKED_DETAIL else WATCHES_DETAIL, keeps, locked = blocked) {
             update(draft.withWatches(if (it) AccessWatchApproval.POLICY else AccessWatchApproval.OFF))
         }
         if (keeps) WATCH_APPROVAL_OPTIONS.forEach { option ->
@@ -250,12 +253,13 @@ private fun PolicyPicker(families: List<AccessPolicyFamilySummary>, chosen: Stri
     val editing = LocalAccessEditingEnabled.current
     var open by remember { mutableStateOf(false) }
     val name = families.firstOrNull { it.id == chosen }?.name
+    val description = stringResource(R.string.access_decision_policy_field, name ?: stringResource(R.string.access_decision_policy_none))
     Box {
         Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface)
-            .clickable(enabled = editing, role = Role.DropdownList, onClickLabel = "Choose a privacy policy") { open = true }
-            .padding(horizontal = 16.dp).semantics { contentDescription = "Privacy policy: ${name ?: "none chosen"}" },
+            .clickable(enabled = editing, role = Role.DropdownList, onClickLabel = stringResource(R.string.access_decision_policy_choose_label)) { open = true }
+            .padding(horizontal = 16.dp).semantics { contentDescription = description },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(name ?: "Choose a policy", style = AccessType.RowTitle.copy(fontWeight = FontWeight.Normal), color = if (name != null) colors.primary else colors.muted,
+            Text(name ?: stringResource(R.string.access_decision_policy_placeholder), style = AccessType.RowTitle.copy(fontWeight = FontWeight.Normal), color = if (name != null) colors.primary else colors.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(22.dp))
         }

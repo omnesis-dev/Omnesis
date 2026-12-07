@@ -28,12 +28,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
 class DocumentOwnerDetailsTest {
+    private companion object {
+        const val WHO_CAN_READ = "Who can read this?"
+        val ENGLISH_WORDS = FilterLineWords(none = "None", notRecorded = "Not recorded", sourceVersion = "Source version")
+    }
+
     @get:Rule val compose = createComposeRule()
 
     @Test fun eachFieldIsNamedForHowManyItemsItHoldsThenTheSourceVersion() {
         assertEquals(
             listOf(FilterDetailLine("Chat", "Workshop planning"), FilterDetailLine("People", "Maya Reeves, Jamie Lopez"), FilterDetailLine("Source version", "1")),
-            DocumentFixtures.filterDetails.lines(),
+            DocumentFixtures.filterDetails.lines(ENGLISH_WORDS),
         )
     }
 
@@ -47,12 +52,12 @@ class DocumentOwnerDetailsTest {
                 items = listOf(DocumentFilterItem("5201", "5201", listed = false))),
         ))
         assertEquals(listOf(
-            FilterDetailLine("Labels", NO_FILTER_ITEMS),
+            FilterDetailLine("Labels", "None"),
             FilterDetailLine("Folders", "Written before this source recorded its folders. Resync the source to add them."),
             FilterDetailLine("Project folders", "Not recorded"),
             FilterDetailLine("Repository", "5201"),
             FilterDetailLine("Source version", "0"),
-        ), details.lines())
+        ), details.lines(ENGLISH_WORDS))
     }
 
     @Test fun theOwnersDetailsListTheFilterDetailsAndLeadToWhoCanReadIt() {
@@ -62,18 +67,18 @@ class DocumentOwnerDetailsTest {
         } } }
         compose.onNodeWithText("Maya Reeves, Jamie Lopez").performScrollTo().assertExists()
         compose.onNodeWithText("Source version").performScrollTo().assertExists()
-        compose.onNodeWithText(WHO_CAN_READ_TITLE).performClick()
+        compose.onNodeWithText(WHO_CAN_READ).performClick()
         assertEquals(1, opened)
     }
 
     @Test fun aSourceNoFilterCanUseShowsNoFilterDetailsButStillLeadsToWhoCanReadIt() {
         val bundle = DocumentFixtures.bundle(SourceIconModel(fallbackInitial = "W"))
         val noFields = bundle.copy(filterDetails = DocumentFixtures.filterDetails.copy(fields = emptyList()))
-        assertEquals(emptyList<FilterDetailLine>(), noFields.filterDetails?.lines())
+        assertEquals(emptyList<FilterDetailLine>(), noFields.filterDetails?.lines(ENGLISH_WORDS))
         compose.setContent { CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme {
             InspectorContent(noFields, onDone = {}, onOpenAccess = {})
         } } }
-        compose.onNodeWithText(WHO_CAN_READ_TITLE).assertExists()
+        compose.onNodeWithText(WHO_CAN_READ).assertExists()
         compose.onNodeWithText("Filter details", substring = true, ignoreCase = true).assertDoesNotExist()
         compose.onNodeWithText("Source version").assertDoesNotExist()
     }
@@ -82,7 +87,7 @@ class DocumentOwnerDetailsTest {
         compose.setContent { CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme {
             InspectorContent(DocumentFixtures.bundle(SourceIconModel(fallbackInitial = "W")).copy(owner = false, filterDetails = null), onDone = {})
         } } }
-        compose.onNodeWithText(WHO_CAN_READ_TITLE).assertDoesNotExist()
+        compose.onNodeWithText(WHO_CAN_READ).assertDoesNotExist()
         compose.onNodeWithText("Filter details", substring = true, ignoreCase = true).assertDoesNotExist()
     }
 
@@ -90,7 +95,7 @@ class DocumentOwnerDetailsTest {
         compose.setContent { CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme {
             DocumentAccessContent(Loadable.Content(DocumentFixtures.audit), iconFor = { SourceIconModel(fallbackInitial = "W") }, onBack = {}, onRetry = {})
         } } }
-        compose.onNodeWithText(WHO_CAN_READ_TITLE).assertExists()
+        compose.onNodeWithText(WHO_CAN_READ).assertExists()
         compose.onNodeWithText("Workshop planning — 14 March").assertExists()
         compose.onNodeWithText("WhatsApp · +1 (555) 010-0123").assertExists()
         listOf("Family helper", "Notes capture", "Research assistant").forEach { compose.onNodeWithText(it).performScrollTo().assertExists() }

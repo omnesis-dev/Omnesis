@@ -125,17 +125,17 @@ struct SourceFilterEditorView: View {
     }
 
     private var title: String {
-        if !writable { return "Saved source filter" }
-        if disconnected { return "Review this filter" }
+        if !writable { return String(localized: "Saved source filter") }
+        if disconnected { return String(localized: "Review this filter") }
         switch step {
-        case .mode: return "What should be shared?"
+        case .mode: return String(localized: "What should be shared?")
         case .matches: return Self.selectedFiltersHeading
-        case .review: return "Review this filter"
+        case .review: return String(localized: "Review this filter")
         }
     }
 
-    private static let selectedFiltersHeading = "Selected filters"
-    private static let applyTitle = "Apply filter"
+    private static let selectedFiltersHeading = String(localized: "Selected filters")
+    private static let applyTitle = String(localized: "Apply filter")
 
     /// The counts of the filter as it stands, once the gateway has worked them out.
     private var currentPreview: ScopePreview? {
@@ -150,21 +150,21 @@ struct SourceFilterEditorView: View {
 
     var body: some View {
         AccessFrame {
-            AccessTopBar(title: "\(accessCapabilityName(capability)) filter") {
+            AccessTopBar(title: String(localized: "\(accessCapabilityName(capability)) filter")) {
                 if !writable {
-                    AccessBarButton("Close") { dismiss() }
+                    AccessBarButton(String(localized: "Close")) { dismiss() }
                 } else if step == .mode || disconnected {
-                    AccessBarButton("Cancel") { leave() }
+                    AccessBarButton(String(localized: "Cancel")) { leave() }
                 } else {
-                    AccessBarButton("Back") { back() }
+                    AccessBarButton(String(localized: "Back")) { back() }
                 }
             } trailing: {
-                if writable, step != .mode, !disconnected { AccessBarButton("Cancel") { leave() } }
+                if writable, step != .mode, !disconnected { AccessBarButton(String(localized: "Cancel")) { leave() } }
             }
         } content: {
             if showsPicker, editor == nil, let editorError {
                 AccessScroll {
-                    AccessHeader(title: "Choose matching content") { AccessAccountLine(source: source) }
+                    AccessHeader(title: String(localized: "Choose matching content")) { AccessAccountLine(source: source) }
                     GatewayErrorView(context: "load this account's filters", error: editorError, onRetry: { editorGeneration += 1 })
                 }
             } else if showsPicker {
@@ -186,8 +186,9 @@ struct SourceFilterEditorView: View {
                     AccessHeader(title: title) { AccessAccountLine(source: source) }
                     if !writable {
                         Text(authoringEnabled
-                            ? "This filter uses settings this editor cannot change. It stays in force as saved."
-                            : "Source filter editing requires experimental mode. This saved filter stays in force and is shown here.")
+                            ? String(localized: "This filter uses settings this editor cannot change. It stays in force as saved.")
+                            : (String(localized: "Source filter editing requires experimental mode.") + " "
+                            + String(localized: "This saved filter stays in force and is shown here.")))
                             .accessText(.rowSecondary, color: AccessUI.secondary)
                             .padding(.bottom, 16)
                         reviewContent
@@ -298,10 +299,10 @@ struct SourceFilterEditorView: View {
     }
 
     private var primaryTitle: String {
-        if managing { return "Done" }
+        if managing { return String(localized: "Done") }
         switch step {
-        case .mode: return mode == .all ? "Done" : "Continue"
-        case .matches: return "Review filter"
+        case .mode: return mode == .all ? String(localized: "Done") : String(localized: "Continue")
+        case .matches: return String(localized: "Review filter")
         case .review: return Self.applyTitle
         }
     }
@@ -326,20 +327,22 @@ struct SourceFilterEditorView: View {
 
     @ViewBuilder private var modeOptions: some View {
         VStack(spacing: AccessUI.cardGap) {
-            modeOption(.all, title: "All content", detail: "Allow all content from this account.")
+            modeOption(.all, title: String(localized: "All content"), detail: String(localized: "Allow all content from this account."))
             modeOption(
                 .only,
-                title: "Only matching content",
-                detail: "Continue to select filters that define which content gets shared."
+                title: String(localized: "Only matching content"),
+                detail: String(localized: "Continue to select filters that define which content gets shared.")
             )
             modeOption(
                 .except,
-                title: "Everything except matching content",
-                detail: "Continue to select filters that define which content never gets shared."
+                title: String(localized: "Everything except matching content"),
+                detail: String(localized: "Continue to select filters that define which content never gets shared.")
             )
         }
         if initialPolicy != nil, mode == .all {
-            Text("This removes the saved filter for this account.").accessText(.rowSecondary, color: AccessUI.secondary).padding(.top, 12)
+            Text(String(localized: "This removes the saved filter for this account."))
+                .accessText(.rowSecondary, color: AccessUI.secondary)
+                .padding(.top, 12)
         }
     }
 
@@ -377,7 +380,9 @@ struct SourceFilterEditorView: View {
     }
 
     @ViewBuilder private func selectedRows(removable: Bool) -> some View {
-        if refs.isEmpty { Text("No filters selected").accessText(.rowSecondary, color: AccessUI.secondary).padding(.vertical, 8) }
+        if refs.isEmpty {
+            Text(String(localized: "No filters selected")).accessText(.rowSecondary, color: AccessUI.secondary).padding(.vertical, 8)
+        }
         ForEach(Array(refs.enumerated()), id: \.offset) { index, ref in
             selectedRow(index, ref: ref, removable: removable && writable, last: index == refs.count - 1)
         }
@@ -390,7 +395,7 @@ struct SourceFilterEditorView: View {
         // The first row brings its own padding; without it the rows would start that much further under the heading.
         VStack(spacing: 0) { selectedRows(removable: false) }.padding(.top, -AccessUI.rowPadding)
         AccessProblemText(text: policy.withinLimits ? nil : scopeFilterLimitMessage)
-        AccessSectionHeading("Result")
+        AccessSectionHeading(String(localized: "Result"))
         result
     }
 
@@ -417,7 +422,7 @@ struct SourceFilterEditorView: View {
         ) {
             if removable {
                 Button { policy.rules[0].match.remove(at: index) } label: {
-                    Text("Remove").accessText(.rowTitle, color: Theme.danger).fontWeight(.regular).frame(minHeight: 28)
+                    Text(String(localized: "Remove")).accessText(.rowTitle, color: Theme.danger).fontWeight(.regular).frame(minHeight: 28)
                 }.buttonStyle(.plain)
             }
         }

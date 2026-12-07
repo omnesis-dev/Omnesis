@@ -349,7 +349,11 @@ struct AccessChangeButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text("Change").accessText(.rowTitle, color: Theme.accent).fontWeight(.regular).frame(minHeight: 28).contentShape(.rect)
+            Text(String(localized: "Change"))
+                .accessText(.rowTitle, color: Theme.accent)
+                .fontWeight(.regular)
+                .frame(minHeight: 28)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -412,7 +416,7 @@ struct AccessSearchField: View {
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(AccessUI.secondary).frame(minWidth: 32, minHeight: 44)
-                }.buttonStyle(.plain).accessibilityLabel("Clear search")
+                }.buttonStyle(.plain).accessibilityLabel(String(localized: "Clear search"))
             }
         }
         .modifier(AccessFieldChrome())
@@ -428,8 +432,8 @@ struct AccessSearchField: View {
             AccessHeader(caption: "Research assistant", title: "What should this access level be called?", subtitle: "One grey line.")
             TextField("", text: .constant("Research assistant")).modifier(AccessFieldChrome())
             AccessSectionHeading("Rows")
-            AccessRow { Text("Permissions").accessText(.rowTitle) }
-            AccessRow(last: true) { Text("New sources").accessText(.rowTitle) }
+            AccessRow { Text(verbatim: "Permissions").accessText(.rowTitle) }
+            AccessRow(last: true) { Text(verbatim: "New sources").accessText(.rowTitle) }
             AccessSearchField(prompt: "Search sources", text: .constant(""))
         }
     } footer: {

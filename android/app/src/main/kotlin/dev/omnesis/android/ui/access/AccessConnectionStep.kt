@@ -8,7 +8,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.AccessAuthorizationRequest
 import dev.omnesis.android.transport.dto.AccessOverview
 
@@ -46,9 +48,6 @@ private fun StepSection(title: String, explanation: String) {
     AccessGap(AccessUi.HeadingGap)
 }
 
-/** What marks the level or connection the gateway suggests for this agent. */
-private const val SUGGESTED_TAG = "Suggested"
-
 @Composable
 private fun ChooseAccessLevel(
     request: AccessAuthorizationRequest,
@@ -61,31 +60,33 @@ private fun ChooseAccessLevel(
     set: (AccessConnectionChoice) -> Unit,
 ) {
     val suggested = choice.suggestedLevel(overview)
+    // What marks the level the gateway suggests for this agent.
+    val suggestedTag = stringResource(R.string.access_connect_suggested)
     Column {
-        AccessSectionHeading("Connection name")
+        AccessSectionHeading(stringResource(R.string.access_connect_name_heading))
         AccessGap(AccessUi.HeadingGap)
-        AccessNameField(choice.name, "Connection name", choice.nameError) { set(choice.copy(name = it)) }
+        AccessNameField(choice.name, stringResource(R.string.access_connect_name_heading), choice.nameError) { set(choice.copy(name = it)) }
         AccessGap(AccessUi.SectionGap)
-        StepSection("Access level", "Connections that use the same access level share its permissions.")
+        StepSection(stringResource(R.string.access_connect_level_heading), stringResource(R.string.access_connect_level_explanation))
         AccessOptions {
             choice.orderedLevels(overview).forEach { level ->
                 val isSuggested = level.id == suggested?.id
                 // A level that cannot serve this request cannot be picked, and says why.
                 val unavailable = unavailableReason(level.rules, request)
-                AccessChoice(level.name, null, choice.levelId == level.id, enabled = unavailable == null, tag = SUGGESTED_TAG.takeIf { isSuggested }, extra = {
+                AccessChoice(level.name, null, choice.levelId == level.id, enabled = unavailable == null, tag = suggestedTag.takeIf { isSuggested }, extra = {
                     AccessCapabilityPills(AccessCapabilityHoldings.of(level.rules), Modifier.alpha(if (unavailable == null) 1f else .55f))
-                    AccessDetailText(connectionCountLabel(level.connectionCount), enabled = unavailable == null)
-                    if (isSuggested) choice.proposal.match?.let { AccessDetailText("${it.connectionName} uses this access level.", enabled = unavailable == null) }
+                    AccessDetailText(connectionCountText(level.connectionCount), enabled = unavailable == null)
+                    if (isSuggested) choice.proposal.match?.let { AccessDetailText(stringResource(R.string.access_connect_level_used_by, it.connectionName), enabled = unavailable == null) }
                     unavailable?.let { AccessDetailText(it) }
                 }) { set(choice.copy(levelId = level.id)) }
             }
-            AccessChoice(NEW_ACCESS_LEVEL_LABEL, null, choice.levelId == null) { set(choice.copy(levelId = null)) }
+            AccessChoice(stringResource(R.string.access_level_new), null, choice.levelId == null) { set(choice.copy(levelId = null)) }
             // The new level is named as the level editor names one, under the option that creates it.
             if (choice.levelId == null) AccessNameField(form.level, overview, { update(form.copy(level = it)) }, taken = levelNameTaken)
         }
         if (liveConnections(overview, nowMillis).isNotEmpty()) {
             AccessGap(AccessUi.HeadingGap)
-            AccessTextAction("Signing in again? Replace a connection", wrapping = true) { set(choice.copy(replacing = true)) }
+            AccessTextAction(stringResource(R.string.access_connect_switch_to_replace), wrapping = true) { set(choice.copy(replacing = true)) }
         }
     }
 }
@@ -99,21 +100,23 @@ private fun ReplaceConnection(
     set: (AccessConnectionChoice) -> Unit,
 ) {
     val suggestedId = choice.suggestedConnection(overview, nowMillis)?.id
+    // What marks the connection the gateway suggests replacing.
+    val suggestedTag = stringResource(R.string.access_connect_suggested)
     Column {
-        StepSection("Replace a connection", "The new sign-in takes over the chosen connection’s name and access level. Its old sign-in stops working.")
+        StepSection(stringResource(R.string.access_connect_replace_heading), stringResource(R.string.access_connect_replace_explanation))
         AccessOptions {
             liveConnections(overview, nowMillis).forEach { target ->
                 val isSuggested = target.id == suggestedId
                 val unavailable = unavailableReason(target.grant.rules, request)
-                AccessChoice(target.name, null, choice.connectionId == target.id, enabled = unavailable == null, tag = SUGGESTED_TAG.takeIf { isSuggested }, extra = {
-                    overview.levels.firstOrNull { it.id == target.grant.levelId }?.let { AccessDetailText(connectionLevelLabel(it.name), enabled = unavailable == null) }
+                AccessChoice(target.name, null, choice.connectionId == target.id, enabled = unavailable == null, tag = suggestedTag.takeIf { isSuggested }, extra = {
+                    overview.levels.firstOrNull { it.id == target.grant.levelId }?.let { AccessDetailText(stringResource(R.string.access_connect_level_line, it.name), enabled = unavailable == null) }
                     AccessDetailText(lastUsedLabel(target.lastUsedAt, nowMillis), enabled = unavailable == null)
-                    if (isSuggested) AccessDetailText("Already connected on this device.", enabled = unavailable == null)
+                    if (isSuggested) AccessDetailText(stringResource(R.string.access_connect_already_on_device), enabled = unavailable == null)
                     unavailable?.let { AccessDetailText(it) }
                 }) { set(choice.copy(connectionId = target.id)) }
             }
         }
         AccessGap(AccessUi.HeadingGap)
-        AccessTextAction("Connect as a new connection instead", wrapping = true) { set(choice.copy(replacing = false)) }
+        AccessTextAction(stringResource(R.string.access_connect_switch_to_new), wrapping = true) { set(choice.copy(replacing = false)) }
     }
 }

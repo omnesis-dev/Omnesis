@@ -9,6 +9,7 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getDocumentAccess } from "../api.js";
+import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { sourceIcon } from "../lib/format.js";
 import { CapabilityPill } from "../components/access-pills.js";
@@ -21,7 +22,7 @@ function VerdictMark({ readable }) {
     <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       ${readable ? html`<path d="M3 8.5l3.2 3L13 4.5" />` : html`<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />`}
     </svg>
-    ${readable ? "Can read" : "Can’t read"}
+    ${readable ? t("filters.docAccess.canRead") : t("filters.docAccess.cannotRead")}
   </span>`;
 }
 
@@ -29,7 +30,7 @@ function VerdictMark({ readable }) {
 function Agent({ agent }) {
   return html`<li class="doc-access-agent">
     <span>${agent.name}</span>
-    ${agent.kind === "device" ? html`<span class="portal-pill">Integration</span>` : null}
+    ${agent.kind === "device" ? html`<span class="portal-pill">${t("filters.docAccess.integration")}</span>` : null}
   </li>`;
 }
 
@@ -44,10 +45,10 @@ function LevelVerdicts({ level }) {
     <header>
       <h2 id=${headingId}>${level.name}</h2>
       ${level.agents?.length
-        ? html`<ul class="doc-access-agents" aria-label=${`Agents using ${level.name}`}>
+        ? html`<ul class="doc-access-agents" aria-label=${t("filters.docAccess.agentsUsing", { level: level.name })}>
             ${level.agents.map((agent) => html`<${Agent} key=${agent.id} agent=${agent} />`)}
           </ul>`
-        : html`<p class="access-level-empty">No connections</p>`}
+        : html`<p class="access-level-empty">${t("filters.docAccess.noConnections")}</p>`}
     </header>
     <dl class="doc-access-verdicts">
       ${VERDICTS.map((capability) => {
@@ -79,7 +80,7 @@ export function DocumentAccessReport({ audit, documentId }) {
           event.preventDefault();
           navigate(`/portal/doc/${encodeURIComponent(documentId)}`);
         }}
-      >${audit.title || "Untitled"}</a>
+      >${audit.title || t("filters.docAccess.untitled")}</a>
       <span class="doc-access-source">
         <span class="doc-access-source-icon" aria-hidden="true">${sourceIcon(audit.sourceId)}</span>
         ${[audit.sourceName, audit.accountLabel].filter(Boolean).join(" · ")}
@@ -93,7 +94,7 @@ export function DocumentAccessReport({ audit, documentId }) {
       ? html`<div class="doc-access-levels">
           ${audit.levels.map((level) => html`<${LevelVerdicts} key=${level.id} level=${level} />`)}
         </div>`
-      : html`<p class="doc-access-empty">There are no access levels, so no agent can read this document.</p>`}
+      : html`<p class="doc-access-empty">${t("filters.docAccess.noLevels")}</p>`}
   `;
 }
 
@@ -114,7 +115,7 @@ export function DocumentAccessView({ id }) {
           loading: false,
           audit: null,
           missing: error?.status === 404,
-          error: error?.serverMessage || "This page could not be loaded.",
+          error: error?.serverMessage || t("filters.docAccess.loadError"),
         });
       });
     return () => controller.abort();
@@ -129,20 +130,20 @@ export function DocumentAccessView({ id }) {
           event.preventDefault();
           navigate(back);
         }}
-        >← Back to document</a
+        >${t("filters.docAccess.back")}</a
       >
     </div>
     <div class="doc-access-page">
-      <h1 class="doc-access-title">Who can read this?</h1>
+      <h1 class="doc-access-title">${t("filters.docAccess.title")}</h1>
       ${state.loading
-        ? html`<p class="doc-access-loading" role="status"><span class="spinner"></span>Checking each access level…</p>`
+        ? html`<p class="doc-access-loading" role="status"><span class="spinner"></span>${t("filters.docAccess.checking")}</p>`
         : state.missing
-          ? html`<p class="doc-access-empty" role="alert">This document no longer exists.</p>`
+          ? html`<p class="doc-access-empty" role="alert">${t("filters.docAccess.gone")}</p>`
           : state.error
             ? html`<div class="doc-access-error" role="alert">
                 <p>${state.error}</p>
                 <button type="button" class="btn-secondary" onClick=${() => setAttempt((value) => value + 1)}>
-                  Try again
+                  ${t("filters.common.tryAgain")}
                 </button>
               </div>`
             : html`<${DocumentAccessReport} audit=${state.audit} documentId=${id} />`}

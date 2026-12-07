@@ -97,10 +97,10 @@ func accessAuthorizationMayBeginDecision(
 }
 
 private enum AccessAuthorizationCopy {
-    static let expired = "This authorization request expired. Start the connection again."
-    static let alreadyCompleted = "This authorization request was already completed."
-    static let phoneUnauthorized = "This phone is no longer authorized. Re-pair it from Settings."
-    static let phoneForbidden = "This phone does not have permission to authorize connections. Re-pair it from Settings."
+    static let expired = String(localized: "This authorization request expired. Start the connection again.")
+    static let alreadyCompleted = String(localized: "This authorization request was already completed.")
+    static let phoneUnauthorized = String(localized: "This phone is no longer authorized. Re-pair it from Settings.")
+    static let phoneForbidden = String(localized: "This phone does not have permission to authorize connections. Re-pair it from Settings.")
 }
 
 func accessAuthorizationDecisionMessage(
@@ -296,13 +296,13 @@ struct AccessCapabilityHoldings: Equatable {
     var spokenSummary: String {
         let allowed = AccessCapability.allCases.filter(holds).map(\.label)
         let withheld = AccessCapability.allCases.filter { !holds($0) }.map(\.label)
-        return [(allowed, "allowed"), (withheld, "not allowed")]
-            .filter { !$0.0.isEmpty }
-            .map { names, state in
-                let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
-                return list + " " + state
-            }
-            .joined(separator: ", ")
+        func list(_ names: [String]) -> String {
+            names.count == 1 ? names[0] : String(localized: "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1])")
+        }
+        var parts: [String] = []
+        if !allowed.isEmpty { parts.append(String(localized: "\(list(allowed)) allowed")) }
+        if !withheld.isEmpty { parts.append(String(localized: "\(list(withheld)) not allowed")) }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -322,21 +322,21 @@ func accessCapabilityHoldings(rules: [AccessGrantRule]) -> AccessCapabilityHoldi
 }
 
 /// Nothing else about a connection means anything until it grants something.
-let accessNoCapabilityMessage = "Choose at least one permission."
+let accessNoCapabilityMessage = String(localized: "Choose at least one permission.")
 
 /// Why Answer cannot keep watches as drawn. A connection learns what a watch
 /// saw only by asking Answer, and a watch's evidence cannot be narrowed to
 /// selected sources, so watches need Answer over every source. The gateway
 /// refuses the same combination.
 let accessWatchesNeedAnswerMessage =
-    "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer."
+    String(localized: "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.")
 
 /// What the watches box says while Answer is narrower than every source.
 let accessWatchesBlockedDetail = accessWatchesNeedAnswerMessage
-    + " Allow every source for Answer, without filters, and allow new sources automatically."
+    + " " + String(localized: "Allow every source for Answer, without filters, and allow new sources automatically.")
 
 /// What the watches box says when it can be checked.
-let accessWatchesDetail = "An agent can ask Omnesis to tell it when something happens."
+let accessWatchesDetail = String(localized: "An agent can ask Omnesis to tell it when something happens.")
 
 /// One way of approving the watches Answer's connections create, as the
 /// choice beneath the watches box offers it.
@@ -351,13 +351,13 @@ struct AccessWatchApprovalOption: Equatable {
 let accessWatchApprovalOptions = [
     AccessWatchApprovalOption(
         value: .policy,
-        title: "Follow the privacy policy",
-        detail: "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you."
+        title: String(localized: "Follow the privacy policy"),
+        detail: String(localized: "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.")
     ),
     AccessWatchApprovalOption(
         value: .ask,
-        title: "Ask me for every watch",
-        detail: "Nothing an agent creates starts watching until you approve it."
+        title: String(localized: "Ask me for every watch"),
+        detail: String(localized: "Nothing an agent creates starts watching until you approve it.")
     ),
 ]
 
@@ -366,8 +366,8 @@ let accessWatchApprovalOptions = [
 func accessWatchesReviewSummary(_ watches: AccessWatchApproval) -> String? {
     switch watches {
     case .off: nil
-    case .policy: "Keeps watches your privacy policy allows."
-    case .ask: "Keeps watches you approve."
+    case .policy: String(localized: "Keeps watches your privacy policy allows.")
+    case .ask: String(localized: "Keeps watches you approve.")
     }
 }
 

@@ -29,7 +29,7 @@ struct AccessAuthorizationConnectionStep: View {
         } else {
             newConnectionSections
         }
-        Text("Going back leaves this request pending until it expires. You can enter the code again.")
+        Text(String(localized: "Going back leaves this request pending until it expires. You can enter the code again."))
             .accessText(.rowSecondary, color: AccessUI.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 16)

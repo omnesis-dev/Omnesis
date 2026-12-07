@@ -279,15 +279,15 @@ extension AccessLevelDraft {
 /// How much of a shared account a filter leaves: "All content", or what the filter does and how many items it names,
 /// "Share matching content · 3 items".
 func accessBoundaryStatus(_ policy: ScopePolicy?) -> String {
-    guard let policy else { return "All content" }
+    guard let policy else { return String(localized: "All content") }
     guard policy.editable else { return AccessAccountStatus.savedFilter }
     let count = policy.rules[0].match.count
     let mode = policy.rules[0].action == "share" ? accessShareMatchingText : accessHideMatchingText
-    return "\(mode) · \(count) \(count == 1 ? "item" : "items")"
+    return mode + " · " + (count == 1 ? String(localized: "1 item") : String(localized: "\(count) items"))
 }
 
-let accessShareMatchingText = "Share matching content"
-let accessHideMatchingText = "Hide matching content"
+let accessShareMatchingText = String(localized: "Share matching content")
+let accessHideMatchingText = String(localized: "Hide matching content")
 
 enum ScopeFilterStep: Equatable { case mode, matches, review }
 
@@ -307,15 +307,17 @@ enum ScopeFilterMode: String, CaseIterable {
 }
 
 /// Shown for a level name another level already has, whether this app or the gateway noticed.
-let accessLevelNameTakenMessage = "An access level already uses this name. Choose another."
+let accessLevelNameTakenMessage = String(localized: "An access level already uses this name. Choose another.")
 
 /// Why a name cannot be given to the level `id`, or nil when it can: it is empty, longer than the gateway accepts, or
 /// the name of another level in `levels`, ignoring case and surrounding spaces as the gateway does. The gateway's own
 /// refusal still backs this up for a level created after the levels were read.
 func accessLevelNameProblem(_ value: String, id: String, levels: [AccessLevelSummary]) -> String? {
     let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
-    if name.isEmpty { return "Enter a name for this access level." }
-    if name.utf16.count > accessConnectionNameMaxLength { return "Use at most \(accessConnectionNameMaxLength) characters." }
+    if name.isEmpty { return String(localized: "Enter a name for this access level.") }
+    if name.utf16.count > accessConnectionNameMaxLength {
+        return String(localized: "Use at most \(accessConnectionNameMaxLength) characters.")
+    }
     if levels
         .contains(where: {
             $0.id != id && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).localizedCaseInsensitiveCompare(name) == .orderedSame
@@ -337,15 +339,15 @@ extension AccessLevelDraft {
         let name = accessCapabilityName(capability)
         let referenced = Set(rule.boundary.sourceIds)
         if referenced.count > accessMaxSourceSelections {
-            return "\(name) can record at most \(accessMaxSourceSelections) source selections."
+            return String(localized: "\(name) can record at most \(accessMaxSourceSelections) source selections.")
         }
         let known = Set(overview.sources.map(\.id))
         let previous = original.rule(capability)?.boundary
         let retained = previous?.mode == rule.boundary.mode ? Set(previous?.sourceIds ?? []) : []
         if !referenced.subtracting(known.union(retained)).isEmpty {
-            return "A saved account is no longer connected. Keep it as it was saved or choose a connected account."
+            return String(localized: "A saved account is no longer connected. Keep it as it was saved or choose a connected account.")
         }
-        let noneShared = "Select at least one source for \(name)."
+        let noneShared = String(localized: "Select at least one source for \(name).")
         // A level that is not saved yet has nothing to keep as it was: it has to read an account that is connected.
         let connected = overview.availableSourceIds
         if expectedRevision == nil,
@@ -584,7 +586,7 @@ extension ScopePolicy {
     }
 }
 
-let scopeFilterEmptySelectionMessage = "Select at least one item."
+let scopeFilterEmptySelectionMessage = String(localized: "Select at least one item.")
 
 enum ScopeRefChange: Equatable { case added, removed, kept }
 
@@ -626,10 +628,10 @@ func scopePreviewCanRetry(_ error: Error) -> Bool {
 /// succeed.
 func scopePreviewFailureMessage(_ error: Error) -> String {
     if case GatewayClient.Error.unauthorized = error {
-        return "Your gateway connection changed. Check your connection, then close and reopen this filter."
+        return String(localized: "Your gateway connection changed. Check your connection, then close and reopen this filter.")
     }
     if case GatewayClient.Error.notFound = error {
-        return "This account is unavailable. Close this filter and return to data selection."
+        return String(localized: "This account is unavailable. Close this filter and return to data selection.")
     }
-    return "Counts could not be loaded."
+    return String(localized: "Counts could not be loaded.")
 }

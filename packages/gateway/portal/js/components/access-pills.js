@@ -7,12 +7,13 @@
 // same.
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 import { CAPABILITIES, capabilityName } from "./grant-builder-state.js";
-import { SAVED_FILTER_LABEL } from "./source-filter-state.js";
+import { savedFilterLabel } from "./source-filter-state.js";
 
 /** "Answer and Direct", "Answer, Direct and Notes": names joined for a sentence. */
-function joined(names) {
-  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+export function joinNames(names) {
+  return names.length > 1 ? t("access.pills.joinLast", { first: names.slice(0, -1).join(", "), last: names.at(-1) }) : names[0];
 }
 
 /** What the pills say, as one sentence: "Answer and Direct allowed, Notes not allowed". */
@@ -22,8 +23,8 @@ export function capabilityPillsLabel(rules) {
   const allowed = names(true),
     withheld = names(false);
   return [
-    allowed.length ? `${joined(allowed)} allowed` : "",
-    withheld.length ? `${joined(withheld)} not allowed` : "",
+    allowed.length ? t("access.pills.allowed", { names: joinNames(allowed) }) : "",
+    withheld.length ? t("access.pills.notAllowed", { names: joinNames(withheld) }) : "",
   ]
     .filter(Boolean)
     .join(", ");
@@ -53,24 +54,23 @@ export function CapabilityPills({ rules }) {
   >`;
 }
 
-/** Each filter mode's pill label and what it does, for its tooltip. */
-const FILTER_MODES = {
-  share: [
-    "Share matching content",
-    "Only content that matches the criteria in the table below will be shared.",
-  ],
-  hide: [
-    "Hide matching content",
-    "All content which does not match the criteria in the table below will be shared.",
-  ],
+/** Each filter mode's pill label and what it does, for its tooltip, read when shown. */
+const FILTER_MODE_KEYS = {
+  share: ["access.pills.shareMatching", "access.pills.shareMatchingTip"],
+  hide: ["access.pills.hideMatching", "access.pills.hideMatchingTip"],
 };
+
+function filterMode(action) {
+  const keys = FILTER_MODE_KEYS[action];
+  return keys ? keys.map((key) => t(key)) : null;
+}
 
 /**
  * The label of a filter rule's action: "Share matching content" or "Hide
  * matching content", and the saved-filter label for an action with no pill.
  */
 export function filterModeLabel(action) {
-  return FILTER_MODES[action]?.[0] ?? SAVED_FILTER_LABEL;
+  return filterMode(action)?.[0] ?? savedFilterLabel();
 }
 
 /**
@@ -79,7 +79,7 @@ export function filterModeLabel(action) {
  * accessible description.
  */
 export function FilterModePill({ action, className = "" }) {
-  const [label, tip] = FILTER_MODES[action] ?? [filterModeLabel(action), undefined];
+  const [label, tip] = filterMode(action) ?? [filterModeLabel(action), undefined];
   return html`<span
     class=${`access-pill is-${action === "hide" ? "hide" : "only"}${className ? ` ${className}` : ""}`}
     title=${tip}

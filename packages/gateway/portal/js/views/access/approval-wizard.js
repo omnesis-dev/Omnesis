@@ -13,11 +13,17 @@
 import { html } from "htm/preact";
 
 import { StepNav } from "../../components/step-nav.js";
+import { t } from "../../lib/i18n.js";
 import { LevelDecision, useDecisionStep } from "./level-decisions.js";
 
 export const CONNECTION_STEP = "connection";
 const REVIEW_STEP = "review";
-const PHASE_LABELS = ["Connection", "Permissions", "Data", "Review"];
+const PHASES = ["connection", "permissions", "data", "review"];
+
+/** A phase chip's label, read when the wizard renders so it follows the language. */
+function phaseLabel(phase) {
+  return t(`access.flow.phase.${PHASES[phase]}`);
+}
 
 /** The chip a step belongs to: every decision after Permissions is Data. */
 function phaseOf(step) {
@@ -88,13 +94,13 @@ export function ApprovalWizard({
   return html`<div class="access-request access-request--page">
     <${StepNav}
       items=${phases.map((candidate) => ({
-        key: PHASE_LABELS[candidate],
-        label: PHASE_LABELS[candidate],
+        key: PHASES[candidate],
+        label: phaseLabel(candidate),
         current: candidate === phase,
         complete: candidate < phase,
       }))}
       disabled=${disabled}
-      onSelect=${(label) => move(steps.find((key) => PHASE_LABELS[phaseOf(key)] === label))}
+      onSelect=${(phaseKey) => move(steps.find((key) => PHASES[phaseOf(key)] === phaseKey))}
     />
 
     <div class="access-wizard-panel">
@@ -110,7 +116,7 @@ export function ApprovalWizard({
           : step === REVIEW_STEP
             ? html`
                 <div class="access-wizard-copy">
-                  <h3 ref=${stepHeadingRef} tabindex="-1">Review access</h3>
+                  <h3 ref=${stepHeadingRef} tabindex="-1">${t("access.flow.approval.reviewHeading")}</h3>
                 </div>
                 ${review}
               `
@@ -141,7 +147,7 @@ export function ApprovalWizard({
     <div class="access-request-actions">
       ${leadAction}
       <span class="access-wizard-nav">
-        ${step !== CONNECTION_STEP && html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${back}>Back</button>`}
+        ${step !== CONNECTION_STEP && html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${back}>${t("access.flow.action.back")}</button>`}
         ${
           step === REVIEW_STEP
             ? finalAction
@@ -151,7 +157,7 @@ export function ApprovalWizard({
                 disabled=${disabled || (step === CONNECTION_STEP && !leadStep.canContinue)}
                 onClick=${next}
               >
-                Continue
+                ${t("access.flow.action.continue")}
               </button>`
         }
       </span>

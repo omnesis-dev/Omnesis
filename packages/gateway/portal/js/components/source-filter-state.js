@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 import { sameScopePolicyIntent } from "./grant-intent.js";
 import { rebindScopePolicy } from "./grant-builder-state.js";
 
 /** What a saved filter the editor cannot express is called, as a status and as a pill. */
-export const SAVED_FILTER_LABEL = "Saved filter";
+export function savedFilterLabel() {
+  return t("filters.state.savedFilter");
+}
 
 export const cloneFilter = (value) => JSON.parse(JSON.stringify(value));
 
@@ -188,17 +192,22 @@ function filterEntryCount(match) {
 }
 
 /** What a saved filter this editor cannot express says, wherever it is shown. */
-export const UNEDITABLE_FILTER_NOTICE =
-  "This filter uses settings this editor cannot change. It stays in force as saved.";
+export function uneditableFilterNotice() {
+  return t("filters.state.uneditable");
+}
 
 /** What a saved filter says while filters cannot be edited on this gateway. */
-export const FILTER_EDITING_OFF_NOTICE =
-  "Source filter editing requires experimental mode. This saved filter stays in force and is shown here.";
+export function filterEditingOffNotice() {
+  return t("filters.state.editingOff");
+}
 
 export function filterDraftError(policy) {
-  if (!editableSourcePolicy(policy)) return UNEDITABLE_FILTER_NOTICE;
-  if (!policy.rules[0].match.length) return "Select at least one item.";
+  if (!editableSourcePolicy(policy)) return uneditableFilterNotice();
+  if (!policy.rules[0].match.length) return t("filters.state.selectOne");
   if (filterEntryCount(policy.rules[0].match) > MAX_FILTER_ENTRIES)
-    return `A filter can include at most ${MAX_FILTER_ENTRIES} items.`;
+    return t("filters.state.tooMany", {
+      count: MAX_FILTER_ENTRIES,
+      n: formatNumber(MAX_FILTER_ENTRIES),
+    });
   return null;
 }

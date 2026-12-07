@@ -19,17 +19,17 @@ extension AccessLevelEditorView {
     @ViewBuilder private var changedDecisions: some View {
         let review = self.review
         let changed = review.changedTitles
-        AccessSectionHeading("Changes", first: true)
+        AccessSectionHeading(String(localized: "Changes"), first: true)
         ForEach(Array(changed.enumerated()), id: \.element) { index, title in
             changedDecision(title, review: review)
             if index < changed.count - 1 { AccessDivider().padding(.vertical, AccessUI.rowPadding) }
         }
         let unchanged = review.unchangedLines
         if !unchanged.isEmpty {
-            AccessSectionHeading("Unchanged")
+            AccessSectionHeading(String(localized: "Unchanged"))
             AccessUnchangedBlock(rows: unchanged)
         }
-        AccessSectionHeading("Affected")
+        AccessSectionHeading(String(localized: "Affected"))
         affected
     }
 
@@ -68,7 +68,7 @@ extension AccessLevelEditorView {
         HStack(alignment: .firstTextBaseline) {
             Text(title).accessText(.rowTitle).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            AccessChangeButton(label: "Change \(title)") { edit(step) }
+            AccessChangeButton(label: String(localized: "Change \(title)")) { edit(step) }
         }
         .padding(.bottom, 10)
     }
@@ -146,7 +146,7 @@ extension AccessLevelEditorView {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Text("No connections use this access level yet.").accessText(.rowSecondary, color: AccessUI.secondary)
+            Text(String(localized: "No connections use this access level yet.")).accessText(.rowSecondary, color: AccessUI.secondary)
         }
     }
 }

@@ -84,18 +84,18 @@ struct AccessUndecidedLines: View {
 
 /// The button that resyncs an account in place so its records carry what a filter needs: "Resync Gmail".
 func sourceFilterResyncTitle(_ sourceName: String) -> String {
-    "Resync " + sourceName
+    String(localized: "Resync \(sourceName)")
 }
 
 /// What shows once the resync is asked for, until the gateway reports it running: "Resyncing Gmail…".
 func sourceFilterResyncStartingText(_ sourceName: String) -> String {
-    "Resyncing \(sourceName)…"
+    String(localized: "Resyncing \(sourceName)…")
 }
 
 /// A spinner and "Loading…", or what is being waited for, while the account's fields, a page of its items or
 /// another page's answer are on their way.
 struct SourceFilterLoadingLine: View {
-    var text = "Loading…"
+    var text = String(localized: "Loading…")
 
     var body: some View {
         HStack(spacing: 10) {
@@ -115,7 +115,7 @@ struct SourceFilterRetryLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(message).accessText(.rowSecondary, color: AccessUI.secondary).fixedSize(horizontal: false, vertical: true)
-            Button(action: retry) { Text("Try again").accessText(.rowTitle, color: Theme.accent).frame(minHeight: 44) }
+            Button(action: retry) { Text(String(localized: "Try again")).accessText(.rowTitle, color: Theme.accent).frame(minHeight: 44) }
                 .buttonStyle(.plain)
         }
     }

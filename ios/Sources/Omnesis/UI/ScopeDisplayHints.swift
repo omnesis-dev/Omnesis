@@ -56,9 +56,9 @@ func scopeLevelNoun(_ field: FilterEditorField?, depth: Int?) -> FilterNoun? {
 /// The source's word for the item an entry names, from the editor's fields: "device" for a whole device, a tree's
 /// word for the item's level when it names its levels, and the field's word otherwise.
 func scopeFieldNoun(_ ref: ScopeRef, fields: [FilterEditorField], depth: Int? = nil) -> String? {
-    if ref.isDevice { return "device" }
+    if ref.isDevice { return String(localized: "device") }
     let field = fields.first { $0.field == ref.editorField }
-    return scopeLevelNoun(field, depth: depth)?.one ?? field?.noun.one ?? (ref.isPerson ? "person" : nil)
+    return scopeLevelNoun(field, depth: depth)?.one ?? field?.noun.one ?? (ref.isPerson ? String(localized: "person") : nil)
 }
 
 /// The names a filter's counts give its items. A gone account's preview names them but counts nothing.
@@ -85,7 +85,8 @@ func scopeItemHints(_ options: ScopeOptions, fields: [FilterEditorField]) -> [Sc
 /// What an item is called when nothing names it: the source's word for its kind, from what named the item or from
 /// the editor's fields (`noun`).
 func scopeSavedItemNoun(_ ref: ScopeRef, hint: ScopeItemHint?, noun: String? = nil) -> String {
-    hint?.noun ?? noun ?? (ref.isPerson ? "person" : ref.isDevice ? "device" : "item")
+    hint?.noun ?? noun
+        ?? (ref.isPerson ? String(localized: "person") : ref.isDevice ? String(localized: "device") : String(localized: "item"))
 }
 
 /// The kind of item an entry names, as a short caption: Label, Folder, Chat, Person.
@@ -103,10 +104,10 @@ func scopeNameUnavailable(_ ref: ScopeRef, hint: ScopeItemHint?) -> Bool {
 }
 
 /// The line under an item whose name cannot be loaded.
-let scopeNameUnavailableNote = "Name unavailable"
+let scopeNameUnavailableNote = String(localized: "Name unavailable")
 
 /// The line under an item the account's list no longer holds.
-let scopeNoLongerListedNote = "No longer in this account"
+let scopeNoLongerListedNote = String(localized: "No longer in this account")
 
 /// The one line under a saved item that says something is wrong with it, the same on every Omnesis app: that the
 /// account's list no longer holds it, or that its name is unavailable. Nil for an item the list holds.
@@ -117,7 +118,7 @@ func scopeItemNote(_ ref: ScopeRef, hint: ScopeItemHint?) -> String? {
 
 func scopeDisplayLabel(_ ref: ScopeRef, hint: ScopeItemHint?) -> String {
     let saved = ref.label ?? ref.identifiers?.map(\.value).joined(separator: ", ")
-        ?? "Saved \(scopeSavedItemNoun(ref, hint: hint)) selection"
+        ?? String(localized: "Saved \(scopeSavedItemNoun(ref, hint: hint)) selection")
     guard let hint else { return saved }
     if hint.missing { return hint.label.isEmpty || hint.label == ref.id ? saved : hint.label }
     return hint.label
@@ -152,21 +153,22 @@ func scopePickerAddressLine(_ ref: ScopeRef) -> String? {
     guard ref.capability == "person", let identifiers = ref.identifiers, !identifiers.isEmpty else { return nil }
     if identifiers.count == 1, identifiers[0].value == ref.label { return nil }
     let shown = identifiers.prefix(3).map(\.value).joined(separator: ", ")
-    return identifiers.count > 3 ? "\(shown) and \(identifiers.count - 3) more" : shown
+    return identifiers.count > 3 ? String(localized: "\(shown) and \(identifiers.count - 3) more") : shown
 }
 
 /// What an empty list of a field's items says: "No labels match this search." or "No folders here."
 func scopePickerEmptyText(_ many: String, searching: Bool) -> String {
-    searching ? "No \(many) match this search." : "No \(many) here."
+    searching ? String(localized: "No \(many) match this search.") : String(localized: "No \(many) here.")
 }
 
 /// What a field's search says it looks through: "Search labels", or for a tree whose levels have their own names,
 /// each of them from the deepest up, "Search repositories and owners".
 func scopeSearchPrompt(_ field: FilterEditorField?) -> String {
-    guard let field else { return "Search people" }
+    guard let field else { return String(localized: "Search people") }
     var names: [String] = []
     for level in (field.levels ?? []).reversed() where !names.contains(level.many) {
         names.append(level.many)
     }
-    return "Search " + (names.count > 1 ? names.joined(separator: " and ") : field.noun.many)
+    let subject = names.count > 1 ? names.dropFirst().reduce(names[0]) { String(localized: "\($0) and \($1)") } : field.noun.many
+    return String(localized: "Search \(subject)")
 }

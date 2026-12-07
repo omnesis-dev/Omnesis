@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 import { sourceIcon } from "../lib/format.js";
 import { sourceAccountOf } from "../lib/source-id.js";
 import { sourceId, sourceLabel } from "./grant-builder-state.js";
@@ -22,7 +23,11 @@ export function SourceAccountHeader({ source }) {
     <span class="compact-source-icon" aria-hidden="true">${sourceInstanceIcon(source, id)}</span>
     <strong>${sourceLabel(source)}</strong>
     <span class="compact-source-account"
-      >${source.available === false ? [account, "no longer connected"].filter(Boolean).join(" · ") : account || "Connected account"}</span
+      >${source.available === false
+        ? account
+          ? t("filters.account.goneWithAccount", { account })
+          : t("filters.account.gone")
+        : account || t("filters.account.connected")}</span
     >
   </span>`;
 }

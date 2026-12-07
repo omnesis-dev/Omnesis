@@ -77,4 +77,300 @@
     <string name="settings_unpair_message">Dovrai scansionare di nuovo il codice di associazione dal gateway per riconnetterti. I dati indicizzati sul gateway non vengono toccati.</string>
     <string name="settings_repair_confirm">Riassocia</string>
     <string name="settings_models_attention_cd">Le capacità del modello richiedono attenzione</string>
+    <!-- Access: actions and states shared by every access screen -->
+    <string name="access_action_back">Indietro</string>
+    <string name="access_action_cancel">Annulla</string>
+    <string name="access_action_change">Modifica</string>
+    <string name="access_action_close">Chiudi</string>
+    <string name="access_action_continue">Continua</string>
+    <string name="access_action_delete">Elimina</string>
+    <string name="access_action_done">Fine</string>
+    <string name="access_action_ok">OK</string>
+    <string name="access_action_try_again">Riprova</string>
+    <string name="access_state_loading">Caricamento…</string>
+    <string name="access_state_saving">Salvataggio…</string>
+    <string name="access_level_new">Nuovo livello di accesso</string>
+    <string name="access_state_deleting">Eliminazione…</string>
+
+    <!-- Access home: the list of access levels -->
+    <string name="access_home_title">Accesso</string>
+    <string name="access_home_empty">Nessun livello di accesso.</string>
+    <string name="access_home_delete_hint">Tieni premuto un livello di accesso per eliminarlo.</string>
+    <string name="access_home_more_actions">Altre azioni</string>
+    <string name="access_home_connect_agent">Collega un agente</string>
+    <string name="access_home_delete_title">Eliminare “%1$s”?</string>
+    <string name="access_home_delete_body">L\'operazione non può essere annullata.</string>
+    <string name="access_home_delete_in_use_title">Questo livello di accesso è ancora in uso</string>
+    <string name="access_home_delete_failed_title">Impossibile eliminare il livello di accesso</string>
+
+    <!-- Access UI: building blocks shared by every access screen -->
+    <string name="access_ui_before">Prima</string>
+    <string name="access_ui_after">Dopo</string>
+    <string name="access_ui_mark_added">Aggiunto</string>
+    <string name="access_ui_mark_removed">Rimosso</string>
+    <string name="access_ui_unchanged">Invariato</string>
+    <!-- How many records a filter item matches; %1$s is the formatted count. -->
+    <plurals name="access_ui_match_count">
+        <item quantity="one">%1$s corrispondente</item>
+        <item quantity="other">%1$s corrispondenti</item>
+    </plurals>
+    <!-- The label under the number of records a filter shares. -->
+    <plurals name="access_ui_stat_shared">
+        <item quantity="one">condiviso</item>
+        <item quantity="other">condivisi</item>
+    </plurals>
+    <!-- The label under the number of records a filter hides. -->
+    <plurals name="access_ui_stat_hidden">
+        <item quantity="one">nascosto</item>
+        <item quantity="other">nascosti</item>
+    </plurals>
+
+    <!-- Access level review: what an edit changes and whom it reaches -->
+    <!-- What a screen reader says for "Change" on a decision; %1$s is the decision, e.g. "name" or "Answer data". -->
+    <string name="access_review_change_description">Modifica %1$s</string>
+    <string name="access_review_changes">Modifiche</string>
+    <string name="access_review_no_changes">Ancora nessuna modifica.</string>
+    <string name="access_review_affected">Interessati</string>
+    <string name="access_review_no_connections">Nessuna connessione usa ancora questo livello di accesso.</string>
+    <string name="access_review_affected_note">Gli agenti connessi ricevono i nuovi permessi al prossimo aggiornamento. Non devono riconnettersi.</string>
+    <string name="access_review_integration_tag">Integrazione</string>
+
+    <!-- Access level decisions: permissions, data, new sources and release -->
+    <string name="access_decision_answer_required">Answer è richiesto da questa integrazione.</string>
+    <string name="access_decision_no_accounts">Nessun account connesso disponibile. Connetti una sorgente prima di concedere l\'accesso ai dati.</string>
+    <string name="access_decision_search_sources">Cerca sorgenti</string>
+    <!-- %1$d accounts allowed out of %2$d. -->
+    <string name="access_decision_allowed_count">%1$d di %2$d consentiti</string>
+    <string name="access_decision_allow_all">Consenti tutto</string>
+    <string name="access_decision_block_all">Blocca tutto</string>
+    <string name="access_decision_no_match">Nessuna sorgente corrisponde a questa ricerca.</string>
+    <!-- What a screen reader says for "Change" on an account; %1$s is the source, %2$s the capability (Answer, Direct). -->
+    <string name="access_decision_change_account">Modifica %1$s per %2$s</string>
+    <string name="access_decision_filters_locked">Al momento i filtri salvati non possono essere modificati. Restano in vigore. Puoi comunque disattivare un permesso.</string>
+    <string name="access_decision_no_accounts_selected">Nessun account selezionato.</string>
+    <string name="access_decision_answer_and_direct">Answer e Direct</string>
+    <string name="access_decision_future_blocked">Mantieni bloccate le nuove sorgenti</string>
+    <string name="access_decision_future_blocked_detail">Consentirò ogni nuova sorgente quando lo deciderò.</string>
+    <string name="access_decision_future_allowed">Consenti automaticamente le nuove sorgenti</string>
+    <string name="access_decision_future_allowed_detail">Le nuove sorgenti verranno incluse senza un’altra approvazione.</string>
+    <string name="access_decision_release_reviewed">Esamina le risposte con una policy sulla privacy</string>
+    <string name="access_decision_release_reviewed_detail">La policy sulla privacy selezionata esamina ogni risposta prima che venga rilasciata.</string>
+    <string name="access_decision_no_policy">Nessuna policy sulla privacy pubblicata disponibile. Pubblicane una in Privacy, poi torna qui. Rilasciare senza revisione della privacy è una scelta separata, più sotto.</string>
+    <string name="access_decision_policy_unpublished">La policy sulla privacy salvata non è più pubblicata. Resta in vigore finché non scegli un\'impostazione di rilascio diversa.</string>
+    <string name="access_decision_read_policy">Leggi questa policy</string>
+    <string name="access_decision_release_unreviewed">Rilascia senza revisione della privacy</string>
+    <string name="access_decision_release_unreviewed_detail">L’agente vede solo i dati dei record consentiti, ma nessun revisore della privacy controlla la risposta.</string>
+    <string name="access_decision_watches">Watch</string>
+    <string name="access_decision_watches_toggle">Consenti agli agenti di mantenere Watch</string>
+    <string name="access_decision_policy_choose_label">Scegli una policy sulla privacy</string>
+    <!-- What a screen reader says for the policy field; %1$s is the policy's name, or access_decision_policy_none. -->
+    <string name="access_decision_policy_field">Policy sulla privacy: %1$s</string>
+    <string name="access_decision_policy_none">nessuno scelto</string>
+    <string name="access_decision_policy_placeholder">Scegli una policy</string>
+
+    <!-- Access level flow: the question each step of the level editor asks -->
+    <string name="access_flow_question_overview">Cosa vuoi modificare?</string>
+    <string name="access_flow_question_name">Come vuoi chiamare questo livello di accesso?</string>
+    <string name="access_flow_question_permissions">Cosa dovrebbe poter fare questa connessione?</string>
+    <string name="access_flow_question_answer_data">Quali sorgenti può usare Answer?</string>
+    <string name="access_flow_question_direct_data">Quali sorgenti può leggere Direct?</string>
+    <string name="access_flow_question_future">E le nuove sorgenti?</string>
+    <string name="access_flow_question_release">Come devono essere rilasciate le risposte?</string>
+    <string name="access_flow_question_review_create">Vuoi creare questo livello di accesso?</string>
+    <string name="access_flow_question_review_edit">Rivedi le modifiche</string>
+    <string name="access_flow_direct_subtitle">Direct permette all’agente di leggere direttamente i record originali consentiti, senza la revisione della privacy di Answer.</string>
+    <!-- Access level flow: what each capability allows -->
+    <string name="access_flow_answer_explanation">Fai domande all’agente Omnesis usando le sorgenti consentite. Una policy sulla privacy può esaminare ogni risposta prima che venga rilasciata.</string>
+    <string name="access_flow_direct_explanation">Cerca e leggi i record originali corrispondenti dalle sorgenti consentite.</string>
+    <string name="access_flow_notes_explanation">Salva note con Racconta a Omnesis. Il nome dell’agente viene registrato con ogni nota. Non concede l’accesso in lettura alle note esistenti.</string>
+    <string name="access_flow_direct_warning">Direct non è protetto da una policy sulla privacy.</string>
+    <!-- Access level flow: whether Direct reuses Answer's sources -->
+    <string name="access_flow_direct_same_as_answer">Usa le stesse sorgenti e gli stessi filtri di Answer</string>
+    <string name="access_flow_direct_own_list">Scegli sorgenti diverse</string>
+    <!-- Access level flow: watches on the release step -->
+    <string name="access_flow_watches_detail">Un agente può chiedere a Omnesis di avvisarlo quando succede qualcosa.</string>
+    <string name="access_flow_watches_blocked_detail">I Watch richiedono Answer su tutte le sorgenti: l’agente scopre cosa ha rilevato un Watch solo chiedendolo ad Answer. Consenti tutte le sorgenti per Answer, senza filtri, e consenti automaticamente le nuove sorgenti.</string>
+    <string name="access_flow_watch_approval_policy">Segui la policy sulla privacy</string>
+    <string name="access_flow_watch_approval_policy_detail">Ogni Watch viene esaminato come una risposta: la policy lo consente, lo rifiuta o chiede a te.</string>
+    <string name="access_flow_watch_approval_ask">Chiedimi per ogni Watch</string>
+    <string name="access_flow_watch_approval_ask_detail">Nulla di ciò che crea un agente inizia a osservare finché non lo approvi.</string>
+    <!-- Access level flow: the name field -->
+    <string name="access_flow_level_name_label">Nome del livello di accesso</string>
+    <!-- Access level editor -->
+    <string name="access_editor_edit_title">Modifica livello di accesso</string>
+    <string name="access_editor_caption_fallback">Livello di accesso</string>
+    <string name="access_editor_review_changes">Rivedi modifiche</string>
+    <string name="access_editor_retry_save">Riprova a salvare</string>
+    <string name="access_editor_create">Crea livello di accesso</string>
+    <string name="access_editor_save_changes">Salva modifiche</string>
+    <string name="access_editor_conflict">Questo livello di accesso è cambiato altrove. Le tue modifiche sono conservate. Carica la versione più recente prima di salvare.</string>
+    <string name="access_editor_conflict_reload">Carica la versione più recente e scarta le mie modifiche</string>
+    <string name="access_editor_restore_answer">Ripristina Answer</string>
+    <string name="access_editor_retry_after_moving">Riprova a salvare dopo aver spostato le integrazioni</string>
+    <string name="access_editor_discard_title">Scartare queste modifiche?</string>
+    <string name="access_editor_discard_body">Il livello di accesso salvato resterà invariato.</string>
+    <string name="access_editor_discard_confirm">Scarta modifiche</string>
+    <string name="access_editor_discard_keep">Continua a modificare</string>
+
+    <!-- Access filter editor: title, steps and choices -->
+    <string name="access_filter_title">Filtro %1$s</string>
+    <string name="access_filter_question_mode">Cosa vuoi condividere?</string>
+    <string name="access_filter_question_review">Rivedi questo filtro</string>
+    <string name="access_filter_question_choose">Scegli i contenuti corrispondenti</string>
+    <string name="access_filter_apply">Applica filtro</string>
+    <string name="access_filter_review">Rivedi filtro</string>
+    <string name="access_filter_mode_all_detail">Consenti tutti i contenuti di questo account.</string>
+    <string name="access_filter_mode_only">Solo i contenuti corrispondenti</string>
+    <string name="access_filter_mode_only_detail">Continua per scegliere i filtri che stabiliscono quali contenuti vengono condivisi.</string>
+    <string name="access_filter_mode_except">Tutto tranne i contenuti corrispondenti</string>
+    <string name="access_filter_mode_except_detail">Continua per scegliere i filtri che stabiliscono quali contenuti non vengono mai condivisi.</string>
+    <string name="access_filter_uneditable">Questo filtro usa impostazioni che questo editor non può modificare. Resta in vigore così come è stato salvato.</string>
+    <string name="access_filter_editing_off">Per modificare i filtri delle sorgenti serve la modalità sperimentale. Questo filtro salvato resta in vigore ed è mostrato qui.</string>
+
+    <!-- Access filter editor: selected items, counts and the result -->
+    <string name="access_filter_selected_title">Filtri selezionati</string>
+    <plurals name="access_filter_selected_count">
+        <item quantity="one">%1$d selezionato</item>
+        <item quantity="other">%1$d selezionati</item>
+    </plurals>
+    <string name="access_filter_view_selected">Mostra selezionati</string>
+    <string name="access_filter_nothing_selected">Nessun elemento selezionato.</string>
+    <string name="access_filter_none_left">Non resta alcun filtro. Applicando, verranno condivisi tutti i contenuti di questo account.</string>
+    <plurals name="access_filter_limit">
+        <item quantity="one">Un filtro può includere al massimo %1$d elemento.</item>
+        <item quantity="other">Un filtro può includere al massimo %1$d elementi.</item>
+    </plurals>
+    <string name="access_filter_remove">Rimuovi</string>
+    <string name="access_filter_remove_item">Rimuovi %1$s</string>
+    <string name="access_filter_result">Risultato</string>
+    <string name="access_filter_counting">Conteggio in corso…</string>
+    <string name="access_filter_counts_unavailable">Impossibile caricare i conteggi.</string>
+    <!-- %1$s is the number of records shared, %2$s the number hidden, both already formatted. -->
+    <string name="access_filter_counts_line">Condivisi: %1$s · Nascosti: %2$s</string>
+
+    <!-- Access filter editor: a saved filter it cannot author, rule by rule -->
+    <string name="access_filter_saved_rules">Regole salvate</string>
+    <string name="access_filter_saved_rule_share">Condividi i record corrispondenti</string>
+    <string name="access_filter_saved_rule_hide">Nascondi i record corrispondenti</string>
+    <!-- %1$s is the rule's stored action, as the gateway names it. -->
+    <string name="access_filter_saved_rule_other">Record corrispondenti: %1$s</string>
+    <!-- %1$s is what the filter does with records no rule matches, as the gateway names it. -->
+    <string name="access_filter_saved_rule_otherwise">Altrimenti: %1$s</string>
+
+    <!-- Access filter picker: choices, folders and fields -->
+    <!-- %1$s is the provider's name for one entry of the field, such as "folder". -->
+    <string name="access_filter_select_this">Seleziona questo elemento (%1$s)</string>
+    <string name="access_filter_select_this_device">Seleziona questo dispositivo</string>
+    <!-- %1$s is the provider's plural name for the field's entries, such as "folders". -->
+    <string name="access_filter_choices_empty">Nessun elemento (%1$s) qui.</string>
+    <string name="access_filter_choices_no_match">Nessun risultato (%1$s) per questa ricerca.</string>
+    <string name="access_filter_load_more">Carica altri</string>
+    <string name="access_filter_open">Apri %1$s</string>
+    <string name="access_filter_location">Posizione</string>
+    <string name="access_filter_location_current">Posizione attuale: %1$s</string>
+    <string name="access_filter_location_go_up">Risali a %1$s</string>
+    <!-- %1$s lists the first three addresses, %2$d is how many more there are. -->
+    <plurals name="access_filter_addresses_and_more">
+        <item quantity="one">%1$s e %2$d altro</item>
+        <item quantity="other">%1$s e altri %2$d</item>
+    </plurals>
+    <string name="access_filter_field_unavailable">Questa versione di Omnesis non può ancora usare questo filtro.</string>
+    <!-- %1$s is the source's name, such as Gmail. -->
+    <string name="access_filter_resync">Risincronizza %1$s</string>
+    <string name="access_filter_resyncing">Risincronizzazione di %1$s…</string>
+    <string name="access_filter_resync_failed">Impossibile avviare la risincronizzazione. Riprova.</string>
+
+    <!-- Access filter picker: adding a typed address -->
+    <string name="access_filter_add_address">Aggiungi un indirizzo</string>
+    <string name="access_filter_add_email">Aggiungi un\'email</string>
+    <string name="access_filter_add_domain">Aggiungi un dominio</string>
+    <string name="access_filter_add_phone">Aggiungi un numero di telefono</string>
+    <string name="access_filter_add_email_domain">Aggiungi un\'email o un dominio</string>
+    <string name="access_filter_add_email_phone">Aggiungi un\'email o un numero di telefono</string>
+    <string name="access_filter_add_domain_phone">Aggiungi un dominio o un numero di telefono</string>
+    <string name="access_filter_add_email_domain_phone">Aggiungi un\'email, un dominio o un numero di telefono</string>
+    <string name="access_filter_address_phone">Numero di telefono</string>
+    <string name="access_filter_address_email">Indirizzo email</string>
+    <string name="access_filter_address_domain">Dominio email</string>
+    <string name="access_filter_address_other">Indirizzo</string>
+    <string name="access_filter_address_add">Aggiungi</string>
+    <string name="access_filter_address_phone_hint">Includi il prefisso internazionale.</string>
+    <string name="access_filter_address_exact_hint">Verrà aggiunta solo questa voce esatta.</string>
+    <string name="access_filter_address_invalid">Inserisci un indirizzo valido.</string>
+    <string name="access_filter_address_already_selected">Questo è già selezionato.</string>
+
+    <!-- Access authorization: approving an agent's connection request -->
+    <string name="access_auth_title_completion">Autorizzazione</string>
+    <string name="access_auth_title_connect">Collega un agente</string>
+    <string name="access_auth_code_heading">Inserisci il codice mostrato dall\'app che vuole connettersi.</string>
+    <string name="access_auth_code_explainer">La notifica non contiene i dettagli della richiesta. Omnesis mostra chi si sta connettendo solo dopo che questo telefono ha verificato il codice.</string>
+    <string name="access_auth_code_label">Codice di autorizzazione</string>
+    <string name="access_auth_client_name_label">Nome del client, dichiarato dal client</string>
+    <!-- A wizard step chip read aloud: the step's name, then its state. -->
+    <string name="access_auth_step_description">%1$s, %2$s</string>
+    <string name="access_auth_step_state_completed">Completato</string>
+    <string name="access_auth_step_state_current">Passaggio attuale</string>
+    <string name="access_auth_step_state_not_started">Non iniziato</string>
+    <string name="access_auth_filters_unavailable">Un nuovo accesso con filtri non è disponibile. Scegli un livello esistente o modifica le capacità consentite.</string>
+    <string name="access_auth_back_note">Tornando indietro la richiesta resta in sospeso fino alla scadenza. Puoi inserire di nuovo il codice.</string>
+    <string name="access_auth_action_deny">Rifiuta</string>
+    <string name="access_auth_action_allow">Consenti l\'accesso</string>
+    <!-- Access authorization: the Review step -->
+    <string name="access_auth_review_title">Rivedi l\'accesso</string>
+    <string name="access_auth_review_row_connection">Connessione</string>
+    <string name="access_auth_review_row_level">Livello di accesso</string>
+    <string name="access_auth_review_row_replaces">Sostituisce</string>
+    <!-- An access level this approval creates. %1$s is the level's name. -->
+    <string name="access_auth_review_new_level">%1$s (nuovo)</string>
+    <!-- %1$s is the name of the connection being replaced. -->
+    <string name="access_auth_review_replaces_value">L\'accesso attuale di %1$s</string>
+    <string name="access_auth_review_footnote">L\'accesso può essere modificato o revocato in seguito da Impostazioni → Accesso nel portale Omnesis.</string>
+    <!-- Access authorization: the privacy policy sheet -->
+    <string name="access_auth_policy_sheet_untitled">Policy sulla privacy</string>
+    <string name="access_auth_policy_sheet_note">Le risposte a questo agente vengono verificate secondo questa policy prima di essere rilasciate.</string>
+    <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
+    <string name="access_auth_completion_approved_title">Accesso concesso</string>
+    <string name="access_auth_completion_denied_title">Richiesta rifiutata</string>
+    <string name="access_auth_completion_approved_named">%1$s può ora completare la connessione.</string>
+    <string name="access_auth_completion_approved_unnamed">L\'app richiedente può ora completare la connessione.</string>
+    <string name="access_auth_completion_denied_named">Nessun accesso è stato concesso a %1$s.</string>
+    <string name="access_auth_completion_denied_unnamed">Nessun accesso è stato concesso all\'app richiedente.</string>
+
+    <!-- Access authorization: the Connection step -->
+    <string name="access_connect_name_heading">Nome connessione</string>
+    <string name="access_connect_level_heading">Livello di accesso</string>
+    <string name="access_connect_level_explanation">Le connessioni che usano lo stesso livello di accesso ne condividono i permessi.</string>
+    <string name="access_connect_suggested">Suggerito</string>
+    <!-- %1$s is the name of a connection already using the suggested level. -->
+    <string name="access_connect_level_used_by">%1$s usa questo livello di accesso.</string>
+    <string name="access_connect_switch_to_replace">Stai accedendo di nuovo? Sostituisci una connessione</string>
+    <string name="access_connect_replace_heading">Sostituisci una connessione</string>
+    <string name="access_connect_replace_explanation">Il nuovo accesso prende il nome e il livello di accesso della connessione scelta. Il vecchio accesso smette di funzionare.</string>
+    <!-- %1$s is an access level's name. -->
+    <string name="access_connect_level_line">Livello di accesso: %1$s</string>
+    <string name="access_connect_already_on_device">Già connesso su questo dispositivo.</string>
+    <string name="access_connect_switch_to_new">Collega invece come nuova connessione</string>
+    <string name="access_connect_count_none">Nessuna connessione</string>
+    <plurals name="access_connect_count">
+        <item quantity="one">%1$d connessione</item>
+        <item quantity="other">%1$d connessioni</item>
+    </plurals>
+    <plurals name="access_connect_shared_level_footnote">
+        <item quantity="one">Usato anche da %1$d altra connessione. Modificare questo livello di accesso in seguito le modifica tutte.</item>
+        <item quantity="other">Usato anche da altre %1$d connessioni. Modificare questo livello di accesso in seguito le modifica tutte.</item>
+    </plurals>
+    <!-- Document: who can read it, and the owner's filter details -->
+    <string name="document_access_title">Chi può leggerlo?</string>
+    <string name="document_access_checking">Verifica di ogni livello di accesso…</string>
+    <string name="document_access_unreadable">Impossibile caricare questa pagina. Riprova.</string>
+    <string name="document_access_no_levels">Non ci sono livelli di accesso, quindi nessun agente può leggere questo documento.</string>
+    <string name="document_access_no_connections">Nessuna connessione</string>
+    <string name="document_access_can_read">Può leggere</string>
+    <string name="document_access_cannot_read">Non può leggere</string>
+    <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
+    <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="document_filter_details_title">Dettagli dei filtri</string>
+    <string name="document_filter_none">Nessuno</string>
+    <string name="document_filter_not_recorded">Non registrato</string>
+    <string name="document_filter_source_version">Versione della sorgente</string>
 </resources>

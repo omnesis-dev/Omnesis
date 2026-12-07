@@ -3,6 +3,8 @@
 
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { t, tRich } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 import { readFilterPreview } from "./source-filter-requests.js";
 import { useScopeLabelGeneration } from "./source-filter-labels.js";
 import { CountingRecords } from "./source-filter-table.js";
@@ -12,10 +14,14 @@ import { filterApiError } from "./source-filter-fields.js";
 const COUNT_POLL_MS = 2000;
 
 /** What a failed count reads, wherever counts are shown. */
-export const COUNTS_UNAVAILABLE = "Counts could not be loaded.";
+export function countsUnavailableMessage() {
+  return t("filters.preview.countsUnavailable");
+}
 
 /** The button that asks again for counts that could not be loaded. */
-export const RETRY_COUNTS_LABEL = "Try again";
+export function retryCountsLabel() {
+  return t("filters.common.tryAgain");
+}
 
 /**
  * The whole-account counts of `policy`. While the gateway is still counting
@@ -52,7 +58,7 @@ export function useSourceFilterPreview(sourceId, policy) {
               identity,
               pending: false,
               data: null,
-              error: filterApiError(error, COUNTS_UNAVAILABLE),
+              error: filterApiError(error, countsUnavailableMessage()),
             });
         });
     return () => controller.abort();
@@ -76,8 +82,8 @@ export function useSourceFilterPreview(sourceId, policy) {
 /** Counts that could not be loaded, with the one way to ask again. */
 export function CountsUnavailable({ onRetry }) {
   return html`<span class="source-filter-count-error" role="status"
-    ><span>${COUNTS_UNAVAILABLE}</span
-    ><button type="button" class="btn-secondary" onClick=${onRetry}>${RETRY_COUNTS_LABEL}</button></span
+    ><span>${countsUnavailableMessage()}</span
+    ><button type="button" class="btn-secondary" onClick=${onRetry}>${retryCountsLabel()}</button></span
   >`;
 }
 
@@ -107,8 +113,10 @@ export function countedPreview(data) {
 
 /** "4 shared  2 hidden": a filter's counts, as the dialog and the level's reviews show them. */
 export function SharedHiddenCounts({ data }) {
-  return html`<span><strong>${data.visible.toLocaleString()}</strong> shared</span
-    ><span><strong>${data.hidden.toLocaleString()}</strong> hidden</span>`;
+  const count = (key, value) =>
+    tRich(key, { count: value, n: html`<strong>${formatNumber(value)}</strong>` });
+  return html`<span>${count("filters.preview.shared", data.visible)}</span
+    ><span>${count("filters.preview.hidden", data.hidden)}</span>`;
 }
 
 /** The result of a draft filter: how much it shares and hides, and what stays hidden regardless. */
@@ -118,7 +126,7 @@ export function FilterPreview({ preview }) {
   if (preview.error) return html`<${CountsUnavailable} onRetry=${preview.retry} />`;
   const data = countedPreview(preview.data);
   if (!data) return null;
-  return html`<section class="source-filter-preview" aria-label="Filter preview">
+  return html`<section class="source-filter-preview" aria-label=${t("filters.preview.ariaLabel")}>
     <div class="source-filter-counts" role="status"><${SharedHiddenCounts} data=${data} /></div>
     <${HiddenRecordLines} data=${data} />
   </section>`;

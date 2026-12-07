@@ -10,13 +10,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.dto.*
 
 /** What "Change" on a decision reads out: "Change name", "Change Answer data". A capability keeps its capital. */
+@Composable
 internal fun changeDescription(title: String): String =
-    "Change " + if (ACCESS_CAPABILITIES.any { title.startsWith(it.title) }) title else title.replaceFirstChar { it.lowercase() }
+    stringResource(R.string.access_review_change_description, if (ACCESS_CAPABILITIES.any { title.startsWith(it.title) }) title else title.replaceFirstChar { it.lowercase() })
 
 /** The level page: every decision of the level with what it holds, each opened by its "Change". */
 @Composable
@@ -24,7 +27,7 @@ internal fun AccessLevelOverview(draft: AccessLevelDraft, overview: AccessOvervi
     val decisions = levelDecisions(draft.name, draft.serializedRules, overview, linked = draft.directLinked)
     Column {
         decisions.forEachIndexed { index, decision ->
-            AccessDecisionRow(decision, last = index == decisions.lastIndex, action = "Change") { change(decision.page) }
+            AccessDecisionRow(decision, last = index == decisions.lastIndex, action = stringResource(R.string.access_action_change)) { change(decision.page) }
         }
     }
 }
@@ -46,14 +49,14 @@ internal fun AccessLevelReview(
         return
     }
     val changes = draft.changes(overview)
-    AccessSectionHeading("Changes")
+    AccessSectionHeading(stringResource(R.string.access_review_changes))
     AccessGap(AccessUi.HeadingGap)
-    if (changes.isEmpty()) Text("No changes yet.", style = AccessType.RowSecondary, color = colors.secondary)
+    if (changes.isEmpty()) Text(stringResource(R.string.access_review_no_changes), style = AccessType.RowSecondary, color = colors.secondary)
     changes.forEachIndexed { index, difference ->
         if (index > 0) { AccessGap(8.dp); AccessDivider(); AccessGap(8.dp) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(difference.title, style = AccessType.RowTitle, color = colors.primary, modifier = Modifier.weight(1f).semantics { heading() })
-            AccessTextAction("Change", enabled = LocalAccessEditingEnabled.current, alignment = Alignment.CenterEnd, description = changeDescription(difference.title)) { change(difference.page) }
+            AccessTextAction(stringResource(R.string.access_action_change), enabled = LocalAccessEditingEnabled.current, alignment = Alignment.CenterEnd, description = changeDescription(difference.title)) { change(difference.page) }
         }
         val capability = difference.page.capability()
         if (capability != null) ChangedAccounts(draft, overview, capability, session, iconFor, nameFor)
@@ -73,26 +76,24 @@ internal fun AccessLevelReview(
     }
 }
 
-/** The line a review closes its "Affected" section with. */
-internal const val AFFECTED_CONNECTIONS_NOTE = "Connected agents receive the new permissions when they refresh. They do not need to reconnect."
-
 /** Who an edit reaches: the connections and integrations on the level, by name. */
 @Composable
 private fun AccessLevelImpact(users: AccessLevelUsers) {
     val colors = AccessUi.colors
-    AccessSectionHeading("Affected")
+    AccessSectionHeading(stringResource(R.string.access_review_affected))
     AccessGap(AccessUi.HeadingGap)
     if (!users.inUse) {
-        Text("No connections use this access level yet.", style = AccessType.RowSecondary, color = colors.secondary)
+        Text(stringResource(R.string.access_review_no_connections), style = AccessType.RowSecondary, color = colors.secondary)
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         users.connections.forEach { AccessConnectionName(it, integration = false) }
-        if (users.connections.isEmpty() && users.connectionCount > 0) Text(connectionCountLabel(users.connectionCount), style = AccessType.RowTitle, color = colors.primary)
+        if (users.connections.isEmpty() && users.connectionCount > 0) Text(connectionCountText(users.connectionCount), style = AccessType.RowTitle, color = colors.primary)
         users.integrations.forEach { AccessConnectionName(it, integration = true) }
     }
     AccessGap(16.dp)
-    Text(AFFECTED_CONNECTIONS_NOTE, style = AccessType.RowSecondary, color = colors.secondary)
+    // The line the section closes with.
+    Text(stringResource(R.string.access_review_affected_note), style = AccessType.RowSecondary, color = colors.secondary)
 }
 
 /** A connection by name; an integration carries its pill. */
@@ -100,7 +101,7 @@ private fun AccessLevelImpact(users: AccessLevelUsers) {
 internal fun AccessConnectionName(name: String, integration: Boolean, modifier: Modifier = Modifier) {
     Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(name, style = AccessType.RowTitle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), color = AccessUi.colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (integration) AccessTag("Integration", AccessUi.colors.secondary)
+        if (integration) AccessTag(stringResource(R.string.access_review_integration_tag), AccessUi.colors.secondary)
     }
 }
 
@@ -168,7 +169,7 @@ internal fun AccessDecisionSummary(rules: List<AccessGrantRule>, overview: Acces
     val decisions = levelDecisions("", rules, overview, linked).drop(1)
     Column {
         decisions.forEachIndexed { index, decision ->
-            AccessDecisionRow(decision, last = index == decisions.lastIndex, action = "Change".takeIf { change != null }) { change?.invoke(decision.page) }
+            AccessDecisionRow(decision, last = index == decisions.lastIndex, action = stringResource(R.string.access_action_change).takeIf { change != null }) { change?.invoke(decision.page) }
         }
     }
 }

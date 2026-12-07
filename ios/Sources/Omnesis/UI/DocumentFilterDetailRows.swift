@@ -19,12 +19,12 @@ func documentFilterDetailRows(_ details: DocumentFilterDetails) -> [DocumentFilt
         let noun = field.state == "present" && field.items.count == 1 ? field.noun.one : field.noun.many
         let key = noun.prefix(1).uppercased() + noun.dropFirst()
         guard field.state == "present" else {
-            return DocumentFilterDetailRow(key: key, value: field.stateText.isEmpty ? "Not recorded" : field.stateText)
+            return DocumentFilterDetailRow(key: key, value: field.stateText.isEmpty ? String(localized: "Not recorded") : field.stateText)
         }
         let value = field.items.map(\.label).joined(separator: ", ")
-        return DocumentFilterDetailRow(key: key, value: value.isEmpty ? "None" : value)
+        return DocumentFilterDetailRow(key: key, value: value.isEmpty ? String(localized: "None") : value)
     }
-    return rows + [DocumentFilterDetailRow(key: "Source version", value: "\(details.sourceVersion)")]
+    return rows + [DocumentFilterDetailRow(key: String(localized: "Source version"), value: "\(details.sourceVersion)")]
 }
 
 /// A timestamp as the document inspector shows it: "14 March 2026, 09:12" in the reader's time zone. A time

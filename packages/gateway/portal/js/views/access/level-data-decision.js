@@ -3,6 +3,8 @@
 
 import { html } from "htm/preact";
 import { useState } from "preact/hooks";
+import { t } from "../../lib/i18n.js";
+import { formatNumber } from "../../lib/locale-format.js";
 import { SourceAccountHeader } from "../../components/source-account-header.js";
 import { SourceFilterEditor } from "../../components/source-filter-editor.js";
 import { sourcePolicy, setSourcePolicy } from "../../components/source-filter-state.js";
@@ -14,7 +16,7 @@ import {
   sourceLabel,
   setSourceAllowed,
   sourceBoundaryBlocksSavedFilter,
-  SAVED_FILTER_SOURCE_MESSAGE,
+  savedFilterSourceMessage,
 } from "../../components/grant-builder-state.js";
 import { levelSourceInventory } from "./level-flow-state.js";
 import { AccountStatusPill } from "./level-review.js";
@@ -57,34 +59,39 @@ export function LevelDataDecision({
   };
   return html`<section
     class="guided-data-decision"
-    aria-label=${`${capabilityName(capability)} source selection`}
+    aria-label=${t("access.flow.data.selectionAria", { capability: capabilityName(capability) })}
   >
     ${
       all.length
         ? html`<label class="guided-source-search"
-              >Find a source<input
+              >${t("access.flow.data.find")}<input
                 type="search"
                 value=${query}
                 onInput=${(event) => setQuery(event.currentTarget.value)}
-                placeholder="Search sources"
+                placeholder=${t("access.grant.searchSources")}
             /></label>
             <div class="guided-source-tools">
               <span
-                >${`${all.filter((source) => isSourceAllowed(rule, sourceId(source))).length} of ${all.length} allowed`}</span
+                >${t("access.flow.data.allowedCount", {
+                  allowed: formatNumber(
+                    all.filter((source) => isSourceAllowed(rule, sourceId(source))).length,
+                  ),
+                  total: formatNumber(all.length),
+                })}</span
               ><button
                 type="button"
                 class="btn-secondary"
                 disabled=${disabled || blocked(setVisible(true))}
                 onClick=${() => onChange(setVisible(true))}
               >
-                Allow all</button
+                ${t("access.grant.allowAll")}</button
               ><button
                 type="button"
                 class="btn-secondary"
                 disabled=${disabled || blocked(setVisible(false))}
                 onClick=${() => onChange(setVisible(false))}
               >
-                Block all
+                ${t("access.grant.blockAll")}
               </button>
             </div>`
         : null
@@ -102,7 +109,9 @@ export function LevelDataDecision({
               type="checkbox"
               checked=${allowed}
               disabled=${disabled || locked}
-              aria-label=${`Share ${sourceLabel(source)} ${sourceAccountOf(id) || "account"}`}
+              aria-label=${sourceAccountOf(id)
+                ? t("access.flow.data.shareAccountAria", { source: sourceLabel(source), account: sourceAccountOf(id) })
+                : t("access.flow.data.shareSourceAria", { source: sourceLabel(source) })}
               onChange=${() => onChange(candidate)}
             /><${SourceAccountHeader}
               source=${source}
@@ -112,13 +121,13 @@ export function LevelDataDecision({
             <${AccountStatusPill}
               rule=${rule}
               source=${source}
-            />${(allowed && enabled && source.filterable) || policy ? html`<button type="button" class="btn-secondary" disabled=${disabled} aria-label=${`${enabled ? "Change" : "View"} ${sourceLabel(source)} content`} onClick=${() => setEditing(source)}>${enabled ? "Change" : "View"}</button>` : null}
+            />${(allowed && enabled && source.filterable) || policy ? html`<button type="button" class="btn-secondary" disabled=${disabled} aria-label=${t(enabled ? "access.flow.data.changeContentAria" : "access.flow.data.viewContentAria", { source: sourceLabel(source) })} onClick=${() => setEditing(source)}>${enabled ? t("access.flow.action.change") : t("access.flow.data.view")}</button>` : null}
           </div>
-          ${locked ? html`<p class="source-filter-notice">${SAVED_FILTER_SOURCE_MESSAGE}</p>` : null}
+          ${locked ? html`<p class="source-filter-notice">${savedFilterSourceMessage()}</p>` : null}
         </article>`;
       })}
     </div>
-    ${!all.length ? html`<p>No connected accounts are available. Connect a source before granting data access.</p>` : !visible.length ? html`<p>No accounts match this search.</p>` : null}
+    ${!all.length ? html`<p>${t("access.flow.data.noAccounts")}</p>` : !visible.length ? html`<p>${t("access.flow.data.noMatch")}</p>` : null}
     ${editing ? html`<${SourceFilterEditor} key=${`${sourceId(editing)}:${capability}`} source=${editing} capability=${capability} accessLevel=${accessLevel} savedPolicy=${sourcePolicy(rule, sourceId(editing))} enabled=${enabled && !disabled} onClose=${() => setEditing(null)} onApply=${(policy) => updatePolicy(editing, policy)} onRemove=${() => updatePolicy(editing, null)} />` : null}
   </section>`;
 }

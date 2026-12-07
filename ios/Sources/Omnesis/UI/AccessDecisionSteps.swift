@@ -8,26 +8,26 @@ import SwiftUI
 enum AccessStepCopy {
     static func title(_ step: AccessFlowStep) -> String {
         switch step {
-        case .overview: "What would you like to change?"
-        case .name: "What should this access level be called?"
-        case .permissions: "What should this connection be allowed to do?"
-        case .answerData: "Which sources can Answer use?"
-        case .directData, .directChoice: "Which sources can Direct read?"
-        case .future: "What about new sources?"
-        case .release: "How should answers be released?"
-        case .review: "Review your changes"
+        case .overview: String(localized: "What would you like to change?")
+        case .name: String(localized: "What should this access level be called?")
+        case .permissions: String(localized: "What should this connection be allowed to do?")
+        case .answerData: String(localized: "Which sources can Answer use?")
+        case .directData, .directChoice: String(localized: "Which sources can Direct read?")
+        case .future: String(localized: "What about new sources?")
+        case .release: String(localized: "How should answers be released?")
+        case .review: String(localized: "Review your changes")
         }
     }
 
     static func subtitle(_ step: AccessFlowStep) -> String? {
         switch step {
         case .directData, .directChoice:
-            "Direct allows the agent to read allowed original records directly without Answer’s privacy review."
+            String(localized: "Direct allows the agent to read allowed original records directly without Answer’s privacy review.")
         default: nil
         }
     }
 
-    static let sameAsAnswer = "Use same sources and filters as Answer"
+    static let sameAsAnswer = String(localized: "Use same sources and filters as Answer")
 }
 
 /// What stops a step from being left, under the controls that fix it.
@@ -49,22 +49,24 @@ struct AccessPermissionsStep: View {
         VStack(alignment: .leading, spacing: AccessUI.cardGap) {
             permission(
                 "answer",
-                detail: "Ask questions to the Omnesis agent using allowed sources. "
-                    + "A privacy policy can review every answer before it is released."
+                detail: String(localized: "Ask questions to the Omnesis agent using allowed sources.") + " "
+                    + String(localized: "A privacy policy can review every answer before it is released.")
             ).disabled(decisions.answerRequired)
             permission(
                 "direct",
-                detail: "Search and read original matching records from allowed sources.",
-                warning: "Direct is not protected by a privacy policy."
+                detail: String(localized: "Search and read original matching records from allowed sources."),
+                warning: String(localized: "Direct is not protected by a privacy policy.")
             )
             permission(
                 "notes",
-                detail: "Save notes with Tell Omnesis. The agent’s name is recorded with each note. "
-                    + "This does not grant access to read existing notes."
+                detail: String(localized: "Save notes with Tell Omnesis. The agent’s name is recorded with each note.") + " "
+                    + String(localized: "This does not grant access to read existing notes.")
             )
         }
         if decisions.answerRequired {
-            Text("Answer is required by this integration.").accessText(.rowSecondary, color: AccessUI.secondary).padding(.top, 12)
+            Text(String(localized: "Answer is required by this integration."))
+                .accessText(.rowSecondary, color: AccessUI.secondary)
+                .padding(.top, 12)
         }
         AccessProblemText(text: decisions.problem(.permissions))
     }
@@ -103,13 +105,13 @@ struct AccessSourcesStep: View {
         if all.isEmpty {
             Text(accessNoConnectedAccountsMessage).accessText(.rowSecondary, color: AccessUI.secondary)
         } else {
-            AccessSearchField(prompt: "Search sources", text: $query).padding(.bottom, 16)
+            AccessSearchField(prompt: String(localized: "Search sources"), text: $query).padding(.bottom, 16)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 20) {
                     Text(decisions.allowedCountLabel(capability)).accessText(.rowSecondary, color: AccessUI.secondary).monospacedDigit()
                     Spacer(minLength: 0)
-                    bulkButton("Allow all", allowed: true, visible: visible)
-                    bulkButton("Block all", allowed: false, visible: visible)
+                    bulkButton(String(localized: "Allow all"), allowed: true, visible: visible)
+                    bulkButton(String(localized: "Block all"), allowed: false, visible: visible)
                 }
                 .padding(.bottom, 12)
                 AccessDivider()
@@ -118,7 +120,9 @@ struct AccessSourcesStep: View {
                 }
             }
             if visible.isEmpty {
-                Text("No sources match this search.").accessText(.rowSecondary, color: AccessUI.secondary).padding(.top, 12)
+                Text(String(localized: "No sources match this search."))
+                    .accessText(.rowSecondary, color: AccessUI.secondary)
+                    .padding(.top, 12)
             }
         }
         AccessProblemText(text: decisions.problem(step))
@@ -147,7 +151,8 @@ struct AccessSourcesStep: View {
             toggle: { if let next { decisions.setSourceSelection(next, capability: capability) } },
             trailing: {
                 if decisions.filterEntryVisible(source, capability: capability) {
-                    AccessChangeButton(label: "Change \(capability) filter for \(accessAccountLineText(source))") { editFilter(source) }
+                    let account = accessAccountLineText(source)
+                    AccessChangeButton(label: String(localized: "Change \(capability) filter for \(account)")) { editFilter(source) }
                 }
             }
         )
@@ -219,7 +224,7 @@ struct AccessDirectChoiceStep: View {
             .buttonStyle(.plain)
             .disabled(!decisions.canUseAnswerSourcesForDirect)
             Button { decisions.setDirectSameAsAnswer(false) } label: {
-                AccessOptionCard(title: "Choose different sources", selected: !decisions.directSameAsAnswer)
+                AccessOptionCard(title: String(localized: "Choose different sources"), selected: !decisions.directSameAsAnswer)
             }.buttonStyle(.plain)
         }
         if decisions.directSameAsAnswer {
@@ -228,7 +233,7 @@ struct AccessDirectChoiceStep: View {
             ForEach(Array(shared.enumerated()), id: \.element.id) { index, source in
                 AccessAccountRow(source: source, status: decisions.status(source, capability: "answer"), last: index == shared.count - 1)
             }
-            if shared.isEmpty { Text("No accounts selected.").accessText(.rowSecondary, color: AccessUI.secondary) }
+            if shared.isEmpty { Text(String(localized: "No accounts selected.")).accessText(.rowSecondary, color: AccessUI.secondary) }
         }
     }
 }
@@ -242,12 +247,17 @@ struct AccessNewSourcesStep: View {
         ForEach(Array(capabilities.enumerated()), id: \.element) { index, capability in
             AccessSectionHeading(decisions.newSourcesHeading(capability), first: index == 0)
             VStack(spacing: AccessUI.cardGap) {
-                choice(false, capability, title: "Keep new sources blocked", detail: "I will allow each new source when I am ready.")
+                choice(
+                    false,
+                    capability,
+                    title: String(localized: "Keep new sources blocked"),
+                    detail: String(localized: "I will allow each new source when I am ready.")
+                )
                 choice(
                     true,
                     capability,
-                    title: "Allow new sources automatically",
-                    detail: "New sources will be included without another approval."
+                    title: String(localized: "Allow new sources automatically"),
+                    detail: String(localized: "New sources will be included without another approval.")
                 )
             }
         }
@@ -282,8 +292,8 @@ struct AccessReleaseStep: View {
                 if reviewedFamily == nil { decisions.setRelease(.reviewed(policyFamilyId: overview.startingPolicyFamilyId)) }
             } label: {
                 AccessOptionCard(
-                    title: "Review answers with a privacy policy",
-                    detail: "The selected privacy policy reviews each answer before it is released.",
+                    title: String(localized: "Review answers with a privacy policy"),
+                    detail: String(localized: "The selected privacy policy reviews each answer before it is released."),
                     selected: reviewedFamily != nil
                 )
             }.buttonStyle(.plain)
@@ -295,7 +305,7 @@ struct AccessReleaseStep: View {
                     }
                 } label: {
                     HStack(spacing: 12) {
-                        Text(chosen?.name ?? "Choose a policy").accessText(.rowTitle).fontWeight(.regular)
+                        Text(chosen?.name ?? String(localized: "Choose a policy")).accessText(.rowTitle).fontWeight(.regular)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 14, weight: .semibold))
@@ -305,19 +315,21 @@ struct AccessReleaseStep: View {
                     .modifier(AccessFieldBox())
                     .contentShape(.rect)
                 }
-                .accessibilityLabel("Privacy policy")
+                .accessibilityLabel(String(localized: "access.release.policyMenu", defaultValue: "Privacy policy"))
                 .accessibilityValue(chosen?.name ?? "")
                 if let chosen {
                     Button { readPolicy(chosen) } label: {
-                        Text("Read this policy").accessText(.label, color: Theme.accent).frame(minHeight: 32)
+                        Text(String(localized: "Read this policy")).accessText(.label, color: Theme.accent).frame(minHeight: 32)
                     }
                     .buttonStyle(.plain)
                 }
             }
             Button { decisions.setRelease(.unreviewed) } label: {
                 AccessOptionCard(
-                    title: "Release without privacy review",
-                    detail: "The agent can only see data from allowed records, but no privacy reviewer checks the answer.",
+                    title: String(localized: "Release without privacy review"),
+                    detail: String(
+                        localized: "The agent can only see data from allowed records, but no privacy reviewer checks the answer."
+                    ),
                     selected: decisions.release == .unreviewed
                 )
             }.buttonStyle(.plain)
@@ -337,11 +349,11 @@ struct AccessWatchesChoice: View {
     var body: some View {
         let keeps = decisions.watches != .off
         let blocked = !keeps && !decisions.answerReadsEverySource
-        AccessSectionHeading("Watches")
+        AccessSectionHeading(String(localized: "Watches"))
         VStack(alignment: .leading, spacing: AccessUI.cardGap) {
             Button { decisions.setWatches(keeps ? .off : .policy) } label: {
                 AccessOptionCard(
-                    title: "Let agents keep watches",
+                    title: String(localized: "Let agents keep watches"),
                     detail: blocked ? accessWatchesBlockedDetail : accessWatchesDetail,
                     selected: keeps,
                     control: .checkbox
@@ -384,7 +396,9 @@ struct AccessDecisionRows: View {
                         if let holdings = line.holdings { AccessCapabilityPills(holdings: holdings).padding(.top, 4) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if let change, !line.fixed { AccessChangeButton(label: "Change \(line.title)") { change(line.step) } }
+                    if let change, !line.fixed {
+                        AccessChangeButton(label: String(localized: "Change \(line.title)")) { change(line.step) }
+                    }
                 }
             }
         }

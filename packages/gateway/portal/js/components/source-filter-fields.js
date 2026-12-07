@@ -9,6 +9,7 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getSourceFilterEditor, resyncSource } from "../api.js";
+import { t } from "../lib/i18n.js";
 import { scopeLabelGeneration, useScopeLabelGeneration } from "./source-filter-labels.js";
 import { isDeviceRef } from "./source-filter-state.js";
 import { sourceId as accountIdOf, sourceLabel } from "./grant-builder-state.js";
@@ -26,7 +27,10 @@ export const capitalized = (text) =>
 
 /** What a field calls one of its items, or several. */
 export function fieldNoun(field, many = false) {
-  return (many ? field?.noun?.many : field?.noun?.one) || (many ? "items" : "item");
+  return (
+    (many ? field?.noun?.many : field?.noun?.one) ||
+    (many ? t("filters.fields.itemMany") : t("filters.fields.itemOne"))
+  );
 }
 
 /**
@@ -53,7 +57,9 @@ export function fieldSearchPrompt(field) {
   const names = [];
   for (const level of [...(Array.isArray(field?.levels) ? field.levels : [])].reverse())
     if (level?.many && !names.includes(level.many)) names.push(level.many);
-  return `Search ${names.length > 1 ? names.join(" and ") : fieldNoun(field, true)}`;
+  return t("filters.fields.search", {
+    names: names.length > 1 ? joinedNames(names) : fieldNoun(field, true),
+  });
 }
 
 /** The typed address a person entry is, when it is one address shown as itself. */
@@ -63,20 +69,19 @@ export function exactIdentifier(ref) {
   return identifier && ref.label === identifier.value ? identifier : null;
 }
 
-const IDENTIFIER_NOUNS = { phone: "phone", email: "email", domain: "domain" };
+const IDENTIFIER_TYPES = {
+  phone: () => t("filters.fields.typePhone"),
+  email: () => t("filters.fields.typeEmail"),
+  domain: () => t("filters.fields.typeDomain"),
+};
 
 /** A table row's type: "Label", "Person", "Phone", "Device", or the tree level the item sits at. */
 export function refTypeLabel(field, ref, depth) {
   const exact = exactIdentifier(ref);
-  return capitalized(
-    exact
-      ? (IDENTIFIER_NOUNS[exact.type] ?? exact.type)
-      : isDeviceRef(ref)
-        ? "device"
-        : !field && ref?.capability === "person"
-          ? "person"
-          : fieldLevelNoun(field, depth),
-  );
+  if (exact) return IDENTIFIER_TYPES[exact.type]?.() ?? capitalized(exact.type);
+  if (isDeviceRef(ref)) return t("filters.fields.typeDevice");
+  if (!field && ref?.capability === "person") return t("filters.fields.typePerson");
+  return capitalized(fieldLevelNoun(field, depth));
 }
 
 /**
@@ -84,7 +89,9 @@ export function refTypeLabel(field, ref, depth) {
  * it, or the gateway has no list to name it from.
  */
 export function missingEntryNote(item) {
-  return item?.reason === "not-in-list" ? "No longer in this account" : "Name unavailable";
+  return item?.reason === "not-in-list"
+    ? t("filters.fields.notInList")
+    : t("filters.fields.nameUnavailable");
 }
 
 /** Whether a field can take new entries. */
@@ -135,11 +142,11 @@ function readEditor(entry) {
         entry.error = "";
       },
       (error) => {
-        entry.error = filterApiError(error, "This account’s filters could not be loaded.");
+        entry.error = filterApiError(error, t("filters.fields.loadError"));
       },
     )
     .catch(() => {
-      entry.error = "This account’s filters could not be loaded.";
+      entry.error = t("filters.fields.loadError");
     })
     .finally(() => {
       entry.loading = false;
@@ -185,9 +192,11 @@ function ResyncProgress({ processed, total, label }) {
   return html`<progress class="source-filter-progress" max=${max} value=${value} aria-label=${label}></progress>`;
 }
 
-/** "Labels", "Labels and people", "Labels, folders and people". */
+/** "labels", "labels and people", "labels, folders and people" in the active language. */
 function joinedNames(names) {
-  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return names.length > 1
+    ? t("filters.list.and", { items: names.slice(0, -1).join(", "), last: names.at(-1) })
+    : names[0];
 }
 
 /**
@@ -241,7 +250,9 @@ export function FilterFieldState({ source, state, starting = false, error = "", 
     return html`<div class="source-filter-state" role="status">
       <p>${state.text}</p>
       ${error ? html`<p class="access-field-error" role="alert">${error}</p>` : null}
-      <button type="button" class="btn-secondary" onClick=${onResync}>Resync ${name}</button>
+      <button type="button" class="btn-secondary" onClick=${onResync}>
+        ${t("filters.fields.resync", { source: name })}
+      </button>
     </div>`;
   // A first read has no total to measure against: its count is in the sentence.
   if (state.status === "resyncing" && state.total == null)
@@ -255,7 +266,7 @@ export function FilterFieldState({ source, state, starting = false, error = "", 
     </div>`;
   if (state.status === "needs-resync")
     return html`<div class="source-filter-state" role="status">
-      <p><span class="source-filter-spinner" aria-hidden="true"></span>Resyncing ${name}…</p>
+      <p><span class="source-filter-spinner" aria-hidden="true"></span>${t("filters.fields.resyncing", { source: name })}</p>
     </div>`;
   if (state.status === "list-pending")
     return html`<div class="source-filter-state" role="status">

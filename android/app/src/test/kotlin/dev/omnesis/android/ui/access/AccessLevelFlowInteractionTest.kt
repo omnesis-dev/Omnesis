@@ -183,7 +183,7 @@ class AccessLevelFlowInteractionTest {
         val state = overview.copy(levels = listOf(level))
         show(AccessLevelDraft.opening(level, state).copy(name = "My unsaved name"), state, conflict = true)
         compose.onNodeWithText("Review changes").assertIsEnabled()
-        compose.onNodeWithText(ACCESS_LEVEL_CONFLICT_MESSAGE).assertExists()
+        compose.onNodeWithText("This access level changed elsewhere. Your changes are kept. Load the latest version before saving.").assertExists()
         assertEquals(0, reloaded)
         compose.onNodeWithText("Load the latest version and discard my changes").performClick()
         assertEquals(1, reloaded)
@@ -300,7 +300,7 @@ class AccessLevelFlowInteractionTest {
         compose.onNodeWithText("Continue").performClick()
         compose.onNodeWithText("Continue").performClick()
         compose.onNodeWithText("Which sources can Direct read?").assertExists()
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).assertIsSelected()
+        compose.onNodeWithText("Use same sources and filters as Answer").assertIsSelected()
         compose.onNodeWithText("Mail", substring = false).assertExists()
         compose.onNodeWithText("reader@example.org").assertExists()
         compose.onNodeWithContentDescription("Change Mail for Direct").assertDoesNotExist()
@@ -320,11 +320,11 @@ class AccessLevelFlowInteractionTest {
         } } }
         compose.onNodeWithContentDescription("Change Direct data").performClick()
         // Direct data asks the new level's question first, with Direct's own accounts under it.
-        compose.onNodeWithText(DIRECT_OWN_LIST_LABEL).assertIsSelected()
+        compose.onNodeWithText("Choose different sources").assertIsSelected()
         compose.onNodeWithText("Other mail").assertIsOff().assertIsEnabled()
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).performClick()
+        compose.onNodeWithText("Use same sources and filters as Answer").performClick()
         // Linked, Direct lists Answer's accounts as a new level does, with nothing to tick or search.
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).assertIsSelected()
+        compose.onNodeWithText("Use same sources and filters as Answer").assertIsSelected()
         compose.onNodeWithText("Other mail").assertExists()
         compose.onNodeWithContentDescription("Search sources").assertDoesNotExist()
         compose.onNodeWithText("Done").performClick()
@@ -332,10 +332,10 @@ class AccessLevelFlowInteractionTest {
         compose.runOnIdle { assertEquals(answer.sources, draft.serializedRules.single { it.capability == AccessCapability.DIRECT }.sources) }
         // Opened again it is still linked; leaving the link restores the list this edit had, and Cancel puts the link back.
         compose.onNodeWithContentDescription("Change Direct data").performClick()
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).assertIsSelected()
-        compose.onNodeWithText(DIRECT_OWN_LIST_LABEL).performClick()
+        compose.onNodeWithText("Use same sources and filters as Answer").assertIsSelected()
+        compose.onNodeWithText("Choose different sources").performClick()
         compose.onNodeWithText("Other mail").assertIsOff().assertIsEnabled()
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).assertIsNotSelected()
+        compose.onNodeWithText("Use same sources and filters as Answer").assertIsNotSelected()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { assertTrue(draft.directLinked) }
     }
@@ -373,8 +373,8 @@ class AccessLevelFlowInteractionTest {
         compose.onNodeWithText("Direct").performClick()
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithText("Which sources can Direct read?").assertExists()
-        compose.onNodeWithText(DIRECT_SAME_AS_ANSWER_LABEL).assertIsSelected()
-        compose.onNodeWithText(DIRECT_OWN_LIST_LABEL).assertIsNotSelected()
+        compose.onNodeWithText("Use same sources and filters as Answer").assertIsSelected()
+        compose.onNodeWithText("Choose different sources").assertIsNotSelected()
         compose.runOnIdle { assertTrue(draft.directLinked) }
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("What would you like to change?").assertExists()

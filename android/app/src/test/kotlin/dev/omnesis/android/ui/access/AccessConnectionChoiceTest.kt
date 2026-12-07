@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.access
 
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.AccessAnswerRelease
 import dev.omnesis.android.transport.dto.AccessAuthorizationRequest
 import dev.omnesis.android.transport.dto.AccessAuthorizationSelection
@@ -372,11 +373,7 @@ class AccessConnectionChoiceTest {
         assertNull(choice.suggestedConnection(overview, NOW))
     }
 
-    @Test fun counts_and_last_use_are_worded_for_the_list() {
-        assertEquals("No connections", connectionCountLabel(0))
-        assertEquals("1 connection", connectionCountLabel(1))
-        assertEquals("4 connections", connectionCountLabel(4))
-        assertEquals("Access level: Agent tools", connectionLevelLabel("Agent tools"))
+    @Test fun last_use_is_worded_for_the_list() {
         assertEquals("Never used", lastUsedLabel(null, 10_000_000))
         assertEquals("Last used 2h ago", lastUsedLabel(10_000_000 - 2 * 3_600_000, 10_000_000))
     }
@@ -387,10 +384,11 @@ class AccessConnectionChoiceTest {
         val form = AccessAuthorizationForm.initial(request(), overview(), proposal())
         val review = reviewSummary(request(), overview(), form)
         assertEquals("Fictional assistant 2", review.connectionName)
-        assertEquals("Fictional reading (new)", review.accessLevel)
+        assertEquals("Fictional reading", review.accessLevel)
+        assertTrue(review.newLevel)
         assertNull(review.replaces)
         assertEquals(form.level.serializedRules, review.rules)
-        assertNull(sharedLevelFootnote(review.otherConnections))
+        assertEquals(0, review.otherConnections)
     }
 
     @Test fun an_existing_level_is_reviewed_with_its_own_rules_and_the_connections_it_shares() {
@@ -409,15 +407,9 @@ class AccessConnectionChoiceTest {
             releaseSummary(review.rules.single { it.capability == AccessCapability.ANSWER }, overview()),
         )
         assertEquals(2, review.otherConnections)
-        assertEquals(
-            "Also used by 2 other connections. Changing this access level later changes all of them.",
-            sharedLevelFootnote(review.otherConnections),
-        )
+        assertFalse(review.newLevel)
         val single = form.copy(connection = form.connection?.copy(levelId = "level_capture"))
-        assertEquals(
-            "Also used by 1 other connection. Changing this access level later changes all of them.",
-            sharedLevelFootnote(reviewSummary(request(), overview(), single).otherConnections),
-        )
+        assertEquals(1, reviewSummary(request(), overview(), single).otherConnections)
     }
 
     @Test fun a_replacement_is_reviewed_as_the_connection_it_takes_over() {
@@ -429,7 +421,7 @@ class AccessConnectionChoiceTest {
         val review = reviewSummary(request(), overview(), form)
         assertEquals("Northstar laptop", review.connectionName)
         assertEquals("Research", review.accessLevel)
-        assertEquals("The current sign-in of Northstar laptop", review.replaces)
+        assertEquals("Northstar laptop", review.replaces)
         assertEquals(
             listOf(AccessCapability.ANSWER, AccessCapability.DIRECT),
             ACCESS_CAPABILITIES.filter { capability -> review.rules.any { it.capability == capability } },
@@ -474,13 +466,10 @@ class AccessConnectionChoiceTest {
 
     @Test fun the_choice_offers_policy_then_ask_and_sends_what_is_chosen() {
         assertEquals(listOf(AccessWatchApproval.POLICY, AccessWatchApproval.ASK), WATCH_APPROVAL_OPTIONS.map { it.value })
-        assertEquals(listOf("Follow the privacy policy", "Ask me for every watch"), WATCH_APPROVAL_OPTIONS.map { it.title })
+        assertEquals(listOf(R.string.access_flow_watch_approval_policy, R.string.access_flow_watch_approval_ask), WATCH_APPROVAL_OPTIONS.map { it.titleRes })
         assertEquals(
-            listOf(
-                "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.",
-                "Nothing an agent creates starts watching until you approve it.",
-            ),
-            WATCH_APPROVAL_OPTIONS.map { it.detail },
+            listOf(R.string.access_flow_watch_approval_policy_detail, R.string.access_flow_watch_approval_ask_detail),
+            WATCH_APPROVAL_OPTIONS.map { it.detailRes },
         )
         val form = everySource(AccessAuthorizationForm.initial(request(), overview(), proposal(), offerWatches = true))
         val ask = form.copy(level = form.level.withWatches(AccessWatchApproval.ASK))

@@ -34,20 +34,21 @@ struct AccessLevelUsage: Equatable {
     /// Why the level cannot be deleted yet, or nil when nothing uses it.
     var deletionBlock: String? {
         guard inUse else { return nil }
-        if integrations.isEmpty { return "Move or remove its connections first." }
-        if connectionCount == 0 { return "Move its integrations to another access level first." }
+        if integrations.isEmpty { return String(localized: "Move or remove its connections first.") }
+        if connectionCount == 0 { return String(localized: "Move its integrations to another access level first.") }
         return accessLevelInUseDeletionMessage
     }
 }
 
 /// When a saved change takes effect for the agents that use the level.
-let accessLevelImpactDetail = "Connected agents receive the new permissions when they refresh. They do not need to reconnect."
+let accessLevelImpactDetail = String(localized: "Connected agents receive the new permissions when they refresh.") + " "
+    + String(localized: "They do not need to reconnect.")
 
-let accessLevelInUseDeletionMessage = "Move its connections and integrations off it first."
+let accessLevelInUseDeletionMessage = String(localized: "Move its connections and integrations off it first.")
 
 /// How a refused access-level deletion is presented. A level that is already gone needs no message.
 func accessLevelDeletionFailureMessage(_ error: Error) -> String? {
     if error as? GatewayClient.Error == .notFound { return nil }
     if accessLevelMutationCode(error) == "level-in-use" { return accessLevelInUseDeletionMessage }
-    return "The access level could not be deleted."
+    return String(localized: "The access level could not be deleted.")
 }

@@ -29,7 +29,7 @@ struct AccessHomeView: View {
 
     var body: some View {
         AccessFrame {
-            AccessTopBar(title: "Access") { AccessBarButton("Back") { dismiss() } } trailing: {
+            AccessTopBar(title: String(localized: "Access")) { AccessBarButton(String(localized: "Back")) { dismiss() } } trailing: {
                 Button { menuOpen.toggle() } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 18, weight: .medium))
@@ -81,7 +81,9 @@ struct AccessHomeView: View {
             levelGroup(level, overview: overview)
             if index < listed.count - 1 { AccessDivider() }
         }
-        Text(overview.levels.isEmpty ? "No access levels yet." : "Touch and hold an access level to delete it.")
+        Text(overview.levels.isEmpty
+            ? String(localized: "No access levels yet.")
+            : String(localized: "Touch and hold an access level to delete it."))
             .accessText(.caption, color: AccessUI.muted)
             .fontWeight(.regular)
             .padding(.top, 8)
@@ -123,16 +125,16 @@ struct AccessHomeView: View {
     private func dialog(_ prompt: AccessLevelDeletionPrompt) -> some View {
         AccessDialog(
             title: prompt.title,
-            message: prompt.refusal ?? "This cannot be undone.",
+            message: prompt.refusal ?? String(localized: "This cannot be undone."),
             actions: prompt.refusal == nil
                 ? [
-                    .init(title: "Cancel") { deletion = nil },
-                    .init(title: "Delete", destructive: true) {
+                    .init(title: String(localized: "Cancel")) { deletion = nil },
+                    .init(title: String(localized: "Delete"), destructive: true) {
                         deletion = nil
                         Task { await delete(prompt.level) }
                     },
                 ]
-                : [.init(title: "OK") { deletion = nil }]
+                : [.init(title: String(localized: "OK")) { deletion = nil }]
         )
     }
 
@@ -186,8 +188,8 @@ struct AccessLevelDeletionPrompt {
     }
 
     var title: String {
-        guard refusal != nil else { return "Delete “\(level.name)”?" }
-        return inUse ? "This access level is still in use" : "This access level was not deleted"
+        guard refusal != nil else { return String(localized: "Delete “\(level.name)”?") }
+        return inUse ? String(localized: "This access level is still in use") : String(localized: "This access level was not deleted")
     }
 }
 

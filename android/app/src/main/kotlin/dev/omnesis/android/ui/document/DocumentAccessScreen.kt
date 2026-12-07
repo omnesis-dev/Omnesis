@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
@@ -63,21 +65,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-
-/** The name of the page, and of the entry to it from a document's details. */
-internal const val WHO_CAN_READ_TITLE = "Who can read this?"
-
-/** What the page says when there is no access level at all. */
-internal const val NO_LEVELS = "There are no access levels, so no agent can read this document."
-
-/** What the page says while the gateway checks each level. */
-internal const val CHECKING_LEVELS = "Checking each access level…"
-
-/** What a level without connected agents says where its agents would be listed. */
-internal const val NO_CONNECTIONS = "No connections"
-
-/** What the page says when it could not be read. */
-private const val UNREADABLE_MESSAGE = "This page could not be loaded. Try again."
 
 /** The verdict code of a capability the level does not grant, whose pill is then drawn muted. */
 private const val PERMISSION_NOT_GRANTED = "permission-not-granted"
@@ -131,25 +118,25 @@ fun DocumentAccessContent(
 ) {
     val colors = AccessUi.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        AccessTopBar("", "Back", onBack)
+        AccessTopBar("", stringResource(R.string.access_action_back), onBack)
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = AccessUi.Inset).padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding(),
         ) {
             val audit = (state as? Loadable.Content)?.value
             AccessQuestionHeader(
-                WHO_CAN_READ_TITLE,
+                stringResource(R.string.document_access_title),
                 subtitle = audit?.title,
                 account = audit?.let { { AccessAccountLine(it.accountName(), iconFor(it.sourceId)) } },
             )
             AccessGap(AccessUi.ContentGap)
             when (state) {
-                Loadable.Loading -> AccessProgressLine(CHECKING_LEVELS)
+                Loadable.Loading -> AccessProgressLine(stringResource(R.string.document_access_checking))
                 is Loadable.Error -> {
                     // A gateway refusal says what to do; anything else is a page that could not be read.
                     val failure = state.throwable
-                    Text(if (failure is GatewayException) accessManagementError(failure, reading = true) else UNREADABLE_MESSAGE, style = AccessType.Subtitle, color = colors.secondary)
-                    AccessTextAction("Try again", onClick = onRetry)
+                    Text(if (failure is GatewayException) accessManagementError(failure, reading = true) else stringResource(R.string.document_access_unreadable), style = AccessType.Subtitle, color = colors.secondary)
+                    AccessTextAction(stringResource(R.string.access_action_try_again), onClick = onRetry)
                 }
                 is Loadable.Content -> AuditBody(state.value)
             }
@@ -166,7 +153,7 @@ private fun AuditBody(audit: DocumentAccessAudit) {
     }
     if (audit.levels.isEmpty()) {
         AccessGap(AccessUi.SectionGap)
-        Text(NO_LEVELS, style = AccessType.Subtitle, color = colors.secondary)
+        Text(stringResource(R.string.document_access_no_levels), style = AccessType.Subtitle, color = colors.secondary)
     }
     audit.levels.forEach { level ->
         AccessGap(AccessUi.SectionGap)
@@ -180,7 +167,7 @@ private fun AuditLevelSection(level: AuditLevel) {
     val colors = AccessUi.colors
     AccessSectionHeading(level.name)
     AccessGap(10.dp)
-    if (level.agents.isEmpty()) Text(NO_CONNECTIONS, style = AccessType.RowSecondary, color = colors.muted)
+    if (level.agents.isEmpty()) Text(stringResource(R.string.document_access_no_connections), style = AccessType.RowSecondary, color = colors.muted)
     else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         level.agents.forEach { AccessConnectionName(it.name, integration = it.integration) }
     }
@@ -196,8 +183,9 @@ private fun AuditLevelSection(level: AuditLevel) {
 @Composable
 private fun AuditVerdictRow(capability: AccessCapability, verdict: AuditVerdict, last: Boolean) {
     val colors = AccessUi.colors
-    val mark = if (verdict.readable) "Can read" else "Can’t read"
-    AccessRow(Modifier.clearAndSetSemantics { contentDescription = "${capability.title}: $mark. ${verdict.text}" }, last = last, alignment = Alignment.Top) {
+    val mark = stringResource(if (verdict.readable) R.string.document_access_can_read else R.string.document_access_cannot_read)
+    val description = stringResource(R.string.document_access_verdict_description, capability.title, mark, verdict.text)
+    AccessRow(Modifier.clearAndSetSemantics { contentDescription = description }, last = last, alignment = Alignment.Top) {
         Box(Modifier.width(76.dp).padding(top = 1.dp)) { AccessCapabilityPill(capability, held = verdict.code != PERMISSION_NOT_GRANTED) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

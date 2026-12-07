@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { t } from "../lib/i18n.js";
+
 export const SOURCE_MODES = ["all", "allowlist", "denylist"];
 
 /** The capabilities a level can hold, in the order they are always shown and saved. */
 export const CAPABILITIES = ["answer", "direct", "notes"];
 
-const CAPABILITY_NAMES = { answer: "Answer", direct: "Direct", notes: "Notes" };
+const CAPABILITY_NAME_KEYS = { answer: "access.grant.capAnswer", direct: "access.grant.capDirect", notes: "access.grant.capNotes" };
 
 /** What a capability is called wherever it is named. */
 export function capabilityName(capability) {
-  return CAPABILITY_NAMES[capability];
+  const key = CAPABILITY_NAME_KEYS[capability];
+  return key ? t(key) : undefined;
 }
 /** The values of an Answer rule's `watches` option; `off` is the default and is never sent. */
 export const WATCH_APPROVAL_MODES = ["off", "policy", "ask"];
@@ -34,7 +37,7 @@ export function policyFamilyId(policy) {
 }
 
 export function policyFamilyName(policy) {
-  return policy?.name ?? policy?.familyName ?? "Unnamed policy";
+  return policy?.name ?? policy?.familyName ?? t("access.grant.unnamedPolicy");
 }
 
 /** The policy a reviewed release names, or undefined when `policies` does not carry it. */
@@ -189,12 +192,13 @@ export function serializeNewAuthorityRules(state) {
 
 export function newAuthorityFilterError(state, authoringEnabled) {
   return authoringEnabled !== true && serializeGrantRules(state).some((rule) => rule.scopePolicies?.length)
-    ? "Creating a new access level with these saved filters requires experimental mode. Choose an existing access level to keep its filters."
+    ? t("access.grant.newLevelFiltersNeedExperimental")
     : null;
 }
 
-export const SAVED_FILTER_SOURCE_MESSAGE =
-  "Sources with saved filters must stay allowed while filter editing is unavailable. You can still remove the capability.";
+export function savedFilterSourceMessage() {
+  return t("access.grant.savedFilterSourceLocked");
+}
 
 export function sourceBoundaryBlocksSavedFilter(rule, authoringEnabled) {
   return authoringEnabled !== true &&
@@ -209,14 +213,14 @@ export function sourceBoundaryBlocksSavedFilter(rule, authoringEnabled) {
  */
 export function sourceBoundaryError(rule, scope, sources = []) {
   if (!rule) return null;
-  if (!SOURCE_MODES.includes(rule.sources.mode)) return "Choose how new sources are handled.";
+  if (!SOURCE_MODES.includes(rule.sources.mode)) return t("access.grant.chooseNewSourceMode");
   if (uniqueSorted(rule.sources.sourceIds).length > MAX_SOURCE_IDS) {
-    return `${scope} can record at most ${MAX_SOURCE_IDS} source selections.`;
+    return t("access.grant.tooManySources", { capability: scope, max: MAX_SOURCE_IDS });
   }
   if (blocksNewSources(rule) && rule.sources.sourceIds.length === 0) {
-    return `Select at least one source for ${scope}.`;
+    return t("access.grant.selectOneSource", { capability: scope });
   }
-  if (!readsAnySource(rule, sources)) return `${scope} would not be able to read any source.`;
+  if (!readsAnySource(rule, sources)) return t("access.grant.readsNoSource", { capability: scope });
   return null;
 }
 
@@ -249,9 +253,9 @@ export function keepsWatches(state) {
 export function watchesApprovalPhrase(rule) {
   switch (ruleWatches(rule)) {
     case "policy":
-      return "Keeps watches your privacy policy allows";
+      return t("access.grant.keepsWatchesPolicy");
     case "ask":
-      return "Keeps watches you approve";
+      return t("access.grant.keepsWatchesApproved");
     default:
       return null;
   }
@@ -280,12 +284,13 @@ export function answerReadsEverySource(state) {
  * narrowed to selected sources, so watches need Answer over every source.
  * The gateway refuses the same combination.
  */
-export const WATCHES_NEED_ANSWER_MESSAGE =
-  "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.";
+export function watchesNeedAnswerMessage() {
+  return t("access.grant.watchesNeedAnswer");
+}
 
 export function watchesError(state) {
   if (!keepsWatches(state)) return null;
-  return answerReadsEverySource(state) ? null : WATCHES_NEED_ANSWER_MESSAGE;
+  return answerReadsEverySource(state) ? null : watchesNeedAnswerMessage();
 }
 
 /** What is wrong with Answer's release — the one fault no source card owns. */
@@ -293,14 +298,14 @@ export function releaseError(state) {
   const answer = state?.answer;
   if (!answer) return null;
   if (answer.release.mode === "reviewed" && !answer.release.policyFamilyId) {
-    return "Choose a privacy policy for Answer, or explicitly choose unreviewed release.";
+    return t("access.grant.choosePolicyOrUnreviewed");
   }
   return null;
 }
 
 export function validateGrantRules(state, sources = []) {
   const rules = serializeGrantRules(state);
-  if (rules.length === 0) return NO_CAPABILITY_MESSAGE;
+  if (rules.length === 0) return noCapabilityMessage();
   for (const rule of rules) {
     const error = sourceBoundaryError(state[rule.capability], capabilityName(rule.capability), sources);
     if (error) return error;
@@ -309,7 +314,9 @@ export function validateGrantRules(state, sources = []) {
 }
 
 /** What a draft that grants nothing is told; nothing else means much until it grants something. */
-export const NO_CAPABILITY_MESSAGE = "Choose at least one permission.";
+export function noCapabilityMessage() {
+  return t("access.grant.chooseOnePermission");
+}
 
 export function hasCapability(state) {
   return CAPABILITIES.some((capability) => Boolean(state?.[capability]));

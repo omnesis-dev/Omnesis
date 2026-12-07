@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.FileTypeIcon
 import dev.omnesis.android.designsystem.components.PersonAvatar
@@ -286,8 +288,8 @@ private fun MetadataPane(
         // The owner's way to the page that says which access levels can read this document.
         onOpenAccess?.let { WhoCanReadRow(it) }
 
-        bundle.filterDetails?.lines()?.takeIf { it.isNotEmpty() }?.let { lines ->
-            FlatSection("Filter details") {
+        bundle.filterDetails?.lines(documentFilterLineWords())?.takeIf { it.isNotEmpty() }?.let { lines ->
+            FlatSection(stringResource(R.string.document_filter_details_title)) {
                 lines.forEach { Kv(it.label, it.value) }
             }
         }
@@ -331,16 +333,17 @@ private fun MetadataPane(
 @Composable
 private fun WhoCanReadRow(onClick: () -> Unit) {
     val c = OmTheme.colors
+    val title = stringResource(R.string.document_access_title)
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClickLabel = WHO_CAN_READ_TITLE, onClick = onClick)
+            .clickable(onClickLabel = title, onClick = onClick)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(Icons.Outlined.Shield, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
-        Text(WHO_CAN_READ_TITLE, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.accent, modifier = Modifier.weight(1f))
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.accent, modifier = Modifier.weight(1f))
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
     }
 }

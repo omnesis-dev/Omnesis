@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 import { scopeDisplayLabel, useScopeLabelVersion } from "./source-filter-labels.js";
 import { isDeviceRef, refField, scopeRefKey } from "./source-filter-state.js";
 import {
@@ -15,12 +17,12 @@ import { sourceId } from "./grant-builder-state.js";
 
 /** Stands where a count will appear. */
 export function CountSpinner() {
-  return html`<span class="source-filter-spinner" role="img" aria-label="Counting"></span>`;
+  return html`<span class="source-filter-spinner" role="img" aria-label=${t("filters.table.counting")}></span>`;
 }
 
 /** What stands for a filter's counts while they are worked out. */
 export function CountingRecords() {
-  return html`<${CountSpinner} />Counting…`;
+  return html`<${CountSpinner} />${t("filters.table.countingRecords")}`;
 }
 
 /** The name a saved entry is shown by when no list has named it yet. */
@@ -73,13 +75,13 @@ export function SourceFilterTable({
     identitiesByName.get(key).add(ref.id);
   }
   return html`<div class="compact-filter-table-wrap">
-    <table class="compact-filter-table" aria-label="Selected filters">
+    <table class="compact-filter-table" aria-label=${t("filters.table.ariaLabel")}>
       <thead>
         <tr>
-          <th scope="col">Type</th>
-          <th scope="col">Value</th>
-          <th scope="col" class="compact-filter-count">Matches</th>
-          ${onRemove ? html`<th scope="col"><span class="sr-only">Actions</span></th>` : null}
+          <th scope="col">${t("filters.table.type")}</th>
+          <th scope="col">${t("filters.table.value")}</th>
+          <th scope="col" class="compact-filter-count">${t("filters.table.matches")}</th>
+          ${onRemove ? html`<th scope="col"><span class="sr-only">${t("filters.table.actions")}</span></th>` : null}
         </tr>
       </thead>
       <tbody>
@@ -98,13 +100,13 @@ export function SourceFilterTable({
           return html`<tr key=${scopeRefKey(ref)} class=${mark ? `is-${mark}` : undefined}>
             <td class="compact-filter-kind">${refTypeLabel(refField(editor, ref), ref, knownDepth(ref))}</td>
             <td class="compact-filter-value">
-              <span class="compact-filter-name">${label}</span>${mark ? html`<span class="compact-filter-diff">${mark === "added" ? "Added" : "Removed"}</span>` : null}${ambiguous ? html`<small class="compact-filter-ref">Selection ID: ${ref.id}</small>` : null}${item?.missing ? html`<small>${missingEntryNote(item)}</small>` : display.unavailable ? html`<small>${pending ? "Loading name…" : "Name unavailable · saved selection"}</small>` : null}
+              <span class="compact-filter-name">${label}</span>${mark ? html`<span class="compact-filter-diff">${mark === "added" ? t("filters.table.added") : t("filters.table.removed")}</span>` : null}${ambiguous ? html`<small class="compact-filter-ref">${t("filters.table.selectionId", { id: ref.id })}</small>` : null}${item?.missing ? html`<small>${missingEntryNote(item)}</small>` : display.unavailable ? html`<small>${pending ? t("filters.table.loadingName") : t("filters.table.nameUnavailableSaved")}</small>` : null}
             </td>
             <td
               class="compact-filter-count"
-              aria-label=${count == null ? "Matching count unavailable" : undefined}
+              aria-label=${count == null ? t("filters.table.countUnavailable") : undefined}
             >
-              ${count == null ? (pending ? html`<${CountSpinner} />` : "—") : count.toLocaleString()}
+              ${count == null ? (pending ? html`<${CountSpinner} />` : "—") : formatNumber(count)}
             </td>
             ${
               onRemove
@@ -113,8 +115,8 @@ export function SourceFilterTable({
                       type="button"
                       class="compact-filter-remove"
                       disabled=${disabled}
-                      aria-label=${`Remove ${label}`}
-                      title="Remove"
+                      aria-label=${t("filters.table.removeItem", { label })}
+                      title=${t("filters.table.remove")}
                       onClick=${() => {
                         if (!disabled) onRemove(ref);
                       }}
@@ -141,7 +143,7 @@ export function SourceFilterTable({
           !refs.length
             ? html`<tr>
                 <td colspan=${onRemove ? 4 : 3} class="compact-filter-empty">
-                  No filters selected
+                  ${t("filters.table.empty")}
                 </td>
               </tr>`
             : null

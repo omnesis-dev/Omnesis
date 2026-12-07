@@ -14,8 +14,10 @@ extension SourceFilterPickerView {
     /// Each item on the way is named by the last part of its name.
     var folderTrail: [String] {
         let devices = declaration?.perDevice == true && editor?.showDeviceLevel == true
-        let roots = devices ? "devices" : scopeLevelNoun(declaration, depth: 0)?.many ?? declaration?.noun.many ?? "folders"
-        return ["All " + roots] + ancestors.map(\.shortLabel)
+        let roots = devices
+            ? String(localized: "devices")
+            : scopeLevelNoun(declaration, depth: 0)?.many ?? declaration?.noun.many ?? String(localized: "folders")
+        return [String(localized: "All \(roots)")] + ancestors.map(\.shortLabel)
     }
 
     var folderScopeText: String {

@@ -3,6 +3,10 @@
 
 package dev.omnesis.android.ui.access
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.AccessAuthorizationRequest
 import dev.omnesis.android.transport.dto.AccessAuthorizationSelection
 import dev.omnesis.android.transport.dto.AccessCapability
@@ -69,18 +73,11 @@ internal fun unavailableReason(rules: List<AccessGrantRule>, request: AccessAuth
         null
     }
 
-internal fun connectionCountLabel(count: Int): String = when (count) {
-    0 -> "No connections"
-    1 -> "1 connection"
-    else -> "$count connections"
-}
-
-/**
- * The replace-mode row's line naming the access level a connection uses. Labelled as a level
- * because several connections can share one, and a level is often named after the agent it was
- * first made for.
- */
-internal fun connectionLevelLabel(levelName: String): String = "Access level: $levelName"
+/** How many connections use an access level, in the interface language. */
+@Composable
+internal fun connectionCountText(count: Int): String =
+    if (count == 0) stringResource(R.string.access_connect_count_none)
+    else pluralStringResource(R.plurals.access_connect_count, count, count)
 
 internal fun lastUsedLabel(lastUsedAt: Long?, nowMillis: Long): String =
     lastUsedAt?.let { "Last used ${TimeFormat.relative(it, nowMillis)}" } ?: "Never used"
@@ -89,11 +86,9 @@ internal fun lastUsedLabel(lastUsedAt: Long?, nowMillis: Long): String =
  * The review's warning that the approved connection shares its level with [others] live
  * connections, or null when it shares it with none.
  */
-internal fun sharedLevelFootnote(others: Int): String? = when {
-    others < 1 -> null
-    else -> "Also used by $others other connection${if (others == 1) "" else "s"}. " +
-        "Changing this access level later changes all of them."
-}
+@Composable
+internal fun sharedLevelFootnote(others: Int): String? =
+    if (others < 1) null else pluralStringResource(R.plurals.access_connect_shared_level_footnote, others, others)
 
 /**
  * The Connection step's answers.
@@ -229,8 +224,9 @@ data class AccessConnectionChoice(
  * [rules] it gets, so every path is reviewed with the same rows. [linked] is whether Direct
  * uses Answer's sources and filters, which the rows then state once.
  *
- * [accessLevel] and [replaces] are null when their row is not shown. [otherConnections] is how
- * many live connections other than this one use the same level.
+ * [accessLevel] and [replaces] are null when their row is not shown; [newLevel] says the level is
+ * created by this approval, and [replaces] names the connection whose current sign-in is taken over.
+ * [otherConnections] is how many live connections other than this one use the same level.
  */
 internal data class AccessReviewSummary(
     val connectionName: String,
@@ -239,6 +235,7 @@ internal data class AccessReviewSummary(
     val rules: List<AccessGrantRule>,
     val linked: Boolean,
     val otherConnections: Int,
+    val newLevel: Boolean = false,
 )
 
 /**
@@ -264,7 +261,7 @@ internal fun reviewSummary(
     fun existing(rules: List<AccessGrantRule>?) = (rules ?: decided.rules) to (rules?.let(::directLinkedIn) ?: decided.linked)
     val choice = form.connection ?: return decided
     return when (choice.path) {
-        AccessConnectionPath.NEW_LEVEL -> decided.copy(connectionName = choice.name.trim(), accessLevel = "${form.level.name.trim()} (new)")
+        AccessConnectionPath.NEW_LEVEL -> decided.copy(connectionName = choice.name.trim(), accessLevel = form.level.name.trim(), newLevel = true)
         AccessConnectionPath.EXISTING_LEVEL -> {
             val level = choice.level(overview)
             val (rules, linked) = existing(level?.rules)
@@ -277,7 +274,7 @@ internal fun reviewSummary(
             decided.copy(
                 connectionName = target?.name.orEmpty(),
                 accessLevel = level?.name,
-                replaces = target?.let { "The current sign-in of ${it.name}" },
+                replaces = target?.name,
                 rules = rules,
                 linked = linked,
                 // The replaced connection is one of the level's own connections.

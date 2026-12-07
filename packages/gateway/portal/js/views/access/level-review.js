@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import {
   CapabilityPills,
   FilterModePill,
@@ -41,19 +42,26 @@ import {
   levelSourceInventory,
 } from "./level-flow-state.js";
 
-export const DECISION_TITLES = {
-  name: "Name",
-  permissions: "Permissions",
-  "answer-data": "Answer data",
-  "direct-data": "Direct data",
-  future: "New sources",
-  release: "Answer release",
+const DECISION_TITLE_KEYS = {
+  name: "access.flow.decision.name",
+  permissions: "access.flow.decision.permissions",
+  "answer-data": "access.flow.decision.answerData",
+  "direct-data": "access.flow.decision.directData",
+  future: "access.flow.decision.future",
+  release: "access.flow.decision.release",
 };
 
+/** A decision's title, as the overview and the review head its section. */
+export function decisionTitle(decision) {
+  return t(DECISION_TITLE_KEYS[decision]);
+}
+
 /** What stands for a decision, or an account, of a capability the level does not hold. */
-const NOT_GRANTED = "Not granted";
+function notGranted() {
+  return t("access.terms.notGranted");
+}
 function NotGranted() {
-  return html`<p class="guided-not-granted">${NOT_GRANTED}</p>`;
+  return html`<p class="guided-not-granted">${notGranted()}</p>`;
 }
 
 /**
@@ -73,7 +81,7 @@ export function AccountStatusPill({ rule, source }) {
         ? "hide"
         : "only";
   return html`<span class=${`guided-readable-boundary access-pill is-${tone}`}
-    >${rule ? sourceBoundarySummary(rule, source) : NOT_GRANTED}</span
+    >${rule ? sourceBoundarySummary(rule, source) : notGranted()}</span
   >`;
 }
 
@@ -83,7 +91,7 @@ function BoundaryPill({ rule, source, policy, active }) {
   const tone = !active ? "off" : !policy ? "all" : "only";
   if (single) return html`<${FilterModePill} action=${single.action} className="guided-readable-boundary" />`;
   return html`<span class=${`guided-readable-boundary access-pill is-${tone}`}
-    >${rule ? sourceBoundarySummary(rule, source) : NOT_GRANTED}</span
+    >${rule ? sourceBoundarySummary(rule, source) : notGranted()}</span
   >`;
 }
 
@@ -126,7 +134,7 @@ function BoundaryLine({ rule, source, state, header = null }) {
           policy
             ? html`<span class="compact-policy-impact" role="status">
                 ${preview.pending ? html`<${CountingRecords} />` : preview.error ? html`<${CountsUnavailable} onRetry=${preview.retry} />` : counted ? html`<${SharedHiddenCounts} data=${counted} />` : null}
-                ${!editable ? html`<span>Other content: ${policy.otherwise === "share" ? "shared" : "hidden"}</span>` : null}
+                ${!editable ? html`<span>${policy.otherwise === "share" ? t("access.flow.boundary.otherShared") : t("access.flow.boundary.otherHidden")}</span>` : null}
               </span>`
             : null
         }
@@ -154,7 +162,7 @@ function PolicyTables({ source, state, comparisonRefs = [] }) {
           />
         </section>`,
     )}
-    ${!editable ? html`<span class="compact-retained-notice">Advanced saved filter · retained</span>` : null}
+    ${!editable ? html`<span class="compact-retained-notice">${t("access.flow.boundary.retained")}</span>` : null}
   </div>`;
 }
 
@@ -200,7 +208,7 @@ function AccountChange({ before, after, source }) {
   return html`<section class="guided-account-delta">
     <header><${SourceAccountHeader} source=${source} /></header>
     <div class="guided-change-pair">
-      ${side("Before", before, left, right)}${side("After", after, right, left)}
+      ${side(t("access.flow.review.before"), before, left, right)}${side(t("access.flow.review.after"), after, right, left)}
     </div>
     ${
       merged && refs.length
@@ -226,17 +234,23 @@ export function dataSelectionLabel(rule, sources) {
       )
     : [];
   const restricted = sharedScopePolicies(rule).length;
-  return `${selected.length} ${selected.length === 1 ? "account" : "accounts"} selected${restricted ? ` · ${restricted} filtered` : selected.length ? " · all content" : ""}`;
+  const count = selected.length;
+  if (restricted) return t("access.flow.selection.filtered", { count, filtered: restricted });
+  return count
+    ? t("access.flow.selection.allContent", { count })
+    : t("access.flow.selection.plain", { count });
 }
 
 /** How a Direct that follows Answer's sources and filters is summarised. */
-export const LINKED_DIRECT_SUMMARY = "Same sources and filters as Answer";
+export function linkedDirectSummary() {
+  return t("access.flow.review.linkedDirect");
+}
 
 /** A decision in a line or two, for the settings a review lists as unchanged. */
 export function LevelTopicSummary({ decision, rules, sources, policies, linked = false }) {
   if (decision === "direct-data" && linked)
     return html`<div class="compact-topic-summary">
-      <p class="compact-topic-count">${LINKED_DIRECT_SUMMARY}</p>
+      <p class="compact-topic-count">${linkedDirectSummary()}</p>
     </div>`;
   if (dataDecisionCapability(decision)) {
     const rule = rules[dataDecisionCapability(decision)];
@@ -274,7 +288,7 @@ function AccountDelta({ decision, before, after, sources }) {
       const source = inventory.find((item) => sourceId(item) === id);
       return html`<${AccountChange} key=${id} before=${left} after=${right} source=${source} />`;
     })}
-    ${!changed.length ? html`<p>Account availability changed.</p>` : null}
+    ${!changed.length ? html`<p>${t("access.flow.review.availabilityChanged")}</p>` : null}
   </div>`;
 }
 
@@ -282,9 +296,13 @@ function AccountDelta({ decision, before, after, sources }) {
 export function newSourcesSummary(rules) {
   return ["answer", "direct"]
     .filter((capability) => rules[capability])
-    .map(
-      (capability) =>
-        `${capabilityName(capability)}: ${blocksNewSources(rules[capability]) ? "Blocked" : "Automatic"}`,
+    .map((capability) =>
+      t(
+        blocksNewSources(rules[capability])
+          ? "access.flow.future.blockedFor"
+          : "access.flow.future.automaticFor",
+        { capability: capabilityName(capability) },
+      ),
     )
     .join(" / ");
 }
@@ -293,8 +311,10 @@ export function newSourcesSummary(rules) {
 export function releaseSummary(answer, policies) {
   const release =
     answer.release.mode === "unreviewed"
-      ? "No privacy review"
-      : `Privacy review · ${policyFamilyName(findPolicyFamily(policies, answer.release.policyFamilyId))}`;
+      ? t("access.terms.noPrivacyReview")
+      : t("access.flow.release.reviewedSummary", {
+          policy: policyFamilyName(findPolicyFamily(policies, answer.release.policyFamilyId)),
+        });
   const watches = watchesApprovalPhrase(answer);
   return watches ? `${release} · ${watches}` : release;
 }
@@ -332,7 +352,7 @@ export function LevelDecisionSummary({ decision, rules, sources, policies }) {
           />
         </section>`,
     )}
-    ${!listed.length ? html`<p>No accounts selected.</p>` : null}
+    ${!listed.length ? html`<p>${t("access.flow.review.noAccounts")}</p>` : null}
   </div>`;
 }
 
@@ -373,12 +393,12 @@ export function LevelReview({
       policies=${policies}
     />`;
   return html`<section class="guided-level-review compact-level-review">
-    ${!isNew && !changes.length ? html`<p class="guided-empty-change">No permissions have changed.</p>` : null}
+    ${!isNew && !changes.length ? html`<p class="guided-empty-change">${t("access.flow.review.noChanges")}</p>` : null}
     ${changes.map(
       (key) =>
         html`<article class=${`guided-review-decision compact-review-${key}`} key=${key}>
           <header>
-            <h4>${DECISION_TITLES[key]}</h4>
+            <h4>${decisionTitle(key)}</h4>
             ${
               onChange
                 ? html`<button
@@ -389,7 +409,7 @@ export function LevelReview({
                       if (!disabled) onChange(key);
                     }}
                   >
-                    Change
+                    ${t("access.flow.action.change")}
                   </button>`
                 : null
             }
@@ -397,7 +417,7 @@ export function LevelReview({
           ${
             isNew
               ? key === "direct-data" && linked
-                ? html`<p>${LINKED_DIRECT_SUMMARY}</p>`
+                ? html`<p>${linkedDirectSummary()}</p>`
                 : summary(key, rules)
               : dataDecisionCapability(key)
                 ? html`<${AccountDelta}
@@ -407,8 +427,8 @@ export function LevelReview({
                     sources=${sources}
                   />`
                 : html`<div class="guided-change-pair">
-                    <section><strong>Before</strong>${summary(key, initial, true)}</section>
-                    <section><strong>After</strong>${summary(key, rules)}</section>
+                    <section><strong>${t("access.flow.review.before")}</strong>${summary(key, initial, true)}</section>
+                    <section><strong>${t("access.flow.review.after")}</strong>${summary(key, rules)}</section>
                   </div>`
           }
         </article>`,
@@ -417,14 +437,14 @@ export function LevelReview({
       !isNew && unchanged.length
         ? html`<section
             class="guided-unchanged compact-unchanged-settings"
-            aria-label="Unchanged settings"
+            aria-label=${t("access.flow.review.unchangedAria")}
           >
-            <h4>Unchanged</h4>
+            <h4>${t("access.flow.review.unchanged")}</h4>
             <div>
               ${unchanged.map(
                 (key) =>
                   html`<section>
-                    <h5>${DECISION_TITLES[key]}</h5>
+                    <h5>${decisionTitle(key)}</h5>
                     ${
                       key === "name"
                         ? html`<p class="compact-setting-value">${name.after}</p>`

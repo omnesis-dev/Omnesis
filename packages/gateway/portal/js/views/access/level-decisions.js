@@ -10,9 +10,10 @@
 
 import { html } from "htm/preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CapabilityPicker, PERMISSIONS_QUESTION } from "../../components/grant-builder.js";
+import { t } from "../../lib/i18n.js";
+import { CapabilityPicker, permissionsQuestion } from "../../components/grant-builder.js";
 import {
-  NO_CAPABILITY_MESSAGE,
+  noCapabilityMessage,
   blocksNewSources,
   capabilityName,
   copyRuleSources,
@@ -30,7 +31,7 @@ import {
   ruleWatches,
   watchesError,
   withWatches,
-  WATCHES_NEED_ANSWER_MESSAGE,
+  watchesNeedAnswerMessage,
 } from "../../components/grant-builder-state.js";
 import { copyRuleFilters } from "../../components/source-filter-state.js";
 import { LevelDataDecision } from "./level-data-decision.js";
@@ -42,24 +43,22 @@ import {
   levelDecisionPath,
 } from "./level-flow-state.js";
 
-/** The one label for giving Direct exactly what Answer has, and the one for giving it its own. */
-const SAME_AS_ANSWER_LABEL = "Use same sources and filters as Answer";
-const OWN_SOURCES_LABEL = "Choose different sources";
-
-const DIRECT_QUESTION = [
-  "Which sources can Direct read?",
-  "Direct allows the agent to read allowed original records directly without Answer’s privacy review.",
-];
-
 /** Each decision's question and, where it has one, the line under it. */
-const LEVEL_DECISION_QUESTIONS = {
-  permissions: [PERMISSIONS_QUESTION, ""],
-  "answer-data": ["Which sources can Answer use?", ""],
-  "direct-data": DIRECT_QUESTION,
-  "direct-choice": DIRECT_QUESTION,
-  future: ["What about new sources?", ""],
-  release: ["How should answers be released?", ""],
-};
+function levelDecisionQuestion(step) {
+  switch (step) {
+    case "permissions":
+      return [permissionsQuestion(), ""];
+    case "answer-data":
+      return [t("access.flow.question.answerData"), ""];
+    case "direct-data":
+    case "direct-choice":
+      return [t("access.flow.question.directData"), t("access.flow.question.directDetail")];
+    case "future":
+      return [t("access.flow.question.future"), ""];
+    case "release":
+      return [t("access.flow.question.release"), ""];
+  }
+}
 function InfoTip({ id, label, children }) {
   const [dismissed, setDismissed] = useState(false);
   const root = useRef(null),
@@ -89,7 +88,7 @@ function InfoTip({ id, label, children }) {
     onFocusIn=${() => setDismissed(false)}
     ><button
       type="button"
-      aria-label=${`About ${label}`}
+      aria-label=${t("access.flow.info.about", { topic: label })}
       aria-describedby=${id}
       onKeyDown=${(event) => {
         if (event.key === "Escape") {
@@ -119,7 +118,7 @@ function InfoTip({ id, label, children }) {
 function AnswerRelease({ rule, policies, disabled, onChange }) {
   const selected = rule.release.mode === "reviewed" ? rule.release.policyFamilyId : "";
   return html`<fieldset class="grant-builder-release" disabled=${disabled}>
-    <legend>Privacy for Answer</legend>
+    <legend>${t("access.grant.privacyForAnswer")}</legend>
     <div class="grant-builder-release-choice grant-builder-release-reviewed">
       <div class="compact-release-title">
         <label for="level-release-reviewed"
@@ -129,22 +128,22 @@ function AnswerRelease({ rule, policies, disabled, onChange }) {
             type="radio"
             checked=${rule.release.mode === "reviewed"}
             onChange=${() => onChange({ ...rule, release: { mode: "reviewed", policyFamilyId: selected || defaultPolicyFamilyId(policies) } })}
-          /><strong>Review answers with a privacy policy</strong></label
+          /><strong>${t("access.flow.release.reviewed")}</strong></label
         >
         <${InfoTip}
           id="level-release-reviewed-info"
-          label="privacy review"
-          children="The selected privacy policy reviews each answer before it is released."
+          label=${t("access.flow.release.reviewedTopic")}
+          children=${t("access.flow.release.reviewedInfo")}
         />
       </div>
       ${
         rule.release.mode === "reviewed"
           ? html`<select
-              aria-label="Answer privacy policy"
+              aria-label=${t("access.flow.release.policyAria")}
               value=${selected}
               onChange=${(event) => onChange({ ...rule, release: { mode: "reviewed", policyFamilyId: event.currentTarget.value } })}
             >
-              <option value="">Choose a policy</option>
+              <option value="">${t("access.grant.choosePolicy")}</option>
               ${policies.map((policy) => html`<option value=${policyFamilyId(policy)}>${policyFamilyName(policy)}</option>`)}
             </select>`
           : null
@@ -159,12 +158,12 @@ function AnswerRelease({ rule, policies, disabled, onChange }) {
             type="radio"
             checked=${rule.release.mode === "unreviewed"}
             onChange=${() => onChange({ ...rule, release: { mode: "unreviewed" } })}
-          /><strong>Release without privacy review</strong></label
+          /><strong>${t("access.flow.release.unreviewed")}</strong></label
         >
         <${InfoTip}
           id="level-release-unreviewed-info"
-          label="automatic release"
-          children="The agent can only see data from allowed records, but no privacy reviewer checks the answer."
+          label=${t("access.flow.release.unreviewedTopic")}
+          children=${t("access.flow.release.unreviewedInfo")}
         />
       </div>
     </div>
@@ -182,7 +181,7 @@ function AnswerWatches({ rule, everySource, disabled, onChange }) {
   const mode = ruleWatches(rule);
   const blocked = !everySource && !on;
   return html`<fieldset class="grant-builder-watches" disabled=${disabled}>
-    <legend>Watches</legend>
+    <legend>${t("access.grant.watchesLegend")}</legend>
     <label class="grant-builder-release-choice" for="level-watches">
       <input
         id="level-watches"
@@ -192,16 +191,16 @@ function AnswerWatches({ rule, everySource, disabled, onChange }) {
         aria-describedby="level-watches-help"
         onChange=${(event) => onChange(withWatches(rule, event.currentTarget.checked ? "policy" : "off"))}
       /><span
-        ><strong>Let agents keep watches</strong
+        ><strong>${t("access.grant.letAgentsKeepWatches")}</strong
         ><small id="level-watches-help"
           >${blocked
-            ? `${WATCHES_NEED_ANSWER_MESSAGE} Allow every source for Answer, without filters, and allow new sources automatically.`
-            : "An agent can ask Omnesis to tell it when something happens."}</small
+            ? t("access.flow.watches.blockedHelp", { reason: watchesNeedAnswerMessage() })
+            : t("access.grant.watchesHelp")}</small
         ></span
       >
     </label>
     ${on &&
-    html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label="Who approves each watch">
+    html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label=${t("access.grant.whoApprovesWatch")}>
       <label>
         <input
           type="radio"
@@ -209,8 +208,8 @@ function AnswerWatches({ rule, everySource, disabled, onChange }) {
           checked=${mode === "policy"}
           onChange=${() => onChange(withWatches(rule, "policy"))}
         /><span
-          ><strong>Follow the privacy policy</strong
-          ><small>Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</small></span
+          ><strong>${t("access.grant.followPrivacyPolicy")}</strong
+          ><small>${t("access.grant.followPrivacyPolicyHelp")}</small></span
         >
       </label>
       <label>
@@ -220,8 +219,8 @@ function AnswerWatches({ rule, everySource, disabled, onChange }) {
           checked=${mode === "ask"}
           onChange=${() => onChange(withWatches(rule, "ask"))}
         /><span
-          ><strong>Ask me for every watch</strong
-          ><small>Nothing an agent creates starts watching until you approve it.</small></span
+          ><strong>${t("access.grant.askEveryWatch")}</strong
+          ><small>${t("access.grant.askEveryWatchHelp")}</small></span
         >
       </label>
     </div>`}
@@ -230,7 +229,7 @@ function AnswerWatches({ rule, everySource, disabled, onChange }) {
 
 /** What stops one decision from being left as it stands; empty when nothing does. */
 function levelDecisionError(step, rules, sources) {
-  if (step === "permissions") return hasCapability(rules) ? "" : NO_CAPABILITY_MESSAGE;
+  if (step === "permissions") return hasCapability(rules) ? "" : noCapabilityMessage();
   if (step === "release") return watchesError(rules) || releaseError(rules) || "";
   const capability = dataDecisionCapability(step);
   return capability
@@ -375,7 +374,7 @@ export function LevelDecision({
   alertRef,
   offerWatches = false,
 }) {
-  const [question, detail] = LEVEL_DECISION_QUESTIONS[step];
+  const [question, detail] = levelDecisionQuestion(step);
   // Watches stay on offer once shown, so turning them off on a gateway whose
   // Lab feature has since gone off does not make the box vanish under the cursor.
   const watchesShown = useRef(false);
@@ -461,7 +460,7 @@ export function LevelDecision({
                   checked=${linked}
                   disabled=${disabled || copyBlocked}
                   onChange=${reuse}
-                /><span><strong>${SAME_AS_ANSWER_LABEL}</strong></span></label
+                /><span><strong>${t("access.flow.direct.sameAsAnswer")}</strong></span></label
               ><label class=${`guided-choice${!linked ? " is-selected" : ""}`}
                 ><input
                   type="radio"
@@ -469,7 +468,7 @@ export function LevelDecision({
                   checked=${!linked}
                   disabled=${disabled}
                   onChange=${separate}
-                /><span><strong>${OWN_SOURCES_LABEL}</strong></span></label
+                /><span><strong>${t("access.flow.direct.ownSources")}</strong></span></label
               >${linked ? html`<div class="guided-reuse-summary"><${LevelDecisionSummary} decision="answer-data" rules=${rules} sources=${sources} policies=${policies} /></div>` : null}
             </div>`
           : null
@@ -482,18 +481,18 @@ export function LevelDecision({
                 rules[capability] && !(capability === "direct" && linked)
                   ? html`<fieldset disabled=${disabled}>
                       <legend>
-                        ${linked ? "Answer and Direct" : capabilityName(capability)}
+                        ${linked ? t("access.flow.future.answerAndDirect") : capabilityName(capability)}
                       </legend>
                       ${[
                         [
                           false,
-                          "Keep new sources blocked",
-                          "I will allow each new source when I am ready.",
+                          t("access.flow.future.keepBlocked"),
+                          t("access.flow.future.keepBlockedDetail"),
                         ],
                         [
                           true,
-                          "Allow new sources automatically",
-                          "New sources will be included without another approval.",
+                          t("access.flow.future.allow"),
+                          t("access.flow.future.allowDetail"),
                         ],
                       ].map(
                         ([allowed, label, detail]) =>

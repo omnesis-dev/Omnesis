@@ -153,7 +153,7 @@ struct AccessAccountRow<Trailing: View>: View {
                     Button(action: toggle) { account }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Share \(accessAccountLineText(source))")
+                        .accessibilityLabel(String(localized: "Share \(accessAccountLineText(source))"))
                         .accessibilityValue(status.text)
                         .accessibilityAddTraits(selected == true ? [.isButton, .isSelected] : .isButton)
                 } else {
@@ -265,7 +265,7 @@ struct AccessBeforeAfterLine<Value: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(side == .before ? "Before" : "After")
+            Text(side == .before ? String(localized: "Before") : String(localized: "After"))
                 .accessText(.label, color: side == .before ? AccessUI.secondary : Theme.accent)
                 .frame(width: AccessUI.beforeAfterLabelWidth, alignment: .leading)
             value().frame(maxWidth: .infinity, alignment: .leading)
@@ -369,8 +369,8 @@ struct AccessFilterItemRow<Trailing: View>: View {
                             .accessText(.rowTitle, color: change == .removed ? AccessUI.secondary : Theme.textPrimary)
                             .fontWeight(.regular)
                             .strikethrough(change == .removed)
-                        if change == .added { AccessPill(text: "Added", tone: .success) }
-                        if change == .removed { AccessPill(text: "Removed", tone: .danger) }
+                        if change == .added { AccessPill(text: String(localized: "Added"), tone: .success) }
+                        if change == .removed { AccessPill(text: String(localized: "Removed"), tone: .danger) }
                     }
                     if let note { Text(note).accessText(.rowSecondary, color: AccessUI.secondary) }
                 }
@@ -437,7 +437,7 @@ extension AccessFilterItemRow where Trailing == EmptyView {
 /// Marks a paired integration among an access level's agents: an outlined pill, the same everywhere it appears.
 struct AccessIntegrationPill: View {
     var body: some View {
-        AccessPill(text: "INTEGRATION", tone: .outlined).accessibilityLabel("Integration")
+        AccessPill(text: String(localized: "INTEGRATION"), tone: .outlined).accessibilityLabel(String(localized: "Integration"))
     }
 }
 
@@ -455,7 +455,9 @@ struct AccessMatchCount: View {
 
     var body: some View {
         if let count {
-            Text("\(count) matching").accessText(.rowSecondary, color: AccessUI.secondary).monospacedDigit()
+            Text(count == 1 ? String(localized: "1 matching") : String(localized: "\(count) matching"))
+                .accessText(.rowSecondary, color: AccessUI.secondary)
+                .monospacedDigit()
         } else if counting {
             AccessCountingSpinner()
         }
@@ -484,8 +486,8 @@ struct AccessStatPair: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            tile(shared, "shared")
-            tile(hidden, "hidden")
+            tile(shared, String(localized: "shared"))
+            tile(hidden, String(localized: "hidden"))
         }
     }
 

@@ -23,7 +23,7 @@ struct DocumentAccessView: View {
 
     var body: some View {
         AccessFrame {
-            AccessTopBar(title: "") { AccessBarButton("Back") { dismiss() } }
+            AccessTopBar(title: "") { AccessBarButton(String(localized: "Back")) { dismiss() } }
         } content: {
             AccessScroll {
                 AccessHeader(title: DocumentAccessCopy.title) {
@@ -74,12 +74,12 @@ struct DocumentAccessView: View {
 
 /// The words of the "Who can read this?" page that are the app's own; every reason is the gateway's.
 enum DocumentAccessCopy {
-    static let title = "Who can read this?"
-    static let noLevels = "There are no access levels, so no agent can read this document."
-    static let checking = "Checking each access level…"
-    static let noConnections = "No connections"
-    static let canRead = "Can read"
-    static let cannotRead = "Can’t read"
+    static let title = String(localized: "Who can read this?")
+    static let noLevels = String(localized: "There are no access levels, so no agent can read this document.")
+    static let checking = String(localized: "Checking each access level…")
+    static let noConnections = String(localized: "No connections")
+    static let canRead = String(localized: "Can read")
+    static let cannotRead = String(localized: "Can’t read")
 }
 
 /// The document the page is about: its source's icon, its title, and the account it comes from.
@@ -195,7 +195,7 @@ struct DocumentAccessSection: View {
         .padding(.top, Theme.Spacing.sm)
         let rows = documentFilterDetailRows(details)
         if !rows.isEmpty {
-            FlatSection("Filter details") {
+            FlatSection(String(localized: "Filter details")) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(rows, id: \.key) { row in InspectorKeyValue(key: row.key, value: row.value) }
                 }

@@ -141,7 +141,7 @@ struct AccessAuthorizationSheet: View {
 
     private var navigationTitle: String {
         if let outcome {
-            return outcome == .approved ? "Access granted" : "Request denied"
+            return outcome == .approved ? String(localized: "Access granted") : String(localized: "Request denied")
         }
         return request == nil ? AccessConnectionCopy.connectAgent : AccessConnectionCopy.reviewAccess
     }
@@ -151,7 +151,7 @@ struct AccessAuthorizationSheet: View {
         let current = flow.contains(step) ? step : flow[0]
         let decisions = Binding(get: { self.level ?? level }, set: { self.level = $0 })
         return AccessFrame {
-            AccessTopBar(title: navigationTitle) { AccessBarButton("Close") { dismiss() }.disabled(deciding) }
+            AccessTopBar(title: navigationTitle) { AccessBarButton(String(localized: "Close")) { dismiss() }.disabled(deciding) }
         } content: {
             VStack(spacing: 0) {
                 requestHeader(request: request, flow: flow, current: current)
@@ -189,7 +189,7 @@ struct AccessAuthorizationSheet: View {
                 // The name is whatever the client called itself, so it is
                 // labelled as self-reported rather than presented as an
                 // identity Omnesis verified.
-                Text("Client name, self-reported").accessText(.pill, color: AccessUI.muted).fontWeight(.regular)
+                Text(String(localized: "Client name, self-reported")).accessText(.pill, color: AccessUI.muted).fontWeight(.regular)
                 Text(request.clientName).accessText(.cardTitle)
                 // The deadline is the only part of the page that moves, so it
                 // alone is redrawn every second.
@@ -286,7 +286,7 @@ struct AccessPolicyTextRoute: Hashable {
 }
 
 let accessNewFilteredLevelUnavailableMessage =
-    "New access with filters is unavailable. Choose an existing level or change the allowed capabilities."
+    String(localized: "New access with filters is unavailable. Choose an existing level or change the allowed capabilities.")
 
 @available(iOS 17.0, *)
 extension AccessAuthorizationSheet {
@@ -314,7 +314,7 @@ extension AccessAuthorizationSheet {
                     step = flow[index - 1]
                 }
             } label: {
-                Text(first ? "Deny" : "Back")
+                Text(first ? String(localized: "Deny") : String(localized: "Back"))
                     .accessText(.button, color: first ? Theme.danger : Theme.accent)
                     .padding(.horizontal, 24)
                     .frame(minHeight: AccessUI.buttonHeight)
@@ -325,7 +325,7 @@ extension AccessAuthorizationSheet {
             // Of the actions, only this one depends on the clock: it stops
             // accepting once the request has expired.
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Button(last ? "Allow access" : "Continue") {
+                Button(last ? String(localized: "Allow access") : String(localized: "Continue")) {
                     if last {
                         Task { await decide(request: request, level: level, approve: true) }
                     } else {

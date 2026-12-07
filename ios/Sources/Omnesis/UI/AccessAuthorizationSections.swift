@@ -25,12 +25,12 @@ struct AccessAuthorizationReviewSection: View {
     let change: (AccessFlowStep) -> Void
 
     private var lines: [AccessDecisionLine] {
-        var lines = [AccessDecisionLine(title: "Connection", value: connection.connectionName, step: .name)]
+        var lines = [AccessDecisionLine(title: String(localized: "Connection"), value: connection.connectionName, step: .name)]
         if let accessLevel = connection.accessLevel {
             let pills = connection.decidesPermissions ? nil : holdings
-            lines.append(.init(title: "Access level", value: accessLevel, step: .name, holdings: pills))
+            lines.append(.init(title: String(localized: "Access level"), value: accessLevel, step: .name, holdings: pills))
         }
-        if let replaces = connection.replaces { lines.append(.init(title: "Replaces", value: replaces, step: .name)) }
+        if let replaces = connection.replaces { lines.append(.init(title: String(localized: "Replaces"), value: replaces, step: .name)) }
         return lines + (connection.decidesPermissions ? decisions.decisionLines : levelLines)
     }
 
@@ -40,7 +40,7 @@ struct AccessAuthorizationReviewSection: View {
         if let footnote = connection.levelFootnote {
             Text(footnote).accessText(.rowSecondary, color: AccessUI.secondary).padding(.top, 16)
         }
-        Text("Access can be edited or revoked later from Settings → Access in the Omnesis Portal.")
+        Text(String(localized: "Access can be edited or revoked later from Settings → Access in the Omnesis Portal."))
             .accessText(.rowSecondary, color: AccessUI.secondary)
             .padding(.top, 16)
     }

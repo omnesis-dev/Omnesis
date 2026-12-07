@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { useEffect } from "preact/hooks";
+import { t } from "../../lib/i18n.js";
 import {
   LevelDecision,
   useDecisionStep,
@@ -12,9 +13,9 @@ import {
 import {
   LevelDecisionSummary,
   LevelReview,
-  DECISION_TITLES,
+  decisionTitle,
   dataSelectionLabel,
-  LINKED_DIRECT_SUMMARY,
+  linkedDirectSummary,
 } from "./level-review.js";
 import {
   dataDecisionCapability,
@@ -22,13 +23,26 @@ import {
   levelDecisions,
 } from "./level-flow-state.js";
 
-/** The headings of the pages that are not a single decision. */
-const PAGE_TITLES = {
-  name: "What should this access level be called?",
-  review: "Ready to create this access level?",
-  overview: "What would you like to change?",
-  changes: "Review your changes",
-};
+/** The pages that are not a single decision. */
+const PAGES = new Set(["name", "review", "overview", "changes"]);
+
+/** The heading of a page that is not a single decision; undefined for a decision. */
+function pageTitle(step) {
+  return PAGES.has(step) ? t(`access.flow.page.${step}`) : undefined;
+}
+
+/** The caption above the page: where in creating or editing a level the owner is. */
+function progressLabel(isNew, current, correcting) {
+  if (isNew)
+    return current === "review"
+      ? t("access.flow.progress.finalReview")
+      : correcting
+        ? t("access.flow.progress.updateDecision")
+        : t("access.flow.progress.create");
+  if (current === "overview") return t("access.flow.progress.edit");
+  if (current === "changes") return t("access.flow.progress.finalReview");
+  return t("access.flow.progress.editDecision");
+}
 
 /**
  * An access level's own page: a new level walks its decisions to a final
@@ -63,7 +77,7 @@ export function LevelFlow({
   const memory = useLevelDecisionMemory();
   const walk = useNewLevelWalk({ step, onStep, rules, linkDirect });
   const current = isNew ? walk.current : step;
-  const page = PAGE_TITLES[current];
+  const page = pageTitle(current);
   const { attempted, headingRef: heading, alertRef: alert, pass } = useDecisionStep(current);
   useEffect(() => {
     if (error) alert.current?.focus?.();
@@ -99,8 +113,8 @@ export function LevelFlow({
   // On a page of its own the notice leads, above the caption, so it is read first.
   return html`<section class="guided-level-flow">
     ${page ? notice : null}
-    <div class="guided-progress" aria-label="Progress">
-      ${isNew ? (current === "review" ? "Final review" : walk.correcting ? "Update your decision" : "Create access level") : current === "overview" ? "Edit access level" : current === "changes" ? "Final review" : "Edit decision"}
+    <div class="guided-progress" aria-label=${t("access.flow.progress.label")}>
+      ${progressLabel(isNew, current, walk.correcting)}
     </div>
     ${
       !page
@@ -136,7 +150,7 @@ export function LevelFlow({
                 name
                   ? html`<section class="guided-overview-decision is-setting">
                       <header>
-                        <h4>${DECISION_TITLES.name}</h4>
+                        <h4>${decisionTitle("name")}</h4>
                         <span class="guided-overview-actions"
                           ><button
                             type="button"
@@ -144,7 +158,7 @@ export function LevelFlow({
                             disabled=${disabled}
                             onClick=${() => move("name")}
                           >
-                            Change
+                            ${t("access.flow.action.change")}
                           </button></span
                         >
                       </header>
@@ -161,8 +175,8 @@ export function LevelFlow({
                   class=${`guided-overview-decision ${data ? "is-data" : "is-setting"}`}
                 >
                   <header>
-                    <h4>${DECISION_TITLES[key]}</h4>
-                    ${data ? html`<p class="compact-topic-count">${follows ? LINKED_DIRECT_SUMMARY : dataSelectionLabel(rules[data], sources)}</p>` : null}
+                    <h4>${decisionTitle(key)}</h4>
+                    ${data ? html`<p class="compact-topic-count">${follows ? linkedDirectSummary() : dataSelectionLabel(rules[data], sources)}</p>` : null}
                     <span class="guided-overview-actions"
                       ><button
                         type="button"
@@ -170,7 +184,7 @@ export function LevelFlow({
                         disabled=${disabled}
                         onClick=${() => move(key)}
                       >
-                        Change
+                        ${t("access.flow.action.change")}
                       </button></span
                     >
                   </header>
@@ -197,7 +211,7 @@ export function LevelFlow({
     <footer class="guided-task-footer">
       <div>${leadAction}</div>
       <span
-        >${(isNew && walk.position > 0) || (!isNew && current === "changes") ? html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${back}>Back</button>` : null}${current === "review" || current === "changes" ? finalAction : html`<button type="button" class="btn-primary" disabled=${disabled || (!isNew && current === "overview" && unchanged) || (current === "name" && !name?.valid)} onClick=${next}>${!isNew && current === "overview" ? "Review changes" : !isNew ? "Done" : "Continue"}</button>`}</span
+        >${(isNew && walk.position > 0) || (!isNew && current === "changes") ? html`<button type="button" class="btn-secondary" disabled=${disabled} onClick=${back}>${t("access.flow.action.back")}</button>` : null}${current === "review" || current === "changes" ? finalAction : html`<button type="button" class="btn-primary" disabled=${disabled || (!isNew && current === "overview" && unchanged) || (current === "name" && !name?.valid)} onClick=${next}>${!isNew && current === "overview" ? t("access.flow.action.reviewChanges") : !isNew ? t("access.flow.action.done") : t("access.flow.action.continue")}</button>`}</span
       >
     </footer>
   </section>`;

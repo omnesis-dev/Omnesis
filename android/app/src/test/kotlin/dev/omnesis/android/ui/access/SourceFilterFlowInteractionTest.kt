@@ -211,7 +211,7 @@ class SourceFilterFlowInteractionTest {
         compose.onNodeWithText("All content", substring = false).assertDoesNotExist()
         compose.onNodeWithText("Saved rules").assertExists()
         compose.onNodeWithText("Try again").assertDoesNotExist()
-        compose.onNodeWithText(COUNTING_MESSAGE).assertDoesNotExist()
+        compose.onNodeWithText("Counting…").assertDoesNotExist()
         assertEquals(0, saves)
     }
     @Test fun countsThatCannotBeReadSaySoAndNeverReadAsAFailedSave() {
@@ -223,7 +223,7 @@ class SourceFilterFlowInteractionTest {
         compose.onNodeWithText("Continue").performClick()
         compose.onNodeWithText("Review filter").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(COUNTS_UNAVAILABLE_MESSAGE).assertExists()
+        compose.onNodeWithText("Counts could not be loaded.").assertExists()
         compose.onNodeWithText("The gateway could not save these changes. Try again.").assertDoesNotExist()
         compose.onNodeWithText("Apply filter").assertIsEnabled()
     }

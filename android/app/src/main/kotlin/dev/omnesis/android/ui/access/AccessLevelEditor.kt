@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.transport.dto.*
 import kotlinx.serialization.Serializable
@@ -74,9 +76,9 @@ internal fun AccessLevelEditor(
     BackHandler(enabled = filter == null) { back() }
     val error = draft.pageError(page, overview)
     val primary = when (page) {
-        AccessLevelPage.OVERVIEW -> "Review changes"
-        AccessLevelPage.REVIEW -> if (state.error != null && !conflict && state.errorCode != "level-in-use") "Retry save" else if (creating) "Create access level" else "Save changes"
-        else -> if (creating && (!returnToReview || requiredReviewPages.isNotEmpty())) "Continue" else "Done"
+        AccessLevelPage.OVERVIEW -> stringResource(R.string.access_editor_review_changes)
+        AccessLevelPage.REVIEW -> stringResource(if (state.error != null && !conflict && state.errorCode != "level-in-use") R.string.access_editor_retry_save else if (creating) R.string.access_editor_create else R.string.access_editor_save_changes)
+        else -> stringResource(if (creating && (!returnToReview || requiredReviewPages.isNotEmpty())) R.string.access_action_continue else R.string.access_action_done)
     }
     val navigation = when {
         page == AccessLevelPage.OVERVIEW -> AccessLevelNavigation.CLOSE
@@ -86,9 +88,9 @@ internal fun AccessLevelEditor(
         else -> AccessLevelNavigation.BACK_AND_CANCEL
     }
     AccessTaskScaffold(
-        title = if (creating) NEW_ACCESS_LEVEL_LABEL else "Edit access level", question = page.question(creating), subtitle = page.subtitle,
+        title = stringResource(if (creating) R.string.access_level_new else R.string.access_editor_edit_title), question = page.question(creating), subtitle = page.subtitle,
         // Only the level page names the level above its question.
-        caption = if (page == AccessLevelPage.OVERVIEW) original?.name ?: draft.name.ifBlank { "Access level" } else null,
+        caption = if (page == AccessLevelPage.OVERVIEW) original?.name ?: draft.name.ifBlank { stringResource(R.string.access_editor_caption_fallback) } else null,
         primary = primary, enabled = !state.loading && when (page) {
             AccessLevelPage.OVERVIEW -> changed
             AccessLevelPage.REVIEW -> !conflict && state.errorCode != "level-in-use" && draft.validFor(overview) && (creating || changed)
@@ -123,11 +125,11 @@ internal fun AccessLevelEditor(
             }
         },
         // One leading action per screen. Only a later step of a new level also offers Cancel, which abandons the level.
-        leading = when (navigation) {
-            AccessLevelNavigation.CLOSE -> "Close"
-            AccessLevelNavigation.CANCEL_DECISION -> "Cancel"
-            AccessLevelNavigation.BACK, AccessLevelNavigation.BACK_AND_CANCEL -> "Back"
-        },
+        leading = stringResource(when (navigation) {
+            AccessLevelNavigation.CLOSE -> R.string.access_action_close
+            AccessLevelNavigation.CANCEL_DECISION -> R.string.access_action_cancel
+            AccessLevelNavigation.BACK, AccessLevelNavigation.BACK_AND_CANCEL -> R.string.access_action_back
+        }),
         onLeading = when (navigation) {
             AccessLevelNavigation.CLOSE -> ::leave
             AccessLevelNavigation.CANCEL_DECISION -> ::cancelDecision
@@ -136,17 +138,17 @@ internal fun AccessLevelEditor(
         onCancel = if (navigation == AccessLevelNavigation.BACK_AND_CANCEL) ::leave else null,
         footer = draft.accountsNote(page, overview),
         busy = state.loading, focusKey = state.error,
-        banner = if (conflict) { { AccessBanner(ACCESS_LEVEL_CONFLICT_MESSAGE, "Load the latest version and discard my changes", enabled = !state.loading, onAction = reload) } } else null,
+        banner = if (conflict) { { AccessBanner(stringResource(R.string.access_editor_conflict), stringResource(R.string.access_editor_conflict_reload), enabled = !state.loading, onAction = reload) } } else null,
     ) {
-        if (state.loading) { AccessProgressLine("Saving…"); AccessGap(16.dp) }
+        if (state.loading) { AccessProgressLine(stringResource(R.string.access_state_saving)); AccessGap(16.dp) }
         // The banner says a conflict; only a level deleted elsewhere adds a sentence of its own.
         state.error?.takeIf { !conflict || it == ACCESS_LEVEL_GONE_MESSAGE }?.let { message ->
             AccessNotice(message, error = true)
             if (!conflict && page == AccessLevelPage.REVIEW && state.errorCode == "level-in-use") {
                 original?.rules?.firstOrNull { it.capability == AccessCapability.ANSWER }?.let { answer ->
-                    AccessTextAction("Restore Answer", enabled = !state.loading) { update(draft.setRule(answer)) }
+                    AccessTextAction(stringResource(R.string.access_editor_restore_answer), enabled = !state.loading) { update(draft.setRule(answer)) }
                 }
-                AccessTextAction("Retry save after moving integrations", enabled = !state.loading && draft.validFor(overview), onClick = save)
+                AccessTextAction(stringResource(R.string.access_editor_retry_after_moving), enabled = !state.loading && draft.validFor(overview), onClick = save)
             }
             AccessGap(16.dp)
         }
@@ -172,12 +174,7 @@ internal fun AccessLevelEditor(
             update(draft.setPolicy(policy, sourceId, capability)); filter = null
         }
     }
-    if (discard) AccessDialog(title = "Discard these changes?", body = "Your saved access level will stay unchanged.", confirm = "Discard changes", dismiss = "Keep editing",
+    if (discard) AccessDialog(title = stringResource(R.string.access_editor_discard_title), body = stringResource(R.string.access_editor_discard_body),
+        confirm = stringResource(R.string.access_editor_discard_confirm), dismiss = stringResource(R.string.access_editor_discard_keep),
         destructive = true, onConfirm = { discard = false; close() }, onDismiss = { discard = false })
 }
-
-/** What starts a new access level, wherever it is offered, and what its editor is titled. */
-internal const val NEW_ACCESS_LEVEL_LABEL = "New access level"
-
-/** What the banner of a level edited elsewhere says. */
-internal const val ACCESS_LEVEL_CONFLICT_MESSAGE = "This access level changed elsewhere. Your changes are kept. Load the latest version before saving."

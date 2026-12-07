@@ -31,7 +31,7 @@ import {
   validNewLevelName,
 } from "./name-fields.js";
 import {
-  LEVEL_HELPER,
+  levelHelper,
   accessLevels,
   accessRules,
   compareNames,
@@ -179,7 +179,7 @@ function LevelChoices({ choice, options, match, onChange, disabled, idPrefix }) 
     />
     <fieldset class="access-choice-list" disabled=${disabled}>
       <legend class="access-choice-legend">${t("access.connStep.accessLevel")}</legend>
-      <p class="access-choice-helper">${LEVEL_HELPER}</p>
+      <p class="access-choice-helper">${levelHelper()}</p>
       ${options.levels.map((option) => html`<${LevelChoice}
         key=${option.level.id}
         radioName=${`${idPrefix}-level`}

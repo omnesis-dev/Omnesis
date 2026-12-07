@@ -17,9 +17,12 @@ import { t } from "../../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { decideAccessAuthorization } from "../../api.js";
+import { joinNames } from "../../components/access-pills.js";
 import { CopyValue } from "../../components/copy-button.js";
 import { QrCanvas } from "../../components/qr-canvas.js";
 import {
+  CAPABILITIES,
+  capabilityName,
   defaultPolicyFamilyId,
   newGrantRule,
   serializeNewAuthorityRules,
@@ -164,7 +167,7 @@ function PhoneHandoff({ userCode, disabled }) {
       disabled=${disabled}
       onClick=${() => setOpen((value) => !value)}
     >
-      ${open ? "▾" : "▸"} Use your phone instead
+      ${open ? "▾" : "▸"} ${t("access.auth.usePhone")}
     </button>
     ${
       open &&
@@ -175,11 +178,11 @@ function PhoneHandoff({ userCode, disabled }) {
           class="access-phone-qr"
         />
         <div class="access-phone-copy">
-          <p>Scan with the Omnesis app on your phone, or enter this code there.</p>
-          <${CopyValue} text=${userCode} title="Copy code">
+          <p>${t("access.auth.scanPhone")}</p>
+          <${CopyValue} text=${userCode} title=${t("access.auth.copyCode")}>
             <code class="access-phone-code">${userCode}</code>
           <//>
-          <p>The request stays open here until it is decided on either.</p>
+          <p>${t("access.auth.phoneStaysOpen")}</p>
         </div>
       </div>`
     }
@@ -215,18 +218,18 @@ function ConnectionReview({ approval, decisions, others = [] }) {
     approval.kind === "replace" ? approval.connection.name : approval.name.trim();
   const levelName =
     approval.kind === "new-level"
-      ? `${approval.levelName.trim()} (new)`
+      ? t("access.auth.levelNewTag", { name: approval.levelName.trim() })
       : (approval.level?.name ?? null);
   return html`
-    <dl class="access-review-rows" aria-label="Access to approve">
+    <dl class="access-review-rows" aria-label=${t("access.auth.reviewAria")}>
       <div>
-        <dt>Connection</dt>
+        <dt>${t("access.auth.rowConnection")}</dt>
         <dd>${connectionName}</dd>
       </div>
       ${
         levelName
           ? html`<div>
-              <dt>Access level</dt>
+              <dt>${t("access.auth.rowAccessLevel")}</dt>
               <dd>${levelName}</dd>
             </div>`
           : null
@@ -234,8 +237,8 @@ function ConnectionReview({ approval, decisions, others = [] }) {
       ${
         approval.kind === "replace"
           ? html`<div>
-              <dt>Replaces</dt>
-              <dd>${`The current sign-in of ${approval.connection.name}`}</dd>
+              <dt>${t("access.auth.rowReplaces")}</dt>
+              <dd>${t("access.auth.replacesValue", { name: approval.connection.name })}</dd>
             </div>`
           : null
       }
@@ -244,13 +247,11 @@ function ConnectionReview({ approval, decisions, others = [] }) {
     ${
       others.length
         ? html`<p class="access-review-note">
-            ${`Also used by ${others.length > 1 ? `${others.slice(0, -1).join(", ")} and ${others.at(-1)}` : others[0]}. Changing this access level later changes ${others.length > 1 ? "them" : "it"} too.`}
+            ${t("access.auth.othersNote", { count: others.length, names: joinNames(others) })}
           </p>`
         : null
     }
-    <p class="access-review-foot">
-      Access can be edited or revoked later from Settings → Access in the Omnesis Portal.
-    </p>
+    <p class="access-review-foot">${t("access.auth.reviewFoot")}</p>
   `;
 }
 
@@ -369,16 +370,8 @@ export function RequestReview({
 
   /** "Allow Answer and Direct access": the button names what it grants. */
   function capabilityAction() {
-    const permissions = [
-      effectiveRules.answer && "Answer",
-      effectiveRules.direct && "Direct",
-      effectiveRules.notes && "Notes",
-    ].filter(Boolean);
-    const named =
-      permissions.length > 1
-        ? `${permissions.slice(0, -1).join(", ")} and ${permissions.at(-1)}`
-        : permissions[0];
-    return `Allow ${named} access`;
+    const permissions = CAPABILITIES.filter((capability) => effectiveRules[capability]).map(capabilityName);
+    return t("access.auth.allowAccess", { permissions: joinNames(permissions) });
   }
 
   /**
@@ -394,7 +387,7 @@ export function RequestReview({
     } catch (failure) {
       if (!mounted.current) return;
       setError(
-        authorizationErrorMessage(failure, "The authorization request could not be reloaded."),
+        authorizationErrorMessage(failure, t("access.auth.reloadError")),
       );
       setBusy(false);
       return;
@@ -439,7 +432,7 @@ export function RequestReview({
       if (REFRESH_REFUSALS.has(refusal)) {
         setStale(true);
         setError(
-          "The access choices changed. Your changes are kept. Load the latest choices before approving.",
+          t("access.auth.choicesChangedKept"),
         );
         setBusy(false);
         return;
@@ -462,10 +455,8 @@ export function RequestReview({
   const replacing = choice.mode === "replace";
   const newLevel = !replacing && choice.levelChoice === NEW_LEVEL;
   const leadStep = {
-    heading: replacing ? "Replace a connection" : "Name the connection",
-    blurb: replacing
-      ? "The new sign-in takes over the chosen connection’s name and access level. Its old sign-in stops working."
-      : "Name this connection and choose the access level it uses.",
+    heading: replacing ? t("access.auth.leadHeadingReplace") : t("access.auth.leadHeadingNew"),
+    blurb: replacing ? t("access.auth.leadBlurbReplace") : t("access.auth.leadBlurbNew"),
     canContinue: connectionStepReady(choice, options) && !creationError,
     skipsToReview: !newLevel,
     content: html`<${ConnectionStep}
@@ -480,20 +471,20 @@ export function RequestReview({
 
   return html`<div class="access-authorization-page">
     <${PageHeader}
-      eyebrow="Pending connection"
-      title="Approve a connection"
+      eyebrow=${t("access.auth.eyebrow")}
+      title=${t("access.auth.title")}
       titleId="access-request-title"
       busy=${busy}
       onClose=${onClose}
       headingRef=${headingRef}
     >
-      <dl class="access-request-facts" aria-label="Connection request">
+      <dl class="access-request-facts" aria-label=${t("access.auth.requestAria")}>
         <div>
-          <dt>Client name, self-reported</dt>
+          <dt>${t("access.auth.dtClientName")}</dt>
           <dd><strong>${request.clientName}</strong></dd>
         </div>
         <div>
-          <dt>Returns to</dt>
+          <dt>${t("access.auth.dtReturnsTo")}</dt>
           <dd>${authorizationEndpointLabel(request.redirectOrigin)}</dd>
         </div>
       </dl>
@@ -534,8 +525,8 @@ export function RequestReview({
             />`
           : null
       }
-      leadAction=${html`<span><button type="button" class="btn-ghost danger" disabled=${busy} onClick=${() => decide("deny")}>Deny request</button>${stale ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${reloadChoices}>Load the latest choices and discard my changes</button>` : null}</span>`}
-      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || stale || !valid} onClick=${() => decide("approve")}>${busy ? "Saving…" : capabilityAction()}</button>`}
+      leadAction=${html`<span><button type="button" class="btn-ghost danger" disabled=${busy} onClick=${() => decide("deny")}>${t("access.auth.denyBtn")}</button>${stale ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${reloadChoices}>${t("access.auth.reloadDiscard")}</button>` : null}</span>`}
+      finalAction=${html`<button type="button" class="btn-primary" disabled=${busy || stale || !valid} onClick=${() => decide("approve")}>${busy ? t("access.auth.saving") : capabilityAction()}</button>`}
     />
   </div>`;
 }

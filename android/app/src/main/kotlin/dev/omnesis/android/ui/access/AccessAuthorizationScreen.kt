@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.MarkdownText
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.SourceIconModel
@@ -167,12 +169,14 @@ internal fun AccessAuthorizationContent(
         containerColor = c.bgPrimary,
         topBar = {
             AccessTopBar(
-                title = when {
-                    state.completion != null -> "Authorization"
-                    state.request == null -> "Connect an agent"
-                    else -> REVIEW_ACCESS_TITLE
-                },
-                leading = "Close",
+                title = stringResource(
+                    when {
+                        state.completion != null -> R.string.access_auth_title_completion
+                        state.request == null -> R.string.access_auth_title_connect
+                        else -> R.string.access_auth_review_title
+                    },
+                ),
+                leading = stringResource(R.string.access_action_close),
                 onLeading = onClose,
             )
         },
@@ -252,7 +256,7 @@ internal fun AccessPolicySheetBody(preview: AccessPolicyPreview, modifier: Modif
             .padding(bottom = OmSpacing.xl),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
-        Text(preview.name, style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+        Text(preview.name ?: stringResource(R.string.access_auth_policy_sheet_untitled), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
         when {
             preview.loading -> OmSpinner(Modifier.size(24.dp))
             preview.error != null -> Text(
@@ -262,7 +266,7 @@ internal fun AccessPolicySheetBody(preview: AccessPolicyPreview, modifier: Modif
             )
             else -> {
                 Text(
-                    "Answers to this agent are reviewed against this policy before release.",
+                    stringResource(R.string.access_auth_policy_sheet_note),
                     color = c.textSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -298,20 +302,21 @@ private fun AuthorizationCompletion(
             modifier = Modifier.size(48.dp),
         )
         Text(
-            if (approved) "Access granted" else "Request denied",
+            stringResource(if (approved) R.string.access_auth_completion_approved_title else R.string.access_auth_completion_denied_title),
             style = MaterialTheme.typography.headlineSmall,
         )
         Text(
-            if (approved) {
-                "${clientName ?: "The requesting app"} can now finish connecting."
-            } else {
-                "No access was granted to ${clientName ?: "the requesting app"}."
+            when {
+                approved && clientName != null -> stringResource(R.string.access_auth_completion_approved_named, clientName)
+                approved -> stringResource(R.string.access_auth_completion_approved_unnamed)
+                clientName != null -> stringResource(R.string.access_auth_completion_denied_named, clientName)
+                else -> stringResource(R.string.access_auth_completion_denied_unnamed)
             },
             color = OmTheme.colors.textSecondary,
             style = MaterialTheme.typography.bodyLarge,
         )
         Button(onClick = onClose, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            Text("Done")
+            Text(stringResource(R.string.access_action_done))
         }
     }
 }
@@ -331,16 +336,16 @@ private fun AuthorizationCodeEntry(
         verticalArrangement = Arrangement.spacedBy(OmSpacing.lg),
     ) {
         Icon(Icons.Outlined.Key, contentDescription = null, tint = c.accent)
-        Text("Enter the code shown by the app that wants to connect.", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.access_auth_code_heading), style = MaterialTheme.typography.headlineSmall)
         Text(
-            "The notification contains no request details. Omnesis shows who is connecting only after this phone verifies the code.",
+            stringResource(R.string.access_auth_code_explainer),
             color = c.textSecondary,
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedTextField(
             value = code,
             onValueChange = onCodeChange,
-            label = { Text("Authorization code") },
+            label = { Text(stringResource(R.string.access_auth_code_label)) },
             placeholder = { Text("ABCD-EFGH") },
             singleLine = true,
             textStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
@@ -354,7 +359,7 @@ private fun AuthorizationCodeEntry(
             enabled = code.isNotBlank() && !loading,
             modifier = Modifier.fillMaxWidth().height(48.dp),
         ) {
-            if (loading) OmSpinner(Modifier.size(18.dp)) else Text("Continue")
+            if (loading) OmSpinner(Modifier.size(18.dp)) else Text(stringResource(R.string.access_action_continue))
         }
     }
 }
@@ -436,7 +441,7 @@ private fun AuthorizationWizard(
             }
             actionError?.let { item { AccessNotice(it, error = true) } }
             if (form.filtersUnavailable(overview) && (step == AccessAuthorizationStep.DATA || step == AccessAuthorizationStep.REVIEW)) {
-                item { AccessNotice(FILTERS_UNAVAILABLE_MESSAGE, error = true) }
+                item { AccessNotice(stringResource(R.string.access_auth_filters_unavailable), error = true) }
             }
             when (position.step) {
                 AccessAuthorizationStep.CONNECTION -> item {
@@ -462,7 +467,7 @@ private fun AuthorizationWizard(
             item { Spacer(Modifier.height(OmSpacing.xl)) }
             if (index == 0) {
                 item {
-                    AccessDetailText("Going back leaves this request pending until it expires. You can enter the code again.")
+                    AccessDetailText(stringResource(R.string.access_auth_back_note))
                 }
             }
         }
@@ -509,7 +514,7 @@ private fun AuthorizationRequestHeader(
             // as self-reported rather than presented as an identity Omnesis
             // verified.
             Text(
-                "Client name, self-reported",
+                stringResource(R.string.access_auth_client_name_label),
                 color = c.textMuted,
                 style = MaterialTheme.typography.labelSmall,
             )
@@ -660,11 +665,14 @@ private fun StepChip(
 ) {
     val c = OmTheme.colors
     val showsTitle = density.showsTitle(isCurrent)
-    val stateLabel = when {
-        isComplete -> "Completed"
-        isCurrent -> "Current step"
-        else -> "Not started"
-    }
+    val stateLabel = stringResource(
+        when {
+            isComplete -> R.string.access_auth_step_state_completed
+            isCurrent -> R.string.access_auth_step_state_current
+            else -> R.string.access_auth_step_state_not_started
+        },
+    )
+    val description = stringResource(R.string.access_auth_step_description, item.title, stateLabel)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CHIP_INNER_GAP),
@@ -680,7 +688,7 @@ private fun StepChip(
                 vertical = 5.dp,
             )
             .semantics {
-                contentDescription = "${item.title}, $stateLabel"
+                contentDescription = description
                 selected = isCurrent
             },
     ) {

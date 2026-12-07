@@ -1,10 +1,8 @@
 {
-  "total": 593,
+  "total": 570,
   "files": {
     "android/app/src/main/kotlin/dev/omnesis/android/assistant/AssistantActionActivity.kt": 8,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/access/AccessAuthorizationComponents.kt": 11,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/access/AccessAuthorizationScreen.kt": 12,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/access/AccessConnectionStep.kt": 2,
+    "android/app/src/main/kotlin/dev/omnesis/android/ui/access/AccessAuthorizationScreen.kt": 2,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/agent/AgentBubbles.kt": 1,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/agent/AgentComposer.kt": 1,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/agent/AgentScreen.kt": 12,

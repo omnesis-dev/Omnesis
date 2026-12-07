@@ -14,20 +14,29 @@ func scopeRetryDelay(retryAfterMs: Int?, attempt: Int) -> Duration {
 /// The row that offers typing what the list does not offer, naming only what the source accepts:
 /// "Add an email, domain or phone number".
 func scopeAddIdentifierTitle(_ types: [String]) -> String {
-    let names = [("email", "an email"), ("domain", "a domain"), ("phone", "a phone number")].filter { types.contains($0.0) }.map(\.1)
-    guard let first = names.first else { return "Add a match" }
-    let rest = names.dropFirst().map { $0.replacingOccurrences(of: "a ", with: "", options: .anchored) }
-    guard let last = rest.last else { return "Add " + first }
-    return "Add " + ([first] + rest.dropLast()).joined(separator: ", ") + " or " + last
+    switch (types.contains("email"), types.contains("domain"), types.contains("phone")) {
+    case (true, true, true): String(localized: "Add an email, domain or phone number")
+    case (true, true, false): String(localized: "Add an email or domain")
+    case (true, false, true): String(localized: "Add an email or phone number")
+    case (false, true, true): String(localized: "Add a domain or phone number")
+    case (true, false, false): String(localized: "Add an email")
+    case (false, true, false): String(localized: "Add a domain")
+    case (false, false, true): String(localized: "Add a phone number")
+    case (false, false, false): String(localized: "Add a match")
+    }
 }
 
 /// What an address typed by hand is called, by its type: "Phone number", "Domain" or "Email address".
 func scopeIdentifierTypeName(_ type: String) -> String {
-    type == "phone" ? "Phone number" : type == "domain" ? "Domain" : "Email address"
+    switch type {
+    case "phone": String(localized: "Phone number")
+    case "domain": String(localized: "Domain")
+    default: String(localized: "Email address")
+    }
 }
 
 /// The words beside the spinner while the gateway is still counting.
-let scopeCountingText = "Counting…"
+let scopeCountingText = String(localized: "Counting…")
 
 /// A filter's counts, asked for again while the gateway works them out; nil when it is still counting after
 /// several tries or the task is cancelled.
@@ -43,4 +52,4 @@ func scopeSettledPreview(_ policy: ScopePolicy, client: AccessClient, attempts: 
 }
 
 /// Said under a filter that names more entries than the gateway holds.
-let scopeFilterLimitMessage = "A filter can include at most \(scopeFilterMaxEntries) items."
+let scopeFilterLimitMessage = String(localized: "A filter can include at most \(scopeFilterMaxEntries) items.")

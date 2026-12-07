@@ -20,22 +20,24 @@ struct AccessDecisionLine: Identifiable, Equatable {
 
 /// The names the decisions of a level go by, on its page and in its reviews.
 enum AccessDecisionTitle {
-    static let name = "Name"
-    static let permissions = "Permissions"
-    static let answerData = "Answer data"
-    static let directData = "Direct data"
-    static let newSources = "New sources"
-    static let release = "Answer release"
+    static let name = String(localized: "Name")
+    static let permissions = String(localized: "Permissions")
+    static let answerData = String(localized: "Answer data")
+    static let directData = String(localized: "Direct data")
+    static let newSources = String(localized: "New sources")
+    static let release = String(localized: "Answer release")
 }
 
 /// What a decision reads as when the level does not hold the capability it belongs to.
-let accessNotGrantedText = "Not granted"
+let accessNotGrantedText = String(localized: "Not granted")
 
 /// What stops the release decision: no privacy policy chosen, and no explicit choice to release without one.
-let accessReleaseProblem = "Choose a privacy policy for Answer, or explicitly choose unreviewed release."
+let accessReleaseProblem = String(localized: "Choose a privacy policy for Answer, or explicitly choose unreviewed release.")
 
 /// What a source list says when there is no account to list.
-let accessNoConnectedAccountsMessage = "No connected accounts are available. Connect a source before granting data access."
+let accessNoConnectedAccountsMessage = String(
+    localized: "No connected accounts are available. Connect a source before granting data access."
+)
 
 /// What a source account shares under one capability, as the pill under the account says it.
 struct AccessAccountStatus: Equatable {
@@ -52,7 +54,7 @@ struct AccessAccountStatus: Equatable {
     init(allowed: Bool, policy: ScopePolicy?) {
         guard allowed else {
             self.kind = .notShared
-            self.text = "Not shared"
+            self.text = String(localized: "Not shared")
             return
         }
         text = accessBoundaryStatus(policy)
@@ -60,7 +62,7 @@ struct AccessAccountStatus: Equatable {
     }
 
     /// What a pill calls a filter this editor cannot express.
-    static let savedFilter = "Saved filter"
+    static let savedFilter = String(localized: "Saved filter")
 
     /// How a filter's pill is toned: by whether it shares or hides what it matches, or neutrally for a filter this
     /// editor cannot express.
@@ -287,7 +289,7 @@ extension AccessDraftDecisions {
     func allowedCountLabel(_ capability: String) -> String {
         let available = overview.availableSourceIds
         let allowed = sourceSelection(capability)?.allowedSourceIds.intersection(available).count ?? 0
-        return "\(allowed) of \(available.count) allowed"
+        return String(localized: "\(allowed) of \(available.count) allowed")
     }
 
     /// The capabilities that each decide what happens to a source connected later.
@@ -296,7 +298,7 @@ extension AccessDraftDecisions {
     }
 
     func newSourcesHeading(_ capability: String) -> String {
-        capability == "answer" && directFollowsAnswer ? "Answer and Direct" : accessCapabilityName(capability)
+        capability == "answer" && directFollowsAnswer ? String(localized: "Answer and Direct") : accessCapabilityName(capability)
     }
 
     func allowsNewSources(_ capability: String) -> Bool {
@@ -317,11 +319,14 @@ extension AccessDraftDecisions {
 
     /// "3 accounts selected · 2 filtered": a data decision in one line.
     func dataSummary(_ capability: String) -> String {
-        if capability == "direct", directFollowsAnswer { return "Same sources and filters as Answer" }
+        if capability == "direct", directFollowsAnswer { return String(localized: "Same sources and filters as Answer") }
         let selected = sources(capability).filter { isAllowed($0.id, capability: capability) }
         let filtered = selected.filter { policy($0.id, capability: capability) != nil }.count
-        return "\(selected.count) \(selected.count == 1 ? "account" : "accounts") selected"
-            + (filtered > 0 ? " · \(filtered) filtered" : selected.isEmpty ? "" : " · all content")
+        let accounts = selected.count == 1
+            ? String(localized: "1 account selected")
+            : String(localized: "\(selected.count) accounts selected")
+        let detail = filtered == 1 ? String(localized: "1 filtered") : String(localized: "\(filtered) filtered")
+        return accounts + (filtered > 0 ? " · " + detail : selected.isEmpty ? "" : " · " + String(localized: "all content"))
     }
 
     /// "Answer: Blocked" and "Direct: Blocked", one line per capability held. Direct that follows Answer gets
@@ -331,7 +336,8 @@ extension AccessDraftDecisions {
         guard !capabilities.isEmpty else { return accessNotGrantedText }
         return capabilities.map { capability in
             let decider = capability == "direct" && directFollowsAnswer ? "answer" : capability
-            return accessCapabilityName(capability) + ": " + (allowsNewSources(decider) ? "Automatic" : "Blocked")
+            let choice = allowsNewSources(decider) ? String(localized: "Automatic") : String(localized: "Blocked")
+            return accessCapabilityName(capability) + ": " + choice
         }
         .joined(separator: "\n")
     }
@@ -339,8 +345,9 @@ extension AccessDraftDecisions {
     var releaseSummary: String {
         let summary = switch release {
         case .reviewed(let family):
-            "Privacy review · " + (overview.policyFamilies.first { $0.id == family }?.name ?? "Saved policy unavailable")
-        case .unreviewed: "No privacy review"
+            String(localized: "Privacy review") + " · "
+                + (overview.policyFamilies.first { $0.id == family }?.name ?? String(localized: "Saved policy unavailable"))
+        case .unreviewed: String(localized: "No privacy review")
         case nil: accessNotGrantedText
         }
         guard release != nil, let watches = accessWatchesReviewSummary(watches) else { return summary }
@@ -370,7 +377,7 @@ extension AccessDraftDecisions {
 func accessSourceNameParts(_ source: AccessSourceInstance) -> (source: String, account: String?) {
     let pieces = source.name.components(separatedBy: " · ")
     let name = pieces[0]
-    guard source.available else { return (name, "no longer connected") }
+    guard source.available else { return (name, String(localized: "no longer connected")) }
     if pieces.count > 1 { return (name, pieces.dropFirst().joined(separator: " · ")) }
     let account = sourceAccountOf(source.id)
     return (name, account.isEmpty || name.localizedCaseInsensitiveContains(account) ? nil : account)
