@@ -224,9 +224,17 @@ final class DesktopSourcesPageTests: XCTestCase {
         let library = try SourceRenderFixtures.library(permission: "denied")
         defer { library.close() }
         let store = await store(library.api)
-        store.accessFocus = DesktopAccessTarget(
+        let target = DesktopAccessTarget(
             descriptorId: "messages", deviceId: "local", sourceId: "messages:local", accountId: "local", params: [:]
         )
+        store.accessFocus = target
+        // The page adopts the app's shared access check for its target. Answer that check before the
+        // first render, so the assertions read the settled page instead of racing the library's reply,
+        // which a slow runner may not have delivered within the renderer's first layout passes.
+        store.collectionAccess.configure(targets: [target], api: library.api, context: "render-\(target.id)")
+        let flow = try XCTUnwrap(store.collectionAccess.flows[target.id])
+        await flow.check(api: library.api)
+        XCTAssertEqual(flow.state, .denied)
         try await DesktopSnapshotRenderer.render(
             NavigationStack { DesktopAccessCoach() }.environment(store),
             name: "source-access-repair",
