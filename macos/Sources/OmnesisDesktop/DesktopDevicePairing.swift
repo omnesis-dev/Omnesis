@@ -476,12 +476,9 @@ struct DesktopPhonePairingView: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
             step(1, kind == "android" ? "Install Omnesis from Google Play." : "Install Omnesis on your iPhone.") {
                 if kind == "android" {
-                    Link("Join the Android test group", destination: URL(string: "https://groups.google.com/g/omnesis-alpha-testers")!)
-                        .desktopTextLink()
-                    Link("Get Omnesis on Google Play", destination: URL(string: "https://play.google.com/apps/testing/dev.omnesis.android")!)
-                        .desktopTextLink()
+                    Link("Get Omnesis on Google Play", destination: DesktopStoreLinks.android).desktopTextLink()
                 } else {
-                    Link("Get Omnesis for iPhone", destination: URL(string: "https://testflight.apple.com/join/KpMV6HTy")!).desktopTextLink()
+                    Link("Get Omnesis on the App Store", destination: DesktopStoreLinks.iPhone).desktopTextLink()
                 }
             }
             step(2, repairing == nil ? "Open it and choose Scan a code." : "Open it and choose Reconnect.") { EmptyView() }
