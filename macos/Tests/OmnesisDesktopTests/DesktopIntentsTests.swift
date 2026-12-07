@@ -459,7 +459,8 @@ final class DesktopIntentsTests: XCTestCase {
             editor: .expected,
             editorInWindow: true,
             pending: .absent,
-            currentContext: true
+            currentContext: true,
+            sendGate: .checkingModel
         )
         for _ in 0 ..< 5000 {
             observation.requestStarted(.status)
@@ -472,7 +473,7 @@ final class DesktopIntentsTests: XCTestCase {
         observation.recordFailure(.predicateDeadline)
         XCTAssertEqual(
             observation.facts(cleanupReturned: true),
-            "intent-retirement phase=currentQuestion failure=controlTimeout requestKind=status questionReadiness=sendNotEnabled inputFound=true inputValue=prior editorValue=expected editorInWindow=true pendingValue=absent currentContext=true started=4095 returned=4095 cleanupReturned=true"
+            "intent-retirement phase=currentQuestion failure=controlTimeout requestKind=status questionReadiness=sendNotEnabled inputFound=true inputValue=prior editorValue=expected editorInWindow=true pendingValue=absent currentContext=true sendGate=checkingModel started=4095 returned=4095 cleanupReturned=true"
         )
     }
 
@@ -660,7 +661,8 @@ private final class IntentHarness {
                     editor: .classify(responder?.string, expected: expected, previous: previous),
                     editorInWindow: self.window != nil && responder?.window === self.window,
                     pending: pending == nil ? .absent : .classify(pending?.question, expected: expected, previous: previous),
-                    currentContext: self.store.apiContext?.isCurrent == true
+                    currentContext: self.store.apiContext?.isCurrent == true,
+                    sendGate: self.store.apiContext.map { .classify(self.store.askChat(for: $0)) } ?? .noContext
                 )
             }
             guard value == expected else { return blocked(.questionMismatch) }
@@ -888,6 +890,22 @@ private final class RetirementObservation {
         var editorInWindow = false
         var pending: TextValue = .notObserved
         var currentContext = false
+        var sendGate: SendGate = .notObserved
+    }
+
+    /// The first condition holding Send back in the current library's conversation, without its question text.
+    enum SendGate: String {
+        case notObserved, noContext, opening, checkingModel, needsModel, modelCheckFailure, terminalFailure, busy, open
+
+        @MainActor static func classify(_ chat: DesktopChat) -> Self {
+            if chat.opening { return .opening }
+            if chat.checkingModel { return .checkingModel }
+            if chat.needsModel { return .needsModel }
+            if chat.modelCheckFailure != nil { return .modelCheckFailure }
+            if chat.terminalFailure != nil { return .terminalFailure }
+            if chat.busy, !chat.acceptsFollowUp { return .busy }
+            return .open
+        }
     }
 
     var question = QuestionSnapshot()
@@ -922,6 +940,6 @@ private final class RetirementObservation {
 
     func facts(cleanupReturned: Bool) -> String {
         let observed = failedQuestion ?? question
-        return "intent-retirement phase=\((failedPhase ?? phase).rawValue) failure=\(failure?.rawValue ?? "other") requestKind=\(requestKind.rawValue) questionReadiness=\((failedQuestionReadiness ?? questionReadiness).rawValue) inputFound=\(observed.inputFound) inputValue=\(observed.input.rawValue) editorValue=\(observed.editor.rawValue) editorInWindow=\(observed.editorInWindow) pendingValue=\(observed.pending.rawValue) currentContext=\(observed.currentContext) started=\(started) returned=\(returned) cleanupReturned=\(cleanupReturned)"
+        return "intent-retirement phase=\((failedPhase ?? phase).rawValue) failure=\(failure?.rawValue ?? "other") requestKind=\(requestKind.rawValue) questionReadiness=\((failedQuestionReadiness ?? questionReadiness).rawValue) inputFound=\(observed.inputFound) inputValue=\(observed.input.rawValue) editorValue=\(observed.editor.rawValue) editorInWindow=\(observed.editorInWindow) pendingValue=\(observed.pending.rawValue) currentContext=\(observed.currentContext) sendGate=\(observed.sendGate.rawValue) started=\(started) returned=\(returned) cleanupReturned=\(cleanupReturned)"
     }
 }
