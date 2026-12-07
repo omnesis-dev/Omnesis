@@ -139,6 +139,8 @@ struct DesktopMemoryView: View {
                 if !automatic.wrappedValue {
                     TextField(label, text: value)
                         .textFieldStyle(.roundedBorder).frame(width: 80).multilineTextAlignment(.trailing)
+                        // Outside a form the title is only a placeholder; name the field for VoiceOver.
+                        .accessibilityLabel(label)
                     Text("MiB").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
                 Picker(title, selection: automatic) {

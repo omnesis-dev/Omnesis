@@ -318,6 +318,8 @@ struct DesktopPhonePairingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var connections = DesktopConnections()
     @State private var pairing = DesktopPhonePairing()
+    @State private var errorHeight: CGFloat = 0
+    private static let maximumErrorHeight: CGFloat = 160
     var context: DesktopAPIContext?
     var kind = "ios"
     var repairing: DesktopDeviceRow?
@@ -343,6 +345,9 @@ struct DesktopPhonePairingView: View {
                 codeArea.frame(maxWidth: .infinity)
             }
             .accessibilityElement(children: .contain).accessibilityIdentifier("phone-pairing-content")
+        }
+        // Done stays pinned below the page, however long an error or the page above it grows.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
                 Button("Done") {
                     presentedPairing.closePresentation()
@@ -350,6 +355,11 @@ struct DesktopPhonePairingView: View {
                 }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction).accessibilityIdentifier("phone-pairing-done")
                 Spacer()
             }
+            .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth)
+            .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+            .padding(.vertical, DesktopDesignTokens.Space.medium)
+            .frame(maxWidth: .infinity)
+            .background(DesktopTheme.canvas)
         }
         .task(id: context?.id) {
             pairing.kind = kind
@@ -404,8 +414,20 @@ struct DesktopPhonePairingView: View {
                 VStack(spacing: DesktopDesignTokens.Space.medium) {
                     Image(systemName: DesktopStatusKind.failed.symbol).font(.system(size: 28)).foregroundStyle(DesktopTheme.danger)
                         .accessibilityHidden(true)
-                    Text(failure).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("phone-pairing-error")
+                    // A long explanation scrolls in place so Try again stays beside it.
+                    ScrollView {
+                        Text(failure).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity)
+                            .background(GeometryReader { geometry in
+                                Color.clear.preference(key: PhonePairingErrorHeight.self, value: geometry.size.height)
+                            })
+                            .accessibilityIdentifier("phone-pairing-error")
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: errorHeight > 0 ? min(errorHeight, Self.maximumErrorHeight) : Self.maximumErrorHeight)
+                    .onPreferenceChange(PhonePairingErrorHeight.self) { height in
+                        if height.isFinite, height > 0 { errorHeight = height }
+                    }
                     if pairing.needsBrowserConfirmation, let origin = connections.gatewayOrigin {
                         Button("Confirm it’s you") { store.openBrowser(origin.appendingPathComponent("portal/settings/devices")) }
                             .buttonStyle(DesktopButtonStyle())
@@ -429,5 +451,12 @@ struct DesktopPhonePairingView: View {
 
     private func create(_ model: DesktopPhonePairing) {
         if let context { model.requestCode(context: context, connections: connections) }
+    }
+}
+
+private struct PhonePairingErrorHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

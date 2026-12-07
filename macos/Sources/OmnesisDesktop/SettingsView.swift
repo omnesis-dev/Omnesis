@@ -196,9 +196,12 @@ struct DesktopSettingsRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if let open {
+                // The button is named by the place it opens; its detail and status are read after the name.
                 Button(action: open) { summary(chevron: true) }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
+                    .accessibilityLabel(Text(title))
+                    .accessibilityValue(Text([status?.1, detail].compactMap { $0 }.joined(separator: ", ")))
                     .accessibilityAddTraits(.isButton)
             } else {
                 summary(chevron: false).accessibilityElement(children: .combine)

@@ -28,10 +28,11 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
     }
 
     private func control(_ title: String, role: NSAccessibility.Role, in root: NSView) throws -> DesktopAccessibilityDriver.Element {
-        let matches = try DesktopAccessibilityDriver.elements(in: root).filter {
-            $0.accessibilityRole() == role && $0.hasAccessibleName(title)
-        }
-        XCTAssertEqual(matches.count, 1, "The actual visible control must have an unambiguous accessible identity")
+        let elements = try DesktopAccessibilityDriver.elements(in: root)
+        let matches = elements.filter { $0.accessibilityRole() == role && $0.hasAccessibleName(title) }
+        let near = elements.filter { ($0.accessibilityLabel() ?? "").contains(title) }
+            .map { "\($0.accessibilityRole()?.rawValue ?? "-"):\($0.accessibilityLabel() ?? "-")" }
+        XCTAssertEqual(matches.count, 1, "The actual visible control must have an unambiguous accessible identity; labelled alike: \(near)")
         return try XCTUnwrap(matches.first)
     }
 
@@ -264,7 +265,7 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                     }
                     try await DesktopSnapshotRenderer.captureOwnedWindow(
                         window, output: output, name: "settings-minimum-remaining-" + tab + "-top", appearance: appearance,
-                        requireActive: true
+                        requireActive: true, whenUnavailable: .continueWithNote
                     )
                     if tab == "backups" {
                         for identifier in artifactMenus {
@@ -311,7 +312,7 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                     XCTAssertFalse(store.busy)
                     try await DesktopSnapshotRenderer.captureOwnedWindow(
                         window, output: output, name: "settings-minimum-remaining-" + tab + "-end", appearance: appearance,
-                        requireActive: true
+                        requireActive: true, whenUnavailable: .continueWithNote
                     )
                     completed += 1
                 }

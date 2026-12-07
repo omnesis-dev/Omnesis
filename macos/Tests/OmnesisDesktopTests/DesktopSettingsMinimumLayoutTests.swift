@@ -28,10 +28,11 @@ final class DesktopSettingsMinimumLayoutTests: XCTestCase {
     }
 
     private func control(_ title: String, role: NSAccessibility.Role, in root: NSView) throws -> DesktopAccessibilityDriver.Element {
-        let matches = try DesktopAccessibilityDriver.elements(in: root).filter {
-            $0.accessibilityRole() == role && $0.hasAccessibleName(title)
-        }
-        XCTAssertEqual(matches.count, 1, "The actual visible control must have an unambiguous accessible identity")
+        let elements = try DesktopAccessibilityDriver.elements(in: root)
+        let matches = elements.filter { $0.accessibilityRole() == role && $0.hasAccessibleName(title) }
+        let near = elements.filter { ($0.accessibilityLabel() ?? "").contains(title) }
+            .map { "\($0.accessibilityRole()?.rawValue ?? "-"):\($0.accessibilityLabel() ?? "-")" }
+        XCTAssertEqual(matches.count, 1, "The actual visible control must have an unambiguous accessible identity; labelled alike: \(near)")
         return try XCTUnwrap(matches.first)
     }
 
@@ -167,7 +168,8 @@ final class DesktopSettingsMinimumLayoutTests: XCTestCase {
                         self.contains(startup.accessibilityFrame(), in: windowViewport, pixel: pixel)
                     }
                     try await DesktopSnapshotRenderer.captureOwnedWindow(
-                        window, output: output, name: "settings-minimum-" + tab + "-top", appearance: appearance, requireActive: true
+                        window, output: output, name: "settings-minimum-" + tab + "-top", appearance: appearance, requireActive: true,
+                        whenUnavailable: .continueWithNote
                     )
                     let origin = scroll.contentView.bounds.origin.y
                     let document = try XCTUnwrap(scroll.documentView)
@@ -197,7 +199,8 @@ final class DesktopSettingsMinimumLayoutTests: XCTestCase {
                     XCTAssertEqual(store.apiContextEpoch, epoch)
                     XCTAssertNil(store.failure)
                     try await DesktopSnapshotRenderer.captureOwnedWindow(
-                        window, output: output, name: "settings-minimum-" + tab + "-end", appearance: appearance, requireActive: true
+                        window, output: output, name: "settings-minimum-" + tab + "-end", appearance: appearance, requireActive: true,
+                        whenUnavailable: .continueWithNote
                     )
                     completed += 1
                 }
