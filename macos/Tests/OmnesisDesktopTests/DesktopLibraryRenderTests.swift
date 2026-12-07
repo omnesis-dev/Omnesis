@@ -219,7 +219,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
 
     func testAssistantMarksAndAPluginAgentsSteps() async throws {
         let marks = DesktopAssistantMarks.shared
-        let shape = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#D97757"/></svg>"#
+        let shape = ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#D97757"/></svg>"##
         marks.store(.bundled("claude.svg"), data: Data(shape.utf8))
         marks.store(.provider("openai"), data: Data(shape.replacingOccurrences(of: "#D97757", with: "currentColor").utf8))
         XCTAssertTrue(marks.art(.provider("openai")).template, "Provider logos are drawn in the page's ink")
