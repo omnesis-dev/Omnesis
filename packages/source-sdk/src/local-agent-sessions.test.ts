@@ -1798,11 +1798,13 @@ describe("createLocalAgentSessionSource", () => {
         fileExtensions: [".jsonl"],
         parserVersion: 1,
         async parseSession(filePath): Promise<ParsedLocalAgentSession> {
-          const broken = filePath.includes("bad.jsonl");
+          // A transcript damaged before anything naming its session could be
+          // read: nothing about it can be held, so its root gaps.
+          if (filePath.includes("bad.jsonl")) throw new Error("Unidentifiable transcript");
           return {
             id: `session-${basename(filePath, ".jsonl")}`,
             messages: [{ role: "user", text: "Hello", atMs: Date.UTC(2026, 0, 2, 9, 0) }],
-            complete: !broken,
+            complete: true,
           };
         },
       },
@@ -1816,7 +1818,10 @@ describe("createLocalAgentSessionSource", () => {
     expect(result.documents.some((d) => d.partitionKey === "sessions")).toBe(true);
     expect(result.presentExternalIds).toBeUndefined();
     expect(result.presentClaims).toBeUndefined();
-    expect(result.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ code: "snapshot-withheld" }),
+      expect.objectContaining({ code: "session-files-unreadable", count: 1, severity: "info" }),
+    ]);
   });
 
   test("a session deleted from a healthy root is dropped even while a sibling is unreadable", async () => {
@@ -1893,14 +1898,14 @@ describe("createLocalAgentSessionSource", () => {
         fileExtensions: [".jsonl"],
         parserVersion: 1,
         async parseSession(filePath): Promise<ParsedLocalAgentSession> {
-          const archived = filePath.includes("archived");
+          // The archived transcript is damaged before anything naming its
+          // session, so nothing about it can be held.
+          if (filePath.includes("archived")) throw new Error("Unidentifiable transcript");
           return {
-            id: archived ? "session-archive" : "session-live",
+            id: "session-live",
             messages: [
               { role: "user", text: "Where did the parser go?", atMs: Date.UTC(2026, 0, 2, 9, 0) },
             ],
-            // The archived transcript is truncated part-way through.
-            complete: !archived,
           };
         },
       },
@@ -1950,6 +1955,201 @@ describe("createLocalAgentSessionSource", () => {
       expect(page.presentClaims).toEqual([{ partition: "sessions", ids: ["cli:held:2026-01-02"] }]);
       cursor = page.cursor;
     }
+  });
+
+  describe("a transcript that has never parsed in full", () => {
+    const day = (date: number) => Date.UTC(2026, 0, date, 9);
+    function damagedAware(
+      dir: string,
+      sessionOf: (name: string) => string,
+      opts: {
+        damaged?: (name: string) => boolean;
+        fails?: (name: string) => boolean;
+        days?: (name: string) => number[];
+        policy?: "union" | "newest";
+      },
+    ) {
+      return createLocalAgentSessionSource({
+        providerId: PROVIDER,
+        sourceId: SOURCE,
+        adapter: {
+          harnessId: "fictional-agent",
+          agentName: "Nova",
+          roots: [{ path: dir, id: "sessions" }],
+          fileExtensions: [".jsonl"],
+          parserVersion: 1,
+          duplicateSessionPolicy: opts.policy,
+          async parseSession(path): Promise<ParsedLocalAgentSession> {
+            const name = basename(path, ".jsonl");
+            if (opts.fails?.(name)) throw new Error("Session file changed after discovery");
+            return {
+              id: sessionOf(name),
+              messages: (opts.days?.(name) ?? [2]).map((date) => ({
+                role: "user" as const,
+                text: `Fictional prompt in ${name}`,
+                atMs: day(date),
+              })),
+              complete: !opts.damaged?.(name),
+            };
+          },
+        },
+      });
+    }
+
+    test("no longer stops deletions from the healthy transcripts beside it", async () => {
+      root = mkdtempSync(join(tmpdir(), "local-agent-sessions-"));
+      for (const name of ["kept", "gone", "damaged"]) {
+        writeFileSync(join(root, `${name}.jsonl`), "{}\n");
+      }
+      const source = damagedAware(root, (name) => `session-${name}`, {
+        damaged: (name) => name === "damaged",
+        days: (name) => (name === "damaged" ? [3] : [2]),
+      });
+
+      const first = await source.sync(null);
+      // The damaged transcript's documents are never sent…
+      expect(first.documents.map((doc) => doc.externalId).sort()).toEqual([
+        "cli:session-gone:2026-01-02",
+        "cli:session-kept:2026-01-02",
+      ]);
+      // …but its root is still claimed, holding the day its readable part has.
+      expect(first.presentClaims).toEqual([
+        {
+          partition: "sessions",
+          ids: expect.arrayContaining([
+            "cli:session-kept:2026-01-02",
+            "cli:session-gone:2026-01-02",
+            "cli:session-damaged:2026-01-03",
+          ]),
+        },
+      ]);
+      expect(first.issues).toEqual([
+        expect.objectContaining({
+          code: "session-files-unreadable",
+          severity: "info",
+          count: 1,
+          message: "1 session file could not be read in full",
+          remediation: expect.objectContaining({
+            summary: expect.stringContaining("damaged.jsonl"),
+          }),
+        }),
+      ]);
+
+      rmSync(join(root, "gone.jsonl"));
+      let cursor = first.cursor;
+      for (let cycle = 0; cycle < 3; cycle++) {
+        const page = await source.sync(cursor);
+        expect(page.presentClaims?.map((claim) => claim.partition)).toEqual(["sessions"]);
+        expect([...(page.presentClaims?.[0]?.ids ?? [])].sort()).toEqual([
+          "cli:session-damaged:2026-01-03",
+          "cli:session-kept:2026-01-02",
+        ]);
+        expect(page.issues?.map((issue) => issue.code)).toEqual(["session-files-unreadable"]);
+        cursor = page.cursor;
+      }
+    });
+
+    test("keeps a day another file of its session wrote after that file is deleted", async () => {
+      // A resumed session can write one day from two files. With the healthy
+      // file gone, the damaged one still holds that day, so the document the
+      // healthy file produced must not be swept.
+      root = mkdtempSync(join(tmpdir(), "local-agent-sessions-"));
+      writeFileSync(join(root, "first-part.jsonl"), "{}\n");
+      writeFileSync(join(root, "resumed-part.jsonl"), "{}\n");
+      const source = damagedAware(root, () => "session-shared", {
+        damaged: (name) => name === "resumed-part",
+      });
+
+      const first = await source.sync(null);
+      expect(first.documents.map((doc) => doc.externalId)).toEqual([
+        "cli:session-shared:2026-01-02",
+      ]);
+      rmSync(join(root, "first-part.jsonl"));
+      const second = await source.sync(first.cursor);
+      expect(second.presentClaims).toEqual([
+        { partition: "sessions", ids: ["cli:session-shared:2026-01-02"] },
+      ]);
+    });
+
+    test("stays held when a later read of it fails outright", async () => {
+      root = mkdtempSync(join(tmpdir(), "local-agent-sessions-"));
+      writeFileSync(join(root, "kept.jsonl"), "{}\n");
+      writeFileSync(join(root, "damaged.jsonl"), "{}\n");
+      let failing = false;
+      const source = damagedAware(root, (name) => `session-${name}`, {
+        damaged: (name) => name === "damaged",
+        fails: (name) => failing && name === "damaged",
+      });
+
+      const first = await source.sync(null);
+      failing = true;
+      // A new revision makes the next cycle read the damaged file again.
+      writeFileSync(join(root, "damaged.jsonl"), "{}\n{}\n");
+      const second = await source.sync(first.cursor);
+      expect([...(second.presentClaims?.[0]?.ids ?? [])].sort()).toEqual([
+        "cli:session-damaged:2026-01-02",
+        "cli:session-kept:2026-01-02",
+      ]);
+      expect(second.issues?.map((issue) => issue.code)).toEqual(["session-files-unreadable"]);
+    });
+
+    test("still stops its root's deletions when not even its session could be read", async () => {
+      root = mkdtempSync(join(tmpdir(), "local-agent-sessions-"));
+      writeFileSync(join(root, "kept.jsonl"), "{}\n");
+      writeFileSync(join(root, "unidentified.jsonl"), "{}\n");
+      const source = createLocalAgentSessionSource({
+        providerId: PROVIDER,
+        sourceId: SOURCE,
+        adapter: {
+          harnessId: "fictional-agent",
+          agentName: "Nova",
+          roots: [{ path: root, id: "sessions" }],
+          fileExtensions: [".jsonl"],
+          parserVersion: 1,
+          async parseSession(path): Promise<ParsedLocalAgentSession> {
+            const unidentified = basename(path) === "unidentified.jsonl";
+            return {
+              id: unidentified ? "unidentified" : "session-kept",
+              messages: unidentified
+                ? []
+                : [{ role: "user", text: "Fictional prompt", atMs: day(2) }],
+              ignored: unidentified,
+              complete: !unidentified,
+            };
+          },
+        },
+      });
+
+      const result = await source.sync(null);
+      expect(result.presentExternalIds).toBeUndefined();
+      expect(result.presentClaims).toBeUndefined();
+      expect(result.issues?.map((issue) => issue.code)).toEqual([
+        "snapshot-withheld",
+        "session-files-unreadable",
+      ]);
+    });
+
+    test("does not displace the healthy file of its session under the newest policy", async () => {
+      root = mkdtempSync(join(tmpdir(), "local-agent-sessions-"));
+      writeFileSync(join(root, "older.jsonl"), "{}\n");
+      writeFileSync(join(root, "newer.jsonl"), "{}\n");
+      const past = new Date(Date.UTC(2026, 0, 1));
+      utimesSync(join(root, "older.jsonl"), past, past);
+      const source = damagedAware(root, () => "session-shared", {
+        damaged: (name) => name === "newer",
+        days: (name) => (name === "newer" ? [2, 3] : [2]),
+        policy: "newest",
+      });
+
+      const result = await source.sync(null);
+      expect(result.documents.map((doc) => doc.externalId)).toEqual([
+        "cli:session-shared:2026-01-02",
+      ]);
+      expect([...(result.presentClaims?.[0]?.ids ?? [])].sort()).toEqual([
+        "cli:session-shared:2026-01-02",
+        "cli:session-shared:2026-01-03",
+      ]);
+    });
   });
 
   test("newest sessions moved into an unreadable archive are retained until the archive returns", async () => {
