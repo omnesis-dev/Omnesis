@@ -2451,12 +2451,12 @@
         }
       }
     },
-    "Source filter editing requires experimental mode.": {
+    "Source filter editing requires experimental mode. This saved filter stays in force and is shown here.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La modifica dei filtri delle sorgenti richiede la modalità sperimentale."
+            "value": "La modifica dei filtri delle sorgenti richiede la modalità sperimentale. Questo filtro salvato resta in vigore ed è mostrato qui."
           }
         }
       }
@@ -2747,16 +2747,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questo rimuove il filtro salvato per questo account."
-          }
-        }
-      }
-    },
-    "This saved filter stays in force and is shown here.": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Questo filtro salvato resta in vigore ed è mostrato qui."
           }
         }
       }

@@ -185,10 +185,7 @@ struct SourceFilterEditorView: View {
                 AccessScroll {
                     AccessHeader(title: title) { AccessAccountLine(source: source) }
                     if !writable {
-                        Text(authoringEnabled
-                            ? String(localized: "This filter uses settings this editor cannot change. It stays in force as saved.")
-                            : (String(localized: "Source filter editing requires experimental mode.") + " "
-                            + String(localized: "This saved filter stays in force and is shown here.")))
+                        Text(unwritableFilterNote(authoringEnabled: authoringEnabled))
                             .accessText(.rowSecondary, color: AccessUI.secondary)
                             .padding(.bottom, 16)
                         reviewContent
@@ -595,5 +592,14 @@ extension PreviewMocks {
     }.environment(AppStore.preview())
 }
 #endif
+
+/// Why the editor shows a saved filter without letting it be changed.
+private func unwritableFilterNote(authoringEnabled: Bool) -> String {
+    authoringEnabled
+        ? String(localized: "This filter uses settings this editor cannot change. It stays in force as saved.")
+        : String(
+            localized: "Source filter editing requires experimental mode. This saved filter stays in force and is shown here."
+        )
+}
 
 #endif

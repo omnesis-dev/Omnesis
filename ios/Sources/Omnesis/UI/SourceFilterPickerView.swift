@@ -154,7 +154,7 @@ struct SourceFilterPickerView: View {
                     AccessHeader(title: enteringIdentifier ? adding : String(localized: "Choose matching content")) {
                         AccessAccountLine(source: source)
                     }
-                        .id(ScopePickerAnchor.top)
+                    .id(ScopePickerAnchor.top)
                     if enteringIdentifier { identifierEntry } else { catalogue }
                     if loading { SourceFilterLoadingLine().padding(.vertical, 8) }
                     if let error {
@@ -227,36 +227,6 @@ struct SourceFilterPickerView: View {
         options = nil
         catalogues = [:]
         positions = [:]
-    }
-
-    /// The fields as tabs, then the open field's items or why they cannot be chosen yet.
-    @ViewBuilder var catalogue: some View {
-        if fields.count > 1, editor?.resyncCoversEveryField != true {
-            AccessKindTabs(tabs: fields.map { .init(id: $0.field, title: scopeFieldTabTitle($0)) }, selection: $field)
-                .padding(.bottom, 16)
-        }
-        if editor == nil {
-            SourceFilterLoadingLine()
-        } else if let editor, editor.fields.isEmpty {
-            if let text = editor.profileText {
-                Text(text)
-                    .accessText(.subtitle)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(AccessUI.cardPadding)
-                    .background(AccessUI.surface, in: .rect(cornerRadius: AccessUI.cardRadius))
-            }
-        } else if let declaration, let editor, !editor.shownState(declaration).isReady {
-            SourceFilterFieldStateView(
-                state: editor.shownState(declaration),
-                sourceName: accessSourceNameParts(source).source,
-                starting: resyncStarting,
-                problem: resyncProblem,
-                resync: resync
-            )
-        } else if declaration != nil {
-            items
-        }
     }
 
     @ViewBuilder private var items: some View {
@@ -445,6 +415,36 @@ struct SourceFilterPickerView: View {
 
 @available(iOS 17.0, *)
 extension SourceFilterPickerView {
+    /// The fields as tabs, then the open field's items or why they cannot be chosen yet.
+    @ViewBuilder var catalogue: some View {
+        if fields.count > 1, editor?.resyncCoversEveryField != true {
+            AccessKindTabs(tabs: fields.map { .init(id: $0.field, title: scopeFieldTabTitle($0)) }, selection: $field)
+                .padding(.bottom, 16)
+        }
+        if editor == nil {
+            SourceFilterLoadingLine()
+        } else if let editor, editor.fields.isEmpty {
+            if let text = editor.profileText {
+                Text(text)
+                    .accessText(.subtitle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(AccessUI.cardPadding)
+                    .background(AccessUI.surface, in: .rect(cornerRadius: AccessUI.cardRadius))
+            }
+        } else if let declaration, let editor, !editor.shownState(declaration).isReady {
+            SourceFilterFieldStateView(
+                state: editor.shownState(declaration),
+                sourceName: accessSourceNameParts(source).source,
+                starting: resyncStarting,
+                problem: resyncProblem,
+                resync: resync
+            )
+        } else if declaration != nil {
+            items
+        }
+    }
+
     /// Asks for the list again while the gateway is still counting, so counts appear without a refresh control.
     func keepCountsCurrent() async {
         var attempt = 0
