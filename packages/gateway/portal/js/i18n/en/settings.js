@@ -9,11 +9,10 @@ export const settings = {
   "settings.promo.android.label": "Install the Android app",
   "settings.promo.android.title": "Get the Android app",
   "settings.promo.android.tagline": "Syncs Health Connect, photos, app usage, and more.",
-  "settings.promo.android.body": "The Omnesis Android app syncs Health Connect, photos, app usage, and more. It is currently in closed testing on Google Play. To install it:",
-  "settings.promo.android.step1Link": "Join the tester group",
-  "settings.promo.android.step2": "{optInLink} with the same Google account.",
-  "settings.promo.android.optInLink": "Opt in on Google Play",
-  "settings.promo.android.step3": "Install Omnesis from Google Play, then pair it with this gateway.",
+  "settings.promo.android.body": "The Omnesis Android app syncs Health Connect, photos, app usage, and more. Choose the stable app from Google Play, or the beta: join the {groupLink}, then {optInLink} with the same Google account.",
+  "settings.promo.android.groupLink": "tester group",
+  "settings.promo.android.optInLink": "opt in",
+  "settings.promo.android.install": "Google Play (stable)",
   "settings.promo.android.pair": "Already have it? Pair it",
 
 
