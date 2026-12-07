@@ -40,10 +40,9 @@ interface BrowseRow {
 /**
  * The most chunk rows a restrictor may have for the browse to read all of them
  * rather than walk the recency index. Reading this many chunk rows costs about
- * what the walk costs at worst on a corpus of around a million chunks, so
- * neither read is ever far behind the other: a restrictor this small is cheap
- * to read in full, and one larger matches often enough that the walk usually
- * stops within a few thousand index entries.
+ * what a walk through the whole recency index of a million-chunk corpus costs,
+ * which is the walk's worst case; a restrictor any larger matches often enough
+ * that the walk usually meets its documents long before that.
  */
 export const DRIVE_MAX_ROWS = 20_000;
 
