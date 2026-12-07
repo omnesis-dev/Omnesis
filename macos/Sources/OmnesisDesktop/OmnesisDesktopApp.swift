@@ -23,6 +23,11 @@ struct OmnesisDesktopApp: App {
             },
             quit: { NSApp.terminate(nil) }
         ))
+        // A question asked from Spotlight or Siri opens the window even when only the menu bar item was showing.
+        let _ = (DesktopActionRouter.shared.presentMain = {
+            mainAction(id: "main")
+            NSApp.activate()
+        })
         // One window: everything, Settings included, opens inside it.
         Window("Omnesis", id: "main") {
             DesktopRootView().environment(store).id(store.apiContextEpoch).frame(minWidth: 860, minHeight: 600)
@@ -77,6 +82,7 @@ struct DesktopRootView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !store.state.canOpenLibrary { DesktopHeldQuestionNotice() } }
         .onChange(of: DesktopActionRouter.shared.pending?.id, initial: true) {
             if DesktopActionRouter.shared.pending != nil { store.destination = .ask }
         }

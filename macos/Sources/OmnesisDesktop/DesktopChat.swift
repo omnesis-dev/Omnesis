@@ -312,6 +312,41 @@ final class DesktopChat {
         if model == nil { startModelCheck(binding) }
     }
 
+    /// The question asked from Spotlight or Siri that this draft sends once a model can answer it. It stops waiting
+    /// when the person changes the words or starts another conversation.
+    private(set) var heldQuestion: String?
+
+    /// True while a question asked elsewhere is still in the composer, waiting for Omnesis to be able to send it.
+    var waitingToSend: Bool {
+        heldQuestion != nil && heldQuestion == input
+    }
+
+    /// Sends the prepared draft as soon as the model check allows it, as if the person had pressed Send. Starting
+    /// another conversation, or editing the words first, leaves the draft unsent.
+    @discardableResult func sendPreparedDraft(in context: DesktopAPIContext?) -> Task<Void, Never>? {
+        guard let snapshot = action(in: context),
+              !snapshot.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let draft = snapshot.draftGeneration
+        heldQuestion = snapshot.question
+        return launch(.conversation, binding: snapshot.binding, finished: { [self] in
+            if draftGeneration == draft { heldQuestion = nil }
+        }) { [self] in
+            guard await waitUntilSendable(snapshot), accepts(snapshot), input == snapshot.question else { return }
+            await send(snapshot)
+        }
+    }
+
+    private func waitUntilSendable(_ snapshot: ActionSnapshot) async -> Bool {
+        repeat {
+            while checkingModel {
+                do { try await Task.sleep(for: Self.modelWaitPoll) } catch { return false }
+                guard accepts(snapshot) else { return false }
+            }
+            guard await waitForUsableModel(snapshot.binding), accepts(snapshot) else { return false }
+        } while checkingModel
+        return true
+    }
+
     /// Preparing a draft neither submits a question nor changes an existing server conversation.
     func prepareLocalDraft(question: String?) {
         for owned in work.values where owned.kind == .conversation {
@@ -329,6 +364,7 @@ final class DesktopChat {
         failure = nil
         busy = false
         input = question ?? ""
+        heldQuestion = nil
         editingRestore = nil
         deepResearchArmed = false
         lastAnswerStopped = false
