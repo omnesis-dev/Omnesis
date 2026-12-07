@@ -12,6 +12,7 @@ import {
   scrubGatewayAccessSecretFromEnv,
   DEFAULT_CONFIG_DIR,
 } from "@omnesis/core";
+import { ct } from "./i18n/index.js";
 import { GATEWAY_REQUEST_URL, GATEWAY_URL } from "./utils.js";
 import { isDefaultGatewayTrustExempt } from "./trust-preflight.js";
 import { SUB_COMMANDS, visibleSubCommands } from "./subcommands.js";
@@ -30,7 +31,7 @@ const main = defineCommand({
   meta: {
     name: "omnesis",
     version: CLI_VERSION,
-    description: "Index and search your entire digital life. Fully local, fully private.",
+    description: ct("cli.main.description"),
   },
   subCommands: SUB_COMMANDS,
 });
@@ -78,7 +79,7 @@ if (!isDaemonGroup) {
     await enableGatewayAccess([GATEWAY_REQUEST_URL, GATEWAY_URL], configDir);
   } catch (err) {
     process.stderr.write(
-      `Warning: the Cloudflare Access service token was not loaded: ${err instanceof Error ? err.message : String(err)}\n`,
+      `${ct("cli.main.cfAccessWarn", { error: err instanceof Error ? err.message : String(err) })}\n`,
     );
   }
 }
@@ -92,12 +93,12 @@ if (!isDaemonGroup && !isLocalInvocation) {
       verifyServed: true,
     });
     if (tofu.action === "insecure-mode") {
-      process.stderr.write(
-        "Warning: OMNESIS_INSECURE_TLS is set — TLS certificate verification disabled\n",
-      );
+      process.stderr.write(`${ct("cli.main.insecureTlsWarn")}\n`);
     }
   } catch (err) {
-    process.stderr.write(`TLS trust failed: ${err instanceof Error ? err.message : err}\n`);
+    process.stderr.write(
+      `${ct("cli.main.tlsTrustFailed", { error: err instanceof Error ? err.message : String(err) })}\n`,
+    );
     process.exit(1);
   }
 }

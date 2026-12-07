@@ -3362,11 +3362,26 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           Turning a sentence into a watch uses the <strong>Watch compiler</strong> model, or the
           interactive <strong>Agent</strong> model when no compiler model is assigned. Choose a
           model under <strong>Settings → Models</strong>; until a usable model is available, the
-          Watches page says so and the agent is told it cannot create watches. Compiling can take a
-          minute or more. When it takes longer than about 20 seconds,
-          <code>create_watch</code> answers that the watch is still compiling, and calling it again
-          with the same request id returns the watch once it is ready, without starting a second
-          compile.
+          Watches page says so and the agent is told it cannot create watches. Compiling usually
+          takes one to several minutes, so <code>create_watch</code> answers within a few seconds
+          that the watch is compiling, with the id it will keep. The agent follows it with
+          <code>get_watch</code>, which reads <code>compiling</code> until the compile ends, then
+          <code>pending_approval</code> while it waits for your decision, <code>active</code> once
+          it runs, or <code>refused</code> with the reason. The tools and their answers tell every
+          agent to check about once a minute and not to resubmit; in a Claude Code session, the
+          Omnesis plugin follows the watch instead (see
+          <a href="#watch-claude-code">Watches in Claude Code</a>).
+        </p>
+        <p>
+          A connection compiles one watch at a time. Calling <code>create_watch</code> again with
+          the same request id, or with the same sentence, returns the same watch. While one of the
+          connection's watches is compiling, any other <code>create_watch</code>, reworded or
+          different, starts nothing and answers with the compiling watch, so an agent that gave up
+          waiting and asked again in other words does not leave you a second watch to decline. Once
+          the compile ends, the agent can create the next watch; it can also delete the compiling
+          one with <code>delete_watch</code> first, and whatever that compile makes is then removed.
+          An agent host's agents, and their separate conversations, each compile on their own. An
+          agent that sends no request id gets one back to reuse.
         </p>
         <p>
           A request appears on the Watches page as soon as an agent makes it: while it compiles,

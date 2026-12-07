@@ -2111,6 +2111,61 @@ describe("knowledge coordinator", () => {
     ).toEqual({ source_revision: "v1", node_id: "project" });
   });
 
+  it("keeps a settled source's selection in its target's repair after the batch is abandoned", async () => {
+    source("original");
+    await wiki("project", "source:original");
+    db.prepare("DELETE FROM knowledge_changes").run();
+    source("new-evidence", "v1", "The workshop now begins Saturday.");
+    await engine.tick();
+    const batch = batchFor("new-evidence");
+    const first = (await engine.next(batch.id, batch.runId)).items[0]!;
+    await engine.completeSource(
+      batch.id,
+      batch.runId,
+      first.id,
+      first.inputFingerprint,
+      false,
+      undefined,
+      ["project"],
+    );
+    // The source has settled; its batch ends before the selected page is repaired.
+    await writeGate["knowledge.abandonBatch"]({ batchId: batch.id, notBefore: now }, now);
+    expect(
+      db
+        .prepare("SELECT status FROM knowledge_work WHERE subject_id='new-evidence' AND batch_id=?")
+        .get(batch.id),
+    ).toEqual({ status: "completed" });
+    await engine.tick();
+    const carried = batchFor("project");
+    expect(carried.id).not.toBe(batch.id);
+    const repair = (await engine.next(carried.id, carried.runId)).items.find(
+      (item) => item.id === "project",
+    )!;
+    expect(repair).toBeDefined();
+    // The carried repair still reads the evidence that selected the page.
+    expect(repair.inputVersions["source:new-evidence"]).toBe("v1");
+    await engine.saveNode(carried.id, carried.runId, repair.id, repair.inputFingerprint, {
+      id: "project",
+      kind: "wiki",
+      title: "project",
+      markdown:
+        '<claim id="fact" refs="source:new-evidence">The workshop now begins Saturday.</claim>',
+      expectedRevision: repair.node!.revision,
+      inputVersions: { "source:new-evidence": "v1" },
+    });
+    expect((await engine.next(carried.id, carried.runId)).done).toBe(true);
+    // Once the page has been repaired after the selection, the selection is spent.
+    now += 1;
+    await engine.tick();
+    expect(
+      db
+        .prepare(
+          "SELECT 1 FROM knowledge_work WHERE subject_id='project' AND status='pending' LIMIT 1",
+        )
+        .get(),
+    ).toBeUndefined();
+  });
+
   it("materializes fresh owner targets and reviews their claims before completing discovery", async () => {
     source();
     await engine.tick();

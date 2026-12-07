@@ -283,6 +283,8 @@ export class GatewayAccountLink {
   constructor(
     private readonly options: {
       env(): NodeJS.ProcessEnv;
+      /** Decrypts the public TLS key when the gateway keeps it encrypted at rest. */
+      configDir?: string;
       metadataFile: string;
       callbackOrigins?(): GatewayBrowserCallbackOrigins;
       fetch?: typeof fetch;

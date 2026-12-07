@@ -11,6 +11,7 @@
 import { html } from "htm/preact";
 import { useMemo } from "preact/hooks";
 import { sourceLabel } from "../lib/format.js";
+import { t } from "../lib/i18n.js";
 import { groupRemediationsByDevice } from "./remediation-grouping.js";
 
 /**
@@ -22,13 +23,13 @@ export function RemediationCard({ group, deviceName, device }) {
   const needsPairing = device?.revokedAt && device?.needsPairing;
   const devicePath = `/portal/settings/devices?device=${encodeURIComponent(group.deviceId)}`;
   const steps = [...remediation.steps];
-  if (remediation.restartRequired) steps.push("Restart the collector.");
+  if (remediation.restartRequired) steps.push(t("content.remediation.restartCollector"));
   return html`
     <div class="sources-banner-v2 needs-access">
       <div class="reauth-banner-text">
-        <strong>${remediation.summary} on ${deviceName}</strong>
+        <strong>${t("content.remediation.summaryOnDevice", { summary: remediation.summary, device: deviceName })}</strong>
         <div class="reauth-banner-sources">
-          ${affectedSourceIds.length} source${affectedSourceIds.length === 1 ? "" : "s"} waiting:${" "}
+          ${t("content.remediation.sourcesWaiting", { count: affectedSourceIds.length, noun: t(affectedSourceIds.length === 1 ? "content.reauth.sourceSingular" : "content.reauth.sourcePlural") })}${" "}
           ${affectedSourceIds.map((id, i) => html`
             <span class="reauth-banner-src" key=${id}>
               ${i > 0 ? ", " : ""}${sourceLabel(id)}
@@ -40,14 +41,14 @@ export function RemediationCard({ group, deviceName, device }) {
         </ol>
         ${needsPairing && html`
           <div class="remediation-actions">
-            ${device.kind !== "portal" && html`<a class="btn-primary" href=${`${devicePath}&deviceAction=repair`}>Pair again</a>`}
-            <a class="btn-secondary" href=${`${devicePath}&deviceAction=forget`}>Forget device</a>
+            ${device.kind !== "portal" && html`<a class="btn-primary" href=${`${devicePath}&deviceAction=repair`}>${t("content.remediation.pairAgain")}</a>`}
+            <a class="btn-secondary" href=${`${devicePath}&deviceAction=forget`}>${t("content.remediation.forgetDevice")}</a>
           </div>
         `}
         ${remediation.executable && html`
           <div class="remediation-executable">
-            <span class="remediation-executable-label">Executable running the collector</span>
-            <code title="Add this file to the list — it is the process reading the data, not the terminal or app that started it">${remediation.executable}</code>
+            <span class="remediation-executable-label">${t("content.remediation.executableLabel")}</span>
+            <code title=${t("content.remediation.executableTitle")}>${remediation.executable}</code>
           </div>
         `}
       </div>
@@ -68,7 +69,7 @@ export function RemediationBanner({ sources, deviceById }) {
   const deviceNameOf = (g) =>
     g.deviceName ??
     deviceById?.get(g.deviceId)?.name ??
-    (typeof g.deviceId === "string" ? g.deviceId.slice(0, 8) : "its collector");
+    (typeof g.deviceId === "string" ? g.deviceId.slice(0, 8) : t("content.remediation.itsCollector"));
 
   return html`
     <div class="reauth-banner-stack" role="status">

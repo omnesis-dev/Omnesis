@@ -1,0 +1,8 @@
+{
+  "extDescription": {
+    "message": "Si abbina al tuo gateway Omnesis e acquisisce le pagine web che leggi nel tuo indice privato."
+  },
+  "commandTellOmnesis": {
+    "message": "Racconta a Omnesis della pagina corrente o della selezione"
+  }
+}

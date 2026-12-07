@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { browserUrlIdentity, type UrlCanonicalizerSpec } from "@omnesis/core/url-normalize";
+import { et } from "../i18n/index.js";
 
 export interface FindResult {
   id: string;
@@ -241,7 +242,7 @@ export function parseFindResults(
       ...(typeof hit.documentId === "string" ? { documentId: hit.documentId.slice(0, 1024) } : {}),
       title: typeof hit.title === "string" ? hit.title.slice(0, 512) : url,
       url,
-      source: labelKey ? labels[labelKey]! : "Source",
+      source: labelKey ? labels[labelKey]! : et("chrome.sourceFallback"),
       ...(attributionKey ? { attribution: attributions[attributionKey]! } : {}),
       snippet: typeof hit.chunkText === "string" ? findSnippet(hit.chunkText, query) : "",
       ...(evidence.length ? { evidence } : {}),

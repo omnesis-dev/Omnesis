@@ -15,12 +15,13 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getDoctorReport } from "../api.js";
+import { t, tRich } from "../lib/i18n.js";
 
 const STATUS_META = {
-  pass: { glyph: "✓", label: "Pass", color: "var(--success)" },
-  warn: { glyph: "!", label: "Warning", color: "var(--warning)" },
-  fail: { glyph: "✕", label: "Failure", color: "var(--danger)" },
-  "not-applicable": { glyph: "—", label: "N/A", color: "var(--text-muted)" },
+  pass: { glyph: "✓", get label() { return t("debug.doctor.statusPass"); }, color: "var(--success)" },
+  warn: { glyph: "!", get label() { return t("debug.doctor.statusWarn"); }, color: "var(--warning)" },
+  fail: { glyph: "✕", get label() { return t("debug.doctor.statusFail"); }, color: "var(--danger)" },
+  "not-applicable": { glyph: "—", get label() { return t("debug.doctor.statusNa"); }, color: "var(--text-muted)" },
 };
 
 export function statusMeta(status) {
@@ -73,10 +74,10 @@ function Section({ section, checks }) {
         <span style=${`color:${meta.color}`}>${meta.glyph}</span>
         ${" "}${section}
         <span class="doctor-section-count">
-          ${failures > 0 ? `${failures} failing · ` : ""}
-          ${warnings > 0 ? `${warnings} warning${warnings === 1 ? "" : "s"} · ` : ""}
-          ${applicable} check${applicable === 1 ? "" : "s"}
-          ${notApplicable > 0 ? ` · ${notApplicable} N/A` : ""}
+          ${failures > 0 ? t("debug.doctor.failingCount", { count: failures }) : ""}
+          ${warnings > 0 ? t("debug.doctor.warningCount", { count: warnings, noun: t(warnings === 1 ? "debug.doctor.warningSingular" : "debug.doctor.warningPlural") }) : ""}
+          ${t("debug.doctor.checkCount", { count: applicable, noun: t(applicable === 1 ? "debug.doctor.checkSingular" : "debug.doctor.checkPlural") })}
+          ${notApplicable > 0 ? t("debug.doctor.naCount", { count: notApplicable }) : ""}
         </span>
       </h2>
       <ul class="doctor-checks">
@@ -93,16 +94,16 @@ function Section({ section, checks }) {
  */
 export function verdictText({ ok, summary: { errors, warnings }, checks }) {
   const applicable = checks?.filter((check) => check.status !== "not-applicable").length;
-  if (applicable === 0) return "No applicable checks";
+  if (applicable === 0) return t("debug.doctor.noApplicable");
   if (!ok) {
     return (
-      `${errors} failing check${errors === 1 ? "" : "s"}` +
-      (warnings > 0 ? `, ${warnings} warning${warnings === 1 ? "" : "s"}` : "")
+      t("debug.doctor.verdictFailing", { errors, errNoun: t(errors === 1 ? "debug.doctor.checkSingular" : "debug.doctor.checkPlural") }) +
+      (warnings > 0 ? t("debug.doctor.verdictWarningsSuffix", { warnings, warnNoun: t(warnings === 1 ? "debug.doctor.warningSingular" : "debug.doctor.warningPlural") }) : "")
     );
   }
   return warnings > 0
-    ? `No failures, ${warnings} warning${warnings === 1 ? "" : "s"}`
-    : "Everything looks healthy";
+    ? t("debug.doctor.verdictNoFailuresWarn", { warnings, warnNoun: t(warnings === 1 ? "debug.doctor.warningSingular" : "debug.doctor.warningPlural") })
+    : t("debug.doctor.verdictHealthy");
 }
 
 function Verdict({ report }) {
@@ -123,9 +124,11 @@ function Verdict({ report }) {
       <span class="doctor-verdict-glyph" style=${`color:${meta.color}`}>${meta.glyph}</span>
       <span class="doctor-verdict-text">${text}</span>
       <span class="doctor-verdict-count">
-        ${applicable} check${applicable === 1 ? "" : "s"} run${notApplicable > 0
-          ? ` · ${notApplicable} N/A`
-          : ""}
+        ${t("debug.doctor.checksRun", {
+          count: applicable,
+          noun: t(applicable === 1 ? "debug.doctor.checkSingular" : "debug.doctor.checkPlural"),
+          na: notApplicable > 0 ? t("debug.doctor.naCount", { count: notApplicable }) : "",
+        })}
       </span>
     </div>
   `;
@@ -174,32 +177,28 @@ export function DoctorTab() {
       <div class="debug-header">
         <div>
           <p class="debug-sub">
-            The same report <code>omnesis doctor</code> prints, for${" "}
-            <strong>this gateway and the host it runs on</strong>. Each
-            collector audits its own host — filesystem, keyring, service
-            units, provider stores — when asked: run its health check under${" "}
-            <strong>Settings → Devices</strong>, or with${" "}
-            <code>omnesis doctor --device ${"<name>"}</code>.
+            ${tRich("debug.doctor.intro", {
+              cmd: html`<code>omnesis doctor</code>`,
+              scope: html`<strong>${t("debug.doctor.introScope")}</strong>`,
+              settingsPath: html`<strong>${t("debug.doctor.introSettingsPath")}</strong>`,
+              deviceCmd: html`<code>omnesis doctor --device ${"<name>"}</code>`,
+            })}
           </p>
         </div>
         <div class="debug-controls">
           <button class="debug-refresh" onClick=${load} disabled=${loading}>
-            ${loading ? "Running…" : "Run again"}
+            ${loading ? t("debug.doctor.running") : t("debug.doctor.runAgain")}
           </button>
         </div>
       </div>
       ${error && html`<div class="debug-error">⚠️ ${error}</div>`}
-      ${!report && loading && html`<div class="debug-loading">Running diagnostics…</div>`}
+      ${!report && loading && html`<div class="debug-loading">${t("debug.doctor.runningDiagnostics")}</div>`}
       ${report && html`
         ${error &&
-        html`<div class="doctor-stale">
-          Showing the last report that completed — the run above did not.
-        </div>`}
+        html`<div class="doctor-stale">${t("debug.doctor.staleNotice")}</div>`}
         <${DoctorReportView} report=${report} />
         <div class="debug-footer">
-          Permission problems are reported, never repaired from here — a fix
-          would run as the gateway's own account. Repair them with${" "}
-          <code>omnesis doctor --fix-permissions</code> on this host instead.
+          ${tRich("debug.doctor.footer", { cmd: html`<code>omnesis doctor --fix-permissions</code>` })}
         </div>
       `}
     </div>

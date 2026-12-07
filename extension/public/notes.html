@@ -12,8 +12,8 @@
       <span class="find-brand-mark" aria-hidden="true"></span>
       <div>
         <div class="brand-title">Omnesis</div>
-        <div class="brand-sub notes-brand-sub">Tell Omnesis</div>
-        <div class="find-brand-sub">Personal index</div>
+        <div class="brand-sub notes-brand-sub" data-i18n="chrome.tellOmnesis">Tell Omnesis</div>
+        <div class="find-brand-sub" data-i18n="chrome.find.brandSub">Personal index</div>
       </div>
     </header>
 
@@ -36,6 +36,7 @@
           ></span>
           <input
             id="find-query"
+            data-i18n-attr="aria-label:chrome.find.inputAria,placeholder:chrome.find.inputPlaceholder"
             aria-label="Find in Omnesis"
             type="search"
             maxlength="1024"
@@ -44,7 +45,12 @@
             spellcheck="false"
             aria-controls="find-results"
           />
-          <button type="submit" class="secondary" aria-label="Search">
+          <button
+            type="submit"
+            class="secondary"
+            data-i18n-attr="aria-label:chrome.find.searchAria"
+            aria-label="Search"
+          >
             <svg
               width="18"
               height="18"
@@ -63,6 +69,7 @@
             id="find-agent-search"
             type="button"
             class="secondary"
+            data-i18n-attr="aria-label:chrome.find.agentSearchAria,title:chrome.find.agentSearchAria"
             aria-label="Search with agent mode"
             aria-keyshortcuts="Shift+Enter"
             title="Search with agent mode"
@@ -85,8 +92,24 @@
           </button>
         </div>
       </form>
-      <p id="find-status" class="find-status" role="status" aria-live="polite">Opening Find…</p>
-      <button id="find-settings" type="button" class="secondary" hidden>Open settings</button>
+      <p
+        id="find-status"
+        class="find-status"
+        role="status"
+        aria-live="polite"
+        data-i18n="chrome.find.opening"
+      >
+        Opening Find…
+      </p>
+      <button
+        id="find-settings"
+        type="button"
+        class="secondary"
+        data-i18n="chrome.find.openSettings"
+        hidden
+      >
+        Open settings
+      </button>
       <div id="find-mode" class="find-mode" role="status" hidden>
         <!-- Astroid glyph from Lucide, ISC; see THIRD_PARTY_NOTICES.txt. -->
         <svg
@@ -104,34 +127,66 @@
             d="M12.983 21.186a1 1 0 0 1-1.966 0 10 10 0 0 0-8.203-8.203 1 1 0 0 1 0-1.966 10 10 0 0 0 8.203-8.203 1 1 0 0 1 1.966 0 10 10 0 0 0 8.203 8.203 1 1 0 0 1 0 1.966 10 10 0 0 0-8.203 8.203"
           />
         </svg>
-        <span id="find-mode-label">Agentic mode auto enabled</span>
+        <span id="find-mode-label" data-i18n="chrome.find.agentAuto"
+          >Agentic mode auto enabled</span
+        >
         <span id="find-mode-progress" hidden></span>
       </div>
       <div id="find-agent" class="find-agent" hidden></div>
-      <ol id="find-results" class="find-results" aria-label="Search results"></ol>
-      <p class="hint find-footer">
+      <ol
+        id="find-results"
+        class="find-results"
+        data-i18n-attr="aria-label:chrome.find.resultsAria"
+        aria-label="Search results"
+      ></ol>
+      <p class="hint find-footer" data-i18n="chrome.find.footerHint">
         ↑ ↓ to choose · Enter to open · Ctrl / ⌘ + Enter for a new copy.
       </p>
     </section>
     <!-- find:end -->
     <!-- notes:start -->
     <section id="notes-section">
-      <p id="notes-status" role="status" aria-live="polite">Opening your note…</p>
+      <p id="notes-status" role="status" aria-live="polite" data-i18n="chrome.notes.opening">
+        Opening your note…
+      </p>
       <div id="notes-rejected"></div>
       <section id="saved-notes" hidden>
         <p id="saved-notes-status" class="hint" role="status" aria-live="polite"></p>
         <div id="saved-notes-list"></div>
-        <button id="saved-note-new" type="button" class="secondary" hidden>New note</button>
+        <button
+          id="saved-note-new"
+          type="button"
+          class="secondary"
+          data-i18n="chrome.notes.newNoteBtn"
+          hidden
+        >
+          New note
+        </button>
         <form id="saved-note-editor" hidden>
-          <label for="saved-note-text">Edit saved note</label>
+          <label for="saved-note-text" data-i18n="chrome.notes.editSavedLabel"
+            >Edit saved note</label
+          >
           <a id="saved-note-url" target="_blank" rel="noopener noreferrer"></a>
           <textarea id="saved-note-text" rows="8" maxlength="8192"></textarea>
-          <p class="hint">The original page and selected passage stay attached.</p>
+          <p class="hint" data-i18n="chrome.notes.originalAttachedHint">
+            The original page and selected passage stay attached.
+          </p>
           <div class="btn-row">
-            <button id="saved-note-save" type="submit">Save changes</button>
-            <button id="saved-note-discard" type="button" class="secondary">Discard changes</button>
+            <button id="saved-note-save" type="submit" data-i18n="chrome.notes.saveChanges">
+              Save changes
+            </button>
+            <button
+              id="saved-note-discard"
+              type="button"
+              class="secondary"
+              data-i18n="chrome.notes.discardChanges"
+            >
+              Discard changes
+            </button>
           </div>
-          <p class="hint">Ctrl / ⌘ + Enter to save. Edits are kept in this browser.</p>
+          <p class="hint" data-i18n="chrome.notes.editsKeptHint">
+            Ctrl / ⌘ + Enter to save. Edits are kept in this browser.
+          </p>
         </form>
       </section>
       <form id="notes-form" hidden>
@@ -140,23 +195,35 @@
           ><a id="note-url" target="_blank" rel="noopener noreferrer"></a>
         </div>
         <details id="note-quotation" open>
-          <summary>Selected passage</summary>
+          <summary data-i18n="chrome.notes.selectedPassage">Selected passage</summary>
           <blockquote id="note-selection"></blockquote>
         </details>
-        <label for="note-text">Your note</label>
+        <label for="note-text" data-i18n="chrome.notes.yourNote">Your note</label>
         <textarea
           id="note-text"
           rows="10"
           maxlength="8192"
+          data-i18n-attr="placeholder:chrome.notes.notePlaceholder"
           placeholder="What would you like to remember?"
         ></textarea>
         <p id="note-budget" class="hint"></p>
         <p id="note-draft-status" class="hint" aria-live="polite"></p>
         <div class="btn-row">
-          <button id="note-send" type="submit">Save to Omnesis</button>
-          <button id="note-discard" type="button" class="secondary">Discard draft</button>
+          <button id="note-send" type="submit" data-i18n="chrome.notes.saveToOmnesis">
+            Save to Omnesis
+          </button>
+          <button
+            id="note-discard"
+            type="button"
+            class="secondary"
+            data-i18n="chrome.notes.discardDraft"
+          >
+            Discard draft
+          </button>
         </div>
-        <p class="hint">Ctrl / ⌘ + Enter to save. Drafts are kept in this browser.</p>
+        <p class="hint" data-i18n="chrome.notes.draftsKeptHint">
+          Ctrl / ⌘ + Enter to save. Drafts are kept in this browser.
+        </p>
       </form>
     </section>
     <!-- notes:end -->

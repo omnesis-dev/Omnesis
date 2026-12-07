@@ -9,6 +9,7 @@
 
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
+import { t, tRich } from "../lib/i18n.js";
 import { confirmAppStepUp, GatewayPasskeyError, PASSKEY_HINT } from "../lib/gateway-passkey.js";
 
 const CEREMONY = /^[A-Za-z0-9_-]{43}$/;
@@ -60,40 +61,35 @@ export function StepUpView({
       setState("confirmed");
       leave(done);
     } catch (failure) {
-      setError(failure instanceof GatewayPasskeyError ? failure.message : "Couldn't confirm. Try again.");
+      setError(failure instanceof GatewayPasskeyError ? failure.message : t("content.stepUp.couldNotConfirm"));
       setState("ready");
     }
   };
   const back = CALLBACK.test(callback) ? callback : null;
   return html`<div class="login-container">
     <div class="login-card approve-card">
-      <h1 class="login-title">Confirm it's you</h1>
+      <h1 class="login-title">${t("content.stepUp.title")}</h1>
       ${
         state === "missing"
-          ? html`<p class="login-subtitle">
-              Nothing is waiting for your confirmation at this link. It may have expired or been
-              used already. Start again from the app.
-            </p>`
+          ? html`<p class="login-subtitle">${t("content.stepUp.missing")}</p>`
           : state === "loading"
-            ? html`<p class="login-subtitle" role="status">Loading the request…</p>`
+            ? html`<p class="login-subtitle" role="status">${t("content.stepUp.loading")}</p>`
             : state === "confirmed"
-              ? html`<p class="login-subtitle" role="status">Confirmed. Return to the app to finish.</p>
-                  ${back && html`<a class="login-button" href=${back}>Return to the app</a>`}`
+              ? html`<p class="login-subtitle" role="status">${t("content.stepUp.confirmed")}</p>
+                  ${back && html`<a class="login-button" href=${back}>${t("content.stepUp.returnToApp")}</a>`}`
               : html`
-                  <p class="login-subtitle">
-                    <strong>${request.device ?? "An app on one of your devices"}</strong> asks to:
-                  </p>
+                  <p class="login-subtitle">${tRich("content.stepUp.asksTo", {
+                    device: html`<strong>${request.device ?? t("content.stepUp.deviceFallback")}</strong>`,
+                  })}</p>
                   <p class="step-up-action">${request.action}</p>
-                  <p class="login-hint">
-                    Confirm only if you just asked for this in the Omnesis app. ${PASSKEY_HINT}
-                  </p>
+                  <p class="login-hint">${t("content.stepUp.hint", { passkeyHint: PASSKEY_HINT })}</p>
                   <button
                     type="button"
                     class="login-button"
                     disabled=${state === "confirming"}
                     onClick=${run}
                   >
-                    ${state === "confirming" ? "Waiting for your passkey…" : "Confirm with passkey"}
+                    ${state === "confirming" ? t("content.stepUp.waitingPasskey") : t("content.stepUp.confirmWithPasskey")}
                   </button>
                 `
       }

@@ -54,14 +54,26 @@ export function wireUserCodeCopy(root, { writeText, schedule = setTimeout } = {}
  * `pending`. Mirrors the server-rendered state block, so a reload and an
  * in-place update show the same outcome.
  */
-function renderStateBlock(document, status, clientName) {
+function readStateStrings(shell) {
+  try {
+    return shell?.dataset?.stateI18n ? JSON.parse(shell.dataset.stateI18n) : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderStateBlock(document, status, clientName, stateStrings) {
   const block = document.createElement("div");
   block.className = "state";
   block.dataset.authorizationState = status;
   block.setAttribute("role", "status");
   const title = document.createElement("strong");
   const detail = document.createElement("span");
-  if (status === "approved") {
+  const custom = stateStrings?.[status] ?? stateStrings?.done;
+  if (custom?.title && custom?.detail) {
+    title.textContent = custom.title;
+    detail.textContent = custom.detail;
+  } else if (status === "approved") {
     title.textContent = "Approved";
     detail.textContent = `${clientName} can finish connecting.`;
   } else if (status === "denied") {
@@ -102,7 +114,7 @@ export function startConsentController({
   const completionUrl = `/oauth/authorize/complete?request=${encodeURIComponent(handle)}`;
 
   const settle = (state) => {
-    if (outcome) outcome.replaceChildren(renderStateBlock(shell.ownerDocument, state, clientName));
+    if (outcome) outcome.replaceChildren(renderStateBlock(shell.ownerDocument, state, clientName, readStateStrings(shell)));
     if (status) status.textContent = "";
   };
 

@@ -30,4 +30,50 @@
         <item>remember $note</item>
         <item>save a note $note</item>
     </string-array>
+
+    <!-- Settings & Language -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_done">Done</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="settings_section_permissions">Permissions</string>
+    <string name="settings_permissions_resolved">This source no longer reports the permission problem that opened Settings.</string>
+    <string name="settings_section_delivery">Delivery</string>
+    <string name="settings_section_gateway">Gateway</string>
+    <string name="settings_gateway_name">Name</string>
+    <string name="settings_gateway_url">URL</string>
+    <string name="settings_gateway_url_edit">Edit</string>
+    <string name="settings_gateway_url_placeholder">https://gateway.local:7600</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_nav_lab">Omnesis Lab</string>
+    <string name="settings_nav_models">Configure Models</string>
+    <string name="settings_nav_devices">Configure Devices</string>
+    <string name="settings_nav_policies">Policies</string>
+    <string name="settings_nav_account">Omnesis account</string>
+    <string name="settings_nav_mcp">Authorize an MCP connection</string>
+    <string name="settings_action_repair">Re-pair with gateway</string>
+    <string name="settings_action_unpair">Unpair</string>
+    <string name="settings_section_sources">Sources</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_appearance_system">System</string>
+    <string name="settings_appearance_light">Light</string>
+    <string name="settings_appearance_dark">Dark</string>
+    <string name="settings_appearance_hint">Light, Dark, or follow the system setting. Dark is the default.</string>
+    <string name="settings_section_language">Language</string>
+    <string name="settings_language_auto">Auto</string>
+    <string name="settings_language_hint">Follow the system language, or choose English or Italian.</string>
+    <string name="settings_section_voice">Voice</string>
+    <string name="settings_voice_transcribe">Transcribe voice notes in the Gateway</string>
+    <string name="settings_voice_blocked_fallback">Tell Omnesis notes keep this phone\'s transcript until the gateway\'s transcriber can run.</string>
+    <string name="settings_voice_error">Couldn\'t change the setting: %1$s</string>
+    <string name="settings_voice_hint">When enabled, the raw audio will be sent to your gateway to be transcribed. The watch/phone’s local audio transcription will still be sent as fallback.</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_about_version">Version</string>
+    <string name="settings_about_build">Build</string>
+    <string name="settings_about_wire_protocol">Wire protocol</string>
+    <string name="settings_about_privacy_policy">Privacy policy</string>
+    <string name="settings_unpair_title">Unpair this device?</string>
+    <string name="settings_unpair_message">You\'ll need to re-scan the pairing code from the gateway to reconnect. Indexed data on the gateway is untouched.</string>
+    <string name="settings_repair_confirm">Re-pair</string>
+    <string name="settings_models_attention_cd">Model capabilities need attention</string>
 </resources>

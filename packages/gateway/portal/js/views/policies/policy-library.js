@@ -17,18 +17,19 @@ import { ConfirmModal } from "../../components/confirm-modal.js";
 import { Modal } from "../../components/modal.js";
 import { policyFamilyId, policyFamilyName } from "../../components/grant-builder-state.js";
 import { policyEditorPath } from "../../lib/policy-path.js";
+import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
 import { rowActivateHandler } from "../../lib/table-row-click.js";
 import { ForkPolicyButton, PrivacyPolicyPane, affectedPolicyAccess } from "./policy.js";
 
 function policyDeletionReason(policy, affected, overview) {
   if (policy.deletionBlockedReason != null) return policy.deletionBlockedReason;
-  if (policyFamilyId(policy) === overview.defaultPolicyFamilyId) return "The default policy cannot be deleted.";
+  if (policyFamilyId(policy) === overview.defaultPolicyFamilyId) return t("access.policies.defaultDeleteBlocked");
   if (affected.levels.length || affected.connectionCount || affected.deviceCount) {
-    return "This policy is used by access levels, connections or integrations. Reassign them before deleting it.";
+    return t("access.policies.usedDeleteBlocked");
   }
   return Object.hasOwn(policy, "deletionBlockedReason")
-    ? "" : "Policy usage could not be verified. Refresh before deleting it.";
+    ? "" : t("access.policies.unverifiedDeleteBlocked");
 }
 
 // A policy revision is a content hash: keep its full value on hover.
@@ -48,11 +49,11 @@ export function PolicyEditorPage({ policyId, policyName = null, onClose, heading
 
   return html`<div class="access-editor-page">
     <header class="access-page-header">
-      <button type="button" class="doc-back access-page-back" onClick=${onClose}>← Back to policies</button>
+      <button type="button" class="doc-back access-page-back" onClick=${onClose}>${t("access.policies.backToPolicies")}</button>
       <div class="access-page-title">
         <div>
-          <span class="access-eyebrow">Privacy policy</span>
-          <h2 ref=${headingRef} tabIndex="-1">${policyName ? `Edit ${policyName}` : "Edit policy"}</h2>
+          <span class="access-eyebrow">${t("access.policies.eyebrow")}</span>
+          <h2 ref=${headingRef} tabIndex="-1">${policyName ? t("access.policies.editNamed", { name: policyName }) : t("access.policies.editFallback")}</h2>
         </div>
         <${ForkPolicyButton} policyId=${policyId} policyName=${policyName} />
       </div>
@@ -96,7 +97,7 @@ export function PolicyLibrary({ overview, overviewReady, loading, headingRef = n
     if (!creating || templates.length) return;
     getPrivacyPolicyTemplates()
       .then((result) => setTemplates(result?.templates ?? []))
-      .catch(() => setError("The starting templates could not be loaded. Close this dialog and try again."));
+      .catch(() => setError(t("access.policies.templatesLoadError")));
   }, [creating]);
 
   function open() {
@@ -112,11 +113,11 @@ export function PolicyLibrary({ overview, overviewReady, loading, headingRef = n
     try {
       const created = await createPrivacyPolicy({ name: trimmed, templateId });
       const familyId = created.family?.id ?? created.familyId ?? created.id;
-      if (!familyId) throw new Error("The policy was created but could not be opened.");
+      if (!familyId) throw new Error(t("access.policies.createdNotOpened"));
       navigate(policyEditorPath(familyId));
     } catch (failure) {
       // The gateway's own sentence when it has one; never the raw request line.
-      setError(failure?.serverMessage || "This policy could not be created.");
+      setError(failure?.serverMessage || t("access.policies.createError"));
     } finally {
       setBusy(false);
     }
@@ -136,7 +137,7 @@ export function PolicyLibrary({ overview, overviewReady, loading, headingRef = n
       setRenaming(null);
       await onRefresh?.();
     } catch (failure) {
-      setRenameError(failure?.serverMessage || "This policy could not be renamed.");
+      setRenameError(failure?.serverMessage || t("access.policies.renameError"));
     } finally {
       renamePending.current = false;
       setRenameBusy(false);
@@ -154,7 +155,7 @@ export function PolicyLibrary({ overview, overviewReady, loading, headingRef = n
       await onRefresh?.();
     } catch (failure) {
       setDeleting(null);
-      setDeleteError(failure?.serverMessage || "This policy could not be deleted.");
+      setDeleteError(failure?.serverMessage || t("access.policies.deleteError"));
       await onRefresh?.();
     } finally {
       deletePending.current = false;
@@ -169,13 +170,13 @@ export function PolicyLibrary({ overview, overviewReady, loading, headingRef = n
       ${deleteError && html`<p class="access-error" role="alert">${deleteError}</p>`}
       <div class="access-list-header">
         <div>
-          <h2 ref=${headingRef} tabIndex="-1">Policies</h2>
-          <p>An access level that releases reviewed answers names one of these. It decides what may leave this machine.</p>
+          <h2 ref=${headingRef} tabIndex="-1">${t("access.policies.title")}</h2>
+          <p>${t("access.policies.subtitle")}</p>
         </div>
-        <button type="button" class="btn-secondary" disabled=${!overviewReady} onClick=${open}>New policy</button>
+        <button type="button" class="btn-secondary" disabled=${!overviewReady} onClick=${open}>${t("access.policies.newPolicyBtn")}</button>
       </div>
       ${loading
-        ? html`<p class="loading">Loading policies…</p>`
+        ? html`<p class="loading">${t("access.policies.loadingPolicies")}</p>`
         : !overviewReady
           // The page-level error above already says the overview did not
           // load. Claiming here that no policy exists would be a falsehood
@@ -186,10 +187,10 @@ export function PolicyLibrary({ overview, overviewReady, loading, headingRef = n
                 <table class="portal-table access-policy-table">
                   <thead>
                     <tr>
-                      <th>Policy</th>
-                      <th>Revision</th>
-                      <th>Used by</th>
-                      <th>Actions</th>
+                      <th>${t("access.policies.colPolicy")}</th>
+                      <th>${t("access.policies.colRevision")}</th>
+                      <th>${t("access.policies.colUsedBy")}</th>
+                      <th>${t("access.policies.colActions")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -205,9 +206,9 @@ export function PolicyLibrary({ overview, overviewReady, loading, headingRef = n
                         .map((device) => [device.id, device])).values()];
                       const deletionReason = policyDeletionReason(policy, affected, overview);
                       const items = [
-                        { label: "Rename", disabled: !id || deleteBusy || renameBusy,
+                        { label: t("access.policies.actionRename"), disabled: !id || deleteBusy || renameBusy,
                           onSelect: () => { setRenameName(policyFamilyName(policy)); setRenameError(""); setRenaming(policy); } },
-                        { label: "Delete", danger: true, disabled: !id || Boolean(deletionReason) || deleteBusy || renameBusy,
+                        { label: t("access.policies.actionDelete"), danger: true, disabled: !id || Boolean(deletionReason) || deleteBusy || renameBusy,
                           title: deletionReason || undefined,
                           onSelect: () => { setDeleteError(""); setDeleting(policy); } },
                       ];
@@ -233,73 +234,73 @@ export function PolicyLibrary({ overview, overviewReady, loading, headingRef = n
                             >${policyFamilyName(policy)}</a>
                             ${isDefault
                               ? html`<span class="portal-pill portal-pill-accent"
-                                  title="A new access level starts under this policy">Default</span>`
+                                  title=${t("access.policies.defaultTitle")}>${t("access.policies.defaultPill")}</span>`
                               : null}
                           </span>
                         </td>
                         <td onClick=${openFromCell}><small title=${revision ?? undefined}
-                          >${revision ? shortRevision(revision) : "None yet"}</small></td>
+                          >${revision ? shortRevision(revision) : t("access.policies.noRevision")}</small></td>
                         <td class="access-policy-usage" onClick=${openFromCell}>
                           ${connections.length || devices.length || affected.levels.length
-                            ? html`<ul class="access-policy-users" aria-label="Used by">
-                                ${devices.map((device) => html`<li key=${`device-${device.id}`} title="Integration device"><${DeviceLink} device=${device} /></li>`)}
-                                ${connections.map((connection) => html`<li key=${`connection-${connection.id}`} title="MCP connection"><${ConnectionLink} connection=${connection} /></li>`)}
-                                ${!connections.length && !devices.length && affected.levels.map((level) => html`<li key=${`level-${level.id}`} title="Access level"><a
+                            ? html`<ul class="access-policy-users" aria-label=${t("access.policies.usedByAria")}>
+                                ${devices.map((device) => html`<li key=${`device-${device.id}`} title=${t("access.policies.deviceTitle")}><${DeviceLink} device=${device} /></li>`)}
+                                ${connections.map((connection) => html`<li key=${`connection-${connection.id}`} title=${t("access.policies.connectionTitle")}><${ConnectionLink} connection=${connection} /></li>`)}
+                                ${!connections.length && !devices.length && affected.levels.map((level) => html`<li key=${`level-${level.id}`} title=${t("access.policies.levelTitle")}><a
                                   class="access-device-link" href=${levelEditorPath(level.id)} onClick=${(event) => {
                                     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
                                     event.preventDefault(); navigate(levelEditorPath(level.id));
                                   }}>${level.name}</a></li>`)}
                               </ul>`
-                            : html`<span class="access-muted">${deletionReason && !isDefault ? "No active callers" : "Unused"}</span>`}
+                            : html`<span class="access-muted">${deletionReason && !isDefault ? t("access.policies.noActiveCallers") : t("access.policies.unused")}</span>`}
                         </td>
-                        <td><${RowActionMenu} items=${items} label=${`Actions for ${policyFamilyName(policy)}`} /></td>
+                        <td><${RowActionMenu} items=${items} label=${t("access.policies.actionsFor", { name: policyFamilyName(policy) })} /></td>
                       </tr>`;
                     })}
                   </tbody>
                 </table>
               </div>`
             : html`<p class="access-policy-empty">
-                No privacy policy exists yet. An access level cannot release reviewed answers until one does.
+                ${t("access.policies.emptyLibrary")}
               </p>`}
 
-      <${Modal} open=${Boolean(renaming)} title="Rename policy" size="sm"
+      <${Modal} open=${Boolean(renaming)} title=${t("access.policies.renameTitle")} size="sm"
         onClose=${renameBusy ? () => {} : () => setRenaming(null)}>
         <form class="privacy-policy-create" onSubmit=${(event) => { event.preventDefault(); rename(); }}>
-          <label class="form-group"><span>Name</span><input maxlength="120" value=${renameName}
+          <label class="form-group"><span>${t("access.policies.nameLabel")}</span><input maxlength="120" value=${renameName}
             disabled=${renameBusy} onInput=${(event) => setRenameName(event.currentTarget.value)} /></label>
-          <p>Renaming keeps this policy's rules, history and access assignments.</p>
+          <p>${t("access.policies.renameNote")}</p>
           ${renameError && html`<p class="access-error" role="alert">${renameError}</p>`}
           <div class="access-request-actions">
-            <button type="button" class="btn-secondary" disabled=${renameBusy} onClick=${() => setRenaming(null)}>Cancel</button>
-            <button type="submit" class="btn-primary" disabled=${renameBusy || !renameValid}>${renameBusy ? "Renaming…" : "Save name"}</button>
+            <button type="button" class="btn-secondary" disabled=${renameBusy} onClick=${() => setRenaming(null)}>${t("access.policies.cancel")}</button>
+            <button type="submit" class="btn-primary" disabled=${renameBusy || !renameValid}>${renameBusy ? t("access.policies.renaming") : t("access.policies.saveName")}</button>
           </div>
         </form>
       </${Modal}>
       <${ConfirmModal}
         open=${Boolean(deleting)}
-        title=${`Delete ${deleting ? policyFamilyName(deleting) : "policy"}?`}
-        body="This removes the policy from the library. Version history and existing audit records are retained."
-        confirmLabel=${deleteBusy ? "Deleting…" : "Delete policy"}
+        title=${t("access.policies.deleteTitle", { name: deleting ? policyFamilyName(deleting) : t("access.policies.deleteFallbackName") })}
+        body=${t("access.policies.deleteBody")}
+        confirmLabel=${deleteBusy ? t("access.policies.deleting") : t("access.policies.deletePolicy")}
         destructive
         confirmDisabled=${deleteBusy}
         cancelDisabled=${deleteBusy}
         onConfirm=${remove}
         onCancel=${() => setDeleting(null)}
       />
-      <${Modal} open=${creating} title="Create policy" size="sm" onClose=${busy ? () => {} : () => setCreating(false)}>
+      <${Modal} open=${creating} title=${t("access.policies.createTitle")} size="sm" onClose=${busy ? () => {} : () => setCreating(false)}>
         <div class="privacy-policy-create">
-          <label class="form-group"><span>Name</span><input maxlength="120" value=${name}
+          <label class="form-group"><span>${t("access.policies.nameLabel")}</span><input maxlength="120" value=${name}
             onInput=${(event) => setName(event.currentTarget.value)} /></label>
-          <label class="form-group"><span>Starting template</span><select value=${templateId}
+          <label class="form-group"><span>${t("access.policies.startingTemplate")}</span><select value=${templateId}
             onChange=${(event) => setTemplateId(event.currentTarget.value)}>
-            <option value="">Choose a template</option>
-            ${templates.map((template) => html`<option value=${template.id} key=${template.id}>Template — ${template.name}</option>`)}
+            <option value="">${t("access.policies.chooseTemplate")}</option>
+            ${templates.map((template) => html`<option value=${template.id} key=${template.id}>${t("access.policies.templateOption", { name: template.name })}</option>`)}
           </select></label>
-          <p>Creating a policy starts a new family. Later restores append a new version; they never rewrite history.</p>
+          <p>${t("access.policies.createNote")}</p>
           ${error && html`<p class="access-error" role="alert">${error}</p>`}
           <div class="access-request-actions">
-            <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setCreating(false)}>Cancel</button>
-            <button type="button" class="btn-primary" disabled=${busy || !name.trim() || !templateId} onClick=${create}>${busy ? "Creating…" : "Create policy"}</button>
+            <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setCreating(false)}>${t("access.policies.cancel")}</button>
+            <button type="button" class="btn-primary" disabled=${busy || !name.trim() || !templateId} onClick=${create}>${busy ? t("access.policies.creating") : t("access.policies.createPolicy")}</button>
           </div>
         </div>
       </${Modal}>

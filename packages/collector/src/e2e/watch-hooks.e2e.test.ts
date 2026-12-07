@@ -43,6 +43,7 @@ import {
   type AuthorizedMcpClient,
 } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { untilCompiled } from "./watch-create-helpers.js";
 
 const EVENT = "omnesis.watch.fired";
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
@@ -566,11 +567,14 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
   }, 300_000);
 
   test("an agent's Claude task waits for the owner, who approves it with another connection allowed to ask", async () => {
-    const created = await callTool(connection, "create_watch", {
-      condition: TASK_CONDITION,
-      requestId: `fictional-task-${randomUUID()}`,
-      deliverTo: { kind: "claude_task", url: triggerUrl, token: TOKEN },
-    });
+    const created = await untilCompiled(
+      await callTool(connection, "create_watch", {
+        condition: TASK_CONDITION,
+        requestId: `fictional-task-${randomUUID()}`,
+        deliverTo: { kind: "claude_task", url: triggerUrl, token: TOKEN },
+      }),
+      async (watchId) => callTool(connection, "get_watch", { watchId }),
+    );
     expect(created.isError, JSON.stringify(created)).not.toBe(true);
     expect(JSON.stringify(created)).not.toContain(TOKEN);
     expect(textOf(created)).toContain(TRIGGER_ID);

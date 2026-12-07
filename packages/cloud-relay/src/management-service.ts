@@ -315,6 +315,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     }
     manager.google = new GatewayGoogleWeb({
       env: () => (manager.settings ? manager.environment() : options.env),
+      configDir: options.configDir,
       metadataFile: join(manager.directory, "google-link.json"),
       callbackOrigins: options.googleCallbackOrigins,
       fetch: options.fetch,
@@ -324,6 +325,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     await manager.google.initialize();
     manager.account = new GatewayAccountLink({
       env: () => (manager.settings ? manager.environment() : options.env),
+      configDir: options.configDir,
       metadataFile: join(manager.directory, "account-link.json"),
       callbackOrigins: options.googleCallbackOrigins,
       fetch: options.fetch,

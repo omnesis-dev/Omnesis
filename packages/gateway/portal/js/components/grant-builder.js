@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { useRef, useState } from "preact/hooks";
+import { t } from "../lib/i18n.js";
 import { sourceIcon } from "../lib/format.js";
 import {
   answerReadsEverySource,
@@ -31,10 +32,12 @@ import {
   withWatches,
 } from "./grant-builder-state.js";
 
-const CAPABILITY_NAMES = { answer: "Answer", direct: "Direct", notes: "Notes" };
-
 function capabilityName(capability) {
-  return CAPABILITY_NAMES[capability] ?? "Answer";
+  switch (capability) {
+    case "direct": return t("access.grant.capDirect");
+    case "notes": return t("access.grant.capNotes");
+    default: return t("access.grant.capAnswer");
+  }
 }
 
 /**
@@ -50,8 +53,8 @@ function capabilityName(capability) {
 export function CapabilityBadge({ capability, off = false, unreviewed = false, watches = false }) {
   return html`<span
     class=${`access-badge access-badge-${capability}${off ? " is-off" : ""}${unreviewed ? " is-unreviewed" : ""}`}
-  >${capabilityName(capability)}${watches && !off ? " · watches" : ""}<span class="sr-only"
-    >${off ? " not granted" : " granted"}${unreviewed ? ", released without privacy review" : ""}${watches && !off ? ", keeps watches" : ""}</span
+  >${capabilityName(capability)}${watches && !off ? t("access.grant.badgeWatches") : ""}<span class="sr-only"
+    >${off ? t("access.grant.srNotGranted") : t("access.grant.srGranted")}${unreviewed ? t("access.grant.srUnreviewed") : ""}${watches && !off ? t("access.grant.srKeepsWatches") : ""}</span
   ></span>`;
 }
 
@@ -81,7 +84,7 @@ export function CapabilityTriad({ rules, live = true }) {
       const watches = capability === "answer" && held && keepsWatches(rules);
       return html`<span
         key=${capability}
-        title=${unreviewed ? "Answers are released without privacy review" : undefined}
+        title=${unreviewed ? t("access.grant.unreviewedTooltip") : undefined}
       ><${CapabilityBadge} capability=${capability} off=${!held} unreviewed=${unreviewed} watches=${watches} /></span>`;
     })}
   </div>`;
@@ -105,55 +108,55 @@ export function SourceBoundary({ capability, label, rule, sources, disabled, onC
     : sources;
   const futureAllowed = rule.sources.mode !== "allowlist";
   const allowed = ids.filter((id) => isSourceAllowed(rule, id)).length;
-  const title = label ?? `${capabilityName(capability)} sources`;
+  const title = label ?? t("access.grant.capabilitySourcesTitle", { capability: capabilityName(capability) });
   const error = sourceBoundaryError(rule, sourceScopeName(capability), sources);
 
   return html`<fieldset class="grant-builder-boundary" disabled=${disabled}>
     <legend>${title}</legend>
-    <p class="grant-builder-guidance">Checked sources are allowed. You can change this access later.</p>
+    <p class="grant-builder-guidance">${t("access.grant.boundaryGuidance")}</p>
     ${sources.length === 0
-      ? html`<p class="grant-builder-empty">No source instances are connected. Connect a source before approving this access.</p>`
+      ? html`<p class="grant-builder-empty">${t("access.grant.noConnectedSources")}</p>`
       : html`
         <div class="grant-builder-source-tools">
           <label class="grant-builder-search">
-            <span class="sr-only">Search sources</span>
-            <input type="search" placeholder="Search sources" value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} />
+            <span class="sr-only">${t("access.grant.searchSources")}</span>
+            <input type="search" placeholder=${t("access.grant.searchSources")} value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} />
           </label>
-          <span>${allowed} of ${ids.length} allowed</span>
-          <div class="grant-builder-bulk" aria-label=${`${capability} source shortcuts`}>
-            <button type="button" class="btn-tiny" onClick=${() => onChange(setAllSourcesAllowed(rule, ids, true))}>Allow all</button>
-            <button type="button" class="btn-tiny" onClick=${() => onChange(setAllSourcesAllowed(rule, ids, false))}>Block all</button>
+          <span>${t("access.grant.allowedCount", { allowed, total: ids.length })}</span>
+          <div class="grant-builder-bulk" aria-label=${t("access.grant.sourceShortcutsAria", { capability })}>
+            <button type="button" class="btn-tiny" onClick=${() => onChange(setAllSourcesAllowed(rule, ids, true))}>${t("access.grant.allowAll")}</button>
+            <button type="button" class="btn-tiny" onClick=${() => onChange(setAllSourcesAllowed(rule, ids, false))}>${t("access.grant.blockAll")}</button>
           </div>
         </div>
-        <div class="grant-builder-sources" aria-label=${`${capability} source selection`}>
+        <div class="grant-builder-sources" aria-label=${t("access.grant.sourceSelectionAria", { capability })}>
           ${visibleSources.map((source, index) => {
             const id = sourceId(source);
             const isAllowed = isSourceAllowed(rule, id);
-            const status = source.available === false ? "Retained" : isAllowed ? "Allowed" : "Blocked";
+            const status = source.available === false ? t("access.grant.statusRetained") : isAllowed ? t("access.grant.statusAllowed") : t("access.grant.statusBlocked");
             const inputId = `${idPrefix}-${capability}-source-${index}`;
             return html`<label class="grant-builder-source" for=${inputId} key=${id}>
               <input id=${inputId} type="checkbox" checked=${isAllowed} disabled=${disabled}
                 onChange=${(event) => onChange(setSourceAllowed(rule, id, event.currentTarget.checked))} />
               <span class="grant-builder-source-icon" aria-hidden="true">${sourceInstanceIcon(source, id)}</span>
-              <span><strong>${sourceLabel(source)}</strong><code>${id}</code>${source.available === false && html`<small>Unavailable — decision retained</small>`}</span>
+              <span><strong>${sourceLabel(source)}</strong><code>${id}</code>${source.available === false && html`<small>${t("access.grant.unavailableRetained")}</small>`}</span>
               <small>${status}</small>
             </label>`;
           })}
-          ${visibleSources.length === 0 && html`<p class="grant-builder-empty">No sources match that search.</p>`}
+          ${visibleSources.length === 0 && html`<p class="grant-builder-empty">${t("access.grant.noMatchingSources")}</p>`}
         </div>
       `}
     ${error && html`<p class="access-field-error grant-builder-boundary-error" role="alert">${error}</p>`}
     <fieldset class="grant-builder-future" disabled=${disabled}>
-      <legend>When you connect a new source</legend>
+      <legend>${t("access.grant.whenNewSourceLegend")}</legend>
       <label>
         <input type="radio" name=${`${idPrefix}-${capability}-future`} checked=${!futureAllowed}
           onChange=${() => onChange(setFutureSourcesAllowed(rule, false, ids))} />
-        <span><strong>Keep it blocked until I allow it</strong></span>
+        <span><strong>${t("access.grant.keepBlocked")}</strong></span>
       </label>
       <label class=${futureAllowed ? "grant-builder-future-risk" : ""}>
         <input type="radio" name=${`${idPrefix}-${capability}-future`} checked=${futureAllowed}
           onChange=${() => onChange(setFutureSourcesAllowed(rule, true, ids))} />
-        <span><strong>Allow it automatically</strong></span>
+        <span><strong>${t("access.grant.allowAuto")}</strong></span>
       </label>
     </fieldset>
   </fieldset>`;
@@ -162,7 +165,7 @@ export function SourceBoundary({ capability, label, rule, sources, disabled, onC
 export function AnswerRelease({ rule, policies, disabled, onChange, idPrefix }) {
   const selected = rule.release.mode === "reviewed" ? rule.release.policyFamilyId : "";
   return html`<fieldset class="grant-builder-release" disabled=${disabled}>
-    <legend>Privacy for Answer</legend>
+    <legend>${t("access.grant.privacyForAnswer")}</legend>
     <div class="grant-builder-release-choice grant-builder-release-reviewed">
       <label for=${`${idPrefix}-reviewed`}>
         <input id=${`${idPrefix}-reviewed`} name=${`${idPrefix}-release`} type="radio"
@@ -171,14 +174,14 @@ export function AnswerRelease({ rule, policies, disabled, onChange, idPrefix }) 
             ...rule,
             release: { mode: "reviewed", policyFamilyId: selected || defaultPolicyFamilyId(policies) },
           })} />
-        <strong>Review answers with a privacy policy</strong>
+        <strong>${t("access.grant.reviewWithPolicy")}</strong>
       </label>
-      ${rule.release.mode === "reviewed" && html`<select aria-label="Answer privacy policy" value=${selected}
+      ${rule.release.mode === "reviewed" && html`<select aria-label=${t("access.grant.answerPolicyAria")} value=${selected}
         onChange=${(event) => onChange({
           ...rule,
           release: { mode: "reviewed", policyFamilyId: event.currentTarget.value },
         })}>
-        <option value="">Choose a policy</option>
+        <option value="">${t("access.grant.choosePolicy")}</option>
         ${policies.map((policy) => html`<option value=${policyFamilyId(policy)}>${policyFamilyName(policy)}</option>`)}
       </select>`}
     </div>
@@ -186,7 +189,7 @@ export function AnswerRelease({ rule, policies, disabled, onChange, idPrefix }) 
       <input id=${`${idPrefix}-unreviewed`} name=${`${idPrefix}-release`} type="radio"
         checked=${rule.release.mode === "unreviewed"}
         onChange=${() => onChange({ ...rule, release: { mode: "unreviewed" } })} />
-      <span><strong>Release answers automatically</strong><small>High risk: source boundaries and audit still apply, but no reviewer checks the answer.</small></span>
+      <span><strong>${t("access.grant.releaseAuto")}</strong><small>${t("access.grant.releaseAutoRisk")}</small></span>
     </label>
   </fieldset>`;
 }
@@ -206,25 +209,25 @@ export function AnswerWatches({ rule, everySource, disabled, onChange, idPrefix 
   const blocked = !everySource && !on;
   const helpId = `${idPrefix}-watches-help`;
   return html`<fieldset class="grant-builder-watches" disabled=${disabled}>
-    <legend>Watches</legend>
+    <legend>${t("access.grant.watchesLegend")}</legend>
     <label class="grant-builder-release-choice" for=${`${idPrefix}-watches`}>
       <input id=${`${idPrefix}-watches`} type="checkbox" checked=${on} disabled=${blocked}
         aria-describedby=${helpId}
         onChange=${(event) => onChange(withWatches(rule, event.currentTarget.checked ? "policy" : "off"))} />
-      <span><strong>Let agents keep watches</strong><small id=${helpId}>${blocked
-        ? `${WATCHES_NEED_ANSWER_MESSAGE} Allow every source above and choose “Allow it automatically” for new sources.`
-        : "An agent can ask Omnesis to tell it when something happens."}</small></span>
+      <span><strong>${t("access.grant.letAgentsKeepWatches")}</strong><small id=${helpId}>${blocked
+        ? t("access.grant.watchesBlockedHelp", { prefix: WATCHES_NEED_ANSWER_MESSAGE })
+        : t("access.grant.watchesHelp")}</small></span>
     </label>
-    ${on && html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label="Who approves each watch">
+    ${on && html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label=${t("access.grant.whoApprovesWatch")}>
       <label>
         <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "policy"}
           onChange=${() => onChange(withWatches(rule, "policy"))} />
-        <span><strong>Follow the privacy policy</strong><small>Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</small></span>
+        <span><strong>${t("access.grant.followPrivacyPolicy")}</strong><small>${t("access.grant.followPrivacyPolicyHelp")}</small></span>
       </label>
       <label>
         <input type="radio" name=${`${idPrefix}-watch-approval`} checked=${mode === "ask"}
           onChange=${() => onChange(withWatches(rule, "ask"))} />
-        <span><strong>Ask me for every watch</strong><small>Nothing an agent creates starts watching until you approve it.</small></span>
+        <span><strong>${t("access.grant.askEveryWatch")}</strong><small>${t("access.grant.askEveryWatchHelp")}</small></span>
       </label>
     </div>`}
   </fieldset>`;
@@ -270,23 +273,23 @@ export function CapabilityPicker({ value, onChange, policies = [], disabled = fa
   const capabilities = [
     {
       id: "answer",
-      label: "Answer",
-      detail: "Ask questions using allowed sources. A privacy policy can review every answer before it is released.",
+      label: t("access.grant.capAnswer"),
+      detail: t("access.grant.capAnswerDetail"),
       locked: requiresAnswer,
     },
     {
       id: "direct",
-      label: "Direct",
-      detail: "Search and read raw matching records.",
+      label: t("access.grant.capDirect"),
+      detail: t("access.grant.capDirectDetail"),
       // Sits inside the card's own description and turns red once the card is
       // chosen, so the consequence is loudest exactly when it applies.
-      warning: "Direct is not protected by a privacy policy.",
+      warning: t("access.grant.capDirectWarning"),
       risk: true,
     },
     {
       id: "notes",
-      label: "Notes",
-      detail: "Save notes with Tell Omnesis. The agent's name is recorded with each note. This does not grant access to read existing notes.",
+      label: t("access.grant.capNotes"),
+      detail: t("access.grant.capNotesDetail"),
     },
   ];
   const chosen = capabilities.some((capability) => value[capability.id] || capability.locked);
@@ -297,7 +300,7 @@ export function CapabilityPicker({ value, onChange, policies = [], disabled = fa
     disabled=${disabled}
     aria-describedby=${chosen ? undefined : emptyId}
   >
-    <legend class=${hideLegend ? "sr-only" : undefined}>What should this connection be allowed to do?</legend>
+    <legend class=${hideLegend ? "sr-only" : undefined}>${t("access.grant.capabilitiesLegend")}</legend>
     ${capabilities.map((capability) => html`<label class=${`access-capability-preset${capability.risk ? " is-risk" : ""}`} key=${capability.id}>
       <input
         type="checkbox"
@@ -318,7 +321,7 @@ export function CapabilityPicker({ value, onChange, policies = [], disabled = fa
       />
       <span><strong>${capability.label}</strong><small>${capability.detail}${capability.warning && html` <b class="access-capability-warning">${capability.warning}</b>`}</small></span>
     </label>`)}
-    ${requiresAnswer && html`<p class="access-required-note" id=${requiredNoteId}>Answer is required by this integration.</p>`}
+    ${requiresAnswer && html`<p class="access-required-note" id=${requiredNoteId}>${t("access.grant.answerRequiredNote")}</p>`}
     ${!chosen && html`<p class="access-field-error" id=${emptyId} role="alert">${NO_CAPABILITY_MESSAGE}</p>`}
   </fieldset>`;
 }
@@ -338,7 +341,7 @@ export function GrantDataPrivacy({ value, onChange, sources = [], policies = [],
   const sharedRule = value.answer ?? value.direct;
   return html`<div class="grant-data-privacy">
     ${both && html`<fieldset class="grant-builder-link-sources" disabled=${disabled}>
-      <legend>Sources for Answer and Direct</legend>
+      <legend>${t("access.grant.sourcesForBothLegend")}</legend>
       <label>
         <input type="radio" name=${`${idPrefix}-link-sources`} checked=${linkSources}
           onChange=${() => {
@@ -347,16 +350,16 @@ export function GrantDataPrivacy({ value, onChange, sources = [], policies = [],
             onChange({ ...value, direct: copyRuleSources(value.direct, value.answer) });
             onLinkSources(true);
           }} />
-        <span><strong>Allow the same sources for Answer and Direct</strong><small>One selection controls both capabilities.</small></span>
+        <span><strong>${t("access.grant.sameSourcesTitle")}</strong><small>${t("access.grant.sameSourcesHelp")}</small></span>
       </label>
       <label>
         <input type="radio" name=${`${idPrefix}-link-sources`} checked=${!linkSources}
           onChange=${() => onLinkSources(false)} />
-        <span><strong>Allow different sources</strong><small>Direct may expose raw records, so a narrower boundary can be useful.</small></span>
+        <span><strong>${t("access.grant.differentSourcesTitle")}</strong><small>${t("access.grant.differentSourcesHelp")}</small></span>
       </label>
     </fieldset>`}
     ${both && linkSources
-      ? html`<${SourceBoundary} capability="shared" label="Sources available to Answer and Direct"
+      ? html`<${SourceBoundary} capability="shared" label=${t("access.grant.sharedSourcesLabel")}
           rule=${sharedRule} sources=${sources} disabled=${disabled} onChange=${updateShared} idPrefix=${idPrefix} />`
       : ["answer", "direct"].map((capability) => value[capability] && html`<${SourceBoundary} key=${capability}
           capability=${capability} rule=${value[capability]} sources=${sources} disabled=${disabled}
@@ -372,12 +375,12 @@ export function GrantDataPrivacy({ value, onChange, sources = [], policies = [],
 function accessDescription(rule, sources, policies) {
   const connected = sources.filter((source) => source.available !== false);
   const allowed = connected.filter((source) => isSourceAllowed(rule, sourceId(source)));
-  const future = rule.sources.mode === "allowlist" ? "New sources remain blocked until you allow them." : "New sources are allowed automatically.";
+  const future = rule.sources.mode === "allowlist" ? t("access.grant.futureBlocked") : t("access.grant.futureAllowed");
   const privacy = rule.capability === "answer"
     ? rule.release.mode === "reviewed"
-      ? `Reviewed with “${policyFamilyName(policies.find((candidate) => policyFamilyId(candidate) === rule.release.policyFamilyId) ?? {})}”.`
-      : "No privacy review."
-    : "No privacy review; raw records may be returned.";
+      ? t("access.grant.reviewedWith", { name: policyFamilyName(policies.find((candidate) => policyFamilyId(candidate) === rule.release.policyFamilyId) ?? {}) })
+      : t("access.grant.noPrivacyReview")
+    : t("access.grant.noPrivacyReviewRaw");
   return {
     allowed,
     total: connected.length,
@@ -387,23 +390,24 @@ function accessDescription(rule, sources, policies) {
   };
 }
 
-export function EffectiveAccessSummary({ rules, sources, policies, heading = "Effective access" }) {
-  return html`<section class="grant-builder-summary" aria-label=${heading}>
-    <strong>${heading}</strong>
+export function EffectiveAccessSummary({ rules, sources, policies, heading }) {
+  const resolvedHeading = heading ?? t("access.grant.effectiveAccessHeading");
+  return html`<section class="grant-builder-summary" aria-label=${resolvedHeading}>
+    <strong>${resolvedHeading}</strong>
     ${["answer", "direct"].flatMap((capability) => {
       const rule = rules[capability];
       if (!rule) return [];
       const detail = accessDescription(rule, sources, policies);
       return [html`<div class=${`grant-review-row${capability === "direct" ? " is-risk" : ""}`} key=${capability}>
         <${CapabilityBadge} capability=${capability} unreviewed=${detail.privacyRisk} />
-        <span>${detail.allowed.length} of ${detail.total} connected source${detail.total === 1 ? "" : "s"}. <span class=${detail.privacyRisk ? "grant-review-risk" : undefined}>${detail.privacy}</span></span>
+        <span>${detail.total === 1 ? t("access.grant.connectedSourcesOne", { allowed: detail.allowed.length, total: detail.total }) : t("access.grant.connectedSourcesMany", { allowed: detail.allowed.length, total: detail.total })} <span class=${detail.privacyRisk ? "grant-review-risk" : undefined}>${detail.privacy}</span></span>
         <small>${detail.future}</small>
         ${capability === "answer" && keepsWatches(rules)
           ? html`<small class="grant-review-watches">${watchesApprovalPhrase(rules.answer)}.</small>`
           : null}
       </div>`];
     })}
-    ${rules.notes && html`<div class="grant-review-row"><${CapabilityBadge} capability="notes" /><span>Save notes with the agent's name recorded.</span><small>Does not grant access to read existing notes.</small></div>`}
+    ${rules.notes && html`<div class="grant-review-row"><${CapabilityBadge} capability="notes" /><span>${t("access.grant.notesSummaryTitle")}</span><small>${t("access.grant.notesSummarySub")}</small></div>`}
   </section>`;
 }
 

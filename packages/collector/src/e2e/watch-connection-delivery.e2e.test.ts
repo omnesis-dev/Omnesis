@@ -35,6 +35,7 @@ import {
 } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { untilCompiled } from "./watch-create-helpers.js";
 import type { GatewayRequestError } from "./gateway-request.js";
 
 const EVENT = "omnesis.watch.fired";
@@ -527,11 +528,14 @@ describe("a connection's watches under the privacy policy, and their firings", (
   }, 30_000);
 
   test("the policy allows a watch, which starts at once and says it has nowhere to go", async () => {
-    const created = await callTool(connection, "create_watch", {
-      condition: ALLOWED,
-      purpose: PURPOSE,
-      requestId: `fictional-allowed-${randomUUID()}`,
-    });
+    const created = await untilCompiled(
+      await callTool(connection, "create_watch", {
+        condition: ALLOWED,
+        purpose: PURPOSE,
+        requestId: `fictional-allowed-${randomUUID()}`,
+      }),
+      (watchId) => callTool(connection, "get_watch", { watchId }),
+    );
     expect(created.isError, JSON.stringify(created)).not.toBe(true);
     const view = created.structuredContent as WatchView;
     allowedId = view.watchId;

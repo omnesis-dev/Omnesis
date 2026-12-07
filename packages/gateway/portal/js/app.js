@@ -991,7 +991,7 @@ async function init() {
     if (await redeemPortalHandoff(handoff)) session = await checkSession();
     else
       handoffReason =
-        "That link expired or was already used. Go back to the page you came from and open it again, or sign in below.";
+        t("content.app.handoffExpired");
   }
 
   // Only the sign-in view can use a handed-over sign-in; a signed-in portal drops it.

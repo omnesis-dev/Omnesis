@@ -257,7 +257,7 @@ function PersonChip({ person }) {
   if (!person.name) {
     return html`<span
       class="cognition-person-unresolved"
-      title="matches no person entity"
+      title=${t("debug.cognition.matchesNoPerson")}
     >${id}</span>`;
   }
   const href = entityHref("person", id);
@@ -414,10 +414,10 @@ export function useLoader(fetcher, deps) {
 // cheap and the next visible tick catches up.
 export function useAutoReload(reload, ms) {
   useEffect(() => {
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       if (!document.hidden) reload();
     }, ms);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ms]);
 }
@@ -506,93 +506,93 @@ function triggerSummary(trigger) {
   switch (trigger.type) {
     case "data":
       return trigger.docId
-        ? `data · ${trigger.docId}${trigger.event ? ` (${trigger.event})` : ""}`
-        : "data · (thread)";
-    case "daily-source": return `daily · ${trigger.sourceId}`;
-    case "daily-mayday": return `may-day · ${trigger.date}`;
-    case "daily-digest": return `morning digest · ${trigger.date}`;
+        ? t("debug.cognition.triggerDataDoc", { docId: trigger.docId, event: trigger.event ? ` (${trigger.event})` : "" })
+        : t("debug.cognition.triggerDataThread");
+    case "daily-source": return t("debug.cognition.triggerDailySource", { sourceId: trigger.sourceId });
+    case "daily-mayday": return t("debug.cognition.triggerDailyMayday", { date: trigger.date });
+    case "daily-digest": return t("debug.cognition.triggerDailyDigest", { date: trigger.date });
     case "scheduled": return trigger.prompt;
-    case "decay-check": return `decay-check · ${trigger.loopId}`;
-    case "feedback": return "feedback";
-    case "provenance-recheck": return `provenance re-check · ${trigger.dependentKind} ${trigger.dependentId}`;
-    case "knowledge-maintenance": return "Knowledge maintenance";
-    case "synthesis-noticing": return `noticing · ${trigger.date ?? "?"}`;
-    case "synthesis-collision": return `collision judge · ${[...(trigger.loopIds ?? []), ...(trigger.temporalAnnotationIds ?? [])].length} member(s)`;
-    case "synthesis-annotation-contradiction": return `contradiction judge · ${(trigger.annotationIds ?? []).length} annotation(s)`;
-    case "sweep": return `sweep · ${trigger.sweepId}${trigger.date ? ` (${trigger.date})` : ""}`;
-    case "bootstrap": return trigger.docId ? `bootstrap · ${trigger.docId}` : "bootstrap";
-    case "verification": return `re-verify · ${(trigger.annotationIds ?? []).length} annotation(s)`;
-    case "merge-adjudication": return `merge candidate · ${trigger.candidateId}`;
-    case "notes-compaction": return trigger.reason ? `notes compaction · ${trigger.reason}` : "notes compaction";
-    case "subscription-compile": return `watch compile · ${trigger.request}`;
-    default: return "trigger unavailable";
+    case "decay-check": return t("debug.cognition.triggerDecayCheck", { loopId: trigger.loopId });
+    case "feedback": return t("debug.cognition.triggerFeedback");
+    case "provenance-recheck": return t("debug.cognition.triggerProvenanceRecheck", { kind: trigger.dependentKind, id: trigger.dependentId });
+    case "knowledge-maintenance": return t("debug.cognition.triggerKnowledgeMaintenance");
+    case "synthesis-noticing": return t("debug.cognition.triggerNoticing", { date: trigger.date ?? "?" });
+    case "synthesis-collision": return t("debug.cognition.triggerCollision", { count: [...(trigger.loopIds ?? []), ...(trigger.temporalAnnotationIds ?? [])].length });
+    case "synthesis-annotation-contradiction": return t("debug.cognition.triggerContradiction", { count: (trigger.annotationIds ?? []).length });
+    case "sweep": return t("debug.cognition.triggerSweep", { sweepId: trigger.sweepId, date: trigger.date ? ` (${trigger.date})` : "" });
+    case "bootstrap": return trigger.docId ? t("debug.cognition.triggerBootstrapDoc", { docId: trigger.docId }) : t("debug.cognition.triggerBootstrap");
+    case "verification": return t("debug.cognition.triggerReverify", { count: (trigger.annotationIds ?? []).length });
+    case "merge-adjudication": return t("debug.cognition.triggerMergeCandidate", { candidateId: trigger.candidateId });
+    case "notes-compaction": return trigger.reason ? t("debug.cognition.triggerNotesCompactionReason", { reason: trigger.reason }) : t("debug.cognition.triggerNotesCompaction");
+    case "subscription-compile": return t("debug.cognition.triggerWatchCompile", { request: trigger.request });
+    default: return t("debug.cognition.triggerUnavailable");
   }
 }
 
 function TriggerDetail({ trigger }) {
   if (!trigger || trigger.type === "unknown") {
-    return html`<span class="cognition-id-empty">unavailable (settled before trigger retention shipped)</span>`;
+    return html`<span class="cognition-id-empty">${t("debug.cognition.triggerDetailUnavailable")}</span>`;
   }
   switch (trigger.type) {
     case "data":
-      if (!trigger.docId) return html`thread datum (doc unknown)`;
+      if (!trigger.docId) return html`${t("debug.cognition.triggerDetailThreadUnknown")}`;
       // The detail endpoint enriches the doc to { id, title, sourceType }
       // (source icon + title chip); a bare id degrades to the id link.
-      return html`document <${DocChip} doc=${trigger.doc ?? trigger.docId} />${
+      return html`${t("debug.cognition.triggerDetailDocument")}<${DocChip} doc=${trigger.doc ?? trigger.docId} />${
         trigger.event ? html` · ${trigger.event}` : ""}${
-        trigger.diff ? html` · diff +${trigger.diff.added}/-${trigger.diff.removed}` : ""}`;
+        trigger.diff ? t("debug.cognition.triggerDetailDiff", { added: trigger.diff.added, removed: trigger.diff.removed }) : ""}`;
     case "daily-source":
-      return html`source <code>${trigger.sourceId}</code>${
+      return html`${t("debug.cognition.triggerDetailSource")}<code>${trigger.sourceId}</code>${
         trigger.dateFrom ? html` · ${trigger.dateFrom} → ${trigger.dateTo}` : ""}`;
     case "daily-mayday":
-      return html`may-day lookahead · ${trigger.date}`;
+      return html`${t("debug.cognition.triggerDetailMayday", { date: trigger.date })}`;
     case "daily-digest":
-      return html`morning digest · ${trigger.date}`;
+      return html`${t("debug.cognition.triggerDetailDigest", { date: trigger.date })}`;
     case "scheduled":
-      return html`scheduled prompt: <span style="white-space:pre-wrap;">${trigger.prompt}</span>`;
+      return html`${t("debug.cognition.triggerDetailScheduledPrompt")}<span style="white-space:pre-wrap;">${trigger.prompt}</span>`;
     case "decay-check":
-      return html`decay check on loop <${EntityId} kind="loop" id=${trigger.loopId} />`;
+      return html`${t("debug.cognition.triggerDetailDecayCheck")}<${EntityId} kind="loop" id=${trigger.loopId} />`;
     case "feedback":
-      return html`user feedback`;
+      return html`${t("debug.cognition.triggerDetailFeedback")}`;
     case "provenance-recheck":
-      return html`provenance re-check (a consumed prior died) on ${trigger.dependentKind} <${EntityId} kind=${trigger.dependentKind} id=${trigger.dependentId} />`;
+      return html`${t("debug.cognition.triggerDetailProvenanceRecheck", { kind: trigger.dependentKind })}<${EntityId} kind=${trigger.dependentKind} id=${trigger.dependentId} />`;
     case "knowledge-maintenance":
       return trigger.batchId
-        ? html`Knowledge maintenance · <a href=${cognitionPath("maintenance", trigger.batchId)}>Inspect batch ↗</a>`
-        : html`Knowledge maintenance`;
+        ? html`${t("debug.cognition.triggerKnowledgeMaintenance")} · <a href=${cognitionPath("maintenance", trigger.batchId)}>${t("debug.cognition.inspectBatch")}</a>`
+        : html`${t("debug.cognition.triggerKnowledgeMaintenance")}`;
     case "synthesis-noticing":
-      return html`synthesis noticing pass${trigger.date ? html` · ${trigger.date}` : ""}`;
+      return html`${t("debug.cognition.triggerDetailNoticing", { date: trigger.date ? ` · ${trigger.date}` : "" })}`;
     case "synthesis-collision":
-      return html`collision judge over ${
+      return html`${t("debug.cognition.triggerDetailCollisionOver")}${
         [...(trigger.loopIds ?? []), ...(trigger.temporalAnnotationIds ?? [])].map((id) => html`<${EntityId} kind=${(trigger.loopIds ?? []).includes(id) ? "loop" : "temporal-annotation"} id=${id} /> `)
       }`;
     case "synthesis-annotation-contradiction":
-      return html`annotation-contradiction judge${trigger.store ? html` (${trigger.store} store)` : ""} over ${
+      return html`${t("debug.cognition.triggerDetailContradiction")}${trigger.store ? t("debug.cognition.triggerDetailStore", { store: trigger.store }) : ""}${t("debug.cognition.triggerDetailOver")}${
         (trigger.annotationIds ?? []).map((id) => html`<code>${id}</code> `)
       }`;
     case "sweep":
-      return html`scheduled sweep <code>${trigger.sweepId}</code>${trigger.date ? html` · ${trigger.date}` : ""}`;
+      return html`${t("debug.cognition.triggerDetailSweep")}<code>${trigger.sweepId}</code>${trigger.date ? html` · ${trigger.date}` : ""}`;
     case "bootstrap":
       return trigger.docId
-        ? html`bootstrap over document <${DocChip} doc=${trigger.doc ?? trigger.docId} />`
-        : html`bootstrap pass`;
+        ? html`${t("debug.cognition.triggerDetailBootstrapDoc")}<${DocChip} doc=${trigger.doc ?? trigger.docId} />`
+        : html`${t("debug.cognition.triggerDetailBootstrapPass")}`;
     case "verification":
-      return html`re-verification${trigger.store ? html` (${trigger.store} store)` : ""} over ${
+      return html`${t("debug.cognition.triggerDetailReverification")}${trigger.store ? t("debug.cognition.triggerDetailStore", { store: trigger.store }) : ""}${t("debug.cognition.triggerDetailOver")}${
         (trigger.annotationIds ?? []).map((id) => html`<code>${id}</code> `)
       }`;
     case "notes-compaction":
-      return html`notes compaction${trigger.reason ? html` · ${trigger.reason}` : ""}`;
+      return html`${t("debug.cognition.triggerNotesCompaction")}${trigger.reason ? html` · ${trigger.reason}` : ""}`;
     case "subscription-compile":
-      return html`watch compilation asked for by the ${trigger.authoredBy}${
-        trigger.compileOnly ? ", a preview — nothing was installed" : ""}${
-        trigger.path === "single-shot" ? ", from one prompt (no tools)" : ""}${
-        trigger.attempts > 1 ? html` · ${trigger.attempts} attempts` : ""} ·
-        request: <span style="white-space:pre-wrap;">${trigger.request}</span>${
+      return html`${t("debug.cognition.triggerDetailSubCompileBy", { authoredBy: trigger.authoredBy })}${
+        trigger.compileOnly ? t("debug.cognition.triggerDetailSubCompilePreview") : ""}${
+        trigger.path === "single-shot" ? t("debug.cognition.triggerDetailSubCompileSingleShot") : ""}${
+        trigger.attempts > 1 ? t("debug.cognition.triggerDetailSubCompileAttempts", { attempts: trigger.attempts }) : ""}${
+        t("debug.cognition.triggerDetailSubCompileRequest")}<span style="white-space:pre-wrap;">${trigger.request}</span>${
         trigger.replaces
-          ? html` · rewrites watch <code>${trigger.replaces}</code>`
+          ? html`${t("debug.cognition.triggerDetailSubCompileRewrites")}<code>${trigger.replaces}</code>`
           : ""}${
         (trigger.refusalCodes ?? []).length > 0
-          ? html` · refused: ${(trigger.refusalCodes ?? []).join(", ")}`
+          ? t("debug.cognition.triggerDetailSubCompileRefused", { codes: (trigger.refusalCodes ?? []).join(", ") })
           : ""}`;
     default:
       return html`<code>${JSON.stringify(trigger)}</code>`;
@@ -679,7 +679,7 @@ function RunHealthSummary({ pulse }) {
 
 function KnowledgeOwnerLink({ id }) {
   const page = useLoader(() => getKnowledgeNode(id), [id]);
-  return page.data && !page.error ? html`<p><a href=${`/portal/debug/brain/knowledge/${encodeURIComponent(id)}`}><${KnowledgeIcon} kind=${page.data.kind} /> Read synthesis and claim evidence</a></p>` : null;
+  return page.data && !page.error ? html`<p><a href=${`/portal/debug/brain/knowledge/${encodeURIComponent(id)}`}><${KnowledgeIcon} kind=${page.data.kind} /> ${t("debug.cognition.readSynthesisEvidence")}</a></p>` : null;
 }
 
 export function LoopDetail({ id, embedded = false, synthesisText = null }) {
@@ -711,8 +711,8 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
   return html`
     <div class="cognition-detail-body">
       <div class="cognition-detail-titlebar">
-        ${!embedded && html`<h2 class="cognition-detail-title">${loop.title || "(untitled)"}</h2>`}
-        ${annotate({ targetType: "open_loop", targetId: loop.id, label: loop.title || `Loop ${loop.id}` })}
+        ${!embedded && html`<h2 class="cognition-detail-title">${loop.title || t("debug.cognition.untitled")}</h2>`}
+        ${annotate({ targetType: "open_loop", targetId: loop.id, label: loop.title || t("debug.cognition.loopFallbackLabel", { id: loop.id }) })}
       </div>
       ${!embedded && html`<div style="margin-bottom:12px;"><${Pill} color=${loopStateColor(loop.state)}>${loop.state}</${Pill}></div>`}
       ${!embedded && html`<${KnowledgeOwnerLink} id=${loop.id} />`}
@@ -729,10 +729,10 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
       <${Field} label=${t("brain.activity.created")}>${fmtTs(loop.createdAt)}</${Field}>
       <${Field} label="Last update">${fmtTs(loop.lastUpdate)}</${Field}>
 
-      <h3 class="cognition-section">Observations (${observations.length}${observationPage.isPartial ? " loaded" : ""})</h3>
+      <h3 class="cognition-section">${t("debug.cognition.sectionObservations", { count: observations.length, loaded: observationPage.isPartial ? t("debug.cognition.loadedSuffix") : "" })}</h3>
       <${LoadState} loading=${observationPage.loading} error=${observationPage.error} />
       ${observationPage.loaded && observations.length === 0
-        ? html`<div class="debug-empty">No observations relate to this loop.</div>`
+        ? html`<div class="debug-empty">${t("debug.cognition.noLoopObservations")}</div>`
         : observations.map((o) => html`
           <div key=${o.id} class="cognition-inline-row">
             <${Pill} color=${observationStateColor(o.state)}>${o.state}</${Pill}>
@@ -747,13 +747,13 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
         label=${t("brain.activity.loadObservations")}
       />
 
-      <h3 class="cognition-section">Scheduled checks (${scheduledRuns.length}${scheduledPage.isPartial ? " loaded" : ""})</h3>
+      <h3 class="cognition-section">${t("debug.cognition.sectionScheduledChecks", { count: scheduledRuns.length, loaded: scheduledPage.isPartial ? t("debug.cognition.loadedSuffix") : "" })}</h3>
       <${LoadState} loading=${scheduledPage.loading} error=${scheduledPage.error} />
       ${scheduledPage.loaded && scheduledRuns.length === 0
-        ? html`<div class="debug-empty">None queued.</div>`
+        ? html`<div class="debug-empty">${t("debug.cognition.noneQueued")}</div>`
         : scheduledRuns.map((r) => html`
           <div key=${r.id} class="cognition-inline-row">
-            <span class="cognition-inline-row-sub" title=${fmtTs(r.fireAt)}>fires ${fmtRel(r.fireAt)}</span>
+            <span class="cognition-inline-row-sub" title=${fmtTs(r.fireAt)}>${t("debug.cognition.timeFires", { rel: fmtRel(r.fireAt) })}</span>
             <${EntityId} kind="run" id=${r.id} />
           </div>
         `)}
@@ -762,18 +762,18 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
         loading=${scheduledPage.loadingMore}
         error=${scheduledPage.loadMoreError}
         onLoadMore=${scheduledPage.loadMore}
-        label="Load more scheduled checks"
+        label=${t("debug.cognition.loadMoreScheduledChecks")}
       />
 
-      <h3 class="cognition-section">Ledger (${ledger.length}${ledgerPage.isPartial ? " loaded" : ""})</h3>
+      <h3 class="cognition-section">${t("debug.cognition.sectionLedger", { count: ledger.length, loaded: ledgerPage.isPartial ? t("debug.cognition.loadedSuffix") : "" })}</h3>
       <${LoadState} loading=${ledgerPage.loading} error=${ledgerPage.error} />
       ${ledgerPage.loaded && ledger.length === 0
-        ? html`<div class="debug-empty">No ledger entries.</div>`
+        ? html`<div class="debug-empty">${t("debug.cognition.noLedgerEntries")}</div>`
         : html`<div class="cognition-ledger">
           ${ledger.map((e) => html`
             <div key=${e.seq} class="cognition-ledger-entry">
               <div class="cognition-ledger-meta">
-                #${e.seq} · ${fmtTs(e.at)} · run <${EntityId} kind="run" id=${e.runId} />
+                #${e.seq} · ${fmtTs(e.at)} · ${t("debug.cognition.ledgerRun")}<${EntityId} kind="run" id=${e.runId} />
               </div>
               <div class="cognition-ledger-note">${e.note}</div>
             </div>
@@ -784,7 +784,7 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
         loading=${ledgerPage.loadingMore}
         error=${ledgerPage.loadMoreError}
         onLoadMore=${ledgerPage.loadMore}
-        label="Load more ledger entries"
+        label=${t("debug.cognition.loadMoreLedgerEntries")}
       />
       <section class="debug-operations-advanced"><h3 class="cognition-section">Advanced</h3>
       <${Field} label=${t("brain.activity.id")}><span class="cognition-mono">${loop.id}</span></${Field}>
@@ -837,7 +837,7 @@ export function applyRunFilterChange(selectedId, currentValue, nextValue, setVal
 /** Build the kind control directly from the canonical server descriptors. */
 export function runKindFilterOptions(definitions) {
   return [
-    ALL_RUN_KINDS_FILTER,
+    { ...ALL_RUN_KINDS_FILTER, label: t("debug.cognition.filterAllKinds") },
     ...definitions.map(({ kind: value, label }) => ({ value, label })),
   ];
 }
@@ -1236,7 +1236,7 @@ export function ArtifactProvenance({ provenance }) {
   const { workflow, modelId, settledAt, runId } = provenance;
   if (!workflow) {
     return html`<span class="cognition-id-empty"
-      >not recorded — this predates run attribution (${runId})</span
+      >${t("debug.cognition.provenanceNotRecorded", { runId })}</span
     >`;
   }
   return html`

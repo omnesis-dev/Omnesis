@@ -19,14 +19,11 @@ import { WatchNeedsApprovalMark } from "./needs-approval.js";
 import { decideWatchInstructions, getWatchInstructions } from "../../api.js";
 import { errorMessage, timestamp } from "../access/shared.js";
 
-const PREFER_TEXT = {
-  same_conversation: "Continue the conversation that made the watch",
-  fresh_run: "Start a fresh run",
-};
-
 /** How a woken run should start, as a phrase; null when the agent said nothing. */
 export function watchPreferText(prefer) {
-  return PREFER_TEXT[prefer] ?? null;
+  if (prefer === "same_conversation") return t("content.watches.instructions.preferSame");
+  if (prefer === "fresh_run") return t("content.watches.instructions.preferFresh");
+  return null;
 }
 
 /** Whether a version says anything. */
@@ -35,28 +32,28 @@ export function watchInstructionsSaySomething(version) {
 }
 
 /** One version of a watch's instructions: the quoted text and the start it asks for. */
-export function WatchInstructionsVersion({ version, empty = "No instructions." }) {
+export function WatchInstructionsVersion({ version, empty }) {
+  const resolvedEmpty = empty ?? t("content.watches.instructions.emptyDefault");
   const prefer = watchPreferText(version?.prefer);
   if (!watchInstructionsSaySomething(version)) {
-    return html`<p class="watch-instructions-facts">${empty}</p>`;
+    return html`<p class="watch-instructions-facts">${resolvedEmpty}</p>`;
   }
   return html`<div class="watch-instructions-version">
     ${version.instructions
       ? html`<blockquote class="watch-instructions-text">${version.instructions}</blockquote>`
-      : html`<p class="watch-instructions-facts">No instructions.</p>`}
-    ${prefer ? html`<p class="watch-instructions-facts">When it fires: ${prefer.toLowerCase()}.</p>` : null}
+      : html`<p class="watch-instructions-facts">${t("content.watches.instructions.emptyDefault")}</p>`}
+    ${prefer ? html`<p class="watch-instructions-facts">${t("content.watches.instructions.whenItFires", { prefer: prefer.toLowerCase() })}</p>` : null}
   </div>`;
 }
 
 /** The instructions on a watch's approval, while the owner decides on the watch. */
 export function ApprovalInstructions({ instructions }) {
   if (!watchInstructionsSaySomething(instructions)) return null;
-  return html`<section class="watch-instructions watch-instructions--approval" aria-label="When it fires">
-    <h2>What the agent will do when it fires</h2>
+  return html`<section class="watch-instructions watch-instructions--approval" aria-label=${t("content.watches.instructions.approvalAria")}>
+    <h2>${t("content.watches.instructions.approvalHeading")}</h2>
     <${WatchInstructionsVersion} version=${instructions} />
     <p class="watch-instructions-facts">
-      The agent's own words. It reads them only by asking Omnesis about a firing, and changing them
-      asks you again.
+      ${t("content.watches.instructions.approvalNote")}
     </p>
   </section>`;
 }
