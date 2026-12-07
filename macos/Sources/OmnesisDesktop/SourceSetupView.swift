@@ -313,7 +313,7 @@ struct SourceSignInStep: View {
 
     /// How long a sign-in that should finish by itself may take before the step offers to take the
     /// link from the browser's address bar instead.
-    static let redirectPatience: Duration = .seconds(90)
+    static let redirectPatience: Duration = .seconds(60)
 
     init(flow: DesktopSourceFlow, auth: AuthSnapshot, openedAt: Date? = nil, redirectStalled: Bool = false) {
         self.flow = flow
