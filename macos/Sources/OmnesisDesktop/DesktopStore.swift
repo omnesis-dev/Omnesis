@@ -34,6 +34,8 @@ final class DesktopStore {
 
     var state = DesktopState(phase: .welcome) {
         didSet {
+            stateReported = true
+            if state.canOpenLibrary { setupMemory.markCompleted() }
             let identityChanged = oldValue.installationId != nil && oldValue.installationId != state.installationId
             let roleChanged = oldValue.mode != nil && oldValue.mode != state.mode
             if let api, identityChanged || roleChanged || api.connection != state.connection {
@@ -46,6 +48,10 @@ final class DesktopStore {
         }
     }
 
+    /// Whether the background service has said what state the library is in since this window opened.
+    private(set) var stateReported = false
+    /// Whether this Mac finished setup before, so a later launch opens on a short starting screen.
+    let setupMemory: DesktopSetupMemory
     let homeServices = DesktopHomeServiceReadiness()
     var destination: Destination? = .ask
     var settingsTab = "general"
@@ -303,8 +309,11 @@ final class DesktopStore {
         nativeOwnerVerified: Bool = false,
         monitorPrerequisites: Bool? = nil,
         monitoringIntervals: DesktopPrerequisiteMonitor.Intervals = .init(),
-        monitoringNotifications: NotificationCenter = .default
+        monitoringNotifications: NotificationCenter = .default,
+        setupMemory: DesktopSetupMemory? = nil
     ) {
+        // Only the app's own store remembers setup across launches; tests and previews start clean.
+        self.setupMemory = setupMemory ?? DesktopSetupMemory(defaults: startRuntime ? .standard : nil)
         self.allowsAutomaticStartup = startRuntime && automaticStartup == nil
         self.automaticStartup = automaticStartup ?? DesktopAutomaticStartup()
         self.serverPower = serverPower ?? DesktopMacServerPowerFlow()

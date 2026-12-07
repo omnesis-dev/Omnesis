@@ -76,6 +76,7 @@ struct DesktopRootView: View {
         @Bindable var store = store
         Group {
             if store.state.canOpenLibrary { libraryNavigation }
+            else if store.showsStartingScreen { DesktopStartingView() }
             else {
                 NavigationStack {
                     // Before the library opens, the setup screen shows its own state and failures.
