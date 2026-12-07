@@ -224,6 +224,15 @@ final class DesktopLibraryNavigationTests: XCTestCase {
     /// A page a place pushes itself (a source's page) can open a library page, which then shows in
     /// front of it, and Back returns to it.
     func testLibraryPageOpensInFrontOfAPagePushedByItsPlace() async throws {
+        try await openOverAPagePushedByItsPlace(backByKey: true)
+    }
+
+    /// The same, closing the library page through the navigator rather than the Back keys.
+    func testClosingALibraryPageReturnsToThePagePushedByItsPlace() async throws {
+        try await openOverAPagePushedByItsPlace(backByKey: false)
+    }
+
+    private func openOverAPagePushedByItsPlace(backByKey: Bool) async throws {
         let watchdog = MainThreadWatchdog()
         defer { watchdog.stop() }
         let fixture = try await ScriptedAgentFixture.start()
@@ -232,7 +241,10 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         store.api = try DesktopAPI(connection: JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
             "url": fixture.url.absoluteString, "token": "gui-fixture-token",
         ])))
-        let hosting = NSHostingView(rootView: DesktopLibraryStack { PlacePushingAPage() }.environment(store).omnesisTheme())
+        let navigator = DesktopLibraryNavigator()
+        let flag = PlaceFlag()
+        let hosting = NSHostingView(rootView: DesktopLibraryStack(navigator: navigator) { PlacePushingAPage(flag: flag) }
+            .environment(store).omnesisTheme())
         hosting.frame = NSRect(x: 0, y: 0, width: 900, height: 640)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -248,9 +260,12 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         try DesktopAccessibilityDriver.press("open-review", in: hosting)
         try await wait("the document in front") { window.title == "Draft review with Jamie" }
         try await wait("the document's people") { has("document-person-person-jamie", mounted) }
+        XCTAssertTrue(flag.shown, "Opening a library page keeps the page under it")
         watchdog.enter("going back to the pushed page")
-        try goBack(in: window)
-        try await wait("the pushed page again") { window.title == "A source" }
+        if backByKey { try goBack(in: window) } else { navigator.close(.document(DesktopDocumentSelection(
+            id: "doc-review", title: "Draft review with Jamie", originalURL: nil
+        ))) }
+        try await wait("the pushed page again (path \(navigator.path.count), flag \(flag.shown))") { window.title == "A source" }
     }
 
     /// The stack alone, in the split view's detail column as the library window has it, pushes a
@@ -352,14 +367,19 @@ final class DesktopLibraryNavigationTests: XCTestCase {
     }
 }
 
+/// Whether the place's own page is shown, readable by the test.
+@MainActor @Observable private final class PlaceFlag {
+    var shown = true
+}
+
 /// A place whose own page is already pushed, as Sources pushes a source's page.
 private struct PlacePushingAPage: View {
     @Environment(\.desktopLibraryNavigator) private var navigator
-    @State private var shown = true
+    @Bindable var flag: PlaceFlag
 
     var body: some View {
         Text("A place").navigationTitle("A place")
-            .desktopPage(isPresented: $shown) {
+            .desktopPage(isPresented: $flag.shown) {
                 DesktopPage(title: "A source") {
                     Button("Open the review") {
                         navigator?.open(.document(DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil)))
