@@ -8,6 +8,11 @@
 // wrong is said in one box with details to copy; the machine detail (tunnel,
 // certificates, monitoring) is what `omnesis cloud status` prints.
 
+import {
+  keepsAccountLinked,
+  managedReason,
+  useManagedInstallation,
+} from "../lib/managed-installation.js";
 import { html } from "htm/preact";
 import { CopyIconButton } from "../components/copy-button.js";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -316,6 +321,9 @@ function Unlink({ operation, disabled, busy, run }) {
 function AccountRow({ status, busy, run }) {
   const account = status.account;
   const disabled = Boolean(busy) && busy !== "refresh";
+  // A program that manages this gateway depends on the link; it says so where Unlink would be.
+  const managed = useManagedInstallation();
+  const keepLinked = keepsAccountLinked(managed);
   if (account?.activated || account?.configured || account?.linked || account?.pendingUnlink) {
     return html`<${Row} label=${t("access.relay.thisGatewayRow")}>
       <p class="relay-row-value">
@@ -352,6 +360,7 @@ function AccountRow({ status, busy, run }) {
         ${
           account.linked &&
           account.canUnlink &&
+          !keepLinked &&
           html`<${Unlink}
             operation="account/unlink"
             disabled=${disabled}
@@ -360,6 +369,7 @@ function AccountRow({ status, busy, run }) {
           />`
         }
       </div>
+      ${account.linked && keepLinked && html`<p class="relay-hint relay-managed">${managedReason(managed)}</p>`}
     <//>`;
   }
   // `accountShown` already established that Google is configured or linked here.
@@ -456,6 +466,9 @@ function portalUrl(status) {
 }
 
 function RemoteAccess({ status, busy, run }) {
+  // A program that manages this gateway reaches it through the relay, which stays on.
+  const managed = useManagedInstallation();
+  const keepOn = keepsAccountLinked(managed);
   const address = status.publicMcp?.url;
   const addressHint = addressState(status);
   // Shown alongside the address, once the gateway has one to offer.
@@ -499,7 +512,7 @@ function RemoteAccess({ status, busy, run }) {
             id="relay-turn-off-tip"
             tip=${TURN_OFF_TIP()}
             class="relay-quiet"
-            disabled=${disabled || !status.can?.disable}
+            disabled=${disabled || !status.can?.disable || keepOn}
             onClick=${() => run("disable")}
           >
             ${busy === "disable" ? t("access.relay.turningOffBtn") : t("access.relay.turnOffBtn")}
@@ -507,6 +520,7 @@ function RemoteAccess({ status, busy, run }) {
         }
       >
         <p class="relay-row-value">${status.enabled ? t("access.relay.statusOn") : t("access.relay.statusOff")}</p>
+        ${status.enabled && keepOn && html`<p class="relay-hint relay-managed">${managedReason(managed)}</p>`}
       <//>
     </div>
   </section>`;

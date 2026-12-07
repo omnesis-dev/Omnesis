@@ -64,6 +64,11 @@ export class DeviceService {
     return isDeviceTokenActive(this.db, id, deviceId);
   }
 
+  /** The device a token was issued to, or null for an unknown token. */
+  deviceForToken(id: TokenId): DeviceId | null {
+    return deviceIdForToken(this.db, id);
+  }
+
   listTokens(deviceId?: DeviceId) {
     return listTokens(this.db, deviceId);
   }

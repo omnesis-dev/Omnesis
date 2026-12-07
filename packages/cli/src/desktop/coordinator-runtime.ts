@@ -39,6 +39,7 @@ import { withDesktopPublication, publishDesktopHint } from "./publication.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
 import { readDesktopRemoteProtection } from "./remote-protection.js";
 import { adoptDesktopAppDevice, type DesktopAppDeviceOutcome } from "./app-device.js";
+import { declareDesktopManagedDevices } from "./managed-installation.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
 
 export interface DesktopSessionTransport {
@@ -74,6 +75,8 @@ export interface CoordinatorDependencies {
     collectorDeviceId: string | undefined,
     signal: AbortSignal,
   ): Promise<DesktopAppDeviceOutcome>;
+  /** Tells the gateway which devices the app depends on; see `managed-installation.ts`. */
+  declareManagedDevices: typeof declareDesktopManagedDevices;
   startDaemon(
     profile: DesktopProfile,
     restoreActivation?: DesktopRestoreActivation,
@@ -143,6 +146,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
       return undefined;
     return z.string().uuid().safeParse(state.deviceId).success ? state.deviceId : undefined;
   },
+  declareManagedDevices: declareDesktopManagedDevices,
   appDevice: (profile, collectorDeviceId, signal) =>
     adoptDesktopAppDevice(profile, collectorDeviceId, signal, {
       request: requestDesktopGateway,

@@ -7,6 +7,12 @@
 // linked gateway can be unlinked here, and "Manage account" opens the Omnesis
 // account page behind Settings → Connectivity for everything else about it.
 
+import {
+  keepsAccountLinked,
+  managedInstallation,
+  managedReason,
+  useManagedInstallation,
+} from "../../lib/managed-installation.js";
 import { html } from "htm/preact";
 import { t } from "../../lib/i18n.js";
 import { useEffect, useState } from "preact/hooks";
@@ -186,6 +192,9 @@ export function accountConnect(
 ) {
   const { status, busy, run } = relay;
   const state = accountState(status);
+  // A program that manages this gateway depends on its account connection.
+  const managed = managedInstallation();
+  const keepLinked = keepsAccountLinked(managed);
   const disabled = Boolean(busy) && busy !== "refresh";
   const inviteOnly = relayInviteOnly(status);
   const token = relayInvite(invite);
@@ -258,8 +267,8 @@ export function accountConnect(
   const startOver = html`<button
     type="button"
     class="btn-secondary"
-    disabled=${disabled || !status?.can?.startOver}
-    title=${t("access.remote.account.startOverTitle")}
+    disabled=${disabled || !status?.can?.startOver || keepLinked}
+    title=${keepLinked ? managedReason(managed) : t("access.remote.account.startOverTitle")}
     onClick=${() => run("start-over", {})}
   >
     ${busy === "start-over" ? t("access.remote.account.startingOver") : t("access.remote.account.startOver")}
@@ -329,6 +338,7 @@ export function AccountStep({
   useConnectWindow(status?.connect);
   const [unlinking, setUnlinking] = useState(false);
   const google = !status?.account?.linked && status?.google?.linked;
+  const managed = useManagedInstallation();
 
   const checklist = state === "linked" && setup && !later && phase === "connected";
   // Beside the checklist's own button, moving on is the quieter choice.
@@ -337,9 +347,11 @@ export function AccountStep({
   </button>`;
   const unlinkOperation = google ? "google/unlink" : "account/unlink";
   const canUnlink = state === "linked" && (google ? status.google.canUnlink : status.account?.canUnlink);
+  // A program that manages this gateway depends on the account link; Google's link is not it.
+  const unlinkManaged = !google && keepsAccountLinked(managed);
   const unlink =
     canUnlink &&
-    html`<button type="button" class="btn-secondary relay-danger" disabled=${disabled} onClick=${() => setUnlinking(true)}>
+    html`<button type="button" class="btn-secondary relay-danger" disabled=${disabled || unlinkManaged} title=${unlinkManaged ? managedReason(managed) : undefined} onClick=${() => setUnlinking(true)}>
       ${busy === unlinkOperation ? t("access.remote.account.unlinking") : t("access.remote.account.unlinkGateway")}
     </button>`;
   const manage = html`<${ManageButton} href=${ACCOUNT_PAGE} label=${t("access.remote.account.manageAccount")} disabled=${disabled} />`;
@@ -366,6 +378,7 @@ export function AccountStep({
     <div class="relay-view remote-access-relay">
       ${body}
       <${ExistingAccountNotice} status=${status} />
+      ${canUnlink && unlinkManaged && html`<p class="relay-hint relay-managed">${managedReason(managed)}</p>`}
       ${checklist &&
       html`<${FinishSetup}
         enrollment=${enrollment}

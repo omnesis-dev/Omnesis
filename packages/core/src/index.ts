@@ -1608,3 +1608,15 @@ export {
   type ManagedDesktopNearbySnapshot,
 } from "./managed-background-nearby.js";
 export { sourceParamsFingerprint } from "./source-params-fingerprint.js";
+export {
+  MANAGED_INSTALLATION_FILE,
+  MANAGED_SETTING_CODE,
+  ManagedInstallationReader,
+  managedInstallationSchema,
+  managedRefusal,
+  readManagedInstallation,
+  type ManagedChange,
+  type ManagedInstallation,
+  type ManagedInstallationRead,
+  type ManagedRefusal,
+} from "./managed-installation.js";

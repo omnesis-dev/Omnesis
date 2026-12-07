@@ -14,7 +14,11 @@ import {
   redeemDevicePairing,
 } from "../../../data/repositories/DeviceRepository.js";
 import { directWriteGate } from "../../../write-gate.js";
-import { revokeDevicesJoinedWithSignIn } from "./devices.js";
+import { ManagedInstallationService } from "../../services/ManagedInstallationService.js";
+import {
+  assertDevicesJoinedWithSignInRevocable,
+  revokeDevicesJoinedWithSignIn,
+} from "./devices.js";
 import type Database from "better-sqlite3";
 import type { DeviceId } from "@omnesis/types";
 
@@ -85,4 +89,23 @@ test("a device revoked meanwhile is skipped", async () => {
   expect(deps.writeGate.revokeDevice).toHaveBeenCalledWith(id);
   expect(deps.sourceService.releaseDeviceLeases).not.toHaveBeenCalled();
   expect(deps.statusCache.bump).not.toHaveBeenCalled();
+});
+
+test("refuses, before anything changes, when a managing program depends on a device that joined with the sign-in", () => {
+  const owned = joined("fictional-passkey", "key-one");
+  joined("another-passkey", "key-two");
+  const managedInstallation = new ManagedInstallationService({
+    declaration: () => ({
+      version: 1,
+      by: "the example app",
+      owns: [{ kind: "device", id: owned }],
+    }),
+  });
+  expect(() =>
+    assertDevicesJoinedWithSignInRevocable({ db, managedInstallation }, "fictional-passkey"),
+  ).toThrow(/Managed by the example app/);
+  expect(() =>
+    assertDevicesJoinedWithSignInRevocable({ db, managedInstallation }, "another-passkey"),
+  ).not.toThrow();
+  expect(getDevice(db, owned)?.revokedAt).toBeNull();
 });

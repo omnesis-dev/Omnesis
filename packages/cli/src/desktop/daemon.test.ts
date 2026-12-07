@@ -83,6 +83,7 @@ async function fixture(mode: "home" | "joined" = "home") {
     })),
     retired: vi.fn(async () => false),
     readRuntime: vi.fn(async () => ({ version: 1 as const, port: 18601 })),
+    declareManaged: vi.fn(async () => {}),
     request: vi.fn(async (_profile, path) =>
       path === "/health" ? { status: "ok" } : { account: { linked } },
     ),
@@ -199,6 +200,8 @@ test("home waits for account and encrypted readiness, then drains only its child
   const run = f.run();
   await f.event("collector", "waiting-account");
   expect(f.children.map((child) => child.component)).toEqual(["gateway"]);
+  // What the app owns is declared before the gateway it launches starts.
+  expect(f.deps.declareManaged).toHaveBeenCalledWith(f.profile);
   f.setLinked(true);
   (await f.nextWait()).resolve();
   await f.event("collector", "starting");
@@ -263,6 +266,7 @@ test("joined mode starts no gateway and never starts an unpaired collector", asy
   f.setPaired(false);
   expect(await f.run()).toBe("stopped");
   expect(f.children).toEqual([]);
+  expect(f.deps.declareManaged).not.toHaveBeenCalled();
   expect(f.release).toHaveBeenCalledOnce();
 });
 

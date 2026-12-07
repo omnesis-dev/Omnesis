@@ -97,9 +97,14 @@ function parseDeviceId(raw: string): DeviceId {
   return id;
 }
 
+/** Whether the request is the device itself, authenticated with its own token. */
+function isSelfBearer(auth: AuthContext, id: DeviceId): boolean {
+  return auth.authMethod === "bearer" && auth.deviceId === id;
+}
+
 /** Relay authorization may only be granted by the paired phone it affects. */
 function requireSelfBearer(auth: AuthContext, id: DeviceId): void {
-  if (auth.authMethod !== "bearer" || auth.deviceId !== id) {
+  if (!isSelfBearer(auth, id)) {
     throw new ForbiddenError("Forbidden: a paired phone may authorize only itself");
   }
 }
@@ -119,6 +124,18 @@ function requireSelfBearer(auth: AuthContext, id: DeviceId): void {
  *   POST   /devices/update-result       (a device's own host reporting on it)
  *   GET    /admin/network-identities
  */
+/**
+ * Refuses, before anything changes, revoking the devices that joined with `signInId` when a
+ * managing program depends on one of them.
+ */
+export function assertDevicesJoinedWithSignInRevocable(
+  deps: Pick<AdminRoutesDeps, "db" | "managedInstallation">,
+  signInId: string,
+): void {
+  for (const deviceId of devicesJoinedWithSignIn(deps.db, signInId))
+    deps.managedInstallation?.assert({ action: "device.revoke", deviceId });
+}
+
 /** The refusal for a grant wider than an integration may hold. */
 const INTEGRATION_SCOPES =
   "an integration can hold only the answer scope (and write scopes); what it may read is decided by its access level";
@@ -195,6 +212,7 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       db: deps.db,
       writeGate: w,
       wsServer: () => wsServer,
+      managedInstallation: deps.managedInstallation,
     });
   /**
    * Devices holding a live socket right now. Adoption decisions are made
@@ -347,6 +365,13 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (!id) return c.json({ error: "device not found" }, 404);
     const existing = deviceService.getById(id);
     if (!existing) throw new NotFoundError("device not found");
+    // A device may always leave on its own; anyone else revoking or forgetting a device a
+    // managing program depends on is refused.
+    if (!isSelfBearer(c.get("auth"), id))
+      deps.managedInstallation?.assert({
+        action: c.req.valid("query").forget === "true" ? "device.forget" : "device.revoke",
+        deviceId: id,
+      });
     // Revocation preserves a repairable identity. Forgetting ends the identity
     // permanently; hosted sources need an explicit reviewed retention choice.
     if (c.req.valid("query").forget === "true") {

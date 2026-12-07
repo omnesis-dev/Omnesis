@@ -126,6 +126,9 @@ function fixture(mode?: "home" | "joined") {
       deviceId: "00000000-0000-4000-8000-000000000005",
       settled: true,
     })),
+    declareManagedDevices: vi.fn<NonNullable<Dependencies["declareManagedDevices"]>>(
+      async () => {},
+    ),
     connection: vi.fn(async () => ({
       url: "https://localhost:18601",
       token: "fictional-owner-token",
@@ -335,6 +338,11 @@ test("linked home waits for local search readiness and respects explicit downloa
       deviceId: "00000000-0000-4000-8000-000000000005",
       collectorDeviceId: "00000000-0000-4000-8000-000000000004",
     },
+  });
+  // The gateway is told to keep both of the app's devices paired.
+  expect(f.deps.declareManagedDevices).toHaveBeenLastCalledWith(f.profile, {
+    appDeviceId: "00000000-0000-4000-8000-000000000005",
+    collectorDeviceId: "00000000-0000-4000-8000-000000000004",
   });
   // The app's own device is settled once; later reads reuse it.
   await f.run("status");

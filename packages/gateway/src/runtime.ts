@@ -168,6 +168,7 @@ import {
 } from "./scheduler/tasks/transcription-vocabulary.js";
 import { OcrService } from "./ocr/index.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
+import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
 import { protectManagedProse } from "./managed-prose.js";
 import { protectManagedHistory } from "./managed-history.js";
@@ -464,9 +465,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   await protectManagedHistory(configDir);
   const operatorInstructions = new OperatorInstructionsStore(configDir);
 
+  // A program that launches this gateway and depends on parts of its setup declares them; the
+  // config store refuses writes to the values it fixed.
+  const managedInstallation = ManagedInstallationService.forConfigDir(configDir);
   const configStore = new ConfigStore({
     filePath: defaultConfigPath(configDir),
     release: GATEWAY_VERSION,
+    guard: managedInstallation.configGuard,
   });
   try {
     await configStore.load();
@@ -980,11 +985,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     writeGate,
     wsServer: () => wsServerRef.current,
     sourceCommit: runningSourceCommit(configDir, import.meta.url, GATEWAY_STARTED_AT),
+    managedInstallation,
   });
   const hostFleetUpdate = new HostFleetUpdateService({
     configDir,
     getReleaseCheck: () => portalFleetUpdateFixture?.release ?? releaseCheckService.snapshot(),
     fleetUpdate,
+    managedInstallation,
     launcher: portalFleetUpdateFixture?.launcher ?? new ServiceManagerPortalFleetUpdateLauncher(),
   });
   const deviceDoctor = new DeviceDoctorService({
@@ -3077,6 +3084,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // The MCP address for agents on this computer, opened once the portal serves (below).
   let localMcp = new LocalMcpListener(null, { state: "starting" });
   const app = createServer(db, DB_PATH, {
+    managedInstallation,
     storageProtection,
     sqlQueryRunner,
     previewStore,

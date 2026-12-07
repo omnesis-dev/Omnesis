@@ -116,4 +116,5 @@ export const shell = {
   "settings.tab.ownAddress": "Your own domain",
   "settings.tab.mcp": "MCP server",
   "settings.tab.tailscale": "Tailscale",
+  "managed.reason": "Managed by {by} — change it there.",
 };

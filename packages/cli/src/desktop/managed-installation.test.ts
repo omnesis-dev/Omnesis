@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test } from "vitest";
+import { MANAGED_INSTALLATION_FILE, managedRefusal, readManagedInstallation } from "@omnesis/core";
+import {
+  DESKTOP_MANAGER,
+  declareDesktopManagedDevices,
+  ensureDesktopManagedInstallation,
+} from "./managed-installation.js";
+import type { DesktopProfile } from "./environment.js";
+
+const dirs: string[] = [];
+function profile(): DesktopProfile {
+  const configDir = mkdtempSync(join(tmpdir(), "omnesis-desktop-managed-"));
+  dirs.push(configDir);
+  return { configDir, instance: "fictional-instance", secretService: "fictional-service" };
+}
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const devices = {
+  appDeviceId: "00000000-0000-4000-8000-000000000005",
+  collectorDeviceId: "00000000-0000-4000-8000-000000000004",
+};
+
+test("before the gateway starts, the app owns the account link and the runtime", async () => {
+  const p = profile();
+  await ensureDesktopManagedInstallation(p);
+  const read = readManagedInstallation(p.configDir);
+  expect(read).toEqual({
+    state: "declared",
+    declaration: {
+      version: 1,
+      by: DESKTOP_MANAGER,
+      owns: [{ kind: "account-link" }, { kind: "runtime" }],
+    },
+  });
+  expect(statSync(join(p.configDir, MANAGED_INSTALLATION_FILE)).mode & 0o777).toBe(0o600);
+});
+
+test("naming the app's devices protects both, and a restart before they are known keeps them", async () => {
+  const p = profile();
+  await declareDesktopManagedDevices(p, devices);
+  await ensureDesktopManagedInstallation(p);
+  const read = readManagedInstallation(p.configDir);
+  if (read.state !== "declared") throw new Error(read.state);
+  for (const deviceId of [devices.appDeviceId, devices.collectorDeviceId])
+    expect(managedRefusal(read.declaration, { action: "device.revoke", deviceId })).toBeDefined();
+  expect(managedRefusal(read.declaration, { action: "account.unlink" })).toBeDefined();
+  expect(managedRefusal(read.declaration, { action: "runtime.update" })).toBeDefined();
+  expect(
+    managedRefusal(read.declaration, { action: "device.revoke", deviceId: "another-device" }),
+  ).toBeUndefined();
+});
+
+test("an unchanged declaration is not rewritten, and a damaged one is replaced", async () => {
+  const p = profile();
+  const path = join(p.configDir, MANAGED_INSTALLATION_FILE);
+  await declareDesktopManagedDevices(p, devices);
+  const before = statSync(path).mtimeMs;
+  await declareDesktopManagedDevices(p, devices);
+  expect(statSync(path).mtimeMs).toBe(before);
+
+  writeFileSync(path, "{");
+  await ensureDesktopManagedInstallation(p);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ by: DESKTOP_MANAGER });
+});

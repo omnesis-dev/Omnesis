@@ -50,12 +50,15 @@ import type { StatusCache } from "../services/StatusCache.js";
 import type { RouteApp } from "./types.js";
 import type Database from "better-sqlite3";
 import type { LabFlags } from "../../lab/store.js";
+import type { ManagedInstallationService } from "../services/ManagedInstallationService.js";
 
 type Db = Database.Database;
 
 const log = createLogger("gateway:http").child("routes:status");
 
 export interface StatusRoutesDeps {
+  /** What a managing program owns; `/status` names it so clients can mark its controls. */
+  managedInstallation?: Pick<ManagedInstallationService, "status">;
   storageProtection?: import("../../storage-protection.js").GatewayStorageProtection;
   /** Whether this installation has the gateway's own Tailscale device (its helper program). */
   tailscaleEmbed?: boolean;
@@ -631,6 +634,9 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       // experimental sources, Watches, Briefs, and other gated tools. Off by default.
       experimental: experimentalVisible(),
       ...(deps.tailscaleEmbed ? { tailscaleEmbed: true } : {}),
+      // Present only when a program manages this installation: who, and what it owns, so a
+      // client marks exactly the controls whose changes the gateway would refuse.
+      ...managedStatus(deps.managedInstallation),
       // Gateway-wide developer mode (OMNESIS_DEV_MODE). Separate from
       // experimental. Clients read this to reveal the "developer annotations"
       // capture affordance (portal ⚑ button, mobile shake-to-annotate). Off by
@@ -688,6 +694,11 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       locale: (configStore?.get() ?? config)?.locale ?? "auto",
     });
   });
+}
+
+function managedStatus(service: StatusRoutesDeps["managedInstallation"]) {
+  const managed = service?.status();
+  return managed ? { managed } : {};
 }
 
 async function putConfigWithSecretCleanup<T extends { ok: boolean; config?: OmnesisConfig }>(

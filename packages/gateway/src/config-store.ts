@@ -145,6 +145,11 @@ export interface ConfigStoreOptions {
    * (`restoreNewerSettings`).
    */
   release?: string;
+  /**
+   * Checked before every change this store writes (never a hand edit of the file): throws to
+   * refuse a change, such as one to a value a managing program fixed.
+   */
+  guard?: (before: OmnesisConfig, after: OmnesisConfig) => void;
 }
 
 /**
@@ -170,6 +175,7 @@ export class ConfigStore {
   private readonly filePath: string;
   private readonly watchDebounceMs: number;
   private readonly release: string | undefined;
+  private readonly guard: ConfigStoreOptions["guard"];
 
   private current: OmnesisConfig = {};
   private rawText = "";
@@ -198,6 +204,7 @@ export class ConfigStore {
     this.filePath = opts.filePath;
     this.watchDebounceMs = opts.watchDebounceMs ?? 150;
     this.release = opts.release;
+    this.guard = opts.guard;
   }
 
   /** Read + validate the file (or start with {} when missing). Starts the watcher. */
@@ -386,6 +393,7 @@ export class ConfigStore {
       };
     }
     const changedPaths = diffConfigPaths(before, after);
+    if (changedPaths.length > 0) this.guard?.(before, after);
     if (changedPaths.length === 0) {
       // No-op mutation — still bump version? No: keep semantics tight, only
       // bump on real changes.
