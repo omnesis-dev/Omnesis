@@ -140,7 +140,7 @@ struct DesktopRootView: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 216, max: 276)
                 .background(DesktopTheme.sidebar)
         } detail: {
-            NavigationStack {
+            DesktopLibraryStack(place: store.destination ?? .ask) {
                 VStack(spacing: 0) {
                     prerequisiteBanners
                     failureBanner
@@ -159,9 +159,11 @@ struct DesktopRootView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(DesktopTheme.canvas)
                     .modifier(DesktopRootPages())
+                    // Choosing another sidebar place starts that place fresh: its root is a new page,
+                    // and the pages pushed over the previous place go with it. The stack itself, the
+                    // split view's detail column, stays the same.
+                    .id(store.destination ?? .ask)
             }
-            // Choosing another sidebar place starts that place fresh instead of under a pushed page.
-            .id(store.destination ?? .ask)
         }.navigationSplitViewStyle(.balanced).navigationTitle("Omnesis")
     }
 

@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import ApplicationServices
+import DesktopCore
+import Foundation
+@testable import OmnesisDesktop
+import SwiftUI
+import XCTest
+
+/// Stops the test process with a readable reason when the main thread stops answering, so a page
+/// that loops in layout fails the test instead of hanging the whole run.
+private final class MainThreadWatchdog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var beat = ContinuousClock.now
+    private var stage = "starting"
+    private var running = true
+    private var timer: Timer?
+
+    @MainActor init(limit: Duration = .seconds(10)) {
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.touch() }
+        RunLoop.main.add(timer!, forMode: .common)
+        let thread = Thread { [self] in
+            while true {
+                Thread.sleep(forTimeInterval: 0.25)
+                lock.lock()
+                let (alive, last, current) = (running, beat, stage)
+                lock.unlock()
+                guard alive else { return }
+                if ContinuousClock.now - last > limit {
+                    fatalError("The main thread stopped responding for \(limit) while \(current)")
+                }
+            }
+        }
+        thread.start()
+    }
+
+    private func touch() {
+        lock.lock()
+        beat = .now
+        lock.unlock()
+    }
+
+    func enter(_ stage: String) {
+        lock.lock()
+        self.stage = stage
+        beat = .now
+        lock.unlock()
+    }
+
+    @MainActor func stop() {
+        timer?.invalidate()
+        lock.lock()
+        running = false
+        lock.unlock()
+    }
+}
+
+/// The library's own window, with a scripted gateway serving three invented people and their
+/// calendar documents linked in a ring.
+@MainActor
+final class DesktopLibraryNavigationTests: XCTestCase {
+    private struct Mounted {
+        let fixture: ScriptedAgentFixture
+        let store: DesktopStore
+        let window: NSWindow
+        let hosting: NSView
+    }
+
+    private func mount(_ destination: DesktopStore.Destination) async throws -> Mounted {
+        let fixture = try await ScriptedAgentFixture.start()
+        let connection = try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
+            "url": fixture.url.absoluteString, "token": "gui-fixture-token",
+        ]))
+        DesktopActionRouter.shared.pending = nil
+        let store = DesktopStore(startRuntime: false)
+        store.state = try JSONDecoder().decode(DesktopState.self, from: JSONSerialization.data(withJSONObject: [
+            "phase": "ready", "mode": "home", "encrypted": true,
+            "connection": ["url": fixture.url.absoluteString, "token": "gui-fixture-token"],
+        ]))
+        store.api = try DesktopAPI(connection: connection)
+        store.destination = destination
+        let hosting = NSHostingView(rootView: DesktopRootView().environment(store))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1080, height: 740)
+        let window = NSWindow(
+            contentRect: hosting.frame,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = hosting
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        return Mounted(fixture: fixture, store: store, window: window, hosting: hosting)
+    }
+
+    private func wait(_ what: String, _ condition: () throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(8)
+        while ContinuousClock.now < deadline {
+            if (try? condition()) == true { return }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTFail("Timed out waiting for \(what)")
+        throw URLError(.timedOut)
+    }
+
+    private func has(_ identifier: String, _ mounted: Mounted) -> Bool {
+        (try? DesktopAccessibilityDriver.element(identifier, in: mounted.hosting)) != nil
+    }
+
+    private func goBack(in window: NSWindow) throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "[", charactersIgnoringModifiers: "[",
+            isARepeat: false, keyCode: 33
+        ))
+        XCTAssertTrue(window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true)
+    }
+
+    /// Evidence only: a locked build host refuses screen capture, which is not this test's subject.
+    private func capture(_ mounted: Mounted, _ name: String) async {
+        let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try? await DesktopSnapshotRenderer.captureOwnedWindow(mounted.window, output: output, name: name, appearance: .aqua)
+    }
+
+    // MARK: - Navigator
+
+    func testNavigatorGoesBackOnlyFromTheFrontPageAndClosesWhatAMergeOpenedOver() {
+        let maya = DesktopPersonSelection(id: "person-maya", name: "Maya Reeves")
+        let review = DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil)
+        let navigator = DesktopLibraryNavigator()
+        navigator.open(.person(maya))
+        navigator.open(.document(review))
+        navigator.open(.person(maya))
+        navigator.open(.merge(maya))
+        XCTAssertEqual(navigator.path.count, 4, "The same person can be open twice, at different depths")
+        navigator.back(from: .document(review))
+        XCTAssertEqual(navigator.path.count, 4, "A page under the front page never closes the pages over it")
+        navigator.close(.person(maya))
+        XCTAssertEqual(navigator.path, [.person(maya), .document(review)], "A merge closes the person it merged and nothing under it")
+        navigator.back(from: .document(review))
+        XCTAssertEqual(navigator.path, [.person(maya)])
+    }
+
+    // MARK: - Person ↔ document
+
+    /// People → a person → their document → a person on it → … six pages deep, then back again.
+    /// Each page must open, show its own content and leave the main thread free.
+    func testPeopleAndDocumentsOpenEachOtherToAnyDepthAndGoBack() async throws {
+        let watchdog = MainThreadWatchdog()
+        defer { watchdog.stop() }
+        let mounted = try await mount(.people)
+        defer { mounted.window.close()
+            mounted.fixture.stop()
+        }
+
+        let chain: [(press: String, title: String, ready: String)] = [
+            ("person-person-maya", "Maya Reeves", "person-document-doc-review"),
+            ("person-document-doc-review", "Draft review with Jamie", "document-person-person-jamie"),
+            ("document-person-person-jamie", "Jamie Lopez", "person-document-doc-planning"),
+            ("person-document-doc-planning", "Planning call with Sarah", "document-person-person-sarah"),
+            ("document-person-person-sarah", "Sarah Mendez", "person-document-doc-retro"),
+            ("person-document-doc-retro", "Retrospective with Maya", "document-person-person-maya"),
+        ]
+        watchdog.enter("loading People")
+        try await wait("the People list") { has("person-person-maya", mounted) }
+        for (depth, step) in chain.enumerated() {
+            watchdog.enter("opening page \(depth + 1): \(step.title)")
+            try DesktopAccessibilityDriver.press(step.press, in: mounted.hosting)
+            try await wait("“\(step.title)” as the page in front") { mounted.window.title == step.title }
+            try await wait("the content of “\(step.title)”") { has(step.ready, mounted) }
+        }
+        await capture(mounted, "library-navigation-depth-6")
+        let reads = try await mounted.fixture.status().documentReads
+        XCTAssertEqual(reads, 3, "Each document page reads its own document once")
+
+        for expected in ["Sarah Mendez", "Planning call with Sarah", "Jamie Lopez"] {
+            watchdog.enter("going back to \(expected)")
+            try goBack(in: mounted.window)
+            try await wait("going back to “\(expected)”") { mounted.window.title == expected }
+        }
+        watchdog.enter("opening a document again from a page reached by going back")
+        try DesktopAccessibilityDriver.press("person-document-doc-planning", in: mounted.hosting)
+        try await wait("“Planning call with Sarah” again") { mounted.window.title == "Planning call with Sarah" }
+    }
+
+    /// A person on a document opens from its pill, and the person's page can open the next document.
+    func testDocumentPersonPillOpensThePerson() async throws {
+        let watchdog = MainThreadWatchdog()
+        defer { watchdog.stop() }
+        let mounted = try await mount(.people)
+        defer { mounted.window.close()
+            mounted.fixture.stop()
+        }
+        watchdog.enter("opening a person and their document")
+        try await wait("the People list") { has("person-person-sarah", mounted) }
+        try DesktopAccessibilityDriver.press("person-person-sarah", in: mounted.hosting)
+        try await wait("Sarah’s documents") { has("person-document-doc-retro", mounted) }
+        try DesktopAccessibilityDriver.press("person-document-doc-retro", in: mounted.hosting)
+        try await wait("the people on the document") { has("document-person-person-maya", mounted) }
+        watchdog.enter("opening the person pill")
+        try DesktopAccessibilityDriver.press("document-person-person-maya", in: mounted.hosting)
+        try await wait("Maya’s page") { mounted.window.title == "Maya Reeves" }
+        try await wait("Maya’s documents") { has("person-document-doc-review", mounted) }
+        await capture(mounted, "library-navigation-person-pill")
+    }
+
+    /// A page a place pushes itself (a source's page) can open a library page, which then shows in
+    /// front of it, and Back returns to it.
+    func testLibraryPageOpensInFrontOfAPagePushedByItsPlace() async throws {
+        let watchdog = MainThreadWatchdog()
+        defer { watchdog.stop() }
+        let fixture = try await ScriptedAgentFixture.start()
+        defer { fixture.stop() }
+        let store = DesktopStore(startRuntime: false)
+        store.api = try DesktopAPI(connection: JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
+            "url": fixture.url.absoluteString, "token": "gui-fixture-token",
+        ])))
+        let hosting = NSHostingView(rootView: DesktopLibraryStack { PlacePushingAPage() }.environment(store).omnesisTheme())
+        hosting.frame = NSRect(x: 0, y: 0, width: 900, height: 640)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        let mounted = Mounted(fixture: fixture, store: store, window: window, hosting: hosting)
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        watchdog.enter("opening a document from a pushed page")
+        try await wait("the page the place pushed") { has("open-review", mounted) }
+        try DesktopAccessibilityDriver.press("open-review", in: hosting)
+        try await wait("the document in front") { window.title == "Draft review with Jamie" }
+        try await wait("the document's people") { has("document-person-person-jamie", mounted) }
+        watchdog.enter("going back to the pushed page")
+        try goBack(in: window)
+        try await wait("the pushed page again") { window.title == "A source" }
+    }
+
+    // MARK: - Sidebar
+
+    /// Choosing Search in the sidebar from any place, with or without pages pushed over it, shows
+    /// the sidebar and the Search page, and closes the pushed pages.
+    func testSidebarSearchFromEveryPlaceKeepsTheWholeWindow() async throws {
+        let watchdog = MainThreadWatchdog()
+        defer { watchdog.stop() }
+        let mounted = try await mount(.people)
+        defer { mounted.window.close()
+            mounted.fixture.stop()
+        }
+
+        func chooseSearch(from place: String) async throws {
+            watchdog.enter("choosing Search from \(place)")
+            mounted.store.destination = .search
+            try await wait("the Search page from \(place)") { mounted.window.title == "Search" }
+            try await wait("the search field from \(place)") { has("library-search-input", mounted) }
+            XCTAssertTrue(has("library-brand-title", mounted), "The sidebar stays after choosing Search from \(place)")
+            XCTAssertTrue(has("sidebar-status", mounted), "The sidebar stays after choosing Search from \(place)")
+            XCTAssertFalse(has("person-document-doc-review", mounted), "Pages pushed over \(place) close")
+            XCTAssertNotNil(mounted.window.contentView?.window, "The window keeps its content")
+            let application = AXUIElementCreateApplication(getpid())
+            var count = 0
+            if AXUIElementGetAttributeValueCount(application, kAXWindowsAttribute as CFString, &count) == .success {
+                XCTAssertGreaterThan(count, 0, "The app still exposes its window after choosing Search from \(place)")
+            }
+            await capture(mounted, "library-search-from-\(place.replacingOccurrences(of: " ", with: "-"))")
+        }
+
+        // From a person's document, two pages deep.
+        try await wait("the People list") { has("person-person-maya", mounted) }
+        try DesktopAccessibilityDriver.press("person-person-maya", in: mounted.hosting)
+        try await wait("Maya’s documents") { has("person-document-doc-review", mounted) }
+        try DesktopAccessibilityDriver.press("person-document-doc-review", in: mounted.hosting)
+        try await wait("the document") { mounted.window.title == "Draft review with Jamie" }
+        try await chooseSearch(from: "a document")
+
+        // From a page that Sources pushes itself.
+        mounted.store.destination = .sources
+        try await wait("Sources") { has("add-source", mounted) }
+        try DesktopAccessibilityDriver.press("add-source", in: mounted.hosting)
+        try await wait("Add a source") { has("add-source-search", mounted) || has("add-source-loading", mounted) }
+        try await chooseSearch(from: "add a source")
+
+        // From each place at its root.
+        for place in [DesktopStore.Destination.ask, .people, .notes, .devices, .assistants, .audit, .settings, .sources] {
+            mounted.store.destination = place
+            try await wait("\(place.rawValue) in front") { mounted.window.title != "Search" }
+            try await chooseSearch(from: place.rawValue)
+        }
+    }
+}
+
+/// A place whose own page is already pushed, as Sources pushes a source's page.
+private struct PlacePushingAPage: View {
+    @Environment(\.desktopLibraryNavigator) private var navigator
+    @State private var shown = true
+
+    var body: some View {
+        Text("A place").navigationTitle("A place")
+            .desktopPage(isPresented: $shown) {
+                DesktopPage(title: "A source") {
+                    Button("Open the review") {
+                        navigator?.open(.document(DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil)))
+                    }.accessibilityIdentifier("open-review")
+                }
+            }
+    }
+}

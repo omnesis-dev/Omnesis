@@ -21,7 +21,7 @@ final class DesktopSearchDocumentTests: XCTestCase {
         let suite = "dev.omnesis.document-render-tests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let hosting = NSHostingView(rootView: NavigationStack { DesktopSearchView(context: store.apiContext) }.environment(store).omnesisTheme()
+        let hosting = NSHostingView(rootView: DesktopLibraryStack { DesktopSearchView(context: store.apiContext) }.environment(store).omnesisTheme()
             .defaultAppStorage(defaults).environment(\.desktopAppearanceOverride, .dark))
         hosting.sizingOptions = []
         hosting.autoresizingMask = [.width, .height]

@@ -61,6 +61,7 @@ private struct DesktopAskContent: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.desktopLibraryNavigator) private var navigator
     private let chat: DesktopChat
     /// This page's claim on the chat, so a page SwiftUI replaced cannot detach it from its successor.
     @State private var presence = UUID()
@@ -186,10 +187,13 @@ private struct DesktopAskContent: View {
         .omnesisTheme()
         .foregroundStyle(DesktopTheme.ink).tint(DesktopTheme.primary).background(DesktopTheme.canvas)
         .navigationTitle("Ask Omnesis")
-        .desktopPage(item: $navigation.document) { ref in
-            DesktopDocumentView(selection: DesktopDocumentSelection(
+        // A chosen citation opens as a library page; the request is cleared so it can be chosen again.
+        .onChange(of: navigation.document) { _, ref in
+            guard let ref else { return }
+            navigation.document = nil
+            navigator?.open(.document(DesktopDocumentSelection(
                 id: ref.documentId, title: ref.title ?? "Document", originalURL: ref.url.flatMap(URL.init(string:))
-            ), context: context).environment(store)
+            )))
         }
         .task(id: DesktopModelObservation(
             api: context.map { ObjectIdentifier($0.api) }, revision: store.modelConfigurationRevision,

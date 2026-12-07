@@ -170,6 +170,129 @@ function finish(reason) {
     stopReason: reason,
   });
 }
+// An invented library where three people and three calendar documents link to each other in a
+// ring, so a reader can go person → document → person → … with each page's controls unique.
+const libraryPeople = {
+  "person-maya": { name: "Maya Reeves", documents: ["doc-review"] },
+  "person-jamie": { name: "Jamie Lopez", documents: ["doc-planning"] },
+  "person-sarah": { name: "Sarah Mendez", documents: ["doc-retro"] },
+};
+const libraryDocuments = {
+  "doc-review": {
+    title: "Draft review with Jamie",
+    people: [
+      ["person-maya", "organizer"],
+      ["person-jamie", "attendee"],
+    ],
+  },
+  "doc-planning": {
+    title: "Planning call with Sarah",
+    people: [
+      ["person-jamie", "organizer"],
+      ["person-sarah", "attendee"],
+    ],
+  },
+  "doc-retro": {
+    title: "Retrospective with Maya",
+    people: [
+      ["person-sarah", "organizer"],
+      ["person-maya", "attendee"],
+    ],
+  },
+};
+const personMention = ([id, role]) => ({
+  personId: id,
+  canonicalName: libraryPeople[id].name,
+  role,
+  isSelf: false,
+  aliases: [],
+});
+function libraryResponse(path, method, body) {
+  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  if (method === "GET" && parts[0] === "people" && parts.length === 1)
+    return {
+      value: {
+        items: Object.entries(libraryPeople).map(([id, person]) => ({
+          id,
+          canonicalName: person.name,
+          source: "auto",
+          isSelf: false,
+          aliasCount: 1,
+          documentCount: person.documents.length,
+          lastSeen: "2026-11-05T10:00:00Z",
+          sourceIds: ["example:calendar"],
+        })),
+        pageInfo: { hasMore: false, limit: 60 },
+      },
+    };
+  if (method === "GET" && parts[0] === "people" && parts[1] === "stats")
+    return {
+      value: {
+        totalPeople: 3,
+        totalAliases: 3,
+        totalLinks: 6,
+        selfDetected: false,
+        pendingMergeCandidates: 0,
+        mergeRules: 0,
+      },
+    };
+  const person = parts[0] === "people" ? libraryPeople[parts[1]] : undefined;
+  if (method === "GET" && person && parts.length === 2)
+    return {
+      value: {
+        id: parts[1],
+        canonicalName: person.name,
+        source: "auto",
+        isSelf: false,
+        firstSeen: "2025-03-01T09:00:00Z",
+        lastSeen: "2026-11-05T10:00:00Z",
+        aliases: [
+          {
+            id: `${parts[1]}-alias`,
+            aliasType: "email",
+            alias: `${parts[1].slice(7)}@example.com`,
+            sourceId: "example:calendar",
+          },
+        ],
+      },
+    };
+  if (method === "GET" && person && parts[2] === "documents")
+    return {
+      value: {
+        items: person.documents.map((id) => ({ id, roles: ["attendee"] })),
+        pageInfo: { hasMore: false, limit: 30 },
+      },
+    };
+  if (method === "POST" && path === "/documents/bulk") {
+    const ids = JSON.parse(body || "{}").ids ?? [];
+    const docs = {};
+    for (const id of ids)
+      if (libraryDocuments[id])
+        docs[id] = { title: libraryDocuments[id].title, source_id: "example:calendar" };
+    return { value: { docs } };
+  }
+  const document = parts[0] === "documents" ? libraryDocuments[parts[1]] : undefined;
+  if (method === "GET" && document && parts.length === 2)
+    return {
+      document: true,
+      value: {
+        id: parts[1],
+        provider_id: "example",
+        source_id: "example:calendar",
+        external_id: parts[1],
+        title: document.title,
+        content: `## ${document.title}\n\nA short invented calendar event that links the two people who attend it.`,
+        content_hash: `${parts[1]}-hash`,
+        metadata: {},
+        source_created_at: "2026-11-05T10:00:00Z",
+      },
+    };
+  if (method === "GET" && document && parts[2] === "people")
+    return { value: { people: document.people.map(personMention) } };
+  if (method === "GET" && document && parts[2] === "attachments")
+    return { value: { attachments: [] } };
+  return undefined;
+}
 const server = createServer(async (request, response) => {
   if (request.headers.authorization !== "Bearer gui-fixture-token") {
     unauthorized++;
@@ -217,6 +340,11 @@ const server = createServer(async (request, response) => {
       metadata: {},
       source_created_at: "2026-01-01T12:00:00Z",
     });
+  }
+  const libraryRoute = libraryResponse(path, request.method, body);
+  if (libraryRoute) {
+    if (libraryRoute.document) documentReads++;
+    return json(libraryRoute.value);
   }
   if (path === "/search" && request.method === "POST")
     return json({

@@ -78,9 +78,9 @@ final class DesktopPeopleModel {
 struct DesktopPeopleView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.desktopLibraryNavigator) private var navigator
     @State private var model: DesktopPeopleModel
     @State private var query = ""
-    @State private var selected: DesktopPersonSelection?
     @State private var reviewing = false
     @FocusState private var searchFocused: Bool
 
@@ -126,7 +126,7 @@ struct DesktopPeopleView: View {
             } else {
                 DesktopRowList(items: model.people) { person in
                     DesktopPersonRow(person: person, sources: sourceArt(person.sourceIds ?? [])) {
-                        selected = DesktopPersonSelection(id: person.id, name: person.canonicalName)
+                        navigator?.open(.person(DesktopPersonSelection(id: person.id, name: person.canonicalName)))
                     }
                     .onAppear {
                         if person.id == model.people.last?.id, let context {
@@ -135,9 +135,6 @@ struct DesktopPeopleView: View {
                     }
                 }
             }
-        }
-        .desktopPage(item: $selected) { person in
-            DesktopPersonView(selection: person, context: context).environment(store)
         }
         .desktopPage(isPresented: $reviewing) {
             DesktopMergeCandidatesView(context: context).environment(store)
@@ -295,12 +292,10 @@ final class DesktopPersonModel {
 /// One person: how they appear in each source, their documents, and Merge with another person.
 struct DesktopPersonView: View {
     @Environment(DesktopStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.desktopLibraryNavigator) private var navigator
     let selection: DesktopPersonSelection
     var context: DesktopAPIContext?
     @State private var model: DesktopPersonModel
-    @State private var openedDocument: DesktopDocumentSelection?
-    @State private var merging = false
 
     @MainActor init(selection: DesktopPersonSelection, context: DesktopAPIContext? = nil, model: DesktopPersonModel? = nil) {
         self.selection = selection
@@ -335,8 +330,11 @@ struct DesktopPersonView: View {
                                 title: document.title,
                                 detail: [source?.name, roleText(document.roles)].compactMap { $0 }.joined(separator: " · "),
                                 art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"),
-                                action: { openedDocument = DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil) }
+                                action: {
+                                    navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil)))
+                                }
                             )
+                            .accessibilityIdentifier("person-document-" + document.id)
                             .onAppear {
                                 if document.id == model.documents.last?.id, let context {
                                     context.run { scope in await model.loadMore(id: selection.id, context: scope) }
@@ -348,12 +346,6 @@ struct DesktopPersonView: View {
             } else if !model.loaded {
                 DesktopLoadingRows(count: 4)
             }
-        }
-        .desktopPage(item: $openedDocument) { document in
-            DesktopDocumentView(selection: document, context: context).environment(store)
-        }
-        .desktopPage(isPresented: $merging) {
-            DesktopMergePickerView(person: selection, context: context) { dismiss() }.environment(store)
         }
         .task(id: "\(selection.id):\(store.apiContextEpoch)") {
             if let context { await model.load(id: selection.id, context: context) }
@@ -373,7 +365,7 @@ struct DesktopPersonView: View {
             }
             Spacer()
             if model.person != nil, model.person?.mergedInto == nil {
-                Button("Merge with…") { merging = true }.buttonStyle(DesktopButtonStyle())
+                Button("Merge with…") { navigator?.open(.merge(selection)) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("person-merge")
             }
         }
@@ -419,7 +411,6 @@ struct DesktopPersonView: View {
 
 /// Pick who else this person is; the two become one after a confirmation.
 struct DesktopMergePickerView: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(DesktopStore.self) private var store
     let person: DesktopPersonSelection
     var context: DesktopAPIContext?
@@ -479,7 +470,6 @@ struct DesktopMergePickerView: View {
                     try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
                         .mergeCluster(personIds: [person.id, other.id])
                 }
-                dismiss()
                 merged()
             } catch {
                 guard !DesktopPlainFailure.isCancellation(error) else { return }

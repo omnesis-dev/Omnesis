@@ -472,17 +472,22 @@ extension View {
         @ViewBuilder content: @escaping () -> some View
     ) -> some View {
         navigationDestination(isPresented: isPresented) {
-            content().omnesisTheme().buttonStyle(DesktopButtonStyle())
-                // Escape and Command-[ go back, beside the window's own back button.
-                .onExitCommand { isPresented.wrappedValue = false }
-                .background {
-                    Button("Back") { isPresented.wrappedValue = false }.keyboardShortcut("[", modifiers: .command)
-                        .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
-                }
+            content().desktopPushedPage { isPresented.wrappedValue = false }
         }
         .onChange(of: isPresented.wrappedValue) { wasShown, isShown in
             if wasShown, !isShown { onDismiss?() }
         }
+    }
+
+    /// The look and Back keys every pushed page shares: Escape and Command-[ go back, beside the
+    /// window's own back button.
+    func desktopPushedPage(back: @escaping () -> Void) -> some View {
+        omnesisTheme().buttonStyle(DesktopButtonStyle())
+            .onExitCommand(perform: back)
+            .background {
+                Button("Back", action: back).keyboardShortcut("[", modifiers: .command)
+                    .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
+            }
     }
 
     func desktopPage<Item: Identifiable>(
@@ -490,11 +495,18 @@ extension View {
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> some View
     ) -> some View {
-        desktopPage(
-            isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }),
-            onDismiss: onDismiss
-        ) {
+        // A key path keeps the derived binding equal to itself from one update to the next, so the
+        // stack does not see a new destination each time the presenting page is drawn again.
+        desktopPage(isPresented: item.desktopPagePresented, onDismiss: onDismiss) {
             if let value = item.wrappedValue { content(value).id(value.id) }
         }
+    }
+}
+
+private extension Optional {
+    /// Whether a page is shown for this item; setting it to false closes the page.
+    var desktopPagePresented: Bool {
+        get { self != nil }
+        set { if !newValue { self = nil } }
     }
 }

@@ -9,6 +9,7 @@ import SwiftUI
 struct DesktopSearchView: View {
     let context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
+    @Environment(\.desktopLibraryNavigator) private var navigator
     @State private var query = ""
     @State private var results: [SearchResultItem] = []
     @State private var searching = false
@@ -18,7 +19,6 @@ struct DesktopSearchView: View {
     @State private var completedQuery: String?
     @State private var completedTerms: [String] = []
     @State private var selectedTypes: Set<String> = []
-    @State private var selectedDocument: DesktopDocumentSelection?
     @FocusState private var searchFocused: Bool
 
     init(
@@ -60,9 +60,6 @@ struct DesktopSearchView: View {
         .background(DesktopTheme.canvas)
         .navigationTitle("Search")
         .onAppear { searchFocused = true }
-        .desktopPage(item: $selectedDocument) { selection in
-            DesktopDocumentView(selection: selection, context: context).environment(store)
-        }
         .toolbar {
             Button("Focus search", systemImage: "magnifyingglass") { searchFocused = true }.keyboardShortcut("f").help("Focus search")
         }
@@ -163,11 +160,11 @@ struct DesktopSearchView: View {
                         .padding(.leading, DesktopDesignTokens.Space.xSmall)
                     DesktopRowList(items: results) { result in
                         DesktopSearchResultRow(result: result, terms: completedTerms, source: store.sourceIdentity(result.sourceId)) {
-                            selectedDocument = DesktopDocumentSelection(
+                            navigator?.open(.document(DesktopDocumentSelection(
                                 id: result.documentId,
                                 title: result.title,
                                 originalURL: (result.sourceUrl ?? result.appUrl).flatMap(URL.init(string:))
-                            )
+                            )))
                         }
                     }
                 }
