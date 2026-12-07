@@ -513,10 +513,21 @@ private struct DesktopPagePresenter<Page: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content.navigationDestination(isPresented: isPresented) {
-            page()
-                .desktopPushedPage(inFront: navigator?.path.isEmpty ?? true) { isPresented.wrappedValue = false }
-                .environment(\.desktopLibraryNavigator, navigator)
+            DesktopFlagPage(navigator: navigator, close: { isPresented.wrappedValue = false }, page: page())
         }
+    }
+}
+
+/// Reads the library path in the page's own body, so opening a library page redraws this page
+/// alone and never the destination that presents it.
+private struct DesktopFlagPage<Page: View>: View {
+    let navigator: DesktopLibraryNavigator?
+    let close: () -> Void
+    let page: Page
+
+    var body: some View {
+        page.desktopPushedPage(inFront: navigator?.path.isEmpty ?? true, back: close)
+            .environment(\.desktopLibraryNavigator, navigator)
     }
 }
 

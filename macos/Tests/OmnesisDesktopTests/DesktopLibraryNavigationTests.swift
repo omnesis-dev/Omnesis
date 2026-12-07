@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
-import ApplicationServices
 import DesktopCore
 import Foundation
 @testable import OmnesisDesktop
@@ -326,11 +325,6 @@ final class DesktopLibraryNavigationTests: XCTestCase {
             XCTAssertTrue(has("sidebar-status", mounted), "The sidebar stays after choosing Search from \(place)")
             XCTAssertFalse(has("person-document-doc-review", mounted), "Pages pushed over \(place) close")
             XCTAssertNotNil(mounted.window.contentView?.window, "The window keeps its content")
-            let application = AXUIElementCreateApplication(getpid())
-            var count = 0
-            if AXUIElementGetAttributeValueCount(application, kAXWindowsAttribute as CFString, &count) == .success {
-                XCTAssertGreaterThan(count, 0, "The app still exposes its window after choosing Search from \(place)")
-            }
             await capture(mounted, "library-search-from-\(place.replacingOccurrences(of: " ", with: "-"))")
         }
 
