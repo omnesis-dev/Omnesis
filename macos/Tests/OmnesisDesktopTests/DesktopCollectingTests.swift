@@ -179,7 +179,7 @@ final class DesktopCollectingTests: XCTestCase {
             #"{"phase":"ready","mode":"joined","encrypted":true,"collecting":\#(collecting),"homeName":"Studio iMac","installationId":"desktop-0000000000000001","connection":{"url":"https://gateway.example.com","token":"fixture-only"}}"#
         )
         store.descriptors = try JSONDecoder().decode([DesktopDescriptor].self, from: Data(
-            #"[{"id":"example-notes","name":"Example Notes","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"icon":{"color":"#FFFFFF","bgColor":"#B8860B"}},{"id":"example-mail","name":"Example Mail","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"icon":{"color":"#FFFFFF","bgColor":"#3A7BE0"}}]"#
+            ##"[{"id":"example-notes","name":"Example Notes","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"icon":{"color":"#FFFFFF","bgColor":"#B8860B"}},{"id":"example-mail","name":"Example Mail","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"icon":{"color":"#FFFFFF","bgColor":"#3A7BE0"}}]"##
                 .utf8
         ))
         return store
