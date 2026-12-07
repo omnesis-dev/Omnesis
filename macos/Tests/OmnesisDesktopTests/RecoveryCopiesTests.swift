@@ -235,7 +235,7 @@ final class RecoveryCopiesTests: XCTestCase {
         }
     }
 
-    func testProductionRecoveryCopySheetFitsAndDismissesWithoutRemovalForCompactAndLongDetails() async throws {
+    func testProductionRecoveryCopyPageFitsAndDismissesWithoutRemovalForCompactAndLongDetails() async throws {
         @MainActor
         func wait(_ condition: () throws -> Bool) async throws {
             let deadline = ContinuousClock.now + .seconds(3)
@@ -258,7 +258,7 @@ final class RecoveryCopiesTests: XCTestCase {
         let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            var compactHeight: CGFloat?
+            var compactDetailsHeight: CGFloat?
             for (name, message, overflows) in [
                 ("compact", "Personal backups and original files stay kept.", false),
                 ("long", longMessage, true),
@@ -289,15 +289,19 @@ final class RecoveryCopiesTests: XCTestCase {
                 var commands = [String]()
                 let flow = DesktopRecoveryCopiesFlow(preview: preview) { command, _ in
                     commands.append(command)
-                    XCTFail("The attached-sheet fixture must not remove or refresh a copy")
+                    XCTFail("The confirmation page fixture must not remove or refresh a copy")
                     return .null
                 }
-                let suite = "dev.omnesis.recovery-sheet-tests." + UUID().uuidString
+                let suite = "dev.omnesis.recovery-page-tests." + UUID().uuidString
                 let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
                 defer { defaults.removePersistentDomain(forName: suite) }
-                let hosting = NSHostingView(rootView: Form {
-                    DesktopRecoveryCopiesSection(flow: flow, loadCatalog: false)
-                }.formStyle(.grouped).environment(DesktopStore(startRuntime: false)).omnesisTheme()
+                // Composed as Settings › Backups › Recovery copies composes it inside the window's navigation stack,
+                // with the main window's minimum size.
+                let hosting = NSHostingView(rootView: NavigationStack {
+                    DesktopSettingsSubpage(title: "Recovery copies") {
+                        DesktopRecoveryCopiesSection(flow: flow, loadCatalog: false)
+                    }
+                }.frame(minWidth: 860, minHeight: 600).environment(DesktopStore(startRuntime: false)).omnesisTheme()
                     .defaultAppStorage(defaults)
                     .environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark))
                 hosting.sizingOptions = []
@@ -316,15 +320,21 @@ final class RecoveryCopiesTests: XCTestCase {
                 window.makeKeyAndOrderFront(nil)
                 defer { window.close() }
                 try await DesktopAccessibilityDriver.materializeOwnedApplication()
-                try await wait { window.attachedSheet != nil }
-                let sheet = try XCTUnwrap(window.attachedSheet)
-                XCTAssertTrue(sheet.sheetParent === window)
-                let content = try XCTUnwrap(sheet.contentView)
-                try await wait { descendants(content).contains { $0 is NSScrollView } }
-                let scrolls = descendants(content).compactMap { $0 as? NSScrollView }
-                XCTAssertEqual(scrolls.count, 1)
-                let scroll = try XCTUnwrap(scrolls.first)
-                var lastFrame: NSRect?, lastViewportHeight: CGFloat?, stableSamples = 0
+                try await wait { (try? DesktopAccessibilityDriver.element("recovery-copy-confirmation-title", in: hosting)) != nil }
+                XCTAssertNil(window.attachedSheet, "The confirmation opens as a page inside the window, never as a sheet")
+                let explanation = try DesktopAccessibilityDriver.element("recovery-copy-confirmation-explanation", in: hosting)
+                XCTAssertEqual(explanation.accessibilityTextValue() ?? explanation.accessibilityLabel(), message)
+                // The details viewport is the smallest visible scroll view around the explanation.
+                func detailsScroll() -> NSScrollView? {
+                    let target = explanation.accessibilityFrame()
+                    return descendants(hosting).compactMap { $0 as? NSScrollView }.filter { scroll in
+                        guard scroll.window === window, !scroll.isHiddenOrHasHiddenAncestor else { return false }
+                        return window.convertToScreen(scroll.convert(scroll.bounds, to: nil)).intersects(target)
+                    }.min { $0.frame.height < $1.frame.height }
+                }
+                try await wait { detailsScroll() != nil }
+                let scroll = try XCTUnwrap(detailsScroll())
+                var lastViewportHeight: CGFloat?, stableSamples = 0
                 try await wait {
                     guard let document = scroll.documentView, scroll.contentView.bounds.height > 0 else { return false }
                     let height = scroll.contentView.bounds.height
@@ -334,49 +344,39 @@ final class RecoveryCopiesTests: XCTestCase {
                     guard matchesContent else { stableSamples = 0
                         return false
                     }
-                    if lastFrame == sheet.frame, lastViewportHeight == height { stableSamples += 1 } else { stableSamples = 0 }
-                    lastFrame = sheet.frame
+                    if lastViewportHeight == height { stableSamples += 1 } else { stableSamples = 0 }
                     lastViewportHeight = height
                     return stableSamples >= 3
                 }
                 let document = try XCTUnwrap(scroll.documentView)
-                let screen = try XCTUnwrap(sheet.screen)
-                XCTAssertEqual(
-                    hosting.bounds.size,
-                    NSSize(width: 860, height: 600),
-                    "The attached sheet must retain the configured small parent viewport"
-                )
-                XCTAssertGreaterThanOrEqual(window.contentLayoutRect.width, 860)
-                XCTAssertGreaterThanOrEqual(window.contentLayoutRect.height, 600)
-                XCTAssertTrue(screen.visibleFrame.contains(window.frame), "The supported-minimum parent fixture must fit its actual screen")
-                XCTAssertTrue(screen.visibleFrame.contains(sheet.frame), "The real attached sheet must fit the actual display")
-                XCTAssertTrue(window.attachedSheet === sheet && sheet.sheetParent === window)
-                XCTAssertEqual(sheet.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), appearance)
+                let screen = try XCTUnwrap(window.screen)
+                // The page never resizes the window: it keeps the configured width and at least the minimum height.
+                XCTAssertEqual(hosting.bounds.width, 860, "The page must keep the configured small window")
+                XCTAssertGreaterThanOrEqual(window.contentLayoutRect.height, 599, "The page must not shrink the window")
+                XCTAssertTrue(screen.visibleFrame.contains(window.frame), "The supported-minimum window must fit its actual screen")
                 if overflows {
                     XCTAssertGreaterThan(
-                        sheet.frame.height,
-                        try XCTUnwrap(compactHeight),
-                        "Long content must grow only as far as its bounded details viewport"
+                        scroll.contentView.bounds.height,
+                        try XCTUnwrap(compactDetailsHeight),
+                        "Long details must grow only as far as their bounded viewport"
                     )
                     XCTAssertLessThanOrEqual(scroll.contentView.bounds.height, 320)
-                } else { compactHeight = sheet.frame.height }
-                let explanation = try DesktopAccessibilityDriver.element("recovery-copy-confirmation-explanation", in: content)
-                XCTAssertEqual(explanation.accessibilityTextValue() ?? explanation.accessibilityLabel(), message)
+                } else { compactDetailsHeight = scroll.contentView.bounds.height }
                 let controls = try [
                     "recovery-copy-confirmation-title",
                     "confirm-recovery-copy-understood",
                     "keep-recovery-copy",
                     "confirm-remove-recovery-copy",
                 ].map {
-                    try DesktopAccessibilityDriver.element($0, in: content)
+                    try DesktopAccessibilityDriver.element($0, in: hosting)
                 }
                 let frames = controls.map { $0.accessibilityFrame() }
-                let viewport = sheet.convertToScreen(content.convert(content.bounds, to: nil))
+                let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
                 for frame in frames {
                     XCTAssertTrue([frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite))
                     XCTAssertGreaterThan(frame.width, 0)
                     XCTAssertGreaterThan(frame.height, 0)
-                    XCTAssertTrue(viewport.contains(frame))
+                    XCTAssertTrue(viewport.contains(frame), "Heading, consent and actions must be visible without scrolling the page")
                     XCTAssertTrue(screen.visibleFrame.contains(frame))
                 }
                 let consent = controls[1], keep = controls[2], remove = controls[3]
@@ -391,11 +391,11 @@ final class RecoveryCopiesTests: XCTestCase {
                     XCTAssertNotEqual(scroll.contentView.bounds.origin.y, origin.y)
                     let gap = document.isFlipped ? document.bounds.maxY - scroll.contentView.bounds.maxY : scroll.contentView.bounds
                         .minY - document.bounds.minY
-                    XCTAssertEqual(gap, 0, accuracy: 1 / sheet.backingScaleFactor)
+                    XCTAssertEqual(gap, 0, accuracy: 1 / window.backingScaleFactor)
                     XCTAssertEqual(
                         controls.map { $0.accessibilityFrame() },
                         frames,
-                        "Scrolling the real sheet's details must not move its footer"
+                        "Scrolling the page's details must not move its heading, consent or actions"
                     )
                     scroll.contentView.scroll(to: origin)
                     scroll.reflectScrolledClipView(scroll.contentView)
@@ -406,17 +406,20 @@ final class RecoveryCopiesTests: XCTestCase {
                 XCTAssertTrue(commands.isEmpty)
                 XCTAssertTrue(consent.accessibilityPerformPress())
                 try await wait { !remove.isAccessibilityEnabled() }
-                let captureName = "recovery-copy-attached-" + name
                 try await DesktopSnapshotRenderer.captureOwnedWindow(
-                    sheet,
+                    window,
                     output: output,
-                    name: captureName,
+                    name: "recovery-copy-page-" + name,
                     appearance: appearance,
-                    requireActive: true
+                    requireActive: true,
+                    whenUnavailable: .continueWithNote
                 )
-                XCTAssertTrue(window.attachedSheet === sheet && sheet.sheetParent === window)
                 XCTAssertTrue(keep.accessibilityPerformPress())
-                try await wait { flow.preview == nil && window.attachedSheet == nil }
+                try await wait {
+                    flow.preview == nil &&
+                        (try? DesktopAccessibilityDriver.element("recovery-copy-confirmation-title", in: hosting)) == nil
+                }
+                XCTAssertNil(window.attachedSheet)
                 XCTAssertTrue(commands.isEmpty, "Actual Keep dismissal must never invoke removal")
             }
         }

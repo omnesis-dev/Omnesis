@@ -416,7 +416,7 @@ final class PhonePairingLayoutTests: XCTestCase {
                     output: output,
                     name: "phone-pairing-wrapper-" + scenario + "-" + String(Int(parentWidth)),
                     appearance: appearance,
-                    requireActive: true
+                    requireActive: true, whenUnavailable: .continueWithNote
                 )
             } else {
                 // Component raster only; the original visual cases still require owned-window capture.

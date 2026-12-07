@@ -229,7 +229,10 @@ final class DesktopAPIContextTests: XCTestCase {
         let mounted = mount(.storage, store: store)
         defer { mounted.window.close() }
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
-        try await wait { (try? DesktopAccessibilityDriver.element("storage-save-limit", in: mounted.host)) != nil }
+        // Cleanup can be reviewed only once the library's storage has been measured.
+        try await wait {
+            (try? DesktopAccessibilityDriver.element("storage-review-cleanup", in: mounted.host).isAccessibilityEnabled()) == true
+        }
         let oldSave = try DesktopAccessibilityDriver.element("storage-save-limit", in: mounted.host)
         try DesktopAccessibilityDriver.press("storage-review-cleanup", in: mounted.host)
         try await wait { (try? self.control("storage-confirm-cleanup", mounted: mounted)) != nil }
@@ -699,14 +702,16 @@ final class DesktopAPIContextTests: XCTestCase {
     private struct Root: View {
         @Environment(DesktopStore.self) private var store
         let screen: Screen
+        /// Each mounted page sits under a titled root, as Settings does in the app, so a replaced
+        /// stack's pushed page cannot leave its title on the window.
         var body: some View {
             Group {
                 switch screen {
-                case .models: NavigationStack { DesktopModelsView(context: store.apiContext) }
+                case .models: NavigationStack { DesktopModelsView(context: store.apiContext).navigationTitle("Settings") }
                 case .storage: DesktopStorageView(context: store.apiContext)
                 case .search: NavigationStack { DesktopSearchView(context: store.apiContext) }
                 case .memory: DesktopMemoryView(context: store.apiContext)
-                case .backups: NavigationStack { DesktopBackupsView(context: store.apiContext) }
+                case .backups: NavigationStack { DesktopBackupsView(context: store.apiContext).navigationTitle("Settings") }
                 }
             }.id(store.apiContextEpoch).omnesisTheme()
         }

@@ -181,9 +181,11 @@ struct DesktopRecoveryView: View {
                     .accessibilityIdentifier("recovery-import-code")
             }
             HStack {
-                Button("Back") { importCode = ""
+                // Cancel, not Back: the window's own Back button leaves the whole page.
+                Button("Cancel") { importCode = ""
                     importing = false
                 }.buttonStyle(DesktopButtonStyle()).disabled(store.busy)
+                    .accessibilityIdentifier("recovery-import-cancel")
                 Spacer()
                 Button("Restore Access") {
                     guard let importFile else { return }

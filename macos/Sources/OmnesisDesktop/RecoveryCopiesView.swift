@@ -229,8 +229,15 @@ struct DesktopRecoveryCopyConfirmation: View {
                     .buttonStyle(DesktopButtonStyle(primary: true)).disabled(!understood || !preview.valid || flow.busy)
                     .accessibilityIdentifier("confirm-remove-recovery-copy")
             }
-        }.padding(DesktopDesignTokens.Space.section).frame(width: 620).fixedSize(horizontal: false, vertical: true)
-            .interactiveDismissDisabled(flow.busy)
+        }
+        // A page in the window: the form width at the top of the content area, not a fixed-size card.
+        .frame(maxWidth: DesktopDesignTokens.Layout.formWidth, alignment: .leading)
+        .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+        .padding(.vertical, DesktopDesignTokens.Space.section)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(DesktopTheme.canvas)
+        // A removal in progress cannot be left half-reviewed.
+        .navigationBarBackButtonHidden(flow.busy)
     }
 
     private var details: some View {

@@ -27,12 +27,17 @@ private struct RecoveryProtectionPageFixture: View {
 
 @MainActor
 final class RecoveryProtectionLayoutTests: XCTestCase {
-    private func wait(_ condition: @MainActor () throws -> Bool) async throws {
+    private var currentCase = ""
+
+    private func wait(
+        _ condition: @MainActor () throws -> Bool, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
         let deadline = ContinuousClock.now + .seconds(3)
         while ContinuousClock.now < deadline {
             if try condition() { return }
             try await Task.sleep(for: .milliseconds(25))
         }
+        XCTFail("The awaited page state never appeared for \(currentCase)", file: file, line: line)
         throw URLError(.timedOut)
     }
 
@@ -58,6 +63,7 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
         var completedCases = 0
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             for phase in ["joined", "none", "saved-key", "error", "draft", "saved", "import"] {
+                currentCase = phase + " " + appearance.rawValue
                 let bridge = RuntimeBridge()
                 let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
                 store.state = try JSONDecoder().decode(DesktopState.self, from: JSONSerialization.data(withJSONObject: [
@@ -140,13 +146,16 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
                     whenUnavailable: .continueWithNote
                 )
                 if phase == "import" {
-                    XCTAssertTrue(try button("Back", in: hosting).accessibilityPerformPress())
+                    // Cancel leaves only the restore form; the window's Back would leave the whole page.
+                    let cancel = try DesktopAccessibilityDriver.element("recovery-import-cancel", in: hosting)
+                    XCTAssertEqual(cancel.accessibilityLabel(), "Cancel")
+                    try DesktopAccessibilityDriver.press("recovery-import-cancel", in: hosting)
                     try await wait { try !self.has("recovery-import-code", in: hosting) && self.has("recovery-restore", in: hosting) }
                     XCTAssertTrue(try DesktopAccessibilityDriver.element("recovery-restore", in: hosting).accessibilityPerformPress())
                     try await wait { try self.has("recovery-import-code", in: hosting) }
                     let fields = descendants(hosting).compactMap { $0 as? NSTextField }.filter(\.isEditable)
                     XCTAssertEqual(fields.count, 1)
-                    XCTAssertTrue(try XCTUnwrap(fields.first).stringValue.isEmpty, "Back must clear the local recovery code")
+                    XCTAssertTrue(try XCTUnwrap(fields.first).stringValue.isEmpty, "Cancel must clear the local recovery code")
                 }
                 presence.shown = false
                 try await wait { try !self.has("recovery-protection-content", in: hosting) }
