@@ -12747,6 +12747,21 @@
       "reason": "Public xcresulttool TestResult enum value, not a person's name."
     },
     {
+      "value": "Main Thread",
+      "paths": ["scripts/ci/gradlew.test.mjs"],
+      "reason": "Part of the name Robolectric gives the thread that runs a test, in a JVM thread dump, not a person's name."
+    },
+    {
+      "value": "Native Method",
+      "paths": ["scripts/ci/gradlew.test.mjs"],
+      "reason": "How a JVM thread dump marks a native frame, not a person's name."
+    },
+    {
+      "value": "Gradle Test Executor",
+      "paths": ["scripts/ci/gradlew.test.mjs"],
+      "reason": "The name Gradle gives a forked test JVM, not a person's name."
+    },
+    {
       "value": "User-Agent Discord",
       "paths": ["packages/providers/discord/src/client.test.ts"],
       "reason": "reviewed: invented Discord fixture (CLAUDE.md example names and made-up servers; Discord permission and header labels, not people)"
