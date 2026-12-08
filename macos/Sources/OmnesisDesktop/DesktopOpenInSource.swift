@@ -14,19 +14,31 @@ struct DesktopOpenInSourceIcon: View {
     var sourceName: String?
     var size: CGFloat = 12
     var identifier: String?
+    /// The item's title, so VoiceOver says which item opens ("Open Q4 budget in Mail").
+    var itemTitle: String?
+    /// Opens the link through the caller (the store's `openURL`, say); nil hands it to the system.
+    var open: ((URL) -> Void)?
 
     var body: some View {
-        Link(destination: url) {
-            Image(systemName: "arrow.up.forward.square")
-                .font(.system(size: size, weight: .medium))
-                .foregroundStyle(DesktopTheme.secondary)
-                .frame(minWidth: size + 6, minHeight: size + 6)
-                .contentShape(Rectangle())
+        Group {
+            if let open {
+                Button { open(url) } label: { mark }
+            } else {
+                Link(destination: url) { mark }
+            }
         }
         .buttonStyle(.plain)
         .help(label)
-        .accessibilityLabel(label)
+        .accessibilityLabel(itemTitle.map { "Open \($0) in \(sourceName ?? "source")" } ?? label)
         .accessibilityIdentifier(identifier ?? "open-in-source")
+    }
+
+    private var mark: some View {
+        Image(systemName: "arrow.up.forward.square")
+            .font(.system(size: size, weight: .medium))
+            .foregroundStyle(DesktopTheme.secondary)
+            .frame(minWidth: size + 6, minHeight: size + 6)
+            .contentShape(Rectangle())
     }
 
     private var label: String {
@@ -52,13 +64,17 @@ struct DesktopTitleWithOpenInSource<Title: View>: View {
     /// How far above the first line's baseline its visual middle sits, for the title's font.
     var lift: CGFloat?
     var identifier: String?
+    var itemTitle: String?
+    var open: ((URL) -> Void)?
     @ViewBuilder let title: () -> Title
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             title()
             if let url {
-                DesktopOpenInSourceIcon(url: url, sourceName: sourceName, size: iconSize, identifier: identifier)
+                DesktopOpenInSourceIcon(
+                    url: url, sourceName: sourceName, size: iconSize, identifier: identifier, itemTitle: itemTitle, open: open
+                )
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + (lift ?? iconSize * 0.35) }
             }
         }

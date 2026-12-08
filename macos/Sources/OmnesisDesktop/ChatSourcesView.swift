@@ -216,21 +216,19 @@ private struct AskTimelineCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // The open-in-source mark follows the title's last word, on its first line, as on the portal.
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if opens {
-                    Button(action: open) { title }.buttonStyle(.plain)
-                        .help("Read this document").accessibilityIdentifier(identifier)
-                } else {
-                    title
-                }
-                if let link = AskSourceLink.openable(event.doc?.sourceUrl) {
-                    Button { openSource(link) } label: {
-                        Image(systemName: "arrow.up.forward.square").font(.system(size: 12, weight: .medium))
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                DesktopTitleWithOpenInSource(
+                    url: AskSourceLink.openable(event.doc?.sourceUrl),
+                    identifier: "chat-document-source-" + (event.doc?.documentId ?? event.eventId),
+                    itemTitle: titleText,
+                    open: openSource
+                ) {
+                    if opens {
+                        Button(action: open) { title }.buttonStyle(.plain)
+                            .help("Read this document").accessibilityIdentifier(identifier)
+                    } else {
+                        title
                     }
-                    .buttonStyle(.borderless).foregroundStyle(DesktopTheme.tertiary)
-                    .help("Open in source")
-                    .accessibilityLabel("Open \(titleText) in source")
-                    .accessibilityIdentifier("chat-document-source-" + (event.doc?.documentId ?? event.eventId))
                 }
                 Spacer(minLength: 0)
             }
