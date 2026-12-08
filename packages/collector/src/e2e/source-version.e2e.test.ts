@@ -27,6 +27,7 @@ import SqliteDatabase from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { countDocumentsBySourceVersion } from "@omnesis/gateway/src/data/repositories/SourceVersionCountRepository.js";
 import { loadSourceFixtureJson, loadUniverse } from "@omnesis/providers-synth-common";
+import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness, type HarnessDevice } from "./synth-harness.js";
 
 type Db = Parameters<typeof countDocumentsBySourceVersion>[0];
@@ -115,7 +116,11 @@ describe("source version — one account across builds (default universe)", () =
   let host: HarnessDevice;
 
   beforeAll(async () => {
-    harness = new SyntheticE2EHarness({ gatewayMode: "stable", universe: "default" });
+    harness = new SyntheticE2EHarness({
+      gatewayMode: "experimental",
+      universe: "default",
+      labFeatures: SOURCE_FILTERS_LAB,
+    });
     await harness.start();
     host = harness.deviceForSource(NOTES);
   }, 180_000);
@@ -284,7 +289,11 @@ describe("source version — several hosts of one source (replicated universe)",
   let harness: SyntheticE2EHarness;
 
   beforeAll(async () => {
-    harness = new SyntheticE2EHarness({ gatewayMode: "stable", universe: "replicated" });
+    harness = new SyntheticE2EHarness({
+      gatewayMode: "experimental",
+      universe: "replicated",
+      labFeatures: SOURCE_FILTERS_LAB,
+    });
     await harness.start();
   }, 180_000);
 

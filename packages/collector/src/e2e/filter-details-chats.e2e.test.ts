@@ -37,6 +37,7 @@
 import "./synth-env.js";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import Database from "better-sqlite3";
+import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 
 const WHATSAPP = "whatsapp-messages:+12025550101";
@@ -158,7 +159,11 @@ describe("chat filters: chats, their members and the chat of every conversation"
   }
 
   beforeAll(async () => {
-    harness = new SyntheticE2EHarness({ gatewayMode: "stable", universe: "chat-filters" });
+    harness = new SyntheticE2EHarness({
+      gatewayMode: "experimental",
+      universe: "chat-filters",
+      labFeatures: SOURCE_FILTERS_LAB,
+    });
     await harness.start();
     harness.onStatusChange((change) => {
       if (change.event === "sync.completed") {
