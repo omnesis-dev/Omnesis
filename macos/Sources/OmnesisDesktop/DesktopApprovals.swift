@@ -194,6 +194,7 @@ struct DesktopHeldAnswerView: View {
                         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
                         .accessibilityIdentifier("held-answer-candidate")
                 }
+                DesktopReviewedUnderRow(familyId: detail.review.policyFamilyId, name: detail.review.policyFamilyName)
                 Text(DesktopApprovalsSection.expiry(detail.expiresAt).prefix(1).uppercased() + DesktopApprovalsSection.expiry(detail.expiresAt).dropFirst())
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                 HStack(spacing: DesktopDesignTokens.Space.small) {

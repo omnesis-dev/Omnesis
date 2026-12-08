@@ -12,6 +12,7 @@ struct DesktopPrivacySettingsView: View {
     @Environment(DesktopStore.self) private var store
     @State private var overview: ModelsOverview?
     @State private var problem: String?
+    @State private var showingPolicies = false
 
     init(context: DesktopAPIContext?, initialOverview: ModelsOverview? = nil) {
         self.context = context
@@ -78,6 +79,13 @@ struct DesktopPrivacySettingsView: View {
                     )
                     DesktopRowSeparator()
                     DesktopSettingsRow(
+                        title: "Privacy policies",
+                        detail: "Decide what may leave your library in an answer.",
+                        symbol: "hand.raised",
+                        open: { showingPolicies = true }
+                    )
+                    DesktopRowSeparator()
+                    DesktopSettingsRow(
                         title: "Audit",
                         detail: "See what each assistant asked and what it received.",
                         symbol: "list.bullet.clipboard",
@@ -89,6 +97,7 @@ struct DesktopPrivacySettingsView: View {
                 .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
         }
         .desktopSettingsKeepsCurrent(every: { .seconds(60) }, id: context?.id) { await load() }
+        .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
     }
 
     private func load() async {

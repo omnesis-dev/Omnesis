@@ -19,6 +19,8 @@ final class DesktopAPI: @unchecked Sendable {
     let session: URLSession
     let agent: AgentClient
     let admin: AdminClient
+    /// The owner session some changes need, opened on first use (`DesktopPolicyAPI.swift`).
+    let ownerSession = DesktopOwnerSessionCache()
     private let pin: PinnedSession?
 
     init(connection: DesktopConnection, sessionOverride: URLSession? = nil) throws {

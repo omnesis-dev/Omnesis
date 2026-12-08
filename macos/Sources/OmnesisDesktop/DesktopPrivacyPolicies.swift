@@ -1,31 +1,56 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
+/// The privacy policy library: every policy, the default first, who each one reviews, and what
+/// can be done with it — the same as the Policies tab of the web portal.
 @MainActor @Observable
 final class DesktopPrivacyPoliciesModel {
-    var policies: [PrivacyPolicyFamilySummary] = []
-    var loaded = false
+    var families: [DesktopPolicyFamily]
+    /// Which access reviews under which policy; nil until read, or when it could not be.
+    var access: DesktopPolicyAccess?
+    var loaded: Bool
     var failure: String?
 
-    init(policies: [PrivacyPolicyFamilySummary] = [], loaded: Bool = false) {
-        self.policies = policies
+    init(families: [DesktopPolicyFamily] = [], access: DesktopPolicyAccess? = nil, loaded: Bool = false) {
+        self.families = families
+        self.access = access
         self.loaded = loaded
     }
 
-    var current: [PrivacyPolicyFamilySummary] {
-        policies.filter { $0.archivedAt == nil }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    var listing: [DesktopPolicyFamily] {
+        DesktopPolicyFamily.listing(families, defaultId: access?.defaultPolicyFamilyId)
+    }
+
+    func isDefault(_ family: DesktopPolicyFamily) -> Bool { family.id == access?.defaultPolicyFamilyId }
+
+    /// Why `family` can't be deleted, or nil. Without the access overview nothing is known to be
+    /// unused, so nothing is offered for deletion.
+    func deletionBlocked(_ family: DesktopPolicyFamily, now: Date = Date()) -> String? {
+        guard let access else { return "Omnesis couldn’t confirm that nothing uses this policy." }
+        return access.deletionBlocked(family, now: Int64(now.timeIntervalSince1970 * 1000))
+    }
+
+    func detail(_ family: DesktopPolicyFamily, now: Date = Date()) -> String {
+        let usage = access?.usageLine(family.id, now: Int64(now.timeIntervalSince1970 * 1000))
+        let updated = DesktopFriendlyDate.short(DesktopFriendlyDate.date(milliseconds: family.updatedAt), now: now).map { "updated \($0)" }
+        return [usage, "version \(family.currentVersion)", updated].compactMap { $0 }.joined(separator: " · ")
     }
 
     func load(context: DesktopAPIContext) async {
+        let client = DesktopPolicyClient(context: context)
         do {
-            policies = try await context.perform { try await DesktopApprovalCenter.privacy($0).listPolicyFamilies() }
+            async let catalogue = client.families()
+            async let overview = client.access()
+            families = try await catalogue
+            access = try? await overview
             failure = nil
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
-            if policies.isEmpty { failure = DesktopPlainFailure.message(error, fallback: "Your privacy policies could not be loaded.") }
+            if families.isEmpty { failure = DesktopPlainFailure.message(error, fallback: "Your privacy policies could not be loaded.") }
         }
         loaded = true
     }
@@ -35,79 +60,168 @@ final class DesktopPrivacyPoliciesModel {
 struct DesktopPrivacyPoliciesView: View {
     @Environment(DesktopStore.self) private var store
     @State private var model: DesktopPrivacyPoliciesModel
-    @State private var opened: PrivacyPolicyFamilySummary?
+    @State private var opened: DesktopPolicyFamily?
+    @State private var creating = false
+    @State private var renaming: DesktopPolicyFamily?
+    @State private var newName = ""
+    @State private var copying: DesktopPolicyFamily?
+    @State private var copyName = ""
+    @State private var deleting: DesktopPolicyFamily?
+    @StateObject private var actions = DesktopActionRunner()
 
     @MainActor init(model: DesktopPrivacyPoliciesModel? = nil) {
         _model = State(initialValue: model ?? DesktopPrivacyPoliciesModel())
     }
 
     var body: some View {
-        DesktopPage(title: "Privacy policies", subtitle: "Before an answer leaves, Omnesis checks it against the policy its assistant uses.",
+        DesktopPage(title: "Privacy policies",
+                    subtitle: "Before an answer leaves your library, Omnesis checks it against the policy its assistant uses.",
                     width: DesktopDesignTokens.Layout.readingWidth) {
+            if model.loaded, model.failure == nil {
+                Button { creating = true } label: { Label("New policy", systemImage: "plus") }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("policies-new")
+            }
+        } content: {
+            if let failure = actionFailure { DesktopInlineFailure(message: failure) }
             if let failure = model.failure {
                 DesktopInlineFailure(message: failure)
             } else if !model.loaded {
-                DesktopLoadingRows(count: 2)
-            } else if model.current.isEmpty {
+                DesktopLoadingRows(count: 3)
+            } else if model.listing.isEmpty {
                 DesktopEmptyState(symbol: "hand.raised", title: "No privacy policies yet",
-                                  message: "Assistants that ask for checked answers use a privacy policy. One is created when you connect the first.")
-            } else {
-                DesktopRowList(items: model.current) { policy in
-                    DesktopListRow(
-                        title: policy.name,
-                        detail: Self.detail(policy),
-                        art: DesktopIdentityArt(symbol: "hand.raised.fill"),
-                        action: { opened = policy }
-                    )
+                                  message: "An assistant can receive reviewed answers only once a policy exists.") {
+                    Button("New policy") { creating = true }.buttonStyle(DesktopButtonStyle(primary: true))
                 }
+            } else {
+                DesktopRowList(items: model.listing) { family in row(family) }
+                Text("A policy decides what may leave your library in an answer. An assistant’s access level names the policy it uses.")
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .desktopPage(item: $opened) { policy in DesktopPrivacyPolicyView(policy: policy).environment(store) }
+        .desktopPage(item: $opened, onDismiss: reload) { family in
+            DesktopPrivacyPolicyView(familyId: family.id, name: family.displayName).environment(store)
+        }
+        .desktopPage(isPresented: $creating, onDismiss: reload) { DesktopPolicyCreateView().environment(store) }
+        .alert("Rename \(renaming?.displayName ?? "policy")", isPresented: presented($renaming)) {
+            TextField("Name", text: $newName)
+            Button("Save name") { if let family = renaming { rename(family) } }
+                .disabled(DesktopPolicyLimits.validName(newName) == nil || newName.trimmingCharacters(in: .whitespaces) == renaming?.name)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Renaming keeps this policy’s text, its history and every assistant that uses it.")
+        }
+        .alert("Make a copy of \(copying?.displayName ?? "this policy")", isPresented: presented($copying)) {
+            TextField("Name", text: $copyName)
+            Button("Make a copy") { if let family = copying { copy(family) } }.disabled(DesktopPolicyLimits.validName(copyName) == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The copy starts from this policy’s current version and changes independently. "
+                + "Nothing uses it until you choose it for an assistant.")
+        }
+        .confirmationDialog("Delete \(deleting?.displayName ?? "this policy")?", isPresented: presented($deleting),
+                            titleVisibility: .visible) {
+            Button("Delete policy", role: .destructive) { if let family = deleting { delete(family) } }
+        } message: {
+            Text("The policy leaves the library. Its version history and past audit records are kept.")
+        }
         .task(id: store.apiContextEpoch) {
             if let context = store.apiContext { await model.load(context: context) }
         }
     }
 
-    static func detail(_ policy: PrivacyPolicyFamilySummary) -> String {
-        let users = policy.affectedGrantIds.count
-        let use = users == 0 ? "No assistant uses it" : users == 1 ? "Used by 1 assistant" : "Used by \(users) assistants"
-        let updated = DesktopFriendlyDate.short(DesktopFriendlyDate.date(milliseconds: policy.updatedAt)).map { "updated \($0)" }
-        return [use, updated].compactMap { $0 }.joined(separator: " · ")
+    private func row(_ family: DesktopPolicyFamily) -> some View {
+        let blocked = model.deletionBlocked(family)
+        return DesktopListRow(
+            title: family.displayName,
+            detail: model.detail(family),
+            art: DesktopIdentityArt(symbol: "hand.raised.fill"),
+            action: { opened = family }
+        ) {
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                if model.isDefault(family) { DesktopPolicyDefaultTag() }
+                if actions.isWorking(family.id) { ProgressView().controlSize(.small) }
+                DesktopRowMenu(label: "Actions for \(family.displayName)") { menu(family, blocked: blocked) }
+                    .disabled(actions.isWorking(family.id))
+            }
+        }
+        .contextMenu { menu(family, blocked: blocked) }
+        .accessibilityIdentifier("policy-row-\(family.id)")
+    }
+
+    @ViewBuilder private func menu(_ family: DesktopPolicyFamily, blocked: String?) -> some View {
+        Button("Open") { opened = family }
+        Button("Rename…") { newName = family.name
+            renaming = family
+        }
+        Button("Make a copy…") { copyName = "\(family.displayName) copy"
+            copying = family
+        }
+        if blocked == nil {
+            Divider()
+            Button("Delete…", role: .destructive) { deleting = family }
+        }
+    }
+
+    private var actionFailure: String? {
+        for (_, phase) in actions.phases { if case let .failed(message) = phase { return message } }
+        return nil
+    }
+
+    private func presented<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
+        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+    }
+
+    private func reload() {
+        guard let context = store.apiContext else { return }
+        Task { await model.load(context: context) }
+    }
+
+    private func rename(_ family: DesktopPolicyFamily) {
+        guard let context = store.apiContext, let name = DesktopPolicyLimits.validName(newName) else { return }
+        clearFailures()
+        actions.run(family.id) {
+            do { try await DesktopPolicyClient(context: context).rename(family.id, to: name) }
+            catch { throw DesktopPolicyFailure.plain(error, fallback: "This policy could not be renamed.") }
+            await model.load(context: context)
+        }
+    }
+
+    private func copy(_ family: DesktopPolicyFamily) {
+        guard let context = store.apiContext, let name = DesktopPolicyLimits.validName(copyName) else { return }
+        clearFailures()
+        actions.run(family.id) {
+            let created: DesktopPolicyDocument
+            do { created = try await DesktopPolicyClient(context: context).fork(family.id, name: name) }
+            catch { throw DesktopPolicyFailure.plain(error, fallback: "This policy could not be copied.") }
+            await model.load(context: context)
+            if let id = created.familyId, let copy = model.families.first(where: { $0.id == id }) { opened = copy }
+        }
+    }
+
+    private func delete(_ family: DesktopPolicyFamily) {
+        guard let context = store.apiContext else { return }
+        clearFailures()
+        actions.run(family.id) {
+            defer { Task { await model.load(context: context) } }
+            do { try await DesktopPolicyClient(context: context).delete(family.id) }
+            catch { throw DesktopPolicyFailure.plain(error, fallback: "This policy could not be deleted.") }
+        }
+    }
+
+    private func clearFailures() {
+        for key in actions.phases.keys { if case .failed = actions.phase(key) { actions.clear(key) } }
     }
 }
 
-/// One policy's text, as written.
-struct DesktopPrivacyPolicyView: View {
-    @Environment(DesktopStore.self) private var store
-    let policy: PrivacyPolicyFamilySummary
-    @State private var document: PrivacyPolicyDocument?
-    @State private var failure: String?
-
-    init(policy: PrivacyPolicyFamilySummary, document: PrivacyPolicyDocument? = nil) {
-        self.policy = policy
-        _document = State(initialValue: document)
-    }
-
+/// The marker on the library's default policy: the one a new access level starts with.
+struct DesktopPolicyDefaultTag: View {
     var body: some View {
-        DesktopPage(title: policy.name, subtitle: DesktopPrivacyPoliciesView.detail(policy), width: DesktopDesignTokens.Layout.readingWidth) {
-            if let failure {
-                DesktopInlineFailure(message: failure)
-            } else if let document {
-                DesktopAnswerText(text: document.policy).font(DesktopDesignTokens.Typography.body).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("privacy-policy-text")
-            } else {
-                DesktopLoadingRows(count: 3)
-            }
-        }
-        .task(id: store.apiContextEpoch) {
-            guard document == nil, let context = store.apiContext else { return }
-            do {
-                document = try await context.perform { try await DesktopApprovalCenter.privacy($0).getPolicyFamily(id: policy.id) }
-            } catch {
-                guard !DesktopPlainFailure.isCancellation(error) else { return }
-                failure = DesktopPlainFailure.message(error, fallback: "This policy could not be opened.")
-            }
-        }
+        Text("Default").font(DesktopDesignTokens.Typography.caption.weight(.semibold))
+            .foregroundStyle(DesktopTheme.accent)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(DesktopTheme.accent.opacity(0.12), in: Capsule())
+            .help("A new access level starts with this policy")
+            .accessibilityLabel("Default policy")
     }
 }
