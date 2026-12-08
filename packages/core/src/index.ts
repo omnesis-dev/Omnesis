@@ -449,6 +449,7 @@ export {
   type SecretFileMigrationResult,
 } from "./secret-file.js";
 
+export { SECRET_FILE_ENVELOPE_PREFIX } from "./secret-file-crypto.js";
 export { openSecretFileValueAsync, sealSecretFileValueAsync } from "./secret-file-values.js";
 
 export {
@@ -1615,6 +1616,7 @@ export {
   managedInstallationSchema,
   managedRefusal,
   readManagedInstallation,
+  runsInManagedRuntime,
   type ManagedChange,
   type ManagedInstallation,
   type ManagedInstallationRead,

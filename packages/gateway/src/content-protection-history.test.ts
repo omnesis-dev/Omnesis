@@ -3,6 +3,7 @@
 
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -10,6 +11,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +27,16 @@ import {
 import { FsConversationStore, type ConversationRecord } from "./agent/conversation-store.js";
 import { readConversationCleanupCandidates } from "./agent/conversation-retention.js";
 import { FsCognitionTranscriptStore, type CognitionRunTranscript } from "./brain/transcripts.js";
-import { protectManagedHistory } from "./managed-history.js";
+import { ContentProtection, CONTENT_PROTECTION_STATE_FILE } from "./content-protection.js";
+
+async function protectManagedHistory(
+  configDir: string,
+  options: ConstructorParameters<typeof ContentProtection>[1] = {},
+) {
+  const protection = new ContentProtection(configDir, options);
+  await protection.start();
+  return protection.status();
+}
 
 const directories: string[] = [];
 const stores: FsCognitionTranscriptStore[] = [];
@@ -126,7 +137,7 @@ test("background debug transcripts are encrypted from first publication and both
   expect(readdirSync(dir).some((name) => name.endsWith(".pending"))).toBe(false);
 });
 
-test("strict startup protects legacy chat, summary and background history without changing their content", async () => {
+test("protection encrypts legacy chat, summary and background history without changing their content", async () => {
   const configDir = await protectedDirectory();
   const dir = join(configDir, "conversations"),
     brain = join(configDir, "briefs/transcripts");
@@ -160,23 +171,126 @@ test("missing keys refuse personal content publication rather than leave a plain
   ).toBe(false);
 });
 
-test("legacy migration refuses linked history without modifying an outside original", async () => {
+test("linked history is reported without modifying an outside original", async () => {
   const configDir = await protectedDirectory();
   const outside = join(directory(), "original.json");
   writeFileSync(outside, JSON.stringify(conversation()));
   mkdirSync(join(configDir, "conversations"));
   symlinkSync(outside, join(configDir, "conversations/s_fixture.json"));
-  await expect(protectManagedHistory(configDir)).rejects.toThrow("regular files");
+  writeFileSync(join(configDir, "conversations/s_other.json"), JSON.stringify(conversation()));
+  const status = await protectManagedHistory(configDir);
+  expect(status.state).toBe("complete");
+  expect(status.problems).toEqual([
+    expect.objectContaining({ code: "linked-file", path: "conversations/s_fixture.json" }),
+  ]);
   expect(JSON.parse(readFileSync(outside, "utf8"))).toEqual(conversation());
+  expect(
+    isEncryptedSecretFile(readFileSync(join(configDir, "conversations/s_other.json"), "utf8")),
+  ).toBe(true);
 });
 
-test("migration refuses a linked parent directory without encrypting outside originals", async () => {
+test("a hard-linked history file is reported and left readable", async () => {
+  const configDir = await protectedDirectory();
+  mkdirSync(join(configDir, "conversations"));
+  const path = join(configDir, "conversations/s_fixture.json");
+  writeFileSync(path, JSON.stringify(conversation()));
+  linkSync(path, join(directory(), "second-name.json"));
+  const status = await protectManagedHistory(configDir);
+  expect(status.problems).toEqual([
+    expect.objectContaining({ code: "hard-linked-file", path: "conversations/s_fixture.json" }),
+  ]);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(conversation());
+});
+
+test("a linked parent directory is reported without encrypting outside originals", async () => {
   const configDir = await protectedDirectory();
   const outside = directory();
   mkdirSync(join(outside, "transcripts"));
   const original = join(outside, "transcripts/2-fixture-run-a1.json");
   writeFileSync(original, JSON.stringify(transcript()));
   symlinkSync(outside, join(configDir, "briefs"));
-  await expect(protectManagedHistory(configDir)).rejects.toThrow("regular directory");
+  const status = await protectManagedHistory(configDir);
+  expect(status.problems).toEqual([
+    expect.objectContaining({ code: "linked-directory", path: "briefs/transcripts" }),
+  ]);
   expect(JSON.parse(readFileSync(original, "utf8"))).toEqual(transcript());
+});
+
+test("a locked keyring pauses protection with a visible problem instead of failing", async () => {
+  vi.stubEnv("OMNESIS_SECRET_STORE", "file");
+  const configDir = directory();
+  await markSecretFileEncryptionRequired(configDir);
+  mkdirSync(join(configDir, "conversations"));
+  const path = join(configDir, "conversations/s_fixture.json");
+  writeFileSync(path, JSON.stringify(conversation()));
+  const status = await protectManagedHistory(configDir, { secretOptions: { backend: "file" } });
+  expect(status.state).toBe("blocked");
+  expect(status.problems).toEqual([expect.objectContaining({ code: "key-unavailable" })]);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(conversation());
+  expect(existsSync(join(configDir, CONTENT_PROTECTION_STATE_FILE))).toBe(false);
+});
+
+test("an envelope is recognised by its first bytes, even when the rest is damaged", async () => {
+  const configDir = await protectedDirectory();
+  const dir = join(configDir, "conversations");
+  const store = new FsConversationStore(dir);
+  await store.save(conversation());
+  const path = join(dir, "s_fixture.json");
+  const damaged = readFileSync(path, "utf8").slice(0, -40);
+  writeFileSync(path, damaged);
+  const status = await protectManagedHistory(configDir);
+  expect(status).toMatchObject({ state: "complete", encrypted: 0, problems: [] });
+  expect(readFileSync(path, "utf8")).toBe(damaged);
+});
+
+test("a finished pass is recorded, and a later start opens only files changed since", async () => {
+  const configDir = await protectedDirectory();
+  const dir = join(configDir, "conversations");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "s_first.json"), JSON.stringify(conversation()));
+  expect(await protectManagedHistory(configDir)).toMatchObject({ state: "complete", encrypted: 1 });
+  expect(existsSync(join(configDir, CONTENT_PROTECTION_STATE_FILE))).toBe(true);
+
+  // A plaintext file whose modification time predates the finished pass is not
+  // opened again; one written after it (by an older build) is encrypted.
+  const old = join(dir, "s_old.json");
+  writeFileSync(old, JSON.stringify(conversation()));
+  utimesSync(old, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+  const fresh = join(dir, "s_fresh.json");
+  writeFileSync(fresh, JSON.stringify(conversation()));
+  const second = await protectManagedHistory(configDir);
+  expect(second).toMatchObject({ state: "complete", encrypted: 1, total: 3 });
+  expect(isEncryptedSecretFile(readFileSync(fresh, "utf8"))).toBe(true);
+  expect(isEncryptedSecretFile(readFileSync(old, "utf8"))).toBe(false);
+});
+
+test("chat files are converted under the conversation store's lock and a staging leftover is removed", async () => {
+  const configDir = await protectedDirectory();
+  const dir = join(configDir, "conversations");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "s_fixture.json"), JSON.stringify(conversation()));
+  writeFileSync(join(dir, "s_fixture.json.protecting"), "leftover from a crash");
+  const store = new FsConversationStore(dir);
+  let held = 0;
+  const status = await protectManagedHistory(configDir, {
+    conversationsExclusive: (fn) =>
+      store.runExclusive(async () => {
+        held += 1;
+        return fn();
+      }),
+  });
+  expect(status).toMatchObject({ state: "complete", encrypted: 1 });
+  expect(held).toBe(1);
+  expect(existsSync(join(dir, "s_fixture.json.protecting"))).toBe(false);
+  expect(await store.load("s_fixture")).toEqual(conversation());
+});
+
+test("an installation without the encryption requirement is left alone", async () => {
+  const configDir = directory();
+  mkdirSync(join(configDir, "conversations"));
+  const path = join(configDir, "conversations/s_fixture.json");
+  writeFileSync(path, JSON.stringify(conversation()));
+  expect(await protectManagedHistory(configDir)).toMatchObject({ state: "not-required" });
+  expect(readFileSync(path, "utf8")).toBe(JSON.stringify(conversation()));
+  expect(existsSync(join(configDir, CONTENT_PROTECTION_STATE_FILE))).toBe(false);
 });

@@ -549,6 +549,8 @@ export function createServer(
     getModelHealth?: () => import("@omnesis/core").ModelHealth;
     /** Last successful install-aware release check, or null before one succeeds. */
     getReleaseCheck?: () => import("@omnesis/core/release-check").ReleaseCheckSnapshot | null;
+    /** Progress and problems of encrypting legacy prose and history at rest. */
+    getContentProtection?: () => import("./content-protection.js").ContentProtectionStatus;
     /**
      * Briefs feature-gate getter (experimental) — advertised as the `briefs`
      * field on `GET /status` so clients can tell feature-hidden from
@@ -1770,6 +1772,7 @@ export function createServer(
     getConfigHealth: opts?.getConfigHealth,
     getModelHealth: opts?.getModelHealth,
     getReleaseCheck: opts?.getReleaseCheck,
+    getContentProtection: opts?.getContentProtection,
     getBriefsStatus: opts?.getBriefsStatus,
     getWatchCompilerStatus: opts?.getWatchCompilerStatus,
     getDictationStatus: opts?.getDictationStatus,
@@ -1993,6 +1996,7 @@ export function createServer(
     getSystemInfo: opts?.getSystemInfo,
     getInferenceOverview: opts?.getInferenceOverview,
     getReleaseCheck: opts?.getReleaseCheck,
+    getContentProtection: opts?.getContentProtection,
     getTlsLifecycle: opts?.tlsLifecycle ? () => opts.tlsLifecycle!.snapshot() : undefined,
     processVitals: opts?.processVitals,
     stalls: opts?.stalls,
