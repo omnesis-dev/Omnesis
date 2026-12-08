@@ -20,7 +20,7 @@ actor DesktopOwnerSessionCache {
 /// again once.
 extension DesktopAPI {
     func ownerRequest<T: Decodable>(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> T {
-        try JSONDecoder().decode(T.self, from: ownerData(method, path, body: body))
+        try await JSONDecoder().decode(T.self, from: ownerData(method, path, body: body))
     }
 
     func ownerMutate(_ method: String, _ path: String, body: [String: Any]? = nil) async throws {

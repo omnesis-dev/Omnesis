@@ -6,8 +6,8 @@ import SwiftUI
 
 /// Two policy texts compared line by line: removed lines in red with a minus, added lines in green
 /// with a plus, the old and new line numbers beside each, the changed characters of a replaced line
-/// emphasized, and long unchanged stretches collapsed to a count. Long lines wrap. A comparison longer than one page
-/// pages through its changes, so none is hidden.
+/// emphasized, and long unchanged stretches collapsed to a count. Long lines wrap. A comparison
+/// longer than one page pages through its changes, so none is hidden.
 struct DesktopPolicyDiffView: View {
     let before: String
     let after: String

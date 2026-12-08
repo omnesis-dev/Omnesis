@@ -55,7 +55,7 @@ private final class PolicyLibraryProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         let method = request.httpMethod ?? "GET"
-        let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let body = Self.body(request)
         let (status, reply, headers) = Self.lock.withLock { () -> (Int, String, [String: String]) in
             Self.log.append("\(method) \(url.path)")
             return Self.answer(method: method, path: url.path, query: url.query ?? "", body: body, request: request)
@@ -66,6 +66,22 @@ private final class PolicyLibraryProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(reply.utf8))
         client?.urlProtocolDidFinishLoading(self)
+    }
+
+    /// The JSON body, which reaches a URL protocol as a stream rather than as `httpBody`.
+    private static func body(_ request: URLRequest) -> [String: Any] {
+        var data = request.httpBody ?? Data()
+        if data.isEmpty, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&chunk, maxLength: chunk.count)
+                if count <= 0 { break }
+                data.append(contentsOf: chunk.prefix(count))
+            }
+        }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
     private static func json(_ value: Any) -> String {
