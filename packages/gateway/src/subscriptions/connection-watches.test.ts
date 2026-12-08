@@ -47,6 +47,7 @@ import {
 import { beginAnswerTask, completeAnswerTask } from "../privacy/store.js";
 import { InFlightRequests } from "../watch/in-flight-requests.js";
 import { PAUSED_BY_AGENT, PAUSED_BY_OWNER, watchPauses } from "../watch/pause.js";
+import { watchDisclosureSummaries } from "../watch/disclosure.js";
 import { validateConnectionFiringAnswerAuthority } from "./connection-firing-authority.js";
 import { CONNECTION_REVOKED_REASON } from "./store-connection-mutations.js";
 import {
@@ -117,6 +118,9 @@ interface Harness {
   /** Compiles wait on this when set, to stand in for a slow model. */
   compileGate: Promise<void> | null;
   compileCalls: number;
+  compilingChanged: number;
+  /** How often the subscription service said the watch approvals changed; the owner's surfaces hear "watches". */
+  approvalsChanged: number;
   /** No model is assigned to compile. */
   noCompiler: boolean;
   compileRefusal?: string;
@@ -211,6 +215,7 @@ function setup(
   options: {
     noRouteGraceMs?: number;
     ownerWatchSample?: (seq: number) => { docId: string; title: string } | null;
+    compileLimits?: { perConnection?: number; total?: number };
   } = {},
 ): Harness {
   const db = new SqliteDatabase(":memory:");
@@ -235,6 +240,8 @@ function setup(
     instructionChanges: [],
     skippedToHead: [],
     decisionsChanged: 0,
+    compilingChanged: 0,
+    approvalsChanged: 0,
   } as Partial<Harness> as Harness;
   harness.subscriptions = new SubscriptionService({
     db,
@@ -252,6 +259,9 @@ function setup(
     },
     now: () => harness.now,
     id: () => `fictional-${++sequence}`,
+    onApprovalsChanged: () => {
+      harness.approvalsChanged += 1;
+    },
     watchDestinationAwaitsOwner: (watchId) => harness.service.destinationAwaitsOwner(watchId),
     watchFiringEstimate: (watchId) => harness.service.ownerFiringEstimate(watchId),
     watchDestination: (watchId) => watchHookApprovalDestination(db, watchId, harness.now),
@@ -376,6 +386,10 @@ function setup(
     onOwnerDecisionsChanged: () => {
       harness.decisionsChanged += 1;
     },
+    onCompilingChanged: () => {
+      harness.compilingChanged += 1;
+    },
+    ...(options.compileLimits ? { compileLimits: options.compileLimits } : {}),
     enabled: () => harness.enabled,
     now: () => harness.now,
   });
@@ -544,6 +558,58 @@ describe("a connected app's watches", () => {
       )
       .get();
     expect(grant?.access_grant_id).toBe("grant-maya");
+  });
+
+  it("lists a watch waiting for the owner as pending approval, joined to its approval, and tells the owner's surfaces when it is asked for and decided", async () => {
+    const before = h.approvalsChanged;
+    const view = await h.service.create(maya, {
+      condition: "Tell me when a fictional invoice arrives.",
+      idempotencyKey: "req-pending",
+    });
+    expect(view.status).toBe("pending_approval");
+    expect(h.approvalsChanged).toBeGreaterThan(before);
+    const [approval] = h.subscriptions.listApprovals("pending");
+    // What the apps read from the watch listing, and join on.
+    expect(watchDisclosureSummaries(h.db).get(view.watchId)).toMatchObject({
+      status: "pending_approval",
+      subscriptionId: approval!.subscriptionId,
+    });
+    // Every compile of every connection is listed while it runs.
+    let release!: () => void;
+    h.compileGate = new Promise((resolve) => (release = resolve));
+    for (const [caller, key] of [
+      [maya, "m-1"],
+      [maya, "m-2"],
+      [jamie, "j-1"],
+    ] as const) {
+      await h.service.start(
+        caller,
+        { condition: `A fictional ${key} arrives.`, idempotencyKey: key },
+        10,
+      );
+    }
+    expect(h.service.compiling().map((each) => [each.grantId, each.requestId])).toEqual([
+      ["grant-maya", "m-1"],
+      ["grant-maya", "m-2"],
+      ["grant-jamie", "j-1"],
+    ]);
+    release();
+    h.compileGate = null;
+
+    const decided = h.approvalsChanged;
+    h.db
+      .prepare(
+        "INSERT OR IGNORE INTO devices (id, name, kind, paired_at) VALUES ('device-owner', 'Owner phone', 'ios', 1)",
+      )
+      .run();
+    await h.subscriptions.resolveApproval(
+      { deviceId: "device-owner", tokenId: null },
+      approval!.id,
+      "approve",
+    );
+    expect(h.approvalsChanged).toBeGreaterThan(decided);
+    expect(watchDisclosureSummaries(h.db).get(view.watchId)?.status).toBe("active");
+    await vi.waitFor(() => expect(h.service.compiling()).toEqual([]));
   });
 
   it("leaves a watch waiting for the owner even where the policy would allow it, and across the operator-watch healer", async () => {
@@ -1217,54 +1283,120 @@ describe("a connected app's watches", () => {
     expect(CREATE_WAIT_MS).toBeLessThanOrEqual(5_000);
   });
 
-  it("answers a reworded request with the watch still compiling, and compiles nothing new until it finishes", async () => {
+  it("compiles several requests of one connection at once and queues the rest in order", async () => {
+    h.db.close();
+    h = setup({ compileLimits: { perConnection: 2, total: 3 } });
+    maya = seedConnection(h.db, "grant-maya", "Maya's assistant");
+    jamie = seedConnection(h.db, "grant-jamie", "Jamie's assistant");
+    const queued = h;
     let release!: () => void;
-    h.compileGate = new Promise((resolve) => (release = resolve));
-    const first = await h.service.start(
-      maya,
-      { condition: "Median nightly fictional readout drops by a fifth.", idempotencyKey: "first" },
-      10,
-    );
-    expect(first).toMatchObject({ status: "compiling", requestId: "first" });
-    if (first.status !== "compiling") throw new Error("expected a slow compile");
-
-    const reworded = await h.service.start(
-      maya,
-      {
-        condition: "Nightly fictional readout median at least twenty percent lower.",
-        idempotencyKey: "second",
-      },
-      10,
-    );
-    expect(reworded).toEqual({
+    queued.compileGate = new Promise((resolve) => (release = resolve));
+    const conditions = [
+      "A fictional invoice arrives.",
+      "A fictional parcel arrives.",
+      "A fictional receipt arrives.",
+      "A fictional ticket arrives.",
+    ];
+    const started = [];
+    for (const [index, condition] of conditions.entries()) {
+      started.push(
+        await queued.service.start(maya, { condition, idempotencyKey: `k-${index}` }, 10),
+      );
+    }
+    // Two compile; the third and fourth wait, in the order they were asked.
+    expect(started.map((each) => each.status)).toEqual([
+      "compiling",
+      "compiling",
+      "compiling",
+      "compiling",
+    ]);
+    expect(started[0]).not.toHaveProperty("queuedAhead");
+    expect(started[1]).not.toHaveProperty("queuedAhead");
+    expect(started[2]).toMatchObject({ queuedAhead: 0 });
+    expect(started[3]).toMatchObject({ queuedAhead: 1 });
+    expect(queued.compileCalls).toBe(2);
+    const ids = started.map((each) => (each.status === "compiling" ? each.watchId : ""));
+    expect(queued.service.read(maya, ids[3]!)).toMatchObject({
       status: "compiling",
-      requestId: "first",
-      watchId: first.watchId,
-      alreadyCompiling: true,
+      queuedAhead: 1,
     });
-    // Another connection compiles on its own.
-    const other = await h.service.start(
+    expect(queued.service.compiling().map((each) => each.queuedAhead)).toEqual([
+      undefined,
+      undefined,
+      0,
+      1,
+    ]);
+    // The live view of a waiting request says so, and has nothing in it yet.
+    expect(queued.service.liveCompiles.read(ids[2]!)).toMatchObject({
+      state: "compiling",
+      queuedAhead: 0,
+      entries: [],
+    });
+    // Another connection's request starts in the slot left in total.
+    const other = await queued.service.start(
       jamie,
       { condition: "A fictional parcel arrives.", idempotencyKey: "jamie" },
       10,
     );
-    expect(other).toMatchObject({ status: "compiling", requestId: "jamie" });
-    expect(other).not.toHaveProperty("alreadyCompiling");
-    expect(h.compileCalls).toBe(2);
+    expect(other).not.toHaveProperty("queuedAhead");
+    expect(queued.compileCalls).toBe(3);
 
     release();
-    await vi.waitFor(() =>
-      expect(h.service.read(maya, first.watchId).status).not.toBe("compiling"),
+    queued.compileGate = null;
+    await vi.waitFor(() => expect(queued.service.list(maya)).toHaveLength(4));
+    expect(
+      queued.service
+        .list(maya)
+        .map((watch) => watch.condition)
+        .sort(),
+    ).toEqual([...conditions].sort());
+    expect(queued.service.compiling()).toEqual([]);
+    expect(queued.service.liveCompiles.read(ids[3]!)).not.toHaveProperty("queuedAhead");
+    expect(queued.compilingChanged).toBeGreaterThan(0);
+  });
+
+  it("drops a waiting request its connection deletes, and starts the next in its place", async () => {
+    h.db.close();
+    h = setup({ compileLimits: { perConnection: 1, total: 1 } });
+    maya = seedConnection(h.db, "grant-maya", "Maya's assistant");
+    jamie = seedConnection(h.db, "grant-jamie", "Jamie's assistant");
+    const queued = h;
+    let release!: () => void;
+    queued.compileGate = new Promise((resolve) => (release = resolve));
+    const running = await queued.service.start(
+      maya,
+      { condition: "A fictional invoice arrives.", idempotencyKey: "running" },
+      10,
     );
-    h.compileGate = null;
-    // Once the first has finished, a different watch is created as usual.
-    const next = await h.service.start(maya, {
-      condition: "A fictional invoice arrives.",
-      idempotencyKey: "third",
-    });
-    expect(next.status).toBe("ready");
-    expect(h.compileCalls).toBe(3);
-    expect(h.service.list(maya)).toHaveLength(2);
+    const unwanted = await queued.service.start(
+      maya,
+      { condition: "A fictional parcel arrives.", idempotencyKey: "unwanted" },
+      10,
+    );
+    const next = await queued.service.start(
+      maya,
+      { condition: "A fictional receipt arrives.", idempotencyKey: "next" },
+      10,
+    );
+    if (unwanted.status !== "compiling" || next.status !== "compiling")
+      throw new Error("expected compiling");
+    expect(unwanted.queuedAhead).toBe(0);
+    expect(next.queuedAhead).toBe(1);
+    await queued.service.delete(maya, unwanted.watchId);
+    expect(lastLifecycle(queued, unwanted.watchId)).toMatchObject({ state: "ended" });
+    expect(queued.service.read(maya, next.watchId)).toMatchObject({ queuedAhead: 0 });
+
+    release();
+    queued.compileGate = null;
+    await vi.waitFor(() => expect(queued.service.list(maya)).toHaveLength(2));
+    expect(queued.compileCalls).toBe(2);
+    expect(running.status).toBe("compiling");
+    expect(
+      queued.service
+        .list(maya)
+        .map((watch) => watch.condition)
+        .sort(),
+    ).toEqual(["A fictional invoice arrives.", "A fictional receipt arrives."]);
   });
 
   it("reads a request still compiling, then the watch it became, by the id it answered with", async () => {
@@ -1451,7 +1583,7 @@ describe("a connected app's watches", () => {
       10,
     );
     expect(wanted).toMatchObject({ status: "compiling", requestId: "wanted" });
-    expect(wanted).not.toHaveProperty("alreadyCompiling");
+    expect(wanted).not.toHaveProperty("queuedAhead");
 
     release();
     await vi.waitFor(() => expect(h.service.list(maya)).toHaveLength(1));
@@ -2674,7 +2806,7 @@ describe("a watch's instructions", () => {
     expect(lastLifecycle(h, view.watchId)).toMatchObject({
       state: "approved",
       instructions: "pending",
-      reason: "A change of its instructions waits for the owner's approval.",
+      reason: "Change awaiting your approval.",
     });
     const change = getWatchInstructions(h.db, view.watchId)!.change!;
     expect(h.service.ownerInstructionChanges().get(view.watchId)).toEqual({
@@ -2693,7 +2825,7 @@ describe("a watch's instructions", () => {
     expect(lastLifecycle(h, view.watchId)).toMatchObject({
       state: "approved",
       instructions: "approved",
-      reason: "The owner approved its new instructions.",
+      reason: "You approved its new instructions.",
     });
     expect(h.service.ownerPendingDecisions().total).toBe(0);
 
@@ -2703,7 +2835,7 @@ describe("a watch's instructions", () => {
     await h.service.ownerChanged(view.watchId, "instructions");
     expect(lastLifecycle(h, view.watchId)).toMatchObject({
       instructions: "kept",
-      reason: "The owner kept its current instructions.",
+      reason: "You kept its current instructions.",
     });
   });
 

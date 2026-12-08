@@ -9,6 +9,8 @@
  * - `GET /admin/watch/watches/:id/compile/events`: a server-sent event
  *   stream. `event: snapshot` first carries the same document; each
  *   `event: entry` carries one entry, a growing reply re-sending its `seq`;
+ *   `event: queue` says how many requests wait ahead of it for a compile
+ *   slot, or `null` once it has started;
  *   `event: done` says how the request settled and ends the stream;
  *   `event: beat` keeps a quiet stream alive.
  *
@@ -91,6 +93,7 @@ export function mountWatchCompileLiveRoutes(app: RouteApp, deps: WatchCompileLiv
         };
         const onSignal = (next: LiveCompileSignal): void => {
           if (next.kind === "entry") write("entry", next.entry);
+          else if (next.kind === "queue") write("queue", { queuedAhead: next.queuedAhead });
           else {
             write("done", next.done);
             stop();

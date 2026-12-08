@@ -112,6 +112,34 @@ describe("a watch request's compile, live", () => {
     expect(live.hasRoom()).toBe(true);
   });
 
+  test("streams a queued compile's place in line, then its start", async () => {
+    const live = new LiveCompileTranscripts(() => 5_000);
+    const observe = live.start("watch-q");
+    live.queued("watch-q", 1);
+    const controller = new AbortController();
+    const res = await app(live).request("/admin/watch/watches/watch-q/compile/events", {
+      signal: controller.signal,
+    });
+    const read = frames(res.body!, 4);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    live.queued("watch-q", 0);
+    live.queued("watch-q", null);
+    observe.begin("run_q", "fictional-backend/fictional-model");
+    observe.event(request("A fictional invoice arrives."));
+    const [snapshot, ahead, started, entry] = (await read).map(event);
+    expect(snapshot).toMatchObject({
+      event: "snapshot",
+      data: { state: "compiling", queuedAhead: 1, entries: [] },
+    });
+    expect(ahead).toEqual({ event: "queue", data: { queuedAhead: 0 } });
+    expect(started).toEqual({ event: "queue", data: { queuedAhead: null } });
+    expect(entry).toMatchObject({ event: "entry", data: { seq: 1, kind: "request" } });
+    controller.abort();
+    const document = await (await app(live).request("/admin/watch/watches/watch-q/compile")).json();
+    expect(document).toMatchObject({ model: "fictional-backend/fictional-model" });
+    expect(document).not.toHaveProperty("queuedAhead");
+  });
+
   test("a compile already finished streams its snapshot and end at once", async () => {
     const live = new LiveCompileTranscripts(() => 5_000);
     live.start("watch-a").settled("refused");

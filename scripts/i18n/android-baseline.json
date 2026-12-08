@@ -1,5 +1,5 @@
 {
-  "total": 593,
+  "total": 592,
   "files": {
     "android/app/src/main/kotlin/dev/omnesis/android/assistant/AssistantActionActivity.kt": 8,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/access/AccessAuthorizationComponents.kt": 11,
@@ -22,7 +22,6 @@
     "android/app/src/main/kotlin/dev/omnesis/android/ui/capture/CaptureScreen.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/capture/VoiceNoteCard.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/common/AnnotationsSection.kt": 4,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/common/ExperimentalBadge.kt": 1,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/common/GatewayErrorView.kt": 2,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/common/NotificationSetupBanner.kt": 2,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/common/PermissionHealthBanner.kt": 4,

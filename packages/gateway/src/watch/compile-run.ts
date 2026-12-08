@@ -182,6 +182,7 @@ export class WatchCompileRecording {
   private pendingText = "";
   private finalText = "";
   private modelId: string | null = null;
+  private modelLabel: string | null = null;
   private path: CognitionSubscriptionCompileRunPayload["path"] | null = null;
   private settled = false;
 
@@ -202,9 +203,15 @@ export class WatchCompileRecording {
    * whose first turn threw still ran on the session path, and a ledger that
    * called it single-shot would be describing a different install.
    */
-  begins(path: CognitionSubscriptionCompileRunPayload["path"], modelId: string): void {
+  begins(
+    path: CognitionSubscriptionCompileRunPayload["path"],
+    modelId: string,
+    /** The model assignment, as `backend/model`, the transcript names; the model id when absent. */
+    modelLabel?: string,
+  ): void {
     this.path = path;
     this.modelId = modelId;
+    this.modelLabel = modelLabel ?? modelId;
   }
 
   /**
@@ -338,6 +345,7 @@ export class WatchCompileRecording {
         outcome: failed ? "failed" : "completed",
         ...(errorMessage !== undefined ? { errorMessage } : {}),
         ...(failureCode === undefined ? {} : { failureCode }),
+        ...(this.modelLabel === null ? {} : { model: this.modelLabel }),
         usage,
       });
     } catch (err) {

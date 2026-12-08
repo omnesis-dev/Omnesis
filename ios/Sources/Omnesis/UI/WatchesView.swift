@@ -22,6 +22,8 @@ struct WatchesView: View {
     @Environment(NotificationRouter.self) private var router
 
     @State private var watches: [WatchRecord] = []
+    @State private var pendingApprovals: [PrivacySubscriptionApprovalSummary] = []
+    @State private var requests: [WatchAgentRequest] = []
     @State private var loading = true
     @State private var loadError: Error?
     @State private var path: [WatchesRoute] = []
@@ -31,13 +33,17 @@ struct WatchesView: View {
         self._menuOpen = menuOpen
     }
 
+    private var sections: WatchesListSections {
+        watchesListSections(watches: watches, pendingApprovals: pendingApprovals, requests: requests)
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             WatchesListContent(
-                watches: watches,
+                sections: sections,
                 loading: loading,
                 loadError: loadError,
-                onSelect: { path.append(.watch(watchId: $0, firingSeq: nil)) },
+                onSelect: select,
                 onRetry: { Task { await load() } }
             )
             .navigationTitle("Watches")
@@ -50,30 +56,56 @@ struct WatchesView: View {
             .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
             .background(Theme.bgPrimary.ignoresSafeArea())
             .refreshable { await load() }
-            .navigationDestination(for: WatchesRoute.self) { route in
-                switch route {
-                case .watch(let watchId, let firingSeq):
-                    WatchDetailView(
-                        watchId: watchId,
-                        name: nameFor(watchId),
-                        watch: watches.first { $0.id == watchId },
-                        firingSeq: firingSeq
-                    )
-                }
-            }
+            .navigationDestination(for: WatchesRoute.self, destination: destination)
             .task { await load() }
+            // A request arriving, compiling or decided anywhere moves the list
+            // at once.
+            .onChange(of: router.approvalRevision) { _, _ in Task { await load() } }
+            .task(id: sections.compiling.map(\.id)) { await followCompiling() }
             .onChange(of: router.pendingTarget) { _, target in consumeRouterTarget(target) }
             .onAppear { consumeRouterTarget(router.pendingTarget) }
         }
     }
 
-    /// The watch's name if the listing has arrived, else its id.
+    @ViewBuilder
+    private func destination(for route: WatchesRoute) -> some View {
+        switch route {
+        case .watch(let watchId, let firingSeq):
+            let approvalId = pendingApprovalId(forWatch: watchId, in: sections)
+            WatchDetailView(
+                watchId: watchId,
+                name: nameFor(watchId),
+                watch: watches.first { $0.id == watchId },
+                firingSeq: firingSeq,
+                onReviewRequest: approvalId.map { id in { path.append(.approval(id)) } }
+            )
+        case .approval(let approvalId):
+            PrivacySubscriptionApprovalDetailView(approvalId: approvalId) {
+                Task {
+                    await load()
+                    await store.refreshPrivacyPendingCount()
+                }
+            }
+        case .compiling(let request):
+            WatchCompilingView(request: request) { await settle(request) }
+        }
+    }
+
+    private func select(_ selection: WatchesListSelection) {
+        switch selection {
+        case .watch(let watchId): path.append(.watch(watchId: watchId, firingSeq: nil))
+        case .approval(let approvalId): path.append(.approval(approvalId))
+        case .compiling(let request): path.append(.compiling(WatchCompilingRoute(request)))
+        }
+    }
+
+    /// The watch's title if the listing has arrived, else its id.
     ///
     /// A deep link can land before the list does — the tap is what brought the
     /// app to the foreground — and a title that waited would be blank for the
     /// first second of the screen the person came to read.
     private func nameFor(_ watchId: String) -> String {
-        watches.first { $0.id == watchId }?.name ?? watchId
+        watches.first { $0.id == watchId }.map(watchDisplayTitle) ?? watchId
     }
 
     private func consumeRouterTarget(_ target: PushTarget?) {
@@ -120,12 +152,77 @@ struct WatchesView: View {
         }
         loading = true
         defer { loading = false }
+        // The requests and approvals are best-effort: a gateway that serves
+        // neither still lists its watches, and one read failing keeps what the
+        // list last showed rather than emptying a group.
+        async let listed = client.listWatches()
+        async let approvals = pendingWatchApprovals()
+        async let agentRequests = try? client.listAgentRequests()
         do {
-            watches = try await client.listWatches()
+            watches = try await listed
             loadError = nil
         } catch {
             loadError = error
         }
+        if let approvals = await approvals { pendingApprovals = approvals }
+        if let agentRequests = await agentRequests { requests = agentRequests }
+    }
+
+    /// The watch requests waiting for the owner, or nil when they could not be
+    /// read. A gateway without the route has none.
+    private func pendingWatchApprovals() async -> [PrivacySubscriptionApprovalSummary]? {
+        guard let privacy = store.privacy else { return nil }
+        do {
+            return try await privacy.listSubscriptionApprovals(status: "pending", limit: 50).approvals
+        } catch GatewayClient.Error.notFound {
+            return []
+        } catch {
+            return nil
+        }
+    }
+
+    /// While a request compiles, re-reads the requests every few seconds; when
+    /// one leaves, it became an approval or a watch, so everything is re-read.
+    private func followCompiling() async {
+        guard !sections.compiling.isEmpty, let client = store.watches else { return }
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            guard let latest = try? await client.listAgentRequests() else { continue }
+            let before = Set(requests.filter(\.isCompiling).map(\.id))
+            let after = Set(latest.filter(\.isCompiling).map(\.id))
+            if before.subtracting(after).isEmpty {
+                requests = latest
+            } else {
+                await load()
+            }
+        }
+    }
+
+    /// A compile this list opened has ended: the page turns into what the
+    /// request became — the approval it waits on, or the watch. A request
+    /// that ended without a watch keeps its page, which says why; one this
+    /// list cannot follow to what it became returns to the list.
+    ///
+    /// The watch can be listed a moment after its compile reports the end, so
+    /// the list is read a few times first.
+    private func settle(_ request: WatchCompilingRoute) async {
+        for attempt in 0 ..< 3 {
+            if attempt > 0 {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+            await load()
+            guard path.last == .compiling(request) else { return }
+            guard let watchId = request.watchId else { break }
+            if let approvalId = pendingApprovalId(forWatch: watchId, in: sections) {
+                path[path.count - 1] = .approval(approvalId)
+                return
+            }
+            if watches.contains(where: { $0.id == watchId }) {
+                path[path.count - 1] = .watch(watchId: watchId, firingSeq: nil)
+                return
+            }
+        }
+        if path.last == .compiling(request) { path.removeLast() }
     }
 }
 
@@ -135,6 +232,18 @@ enum WatchesRoute: Hashable {
     /// the reader here and named which firing it was about; nil when they
     /// opened the watch themselves and no one line is the point.
     case watch(watchId: String, firingSeq: Int?)
+    /// A watch request waiting for the owner.
+    case approval(String)
+    /// An agent's request that is not a watch: still compiling, followed
+    /// live, or ended without one.
+    case compiling(WatchCompilingRoute)
+}
+
+/// What a row in the list opens.
+enum WatchesListSelection: Equatable {
+    case watch(String)
+    case approval(String)
+    case compiling(WatchAgentRequest)
 }
 
 /// The list, separated from the fetch so a preview can render every state
@@ -142,37 +251,67 @@ enum WatchesRoute: Hashable {
 /// a screen nobody can render is a screen nobody critiques.
 @available(iOS 17.0, *)
 struct WatchesListContent: View {
-    let watches: [WatchRecord]
+    let sections: WatchesListSections
     let loading: Bool
     let loadError: Error?
-    let onSelect: (String) -> Void
+    let onSelect: (WatchesListSelection) -> Void
     let onRetry: () -> Void
+    /// Fixed for snapshots; the live list counts compiles up on its own.
+    var now: Date?
 
     var body: some View {
         Group {
-            if let loadError, watches.isEmpty {
+            if let loadError, sections.isEmpty {
                 GatewayErrorView(context: "load watches", error: loadError, onRetry: onRetry)
-            } else if loading, watches.isEmpty {
+            } else if loading, sections.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if watches.isEmpty {
+            } else if sections.isEmpty {
                 WatchesEmptyState()
             } else {
                 List {
-                    ForEach(orderedWatches(watches)) { watch in
-                        Button { onSelect(watch.id) } label: { WatchRow(watch: watch) }
-                            .listRowBackground(Theme.bgPrimary)
-                            // The rule between two watches carries the same side insets as
-                            // the row content, matching the Privacy activity feed. The list
-                            // insets the row, so the row itself carries no horizontal padding.
-                            .listRowInsets(
-                                EdgeInsets(
-                                    top: 0,
-                                    leading: Theme.Spacing.lg,
-                                    bottom: 0,
-                                    trailing: Theme.Spacing.lg
-                                )
+                    if !sections.needsApproval.isEmpty {
+                        Section {
+                            ForEach(sections.needsApproval) { item in
+                                row { needsApprovalRow(item) } action: { onSelect(selection(for: item)) }
+                            }
+                        } header: {
+                            WatchesGroupHeader(
+                                title: String(localized: "Needs approval"),
+                                count: sections.needsApproval.count
                             )
-                            .listRowSeparatorTint(Theme.borderLight)
+                        }
+                    }
+                    if !sections.compiling.isEmpty {
+                        Section {
+                            ForEach(sections.compiling) { request in
+                                row { WatchCompilingRow(request: request, now: now) } action: {
+                                    onSelect(.compiling(request))
+                                }
+                            }
+                        } header: {
+                            WatchesGroupHeader(title: String(localized: "Compiling"), count: sections.compiling.count)
+                        }
+                    }
+                    // The watches themselves carry no heading: each row states
+                    // its own status, and order says the rest.
+                    Section {
+                        ForEach(sections.watches) { watch in
+                            row { WatchRow(watch: watch) } action: { onSelect(.watch(watch.id)) }
+                        }
+                    }
+                    if !sections.notCompiled.isEmpty {
+                        Section {
+                            ForEach(sections.notCompiled) { request in
+                                row { WatchNotCompiledRow(request: request) } action: {
+                                    onSelect(.compiling(request))
+                                }
+                            }
+                        } header: {
+                            WatchesGroupHeader(
+                                title: String(localized: "Not compiled"),
+                                count: sections.notCompiled.count
+                            )
+                        }
                     }
                 }
                 .listStyle(.plain)
@@ -181,71 +320,41 @@ struct WatchesListContent: View {
         }
         .background(Theme.bgPrimary.ignoresSafeArea())
     }
-}
 
-@available(iOS 17.0, *)
-private struct WatchRow: View {
-    let watch: WatchRecord
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(watch.name)
-                    .font(.headline)
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
-                WatchStatusChip(status: watch.status)
-            }
-            // What the watch is for, before how much it has said. A list of
-            // slugs and counts tells a reader which watches exist and nothing
-            // about which one they are looking for.
-            if let request = watch.request {
-                Text(request)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-            }
-            Text(watch.firings == 1 ? "1 firing" : "\(watch.firings) firings")
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-            // Who asked for it, and where a firing goes. Two indicators on the
-            // row rather than two lists: a watch is a watch however it was
-            // asked for, and two watches with the same name and the same status
-            // can still differ in the one way that matters when one fires.
-            //
-            // Side by side while both fit, stacked when they do not: an
-            // integration's name appears in each of them, and two long ones on
-            // one line truncate to a pair of half-words that name nobody.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    WatchIndicator(text: watchAskedBy(watch))
-                    WatchIndicator(text: watchDeliveryLabel(watch))
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    WatchIndicator(text: watchAskedBy(watch))
-                    WatchIndicator(text: watchDeliveryLabel(watch))
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Only the verdicts there is something to do about. A mark on every
-            // row makes the mark mean nothing, and makes an unmarked row read
-            // as unknown rather than as well.
-            if let verdict = watch.verdict, let label = verdict.mark {
-                WatchVerdictMark(label: label, because: verdict.because)
-            }
-            // Only when there is one. A watch that is simply running has no
-            // note, and a row that always carried a line of small print would
-            // train the reader to skip the line that matters.
-            if let note = watch.note, !note.isEmpty {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-            }
+    @ViewBuilder
+    private func needsApprovalRow(_ item: WatchesNeedsApprovalItem) -> some View {
+        switch item {
+        case .request(let approval, let watch):
+            WatchApprovalRequestRow(approval: approval, watch: watch, now: now)
+        case .pendingWatch(let watch, _):
+            WatchRow(watch: watch, chip: .needsApproval)
+        case .instructionChange(let watch):
+            WatchRow(watch: watch, chip: .changeNeedsApproval)
         }
-        // The list insets the row to match the Privacy feed, so the row carries
-        // only its vertical padding.
-        .padding(.vertical, Theme.Spacing.md)
+    }
+
+    /// A row that waits on an approval opens it; one whose approval this list
+    /// could not name opens the watch, whose page says it waits.
+    private func selection(for item: WatchesNeedsApprovalItem) -> WatchesListSelection {
+        if let approvalId = item.approvalId { return .approval(approvalId) }
+        return .watch(item.watch?.id ?? item.id)
+    }
+
+    private func row(@ViewBuilder _ label: () -> some View, action: @escaping () -> Void) -> some View {
+        Button(action: action, label: label)
+            .listRowBackground(Theme.bgPrimary)
+            // The rule between two rows carries the same side insets as the
+            // row content, matching the Privacy activity feed. The list insets
+            // the row, so the row itself carries no horizontal padding.
+            .listRowInsets(
+                EdgeInsets(
+                    top: 0,
+                    leading: Theme.Spacing.lg,
+                    bottom: 0,
+                    trailing: Theme.Spacing.lg
+                )
+            )
+            .listRowSeparatorTint(Theme.borderLight)
     }
 }
 
@@ -299,39 +408,6 @@ struct WatchIndicator: View {
     }
 }
 
-/// Running, held, or finished — coloured so the one that needs attention is the
-/// one that draws the eye.
-@available(iOS 17.0, *)
-struct WatchStatusChip: View {
-    let status: String
-
-    var body: some View {
-        Text(label)
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(tint)
-    }
-
-    private var label: String {
-        switch status {
-        case "active": "running"
-        case "paused": "held"
-        case "retired": "finished"
-        default: status
-        }
-    }
-
-    private var tint: Color {
-        switch status {
-        case "active": Theme.accent
-        case "paused": Theme.warning
-        default: Theme.textSecondary
-        }
-    }
-}
-
 @available(iOS 17.0, *)
 private struct WatchesEmptyState: View {
     var body: some View {
@@ -356,7 +432,7 @@ private struct WatchesEmptyState: View {
 #Preview("WatchesListContent — populated") {
     NavigationStack {
         WatchesListContent(
-            watches: PreviewMocks.watches,
+            sections: PreviewMocks.watchesSectionsWithDecisions,
             loading: false,
             loadError: nil,
             onSelect: { _ in },
@@ -373,7 +449,7 @@ private struct WatchesEmptyState: View {
 #Preview("WatchesListContent — empty") {
     NavigationStack {
         WatchesListContent(
-            watches: [],
+            sections: WatchesListSections(),
             loading: false,
             loadError: nil,
             onSelect: { _ in },
@@ -389,7 +465,7 @@ private struct WatchesEmptyState: View {
 #Preview("WatchesListContent — error") {
     NavigationStack {
         WatchesListContent(
-            watches: [],
+            sections: WatchesListSections(),
             loading: false,
             loadError: URLError(.cannotConnectToHost),
             onSelect: { _ in },

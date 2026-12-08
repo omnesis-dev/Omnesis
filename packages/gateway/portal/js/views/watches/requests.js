@@ -131,7 +131,8 @@ export function AgentWatchRequestList({ requests, now = Date.now() }) {
           <strong class="watch-request-title"
             ><${CallerMark} caller=${request} size=${14} class="privacy-feed-device" />${title}</strong
           >
-          <span>${request.condition}</span>
+          ${request.label ? html`<span class="watch-row-name">${request.label}</span>` : null}
+          <span class=${request.label ? "watch-row-request" : null}>${request.condition}</span>
           ${detail ? html`<span class="watch-request-detail">${detail}</span>` : null}
         </span>
         <span class=${`privacy-item-status ${chip.tone}`}>${chip.label}</span>`;

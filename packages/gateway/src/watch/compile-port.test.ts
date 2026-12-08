@@ -175,6 +175,38 @@ describe("which model a compile runs on", () => {
     expect(single).not.toHaveBeenCalled();
   });
 
+  it("names the model assignment to the live view, falling back to the model's own name", async () => {
+    const begun: Array<string | null | undefined> = [];
+    const observe = {
+      begin: (_run: string | null, model?: string | null) => begun.push(model),
+      event: () => {},
+      settled: () => {},
+    };
+    const deps = {
+      timeoutMs: () => 60_000,
+      record: () => null,
+      backend: () => null,
+      people: () => [],
+      session: () => ({ model: refusingModel({ prompt: "" }), toolNames: [] }),
+    };
+    await createCompilePort({ ...deps, modelLabel: () => "fictional-backend/fictional-model" })({
+      authoredBy: "operator",
+      request: "tell me when a parcel ships",
+      ontology,
+      observe,
+    });
+    await createCompilePort({ ...deps, modelLabel: () => null })({
+      authoredBy: "operator",
+      request: "tell me when a parcel ships",
+      ontology,
+      observe,
+    });
+    expect(begun).toEqual([
+      "fictional-backend/fictional-model",
+      refusingModel({ prompt: "" }).name,
+    ]);
+  });
+
   it("hands the session this install's deadline", async () => {
     // The deadline belongs to whoever asked, not to a default the backend
     // shipped with. A session built without one runs a turn nobody is waiting

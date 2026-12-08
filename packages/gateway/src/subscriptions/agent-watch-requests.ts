@@ -8,8 +8,9 @@
  * approval waiting for the owner, or a watch already running. Before that it
  * existed nowhere the owner could look. Two kinds of request are in that gap:
  *
- * - **compiling**: a connection's request whose compile is still running,
- *   held in memory by the connection-watch service, and
+ * - **compiling**: a connection's request whose compile is still running or
+ *   waits for a compile slot, held in memory by the connection-watch service;
+ *   a connection may have several, and each is listed, and
  * - **not compiled**: a compile an agent asked for that ended without a watch
  *   (a refusal, a timeout, or no valid watch), read from the compile's run in
  *   the cognition ledger, which also holds its transcript.
@@ -51,6 +52,11 @@ export interface AgentWatchRequest {
   reasons?: string[];
   /** Fixed sentences for older compiles without explanations. */
   refusals: Array<{ code: string; sentence: string }>;
+  /**
+   * While compiling but waiting for a compile slot: how many other requests
+   * wait ahead of it. Absent once its compile runs.
+   */
+  queuedAhead?: number;
 }
 
 interface CompileRunRow {
@@ -132,6 +138,7 @@ export function listAgentWatchRequests(
       finishedAt: null,
       compileRunId: null,
       refusals: [],
+      ...(entry.queuedAhead === undefined ? {} : { queuedAhead: entry.queuedAhead }),
     })),
     ...latest.map(({ row, payload, requester }): AgentWatchRequest => ({
       id: row.id,

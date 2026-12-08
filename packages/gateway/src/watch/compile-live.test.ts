@@ -231,6 +231,35 @@ describe("a compile as it happens", () => {
     expect(live.hasRoom()).toBe(true);
   });
 
+  it("says how many wait ahead of a queued compile, and when it starts on which model", () => {
+    const live = new LiveCompileTranscripts(() => 1_000);
+    const observe = live.start("watch-q");
+    const heard: LiveCompileSignal[] = [];
+    live.subscribe("watch-q", (signal) => heard.push(signal));
+    live.queued("watch-q", 2);
+    live.queued("watch-q", 2);
+    live.queued("watch-q", 1);
+    expect(live.read("watch-q")).toMatchObject({ queuedAhead: 1, model: null, entries: [] });
+    live.queued("watch-q", null);
+    observe.begin("run_q", "anthropic/fictional-model");
+    expect(live.read("watch-q")).not.toHaveProperty("queuedAhead");
+    expect(live.read("watch-q")).toMatchObject({
+      runId: "run_q",
+      model: "anthropic/fictional-model",
+    });
+    // A repeat of the same place is not news.
+    expect(heard).toEqual([
+      { kind: "queue", queuedAhead: 2 },
+      { kind: "queue", queuedAhead: 1 },
+      { kind: "queue", queuedAhead: null },
+    ]);
+    // Several compiles are held side by side, each on its own.
+    live.start("watch-r");
+    live.queued("watch-r", 0);
+    expect(live.read("watch-r")).toMatchObject({ queuedAhead: 0 });
+    expect(live.read("watch-q")).not.toHaveProperty("queuedAhead");
+  });
+
   it("names a tool result in a few words", () => {
     expect(toolResultText({ kind: "error", code: "x", message: "No such source" })).toBe(
       "error: No such source",

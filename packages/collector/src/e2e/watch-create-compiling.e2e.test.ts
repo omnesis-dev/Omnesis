@@ -40,9 +40,13 @@ const MODERN_VERSION = "2026-07-28";
 /** Held by the scripted compiler until the test releases it. */
 const SLOW =
   "Tell me when the median nightly fictional recovery score is at least a fifth below its four-week baseline on two nights in a row";
-/** The same wish in other words, as an agent that gave up waiting resubmits it. */
+/** A second watch, asked for while the first compiles. */
 const REWORDED =
   "Alert me if my fictional recovery score median drops 20 percent under the 28-night baseline for two consecutive nights";
+/** A third, which fills the connection's compile slots. */
+const THIRD = "Tell me when a fictional invoice from a bakery arrives";
+/** A fourth, which waits for a free slot. */
+const FOURTH = "Tell me when a fictional ticket for a concert arrives";
 /** Another slow condition, deleted while it compiles. */
 const UNWANTED = "Tell me when a fictional parcel from a garden shop is out for delivery";
 /** A quick condition, for the watch created once the slow one is gone. */
@@ -73,7 +77,7 @@ interface WatchView {
   watchId: string;
   status: string;
   requestId?: string;
-  alreadyCompiling?: boolean;
+  queuedAhead?: number;
   condition?: string;
 }
 
@@ -208,18 +212,19 @@ describe("a watch that compiles for minutes, from a client without the plugin", 
   }
 
   beforeAll(async () => {
-    for (const condition of [SLOW, UNWANTED, PLUGIN_SLOW]) gates.set(condition, gate());
+    for (const condition of [SLOW, REWORDED, THIRD, FOURTH, UNWANTED, PLUGIN_SLOW])
+      gates.set(condition, gate());
     compiler = await startOpenAiServer({
       modelId: "scripted-watch-compiler",
       respond: async (messages) => {
         const prompt = promptTextOf(messages);
-        const condition = [SLOW, REWORDED, UNWANTED, WANTED, PLUGIN_SLOW].find((each) =>
-          prompt.includes(each),
+        const condition = [SLOW, REWORDED, UNWANTED, WANTED, PLUGIN_SLOW, THIRD, FOURTH].find(
+          (each) => prompt.includes(each),
         );
         if (condition === undefined) return { kind: "text", text: "Nothing to do." };
         compiled.set(condition, (compiled.get(condition) ?? 0) + 1);
         await gates.get(condition)?.promise;
-        const name = `fixture-${[SLOW, REWORDED, UNWANTED, WANTED, PLUGIN_SLOW].indexOf(condition)}`;
+        const name = `fixture-${[SLOW, REWORDED, UNWANTED, WANTED, PLUGIN_SLOW, THIRD, FOURTH].indexOf(condition)}`;
         return {
           kind: "text",
           text: `\`\`\`json\n${JSON.stringify(compiledWatch(name), null, 2)}\n\`\`\``,
@@ -304,22 +309,58 @@ describe("a watch that compiles for minutes, from a client without the plugin", 
       watches: [expect.objectContaining({ watchId: compiling.watchId, status: "compiling" })],
     });
 
-    // The agent gives up and asks again in other words: nothing new starts.
-    const reworded = await callTool("create_watch", {
-      condition: REWORDED,
-      requestId: `fictional-reworded-${randomUUID()}`,
-    });
-    expect(reworded.isError, JSON.stringify(reworded)).not.toBe(true);
-    expect(reworded.structuredContent).toMatchObject({
-      status: "compiling",
-      watchId: compiling.watchId,
-      requestId: compiling.requestId,
-      alreadyCompiling: true,
-    });
-    expect(textOf(reworded)).toContain("A watch from this connection is still compiling");
-    expect(compiled.get(REWORDED) ?? 0).toBe(0);
+    // Other watches asked for while the first compiles compile beside it.
+    const ask = async (condition: string, name: string) => {
+      const answer = await callTool("create_watch", {
+        condition,
+        requestId: `fictional-${name}-${randomUUID()}`,
+      });
+      expect(answer.isError, JSON.stringify(answer)).not.toBe(true);
+      return answer;
+    };
+    const second = await ask(REWORDED, "second");
+    const secondView = second.structuredContent as WatchView;
+    expect(secondView).toMatchObject({ status: "compiling" });
+    expect(secondView.watchId).not.toBe(compiling.watchId);
+    expect(secondView).not.toHaveProperty("queuedAhead");
+    await waitForCompile(REWORDED);
+    const third = await ask(THIRD, "third");
+    expect(third.structuredContent).not.toHaveProperty("queuedAhead");
+    await waitForCompile(THIRD);
 
-    // The compile ends; the same id now reads as waiting for the owner.
+    // Beyond what one connection compiles at once, a request waits its turn and says so.
+    const fourth = await ask(FOURTH, "fourth");
+    const fourthView = fourth.structuredContent as WatchView;
+    expect(fourthView).toMatchObject({ status: "compiling", queuedAhead: 0 });
+    expect(textOf(fourth)).toContain("It is queued");
+    expect(textOf(fourth)).not.toMatch(/\bomnesis watch/u);
+    expect(compiled.get(FOURTH) ?? 0).toBe(0);
+    expect(
+      (await callTool("get_watch", { watchId: fourthView.watchId })).structuredContent,
+    ).toMatchObject({ status: "compiling", queuedAhead: 0 });
+
+    // The owner sees every compile of the connection, the waiting one marked.
+    const ids = [
+      compiling.watchId,
+      secondView.watchId,
+      (third.structuredContent as WatchView).watchId,
+      fourthView.watchId,
+    ];
+    const { requests } = await harness.gatewayJson<{
+      requests: Array<{ watchId?: string; status: string; queuedAhead?: number }>;
+    }>("/admin/watch/agents/requests");
+    expect(
+      requests
+        .filter((request) => request.status === "compiling")
+        .map((request) => [request.watchId, request.queuedAhead]),
+    ).toEqual(ids.map((id, index) => [id, index === 3 ? 0 : undefined]));
+    const live = await harness.gatewayJson<Record<string, unknown>>(
+      `/admin/watch/watches/${fourthView.watchId}/compile`,
+    );
+    expect(live).toMatchObject({ state: "compiling", queuedAhead: 0, entries: [] });
+
+    // The first compile ends; the same id now reads as waiting for the owner,
+    // and the waiting request starts.
     gates.get(SLOW)!.release();
     const settled = await untilCompiled(created, (id) => callTool("get_watch", { watchId: id }));
     expect(settled.isError, JSON.stringify(settled)).not.toBe(true);
@@ -329,21 +370,22 @@ describe("a watch that compiles for minutes, from a client without the plugin", 
     });
     expect(compiled.get(SLOW)).toBe(1);
     expect(await operatorWatchIds()).toContain(compiling.watchId);
-
-    // Once it has finished, a different watch can be created.
-    const next = await untilCompiled(
-      await callTool("create_watch", {
-        condition: REWORDED,
-        requestId: `fictional-second-${randomUUID()}`,
-      }),
-      (id) => callTool("get_watch", { watchId: id }),
+    await waitForCompile(FOURTH);
+    const started = await harness.gatewayJson<Record<string, unknown>>(
+      `/admin/watch/watches/${fourthView.watchId}/compile`,
     );
-    expect(next.isError, JSON.stringify(next)).not.toBe(true);
-    const second = next.structuredContent as WatchView;
-    expect(second.watchId).not.toBe(compiling.watchId);
-    expect(second.status).toBe("pending_approval");
+    expect(started).not.toHaveProperty("queuedAhead");
+    expect(started).toMatchObject({ model: expect.stringContaining("scripted-watch-compiler") });
 
-    for (const id of [compiling.watchId, second.watchId]) {
+    for (const condition of [REWORDED, THIRD, FOURTH]) gates.get(condition)!.release();
+    for (const answer of [second, third, fourth]) {
+      const done = await untilCompiled(answer, (id) => callTool("get_watch", { watchId: id }));
+      expect(done.structuredContent).toMatchObject({ status: "pending_approval" });
+    }
+    expect(compiled.get(REWORDED)).toBe(1);
+    expect(new Set(ids).size).toBe(4);
+
+    for (const id of ids) {
       expect((await callTool("delete_watch", { watchId: id })).isError).not.toBe(true);
     }
   }, 240_000);
@@ -366,7 +408,7 @@ describe("a watch that compiles for minutes, from a client without the plugin", 
       condition: WANTED,
       requestId: `fictional-wanted-${randomUUID()}`,
     });
-    expect(wanted.structuredContent).not.toHaveProperty("alreadyCompiling");
+    expect(wanted.structuredContent).not.toHaveProperty("queuedAhead");
     const settled = await untilCompiled(wanted, (id) => callTool("get_watch", { watchId: id }));
     const kept = settled.structuredContent as WatchView;
     expect(kept.status).toBe("pending_approval");
@@ -405,7 +447,7 @@ describe("a watch that compiles for minutes, from a client without the plugin", 
     const compiling = answer.structuredContent as WatchView;
     expect(compiling.status).toBe("compiling");
     expect(textOf(answer)).toBe(
-      `Watch ${compiling.watchId} is compiling. The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.`,
+      `Watch ${compiling.watchId} is compiling. The plugin follows compilation and approval automatically; do not poll or ask the user to report approval. You may create other watches meanwhile.`,
     );
     gates.get(PLUGIN_SLOW)!.release();
     await untilCompiled(answer, (id) => callTool("get_watch", { watchId: id }));

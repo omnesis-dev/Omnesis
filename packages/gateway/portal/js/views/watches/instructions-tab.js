@@ -19,14 +19,17 @@ import { listWatchAgentActivity } from "../../api.js";
 import { t } from "../../lib/i18n.js";
 import { plainNavigation } from "../../lib/navigation.js";
 import { watchAuditHref } from "../../lib/watch-paths.js";
+import { CallerMark, ExternalAgentGlyph, OmnesisGlyph, OwnerGlyph } from "../audit/shared.js";
 import { watchActivityDisplay, watchActivityWatchId } from "../audit/watches.js";
 import {
   formatPrivacyDate,
+  formatPrivacyRelativeDate,
   privacyCollection,
   privacyDateTimeAttribute,
 } from "../shared/privacy-vocabulary.js";
+import { WatchFiringEstimateBody, watchFiringEstimateText } from "./firing-estimate.js";
 import { SettingRow } from "./settings.js";
-import { WatchInstructionsVersion, watchInstructionsSaySomething } from "./watch-instructions.js";
+import { WatchInstructionsVersion } from "./watch-instructions.js";
 import { installedWatchRequest, watchInstant } from "./vocabulary.js";
 
 /** How many activity rows one read asks for; a watch's decisions are few. */
@@ -117,29 +120,49 @@ function instantOf(at) {
 }
 
 /**
+ * Who made an approval's decision: the owner, or Omnesis for one the owner's
+ * policy or approval service made. An expired approval was decided by nobody,
+ * so it reads as Omnesis's.
+ */
+function approvalResolver(approval) {
+  if (approval?.status === "expired") return { kind: "omnesis" };
+  if (approval?.resolvedBy === "policy" || approval?.resolvedBy === "hook") return { kind: "omnesis" };
+  return { kind: "owner" };
+}
+
+/**
  * The decision log, oldest first: how the watch came to be — asked for and
  * approved, or added by the owner — then every instruction change and
  * decision since. An agent's own create call repeats its approval request, so
  * it is left out when the approval record tells the same story.
+ *
+ * Each entry names its actor, which the log draws as a mark: `agent` with the
+ * caller its mark is drawn from, `owner`, or `omnesis`.
  */
-export function watchDecisionEntries({ watch, approval = null, agentName = null, decisions = [] }) {
+export function watchDecisionEntries({ watch, approval = null, agentName = null, decisions = [], agentCaller = null }) {
   const entries = [];
   if (approval) {
     entries.push({
       key: "approval:asked",
       sentence: t("content.watches.instructionsTab.askedForWatch", { agent: agentName ?? t("watches.settings.theAgent") }),
       at: instantOf(approval.createdAt),
+      actor: { kind: "agent", caller: agentCaller },
     });
     const resolved = watchApprovalSentence(approval, agentName);
     if (resolved && approval.status !== "pending") {
-      entries.push({ key: "approval:resolved", sentence: resolved, at: instantOf(approval.resolvedAt) });
+      entries.push({ key: "approval:resolved", sentence: resolved, at: instantOf(approval.resolvedAt), actor: approvalResolver(approval) });
     }
   } else {
-    entries.push({ key: "own", sentence: t("content.watches.instructionsTab.ownWatch"), at: instantOf(watch.addedAt) });
+    entries.push({ key: "own", sentence: t("content.watches.instructionsTab.ownWatch"), at: instantOf(watch.addedAt), actor: { kind: "owner" } });
   }
   for (const item of decisions) {
     if (approval && item.kind === "call" && item.method === "create_watch") continue;
-    entries.push({ key: `${item.kind}:${item.id}`, sentence: watchActivityDisplay(item).sentence, at: instantOf(item.at) });
+    entries.push({
+      key: `${item.kind}:${item.id}`,
+      sentence: watchActivityDisplay(item).sentence,
+      at: instantOf(item.at),
+      actor: item.kind === "decision" ? { kind: "owner" } : { kind: "agent", caller: item.connection ?? agentCaller },
+    });
   }
   // Undated entries keep their place after the dated ones; the sort is stable.
   return entries.sort((left, right) => {
@@ -148,10 +171,21 @@ export function watchDecisionEntries({ watch, approval = null, agentName = null,
   });
 }
 
+/** When an entry happened, relative to now, with the exact time on hover. */
 function DecisionTime({ at }) {
   const instant = instantOf(at);
   if (instant === null) return null;
-  return html`<time class="watch-decision-log-time" datetime=${privacyDateTimeAttribute(instant)}>${formatPrivacyDate(instant)}</time>`;
+  return html`<time class="watch-decision-log-time" datetime=${privacyDateTimeAttribute(instant)} title=${formatPrivacyDate(instant)}>${formatPrivacyRelativeDate(instant)}</time>`;
+}
+
+/** The mark of an entry's actor. */
+function DecisionActor({ actor }) {
+  const glyph = actor?.kind === "owner"
+    ? html`<${OwnerGlyph} />`
+    : actor?.kind === "omnesis"
+      ? html`<${OmnesisGlyph} />`
+      : html`<${CallerMark} caller=${actor?.caller} size=${14} fallback=${html`<${ExternalAgentGlyph} />`} />`;
+  return html`<span class="watch-decision-log-actor" aria-hidden="true">${glyph}</span>`;
 }
 
 export function WatchInstructionsTab({ watch, disclosure = null, instructions = null, agentName = null }) {
@@ -162,6 +196,8 @@ export function WatchInstructionsTab({ watch, disclosure = null, instructions = 
   const approval = disclosure?.approval ?? null;
   const value = instructions?.available ? instructions.value : null;
   const auditHref = watchAuditHref(watch.id);
+  const estimate = watch.delivery?.firingEstimate ?? null;
+  const agentCaller = disclosure ? { externalAgent: disclosure.externalAgent ?? {} } : null;
   const compileHref = watch.compileRunId
     ? `/portal/watches/compiles/${encodeURIComponent(watch.compileRunId)}`
     : null;
@@ -180,18 +216,24 @@ export function WatchInstructionsTab({ watch, disclosure = null, instructions = 
         : null}
       ${instructions?.available || disclosure
         ? html`<${SettingRow} label=${t("watches.settings.instructions")}>
-            ${watchInstructionsSaySomething(value)
-              ? html`<${WatchInstructionsVersion} version=${value} />`
+            ${value?.instructions
+              ? html`<${WatchInstructionsVersion} version=${value} showPrefer=${false} />`
               : html`<p>${disclosure?.instruction || t("watches.settings.noInstructions")}</p>`}
             ${value?.change ? html`<p class="watch-setting-detail is-attention">${t("watches.settings.changeWaiting")}</p>` : null}
           <//>`
         : null}
+      ${watchFiringEstimateText(estimate)
+        ? html`<${SettingRow} label=${t("watches.settings.howOften")}>
+            <${WatchFiringEstimateBody} estimate=${estimate} watchId=${watch.id} />
+          <//>`
+        : null}
     </section>
 
-    <section class="watch-settings-group" aria-labelledby="watch-instructions-decisions">
+    <section class="watch-settings-group watch-decisions-group" aria-labelledby="watch-instructions-decisions">
       <h2 id="watch-instructions-decisions">${t("content.watches.instructionsTab.decisionsHeading")}</h2>
       <ol class="watch-decision-log">
-        ${watchDecisionEntries({ watch, approval, agentName, decisions: activity.items }).map((entry) => html`<li key=${entry.key}>
+        ${watchDecisionEntries({ watch, approval, agentName, agentCaller, decisions: activity.items }).map((entry) => html`<li key=${entry.key}>
+          <${DecisionActor} actor=${entry.actor} />
           <p>${entry.sentence}</p>
           <${DecisionTime} at=${entry.at} />
         </li>`)}
@@ -199,7 +241,7 @@ export function WatchInstructionsTab({ watch, disclosure = null, instructions = 
       ${activity.loading ? html`<p class="watch-setting-detail">${t("content.watches.instructionsTab.loadingHistory")}</p>` : null}
       ${activity.error ? html`<p class="watch-setting-detail" role="alert">${t("content.watches.instructionsTab.historyFailed")}</p>` : null}
       ${disclosure
-        ? html`<p class="watch-setting-detail">
+        ? html`<p class="watch-setting-detail watch-decision-log-audit">
             <a class="watch-link" href=${auditHref} onClick=${plainNavigation(auditHref)}>${t("content.watches.seeInAudit")}</a>
           </p>`
         : null}

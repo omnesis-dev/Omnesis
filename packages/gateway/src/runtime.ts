@@ -2724,6 +2724,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         // handed back per compile: the recorder is stateless, and the recording
         // it mints is the per-compile object.
         record: () => watchCompileRecorder,
+        // What the compile's live view and transcript name: the assignment as
+        // configured, which falls back to the agent's as the resolution does.
+        modelLabel: () =>
+          inferenceRegistry.assignmentValue("watch-compiler") ??
+          inferenceRegistry.assignmentValue("agent") ??
+          null,
         // A compile is not a short call: the prompt is tens of thousands of
         // tokens and the answer is a document. The completion default aborts it
         // mid-answer, which surfaces as a failure of the request rather than of
@@ -2830,6 +2836,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       onInstructionsChangeRequested: (change) =>
         notifyWatchInstructionsChange(pushBroadcaster, change),
       onOwnerDecisionsChanged: () => portalSignals.publish("watches"),
+      onCompilingChanged: () => portalSignals.publish("watches"),
       pauses,
       enabled: () => labFeatureEnabled(db, "watches"),
       compiles: compilesInFlight,

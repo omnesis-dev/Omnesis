@@ -277,10 +277,6 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
     public let title: String
     public let description: String
     public let icon: String
-    /// Whether this capability only serves an experimental feature. The
-    /// gateway only includes it in the capability grid in experimental mode;
-    /// the card carries an "Experimental" tag. Absent on older gateways → false.
-    public let experimental: Bool
     /// Ordering hint ("core" | "cognition") — core capabilities appear before
     /// cognition roles in the unified capability list. Absent on older gateways
     /// → nil (treated as core).
@@ -305,7 +301,6 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         title: String,
         description: String,
         icon: String,
-        experimental: Bool = false,
         section: String? = nil,
         backendFamily: String? = nil
     ) {
@@ -313,7 +308,6 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         self.title = title
         self.description = description
         self.icon = icon
-        self.experimental = experimental
         self.section = section
         self.backendFamily = backendFamily
     }
@@ -323,7 +317,6 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         case title
         case description
         case icon
-        case experimental
         case section
         case backendFamily
     }
@@ -334,7 +327,6 @@ public struct CapabilityMeta: Decodable, Equatable, Sendable, Identifiable {
         title = try values.decode(String.self, forKey: .title)
         description = try values.decode(String.self, forKey: .description)
         icon = try values.decode(String.self, forKey: .icon)
-        experimental = try values.decodeIfPresent(Bool.self, forKey: .experimental) ?? false
         section = try values.decodeIfPresent(String.self, forKey: .section)
         backendFamily = try values.decodeIfPresent(String.self, forKey: .backendFamily)
     }

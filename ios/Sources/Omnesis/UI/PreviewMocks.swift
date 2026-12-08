@@ -1310,8 +1310,7 @@ enum PreviewMocks {
     )
 
     /// A `/status` snapshot from a gateway running in experimental mode —
-    /// exercises experimental-gated UI such as the Watches menu entry and
-    /// its "Experimental" tag.
+    /// exercises experimental-gated UI such as the Watches menu entry.
     static let statusSnapshotExperimental = StatusSnapshot(
         documents: StatusSnapshot.Documents(
             total: 165_135,

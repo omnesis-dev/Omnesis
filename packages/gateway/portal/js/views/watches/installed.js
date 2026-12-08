@@ -68,8 +68,9 @@ import {
   installedWatchDelivery,
   installedWatchDocument,
   installedWatchStatusLabel,
+  installedWatchLabel,
   installedWatchRequest,
-  installedWatchSummary,
+  installedWatchTitle,
   isDriftedWatch,
   isSurfaceReviewWatch,
   watchAskedBy,
@@ -123,7 +124,10 @@ export function InstalledWatchList({ watches, showEmpty = true }) {
           onClick=${plainNavigation(href)}
         >
           <span class="privacy-conversation-main">
-            <strong>${installedWatchSummary(watch)}</strong>
+            <strong>${installedWatchTitle(watch)}</strong>
+            ${installedWatchLabel(watch) && installedWatchRequest(watch)
+              ? html`<span class="watch-row-request">${installedWatchRequest(watch)}</span>`
+              : null}
             <span>${firings === 1 ? t("content.watches.installed.firingOne", { name: watch.name, count: firings }) : t("content.watches.installed.firingMany", { name: watch.name, count: firings })}</span>
             <span class="watch-row-indicators">
               <span class="watch-indicator"><${CallerMark}
@@ -531,7 +535,10 @@ export function InstalledWatchDetail({
   return html`<div class="privacy-conversation-detail privacy-subscription-detail">
     <header class="privacy-detail-header watch-detail-header">
       <div>
-        <h1>${installedWatchSummary(watch)}</h1>
+        <h1>${installedWatchTitle(watch)}</h1>
+        ${installedWatchLabel(watch) && installedWatchRequest(watch)
+          ? html`<p class="watch-detail-request">${installedWatchRequest(watch)}</p>`
+          : null}
         <div class="watch-detail-meta">
           <span class="watch-detail-caller"><${CallerMark} caller=${{ externalAgent: disclosure?.externalAgent ?? {} }} size=${14} />${watchAskedBy(watch)}</span>
           ${route ? html`<span class=${`watch-route-state ${route.tone}`}>${route.label}</span>` : html`<span>${watchDeliveryLabel(watch)}</span>`}
@@ -917,7 +924,7 @@ export function InstalledWatchRoute({ watch, tab = "activity", seq = null }) {
   const selectTab = (next) => navigate(watchPageHref(watchId, next));
 
   return html`<div class="privacy-view">
-    <${WatchBreadcrumbs} trail=${[{ label: installedWatchSummary(currentWatch) }]} />
+    <${WatchBreadcrumbs} trail=${[{ label: installedWatchTitle(currentWatch) }]} />
     <${InstalledWatchDetail}
       tab=${tab}
       seq=${seq}

@@ -14,6 +14,7 @@ import {
 } from "../subscriptions/watch-instructions.js";
 import { WATCH_FIRED_EVENT } from "./events/protocol.js";
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { WatchRoute } from "../subscriptions/watch-route.js";
 import type {
   ConnectionWatchReport,
   ConnectionWatchStart,
@@ -48,14 +49,15 @@ const WATCHES_FOLLOW_GENERIC =
   "Compiling a condition into a watch runs a model and usually takes one to several minutes, so create_watch usually answers within a few seconds with status compiling and the watch's watchId. " +
   "Do not call create_watch again for it, and never resubmit the condition in other words: that does not start it sooner. " +
   "Check it with get_watch about once a minute until its status is no longer compiling. It may then wait for the user's approval in Omnesis (status pending_approval) before it becomes active, or be refused, with the reason in refusedReason. " +
-  "While one of your watches is compiling, create_watch answers with that watch instead of starting another: create the next one once it has finished compiling, or delete the compiling one first if it is not what the user wants. ";
+  "You can create several different watches one after another without waiting: each compiles on its own, and when Omnesis is already compiling several, a new one waits its turn (queuedAhead says how many wait ahead of it) and starts by itself. ";
 
 /**
  * How a session of the Omnesis Claude Code plugin follows a new watch: the
  * plugin follows compilation and approval itself and wakes the session.
  */
 const WATCHES_FOLLOW_PLUGIN =
-  "The watch may need the user's approval in Omnesis before it starts. Do not poll tools or ask the user to tell you when they approved it: the plugin follows its lifecycle. A fallback zero-token Monitor may run `omnesis watches wait <id> --until live --timeout 30m`. ";
+  "You can create several different watches one after another without waiting: each compiles on its own, and when Omnesis is already compiling several, a new one waits its turn and starts by itself. " +
+  "The watch may need the user's approval in Omnesis before it starts. Do not poll tools or ask the user to tell you when they approved it: the plugin follows its lifecycle. ";
 
 const WATCHES_SUBSCRIBE =
   "Subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method, which registers a webhook), or hold an MCP events/stream open for it; when a watch fires, Omnesis sends that event, carrying the watchId and firingId. ";
@@ -200,7 +202,15 @@ const routeSchema = z.discriminatedUnion("kind", [
     suspended: z.boolean(),
   }),
   z.object({ kind: z.literal("webhook"), host: z.string(), suspended: z.boolean() }),
-  z.object({ kind: z.literal("stream"), open: z.boolean() }),
+  z.object({
+    kind: z.literal("stream"),
+    open: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a stream that receives the watch is open now. Absent for the Omnesis plugin, which opens one in the session that created each watch.",
+      ),
+  }),
   z.object({ kind: z.literal("hook"), host: z.string(), suspended: z.boolean() }),
   z.object({ kind: z.literal("none") }),
   z
@@ -248,6 +258,14 @@ const watchViewSchema = z.object({
     .string()
     .optional()
     .describe("Read the refusal's explanation with get_answer_status and this taskId."),
+  queuedAhead: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe(
+      "While it is compiling but waits for a free compile slot: how many other requests wait ahead of it. It starts by itself.",
+    ),
   createdAt: z.string(),
   lastFiredAt: z.string().nullable(),
   firingCount: z.number().int().nonnegative(),
@@ -282,12 +300,6 @@ const watchViewSchema = z.object({
 const createWatchOutputSchema = watchViewSchema.partial().extend({
   status: watchViewSchema.shape.status,
   requestId: z.string().optional(),
-  alreadyCompiling: z
-    .boolean()
-    .optional()
-    .describe(
-      "true when this answers with an earlier watch of yours still compiling instead of starting a new one.",
-    ),
   next: z
     .string()
     .optional()
@@ -350,7 +362,7 @@ function describe(view: z.infer<typeof watchViewSchema>): string {
     const explained = view.refusalAnswerTaskId
       ? ` Read its explanation with get_answer_status taskId=${view.refusalAnswerTaskId}.`
       : "";
-    return `Watch ${view.watchId} (${name}) is ${statusText(view)}.${reason}${explained}`;
+    return `Watch ${view.watchId} (${name}) is ${statusText(view)}.${queuedText(view.queuedAhead)}${reason}${explained}`;
   }
   const task =
     view.deliverTo && !view.deliverTo.confirmed
@@ -362,8 +374,41 @@ function describe(view: z.infer<typeof watchViewSchema>): string {
   const route =
     view.route.kind === "pending"
       ? "Where its firings go is decided once it has compiled."
-      : describeWatchRoute(view.route);
+      : routeSentence(view.route);
   return `Watch ${view.watchId} (${name}) is ${statusText(view)}. ${route}${task}${change}`;
+}
+
+type RouteView = z.infer<typeof routeSchema>;
+
+/** A route as one sentence; a stream route without `open` is the plugin's per-session stream. */
+function routeSentence(route: Exclude<RouteView, { kind: "pending" }>): string {
+  if (route.kind === "stream" && route.open === undefined) {
+    return "Firings go to the push stream the Omnesis plugin holds for the session that created the watch; a firing waits while that session is not connected.";
+  }
+  return describeWatchRoute(route as WatchRoute);
+}
+
+/**
+ * A watch as this client is told about it. The Omnesis plugin opens a push
+ * stream per watch in the session that created it, so whether such a stream
+ * is open says nothing about the session asking — a watch made in an earlier
+ * session shows its stream closed although this session's watches reach it.
+ * The plugin is therefore not told whether a stream is open.
+ */
+function forClient(
+  view: z.infer<typeof watchViewSchema>,
+  plugin: boolean,
+): z.infer<typeof watchViewSchema> {
+  if (!plugin || view.route.kind !== "stream") return view;
+  return { ...view, route: { kind: "stream" } };
+}
+
+/** What a compiling request waiting for a slot is told; empty for one that is not waiting. */
+function queuedText(ahead: number | undefined): string {
+  if (ahead === undefined) return "";
+  return ahead === 0
+    ? " It is queued: it starts as soon as one of the compiles already running finishes."
+    : ` It is queued, ${ahead} ahead of it; it starts by itself when its turn comes.`;
 }
 
 function statusText(view: Pick<ConnectionWatchReport, "status"> & { deniedBy?: string }): string {
@@ -438,19 +483,17 @@ function compilingNext(
   started: Extract<ConnectionWatchStart, { status: "compiling" }>,
   plugin: boolean,
 ): string {
+  const queued = queuedText(started.queuedAhead).trim();
   if (plugin) {
-    return started.alreadyCompiling
-      ? "A watch from this connection is still compiling, so no new watch was started; the plugin follows it. Create the next watch once it has finished compiling, or delete this one with delete_watch first if it is not what the user wants."
-      : "The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.";
+    return `${queued ? `${queued} ` : ""}The plugin follows compilation and approval automatically; do not poll or ask the user to report approval. You may create other watches meanwhile.`;
   }
   const follow =
     `Check it with get_watch (watchId ${started.watchId}) about once a minute until its status is no longer compiling; ` +
     "it may then wait for the user's approval in Omnesis (pending_approval) before it becomes active, or be refused with a reason.";
-  return started.alreadyCompiling
-    ? `A watch from this connection is still compiling (requestId ${started.requestId}), so no new watch was started. Compiling usually takes one to several minutes. ${follow} ` +
-        "If you want a different watch, create it once this one has finished compiling, or delete this one with delete_watch first if it is not what the user wants."
-    : `Compiling runs a model and usually takes one to several minutes. Do not call create_watch again for it, and never with the condition in other words. ${follow} ` +
-        `If you must retry this same request, reuse requestId ${started.requestId}.`;
+  return (
+    `${queued ? `${queued} ` : ""}Compiling runs a model and usually takes one to several minutes. Do not call create_watch again for it, and never with the condition in other words. ${follow} ` +
+    `If you must retry this same request, reuse requestId ${started.requestId}. You may create other, different watches meanwhile.`
+  );
 }
 
 function describeCompiling(
@@ -514,7 +557,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
         (plugin
           ? "The Omnesis plugin follows compilation and approval for you. "
           : "Then check it with get_watch about once a minute until it is no longer compiling; do not call create_watch again for it, and never reword the condition to retry. ") +
-        "While one of your watches is compiling, create_watch answers with that watch (alreadyCompiling) instead of starting another. " +
+        "Several different watches may compile at once; beyond what Omnesis compiles together, a new one waits its turn (queuedAhead) and starts by itself. " +
         "The watch may wait for the user's approval in Omnesis. To be woken when it fires, subscribe to the omnesis.watch.fired event through your client's event subscription (the MCP events/subscribe method), or hold an MCP events/stream open for it.",
       inputSchema: createWatchInputSchema,
       outputSchema: createWatchOutputSchema,
@@ -553,7 +596,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
               status: "compiling" as const,
               requestId: started.requestId,
               watchId: started.watchId,
-              ...(started.alreadyCompiling ? { alreadyCompiling: true } : {}),
+              ...(started.queuedAhead === undefined ? {} : { queuedAhead: started.queuedAhead }),
               next: compilingNext(started, plugin),
             },
           };
@@ -564,8 +607,8 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
         const forPlugin =
           parsed.route.kind === "none" && parsed.deliverTo === null && client.issueTicket;
         const watch = forPlugin
-          ? { ...parsed, route: { kind: "stream" as const, open: false } }
-          : parsed;
+          ? { ...parsed, route: { kind: "stream" as const } }
+          : forClient(parsed, plugin);
         return {
           content: [
             {
@@ -642,7 +685,9 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     },
     async () => {
       try {
-        const watches = (await client.list()).map((watch) => watchViewSchema.parse(watch));
+        const watches = (await client.list()).map((watch) =>
+          forClient(watchViewSchema.parse(watch), plugin),
+        );
         const text =
           watches.length === 0
             ? "This connection has no watches."
@@ -667,7 +712,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
     },
     async ({ watchId: id }) => {
       try {
-        const view = watchViewSchema.parse(await client.get(id));
+        const view = forClient(watchViewSchema.parse(await client.get(id)), plugin);
         return {
           content: [{ type: "text" as const, text: describe(view) }],
           structuredContent: view,
@@ -724,7 +769,7 @@ export function registerWatchMcpTools(server: McpServer, client: McpWatchClient)
         }
         if (paused !== undefined) view = await client.setPaused(id, paused);
         if (view === null) throw new McpWatchToolError("Pass paused, instructions or prefer.");
-        const parsed = watchViewSchema.parse(view);
+        const parsed = forClient(watchViewSchema.parse(view), plugin);
         return {
           content: [{ type: "text" as const, text: describe(parsed) }],
           structuredContent: parsed,

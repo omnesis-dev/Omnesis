@@ -364,6 +364,12 @@ export interface CompilePortDeps {
    * that answer is a fact somebody chose rather than a wire nobody ran.
    */
   readonly record: () => WatchCompileRecorder | null;
+  /**
+   * The model assignment that compiles, as `backend/model`, for the compile's
+   * live view and stored transcript to name. Read when a compile starts; when
+   * absent or null they name the model the compile ran on instead.
+   */
+  readonly modelLabel?: () => string | null;
 }
 
 /**
@@ -426,9 +432,10 @@ export function createCompilePort(
         ? `compiling ${sessionId} with ${looking.toolNames.length} read tool(s)`
         : `compiling ${sessionId} from a single prompt — no chat runtime to look things up with`,
     );
-    observe?.begin(recording?.runId ?? null);
     const model = looking?.model ?? chatModel(backend!, sessionId, record);
-    recording?.begins(looking ? "session" : "single-shot", model.name);
+    const label = deps.modelLabel?.() ?? model.name;
+    observe?.begin(recording?.runId ?? null, label);
+    recording?.begins(looking ? "session" : "single-shot", model.name, label);
     let result: Awaited<ReturnType<typeof compile>>;
     try {
       result = await compile(
