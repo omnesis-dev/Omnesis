@@ -94,18 +94,21 @@ struct DesktopSettingsView: View {
     }
 }
 
-/// A row of icon-over-label tabs, like the toolbar of a Mac settings window.
+/// A row of icon-over-label tabs, like the toolbar of a Mac settings window: each tab is as wide as
+/// its own icon and label plus the same padding, with one constant gap between tabs.
 struct DesktopSettingsTabBar: View {
+    static let gap: CGFloat = 4
     let tabs: [DesktopSettingsTab]
     let selection: DesktopSettingsTab
     let select: (DesktopSettingsTab) -> Void
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Self.gap) {
             ForEach(tabs) { tab in
                 DesktopSettingsTabButton(tab: tab, selected: tab == selection) { select(tab) }
             }
         }
+        .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Settings sections")
     }
@@ -125,8 +128,8 @@ private struct DesktopSettingsTabButton: View {
                 Text(tab.title).font(DesktopDesignTokens.Typography.caption.weight(.medium)).lineLimit(1)
             }
             .foregroundStyle(selected ? DesktopTheme.accent : DesktopTheme.secondary)
-            .frame(minWidth: 62)
-            .padding(.horizontal, 6).padding(.vertical, 6)
+            .fixedSize()
+            .padding(.horizontal, 10).padding(.vertical, 6)
             .background(
                 selected ? DesktopTheme.selected : hovered ? DesktopTheme.hover : Color.clear,
                 in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium)
