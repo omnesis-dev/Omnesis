@@ -86,6 +86,30 @@ describe("CollectorDescriptorCache", () => {
     cache.close();
   });
 
+  test("a collector's last report outlives its connection, and a newer report replaces it", async () => {
+    const fake = fakeTransport();
+    const cache = cacheOver(fake);
+    expect(cache.lastReported(COLLECTOR)).toBeNull();
+    fake.connect();
+    cache.prefetch(COLLECTOR);
+    fake.asked[0]!.resolve([d("notes-synth")]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    fake.disconnect();
+    expect(await cache.descriptorsFor(COLLECTOR)).toBeNull();
+    expect(cache.lastReported(COLLECTOR)).toEqual([d("notes-synth")]);
+    expect([...cache.allLastReported().keys()]).toEqual([COLLECTOR]);
+
+    fake.connect();
+    cache.prefetch(COLLECTOR);
+    fake.asked[1]!.resolve([d("mail-synth")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cache.lastReported(COLLECTOR)).toEqual([d("mail-synth")]);
+
+    cache.close();
+    expect(cache.lastReported(COLLECTOR)).toBeNull();
+  });
+
   test("a request with no entry asks once and waits for an answer inside the first-answer window", async () => {
     const fake = fakeTransport();
     const cache = cacheOver(fake);

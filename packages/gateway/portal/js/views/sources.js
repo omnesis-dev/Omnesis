@@ -57,7 +57,12 @@ import { navigate } from "../lib/router.js";
 import { ADD_SOURCE_PATH } from "./add-source.js";
 import { ExtensionPromoCard, shouldShowExtensionPromo } from "../components/extension-promo.js";
 import { IosPromoCard } from "../components/ios-promo.js";
-import { SourceSettingsModal, sourceSettingsSections } from "../components/source-settings.js";
+import {
+  SourceSettingsModal,
+  sourceHasSettingsDialog,
+  sourceSettingsSections,
+} from "../components/source-settings.js";
+import { isBrowserCaptureDescriptor } from "../components/browser-capture-settings.js";
 import { AndroidPromoCard } from "../components/android-promo.js";
 import { shouldShowMobilePromos } from "../components/mobile-promo.js";
 import { AgentPromoCard, useAgentPromoVisible } from "../components/agent-promo.js";
@@ -674,8 +679,12 @@ export function SourcesView({ demo = false } = {}) {
       // generic noun.
       const primaryCountByType = {};
       const descriptorUnitByType = {};
+      // The type capturing browsers write to, whose settings dialog also
+      // carries their shared capture settings.
+      const browserCaptureTypes = new Set();
       for (const d of descriptorsRes.items || []) {
         if (d.historyImport) importSpecs[d.id] = d.historyImport;
+        if (isBrowserCaptureDescriptor(d)) browserCaptureTypes.add(d.id);
         if (d.primaryCount) primaryCountByType[d.id] = d.primaryCount;
         if (d.unitName) descriptorUnitByType[d.id] = d.unitName;
       }
@@ -714,6 +723,10 @@ export function SourcesView({ demo = false } = {}) {
           pushBased: !!r.pushBased,
           // The modes a resync of the whole source offers; absent, both.
           resyncModes: Array.isArray(r.resyncModes) ? r.resyncModes : undefined,
+          // Whether the source has a setting to show; a gateway that does
+          // not say leaves it absent, which reads as yes.
+          hasSettings: typeof r.hasSettings === "boolean" ? r.hasSettings : undefined,
+          browserCapture: browserCaptureTypes.has(r.type),
           registered: true,
           discoveredOnly: false,
           syncStatus: null,
@@ -997,7 +1010,7 @@ export function SourcesView({ demo = false } = {}) {
 
   function renderSourceRow(s, { grouped = false, label = sourceLabel(s.id) } = {}) {
     const importSpec = importSpecByType[s.type];
-    const hasSettings = !s.internal && !s.archived;
+    const hasSettings = sourceHasSettingsDialog(s);
     return html`
       <${SourceRow}
         key=${s.id}

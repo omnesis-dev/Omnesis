@@ -58,6 +58,13 @@ data class SourceSettingField(
     val min: Double? = null,
     val max: Double? = null,
     val integer: Boolean = false,
+    /** A regular expression a text value must match, and the words to show when it does not. */
+    val pattern: String? = null,
+    val patternHint: String? = null,
+    /** The most characters a text value may hold. */
+    val maxLength: Int? = null,
+    /** `bytes` for a number that counts bytes; absent from older gateways. */
+    val unit: String? = null,
     /** `source` for a setting the source declares, `omnesis` for one every source has. */
     val owner: String = "source",
     /** `fixed`, `unknown-kind` or `unavailable` when the setting cannot be changed here. */
@@ -99,7 +106,11 @@ data class SourceSettingsChange(
     val deviceId: String? = null,
     val set: Map<String, JsonElement>? = null,
     val unset: List<String>? = null,
-    /** Read the source again, in place, once the change is saved. */
+    /**
+     * Read the source again, in place, once the change is saved. A request that changes only one
+     * device's own settings reads that device's copy again; any other request, including one that
+     * carries nothing but this flag, reads the whole source again.
+     */
     val resync: Boolean? = null,
 )
 
@@ -108,5 +119,17 @@ data class SourceSettingsChangeResult(
     val settings: SourceSettingsView,
     /** Settings this change touched whose new value only reaches items already collected through a resync. */
     val resyncSuggested: List<String> = emptyList(),
+    /** A device hosting the source started reading it again. */
     val resyncStarted: Boolean = false,
+    /**
+     * The resync asked for is set, but no device that hosts the source is connected to start it;
+     * the next one to connect does. False from a gateway that predates it.
+     */
+    val resyncPending: Boolean = false,
+    /** The values were saved but the resync asked for was refused. Null when none was. */
+    val resyncRefused: SettingsResyncRefusal? = null,
 )
+
+/** Why a resync asked for alongside a saved change did not happen. */
+@Serializable
+data class SettingsResyncRefusal(val code: String = "", val message: String = "")

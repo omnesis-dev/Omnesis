@@ -7,23 +7,42 @@
 // settings: the ones the source declares, the ones Omnesis gives every
 // source, and each hosting device's own. The view says what each setting is,
 // where its value comes from and what changing it does, so nothing here knows
-// any source by name. The Web Pages source also has the capture settings
-// every paired browser shares.
+// any source by name. The source capturing browsers write to also has the
+// capture settings every paired browser shares.
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { getSourceSettings, patchSourceSettings } from "../api.js";
 import { Modal } from "./modal.js";
 import { BrowserCaptureSettings, isWebCaptureSource } from "./browser-capture-settings.js";
-import { SettingField, settingDraftIsEmpty, settingValueProblem } from "./setting-field.js";
+import { SettingField, settingDraftChanges, settingDraftIsEmpty, settingValueProblem } from "./setting-field.js";
 import { t } from "../lib/i18n.js";
 
-/** The settings sections `source` has, in the order they show. */
+/**
+ * The settings sections `source`, a Sources row, has, in the order they
+ * show. A source the gateway says has no setting of its own shows none of
+ * them, a gateway that does not say shows them.
+ */
 export function sourceSettingsSections(source) {
   const sections = [];
   if (isWebCaptureSource(source)) sections.push("browser-capture");
-  sections.push("settings");
+  if (source?.hasSettings !== false) sections.push("settings");
   return sections;
+}
+
+/** Whether a Sources row offers a Settings dialog at all. */
+export function sourceHasSettingsDialog(source) {
+  if (!source || source.internal || source.archived) return false;
+  return sourceSettingsSections(source).length > 0;
+}
+
+/**
+ * Whether `source` can be read again: a source whose data is only ever
+ * pushed to the gateway offers no resync modes. A row from a gateway that
+ * does not say can.
+ */
+export function sourceCanResync(source) {
+  return !Array.isArray(source?.resyncModes) || source.resyncModes.length > 0;
 }
 
 /**
@@ -72,7 +91,8 @@ export function settingGroups(view, showAdvanced) {
 /**
  * The changes `drafts` holds, one request per scope: the source's shared
  * settings, then each device's own. A draft is `{ value }` to set or
- * `{ unset: true }` to clear.
+ * `{ unset: true }` to clear; an emptied field with nothing to clear,
+ * `{ empty: true }`, changes nothing.
  */
 export function settingChanges(drafts) {
   const changes = [];
@@ -80,6 +100,7 @@ export function settingChanges(drafts) {
     const set = {};
     const unset = [];
     for (const [name, draft] of Object.entries(entries)) {
+      if (!settingDraftChanges(draft)) continue;
       if (draft.unset) unset.push(name);
       else set[name] = draft.value;
     }
@@ -95,6 +116,40 @@ export function settingChanges(drafts) {
 }
 
 /**
+ * The requests a save sends. Without a resync, one per change. With one, a
+ * single change carries it; several are saved first and the resync asked
+ * for last, alone and for no device, so every copy of the source the
+ * changes reach is read again rather than only the last device's.
+ */
+export function settingSaveRequests(changes, resync) {
+  if (!resync || changes.length === 0) return changes;
+  if (changes.length === 1) return [{ ...changes[0], resync: true }];
+  return [...changes, { resync: true }];
+}
+
+/**
+ * What to say once every request of a save went through. `outcome` gathers
+ * the gateway's answers: whether a resync started, is waiting for a device
+ * to connect, or was refused, and which settings would need one. The values
+ * are saved in every case; a resync that did not start is a notice, not a
+ * failure.
+ */
+export function savedMessage(outcome, labelOf, canResync) {
+  if (outcome.resyncRefused) {
+    return t("sources.settings.savedResyncRefused", { reason: outcome.resyncRefused.message });
+  }
+  if (outcome.resyncStarted) return t("sources.settings.savedResyncStarted");
+  if (outcome.resyncPending) return t("sources.settings.savedResyncPending");
+  if (outcome.suggested.length > 0) {
+    const names = outcome.suggested.map(labelOf).join(", ");
+    return canResync
+      ? t("sources.settings.savedResyncSuggested", { names })
+      : t("sources.settings.savedNewItemsOnly", { names });
+  }
+  return t("sources.settings.saved");
+}
+
+/**
  * What is wrong with each drafted value, by scope then setting name: the
  * checks a setting's declaration allows here. A device's own checks, such as
  * whether a folder exists, are made when the change is saved.
@@ -105,7 +160,8 @@ export function settingDraftProblems(view, drafts) {
   for (const [scope, entries] of Object.entries(drafts ?? {})) {
     for (const [name, draft] of Object.entries(entries)) {
       const field = byName.get(name);
-      const problem = field && !draft.unset ? settingValueProblem(field, draft.value) : null;
+      const problem =
+        field && settingDraftChanges(draft) && !draft.unset ? settingValueProblem(field, draft.value) : null;
       if (problem) (problems[scope] ??= {})[name] = problem;
     }
   }
@@ -117,15 +173,20 @@ export function resyncSettingLabels(view, drafts) {
   const byName = new Map((view?.fields ?? []).map((field) => [field.name, field]));
   const labels = new Set();
   for (const entries of Object.values(drafts ?? {})) {
-    for (const name of Object.keys(entries)) {
+    for (const [name, draft] of Object.entries(entries)) {
       const field = byName.get(name);
-      if (field?.change === "resync") labels.add(field.label);
+      if (settingDraftChanges(draft) && field?.change === "resync") labels.add(field.label);
     }
   }
   return [...labels];
 }
 
-function SourceSettingsEditor({ sourceId }) {
+/**
+ * The editor. `canResync` says whether the source can be read again, so a
+ * save never offers one it cannot make; `unsavedRef.current` is kept true
+ * while an edit is not saved, for the dialog to ask before closing.
+ */
+function SourceSettingsEditor({ sourceId, canResync, unsavedRef }) {
   const [view, setView] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [drafts, setDrafts] = useState({});
@@ -143,6 +204,9 @@ function SourceSettingsEditor({ sourceId }) {
     };
   }, [sourceId]);
 
+  const changes = settingChanges(drafts);
+  if (unsavedRef) unsavedRef.current = changes.length > 0;
+
   if (loadError) {
     return html`<p class="source-setting-banner error" role="alert">${t("sources.settings.loadFailed", { error: loadError })}</p>`;
   }
@@ -155,7 +219,6 @@ function SourceSettingsEditor({ sourceId }) {
     Object.keys(entries).some((name) => advancedNames.has(name)),
   );
   const { groups, hidden } = settingGroups(view, showAdvanced || advancedDrafted);
-  const changes = settingChanges(drafts);
   const resyncLabels = resyncSettingLabels(view, drafts);
   const problems = settingDraftProblems(view, drafts);
   const invalid = Object.keys(problems).length > 0;
@@ -174,45 +237,53 @@ function SourceSettingsEditor({ sourceId }) {
     setSaving(true);
     setBanner(null);
     let current = view;
-    const suggested = new Set();
-    let resyncStarted = false;
+    const outcome = { suggested: new Set(), resyncStarted: false, resyncPending: false, resyncRefused: null };
+    const requests = settingSaveRequests(changes, resync);
     try {
-      for (let i = 0; i < changes.length; i += 1) {
-        const last = i === changes.length - 1;
-        const res = await patchSourceSettings(sourceId, {
-          revision: current.revision,
-          ...changes[i],
-          ...(resync && last ? { resync: true } : {}),
-        });
+      for (const request of requests) {
+        const resyncOnly = request.set === undefined && request.unset === undefined;
+        const res = await patchSourceSettings(
+          sourceId,
+          resyncOnly ? request : { revision: current.revision, ...request },
+        );
         if (!res.ok) {
+          setView(current);
+          if (resyncOnly) {
+            // Every value is saved by now; only the resync was refused.
+            outcome.resyncRefused = { message: res.body?.error || `HTTP ${res.status}` };
+            break;
+          }
           if (res.body?.code === "SETTINGS_CHANGED") {
             setView(await getSourceSettings(sourceId));
             setBanner({ kind: "error", text: t("sources.settings.changedElsewhere") });
           } else {
-            setView(current);
             setBanner({ kind: "error", text: res.body?.error || `HTTP ${res.status}` });
           }
           return;
         }
-        current = res.body.settings;
-        for (const name of res.body.resyncSuggested ?? []) suggested.add(name);
-        resyncStarted = resyncStarted || res.body.resyncStarted === true;
+        current = res.body.settings ?? current;
+        for (const name of res.body.resyncSuggested ?? []) outcome.suggested.add(name);
+        outcome.resyncStarted ||= res.body.resyncStarted === true;
+        outcome.resyncPending ||= res.body.resyncPending === true;
+        if (res.body.resyncRefused) outcome.resyncRefused = res.body.resyncRefused;
         // What is saved leaves the drafts, so a refusal further on only
         // keeps the edits that did not go through.
-        const saved = changes[i].deviceId ?? "shared";
-        setDrafts((all) => ({ ...all, [saved]: {} }));
+        if (!resyncOnly) {
+          const saved = request.deviceId ?? "shared";
+          setDrafts((all) => ({ ...all, [saved]: {} }));
+        }
       }
       setView(current);
+      // Emptied fields that changed nothing go too, once all is saved.
+      setDrafts({});
       const byName = new Map(current.fields.map((field) => [field.name, field.label]));
       setBanner({
         kind: "info",
-        text: resyncStarted
-          ? t("sources.settings.savedResyncStarted")
-          : suggested.size > 0
-            ? t("sources.settings.savedResyncSuggested", {
-                names: [...suggested].map((name) => byName.get(name) ?? name).join(", "),
-              })
-            : t("sources.settings.saved"),
+        text: savedMessage(
+          { ...outcome, suggested: [...outcome.suggested] },
+          (name) => byName.get(name) ?? name,
+          canResync,
+        ),
       });
     } catch (e) {
       setBanner({ kind: "error", text: String(e?.message || e) });
@@ -221,13 +292,21 @@ function SourceSettingsEditor({ sourceId }) {
     }
   }
 
+  // Nothing has ever described the source: even Omnesis settings cannot be
+  // told apart from ones that do nothing for it, so none is offered.
+  const undescribed = view.fields.some(
+    (field) => field.owner === "omnesis" && field.readOnly === "unavailable",
+  );
+
   return html`
     <div class="source-settings-editor">
       ${view.providerSettings === "legacy" &&
       html`<p class="settings-note">${t("sources.settings.legacyNote")}</p>`}
       ${view.providerSettings === "unavailable" &&
-      html`<p class="settings-note">${t("sources.settings.unavailableNote")}</p>`}
-      ${groups.length === 0 && html`<p class="settings-note">${t("sources.settings.empty")}</p>`}
+      html`<p class="settings-note">
+        ${t(undescribed ? "sources.settings.undescribedNote" : "sources.settings.unavailableNote")}
+      </p>`}
+      ${groups.length === 0 && hidden === 0 && html`<p class="settings-note">${t("sources.settings.empty")}</p>`}
       ${groups.map(
         (group) => html`
           <section class="settings-section" key=${group.key}>
@@ -268,6 +347,7 @@ function SourceSettingsEditor({ sourceId }) {
       ${changes.length > 0 &&
       html`<div class="settings-savebar">
         ${resyncLabels.length > 0 &&
+        canResync &&
         html`<p class="settings-savebar-hint">
           ${t("sources.settings.saveResyncHint", { names: resyncLabels.join(", ") })}
         </p>`}
@@ -276,6 +356,7 @@ function SourceSettingsEditor({ sourceId }) {
             ${t("sources.settings.discard")}
           </button>
           ${resyncLabels.length > 0 &&
+          canResync &&
           html`<button type="button" class="btn-secondary" disabled=${saving || invalid} onClick=${() => save(true)}>
             ${t("sources.settings.saveAndResync")}
           </button>`}
@@ -288,13 +369,26 @@ function SourceSettingsEditor({ sourceId }) {
   `;
 }
 
-/** The settings dialog of `source`, showing the sections `sections` names. */
+/**
+ * The settings dialog of `source`, showing the sections `sections` names.
+ * Closing it with an edit not yet saved asks first.
+ */
 export function SourceSettingsModal({ source, label, sections, onClose }) {
+  const unsavedRef = useRef(false);
+  function close() {
+    if (unsavedRef.current && !window.confirm(t("sources.settings.discardConfirm"))) return;
+    onClose?.();
+  }
   return html`
-    <${Modal} open=${true} onClose=${onClose} title=${t("sources.settings.modalTitle", { label })} size="md">
+    <${Modal} open=${true} onClose=${close} title=${t("sources.settings.modalTitle", { label })} size="md">
       <div class="source-settings">
         ${sections.includes("browser-capture") && html`<${BrowserCaptureSettings} />`}
-        ${sections.includes("settings") && html`<${SourceSettingsEditor} sourceId=${source.id} />`}
+        ${sections.includes("settings") &&
+        html`<${SourceSettingsEditor}
+          sourceId=${source.id}
+          canResync=${sourceCanResync(source)}
+          unsavedRef=${unsavedRef}
+        />`}
       </div>
     </${Modal}>
   `;

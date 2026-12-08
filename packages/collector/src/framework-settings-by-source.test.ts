@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Which of Omnesis's own settings every source this collector can host is
+ * offered, as an operator would see them in its settings.
+ *
+ * The table is written out on purpose. A source that gains or loses a
+ * setting — because it starts reading attachments, is pushed rather than
+ * synced, or stops being aged out — changes this test, and whoever makes the
+ * change has to say that the editor's new list is right. A source added
+ * without an entry fails here until someone does.
+ */
+
+import { describe, expect, test } from "vitest";
+import { frameworkSettingsFor, isDrivenByHost, serializeDescriptor } from "@omnesis/source-sdk";
+import { allDefinitions, extractDescriptors } from "./source-descriptors.js";
+
+const SCHEDULED = ["syncInterval", "maxAge"];
+const ATTACHMENTS = [
+  "extractAttachments",
+  "attachmentTypes",
+  "attachmentMaxSizeBytes",
+  "attachmentMaxTextLength",
+];
+
+const EXPECTED: Record<string, string[]> = {
+  antigravity: SCHEDULED,
+  "apple-calendar": SCHEDULED,
+  "apple-call-log": SCHEDULED,
+  "apple-contacts": ["syncInterval"],
+  "apple-imessage": [
+    "syncInterval",
+    "maxAge",
+    "extractAttachments",
+    "documentPreviews",
+    "attachmentTypes",
+    "attachmentMaxSizeBytes",
+    "attachmentMaxTextLength",
+  ],
+  "apple-notes": SCHEDULED,
+  "apple-reminders": SCHEDULED,
+  "apple-voicemail": SCHEDULED,
+  "browser-history": SCHEDULED,
+  "chrome-bookmarks": SCHEDULED,
+  "claude-code": SCHEDULED,
+  codex: SCHEDULED,
+  coinbase: SCHEDULED,
+  discord: SCHEDULED,
+  "enable-banking-accounts": SCHEDULED,
+  github: SCHEDULED,
+  "github-commits": SCHEDULED,
+  gmail: [...SCHEDULED, ...ATTACHMENTS],
+  "google-calendar": SCHEDULED,
+  "google-contacts": ["syncInterval"],
+  "google-drive": [...SCHEDULED, ...ATTACHMENTS],
+  "granola-meetings": SCHEDULED,
+  // Pushed to the gateway by the agent harness: nothing to schedule, but
+  // what arrives is still aged out.
+  hermes: ["maxAge"],
+  imap: [...SCHEDULED, ...ATTACHMENTS],
+  immich: SCHEDULED,
+  kondo: SCHEDULED,
+  "local-files": [...SCHEDULED, ...ATTACHMENTS],
+  "lunchflow-accounts": SCHEDULED,
+  maildir: [...SCHEDULED, ...ATTACHMENTS],
+  "notion-databases": SCHEDULED,
+  "notion-pages": SCHEDULED,
+  "obsidian-notes": SCHEDULED,
+  "omatel-calls": SCHEDULED,
+  "omatel-messages": SCHEDULED,
+  onedrive: [...SCHEDULED, ...ATTACHMENTS],
+  openclaw: ["maxAge"],
+  "outlook-calendar": SCHEDULED,
+  "outlook-email": [...SCHEDULED, ...ATTACHMENTS],
+  "paperless-documents": SCHEDULED,
+  pi: SCHEDULED,
+  plaid: SCHEDULED,
+  "plaud-recordings": SCHEDULED,
+  "quo-calls": SCHEDULED,
+  "quo-messages": SCHEDULED,
+  "screen-time": SCHEDULED,
+  slack: SCHEDULED,
+  "slack-session": SCHEDULED,
+  "strava-activities": SCHEDULED,
+  "telegram-messages": [...SCHEDULED, ...ATTACHMENTS],
+  things: SCHEDULED,
+  // Pushed by the browser extension and the Safari extension.
+  web: ["maxAge"],
+  "whatsapp-messages": [...SCHEDULED, ...ATTACHMENTS],
+};
+
+const descriptors = allDefinitions.flatMap(extractDescriptors);
+
+describe("Omnesis's settings for every source", () => {
+  test("every source has an entry, and every entry is a source", () => {
+    expect(descriptors.map((d) => String(d.id)).sort()).toEqual(Object.keys(EXPECTED).sort());
+  });
+
+  test.each(descriptors.map((d) => [String(d.id), d] as const))("%s", (id, descriptor) => {
+    const offered = frameworkSettingsFor(serializeDescriptor(descriptor)).map((s) => s.name);
+    expect(offered).toEqual(EXPECTED[id]);
+    // Each one offered is one the source acts on: the interval only for a
+    // source the collector schedules (the sync engine never arms a timer for
+    // any other), attachment limits only for one that reads attachments,
+    // previews only for one that makes them.
+    expect(offered.includes("syncInterval")).toBe(isDrivenByHost(descriptor));
+    expect(offered.includes("extractAttachments")).toBe(descriptor.readsAttachments === true);
+    expect(offered.includes("documentPreviews")).toBe(descriptor.documentPreviews === true);
+    expect(offered.includes("maxAge")).toBe(descriptor.maxAgeApplies !== false);
+  });
+});

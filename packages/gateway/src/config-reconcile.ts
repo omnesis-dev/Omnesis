@@ -70,8 +70,20 @@ export async function reconcileConfig(
   // that don't belong in the user-facing file).
   let sourcesUpdated = 0;
   const updatedSourceIds: SourceId[] = [];
+  // A row carries only the sync interval set for that source or its type. The
+  // interval set for all sources reaches the collector as its global default,
+  // which ranks below a source's own default interval (`getSyncIntervalMs`);
+  // copying it onto every row would make it outrank that default.
+  const { syncInterval: _globalInterval, ...sharedDefaults } = config.sources?.default ?? {};
+  const withoutGlobalInterval: OmnesisConfig = {
+    ...config,
+    sources: { ...config.sources, default: sharedDefaults },
+  };
   for (const source of sources) {
-    const resolved = resolveSourceSettings(config, source.id as string) as Record<string, unknown>;
+    const resolved = resolveSourceSettings(withoutGlobalInterval, source.id as string) as Record<
+      string,
+      unknown
+    >;
     const memberContract = getSourceMemberConfigContract(db, source.id);
     if (memberContract) {
       const localNames = Object.keys(

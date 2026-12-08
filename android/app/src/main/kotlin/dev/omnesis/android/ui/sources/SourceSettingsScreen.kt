@@ -3,7 +3,7 @@
 
 package dev.omnesis.android.ui.sources
 
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
@@ -50,6 +52,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -64,11 +68,14 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.SettingDraft
 import dev.omnesis.android.transport.SettingGroup
+import dev.omnesis.android.transport.advancedDrafted
 import dev.omnesis.android.transport.canUseInheritedValue
 import dev.omnesis.android.transport.hasChanges
+import dev.omnesis.android.transport.inheritedSwitchValue
 import dev.omnesis.android.transport.isEditableSetting
 import dev.omnesis.android.transport.isThreeWaySwitch
 import dev.omnesis.android.transport.resyncSettingLabels
+import dev.omnesis.android.transport.settingByteSizeHint
 import dev.omnesis.android.transport.settingGroups
 import dev.omnesis.android.transport.shownSettingInput
 import dev.omnesis.android.transport.dto.SettingValue
@@ -83,9 +90,29 @@ fun SourceSettingsScreen(
     vm: SourceSettingsViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val hasDrafts = (state as? Loadable.Content)?.value?.drafts?.hasChanges() == true
+    var confirmingDiscard by remember { mutableStateOf(false) }
+    // Leaving with unsaved edits asks first, from the back gesture and the top bar alike.
+    BackHandler(enabled = hasDrafts) { confirmingDiscard = true }
+    if (confirmingDiscard) {
+        DiscardDialog(
+            onDiscard = {
+                confirmingDiscard = false
+                vm.discard()
+                onBack()
+            },
+            onKeep = { confirmingDiscard = false },
+        )
+    }
     SourceSettingsContent(
         state = state,
-        onBack = onBack,
+        onBack = {
+            if (hasDrafts) {
+                confirmingDiscard = true
+            } else {
+                onBack()
+            }
+        },
         onRetry = vm::load,
         onOpenSettings = onOpenSettings,
         onEdit = vm::edit,
@@ -99,7 +126,7 @@ fun SourceSettingsScreen(
 /**
  * One source's settings, grouped as the portal groups them: the source's own, Omnesis's, then
  * each hosting device's. Edits stay drafts until saved; Save and resync is offered only when
- * an edited setting reaches existing items through a resync.
+ * an edited setting reaches existing items through a resync and the source can be read again.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,6 +143,7 @@ fun SourceSettingsContent(
 ) {
     val c = OmTheme.colors
     val ui = (state as? Loadable.Content)?.value
+    val hasDrafts = ui?.drafts?.hasChanges() == true
     Scaffold(
         containerColor = c.bgPrimary,
         topBar = {
@@ -138,7 +166,7 @@ fun SourceSettingsContent(
             )
         },
         bottomBar = {
-            if (ui != null && ui.drafts.hasChanges()) {
+            if (ui != null && hasDrafts) {
                 SaveBar(ui, onDiscard = onDiscard, onSave = onSave)
             }
         },
@@ -172,7 +200,9 @@ private fun SettingsBody(
     onToggleAdvanced: () -> Unit,
 ) {
     val c = OmTheme.colors
-    val (groups, hidden) = settingGroups(ui.view, ui.showAdvanced)
+    val keepAdvanced = advancedDrafted(ui.view, ui.drafts)
+    val (groups, hidden) = settingGroups(ui.view, ui.showAdvanced || keepAdvanced)
+    val problems = ui.problems
     Column(
         modifier
             .fillMaxWidth()
@@ -184,11 +214,13 @@ private fun SettingsBody(
             "legacy" -> Hint(SourceSettingsCopy.LEGACY_NOTE)
             "unavailable" -> Hint(SourceSettingsCopy.UNAVAILABLE_NOTE)
         }
-        if (groups.isEmpty()) Hint(SourceSettingsCopy.EMPTY)
+        if (groups.isEmpty() && hidden == 0) Hint(SourceSettingsCopy.EMPTY)
         groups.forEach { group ->
-            GroupSection(group, ui, onEdit, onSetDraft)
+            GroupSection(group, ui, problems[group.scope].orEmpty(), onEdit, onSetDraft)
         }
-        if (hidden > 0 || ui.showAdvanced) {
+        // An advanced setting with an unsaved edit stays in view, so the toggle that would hide it
+        // is not offered until the edit goes.
+        if ((hidden > 0 || ui.showAdvanced) && !keepAdvanced) {
             TextButton(onClick = onToggleAdvanced, contentPadding = PaddingValues(0.dp)) {
                 Text(
                     if (ui.showAdvanced) SourceSettingsCopy.HIDE_ADVANCED else SourceSettingsCopy.showAdvanced(hidden),
@@ -206,6 +238,7 @@ private fun SettingsBody(
 private fun GroupSection(
     group: SettingGroup,
     ui: SourceSettingsUi,
+    problems: Map<String, String>,
     onEdit: (String, String, SettingDraft) -> Unit,
     onSetDraft: (String, String, SettingDraft?) -> Unit,
 ) {
@@ -217,7 +250,9 @@ private fun GroupSection(
             SettingFieldRow(
                 field = field,
                 current = group.values[field.name],
+                scope = group.scope,
                 draft = ui.drafts[group.scope]?.get(field.name),
+                problem = problems[field.name],
                 enabled = !ui.saving,
                 onInput = { onEdit(group.scope, field.name, it) },
                 onSetDraft = { onSetDraft(group.scope, field.name, it) },
@@ -226,22 +261,29 @@ private fun GroupSection(
     }
 }
 
-/** One setting: its input by kind, help, where its value comes from and what changing it does. */
+/**
+ * One setting: its input by kind, help, where its value comes from and what changing it does,
+ * and [problem], what is wrong with its unsaved value.
+ */
 @Composable
 private fun SettingFieldRow(
     field: SourceSettingField,
     current: SettingValue?,
+    scope: String,
     draft: SettingDraft?,
+    problem: String?,
     enabled: Boolean,
     onInput: (SettingDraft) -> Unit,
     onSetDraft: (SettingDraft?) -> Unit,
 ) {
     val c = OmTheme.colors
     val editable = isEditableSetting(field)
-    val shown = shownSettingInput(field, current, draft)
+    val shown = shownSettingInput(field, current, scope, draft)
     val twoWaySwitch = editable && field.kind == "boolean" && !isThreeWaySwitch(field)
+    // A text field carries its own label; every other input is labelled above it.
+    val textField = editable && field.kind != "boolean" && field.kind != "select"
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!textField) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 field.label,
                 fontSize = 14.sp,
@@ -254,14 +296,17 @@ private fun SettingFieldRow(
                     checked = (shown as? SettingDraft.Flag)?.on == true,
                     onCheckedChange = { onInput(SettingDraft.Flag(it)) },
                     enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = field.label },
                 )
             }
         }
         when {
             !editable -> Text(SourceSettingsCopy.readOnlyValue(current), fontSize = 14.sp, color = c.textSecondary)
             twoWaySwitch -> Unit
-            else -> SettingInput(field, current, shown, enabled, onInput)
+            else -> SettingInput(field, current, scope, shown, problem != null, enabled, onInput)
         }
+        settingByteSizeHint(field, shown)?.let { Text(it, fontSize = 12.sp, color = c.textSecondary) }
+        problem?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = c.danger) }
         field.help?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = c.textSecondary) }
         val status = when {
             draft == SettingDraft.Unset -> SourceSettingsCopy.WILL_INHERIT
@@ -277,19 +322,13 @@ private fun SettingFieldRow(
         if (editable) {
             val action = when {
                 draft != null -> SourceSettingsCopy.UNDO to { onSetDraft(null) }
-                canUseInheritedValue(field, current) -> SourceSettingsCopy.RESET to { onSetDraft(SettingDraft.Unset) }
+                canUseInheritedValue(field, current, scope) -> SourceSettingsCopy.RESET to { onSetDraft(SettingDraft.Unset) }
                 else -> null
             }
             action?.let { (label, onClick) ->
-                Text(
-                    label,
-                    color = if (enabled) c.accent else c.textMuted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clickable(enabled = enabled, onClick = onClick)
-                        .padding(vertical = 4.dp),
-                )
+                TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(0.dp)) {
+                    Text(label, color = if (enabled) c.accent else c.textMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
     }
@@ -300,13 +339,15 @@ private fun SettingFieldRow(
 private fun SettingInput(
     field: SourceSettingField,
     current: SettingValue?,
+    scope: String,
     shown: SettingDraft,
+    invalid: Boolean,
     enabled: Boolean,
     onInput: (SettingDraft) -> Unit,
 ) {
     if (isThreeWaySwitch(field)) {
         val choices = listOf(
-            SettingDraft.Unset to SourceSettingsCopy.SOURCE_DEFAULT,
+            SettingDraft.Unset to SourceSettingsCopy.unsetChoice(inheritedSwitchValue(current, scope)),
             SettingDraft.Flag(true) to SourceSettingsCopy.ON,
             SettingDraft.Flag(false) to SourceSettingsCopy.OFF,
         )
@@ -348,7 +389,9 @@ private fun SettingInput(
             OutlinedTextField(
                 value = text,
                 onValueChange = { onInput(SettingDraft.Text(it)) },
+                label = { Text(field.label) },
                 placeholder = { Text(placeholder.orEmpty(), fontSize = 14.sp) },
+                isError = invalid,
                 singleLine = !list,
                 minLines = if (list) 3 else 1,
                 enabled = enabled,
@@ -390,7 +433,8 @@ private fun ChoiceDropdown(
 @Composable
 private fun SaveBar(ui: SourceSettingsUi, onDiscard: () -> Unit, onSave: (Boolean) -> Unit) {
     val c = OmTheme.colors
-    val resyncLabels = resyncSettingLabels(ui.view, ui.drafts)
+    val resyncLabels = if (ui.canResync) resyncSettingLabels(ui.view, ui.drafts) else emptyList()
+    val canSave = !ui.saving && !ui.invalid
     Surface(color = c.bgSecondary) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
@@ -403,12 +447,12 @@ private fun SaveBar(ui: SourceSettingsUi, onDiscard: () -> Unit, onSave: (Boolea
                 }
                 Spacer(Modifier.weight(1f))
                 if (resyncLabels.isNotEmpty()) {
-                    OutlinedButton(onClick = { onSave(true) }, enabled = !ui.saving) {
+                    OutlinedButton(onClick = { onSave(true) }, enabled = canSave) {
                         Text(SourceSettingsCopy.SAVE_AND_RESYNC, fontSize = 13.sp)
                     }
                     Spacer(Modifier.width(OmSpacing.sm))
                 }
-                Button(onClick = { onSave(false) }, enabled = !ui.saving) {
+                Button(onClick = { onSave(false) }, enabled = canSave) {
                     Text(if (ui.saving) SourceSettingsCopy.SAVING else SourceSettingsCopy.SAVE, fontSize = 13.sp)
                 }
             }
@@ -420,15 +464,36 @@ private fun SaveBar(ui: SourceSettingsUi, onDiscard: () -> Unit, onSave: (Boolea
 private fun Banner(banner: SettingsBanner) {
     val c = OmTheme.colors
     val tint = if (banner.error) c.danger else c.success
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
-        Icon(
-            if (banner.error) Icons.Filled.Warning else Icons.Outlined.CheckCircle,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(14.dp).padding(top = 1.dp),
-        )
-        Text(banner.text, fontSize = 13.sp, color = tint)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+            Icon(
+                if (banner.error) Icons.Filled.Warning else Icons.Outlined.CheckCircle,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(14.dp).padding(top = 1.dp),
+            )
+            Text(banner.text, fontSize = 13.sp, color = tint)
+        }
+        banner.notice?.let { notice ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+                Icon(Icons.Outlined.Info, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(14.dp).padding(top = 1.dp))
+                Text(notice, fontSize = 13.sp, color = c.textSecondary)
+            }
+        }
     }
+}
+
+@Composable
+private fun DiscardDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
+    val c = OmTheme.colors
+    AlertDialog(
+        onDismissRequest = onKeep,
+        containerColor = c.bgSecondary,
+        title = { Text(SourceSettingsCopy.DISCARD_TITLE, color = c.textPrimary) },
+        text = { Text(SourceSettingsCopy.DISCARD_MESSAGE, color = c.textSecondary) },
+        confirmButton = { TextButton(onClick = onDiscard) { Text(SourceSettingsCopy.DISCARD_CONFIRM, color = c.danger) } },
+        dismissButton = { TextButton(onClick = onKeep) { Text(SourceSettingsCopy.KEEP_EDITING, color = c.accent) } },
+    )
 }
 
 @Composable

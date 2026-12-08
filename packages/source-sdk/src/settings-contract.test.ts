@@ -175,8 +175,34 @@ describe("Omnesis's own settings", () => {
       "attachmentMaxTextLength",
     ]);
     expect(names({ documentPreviews: true })).toContain("documentPreviews");
-    expect(names({ pushBased: true })).toEqual([]);
-    expect(names({ analyticsSchemas: [{ table: "steps" } as never] })).toEqual(["syncInterval"]);
+    // Pushed items still meet the age limit when the gateway receives them.
+    expect(names({ pushBased: true })).toEqual(["maxAge"]);
+    // A source that also fills analytics tables still has items to age out.
+    expect(
+      names({ analyticsSchemas: [{ table: "steps" } as never], readsAttachments: false }),
+    ).toEqual(["syncInterval", "maxAge"]);
+    expect(names({ maxAgeApplies: false, readsAttachments: false })).toEqual(["syncInterval"]);
+    expect(names({ pushBased: true, maxAgeApplies: false })).toEqual([]);
+  });
+
+  test("a source's own interval is the interval's default", () => {
+    const interval = frameworkSettingsFor({ defaultSyncInterval: "12h" }).find(
+      (setting) => setting.name === "syncInterval",
+    );
+    expect(interval).toMatchObject({ default: "12h" });
+    expect(FRAMEWORK_SETTINGS.find((s) => s.name === "syncInterval")).not.toHaveProperty("default");
+  });
+
+  test("a sync interval needs a unit and must be longer than zero", () => {
+    const parser = schemaFromSettingSpecs(
+      FRAMEWORK_SETTINGS.filter((setting) => setting.name === "syncInterval"),
+    );
+    for (const ok of ["30m", "2h", "1d", "0.5h", "45s"]) {
+      expect(parser.parse({ syncInterval: ok }).ok, ok).toBe(true);
+    }
+    for (const bad of ["5", "300000", "0m", "0.0h", "2w", "m"]) {
+      expect(parser.parse({ syncInterval: bad }).ok, bad).toBe(false);
+    }
   });
 
   test("attachment settings are offered only for a source that reads attachments", () => {
@@ -184,8 +210,16 @@ describe("Omnesis's own settings", () => {
       frameworkSettingsFor(subject).map((setting) => setting.name);
     expect(names({ readsAttachments: false })).toEqual(["syncInterval", "maxAge"]);
     expect(names({ readsAttachments: true })).toContain("attachmentTypes");
-    // A descriptor from a collector that predates the flag keeps them.
+    // Declared, it decides whatever else the source is.
+    expect(
+      names({ readsAttachments: true, analyticsSchemas: [{ table: "t" } as never] }),
+    ).toContain("extractAttachments");
+    // A descriptor from a collector that predates the flag keeps them as
+    // they were: for a source synced on a schedule that fills no tables.
     expect(names({})).toContain("extractAttachments");
+    expect(names({ analyticsSchemas: [{ table: "t" } as never] })).not.toContain(
+      "extractAttachments",
+    );
   });
 
   test("parse with the same rules as the configuration file", () => {

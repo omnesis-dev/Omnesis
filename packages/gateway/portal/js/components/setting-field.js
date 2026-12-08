@@ -9,10 +9,44 @@
 import { html } from "htm/preact";
 import { useId } from "preact/hooks";
 import { t } from "../lib/i18n.js";
+import { formatByteSize } from "../lib/locale-format.js";
 
-/** Whether a draft holds no change, so the field shows its saved value. */
+/** Whether there is no draft at all, so the field shows its saved value. */
 export function settingDraftIsEmpty(draft) {
   return draft === undefined || draft === null;
+}
+
+/**
+ * Whether a draft changes what is saved. An emptied field that had no value
+ * of its own is a draft that changes nothing: it keeps the input empty while
+ * the inherited or default value goes on applying.
+ */
+export function settingDraftChanges(draft) {
+  return !settingDraftIsEmpty(draft) && draft.empty !== true;
+}
+
+/**
+ * Whether a number setting counts bytes: its declaration says so with
+ * `unit: "bytes"`, or, from a gateway that sends no unit, its name ends in
+ * "Bytes".
+ */
+export function isByteSetting(field) {
+  if (field?.kind !== "number") return false;
+  if (field.unit !== undefined) return field.unit === "bytes";
+  return /Bytes$/.test(field.name ?? "");
+}
+
+/**
+ * The size a byte setting's input stands for, such as "25 MB": the typed
+ * value, else the default the empty input falls back to. Null for any other
+ * setting, or a value that is not a whole number of bytes.
+ */
+export function settingSizeText(field, value) {
+  if (!isByteSetting(field)) return null;
+  const text = value === undefined || value === null || value === "" ? field.default : value;
+  if (text === undefined || text === null || String(text).trim() === "") return null;
+  const n = Number(text);
+  return Number.isFinite(n) && n >= 0 ? formatByteSize(n) : null;
 }
 
 /** A value as the text an input shows: a list one entry per line. */
@@ -187,8 +221,8 @@ export function SettingInput({ id, field, value, placeholder, disabled, onValue,
         disabled=${disabled}
         onInput=${(e) => onValue(e.currentTarget.value)}
       ></textarea>`;
-    default:
-      return html`<input
+    default: {
+      const input = html`<input
         id=${id}
         type=${field.kind === "secret" ? "password" : field.kind === "number" ? "number" : "text"}
         placeholder=${placeholder ?? ""}
@@ -196,14 +230,18 @@ export function SettingInput({ id, field, value, placeholder, disabled, onValue,
         disabled=${disabled}
         onInput=${(e) => onValue(e.currentTarget.value)}
       />`;
+      const size = settingSizeText(field, value);
+      return size === null ? input : html`${input}<p class="setting-row-size">${size}</p>`;
+    }
   }
 }
 
 /**
  * One setting in a source's settings: its input, where its value comes from,
  * what changing it does, and a way back to the inherited value when it has
- * one of its own. `draft` is the unsaved edit, `{ value }` or `{ unset: true }`;
- * `problem` says what is wrong with it.
+ * one of its own. `draft` is the unsaved edit: `{ value }`, `{ unset: true }`
+ * to clear the source's own value, or `{ empty: true }` for an emptied field
+ * with no value of its own to clear. `problem` says what is wrong with it.
  */
 export function SettingField({ field, current, draft, problem, disabled, onDraft }) {
   const id = useId();
@@ -226,7 +264,9 @@ export function SettingField({ field, current, draft, problem, disabled, onDraft
     ? field.kind === "boolean" && !isThreeWaySwitch(field)
       ? field.default === true
       : ""
-    : draft
+    : draft?.empty
+      ? ""
+      : draft
       ? draft.value
       : saved;
   const placeholder =
@@ -234,15 +274,18 @@ export function SettingField({ field, current, draft, problem, disabled, onDraft
       ? t("sources.settings.secretSet")
       : saved === ""
         ? settingPlaceholder(field)
-        : (field.placeholder ?? "");
+        : draft?.empty
+          ? settingText(current?.value ?? field.default) || settingPlaceholder(field)
+          : (field.placeholder ?? "");
 
   function change(next) {
     // Typing the saved value back is no change. Emptying a field clears the
     // source's own value, so the broader one applies; with no own value
-    // there is nothing to clear. A required field keeps the empty draft,
-    // which the gateway refuses with the reason.
+    // there is nothing to clear, and the input stays empty rather than
+    // refilling with the inherited value mid-edit. A required field keeps the
+    // empty value, which the gateway refuses with the reason.
     if (next === saved && !draft?.unset) onDraft(undefined);
-    else if (next === "" && !field.required) onDraft(own ? { unset: true } : undefined);
+    else if (next === "" && !field.required) onDraft(own ? { unset: true } : { empty: true });
     else onDraft({ value: next });
   }
 
@@ -264,13 +307,14 @@ export function SettingField({ field, current, draft, problem, disabled, onDraft
     : html`<div id=${id} class="setting-row-readonly">${readOnlyText(field, current)}</div>`;
   // A default value says only what changing it does; any other value also
   // says where it comes from.
-  const originText = draft?.unset
-    ? t("sources.settings.willInherit")
-    : draft
-      ? t("sources.settings.unsaved")
-      : origin === "default"
-        ? null
-        : settingOriginText(origin);
+  const originText =
+    draft?.unset || draft?.empty
+      ? t("sources.settings.willInherit")
+      : draft
+        ? t("sources.settings.unsaved")
+        : origin === "default"
+          ? null
+          : settingOriginText(origin);
   const status = html`<p class="setting-row-meta">
     ${originText && html`<span class=${`setting-row-origin${draft || own ? " is-own" : ""}`}>${originText}</span>`}
     <span class="setting-row-effect">${settingChangeText(field)}</span>
@@ -290,7 +334,7 @@ export function SettingField({ field, current, draft, problem, disabled, onDraft
     field=${field}
     control=${control}
     status=${status}
-    changed=${!!draft}
+    changed=${settingDraftChanges(draft)}
     error=${problem}
   />`;
 }

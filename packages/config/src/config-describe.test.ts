@@ -610,7 +610,9 @@ describe("describeConfigSchema", () => {
     const sync = byPath.get("/sources/*/syncInterval")?.unsetDescription;
     const maxAge = byPath.get("/sources/*/maxAge")?.unsetDescription;
 
-    expect(sync).toContain("account setting, source-type setting, sources.default.syncInterval");
+    expect(sync).toContain(
+      "account setting, source-type setting, the source's own default interval, sources.default.syncInterval",
+    );
     expect(sync).toContain("OMNESIS_SYNC_INTERVAL");
     expect(sync).toContain("5 minutes");
     expect(sync).not.toMatch(/inherits sources\.default/i);

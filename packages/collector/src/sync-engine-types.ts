@@ -179,6 +179,11 @@ export interface RegisteredSource {
    * logic on the Mac side.
    */
   pushBased?: boolean;
+  /**
+   * The interval the source's definition syncs at when none is set for it,
+   * its type or every source. See `SourceDescriptor.defaultSyncInterval`.
+   */
+  defaultSyncInterval?: string;
   /** See `SourceDescriptor.contentRetention`. */
   contentRetention?: "complete" | "best-effort";
   /** Source-owned typed document projection contracts forwarded on each page. */

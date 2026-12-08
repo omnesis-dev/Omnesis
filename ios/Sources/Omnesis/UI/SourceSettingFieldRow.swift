@@ -7,13 +7,15 @@ import SwiftUI
 
 /// One setting of a source's settings: its input by kind, its help, where its
 /// value comes from and what changing it does, and a way back to the
-/// inherited value when it has one of its own. `draft` is the unsaved edit.
+/// inherited value when it has one of its own. `draft` is the unsaved edit;
+/// `problem`, what is wrong with it.
 @available(iOS 17.0, *)
 struct SourceSettingFieldRow: View {
     let field: SourceSettingField
     let current: SourceSettingValue?
     let scope: SettingScope
     let draft: SettingDraft?
+    var problem: String?
     let disabled: Bool
     let onDraft: (SettingDraft?) -> Void
 
@@ -37,6 +39,17 @@ struct SourceSettingFieldRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            if let size = Editing.byteSizeHint(field, input: shown) {
+                Text(size)
+                    .scaledFont(size: 12)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.circle.fill")
+                    .scaledFont(size: 12)
+                    .foregroundStyle(Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let help = field.help, !help.isEmpty {
                 Text(help)
                     .scaledFont(size: 12)
@@ -59,7 +72,8 @@ struct SourceSettingFieldRow: View {
     private var input: some View {
         if Editing.isThreeWay(field) {
             Picker(field.label, selection: choiceBinding) {
-                Text(SourceSettingsCopy.sourceDefault).tag(Bool?.none)
+                Text(SourceSettingsCopy.unsetChoice(inherited: Editing.inheritedChoice(current, scope: scope)))
+                    .tag(Bool?.none)
                 Text(SourceSettingsCopy.on).tag(Bool?.some(true))
                 Text(SourceSettingsCopy.off).tag(Bool?.some(false))
             }
@@ -103,6 +117,7 @@ struct SourceSettingFieldRow: View {
                 .autocorrectionDisabled()
                 .frame(minHeight: 72)
                 .disabled(disabled)
+                .accessibilityLabel(field.label)
             if case .text("") = shown {
                 Text(placeholder)
                     .scaledFont(size: 14)
@@ -132,6 +147,7 @@ struct SourceSettingFieldRow: View {
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .disabled(disabled)
+        .accessibilityLabel(field.label)
         .padding(Theme.Spacing.sm)
         .background(Theme.bgSecondary)
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1))
@@ -166,15 +182,15 @@ struct SourceSettingFieldRow: View {
     // MARK: - Bindings
 
     private var shown: SettingInput {
-        Editing.shownInput(field, current: current, draft: draft)
+        Editing.shownInput(field, current: current, scope: scope, draft: draft)
     }
 
     private var placeholder: String {
-        SourceSettingsCopy.placeholder(field, current: current, saved: Editing.savedInput(field, current: current))
+        SourceSettingsCopy.placeholder(field, current: current, saved: Editing.savedInput(field, current: current, scope: scope))
     }
 
     private func set(_ input: SettingInput) {
-        onDraft(Editing.draft(after: input, field: field, current: current, existing: draft))
+        onDraft(Editing.draft(after: input, field: field, current: current, scope: scope, existing: draft))
     }
 
     private var textBinding: Binding<String> {
@@ -198,4 +214,48 @@ struct SourceSettingFieldRow: View {
         )
     }
 }
+
+#if DEBUG
+@available(iOS 17.0, *)
+private struct SourceSettingFieldRowPreview: View {
+    let name: String
+    var draft: SettingDraft?
+    var problem: String?
+
+    var body: some View {
+        let settings = PreviewMocks.sourceSettings
+        if let field = settings.fields.first(where: { $0.name == name }) {
+            SourceSettingFieldRow(
+                field: field,
+                current: settings.shared[name],
+                scope: .shared,
+                draft: draft,
+                problem: problem,
+                disabled: false
+            ) { _ in }
+                .padding()
+                .background(Theme.bgPrimary)
+        }
+    }
+}
+
+@available(iOS 17.0, *)
+#Preview("Setting — inherited switch") {
+    SourceSettingFieldRowPreview(name: "followLinks")
+}
+
+@available(iOS 17.0, *)
+#Preview("Setting — byte count") {
+    SourceSettingFieldRowPreview(name: "attachmentMaxSizeBytes")
+}
+
+@available(iOS 17.0, *)
+#Preview("Setting — invalid value") {
+    SourceSettingFieldRowPreview(
+        name: "attachmentMaxSizeBytes",
+        draft: .edit(.text("0")),
+        problem: SourceSettingsCopy.problemMin("Largest attachment to read (bytes)", 1)
+    )
+}
+#endif
 #endif
