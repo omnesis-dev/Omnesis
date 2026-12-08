@@ -3,10 +3,10 @@
 
 // Load $OMNESIS_CONFIG_DIR/.env into process.env before any env reads.
 import { X509Certificate } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hostname as osHostname } from "node:os";
+import { hostname as osHostname, totalmem } from "node:os";
 import { EventEmitter } from "node:events";
 import {
   startGatewayCloudTunnel,
@@ -162,6 +162,7 @@ import { loadCompletionFromResolved } from "./inference/completion-loader.js";
 import {
   TranscribeService,
   verifyTranscriberAssignment,
+  whisperDepsAvailable,
   withTranscriberReadiness,
 } from "./transcribe/index.js";
 import { TranscriptionVocabularyService } from "./transcribe/vocabulary/service.js";
@@ -341,6 +342,8 @@ import { eventBus } from "./events.js";
 import { runWithPriority } from "./priority.js";
 import { resolveNearDupConfig, subscribeNearDupInbox } from "./near-dupes/index.js";
 import { ModelManager } from "./models/manager.js";
+import { LocalModelSetup } from "./models/local-model-setup.js";
+import { isManagedDesktopRuntime } from "./models/managed-desktop-policy.js";
 import { ClaudeCodeService } from "./models/claude-code-service.js";
 import { CodexRuntimeService } from "./models/codex-runtime-service.js";
 import { AnthropicCatalogService } from "./models/anthropic-catalog-service.js";
@@ -2092,6 +2095,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         lastModelProgressBroadcastAt.delete(event.downloadId);
       }
       wsServer.broadcast(makeEvent(`model.download.${event.kind}`, event));
+      localModelSetup?.onDownloadEvent(event);
 
       // If the model that just finished installing is the currently
       // configured embed model, refresh the cached presence flag and
@@ -2117,9 +2121,51 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       }
     },
   });
+  // The desktop app's library sets up a private model, sized to this
+  // computer, for each kind of work that can run on it and that the owner
+  // never assigned. A failed or interrupted download is retried by the next
+  // pass and resumes from its partial file.
+  const localModelSetup = isManagedDesktopRuntime()
+    ? new LocalModelSetup({
+        assignment: (role) => configStore.get().inference?.assignments?.[role],
+        assignIfUnassigned: async (role, value) => {
+          let saved = false;
+          const res = await configStore.update((current) => {
+            if (current.inference?.assignments?.[role] !== undefined) return current;
+            saved = true;
+            return {
+              ...current,
+              inference: {
+                ...current.inference,
+                assignments: { ...current.inference?.assignments, [role]: value },
+              },
+            };
+          });
+          return res.ok && saved;
+        },
+        resources: () => {
+          const disk = statfsSync(MODELS_DIR);
+          return {
+            totalMemoryBytes: totalmem(),
+            freeDiskBytes: Number(disk.bavail) * Number(disk.bsize),
+            appleSilicon: process.platform === "darwin" && process.arch === "arm64",
+          };
+        },
+        catalog: () => anthropicCatalogService.catalog(),
+        isInstalled: (id) => modelManager.isInstalled(id),
+        isDownloading: (id) => modelManager.isDownloading(id),
+        install: (id) => void modelManager.install(id),
+        runtimeAvailable: async (role) => role !== "transcriber" || whisperDepsAvailable(),
+      })
+    : undefined;
   phase("models");
-  await modelManager.reconcileOnStartup();
+  const resumingModels = localModelSetup?.plannedModelIds() ?? new Set<string>();
+  await modelManager.reconcileOnStartup({ keepPartial: (id) => resumingModels.has(id) });
   complete("models");
+  if (localModelSetup) {
+    void localModelSetup.run();
+    setInterval(() => void localModelSetup.run(), 10 * 60_000).unref();
+  }
   phase("services");
 
   // Per-capability model history for the picker's "Recently used" section.
@@ -3323,6 +3369,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
     getSystemInfo: () => getSystemInfo(MODELS_DIR),
     getInferenceOverview: inferenceOverviewWithRuntimes,
+    getLocalModelSetup: () => localModelSetup?.status() ?? {},
     getRecentModels: (capability) =>
       computeRecentModels({
         reference: capability,

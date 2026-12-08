@@ -58,6 +58,7 @@ import { ConfidentialShield } from "../components/confidential-shield.js";
 import { CloudInferenceConsentModal } from "../components/cloud-inference-consent.js";
 import { remoteAssignmentConsent, inferenceAssignmentPatch } from "../lib/cloud-inference.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
+import { formatBytes } from "../lib/model-format.js";
 import { CapabilityIcon } from "../components/capability-icon.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { ProviderIcon } from "../components/provider-icon.js";
@@ -101,7 +102,23 @@ function hasBehaviorControls(role, assignment) {
   return BEHAVIOR_KINDS.includes(assignment?.kind) && !NO_BEHAVIOR_ROLES.includes(role);
 }
 
-function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, onOpen }) {
+/**
+ * What a card says while the gateway sets up a private model for its role on
+ * its own (`overview.localSetup`): download progress, a retry, or why this
+ * computer has none. Null when nothing is being set up.
+ */
+export function localSetupText(setup, activeDownloads = []) {
+  if (!setup) return null;
+  if (setup.state === "unavailable") return setup.reason;
+  if (setup.state === "failed") return t("settings.models.localSetup.retrying", { model: setup.name });
+  const download = activeDownloads.find((d) => d.modelId === setup.modelId);
+  return t("settings.models.localSetup.downloading", {
+    done: formatBytes(download?.progress?.downloadedBytes ?? 0),
+    total: formatBytes(download?.progress?.totalBytes || setup.sizeBytes),
+  });
+}
+
+function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, setupText, onOpen }) {
   // "on" → green tick; "warn" → configured but unavailable (needs attention);
   // "off" → not configured.
   const state = capabilityCardState(assignment);
@@ -136,6 +153,8 @@ function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, on
             </span>`
           : warn
           ? html`<span class="cap-card-state warn">${t("settings.models.needsAttention")}</span>`
+          : setupText
+          ? html`<span class="cap-card-state cap-card-setup">${setupText}</span>`
           : html`<span class="cap-card-state">${t("settings.models.notConfigured")}</span>`}
         ${behaviorSummary ? html`<span class="cap-card-behavior">${behaviorSummary}</span>` : null}
       </div>
@@ -159,6 +178,7 @@ export function CapabilityGrid({ overview, onConfigureBackends }) {
     warning=${overview.inference.health?.warnings?.find((warning) => warning.role === cap.role)}
     behaviorSummary=${hasBehaviorControls(cap.role, assignments[cap.role])
       ? modelBehaviorSummary(settings[cap.role], controls[settings[cap.role]?.assignment]) : null}
+    setupText=${localSetupText(overview.localSetup?.[cap.role], overview.activeDownloads)}
     onOpen=${() => open(cap.role)}
   />`;
 

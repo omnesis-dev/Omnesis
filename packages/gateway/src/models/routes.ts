@@ -70,6 +70,7 @@ import { CodexRuntimeLifecycleConflictError } from "./codex-runtime-lifecycle.js
 import { AgentSetupConflictError, AgentSetupUnavailableError } from "./agent-assignment-setup.js";
 import type { AgentSetupResult } from "./agent-assignment-setup.js";
 import type { RecentModelsResult } from "./recent-models.js";
+import type { LocalModelSetupStatus } from "./local-model-setup.js";
 import type { ConfigStore } from "../config-store.js";
 import type { ModelManager } from "./manager.js";
 import type { SystemInfo } from "../system-info.js";
@@ -138,6 +139,12 @@ interface RegisterOptions {
    * answers with no entries and clients hide the section.
    */
   getRecentModels?: (capability: CapabilityRole) => RecentModelsResult;
+  /**
+   * Private models this computer is setting up on its own, by role (see
+   * `local-model-setup.ts`). Served as `localSetup` so every client shows
+   * the same progress or reason.
+   */
+  getLocalModelSetup?: () => Partial<Record<CapabilityRole, LocalModelSetupStatus>>;
 }
 
 const VERIFIABLE_ROLES = new Set<CapabilityRole>([
@@ -250,7 +257,8 @@ export function registerModelRoutes(app: RouteApp, opts: RegisterOptions): void 
     if (c.req.header("User-Agent") === PRE_CLAUDE_CODE_CLI_USER_AGENT) {
       overview.inference = inferenceForPreClaudeCodeCli(overview.inference);
     }
-    return c.json({ ...overview, ...behavior, recentModels });
+    const localSetup = opts.getLocalModelSetup?.() ?? {};
+    return c.json({ ...overview, ...behavior, recentModels, localSetup });
   });
 
   app.get("/model-logos/:providerId", scope.public(), async (c) => {
