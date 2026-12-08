@@ -181,7 +181,13 @@ export class ModelManager {
    * manifest is per-config-directory while the file it describes is not, so
    * the same digest would otherwise be re-derived by every fresh instance.
    */
-  async reconcileOnStartup(): Promise<void> {
+  /**
+   * `keepPartial` names models whose interrupted download should resume
+   * instead of starting over; every other `.partial` file is removed.
+   */
+  async reconcileOnStartup(
+    opts: { keepPartial?: (catalogId: string) => boolean } = {},
+  ): Promise<void> {
     const { manifest, warning } = loadManifest(this.manifestPath);
     if (warning) log.warn(warning);
 
@@ -239,7 +245,7 @@ export class ModelManager {
     for (const entry of CATALOG) {
       if (entry.kind !== "gguf") continue;
       const partial = join(this.modelsDir, `${entry.filename}.partial`);
-      if (existsSync(partial)) {
+      if (existsSync(partial) && !opts.keepPartial?.(entry.id)) {
         log.info(`Cleaning up stale partial download: ${partial}`);
         clearPartial(this.modelsDir, entry.filename);
       }
