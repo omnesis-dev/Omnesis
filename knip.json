@@ -30,7 +30,6 @@
         "scripts/desktop/codex-backend-test-program.mjs",
         "scripts/desktop/private-key-test-program.mjs",
         "scripts/desktop/test-account-container.mjs",
-        "plugins/omnesis-watches/hooks/register.ts",
         "plugins/omnesis-claude/hooks/register.ts",
         "scripts/release/omnesis-watches/*.engine-test.ts"
       ]
