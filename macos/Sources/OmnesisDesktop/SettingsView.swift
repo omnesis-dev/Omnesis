@@ -329,6 +329,19 @@ enum DesktopSettingsError {
         return fallback
     }
 
+    /// A Settings action's failure as the sentence a ``DesktopActionButton`` shows under itself.
+    /// Cancellation stays cancellation, so a page that left its library shows no error.
+    struct Failure: LocalizedError {
+        let message: String
+        var errorDescription: String? {
+            message
+        }
+    }
+
+    static func failure(_ error: Error, _ fallback: String) -> Error {
+        error is CancellationError ? error : Failure(message: sentence(error, fallback))
+    }
+
     static func record(_ error: Error, _ context: String) {
         log.error("\(context, privacy: .public) — \(String(describing: error), privacy: .private)")
     }

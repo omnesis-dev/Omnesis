@@ -156,10 +156,10 @@ struct DesktopBackupsView: View {
     }
 
     private func backUpButton(_ title: String) -> some View {
-        Button(creating ? "Starting…" : title) { context?.run { _ in await create(kind: "backup", format: nil) } }
-            .buttonStyle(DesktopButtonStyle(primary: true))
-            .disabled(store.api == nil || creating || saving != nil || running)
-            .accessibilityIdentifier("backup-create")
+        DesktopActionButton(title: title, workingTitle: "Starting…", doneTitle: "Started", primary: true, identifier: "backup-create") {
+            try await create(kind: "backup", format: nil)
+        }
+        .disabled(store.api == nil || creating || saving != nil || running)
     }
 
     // MARK: Saved files
@@ -169,26 +169,31 @@ struct DesktopBackupsView: View {
         let name = artifact.kind == "backup" ? "Backup" : "Export" + (artifact.format.map { " · \($0.uppercased())" } ?? "")
         return DesktopSettingsRow(
             title: "\(name) · \(date)",
-            detail: "\(ByteCountFormatter.string(fromByteCount: artifact.bytes, countStyle: .file)) · \(artifact.encrypted ? "Encrypted" : "Not fully encrypted")",
+            detail: "\(ByteCountFormatter.string(fromByteCount: artifact.bytes, countStyle: .file)) · \(artifact.encrypted ? "Encrypted" : "Not fully encrypted")"
+                + (artifact.valid ? "" : " · Omnesis can’t read this file’s details, so it can’t save a copy."),
             symbol: artifact.kind == "backup" ? "externaldrive" : "doc.text"
         ) {
-            Menu {
-                Button("Save a copy…") {
-                    saveReadableExport = false
-                    if artifact.requiresReadableContentConsent { readableConsent = artifact } else { chooseDestination(artifact) }
-                }
-                if artifact.kind == "export", artifact.encrypted {
-                    Button("Save a readable copy…") {
-                        saveReadableExport = true
-                        readableConsent = artifact
-                    }
-                }
-            } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .disabled(saving != nil || !artifact.valid)
-                .accessibilityLabel("Actions for \(name)")
-                .accessibilityIdentifier("backup-actions-" + artifact.id)
+            if artifact.valid { artifactMenu(artifact, name: name) }
         }
+    }
+
+    private func artifactMenu(_ artifact: DesktopArtifact, name: String) -> some View {
+        Menu {
+            Button("Save a copy…") {
+                saveReadableExport = false
+                if artifact.requiresReadableContentConsent { readableConsent = artifact } else { chooseDestination(artifact) }
+            }
+            if artifact.kind == "export", artifact.encrypted {
+                Button("Save a readable copy…") {
+                    saveReadableExport = true
+                    readableConsent = artifact
+                }
+            }
+        } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .disabled(saving != nil)
+            .accessibilityLabel("Actions for \(name)")
+            .accessibilityIdentifier("backup-actions-" + artifact.id)
     }
 
     private func downloadProgress(_ artifact: DesktopArtifact) -> some View {
@@ -208,7 +213,7 @@ struct DesktopBackupsView: View {
         switch page {
         case .export:
             DesktopExportPage(running: exportStatus?.running == true, failed: exportStatus?.lastResult?.ok == false) { format in
-                await create(kind: "export", format: format)
+                try await create(kind: "export", format: format)
             }
         case .recoveryCopies:
             DesktopSettingsSubpage(
@@ -244,9 +249,10 @@ struct DesktopBackupsView: View {
         }
     }
 
-    private func create(kind: String, format: String?) async {
+    private func create(kind: String, format: String?) async throws {
         guard let context, context.isCurrent else { return }
         creating = true
+        defer { creating = false }
         do {
             let _: Started = try await context.request(
                 "POST",
@@ -254,8 +260,8 @@ struct DesktopBackupsView: View {
                 body: format.map { ["format": $0] } ?? [:]
             )
             problem = nil
-        } catch is CancellationError {} catch {
-            problem = DesktopSettingsError.sentence(error, kind == "backup" ? "The backup didn’t start. Try again." : "The export didn’t start. Try again.")
+        } catch {
+            throw DesktopSettingsError.failure(error, kind == "backup" ? "The backup didn’t start. Try again." : "The export didn’t start. Try again.")
         }
         creating = false
         await refresh()
@@ -324,9 +330,8 @@ struct DesktopBackupsView: View {
 private struct DesktopExportPage: View {
     let running: Bool
     let failed: Bool
-    let start: (String) async -> Void
+    let start: (String) async throws -> Void
     @State private var format = "json"
-    @State private var starting = false
 
     var body: some View {
         DesktopSettingsSubpage(
@@ -347,15 +352,10 @@ private struct DesktopExportPage: View {
                 Text(format == "json" ? "Every document with its full content." : "A table of your documents and measurements, for spreadsheets.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
-            Button(starting ? "Starting…" : "Create export") {
-                Task {
-                    starting = true
-                    await start(format)
-                    starting = false
-                }
+            DesktopActionButton(title: "Create export", workingTitle: "Starting…", doneTitle: "Started", primary: true, identifier: "export-create") {
+                try await start(format)
             }
-            .buttonStyle(DesktopButtonStyle(primary: true)).disabled(starting || running)
-            .accessibilityIdentifier("export-create")
+            .disabled(running)
         }
     }
 }

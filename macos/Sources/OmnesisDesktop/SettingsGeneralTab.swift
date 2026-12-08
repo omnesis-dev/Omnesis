@@ -35,6 +35,21 @@ struct DesktopGeneralSettingsView: View {
                             status: sleepStatus,
                             open: { showSleepSteps = true }
                         )
+                        if let restart = store.serverPower.restart, restart.kind != .note {
+                            DesktopRowSeparator()
+                            DesktopSettingsRow(
+                                title: restart.title,
+                                detail: restart.detail,
+                                symbol: "restart",
+                                status: restart.kind == .ready ? (.ready, "Ready") : (.attention, "Waits")
+                            ) {
+                                if restart.offersAutomaticLogin {
+                                    Button("Open Users & Groups") { NSWorkspace.shared.open(DesktopMacServerGuidance.usersAndGroups) }
+                                        .accessibilityIdentifier("settings-users-and-groups")
+                                }
+                            }
+                            .accessibilityIdentifier("settings-restart")
+                        }
                         DesktopRowSeparator()
                         DesktopSettingsRow(
                             title: "Room for new information",
@@ -114,11 +129,14 @@ struct DesktopGeneralSettingsView: View {
                     if home {
                         DesktopSettingsRow(
                             title: "Advanced settings in your browser",
-                            detail: "Opens your library’s web page, already signed in.",
+                            detail: store.state.canOpenLibrary ? "Opens your library’s web page, already signed in." :
+                                "Available once your library is running.",
                             symbol: "safari"
                         ) {
-                            Button("Open") { store.openPortal() }.disabled(store.busy || !store.state.canOpenLibrary)
-                                .accessibilityIdentifier("settings-open-portal")
+                            if store.state.canOpenLibrary {
+                                Button("Open") { store.openPortal() }.disabled(store.busy)
+                                    .accessibilityIdentifier("settings-open-portal")
+                            }
                         }
                         DesktopRowSeparator()
                     }
@@ -215,9 +233,10 @@ struct DesktopGeneralSettingsView: View {
             ) {
                 switch flow.status {
                 case .disabled:
-                    Button(flow.working ? "Turning on…" : "Turn on") { Task { await flow.enable() } }
-                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(flow.working)
-                        .accessibilityIdentifier("startup-enable")
+                    DesktopActionButton(title: "Turn On", workingTitle: "Turning On…", primary: true, showsFailure: false, identifier: "startup-enable") {
+                        await flow.enable()
+                    }
+                    .disabled(flow.working)
                 case .approvalRequired:
                     Button("Approve…", action: openLoginItems).buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("startup-approve")
@@ -253,8 +272,18 @@ struct DesktopGeneralSettingsView: View {
 
     // MARK: Library computer
 
-    private var sleepStatus: (DesktopStatusKind, String) {
+    /// A laptop that sleeps is a supported library: it pauses, and devices catch up when it wakes.
+    private var laptopPauses: Bool {
+        guard store.serverPower.laptop else { return false }
         switch store.serverPower.status {
+        case .sleepEnabled, .onBattery, .unavailable: return true
+        case .ready, .checking, .needed: return false
+        }
+    }
+
+    private var sleepStatus: (DesktopStatusKind, String) {
+        if laptopPauses { return (.paused, "Pauses asleep") }
+        return switch store.serverPower.status {
         case .ready: (.ready, "Ready")
         case .checking, .needed: (.working, "Checking")
         case .sleepEnabled: (.attention, "Sleeps")
@@ -264,7 +293,8 @@ struct DesktopGeneralSettingsView: View {
     }
 
     private var sleepDetail: String {
-        switch store.serverPower.status {
+        if laptopPauses { return DesktopMacServerPrerequisite.laptopSleepDetail }
+        return switch store.serverPower.status {
         case .ready: store.serverPower.laptop
             ? "Sleep is off while plugged in. Keep the lid open."
             : store.serverPower.autoRestartOff

@@ -150,9 +150,9 @@ struct DesktopCollectionAccessCard: View {
 
     @ViewBuilder private var tryAnyway: some View {
         if canTryAnyway, let continueUnverified {
-            Button("Continue anyway") { Task { await continueUnverified() } }
-                .buttonStyle(DesktopButtonStyle(primary: true))
-                .accessibilityIdentifier("collection-access-try")
+            DesktopActionButton(title: "Continue anyway", workingTitle: "Continuing…", primary: true, identifier: "collection-access-try") {
+                await continueUnverified()
+            }
         }
     }
 

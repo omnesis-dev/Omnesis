@@ -76,6 +76,8 @@ struct DesktopActionButton: View {
     var primary = false
     var role: ButtonRole?
     var showsFailure = true
+    /// The accessibility identifier of the button itself, not of the failure text under it.
+    var identifier: String?
     let action: @MainActor () async throws -> Void
     @StateObject private var runner = DesktopActionRunner()
 
@@ -85,6 +87,7 @@ struct DesktopActionButton: View {
                 .buttonStyle(DesktopButtonStyle(primary: primary))
                 .disabled(runner.isWorking())
                 .accessibilityValue(accessibilityValue)
+                .accessibilityIdentifier(identifier ?? "")
             if showsFailure, case let .failed(message) = runner.phase() {
                 Text(message).font(DesktopDesignTokens.Typography.secondary)
                     .foregroundStyle(DesktopTheme.danger)

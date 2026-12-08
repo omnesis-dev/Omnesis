@@ -70,10 +70,10 @@ struct DesktopStorageView: View {
                 if !noQuota, DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil {
                     DesktopInlineNotice(tone: .error, text: "Enter a size in GB, for example 50.")
                 }
-                Button("Save limit") { context?.run { _ in await saveQuota() } }
-                    .buttonStyle(DesktopButtonStyle(primary: quotaChanged))
-                    .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
-                    .accessibilityIdentifier("storage-save-limit")
+                DesktopActionButton(title: "Save limit", workingTitle: "Saving…", doneTitle: "Saved", primary: quotaChanged, identifier: "storage-save-limit") {
+                    try await saveQuota()
+                }
+                .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
             }
             sourceRetention
             cleanupSection
@@ -234,7 +234,10 @@ struct DesktopStorageView: View {
                         status: job.active ? (.working, "Running") : job.state == "completed" && !job.hasPendingRemoval ? (.ready, "Done") : (.attention, "Stopped")
                     ) {
                         if job.active {
-                            Button("Stop") { context?.run { _ in await cancel(job.id) } }.disabled(working)
+                            DesktopActionButton(title: "Stop", workingTitle: "Stopping…", identifier: "storage-stop-" + job.id) {
+                                try await cancel(job.id)
+                            }
+                            .disabled(working)
                         }
                     }
                 }
@@ -268,7 +271,7 @@ struct DesktopStorageView: View {
         }
     }
 
-    private func saveQuota() async {
+    private func saveQuota() async throws {
         guard let context, context.isCurrent else { return }
         let value: Any
         if noQuota { value = NSNull() }
@@ -280,10 +283,10 @@ struct DesktopStorageView: View {
         defer { working = false }
         do {
             snapshot = try await context.request("PATCH", "admin/storage/policy", body: ["maxBytes": value])
-            notice = noQuota ? "The library can use free disk space as needed." : "Limit saved."
+            notice = nil
             problem = nil
-        } catch is CancellationError {} catch {
-            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t save the limit. Try again.")
+        } catch {
+            throw DesktopSettingsError.failure(error, "Omnesis couldn’t save the limit. Try again.")
         }
     }
 
@@ -318,13 +321,14 @@ struct DesktopStorageView: View {
         await refresh()
     }
 
-    private func cancel(_ id: String) async {
+    private func cancel(_ id: String) async throws {
         guard let context, context.isCurrent else { return }
         working = true
+        defer { working = false }
         do {
             let _: JobReply = try await context.request("POST", "admin/storage/cleanup/jobs/\(id)/cancel", body: [:])
-        } catch is CancellationError {} catch {
-            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t stop the cleanup. Try again.")
+        } catch {
+            throw DesktopSettingsError.failure(error, "Omnesis couldn’t stop the cleanup. Try again.")
         }
         working = false
         await refresh()

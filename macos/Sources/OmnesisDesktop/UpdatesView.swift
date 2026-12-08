@@ -71,9 +71,11 @@ struct DesktopUpdatesView: View {
                 title: "\(target) is available",
                 message: "You have \(update.currentVersion). Your library keeps working while it downloads."
             ) {
-                Button("Download") { run("updateDownload", token: update.confirmation) }
-                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy || update.confirmation == nil)
-                    .accessibilityIdentifier("update-primary")
+                if let token = update.confirmation {
+                    Button("Download") { run("updateDownload", token: token) }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
+                        .accessibilityIdentifier("update-primary")
+                }
             }
             .accessibilityIdentifier("update-status")
         case .verified:
@@ -82,16 +84,18 @@ struct DesktopUpdatesView: View {
                 title: "\(target) is ready to install",
                 message: "Omnesis backs up your library first, then switches to the new version."
             ) {
-                Button("Install…") {
-                    confirmation = Action(
-                        command: "updateInstall", title: "Back up and install",
-                        question: "Install \(target)?",
-                        explanation: "Omnesis pauses your library, backs it up, then opens the new version. If Finder opens, drag Omnesis to Applications and open it.",
-                        token: update.confirmation
-                    )
+                if let token = update.confirmation {
+                    Button("Install…") {
+                        confirmation = Action(
+                            command: "updateInstall", title: "Back up and install",
+                            question: "Install \(target)?",
+                            explanation: "Omnesis pauses your library, backs it up, then opens the new version. If Finder opens, drag Omnesis to Applications and open it.",
+                            token: token
+                        )
+                    }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
+                    .accessibilityIdentifier("update-primary")
                 }
-                .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy || update.confirmation == nil)
-                .accessibilityIdentifier("update-primary")
             }
             .accessibilityIdentifier("update-status")
         case .stopping, .backedUp:
@@ -110,9 +114,11 @@ struct DesktopUpdatesView: View {
                 title: "Check that everything works",
                 message: "You’re on \(update.targetVersion ?? update.currentVersion). Finish once your library looks right."
             ) {
-                Button("Finish update") { run("updateFinish", token: update.confirmation) }
-                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy || update.confirmation == nil)
-                    .accessibilityIdentifier("update-primary")
+                if let token = update.confirmation {
+                    Button("Finish update") { run("updateFinish", token: token) }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
+                        .accessibilityIdentifier("update-primary")
+                }
                 goBackMenu(update)
             }
             .accessibilityIdentifier("update-status")
@@ -131,22 +137,28 @@ struct DesktopUpdatesView: View {
                 title: "The update didn’t finish",
                 message: "Go back to the previous version to keep using your library."
             ) {
-                Button("Go back…") { confirmGoBack(update) }
-                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy || update.confirmation == nil)
-                    .accessibilityIdentifier("update-primary")
+                if update.confirmation != nil {
+                    Button("Go back…") { confirmGoBack(update) }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
+                        .accessibilityIdentifier("update-primary")
+                }
             }
             .accessibilityIdentifier("update-status")
         }
     }
 
+    /// The menu's one entry needs the runtime's confirmation, so without one there is no menu.
+    @ViewBuilder
     private func goBackMenu(_ update: DesktopUpdatePresentation) -> some View {
-        Menu {
-            Button("Go back to the previous version…") { confirmGoBack(update) }.disabled(update.confirmation == nil)
-        } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .disabled(store.busy)
-            .accessibilityLabel("More update actions")
-            .accessibilityIdentifier("update-actions")
+        if update.confirmation != nil {
+            Menu {
+                Button("Go back to the previous version…") { confirmGoBack(update) }
+            } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .disabled(store.busy)
+                .accessibilityLabel("More update actions")
+                .accessibilityIdentifier("update-actions")
+        }
     }
 
     private func confirmGoBack(_ update: DesktopUpdatePresentation) {
@@ -188,15 +200,17 @@ struct DesktopUpdatesView: View {
                 title: "\(size(cleanup.reclaimableBytes)) of older app files can be removed",
                 message: "Running versions, your library and your backups are kept."
             ) {
-                Button("Remove…") {
-                    confirmation = Action(
-                        command: "updateCleanup", title: "Remove older files",
-                        question: "Remove older app files?",
-                        explanation: "Only older copies of Omnesis are removed. The running version and the previous one stay, and so do your library and backups.",
-                        token: cleanup.confirmation
-                    )
+                if let token = cleanup.confirmation {
+                    Button("Remove…") {
+                        confirmation = Action(
+                            command: "updateCleanup", title: "Remove older files",
+                            question: "Remove older app files?",
+                            explanation: "Only older copies of Omnesis are removed. The running version and the previous one stay, and so do your library and backups.",
+                            token: token
+                        )
+                    }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
                 }
-                .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy || cleanup.confirmation == nil)
                 Button("Not now") { store.command("updateStatus") }.disabled(store.busy)
             }
             .accessibilityIdentifier("update-cleanup")
