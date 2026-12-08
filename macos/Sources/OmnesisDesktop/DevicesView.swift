@@ -154,7 +154,7 @@ final class DesktopDevicesModel {
 
     func rename(_ device: DesktopDeviceRow, to name: String, context: DesktopAPIContext) async {
         do {
-            try await context.mutate("PATCH", "admin/devices/\(Self.pathPart(device.id))", body: ["name": name])
+            try await context.mutate("PATCH", "admin/devices/\(pathPart(device.id))", body: ["name": name])
             actionFailure = nil
             await load(context: context)
         } catch {
@@ -187,12 +187,6 @@ final class DesktopDevicesModel {
         if StepUpRefusal(error) == .unavailable { return "Your library’s security lock is on. Make this change on the computer that keeps your library." }
         if case .refusal(409, _, _)? = error as? DesktopAPIError { return "Another device already has that name." }
         return DesktopPlainFailure.message(error, fallback: fallback)
-    }
-
-    static func pathPart(_ value: String) -> String {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/?#%")
-        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 }
 

@@ -16,15 +16,27 @@ public enum DesktopBackgroundPeerTrust {
         public let identity: DesktopBackgroundProcessIdentity
     }
 
+    /// Verifies the process at the other end of a connected local socket. The peer is named by the
+    /// audit token the kernel recorded for the connection (`LOCAL_PEERTOKEN`), not by its process
+    /// ID: the token names one process instance and one executable image, so a process that
+    /// connects, hands the descriptor to another process or replaces its image with `exec`, and
+    /// leaves a signed binary behind under the same process ID cannot pass as that binary.
     public static func peer(socket: Int32, kind: Kind, expectedPID: Int32? = nil) throws -> Peer {
         var uid: uid_t = 0, gid: gid_t = 0
-        var pid: pid_t = 0
-        var size = socklen_t(MemoryLayout<pid_t>.size)
+        var token = audit_token_t()
+        var size = socklen_t(MemoryLayout<audit_token_t>.size)
         guard getpeereid(socket, &uid, &gid) == 0, uid == getuid(),
-              getsockopt(socket, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0,
-              size == socklen_t(MemoryLayout<pid_t>.size), pid > 0,
-              expectedPID == nil || expectedPID == pid else { throw Failure.untrustedPeer }
-        return try validate(pid: pid, kind: kind)
+              getsockopt(socket, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) == 0,
+              size == socklen_t(MemoryLayout<audit_token_t>.size) else { throw Failure.untrustedPeer }
+        let pid = auditTokenPID(token)
+        guard pid > 0, expectedPID == nil || expectedPID == pid else { throw Failure.untrustedPeer }
+        let tokenData = withUnsafeBytes(of: &token) { Data($0) }
+        return try validate(pid: pid, guest: [kSecGuestAttributeAudit as String: tokenData], kind: kind)
+    }
+
+    /// The process ID an audit token carries (`audit_token_to_pid`).
+    static func auditTokenPID(_ token: audit_token_t) -> pid_t {
+        pid_t(bitPattern: token.val.5)
     }
 
     public static func observer(pid: Int32) throws -> Peer {
@@ -39,7 +51,13 @@ public enum DesktopBackgroundPeerTrust {
         try validate(pid: getppid(), kind: .helper)
     }
 
+    /// Process-ID lookups serve processes this one already knows by ID (its parent, a recorded
+    /// helper, a running application); a connected peer goes through `peer(socket:kind:)`.
     private static func validate(pid: Int32, kind: Kind) throws -> Peer {
+        try validate(pid: pid, guest: [kSecGuestAttributePid as String: NSNumber(value: pid)], kind: kind)
+    }
+
+    private static func validate(pid: Int32, guest guestAttributes: [String: Any], kind: Kind) throws -> Peer {
         let identity = try DesktopBackgroundProcessIdentity.read(pid)
         var own: SecCode?
         guard SecCodeCopySelf([], &own) == errSecSuccess, let own,
@@ -62,8 +80,7 @@ public enum DesktopBackgroundPeerTrust {
         guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess,
               let requirement else { throw Failure.untrustedPeer }
         var guest: SecCode?
-        let attributes = [kSecGuestAttributePid as String: NSNumber(value: pid)] as CFDictionary
-        guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess, let guest,
+        guard SecCodeCopyGuestWithAttributes(nil, guestAttributes as CFDictionary, [], &guest) == errSecSuccess, let guest,
               SecCodeCheckValidity(guest, [], requirement) == errSecSuccess else { throw Failure.untrustedPeer }
         var staticGuest: SecStaticCode?
         guard SecCodeCopyStaticCode(guest, [], &staticGuest) == errSecSuccess, let staticGuest else { throw Failure.untrustedPeer }
@@ -90,11 +107,24 @@ public enum DesktopBackgroundPeerTrust {
             try DesktopRuntimeBootstrap
                 .validateRunningApplication(URL(fileURLWithPath: String(executable.path.dropLast(suffix.count)), isDirectory: true))
         case .client:
-            guard executable.lastPathComponent == "runtime-exec", executable.deletingLastPathComponent().lastPathComponent.count == 64,
-                  executable.deletingLastPathComponent().lastPathComponent.utf8
-                  .allSatisfy({ (48 ... 57).contains($0) || (97 ... 102).contains($0) }) else { throw Failure.untrustedPeer }
+            guard isPublishedRuntimeLauncher(executable, runtimeRoot: DesktopRuntimeCache.defaultRoot)
+            else { throw Failure.untrustedPeer }
         }
         guard try DesktopBackgroundProcessIdentity.read(pid) == identity else { throw Failure.untrustedPeer }
         return Peer(pid: pid, executable: executable, kind: kind, identity: identity)
+    }
+
+    /// A runtime client runs the launcher of a runtime this user's runtime store published:
+    /// `<store>/<64 hexadecimal digits>/runtime-exec`. A signed launcher copied anywhere else is not
+    /// a client.
+    static func isPublishedRuntimeLauncher(_ executable: URL, runtimeRoot: URL) -> Bool {
+        let runtime = executable.deletingLastPathComponent()
+        guard executable.lastPathComponent == "runtime-exec",
+              runtime.lastPathComponent.utf8.count == 64,
+              runtime.lastPathComponent.utf8.allSatisfy({ (48 ... 57).contains($0) || (97 ... 102).contains($0) }),
+              let store = try? DesktopCanonicalPath.resolve(runtimeRoot.path),
+              let parent = try? DesktopCanonicalPath.resolve(runtime.deletingLastPathComponent().path)
+        else { return false }
+        return parent == store
     }
 }

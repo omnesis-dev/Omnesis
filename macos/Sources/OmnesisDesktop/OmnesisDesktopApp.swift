@@ -13,6 +13,8 @@ struct OmnesisDesktopApp: App {
     var body: some Scene {
         let mainAction = openWindow
         let model = store
+        // `openWindow` exists only inside a scene's body, so the actions are handed over here. The
+        // delegate takes the first set and ignores every later evaluation of this body.
         let _ = applicationDelegate.configure(store: store, actions: DesktopStatusMenu.Actions(
             openMain: { mainAction(id: "main")
                 NSApp.activate()
@@ -22,12 +24,7 @@ struct OmnesisDesktopApp: App {
                 NSApp.activate()
             },
             quit: { NSApp.terminate(nil) }
-        ))
-        // A question asked from Spotlight or Siri opens the window even when only the menu bar item was showing.
-        let _ = (DesktopActionRouter.shared.presentMain = {
-            mainAction(id: "main")
-            NSApp.activate()
-        })
+        ), router: DesktopActionRouter.shared)
         // One window: everything, Settings included, opens inside it.
         Window("Omnesis", id: "main") {
             DesktopRootView().environment(store).id(store.apiContextEpoch).frame(minWidth: 860, minHeight: 600)
