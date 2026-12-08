@@ -18,15 +18,20 @@ struct DesktopModelChoice: Identifiable, Equatable {
     var brandId = ""
     /// Whether the service recommends this model for the work.
     var recommended = false
+    /// Whether the service's probe says the model can do this work. A model it does not is offered
+    /// only behind "Show other models", as the portal does, and is used anyway on request.
+    var typical = true
 }
 
-/// The models one service offers for a kind of work, under that service's name.
+/// The models one service offers for a kind of work, under that service's name: those it suggests
+/// for the work, and the others it serves, which stay hidden until asked for.
 struct DesktopModelChoiceGroup: Identifiable, Equatable {
     let provider: String
     let brandId: String
     let choices: [DesktopModelChoice]
+    var others: [DesktopModelChoice] = []
     var id: String { provider }
-    var onHost: Bool { choices.allSatisfy(\.onHost) }
+    var onHost: Bool { (choices + others).allSatisfy(\.onHost) }
     /// The model the service recommends, else its first.
     var recommended: DesktopModelChoice? { choices.first(where: \.recommended) ?? choices.first }
 }
@@ -47,7 +52,8 @@ enum DesktopModelSelection {
         "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier", "ocr",
     ]
 
-    /// `choices` grouped under one heading per service, in the order the services first appear.
+    /// `choices` grouped under one heading per service, in the order the services first appear. A
+    /// choice the service does not suggest for the work goes to its group's `others`.
     static func groups(_ choices: [DesktopModelChoice]) -> [DesktopModelChoiceGroup] {
         var order: [String] = []
         var byProvider: [String: [DesktopModelChoice]] = [:]
@@ -57,8 +63,42 @@ enum DesktopModelSelection {
         }
         return order.map { provider in
             let members = byProvider[provider] ?? []
-            return DesktopModelChoiceGroup(provider: provider, brandId: members.first?.brandId ?? "", choices: members)
+            return DesktopModelChoiceGroup(
+                provider: provider, brandId: members.first?.brandId ?? "",
+                choices: members.filter(\.typical), others: members.filter { !$0.typical }
+            )
         }
+    }
+
+    /// Every model a connected OpenAI-compatible service offers for `role`: the ones its probe
+    /// suggests, then the rest by id, marked not typical. A speech-to-speech page offers only the
+    /// suggested ones, since no other model can hold a call.
+    static func allChoices(for role: String, overview: ModelsOverview) -> [DesktopModelChoice] {
+        let suggested = choices(for: role, overview: overview)
+        guard role != "speech-to-speech" else { return suggested }
+        var others: [DesktopModelChoice] = []
+        for (key, backend) in overview.inference.backends.sorted(by: { $0.key < $1.key })
+            where backend.type == "http" && backend.status == "ok" {
+            let preset = overview.presets.first(where: { $0.id == backend.preset })
+            let name = preset?.name ?? key
+            let host = backend.url.flatMap(URL.init(string:))?.host?.lowercased()
+            // As on the portal, the candidates are the models the probe classified.
+            let models = (backend.modelRoles ?? [:]).filter { !$0.value.contains(role) }.map(\.key)
+            for model in models.sorted(by: { $0.lowercased() < $1.lowercased() }) {
+                others.append(.init(
+                    id: key + "/" + model,
+                    title: "\(name) · \(model)",
+                    onHost: ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? ""),
+                    apply: .assign(key + "/" + model),
+                    provider: DesktopAIProviderCatalog.plainProviderName(name),
+                    model: model,
+                    brandId: preset?.brandId ?? key,
+                    typical: false
+                ))
+            }
+        }
+        let known = Set(suggested.map(\.id))
+        return suggested + others.filter { !known.contains($0.id) }
     }
 
     static func choices(for role: String, overview: ModelsOverview) -> [DesktopModelChoice] {

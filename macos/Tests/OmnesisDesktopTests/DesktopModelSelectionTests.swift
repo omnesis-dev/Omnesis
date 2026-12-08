@@ -145,4 +145,39 @@ final class DesktopModelSelectionTests: XCTestCase {
         let gemini = DesktopAIProvider(kind: .preset(id: "google"), name: "Gemini", detail: "", brandId: "", symbol: "")
         XCTAssertEqual(DesktopAIProviderCatalog.groupName(for: gemini, overview: overview), "Google AI")
     }
+
+    func testModelsTheServiceDoesNotSuggestAreKeptAsOthersToUseAnyway() throws {
+        let overview = ModelsOverview(assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(
+            backends: [
+                "saved-api": BackendStatus(
+                    type: "http",
+                    status: "ok",
+                    url: "https://model.example.com",
+                    models: ["chat", "embed", "Vision"],
+                    modelRoles: ["chat": ["agent"], "embed": ["embedder"], "Vision": ["ocr"]]
+                ),
+                "offline": BackendStatus(
+                    type: "http", status: "unreachable", url: "https://other.example.com",
+                    models: ["far"], modelRoles: ["far": ["embedder"]]
+                ),
+            ],
+            codex: nil,
+            assignments: [:]
+        ), catalog: [], installed: [])
+        let all = DesktopModelSelection.allChoices(for: "agent", overview: overview)
+        XCTAssertEqual(all.map(\.id), ["saved-api/chat", "saved-api/embed", "saved-api/Vision"])
+        XCTAssertEqual(all.map(\.typical), [true, false, false])
+        let groups = DesktopModelSelection.groups(all)
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups[0].choices.map(\.model), ["chat"])
+        XCTAssertEqual(groups[0].others.map(\.model), ["embed", "Vision"])
+        XCTAssertEqual(groups[0].recommended?.model, "chat", "Only a suggested model is recommended")
+        XCTAssertEqual(
+            DesktopModelOtherChoices.detail(groups[0].others[0]),
+            "Not typically used for this · Sends information to saved-api"
+        )
+        XCTAssertEqual(DesktopModelOtherChoices.showTitle(1), "Show 1 other model")
+        XCTAssertEqual(DesktopModelOtherChoices.showTitle(2), "Show 2 other models")
+        XCTAssertEqual(DesktopModelSelection.allChoices(for: "speech-to-speech", overview: overview), [], "No other model can hold a call")
+    }
 }

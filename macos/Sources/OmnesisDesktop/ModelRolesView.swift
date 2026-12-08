@@ -25,7 +25,7 @@ struct DesktopModelCapabilityPage: View {
     }
 
     private var groups: [DesktopModelChoiceGroup] {
-        DesktopModelSelection.groups(model.overview.map { DesktopModelSelection.choices(for: role, overview: $0) } ?? [])
+        DesktopModelSelection.groups(model.overview.map { DesktopModelSelection.allChoices(for: role, overview: $0) } ?? [])
     }
 
     private var services: [DesktopAIProvider] {
@@ -153,11 +153,23 @@ struct DesktopModelCapabilityPage: View {
                         .accessibilityIdentifier("model-use-recommended-" + role)
                 }
             }
-            DesktopRowGroup {
-                ForEach(Array(group.choices.enumerated()), id: \.element.id) { index, choice in
-                    if index > 0 { DesktopRowSeparator() }
-                    row(choice)
+            if group.choices.isEmpty {
+                Text("\(group.provider) suggests none of its models for this. Show its other models to use one anyway.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("model-group-none-suggested-\(role)-\(group.provider)")
+            } else {
+                DesktopRowGroup {
+                    ForEach(Array(group.choices.enumerated()), id: \.element.id) { index, choice in
+                        if index > 0 { DesktopRowSeparator() }
+                        row(choice)
+                    }
                 }
+            }
+            if !group.others.isEmpty {
+                DesktopModelOtherChoices(
+                    role: role, others: group.others, applying: applying, isCurrent: isCurrent, choose: choose
+                )
             }
         }
         .accessibilityIdentifier("model-group-\(role)-\(group.provider)")
