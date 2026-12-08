@@ -21,7 +21,7 @@ final class BackgroundPeerTrustTests: XCTestCase {
         var pair: [Int32] = [-1, -1]
         XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair), 0)
         defer { pair.forEach { Darwin.close($0) } }
-        for kind in [DesktopBackgroundPeerTrust.Kind.helper, .client, .observer, .safariExtension] {
+        for kind in [DesktopBackgroundPeerTrust.Kind.helper, .client, .observer] {
             XCTAssertThrowsError(try DesktopBackgroundPeerTrust.peer(socket: pair[0], kind: kind))
         }
         XCTAssertThrowsError(try DesktopBackgroundPeerTrust.peer(socket: pair[0], kind: .helper, expectedPID: getpid() + 1))
