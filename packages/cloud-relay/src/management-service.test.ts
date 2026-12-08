@@ -21,6 +21,7 @@ import {
 } from "./management-service.js";
 import { CloudRelayManagementFailure } from "./management.js";
 import { HostedNameTaken } from "./relay-configuration.js";
+import { CAA_PUBLICATION_GRACE_MS } from "./gateway-certificate-monitor.js";
 import {
   PUBLIC_ROUTE_READY_REFRESH_MS,
   PUBLIC_ROUTE_REFRESH_MS,
@@ -2944,8 +2945,9 @@ test("a broker the operator requires must answer, and a custom domain never asks
 test("CAA drift raises the incident hold, which the owner acknowledges on the gateway", async () => {
   const account = "https://acme-v02.api.letsencrypt.org/acme/acct/42";
   const bound = [`letsencrypt.org; validationmethods=dns-01; accounturi=${account}`];
-  // The resolver still serves the absence it cached before the record was published.
+  // The record was just published, and the resolver still serves the absence it cached before.
   let issue: string[] = [];
+  let publishedAt = Date.now();
   const held = vi.fn();
   const f = fixture({
     env: {
@@ -2962,6 +2964,7 @@ test("CAA drift raises the incident hold, which the owner acknowledges on the ga
     fingerprintSha256: () => "b".repeat(64),
     spkiFingerprintSha256: () => "c".repeat(64),
     expectedCaa: async () => account,
+    caaPublishedAt: async () => publishedAt,
   }));
   // Certificate transparency, the monitor's other side, lists no issuance.
   vi.stubGlobal(
@@ -2991,6 +2994,8 @@ test("CAA drift raises the incident hold, which the owner acknowledges on the ga
   // The same records don't hold again once acknowledged; different ones do.
   await monitor.checkCaa();
   expect((await manager.status()).incidentHold).toBeUndefined();
+  // Removed once the hour after publication has passed.
+  publishedAt = Date.now() - CAA_PUBLICATION_GRACE_MS;
   issue = [];
   await monitor.checkCaa();
   expect((await manager.status()).incidentHold).toBeDefined();

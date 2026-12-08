@@ -1904,7 +1904,6 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
             e.OMNESIS_ACME_KEY_FILE!,
             e.OMNESIS_ACME_ACCOUNT_KEY_FILE!,
             `${e.OMNESIS_ACME_ACCOUNT_KEY_FILE!}.dns-broker.json`,
-            join(this.directory, "caa-observed.json"),
             this.registeredFile,
           ])
             await this.admitted(() => rm(file, { force: true }));
@@ -1945,11 +1944,19 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     });
   }
   /** The name and account the hosted name's CAA record must keep binding, once published. */
-  private async expectedCaa(): Promise<{ hostname: string; accountUri: string } | undefined> {
+  private async expectedCaa(): Promise<
+    { hostname: string; accountUri: string; publishedAt?: number } | undefined
+  > {
     return this.run(async () => {
       const accountUri = await this.admitted(() => this.controller?.expectedCaa?.());
       const origin = this.publicOrigin();
-      return accountUri && origin ? { hostname: new URL(origin).hostname, accountUri } : undefined;
+      if (!accountUri || !origin) return undefined;
+      const publishedAt = await this.admitted(() => this.controller?.caaPublishedAt?.());
+      return {
+        hostname: new URL(origin).hostname,
+        accountUri,
+        ...(publishedAt === undefined ? {} : { publishedAt }),
+      };
     });
   }
   /**

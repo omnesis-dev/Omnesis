@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { X509Certificate } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { rootCertificates } from "node:tls";
 import { createLogger, resolveTlsMaterial, ownedProcessCleanupReceipt } from "@omnesis/core";
@@ -102,6 +102,8 @@ export async function createGatewayAcmeController(
       cleanupFailure(): unknown | undefined;
       /** The ACME account the hosted name's CAA record was set to bind, through the broker. */
       expectedCaa?(): Promise<string | undefined>;
+      /** When that CAA record was last set, in epoch milliseconds, if one was. */
+      caaPublishedAt?(): Promise<number | undefined>;
       close(): Promise<void>;
     }
   | undefined
@@ -370,6 +372,16 @@ export async function createGatewayAcmeController(
         const marker = beforeOrder ? await readBrokerMarker(brokerMarker) : undefined;
         assertContinuing(abort.signal);
         return marker?.accountUri;
+      }),
+    // The broker marker is written once more, with the account, right after the record is set.
+    caaPublishedAt: () =>
+      cleanup.run(async () => {
+        assertContinuing(abort.signal);
+        const marker = beforeOrder ? await readBrokerMarker(brokerMarker) : undefined;
+        if (!marker?.accountUri) return undefined;
+        const { mtimeMs } = await stat(brokerMarker);
+        assertContinuing(abort.signal);
+        return mtimeMs;
       }),
     renew(signal) {
       try {
