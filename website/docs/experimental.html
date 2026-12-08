@@ -2784,8 +2784,8 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
         <p>
           The compilation transcript records what the compiler looked up, what it wrote and each
           repair turn. Open it from the watch's <strong>Delivery settings</strong>, or open a failed
-          request from <strong>Watches</strong>. The transcript contains corpus text the compiler
-          read.
+          request from <strong>Watches</strong>. It names the model that ran the compile. The
+          transcript contains corpus text the compiler read.
         </p>
         <p>
           <strong>An agent's request needs approval</strong> before it can wake anyone. Until then
@@ -3376,25 +3376,25 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <a href="#watch-claude-code">Watches in Claude Code</a>).
         </p>
         <p>
-          A connection compiles one watch at a time. Calling <code>create_watch</code> again with
-          the same request id, or with the same sentence, returns the same watch. While one of the
-          connection's watches is compiling, any other <code>create_watch</code>, reworded or
-          different, starts nothing and answers with the compiling watch, so an agent that gave up
-          waiting and asked again in other words does not leave you a second watch to decline. Once
-          the compile ends, the agent can create the next watch; it can also delete the compiling
-          one with <code>delete_watch</code> first, and whatever that compile makes is then removed.
-          An agent host's agents, and their separate conversations, each compile on their own. An
-          agent that sends no request id gets one back to reuse.
+          A connection can compile several watches at once: up to three of its own, and four across
+          all connections. A request beyond that waits for a free slot, first come first served, and
+          the answer says it is queued and how many requests wait ahead of it. Calling
+          <code>create_watch</code> again with the same request id, or with the same sentence,
+          returns the same watch rather than starting another. The agent can delete a compiling or
+          queued watch with <code>delete_watch</code>; a queued one then never starts, and a running
+          compile is stopped and its slot goes to the next request in line. Its transcript records
+          it as withdrawn. An agent that sends no request id gets one back to reuse.
         </p>
         <p>
           A request appears on the Watches page as soon as an agent makes it: while it compiles,
           then as an approval or a watch. Opening a request while it compiles follows the compile as
           it happens: the request, each reply from the compiler and each correction it was asked to
-          make. The page turns into the watch, or the refusal, when the compile ends. This live view
-          is kept in memory for 15 minutes after the compile, and leaves out an oversized step. A
-          request the compiler could not turn into a watch stays listed for a day with the reason,
-          and opening it shows the compiler's transcript. Every watch's page links to how it was
-          compiled; none of this needs the Brain.
+          make; a request still waiting for a slot says how many wait ahead of it. The page turns
+          into the watch, or the refusal, when the compile ends. This live view is kept in memory
+          for 15 minutes after the compile, and leaves out an oversized step. A request the compiler
+          could not turn into a watch stays listed for a day with the reason, and opening it shows
+          the compiler's transcript. Every watch's page links to how it was compiled; none of this
+          needs the Brain.
         </p>
         <p>
           When you turn on <strong>Let agents keep watches</strong>, you choose who decides each
@@ -3653,10 +3653,13 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         <h3 id="watch-hooks">Delivering a watch to a URL</h3>
         <p>
           A watch an agent keeps over MCP can also have a hook of its own, which takes its firings
-          before any other route. On the watch's page, under <strong>Delivery</strong>, choose
-          <strong>Deliver to a URL</strong> and one of two formats: a signed webhook, or a Claude
-          scheduled task. A watch has at most one hook; <strong>Remove</strong> returns its firings
-          to the routes above, and removing the watch removes its hook within a minute.
+          before any other route. On the watch's page, under <strong>Delivery</strong>, the
+          <strong>Goes to</strong> row says where firings go now; <strong>Change…</strong> chooses
+          between the app that asked for the watch, a signed webhook and a Claude scheduled task. A
+          firing takes one route only, so while the watch has a hook the app is no longer woken by
+          it; the app can still ask Omnesis about the watch's firings. A watch has at most one hook;
+          choosing the app again removes it and returns its firings to the routes above, and
+          removing the watch removes its hook within a minute.
         </p>
         <p>
           A <strong>signed webhook</strong> is an address you type. Each firing is a POST of the

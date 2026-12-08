@@ -718,7 +718,6 @@ function RecordingsDashboard() {
     <header class="privacy-page-header">
       <div>
         <h1>${t("content.recordings.title")}</h1>
-        <span class="experimental-tag">${t("content.recordings.experimentalTag")}</span>
       </div>
     </header>
     ${error

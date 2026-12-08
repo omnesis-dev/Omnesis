@@ -51,6 +51,8 @@ data class WatchRecordDto(
      */
     @Serializable(with = WatchInstructionsChangeRefSerializer::class)
     val instructionsChange: WatchInstructionsChangeRef? = null,
+    /** A short human name for the watch. Absent on a gateway that predates it. */
+    val label: String? = null,
 )
 
 /**
@@ -155,3 +157,106 @@ data class WatchFiringsDto(
 /** `GET /admin/watch/watches/:id` — one watch, with its definition and disclosure. */
 @Serializable
 data class WatchDetailDto(val watch: JsonElement)
+
+/**
+ * A connected app's watch request that is not a watch yet: still compiling, or ended without one
+ * (`GET /admin/watch/agents/requests`). Everything after that is a watch request waiting for the
+ * owner or a watch, on their own lists.
+ */
+@Serializable
+data class WatchAgentRequestDto(
+    /** The compile run's id, or the client's request id while still compiling. */
+    val id: String,
+    /** While compiling: the id the watch will keep, whose compile can be followed live. */
+    val watchId: String? = null,
+    /** `compiling`, `refused` or `failed`; a free string so a newer state still decodes. */
+    val status: String = "compiling",
+    /** The request as the agent asked it. */
+    val condition: String = "",
+    val label: String? = null,
+    val externalAgent: PrivacyExternalAgentIdentity = PrivacyExternalAgentIdentity(),
+    /** Epoch milliseconds the compile started. */
+    val startedAt: Long? = null,
+    val finishedAt: Long? = null,
+    val compileRunId: String? = null,
+    /** Why the compiler produced no watch, in its own words. Absent on a gateway that predates it. */
+    val reasons: List<String> = emptyList(),
+    /** Fixed sentences for a compile that ended without a watch and gave no reasons. */
+    val refusals: List<WatchRequestRefusalDto> = emptyList(),
+    /**
+     * While the request waits for a free compile slot: how many others wait ahead of it (0 means
+     * it is next). Absent once its compile runs, and on a gateway that queues nothing.
+     */
+    val queuedAhead: Int? = null,
+) {
+    val compiling: Boolean get() = status == "compiling"
+
+    /** It ended without a watch: refused or failed. */
+    val notCompiled: Boolean get() = status == "refused" || status == "failed"
+
+    /** What the request is called: its label, else the request as asked. */
+    val title: String get() = label?.takeIf { it.isNotBlank() } ?: condition
+
+    /** Why no watch came of it, or null when the gateway said nothing. */
+    val whyNotCompiled: String?
+        get() = (reasons.filter { it.isNotBlank() }.ifEmpty { refusals.map { it.sentence }.filter { it.isNotBlank() } })
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(" ")
+}
+
+@Serializable
+data class WatchRequestRefusalDto(val code: String = "", val sentence: String = "")
+
+@Serializable
+data class WatchAgentRequestsDto(val requests: List<WatchAgentRequestDto> = emptyList())
+
+/**
+ * One step of a compile's transcript. A growing reply is re-sent under the same [seq] with longer
+ * text, so an entry replaces the one with its sequence rather than being appended twice.
+ */
+@Serializable
+data class WatchCompileEntryDto(
+    val seq: Int,
+    /** Epoch milliseconds. */
+    val at: Long? = null,
+    val type: String = "",
+    /** `request`, `feedback`, `reply`, `thinking`, `tool_call`, `tool_result` or `error`. */
+    val kind: String = "",
+    val text: String = "",
+)
+
+/** How a compile ended (`event: done`, and a finished document's own fields). */
+@Serializable
+data class WatchCompileDoneDto(
+    /** `compiled`, `refused`, `failed`, `timed_out`, `withdrawn` or `error`. */
+    val outcome: String? = null,
+    /** The watch's status once settled, e.g. `pending_approval` or `active`. */
+    val watchStatus: String? = null,
+)
+
+/** A compile feed's `queue` event. */
+@Serializable
+data class WatchCompileQueueDto(val queuedAhead: Int? = null)
+
+/** `GET /admin/watch/watches/:id/compile` — the compile's transcript so far. */
+@Serializable
+data class WatchCompileDocumentDto(
+    val watchId: String = "",
+    val runId: String? = null,
+    /** `compiling` or `done`. */
+    val state: String = "compiling",
+    val outcome: String? = null,
+    val watchStatus: String? = null,
+    val startedAt: Long? = null,
+    val finishedAt: Long? = null,
+    /** The gateway kept the first entry and the newest ones; those between are not shown. */
+    val truncated: Boolean = false,
+    val entries: List<WatchCompileEntryDto> = emptyList(),
+    /** While the compile waits for a free slot: how many wait ahead of it. Absent once it runs. */
+    val queuedAhead: Int? = null,
+    /** The `backend/model` running the compile; absent until it starts or when unknown. */
+    val model: String? = null,
+) {
+    val done: WatchCompileDoneDto?
+        get() = if (state == "done") WatchCompileDoneDto(outcome, watchStatus) else null
+}

@@ -54,6 +54,15 @@ export const GET_TICKET_TOOL = "get_watch_ticket";
 /** The same tool as Claude Code names it; the plugin hides it from the model. */
 export const HIDDEN_TICKET_TOOL = `${OMNESIS_TOOL_PREFIX}${GET_TICKET_TOOL}`;
 
+/**
+ * The tool that collects a held Answer. Once the session has read an answer
+ * with it, the owner's decision on that answer is no news to the session.
+ */
+export const ANSWER_STATUS_TOOL = `${OMNESIS_TOOL_PREFIX}get_answer_status`;
+
+/** How an answer the session collected is remembered among the announced ids. */
+const COLLECTED_ANSWER_PREFIX = "answer-task:";
+
 /** The event a watch's stream carries. */
 export const WATCH_EVENT = "omnesis.watch.fired";
 
@@ -602,6 +611,7 @@ export function applyHelperLine(
       const next = withCursor(state, line.watchId, line.cursor);
       const known =
         next.announced.includes(line.eventId) ||
+        next.announced.includes(`${COLLECTED_ANSWER_PREFIX}${line.taskId}`) ||
         next.pending.some((entry) => entry.firingId === line.eventId);
       if (known) return next === state ? state : { ...next, updatedAt: now };
       return {
@@ -688,8 +698,35 @@ export function moreStatusesLine(
 /** The words for a watch's state; a paused watch approved again was resumed. */
 export function stateText(status: LifecycleStatus): string {
   if (status.state === "approved" && status.previousState === "paused") return "resumed";
+  if (status.state === "approved") return "active";
   if (status.state === "ended") return "removed";
   return status.state.replaceAll("_", " ");
+}
+
+/**
+ * The sentences gateways put in a reason while a change of a watch's
+ * instructions waits for the owner. The status line says that in its own
+ * words, so they are left out of the reason it shows.
+ */
+const PENDING_CHANGE_SENTENCES = [
+  "A change of its instructions waits for the owner's approval.",
+  "Change awaiting your approval.",
+];
+
+/**
+ * A watch's state and reason as the owner reads them: its state, then
+ * "change awaiting your approval" while a change of its instructions waits,
+ * then whatever else the gateway said.
+ */
+export function statusSummary(status: LifecycleStatus): string {
+  const pending = status.instructions === "pending";
+  let reason = status.reason ?? "";
+  if (pending) {
+    for (const sentence of PENDING_CHANGE_SENTENCES) reason = reason.replace(sentence, "");
+    reason = reason.replace(/\s+/g, " ").trim();
+  }
+  const change = pending ? " · change awaiting your approval" : "";
+  return `${stateText(status)}${change}${reason ? ` — ${oneLine(reason, 200)}` : ""}`;
 }
 
 function oneLine(text: string, max: number): string {
@@ -712,12 +749,58 @@ export function statusLine(
     status.firings && status.lastFiredAt
       ? ` · fired ${status.firings === 1 ? "once" : `${status.firings} times`}, last at ${timeOf(status.lastFiredAt)}`
       : "";
-  const reason = status.reason ? ` — ${oneLine(status.reason, 200)}` : "";
   const link =
     status.state === "awaiting_approval" && portalOrigin
       ? ` — Open ${portalOrigin}/portal/watches${status.approvalId ? `/approvals/${encodeURIComponent(status.approvalId)}` : ""}`
       : "";
-  return `Omnesis: ${label} · ${stateText(status)}${firings}${reason}${link}`;
+  const [state, reason] = splitSummary(statusSummary(status));
+  return `Omnesis: ${label} · ${state}${firings}${reason}${link}`;
+}
+
+/** A summary's state and its reason, which the firings count goes between. */
+function splitSummary(summary: string): [string, string] {
+  const at = summary.indexOf(" — ");
+  return at < 0 ? [summary, ""] : [summary.slice(0, at), summary.slice(at)];
+}
+
+/**
+ * The Answer task a session's `get_answer_status` call collected: the task it
+ * named, when the call came back with the outcome rather than an error or
+ * word that it still waits for the owner. Null for any other call.
+ */
+export function collectedAnswerTask(
+  tool: string,
+  input: Record<string, unknown>,
+  result: unknown,
+  isError: boolean,
+): string | null {
+  if (tool !== ANSWER_STATUS_TOOL || isError) return null;
+  const taskId = input["taskId"];
+  if (!nonEmptyString(taskId)) return null;
+  const structured = isRecord(result) ? result["structuredContent"] : undefined;
+  if (isRecord(structured) && typeof structured["status"] === "string") {
+    return structured["status"] === "approval_required" ? null : taskId;
+  }
+  if (isRecord(result) && result["isError"] === true) return null;
+  const waiting = texts(result).some((text) => text.startsWith("Omnesis requires user approval"));
+  return waiting ? null : taskId;
+}
+
+/**
+ * The session collected an Answer itself: a queued notice that the owner
+ * decided it is dropped, and one that arrives later is not queued.
+ */
+export function markAnswerCollected(
+  state: SessionDelivery,
+  taskId: string,
+  now: number,
+): SessionDelivery {
+  const marker = `${COLLECTED_ANSWER_PREFIX}${taskId}`;
+  const queued = state.pending
+    .filter((entry) => entry.answerTaskId === taskId)
+    .map((entry) => entry.firingId);
+  if (queued.length === 0 && state.announced.includes(marker)) return state;
+  return markAnnounced(state, [...queued, marker], now);
 }
 
 /** Record firings as put to the session: out of the queue, into the announced ids. */

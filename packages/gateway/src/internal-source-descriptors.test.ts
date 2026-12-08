@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test, expect } from "vitest";
 import { memberScopedParamNames } from "@omnesis/source-sdk";
 import {
@@ -40,6 +42,35 @@ describe("gatewayHostedDescriptors", () => {
     // And the fact about the one that exists: no device holds the Web Pages
     // store, so it has nothing per-machine to say.
     expect(advertised.find((d) => d.id === "web")?.memberScopedParamNames).toEqual([]);
+  });
+
+  test("hosts every source a provider declares gateway-hosted", () => {
+    // A gateway-hosted source is one collectors never advertise, so a type
+    // missing here is described by nothing: its settings could not be shown.
+    const providers = join(import.meta.dirname, "../../providers");
+    const declared = readdirSync(providers)
+      .flatMap((dir) => {
+        try {
+          return [readFileSync(join(providers, dir, "src/index.ts"), "utf8")];
+        } catch {
+          return [];
+        }
+      })
+      .filter((source) => /\bgatewayHosted:\s*true\b/.test(source))
+      .map((source) => /\bid:\s*"([^"]+)"/.exec(source)?.[1]);
+    expect(
+      gatewayHostedDescriptors()
+        .map((d) => d.id)
+        .sort(),
+    ).toEqual(declared.sort());
+  });
+
+  test("the agent transcripts are described as pushed, offering only their age limit", () => {
+    for (const id of ["openclaw", "hermes"]) {
+      const d = gatewayHostedDescriptors().find((x) => x.id === id);
+      expect(d?.pushBased).toBe(true);
+      expect(d?.readsAttachments).not.toBe(true);
+    }
   });
 
   test("every advertised descriptor is genuinely gatewayHosted", () => {

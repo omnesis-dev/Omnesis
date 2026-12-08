@@ -138,6 +138,14 @@ data class StatusSnapshot(
         get() = speaks("watchTaskConfirm", 1)
 
     /**
+     * The gateway follows a connected app's watch request while it compiles
+     * (`GET /admin/watch/watches/:id/compile` and its `/events` feed). Without it, a compiling
+     * request is shown from the request alone and re-read until it settles.
+     */
+    val watchCompileTranscript: Boolean
+        get() = speaks("watchCompileTranscript", 1)
+
+    /**
      * The gateway serves one source's settings at `GET`/`PATCH /admin/sources/:id/settings`.
      * An older gateway lacks the routes, so the Settings action is offered only here.
      */

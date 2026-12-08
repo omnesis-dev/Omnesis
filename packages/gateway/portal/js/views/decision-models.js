@@ -60,8 +60,8 @@ export function PresetMark({ preset, name }) {
 // ── Provider picker ─────────────────────────────────────────────────────────
 
 /**
- * The Decision model's picker. `chatGrid`, when given, is the experimental
- * chat-model grid shown under its own heading.
+ * The Decision model's picker. `chatGrid`, when given, is the grid of chat
+ * models the gateway allows for decisions, shown under its own heading.
  */
 export function DecisionProviderPicker({ overview, chatGrid, onPickBackend, onPickTypeSafe, onAddProvider }) {
   const { ready, enable } = decisionPickerGroups(overview);
@@ -95,7 +95,7 @@ export function DecisionProviderPicker({ overview, chatGrid, onPickBackend, onPi
       </section>
       ${chatGrid
         ? html`<section class="decision-provider-group">
-            <h3 class="decision-provider-heading">${t("settings.decision.chatModels")}<span class="experimental-tag">${t("settings.decision.experimental")}</span></h3>
+            <h3 class="decision-provider-heading">${t("settings.decision.chatModels")}</h3>
             ${chatGrid}
           </section>`
         : null}

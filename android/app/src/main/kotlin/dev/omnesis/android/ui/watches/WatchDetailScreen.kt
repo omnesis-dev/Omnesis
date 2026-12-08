@@ -30,6 +30,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.res.stringResource
+import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.theme.OmRadius
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +67,7 @@ import dev.omnesis.android.ui.privacy.canRevokePrivacySubscription
 @Composable
 fun WatchDetailScreen(
     onBack: () -> Unit,
+    onOpenApproval: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     vm: WatchDetailViewModel = hiltViewModel(),
     instructionsVm: WatchInstructionChangeViewModel = hiltViewModel(),
@@ -74,7 +80,7 @@ fun WatchDetailScreen(
             CenterAlignedTopAppBar(
                 title = {
                     Text(
-                        text = state.watch?.name ?: "Watch",
+                        text = state.watch?.let(::watchTitle) ?: "Watch",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -91,6 +97,7 @@ fun WatchDetailScreen(
             },
             onShowDefinition = vm::loadDefinition,
             onRevoke = vm::revoke,
+            onOpenApproval = onOpenApproval,
             onOpenSettings = onOpenSettings,
             instructionChange = instructionChange?.takeIf { it.visible },
             onDecideInstructions = instructionsVm::decide,
@@ -112,6 +119,7 @@ fun WatchDetailContent(
     onRetry: () -> Unit,
     onShowDefinition: () -> Unit,
     onRevoke: () -> Unit = {},
+    onOpenApproval: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     /** A change to the watch's instructions its agent asked for, or the decision just taken. */
     instructionChange: WatchInstructionChangeUi? = null,
@@ -140,10 +148,13 @@ fun WatchDetailContent(
     val targetIndex = state.targetFiringSeq
         ?.let { seq -> rows.indexOfFirst { it.caught?.seq == seq } }
         ?.takeIf { it >= 0 }
-    // The instruction change (when one waits), the summary (when the watch is known), the
-    // disclosure section (when it discloses anything), the definition, and the section heading all
-    // precede the firing rows.
+    val awaitsApproval = state.watch?.let(::watchAwaitsApproval) == true ||
+        state.disclosure?.status == WATCH_PENDING_APPROVAL
+    // The request waiting for the owner, the instruction change (when one waits), the summary
+    // (when the watch is known), the disclosure section (when it discloses anything), the
+    // definition, and the section heading all precede the firing rows.
     val leadingItems = listOf(
+        awaitsApproval,
         instructionChange != null,
         state.watch != null,
         state.disclosure != null,
@@ -159,7 +170,16 @@ fun WatchDetailContent(
         contentPadding = PaddingValues(OmSpacing.md),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
     ) {
-        // First: it waits on the owner, and it is what a notification about the change opens
+        // First: the watch does not run until the owner decides its request.
+        if (awaitsApproval) {
+            item("awaits-approval") {
+                WatchAwaitsApprovalCard(
+                    approvalId = state.pendingApprovalId,
+                    onOpenApproval = onOpenApproval,
+                )
+            }
+        }
+        // Next: it waits on the owner, and it is what a notification about the change opens
         // this page for.
         instructionChange?.let { change ->
             item("instruction-change") {
@@ -173,12 +193,22 @@ fun WatchDetailContent(
         state.watch?.let { watch ->
             item("summary") {
                 Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-                    watch.request?.takeIf { it.isNotBlank() }?.let {
+                    // The title is the request; the name it was compiled to sits here for the
+                    // reader who knows it by that name.
+                    if (watchTitle(watch) != watch.name) {
                         Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = c.textPrimary,
+                            text = watch.name,
+                            style = monospace(),
+                            color = c.textSecondary,
                         )
+                    } else {
+                        watch.request?.takeIf { it.isNotBlank() }?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = c.textPrimary,
+                            )
+                        }
                     }
                     // Where a firing goes, unless the disclosure section below is about to say
                     // the same thing at greater length.
@@ -193,7 +223,11 @@ fun WatchDetailContent(
                         horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        WatchStatusChip(watch.status)
+                        if (awaitsApproval) {
+                            WatchChip(stringResource(R.string.watch_status_needs_approval), c.warning)
+                        } else {
+                            WatchStatusChip(watch.status)
+                        }
                         // A paused watch that cannot say why is one the operator has to delete
                         // to recover from, so the reason sits beside the state.
                         watch.note?.takeIf { it.isNotBlank() }?.let {
@@ -255,6 +289,35 @@ fun WatchDetailContent(
                 val notified = state.targetFiringSeq != null && row.caught?.seq == state.targetFiringSeq
                 WatchFiringRowView(row = row, fromNotification = notified)
                 HorizontalDivider(color = c.borderLight)
+            }
+        }
+    }
+}
+
+/**
+ * The watch's request still waits for the owner: the watch does not run until it is decided. The
+ * button opens the same approval screen the list and the notification open; it is absent while the
+ * request cannot be found (an older gateway, or a read that failed), and the line still says why
+ * the watch is not running.
+ */
+@Composable
+private fun WatchAwaitsApprovalCard(approvalId: String?, onOpenApproval: (String) -> Unit) {
+    val c = OmTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(c.warning.copy(alpha = 0.12f), RoundedCornerShape(OmRadius.medium))
+            .padding(OmSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+    ) {
+        Text(
+            text = stringResource(R.string.watch_pending_line),
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.textPrimary,
+        )
+        if (approvalId != null) {
+            Button(onClick = { onOpenApproval(approvalId) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.watch_review_request))
             }
         }
     }
@@ -407,7 +470,7 @@ private fun WatchDefinitionSection(state: WatchDetailUiState, onShow: () -> Unit
 
 /** An uppercase section rule, matching the way the other detail screens head a group. */
 @Composable
-private fun SectionHeading(title: String, trailing: String? = null) {
+internal fun SectionHeading(title: String, trailing: String? = null) {
     val c = OmTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = OmSpacing.sm),

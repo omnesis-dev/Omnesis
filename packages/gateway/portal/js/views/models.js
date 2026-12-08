@@ -122,9 +122,6 @@ function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, on
       </div>
       <div class="cap-card-title">
         ${cap.title}
-        ${cap.experimental
-          ? html`<span class="experimental-tag" title=${t("settings.models.experimentalFeature")}>${t("settings.models.experimental")}</span>`
-          : null}
       </div>
       <p class="cap-card-desc">${cap.description}</p>
       <div class="cap-card-foot">

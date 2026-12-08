@@ -34,7 +34,9 @@ describe("models landing layout", () => {
     const capabilities = [
       { role: "embedder", title: "Embedder", description: "Indexes meaning.", icon: "binary", section: "core" },
       { role: "transcriber", title: "Transcriber", description: "Transcribes audio.", icon: "mic", section: "core" },
-      { role: "agent", title: "Agent", description: "Answers questions.", icon: "bot", section: "cognition" },
+      // A Lab-gated role is offered only once its feature is on, so its card
+      // carries no Experimental pill.
+      { role: "agent", title: "Agent", description: "Answers questions.", icon: "bot", section: "cognition", experimental: true },
     ];
 
     await act(async () => {

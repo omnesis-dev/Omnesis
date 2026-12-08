@@ -94,6 +94,12 @@ export interface CompilePortRequest {
   readonly withoutBacktest?: boolean;
   /** Told the compile's run id, each of its agent events and how it ended, as they happen. */
   readonly observe?: CompileObserver;
+  /**
+   * Aborted when whoever asked no longer wants the watch. The compile stops at
+   * once on the session path, and before its next model call on the
+   * single-shot path, which cannot cancel a call in flight.
+   */
+  readonly signal?: AbortSignal;
 }
 
 export type CompileOutcome =
@@ -172,7 +178,12 @@ export type CompileOutcome =
    * and the same question may well work next time. Collapsing them tells
    * someone their request was unreasonable when nothing was ever decided.
    */
-  | { status: "timed-out"; compileRunId: string | null };
+  | { status: "timed-out"; compileRunId: string | null }
+  /**
+   * Its asker withdrew the request while it compiled. Nothing was decided
+   * about the condition, and nothing is handed back to install.
+   */
+  | { status: "withdrawn"; compileRunId: string | null };
 
 /**
  * The compiler's chat interface over a completion backend.
@@ -187,11 +198,14 @@ function chatModel(
   backend: CompletionBackend,
   sessionId: string,
   record: (event: AgentEvent) => void,
+  signal: AbortSignal | undefined,
 ): ChatModel {
   let turn = 0;
   return {
     name: backend.name ?? "watch-compiler",
     async complete(messages: readonly ChatMessage[]) {
+      // The backend takes no signal, so a withdrawal is honoured between calls.
+      signal?.throwIfAborted();
       const prompt = messages.map((m) => `<|${m.role}|>\n${m.content}`).join("\n\n");
       turn += 1;
       // There is no session behind this path and so no event stream, but the
@@ -352,7 +366,7 @@ export interface CompilePortDeps {
    */
   readonly session: (
     sessionId: string,
-    opts: { timeoutMs: number; onEvent: (event: AgentEvent) => void },
+    opts: { timeoutMs: number; onEvent: (event: AgentEvent) => void; signal?: AbortSignal },
   ) => { model: ChatModel; toolNames: readonly string[] } | null;
   /**
    * Where a compile is written down.
@@ -364,6 +378,12 @@ export interface CompilePortDeps {
    * that answer is a fact somebody chose rather than a wire nobody ran.
    */
   readonly record: () => WatchCompileRecorder | null;
+  /**
+   * The model assignment that compiles, as `backend/model`, for the compile's
+   * live view and stored transcript to name. Read when a compile starts; when
+   * absent or null they name the model the compile ran on instead.
+   */
+  readonly modelLabel?: () => string | null;
 }
 
 /**
@@ -387,7 +407,9 @@ export function createCompilePort(
     compileOnly,
     withoutBacktest,
     observe,
+    signal,
   }) => {
+    if (signal?.aborted) return { status: "withdrawn", compileRunId: null };
     // Begun before either path is chosen, so a compile is on the record from
     // the moment it starts rather than from the moment it succeeds.
     const recording =
@@ -411,6 +433,7 @@ export function createCompilePort(
     const looking = deps.session(sessionId, {
       timeoutMs: deps.timeoutMs(),
       onEvent: record,
+      ...(signal ? { signal } : {}),
     });
     const backend = looking ? null : deps.backend();
     // Nothing is recorded for an install with no model assigned. No condition
@@ -426,9 +449,10 @@ export function createCompilePort(
         ? `compiling ${sessionId} with ${looking.toolNames.length} read tool(s)`
         : `compiling ${sessionId} from a single prompt — no chat runtime to look things up with`,
     );
-    observe?.begin(recording?.runId ?? null);
-    const model = looking?.model ?? chatModel(backend!, sessionId, record);
-    recording?.begins(looking ? "session" : "single-shot", model.name);
+    const model = looking?.model ?? chatModel(backend!, sessionId, record, signal);
+    const label = deps.modelLabel?.() ?? model.name;
+    observe?.begin(recording?.runId ?? null, label);
+    recording?.begins(looking ? "session" : "single-shot", model.name, label);
     let result: Awaited<ReturnType<typeof compile>>;
     try {
       result = await compile(
@@ -464,6 +488,9 @@ export function createCompilePort(
         },
       );
     } catch (error) {
+      // Read off the signal rather than the error: a withdrawal cancels a turn
+      // the way a deadline does, and only the signal says which it was.
+      if (signal?.aborted) return withdrawnOutcome(recording, observe);
       if (!isTimeout(error)) {
         // Settled before rethrowing: a compile that died on a backend fault is
         // the one an operator will come looking for, and an unrecorded throw
@@ -477,6 +504,8 @@ export function createCompilePort(
         compileRunId: await settle(recording, { kind: "timed-out" }, observe),
       };
     }
+    // A compile that finished as it was withdrawn hands back nothing to install.
+    if (signal?.aborted) return withdrawnOutcome(recording, observe);
     if (result.status === "compiled") {
       log.info(`compiled a watch from a request in ${result.attempts.length} attempt(s)`);
       return {
@@ -580,8 +609,20 @@ const LIVE_OUTCOMES: Record<WatchCompileOutcome["kind"], LiveCompileOutcome> = {
   refused: "refused",
   failed: "failed",
   "timed-out": "timed_out",
+  withdrawn: "withdrawn",
   error: "error",
 };
+
+async function withdrawnOutcome(
+  recording: WatchCompileRecording | null,
+  observe: CompileObserver | undefined,
+): Promise<CompileOutcome> {
+  log.info("stopped a compile whose request was withdrawn");
+  return {
+    status: "withdrawn",
+    compileRunId: await settle(recording, { kind: "withdrawn" }, observe),
+  };
+}
 
 /**
  * Write the recording down and report the run id, or null when there is none.

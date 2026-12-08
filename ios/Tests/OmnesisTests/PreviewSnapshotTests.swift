@@ -2858,7 +2858,7 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(
             NavigationStack {
                 WatchesListContent(
-                    watches: PreviewMocks.watches,
+                    sections: watchesListSections(watches: PreviewMocks.watches, pendingApprovals: [], requests: []),
                     loading: false,
                     loadError: nil,
                     onSelect: { _ in },
@@ -2877,7 +2877,7 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(
             NavigationStack {
                 WatchesListContent(
-                    watches: [],
+                    sections: WatchesListSections(),
                     loading: false,
                     loadError: nil,
                     onSelect: { _ in },
@@ -12131,5 +12131,144 @@ extension PreviewSnapshotTests {
         }
         .environment(AppStore.preview())
         snapshot(view, name: "346-privacy-watch-requests-instruction-change", size: CGSize(width: 393, height: 600))
+    }
+}
+
+extension PreviewSnapshotTests {
+    /// What waits for the owner first — two watch requests, a watch whose
+    /// request waits, a change to a running watch's instructions — then a
+    /// request still compiling, then the watches.
+    func testWatchesListWithDecisions() {
+        snapshot(
+            NavigationStack {
+                WatchesListContent(
+                    sections: PreviewMocks.watchesSectionsWithDecisions,
+                    loading: false,
+                    loadError: nil,
+                    onSelect: { _ in },
+                    onRetry: {},
+                    now: PreviewMocks.watchCompilingNow
+                )
+                .navigationTitle("Watches")
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "70b-watches-list-decisions",
+            size: CGSize(width: 393, height: 1800)
+        )
+    }
+
+    /// A compile in progress, followed live.
+    func testWatchCompilingLive() {
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(
+                    request: PreviewMocks.watchCompilingRoute,
+                    transcript: PreviewMocks.watchCompileTranscript,
+                    mode: .live
+                )
+                .navigationTitle(PreviewMocks.watchCompilingRoute.title)
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "70c-watch-compiling-live",
+            size: CGSize(width: 393, height: 1100)
+        )
+    }
+
+    /// A request waiting for a free compile slot, and one on a gateway that
+    /// serves no transcript.
+    func testWatchCompilingQueuedAndUnavailable() {
+        var queued = WatchCompileTranscript()
+        queued.queuedAhead = 2
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(request: PreviewMocks.watchCompilingRoute, transcript: queued, mode: .live)
+            },
+            name: "70d-watch-compiling-queued"
+        )
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(
+                    request: PreviewMocks.watchCompilingRoute,
+                    transcript: WatchCompileTranscript(),
+                    mode: .unavailable
+                )
+            },
+            name: "70e-watch-compiling-unavailable"
+        )
+    }
+
+    /// A compile that ended without a watch keeps its page and says so.
+    func testWatchCompilingRefused() {
+        var transcript = PreviewMocks.watchCompileTranscript
+        transcript.done = WatchCompileDone(outcome: "refused", watchStatus: nil)
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(request: PreviewMocks.watchCompilingRoute, transcript: transcript, mode: .live)
+            },
+            name: "70f-watch-compiling-refused",
+            size: CGSize(width: 393, height: 1100)
+        )
+    }
+
+    /// The page of a watch whose request still waits: the approval comes first.
+    func testWatchDetailPendingApproval() {
+        snapshot(
+            NavigationStack {
+                WatchDetailContent(
+                    watch: PreviewMocks.pendingWatch,
+                    firings: [],
+                    firingSeq: nil,
+                    loading: false,
+                    loadError: nil,
+                    onRetry: {},
+                    onReviewRequest: {}
+                )
+                .navigationTitle(watchDisplayTitle(PreviewMocks.pendingWatch))
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "70g-watch-detail-pending-approval"
+        )
+    }
+
+    /// A watch request opened after it was decided: what was decided, and by
+    /// whom, instead of the buttons.
+    func testPrivacySubscriptionApprovalAlreadyDecided() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalOwnerApprovedDetail)
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111tsf-privacy-subscription-already-decided", size: CGSize(width: 393, height: 1500))
+    }
+
+    /// Refreshing a loaded request keeps it on screen rather than blanking
+    /// it behind a spinner.
+    func testPrivacySubscriptionApprovalRefreshingKeepsContent() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalDetail,
+                previewLoading: true
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111tsg-privacy-subscription-refreshing")
+    }
+}
+
+extension PreviewSnapshotTests {
+    /// A request the compiler refused, opened from the list's last group:
+    /// what was asked, who asked, and why it is not a watch.
+    func testWatchNotCompiled() {
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(
+                    request: PreviewMocks.watchNotCompiledRoute,
+                    transcript: WatchCompileTranscript(done: WatchCompileDone(outcome: "refused")),
+                    mode: .unavailable
+                )
+                .navigationTitle(PreviewMocks.watchNotCompiledRoute.title)
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "70h-watch-not-compiled"
+        )
     }
 }

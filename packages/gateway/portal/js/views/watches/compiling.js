@@ -115,6 +115,24 @@ export function upsertCompileEntry(entries, entry) {
 }
 
 /**
+ * The backend and model that run a compile ("backend/model"), as a compile
+ * document, a stored compile or its transcript names it; null when it names
+ * none, as an older gateway's never does.
+ */
+export function compileModel(value) {
+  return typeof value?.model === "string" && value.model.trim().length > 0 ? value.model.trim() : null;
+}
+
+/**
+ * How many requests wait ahead of this one for a compile slot, while it
+ * waits; null once its compile runs, and from a gateway that runs every
+ * compile at once.
+ */
+export function compileQueuedAhead(value) {
+  return Number.isInteger(value?.queuedAhead) && value.queuedAhead >= 0 ? value.queuedAhead : null;
+}
+
+/**
  * Follows one watch's compile: its transcript and whether it has ended.
  *
  * `live` is the gateway's live feed; a feed that cannot be opened (too many
@@ -123,16 +141,16 @@ export function upsertCompileEntry(entries, entry) {
  * caller then watches for the end another way.
  */
 export function useCompileTranscript(watchId, enabled) {
-  const [state, setState] = useState({ mode: enabled ? "connecting" : "unavailable", entries: [], truncated: false, done: null });
+  const [state, setState] = useState({ mode: enabled ? "connecting" : "unavailable", entries: [], truncated: false, done: null, model: null, queuedAhead: null });
   useEffect(() => {
     if (!enabled || !watchId) {
-      setState({ mode: "unavailable", entries: [], truncated: false, done: null });
+      setState({ mode: "unavailable", entries: [], truncated: false, done: null, model: null, queuedAhead: null });
       return undefined;
     }
     let live = true;
     let source = null;
     let timer = null;
-    setState({ mode: "connecting", entries: [], truncated: false, done: null });
+    setState({ mode: "connecting", entries: [], truncated: false, done: null, model: null, queuedAhead: null });
 
     const fromDocument = (document) => ({
       entries: Array.isArray(document?.entries) ? [...document.entries].sort((a, b) => a.seq - b.seq) : [],
@@ -140,6 +158,8 @@ export function useCompileTranscript(watchId, enabled) {
       done: document?.state === "done"
         ? { outcome: document.outcome ?? null, watchStatus: document.watchStatus ?? null }
         : null,
+      model: compileModel(document),
+      queuedAhead: compileQueuedAhead(document),
     });
 
     async function poll() {
@@ -179,6 +199,24 @@ export function useCompileTranscript(watchId, enabled) {
             && !current.entries.some((existing) => existing.seq === entry.seq);
           return { ...current, mode: "live", entries, truncated: current.truncated || dropped };
         });
+      });
+      // The request's place in the queue for a compile slot; null once its
+      // compile has started.
+      source.addEventListener("queue", (event) => {
+        const queue = parse(event);
+        if (!live || !queue) return;
+        const queuedAhead = compileQueuedAhead(queue);
+        setState((current) => ({ ...current, queuedAhead }));
+        // The model is known once the compile starts; the feed does not
+        // repeat it, so it is read once from the document then.
+        if (queuedAhead === null) {
+          getWatchV2Compile(watchId)
+            .then((document) => {
+              const model = compileModel(document);
+              if (live && model) setState((current) => ({ ...current, model }));
+            })
+            .catch(() => {});
+        }
       });
       source.addEventListener("done", (event) => {
         const done = parse(event) ?? {};
@@ -319,6 +357,9 @@ export function CompilingWatchView({ watch, transcript = null, transcriptAvailab
           ${addedAt !== null
             ? html`<span title=${formatPrivacyDate(addedAt)}>${t("content.watches.installed.added", { ago: formatPrivacyRelativeDate(addedAt) })}</span>`
             : null}
+          ${transcript?.model
+            ? html`<span class="watch-compile-model">${t(transcript.done || refused ? "content.watches.compile.compiledBy" : "content.watches.compile.compilingWith", { model: transcript.model })}</span>`
+            : null}
         </div>
       </div>
       <div class="watch-detail-controls">
@@ -353,7 +394,11 @@ export function CompilingWatchView({ watch, transcript = null, transcriptAvailab
             ? t("content.watches.compiling.noTranscriptRefused")
             : t("content.watches.compiling.noTranscript")}</p>`
         : entries.length === 0
-          ? html`<p class="watch-compile-working"><span class="watch-compile-pulse" aria-hidden="true"></span>${t("content.watches.compiling.starting")}</p>`
+          ? html`<p class="watch-compile-working"><span class="watch-compile-pulse" aria-hidden="true"></span>${transcript?.queuedAhead === null || transcript?.queuedAhead === undefined
+              ? t("content.watches.compiling.starting")
+              : transcript.queuedAhead === 0
+                ? t("content.watches.compiling.queuedNext")
+                : t("content.watches.compiling.queuedAhead", { count: transcript.queuedAhead })}</p>`
           : html`<${CompileTranscript} entries=${entries} truncated=${transcript.truncated}
               running=${!refused && !transcript.done} />`}
     </section>
