@@ -1641,7 +1641,9 @@ test("a connection that never finished leads the account page, with both ways on
 test("a chosen new account that already existed is said once connected, with the invite unused, and only once", async () => {
   vi.useFakeTimers();
   try {
-    state.status = connected({ connect: { state: "done", existingAccount: true } });
+    state.status = connected({
+      connect: { state: "done", existingAccount: true, inviteUnused: true },
+    });
     await show();
     const notice =
       "You already had an Omnesis account, so this gateway is now linked to it. Your invite wasn't used.";
@@ -1672,7 +1674,9 @@ test("a chosen new account that already existed is said once connected, with the
     await show();
     expect(text()).not.toContain("Your invite wasn't used");
     // Nor once the page no longer shows a finished connection.
-    state.status = connected({ connect: { state: "done", existingAccount: true } });
+    state.status = connected({
+      connect: { state: "done", existingAccount: true, inviteUnused: true },
+    });
     await show();
     state.status = connected();
     await show();
@@ -1680,6 +1684,20 @@ test("a chosen new account that already existed is said once connected, with the
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("an account that already existed is said without an invite when none was sent", async () => {
+  state.status = connected({ connect: { state: "done", existingAccount: true } });
+  await show();
+  expect(text()).toContain(
+    "You already had an Omnesis account, so this gateway is now linked to it.",
+  );
+  expect(text()).not.toContain("invite");
+  // Acknowledged, the page keeps the same words.
+  state.status = connected({ connect: { state: "done" } });
+  await show();
+  expect(text()).toContain("so this gateway is now linked to it.");
+  expect(text()).not.toContain("invite");
 });
 
 test("waiting after choosing to create an account names the button for it", async () => {

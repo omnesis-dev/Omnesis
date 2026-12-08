@@ -1622,7 +1622,13 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         expiresAt: pending.expiresAt,
       };
       this.revision++;
-      void this.finishConnect(client, pending, lifetime, input.intent).catch(() => {});
+      void this.finishConnect(
+        client,
+        pending,
+        lifetime,
+        input.intent,
+        input.invite !== undefined,
+      ).catch(() => {});
     });
   }
   private async finishConnect(
@@ -1630,6 +1636,8 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     pending: GatewaySignupPending,
     signal: AbortSignal,
     intent: "create" | "existing",
+    /** Whether the owner sent an invite with this connection. */
+    invited: boolean,
   ): Promise<void> {
     return this.run(async () => {
       const fail = (error: NonNullable<CloudRelayManagementStatus["connect"]>["error"]) => {
@@ -1699,7 +1707,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         // The relay says whether this sign-in created the account; an older relay says nothing.
         this.connection =
           intent === "create" && approved.accountCreated === false
-            ? { state: "done", existingAccount: true }
+            ? { state: "done", existingAccount: true, ...(invited ? { inviteUnused: true } : {}) }
             : { state: "done" };
         this.signup = undefined;
         this.revision++;
