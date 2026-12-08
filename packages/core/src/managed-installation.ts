@@ -23,8 +23,10 @@
  */
 
 import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import { createLogger } from "./logger.js";
 import { assertNever } from "./utils.js";
 
 export const MANAGED_INSTALLATION_FILE = "managed-installation.json";
@@ -248,4 +250,47 @@ export class ManagedInstallationReader {
     const read = this.read();
     return read.state === "absent" ? undefined : read.declaration;
   }
+}
+
+/**
+ * The variable a managing program sets on every process it launches inside the runtime it owns.
+ * `runsInManagedRuntime` is the only reader.
+ */
+const MANAGED_RUNTIME_LAUNCH_ENV = "OMNESIS_DESKTOP_MANAGED";
+
+const runtimeReaders = new Map<string, ManagedInstallationReader>();
+const warnedLaunchWithoutDeclaration = new Set<string>();
+
+/**
+ * Whether this process runs inside a managed runtime: the installation's declaration says a
+ * managing program owns its runtime (a `runtime` item), and that program launched this process
+ * (it sets `OMNESIS_DESKTOP_MANAGED=1` on every process it starts).
+ *
+ * A managed runtime keeps every credential in the operating system's secret store and grants the
+ * collector its operating-system access itself. Code running in one therefore keeps the Codex
+ * login only in that store, offers no Claude Code login (its login would sit in a plain file),
+ * creates the TLS private key in memory, and checks read access again before every read.
+ *
+ * Both signals are required. The variable alone, set on an ordinary installation, changes
+ * nothing; it is logged once and ignored. The declaration alone, read by a process the manager
+ * did not launch (a terminal pointed at its configuration directory), does not either.
+ */
+export function runsInManagedRuntime(
+  env: NodeJS.ProcessEnv = process.env,
+  configDir: string = env.OMNESIS_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".config", "omnesis"),
+): boolean {
+  if (env[MANAGED_RUNTIME_LAUNCH_ENV] !== "1") return false;
+  let reader = runtimeReaders.get(configDir);
+  if (!reader) {
+    reader = new ManagedInstallationReader(configDir);
+    runtimeReaders.set(configDir, reader);
+  }
+  const owned = reader.declaration()?.owns.some((item) => item.kind === "runtime") === true;
+  if (!owned && !warnedLaunchWithoutDeclaration.has(configDir)) {
+    warnedLaunchWithoutDeclaration.add(configDir);
+    createLogger("core:managed-installation").warn(
+      `${MANAGED_RUNTIME_LAUNCH_ENV}=1 is ignored: ${join(configDir, MANAGED_INSTALLATION_FILE)} does not declare a managed runtime`,
+    );
+  }
+  return owned;
 }

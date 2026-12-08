@@ -15,7 +15,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { codexKeyringAccount, codexPaths, createLogger } from "@omnesis/core";
+import {
+  MANAGED_INSTALLATION_FILE,
+  codexKeyringAccount,
+  codexPaths,
+  createLogger,
+} from "@omnesis/core";
 import {
   assertNoManagedCodexAuthFile,
   managedCodexArgs,
@@ -26,9 +31,10 @@ import { CodexAppServerRuntime, buildCodexEnv } from "./codex-app-server-backend
 import { CodexRuntimePool } from "./codex-runtime-pool.js";
 import * as modelDiscovery from "./codex-managed-model-discovery.js";
 import { CODEX_RUNTIME_COMPAT } from "./codex-compat.js";
+import { managedRuntimeEnv } from "./test-fixtures/managed-runtime.js";
 
 const managed = {
-  OMNESIS_DESKTOP_MANAGED: "1",
+  ...managedRuntimeEnv(),
   OMNESIS_FAKE_CODEX_VERSION: CODEX_RUNTIME_COMPAT.testedVersion,
 };
 const roots: string[] = [];
@@ -231,6 +237,11 @@ describe("managed Codex credential boundaries", () => {
 
 async function managedRuntimeFixture() {
   const root = await fixture();
+  await mkdir(join(root, "library"));
+  await writeFile(
+    join(root, "library", MANAGED_INSTALLATION_FILE),
+    JSON.stringify({ version: 1, by: "the example app", owns: [{ kind: "runtime" }] }),
+  );
   const script = fileURLToPath(
     new URL("./test-fixtures/fake-codex-app-server.mjs", import.meta.url),
   );

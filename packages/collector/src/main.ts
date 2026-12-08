@@ -41,6 +41,7 @@ import {
   type WsCommand,
   type WsRequestPayload,
   type WsResponsePayload,
+  runsInManagedRuntime,
   setDefaultPhoneRegion,
 } from "@omnesis/core";
 import {
@@ -844,7 +845,7 @@ export async function main() {
 
   const engine = new SyncEngine(gateway, {
     ingestionContext,
-    enforceReadAccess: process.env.OMNESIS_DESKTOP_MANAGED === "1",
+    enforceReadAccess: runsInManagedRuntime(),
   });
   ownedShutdown.attach(engine.permissionAccess);
   // Voice notes are transcribed through the gateway. Image / scanned-PDF OCR is
@@ -917,7 +918,7 @@ export async function main() {
     heartbeatTimeoutMs: wsHeartbeatTimeoutMs(),
     onSocketError: retrustOnCertError,
     onAuthenticated: (identity) => {
-      if (process.env.OMNESIS_DESKTOP_MANAGED === "1" && process.connected && process.send) {
+      if (runsInManagedRuntime() && process.connected && process.send) {
         process.send({ type: "desktop-collector-ready", deviceId: identity.deviceId }, () => {});
       }
     },

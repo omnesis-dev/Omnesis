@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { buildCodexEnv } from "./codex-app-server-backend.js";
+import { managedRuntimeEnv } from "./test-fixtures/managed-runtime.js";
 import {
   MANAGED_CODEX_PROCESS_FEATURES,
   assertManagedCodexEffectiveFeatures,
@@ -58,7 +59,7 @@ test("only the inspected pinned runtime may normalize the executor beneath the d
 test("managed Git metadata ignores inherited global execution hooks and workspace config", async () => {
   const env = buildCodexEnv(
     {
-      OMNESIS_DESKTOP_MANAGED: "1",
+      ...managedRuntimeEnv(),
       HOME: "/example/home",
       GIT_CONFIG_GLOBAL: "/example/untrusted",
       GIT_CONFIG_KEY_0: "core.fsmonitor",

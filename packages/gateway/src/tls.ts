@@ -50,6 +50,7 @@ import {
   localMdnsHostname,
   safeNetworkInterfaces,
   runOpenSslWithPrivateInput,
+  runsInManagedRuntime,
 } from "@omnesis/core";
 
 import { tlsIssuerCleanupFailure } from "./tls-lifecycle/issuer-cleanup.js";
@@ -315,7 +316,7 @@ subjectAltName = ${sanList}
     // -nodes leaves the key unencrypted (we set 0600 on disk anyway).
     // -x509 emits a self-signed cert directly. -keyout/-out write PEMs.
     let managedKey: string | undefined;
-    if (process.env.OMNESIS_DESKTOP_MANAGED === "1") {
+    if (runsInManagedRuntime()) {
       opts.signal?.throwIfAborted();
       const generated = await promisify(generateKeyPair)("rsa", { modulusLength: 2048 });
       managedKey = generated.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
