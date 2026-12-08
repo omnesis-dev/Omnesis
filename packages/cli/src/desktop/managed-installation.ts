@@ -14,7 +14,13 @@ import type { DesktopProfile } from "./environment.js";
 
 const log = createLogger("cli:desktop:managed-installation");
 
-/** How the gateway, the portal and the CLI name the app when they refuse a change. */
+/**
+ * The app's stable manager id. Clients that know it name the app in their own language; the app
+ * also uses it to tell its own declaration from another program's.
+ */
+export const DESKTOP_MANAGER_ID = "omnesis-desktop";
+
+/** How the gateway, the CLI and clients that do not know `DESKTOP_MANAGER_ID` name the app. */
 export const DESKTOP_MANAGER = "the Omnesis app on this Mac";
 
 /** The devices the app runs a home library through, once it knows them. */
@@ -42,6 +48,7 @@ export interface DesktopManagedDevices {
 export function desktopManagedInstallation(devices?: DesktopManagedDevices): ManagedInstallation {
   return {
     version: 1,
+    managerId: DESKTOP_MANAGER_ID,
     by: DESKTOP_MANAGER,
     owns: [
       ...(devices
@@ -80,7 +87,7 @@ async function write(profile: DesktopProfile, declaration: ManagedInstallation):
  */
 export async function ensureDesktopManagedInstallation(profile: DesktopProfile): Promise<void> {
   const declared = await readDeclared(profile);
-  if (declared?.by === DESKTOP_MANAGER) return;
+  if (declared?.managerId === DESKTOP_MANAGER_ID) return;
   await write(profile, desktopManagedInstallation());
 }
 

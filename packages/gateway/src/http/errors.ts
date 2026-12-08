@@ -99,11 +99,12 @@ export class ConflictError extends HttpError {
 
 /**
  * A change a managing program depends on, refused (`MANAGED_SETTING`). The detail names who
- * manages the installation so a client can say where to make the change instead.
+ * manages the installation (`by`, and `managerId` when the declaration has one) so a client can
+ * say where to make the change instead.
  */
 export class ManagedSettingError extends HttpError {
-  constructor(message: string, by: string) {
-    super(409, "MANAGED_SETTING", message, { by });
+  constructor(message: string, by: string, managerId?: string) {
+    super(409, "MANAGED_SETTING", message, { ...(managerId ? { managerId } : {}), by });
     this.name = "ManagedSettingError";
   }
 }

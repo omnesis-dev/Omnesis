@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, expect, test } from "vitest";
+import { __setLocaleForTest } from "./i18n.js";
 import {
   keepsAccountLinked,
   keepsDevicePaired,
@@ -11,7 +12,10 @@ import {
 } from "./managed-installation.js";
 import type { ManagedInstallation } from "./managed-installation.js";
 
-afterEach(() => setManagedInstallation(null));
+afterEach(async () => {
+  setManagedInstallation(null);
+  await __setLocaleForTest("en");
+});
 
 const managed: ManagedInstallation = {
   by: "the example app",
@@ -28,6 +32,28 @@ test("reads each owned item from the /status declaration", () => {
   expect(keepsDevicePaired(managed, "device_phone")).toBe(false);
   expect(keepsAccountLinked(managed)).toBe(true);
   expect(managedReason(managed)).toBe("Managed by the example app — change it there.");
+});
+
+test("names a manager it knows by id in the reader's language", async () => {
+  const desktop: ManagedInstallation = {
+    managerId: "omnesis-desktop",
+    by: "the Omnesis app on this Mac",
+    owns: [{ kind: "runtime" }],
+  };
+  expect(managedReason(desktop)).toBe("Managed by the Omnesis app on this Mac — change it there.");
+  await __setLocaleForTest("it");
+  expect(managedReason(desktop)).toBe("Gestito dall'app Omnesis su questo Mac: modificalo lì.");
+});
+
+test("names an unknown manager id, or none, by its declared text", async () => {
+  await __setLocaleForTest("it");
+  expect(managedReason({ ...managed, managerId: "example-manager" })).toBe(
+    "Gestito da the example app: modificalo lì.",
+  );
+  expect(managedReason({ ...managed, managerId: "constructor" })).toBe(
+    "Gestito da the example app: modificalo lì.",
+  );
+  expect(managedReason(managed)).toBe("Gestito da the example app: modificalo lì.");
 });
 
 test("an installation nobody manages owns nothing and shows no reason", () => {
