@@ -255,7 +255,7 @@ describe("memberConfigForDescriptor", () => {
 
 describe("addTimeSettingsRefusal", () => {
   test("refuses settings beyond the form on a host that does not announce the settings contract", () => {
-    const old = { name: "desk-2", capabilities: { hostname: "desk-2" } };
+    const old = { name: "desk-2", capabilities: {} };
     expect(addTimeSettingsRefusal(old, ["maxAge"])).toContain("desk-2 runs a collector too old");
     expect(addTimeSettingsRefusal({ name: "desk-2", capabilities: null }, ["maxAge"])).toContain(
       "maxAge",
