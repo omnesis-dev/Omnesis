@@ -1774,7 +1774,12 @@ test("asked again while waiting for the sign-in, a connection carries on only wh
   // The approval then says whether the account was new, against the choice now under way.
   f.relay.poll({ status: "approved", accountCreated: false });
   const done = await settled("done");
-  expect(done.connect).toEqual({ state: "done", intent: "create", existingAccount: true });
+  expect(done.connect).toEqual({
+    state: "done",
+    intent: "create",
+    existingAccount: true,
+    inviteUnused: true,
+  });
 });
 
 for (const status of ["invalid", "expired", "used"] as const)
@@ -3614,6 +3619,8 @@ test("only a chosen new account that turned out to exist is reported, and an old
     await manager.connect({ termsAccepted: true, intent });
     const done = await settled("done");
     expect(done.connect?.existingAccount ?? false).toBe(existingAccount);
+    // No invite was sent, so none is reported unused.
+    expect(done.connect).not.toHaveProperty("inviteUnused");
     await manager.close();
     manager = undefined;
   }

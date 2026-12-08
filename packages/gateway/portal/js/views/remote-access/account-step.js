@@ -129,7 +129,8 @@ export const NOTICE_SEEN_MS = 5000;
 
 /**
  * Said once the owner chose to create an account but signed in with one that already existed:
- * the gateway is linked to that account, and the invite is still unused. It is said once:
+ * the gateway is linked to that account, and an invite the owner sent is still unused. It is
+ * said once:
  * after it has been in view for `NOTICE_SEEN_MS`, the gateway is told it was seen and its status
  * stops saying it, while this page keeps it until connecting is no longer what it shows. Seen
  * only briefly, as when the page hands over to the gateway's own address straight away, it is
@@ -138,11 +139,13 @@ export const NOTICE_SEEN_MS = 5000;
 export function ExistingAccountNotice({ status, acknowledge = acknowledgeExistingAccount }) {
   const done = status?.connect?.state === "done";
   const said = done && status.connect.existingAccount === true;
-  const [shown, setShown] = useState(false);
+  // Which notice is in view; it stays as first said once the gateway stops saying it.
+  const variant = said ? (status.connect.inviteUnused === true ? "invite" : "plain") : undefined;
+  const [shown, setShown] = useState(undefined);
   useEffect(() => {
-    if (said) setShown(true);
-    else if (!done) setShown(false);
-  }, [said, done]);
+    if (variant) setShown(variant);
+    else if (!done) setShown(undefined);
+  }, [variant, done]);
   useEffect(() => {
     if (!said) return undefined;
     let timer;
@@ -157,9 +160,12 @@ export function ExistingAccountNotice({ status, acknowledge = acknowledgeExistin
       document.removeEventListener("visibilitychange", arm);
     };
   }, [said]);
-  if (!said && !(shown && done)) return null;
+  const showing = variant ?? (done ? shown : undefined);
+  if (!showing) return null;
   return html`<p role="status" class="relay-notice">
-    ${t("access.remote.account.existingNotice")}
+    ${showing === "invite"
+      ? t("access.remote.account.existingNoticeInvite")
+      : t("access.remote.account.existingNotice")}
   </p>`;
 }
 
