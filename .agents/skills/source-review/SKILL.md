@@ -222,7 +222,19 @@ through the registry. Verify:
   over `sourceConfig.params` is a setting no form can produce and no
   validator checks; it exists only in a hand-edited file.
 - A setting the operator cannot answer while adding the source is
-  `advanced: true` — declared, parsed and typed, but off the add form.
+  `advanced: true` — declared, parsed and typed, but under the add form's
+  optional settings.
+- Every setting declares `change`, and the choice is argued from what the
+  factory does with it: `fixed` only when another value would be another
+  source (an account, a workspace — the source's identity or cursor depends
+  on it); `resync` when a new value changes what a read produces from an item
+  already collected (a filter, an extraction choice); otherwise `next-sync`.
+  Calling a filter `next-sync` hides from the operator that existing items
+  keep the old value; calling a credential `fixed` makes a rotated key cost a
+  new source. The conformance check `settings.change` refuses a missing one.
+- A source does not declare what Omnesis gives every source (sync interval,
+  `maxAge`, attachment extraction, previews); those come from
+  `FRAMEWORK_SETTINGS` and are shown beside the source's own.
 - A path setting says what has to be true of it as data: `mustExist`,
   `mustContain` with `mustContainKind`, and `containsHint` for the one
   branch only the source can explain. It does not expand the path itself —
@@ -499,6 +511,10 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
 - Attachments go through `resolveAttachmentConfig(sourceConfig, {
 includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   allow-list.
+- A source that reads attachments declares `readsAttachments: true`, and one
+  that does not leaves it out: Omnesis offers the attachment settings only
+  where it is declared. `reads-attachments-contract.test.ts` checks this per
+  provider package; which source of a package declares it is yours to check.
 - Attachment download limits count actual bytes, including base64 decoding,
   chunked responses and files that grow after a stat. Metadata size checks
   alone are insufficient. Use the SDK's bounded stream/response readers and

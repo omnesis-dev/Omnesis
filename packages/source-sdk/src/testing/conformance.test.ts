@@ -481,3 +481,32 @@ describe("a state ceiling", () => {
     expect(report.ok).toBe(false);
   });
 });
+
+describe("settings say what changing them does", () => {
+  test("a hand-written field without `change` is an error naming it", async () => {
+    const report = await runSourceConformance(
+      defineSource({
+        id: "fieldnotes-params",
+        name: "Fieldnotes",
+        description: "Notes from a folder",
+        authType: "local",
+        unitName: "notes",
+        params: [
+          { name: "folder", label: "Folder", type: "path", change: "next-sync" },
+          { name: "tag", label: "Tag", type: "string" },
+        ],
+        create: async () => ({ sync: async () => emptySync() }),
+      }),
+    );
+    const findings = report.findings.filter((f) => f.check === "settings.change");
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain("'tag'");
+  });
+
+  test("a well-formed source's declared settings pass", async () => {
+    const report = await runSourceConformance(wellFormed, {
+      stateFixtures: { 1: { cursor: "abc" }, 2: { after: "abc" } },
+    });
+    expect(errorsOf(report)).not.toContain("settings.change");
+  });
+});

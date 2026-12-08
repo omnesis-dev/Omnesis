@@ -155,6 +155,7 @@ export function buildTelegramProvider(
         name: "Telegram Messages",
         description: "Sync your Telegram chats through your own Telegram API app (QR sign-in)",
         unitName: "messages",
+        readsAttachments: true,
         conversational: true,
         contentRetention: "complete",
         defaultSyncInterval: "15m",
@@ -165,21 +166,25 @@ export function buildTelegramProvider(
         contract: { state: telegramStateSpec, outputRevision: 1 },
         config: config.object({
           includeChannels: config.boolean({
+            change: "resync",
             label: "Include broadcast channels",
             default: false,
             help: "Off by default. Leave off to archive only your chats and groups.",
           }),
           excludedChats: config.list(config.string({ label: "Chat" }), {
+            change: "resync",
             label: "Excluded chats",
             default: [],
             help: "Chat IDs or @usernames to skip. Already-archived content from them is removed. Leave empty to include every chat.",
           }),
           keepSelfDestructing: config.boolean({
+            change: "resync",
             label: "Keep self-destructing messages",
             default: false,
             help: "Off by default. When on, messages under an auto-delete timer and view-once media are archived and kept after Telegram removes them; a message deleted by hand is still removed. You are responsible for following Telegram's API terms: https://core.telegram.org/api/terms",
           }),
           historyRequestsPerPage: config.number({
+            change: "next-sync",
             label: "History requests per sync page",
             default: WALK_REQUESTS_PER_PAGE,
             min: 1,
@@ -189,6 +194,7 @@ export function buildTelegramProvider(
             help: "How many history requests one sync page makes. Lower it if Telegram asks Omnesis to slow down.",
           }),
           historyMinIntervalMs: config.number({
+            change: "next-sync",
             label: "Delay between history requests (ms)",
             default: HISTORY_MIN_INTERVAL_MS,
             min: 250,

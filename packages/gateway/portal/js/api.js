@@ -1430,8 +1430,10 @@ export const validateSourceParam = ({ deviceId, descriptorId, paramName, value }
 export const resolveSourceAccount = ({ deviceId, descriptorId, params }) =>
   request("POST", "/admin/sources/resolve-account", { body: { deviceId, descriptorId, params } });
 
-export const addSource = ({ deviceId, descriptorId, accountIds, params }) =>
-  request("POST", "/admin/sources/add", { body: { deviceId, descriptorId, accountIds, params } });
+export const addSource = ({ deviceId, descriptorId, accountIds, params, settings }) =>
+  request("POST", "/admin/sources/add", {
+    body: { deviceId, descriptorId, accountIds, params, ...(settings ? { settings } : {}) },
+  });
 
 // --- Config (unified omnesis.json) ---
 
@@ -1466,6 +1468,31 @@ export async function patchAdminConfig(patch) {
   const res = await apiFetch("/admin/config", {
     method: "PATCH",
     body: JSON.stringify(patch),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, ok: res.ok, body: data };
+}
+
+/**
+ * One source's settings: each setting it and Omnesis declare, with the value
+ * in effect, where that value comes from and what changing it does.
+ */
+export async function getSourceSettings(sourceId) {
+  const res = await apiFetch(`/admin/sources/${encodeURIComponent(sourceId)}/settings`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+  return data;
+}
+
+/**
+ * Change some of a source's settings: `{ revision, deviceId?, set?, unset?, resync? }`.
+ * Same structured-failure shape as patchAdminConfig, since a refusal (a stale
+ * revision, a value the source rejects) is shown rather than thrown.
+ */
+export async function patchSourceSettings(sourceId, change) {
+  const res = await apiFetch(`/admin/sources/${encodeURIComponent(sourceId)}/settings`, {
+    method: "PATCH",
+    body: JSON.stringify(change),
   });
   const data = await res.json().catch(() => ({}));
   return { status: res.status, ok: res.ok, body: data };

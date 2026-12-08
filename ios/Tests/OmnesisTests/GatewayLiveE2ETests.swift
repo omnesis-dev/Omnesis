@@ -568,6 +568,155 @@ extension GatewayLiveE2ETests {
     }
 }
 
+// MARK: - Source settings
+
+/// The settings screen's transport and save rules against the live gateway:
+/// the view it reads, a save made through the editor's own rules, the
+/// refusals it has to tell apart, and clearing a value back to the
+/// inherited one. The synthetic GitHub source reads no attachments and has a
+/// setting that defines it; the synthetic Gmail source reads attachments.
+extension GatewayLiveE2ETests {
+    private static let settingsSourceId = "github:john-smith"
+    private static let attachmentSourceId = "gmail:john.smith@example.com"
+
+    private func settingsAdmin() -> AdminClient {
+        AdminClient(baseURL: baseURL, token: apiKey, session: session)
+    }
+
+    private func saveSettings(
+        _ drafts: SettingDrafts,
+        from settings: SourceSettings,
+        sourceId: String
+    ) async
+        -> SourceSettingsSaveReport {
+        let admin = settingsAdmin()
+        return await SourceSettingsEditing.save(
+            SourceSettingsEditing.changes(drafts, settings: settings),
+            from: settings,
+            resync: false
+        ) { try await admin.changeSourceSettings(sourceId: sourceId, change: $0) }
+    }
+
+    func testSourceSettingsAreAdvertisedAndDescribeEachSetting() async throws {
+        let status = try await SearchClient(baseURL: baseURL, token: apiKey, session: session).getStatus()
+        XCTAssertTrue(status.capabilities.supportsSourceSettings, "the gateway advertises source settings")
+
+        let admin = settingsAdmin()
+        let view = try await admin.sourceSettings(sourceId: Self.settingsSourceId)
+        XCTAssertEqual(view.sourceId, Self.settingsSourceId)
+        XCTAssertEqual(view.providerSettings, "declared")
+        XCTAssertFalse(view.members.isEmpty, "the hosting collector is listed")
+        let fields = Dictionary(uniqueKeysWithValues: view.fields.map { ($0.name, $0) })
+        XCTAssertEqual(fields["syncInterval"]?.owner, "omnesis")
+        XCTAssertEqual(fields["syncInterval"]?.change, "next-sync")
+        XCTAssertEqual(fields["maxAge"]?.change, "resync")
+        let fixed = try XCTUnwrap(fields["accountLabel"])
+        XCTAssertEqual(fixed.readOnly, "fixed")
+        XCTAssertFalse(SourceSettingsEditing.isEditable(fixed))
+        XCTAssertNil(fields["extractAttachments"], "a source that reads no attachments has no attachment settings")
+
+        let mail = try await admin.sourceSettings(sourceId: Self.attachmentSourceId)
+        let attachments = mail.fields.first { $0.name == "extractAttachments" }
+        XCTAssertEqual(attachments?.owner, "omnesis")
+        XCTAssertEqual(attachments?.change, "resync")
+    }
+
+    func testSourceSettingsSaveThroughTheEditorAndRefuseAStaleRevision() async throws {
+        let admin = settingsAdmin()
+        let before = try await admin.sourceSettings(sourceId: Self.settingsSourceId)
+        let field = try XCTUnwrap(before.fields.first { $0.name == "syncInterval" })
+        let original = before.shared["syncInterval"]
+        func edit(_ text: String) throws -> SettingDrafts {
+            let draft = SourceSettingsEditing.draft(after: .text(text), field: field, current: original, existing: nil)
+            return try [.shared: ["syncInterval": XCTUnwrap(draft)]]
+        }
+
+        let saved = try await saveSettings(edit("6h"), from: before, sourceId: Self.settingsSourceId)
+        guard case .saved = saved.outcome else { return XCTFail("the change saves: \(saved.outcome)") }
+        XCTAssertEqual(saved.savedScopes, [.shared])
+        XCTAssertEqual(saved.settings.shared["syncInterval"], SourceSettingValue(value: .string("6h"), origin: "source"))
+        let reread = try await admin.sourceSettings(sourceId: Self.settingsSourceId)
+        XCTAssertEqual(reread.shared["syncInterval"]?.value, .string("6h"))
+        XCTAssertNotEqual(reread.revision, before.revision, "a saved change moves the revision")
+
+        // The editor still holds the view read before the save.
+        let stale = try await saveSettings(edit("3h"), from: before, sourceId: Self.settingsSourceId)
+        XCTAssertEqual(stale.outcome, .changedElsewhere)
+        XCTAssertTrue(stale.savedScopes.isEmpty)
+        let kept = try await admin.sourceSettings(sourceId: Self.settingsSourceId)
+        XCTAssertEqual(kept.shared["syncInterval"]?.value, .string("6h"), "a refused change saves nothing")
+
+        let restore: SourceSettingsChange = original?.origin == "source"
+            ? SourceSettingsChange(revision: kept.revision, set: ["syncInterval": original?.value ?? .null])
+            : SourceSettingsChange(revision: kept.revision, unset: ["syncInterval"])
+        _ = try await admin.changeSourceSettings(sourceId: Self.settingsSourceId, change: restore)
+    }
+
+    func testSourceSettingsRefuseAFixedSettingAnInvalidValueAndAnUnknownName() async throws {
+        let admin = settingsAdmin()
+        let before = try await admin.sourceSettings(sourceId: Self.settingsSourceId)
+        func refusal(_ set: [String: JSONValue]) async -> GatewayClient.Error? {
+            do {
+                _ = try await admin.changeSourceSettings(
+                    sourceId: Self.settingsSourceId,
+                    change: SourceSettingsChange(revision: before.revision, set: set)
+                )
+                return nil
+            } catch {
+                return error as? GatewayClient.Error
+            }
+        }
+        let fixed = await refusal(["accountLabel": .string("Workshop")])
+        XCTAssertEqual(fixed?.gatewayCode, "SETTING_FIXED")
+        let invalid = await refusal(["syncInterval": .string("soon")])
+        let invalidError = try XCTUnwrap(invalid)
+        XCTAssertEqual(invalidError.gatewayCode, "VALIDATION_ERROR")
+        XCTAssertTrue(
+            SourceSettingsEditing.message(for: invalidError).contains("duration"),
+            "the editor shows the gateway's own reason"
+        )
+        let unknown = await refusal(["extractAttachments": .bool(false)])
+        XCTAssertEqual(unknown?.gatewayCode, "UNKNOWN_SETTING")
+        let after = try await admin.sourceSettings(sourceId: Self.settingsSourceId)
+        XCTAssertEqual(after.revision, before.revision, "a refused change saves nothing")
+    }
+
+    func testSourceSettingsSuggestAResyncAndClearBackToTheInheritedValue() async throws {
+        let admin = settingsAdmin()
+        let before = try await admin.sourceSettings(sourceId: Self.attachmentSourceId)
+        let byName = Dictionary(uniqueKeysWithValues: before.fields.map { ($0.name, $0) })
+        let maxAge = try XCTUnwrap(byName["maxAge"])
+        let extract = try XCTUnwrap(byName["extractAttachments"])
+        let edits: [String: SettingDraft] = [
+            "maxAge": .edit(.text("2y")),
+            "extractAttachments": .edit(SourceSettingsEditing.isThreeWay(extract) ? .choice(false) : .toggle(false)),
+        ]
+        XCTAssertEqual(
+            Set(SourceSettingsEditing.resyncLabels([.shared: edits], settings: before)),
+            [maxAge.label, extract.label]
+        )
+        let result = try await admin.changeSourceSettings(
+            sourceId: Self.attachmentSourceId,
+            change: XCTUnwrap(SourceSettingsEditing.changes([.shared: edits], settings: before).first).change
+        )
+        XCTAssertEqual(Set(result.resyncSuggested), ["maxAge", "extractAttachments"])
+        XCTAssertFalse(result.resyncStarted, "nothing is read again unless asked")
+        XCTAssertEqual(result.settings.shared["maxAge"], SourceSettingValue(value: .string("2y"), origin: "source"))
+        XCTAssertEqual(result.settings.shared["extractAttachments"]?.value, .bool(false))
+
+        let edited = result.settings
+        XCTAssertTrue(SourceSettingsEditing.canReset(maxAge, current: edited.shared["maxAge"], scope: .shared))
+        let cleared = await saveSettings(
+            [.shared: ["maxAge": .unset, "extractAttachments": .unset]],
+            from: edited,
+            sourceId: Self.attachmentSourceId
+        )
+        guard case .saved = cleared.outcome else { return XCTFail("clearing saves: \(cleared.outcome)") }
+        XCTAssertNotEqual(cleared.settings.shared["maxAge"]?.origin, "source")
+        XCTAssertNotEqual(cleared.settings.shared["extractAttachments"]?.origin, "source")
+    }
+}
+
 // MARK: - Helpers
 
 /// The live suite's session delegate. Test-only — production uses

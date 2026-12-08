@@ -262,7 +262,7 @@ describe("each address gets its own flow", () => {
   test("an address for a type no collector offers says so, and the catalogue still opens", async () => {
     await flow("does-not-exist");
     expect(host.textContent).toContain("No connected collector offers a source called “does-not-exist”.");
-    await click("back");
+    await click("Back");
     expect(nav.onBackToCatalogue).toHaveBeenCalled();
     await flow(null);
     expect(host.querySelectorAll(".add-source-tile")).toHaveLength(3);

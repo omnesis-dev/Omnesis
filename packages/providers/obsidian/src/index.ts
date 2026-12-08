@@ -111,6 +111,7 @@ export default defineSource({
   icon: { sfSymbol: "doc.text", color: "#7C3AED", bgColor: "#1F1734", url: obsidianIconUrl },
   config: configSchema.object({
     vaultPath: configSchema.path({
+      change: "next-sync",
       label: "Vault path",
       // Member-scoped: it names a folder on one machine. A second machine
       // hosting this vault — a laptop syncing the same notes through iCloud or
@@ -128,6 +129,7 @@ export default defineSource({
       containsHint: "Not an Obsidian vault: that folder has no .obsidian directory",
     }),
     exclude: configSchema.list(configSchema.string({ label: "Glob pattern" }), {
+      change: "next-sync",
       label: "Exclude",
       help: "Vault-relative glob patterns to skip, one per line",
       // Vault-relative, so it describes the notes rather than the machine and

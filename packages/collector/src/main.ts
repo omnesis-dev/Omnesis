@@ -919,6 +919,7 @@ export async function main() {
       hostableSourceTypes: manager.getDescriptors().map((d) => d.id),
       syncLease: true,
       deviceDoctor: true,
+      sourceSettings: true,
       pushBasedSourceTypes: manager
         .getDescriptors()
         .filter((d) => d.pushBased)
