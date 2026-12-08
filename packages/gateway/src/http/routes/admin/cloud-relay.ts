@@ -21,6 +21,35 @@ import type { Context } from "hono";
 import type { AppEnv, RouteApp } from "../types.js";
 import type { ManagedInstallationService } from "../../services/ManagedInstallationService.js";
 
+/** A URL as the relay settings compare it, or the raw text when it does not parse. */
+function normalizedUrl(value: string, part: "origin" | "href"): string {
+  try {
+    return new URL(value)[part];
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * The relay settings `body` names with a value other than the current one. Saving the value a
+ * setting already has changes nothing a managing program depends on, so it is never refused.
+ */
+function changedRelayFields(
+  body: { relayUrl?: string; publicOrigin?: string; acmeDirectoryUrl?: string },
+  current: CloudRelayManagementStatus["config"],
+): string[] {
+  const differs = (next: string | undefined, now: string | undefined, part: "origin" | "href") =>
+    next !== undefined &&
+    (now === undefined || normalizedUrl(next, part) !== normalizedUrl(now, part));
+  return [
+    ...(differs(body.relayUrl, current.relayUrl, "origin") ? ["relayUrl"] : []),
+    ...(differs(body.publicOrigin, current.publicOrigin, "origin") ? ["publicOrigin"] : []),
+    ...(differs(body.acmeDirectoryUrl, current.acmeDirectoryUrl, "href")
+      ? ["acmeDirectoryUrl"]
+      : []),
+  ];
+}
+
 export function mountCloudRelayManagementRoutes(
   app: RouteApp,
   service?: CloudRelayManagement,
@@ -54,7 +83,10 @@ export function mountCloudRelayManagementRoutes(
     validateJson(cloudRelayConfigureBody),
     async (c) => {
       const body = c.req.valid("json");
-      managed?.assert({ action: "relay.configure", fields: Object.keys(body) });
+      if (managed) {
+        const fields = changedRelayFields(body, (await service.status()).config);
+        managed.assert({ action: "relay.configure", fields });
+      }
       return respondStatus(c, () => service.configure(body));
     },
   );

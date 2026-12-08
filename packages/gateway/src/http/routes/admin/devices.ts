@@ -366,15 +366,17 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     const existing = deviceService.getById(id);
     if (!existing) throw new NotFoundError("device not found");
     // A device may always leave on its own; anyone else revoking or forgetting a device a
-    // managing program depends on is refused.
-    if (!isSelfBearer(c.get("auth"), id))
+    // managing program depends on is refused. A device already revoked no longer serves the
+    // program, so forgetting it is allowed, as a fleet update already treats it.
+    const forget = c.req.valid("query").forget === "true";
+    if (!isSelfBearer(c.get("auth"), id) && !(forget && existing.revokedAt !== null))
       deps.managedInstallation?.assert({
-        action: c.req.valid("query").forget === "true" ? "device.forget" : "device.revoke",
+        action: forget ? "device.forget" : "device.revoke",
         deviceId: id,
       });
     // Revocation preserves a repairable identity. Forgetting ends the identity
     // permanently; hosted sources need an explicit reviewed retention choice.
-    if (c.req.valid("query").forget === "true") {
+    if (forget) {
       const query = c.req.valid("query");
       if (query.data && !query.impactFingerprint)
         throw new BadRequestError("Review the device's source impact before forgetting it");

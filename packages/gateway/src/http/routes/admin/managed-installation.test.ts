@@ -14,7 +14,11 @@ import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
 import { createServer } from "../../../server.js";
 import { ConfigStore } from "../../../config-store.js";
-import { createDevice, getDevice } from "../../../data/repositories/DeviceRepository.js";
+import {
+  createDevice,
+  getDevice,
+  revokeDevice,
+} from "../../../data/repositories/DeviceRepository.js";
 import { createToken, listTokens } from "../../../data/repositories/TokenRepository.js";
 import { ManagedInstallationService } from "../../services/ManagedInstallationService.js";
 import type Database from "better-sqlite3";
@@ -50,7 +54,9 @@ function declare(owns: ManagedInstallation["owns"], managerId?: string) {
 }
 
 function relay() {
-  const status = vi.fn(async () => ({}) as never);
+  const status = vi.fn(
+    async () => ({ config: { termsAccepted: false, invitationRequired: true } }) as never,
+  );
   return {
     status,
     configure: vi.fn(async () => ({}) as never),
@@ -159,6 +165,16 @@ describe("a managed installation", () => {
     expect(getDevice(db, phone.id)?.revokedAt).not.toBeNull();
   });
 
+  test("lets an owned device that is already revoked be forgotten", async () => {
+    const { call, collector } = await setup();
+    declare([{ kind: "device", id: collector.id }]);
+    revokeDevice(db, collector.id);
+    expect(
+      (await call(`/admin/devices/${collector.id}?forget=true`, { method: "DELETE" })).status,
+    ).toBe(200);
+    expect(getDevice(db, collector.id)).toBeNull();
+  });
+
   test("lets an owned device leave on its own", async () => {
     const { call, app } = await setup();
     declare([{ kind: "device", id: app.id }]);
@@ -178,6 +194,41 @@ describe("a managed installation", () => {
     createToken(db, phone.id, [SCOPE_READ]);
     const phoneToken = listTokens(db, phone.id)[0]!;
     expect((await call(`/admin/tokens/${phoneToken.id}`, { method: "DELETE" })).status).toBe(200);
+  });
+
+  test("lets the relay's route settings be saved again unchanged, and refuses a change", async () => {
+    const { call, management } = await setup();
+    declare([{ kind: "account-link" }]);
+    management.status.mockResolvedValue({
+      config: {
+        relayUrl: "https://relay.example.org",
+        publicOrigin: "https://g-example.relay.example.org",
+        acmeDirectoryUrl: "https://acme.example.org/directory",
+        termsAccepted: true,
+        invitationRequired: false,
+      },
+    } as never);
+    const unchanged = await call("/admin/cloud-relay/configure", {
+      method: "POST",
+      body: {
+        relayUrl: "https://relay.example.org/",
+        publicOrigin: "https://g-example.relay.example.org",
+        acmeDirectoryUrl: "https://acme.example.org/directory",
+        termsAccepted: true,
+      },
+    });
+    expect(unchanged.status).toBe(200);
+    expect(management.configure).toHaveBeenCalledTimes(1);
+    await expectRefused(
+      await call("/admin/cloud-relay/configure", {
+        method: "POST",
+        body: {
+          relayUrl: "https://relay.example.org",
+          publicOrigin: "https://custom.example.org",
+        },
+      }),
+    );
+    expect(management.configure).toHaveBeenCalledTimes(1);
   });
 
   test("refuses unlinking the account, starting over and turning the relay off", async () => {
