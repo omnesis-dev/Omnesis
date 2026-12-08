@@ -1957,6 +1957,24 @@ def _refresh_forwarded_tools(
     return tools
 
 
+def _without_serialized_copy(text: str, structured: Any) -> str:
+    """The text minus a last line that only repeats the structured result.
+
+    The gateway also serializes a Direct result into its text block for
+    clients that read only text. The agent here gets the structured result
+    alongside, so the copy is dropped rather than shown twice.
+    """
+    head, _, line = text.rpartition("\n")
+    if not line.startswith(("{", "[")):
+        return text
+    try:
+        if json.loads(line) != structured:
+            return text
+    except ValueError:
+        return text
+    return head.rstrip("\n")
+
+
 def _forwarded_tool_result(result: Dict[str, Any]) -> str:
     """What the agent is told about a forwarded call, in the gateway's words."""
     blocks = result.get("content")
@@ -1969,6 +1987,8 @@ def _forwarded_tool_result(result: Dict[str, Any]) -> str:
     )
     if result.get("isError") is True:
         return json.dumps({"error": text}, ensure_ascii=False)
+    if "structuredContent" in result:
+        text = _without_serialized_copy(text, result["structuredContent"])
     return json.dumps(
         {
             "content": text,
