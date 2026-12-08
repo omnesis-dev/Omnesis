@@ -53,6 +53,10 @@ vi.mock("node:fs/promises", async (original) => {
 let directory: string;
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "omnesis-account-link-"));
+  await writeFile(
+    join(directory, core.MANAGED_INSTALLATION_FILE),
+    JSON.stringify({ version: 1, by: "the example app", owns: [{ kind: "runtime" }] }),
+  );
 });
 afterEach(async () => {
   filesystem.afterMkdir = undefined;
