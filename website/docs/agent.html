@@ -590,9 +590,14 @@
           keep.
         </p>
         <p>
-          Edit it in the portal under <strong>Settings → OMNESIS.md</strong>, or open the file in
-          any editor. The file on disk is the only copy, so whichever wrote last is what the agent
-          reads. There is no version history; <a href="updating#backup">backups</a> include it.
+          Edit it in the portal under <strong>Settings → OMNESIS.md</strong>. Where the keyring
+          requires secret files to be encrypted (after <code>omnesis keyring init</code> or
+          <code>omnesis secure</code>), the gateway stores the file as an encrypted envelope, so the
+          portal is the place to edit it; elsewhere it is plain Markdown that any editor can change.
+          A symbolic link in its place is still read but is not encrypted, and
+          <code>omnesis doctor</code> names it. The file on disk is the only copy, so whichever
+          wrote last is what the agent reads. There is no version history;
+          <a href="updating#backup">backups</a> include it.
         </p>
         <div class="term">
           <div class="term-bar">

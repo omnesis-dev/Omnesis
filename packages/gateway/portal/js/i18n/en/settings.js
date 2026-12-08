@@ -384,7 +384,7 @@ export const settings = {
   "settings.sweeps.inactiveCap": "background agent",
   "settings.sweeps.loadError": "Could not load sweeps: {error}",
   "settings.sweeps.loading": "Loading sweeps…",
-  "settings.sweeps.intro": "Scheduled passes over your corpus. Each one is a rhythm and a paragraph saying what to look for — nothing else. Sweeps that ship with Omnesis can be turned off or forked; your own live as files in {dir}, so they can be edited in a text editor, kept in version control, and shared.",
+  "settings.sweeps.intro": "Scheduled passes over your corpus. Each one is a rhythm and a paragraph saying what to look for — nothing else. Sweeps that ship with Omnesis can be turned off or forked; your own live as files in {dir}. Edit them here; where the library encrypts its files at rest, they are stored encrypted and this tab is the place to change them.",
   "settings.sweeps.laneDisabled": "Sweeps are switched off on this gateway, so nothing below runs. Set {key} on the Config tab to start the schedule.",
   "settings.sweeps.issuesTitle": { one: "{count} sweep file could not be loaded — it is not running:", other: "{count} sweep files could not be loaded — they are not running:" },
   "settings.sweeps.digestConflict": "{ids} run while your morning brief is being written. It waits for the queue to go quiet, so it will arrive later and thinner. Give them a different time.",
