@@ -86,6 +86,8 @@ final class DesktopStore {
     let approvals = DesktopApprovalCenter()
     /// Safari capture: the extension's state and the credential this Mac's background service holds.
     let safariCapture = DesktopSafariCapture()
+    /// How every page names and draws a source, for the current library.
+    let sourceArtwork = DesktopSourceArtwork()
     /// The Ask conversation for one library connection. The store owns it rather than the page: SwiftUI can build
     /// the Ask page while a new window is still settling and then replace it, and a question placed by Ask Omnesis
     /// or New Conversation must reach the composer the person actually sees. It is held with its context, so a later
@@ -173,6 +175,7 @@ final class DesktopStore {
                 sourceRemovals = []
                 devices = []
                 descriptors = []
+                sourceArtwork.reset()
                 collectionHealth.invalidate(clear: true)
                 sourcesLoaded = false
                 for draft in sourceDrafts.values {
@@ -977,7 +980,11 @@ final class DesktopStore {
             async let sourceRows = api.sourcePage()
             async let deviceRows = api.devices()
             async let sourceTypes = api.descriptors()
+            // What the library's sources pushed about themselves names the ones no collector describes;
+            // a library that can't say keeps the names it last gave.
+            async let pushedMeta = try? api.admin.fetchSourceMeta()
             let result = try await (sourceRows, deviceRows, sourceTypes)
+            let meta = await pushedMeta
             guard !Task.isCancelled, self.api === api, metadataGeneration == operation else { return }
             let localSources = result.0.items.filter { source in
                 guard let local = api.connection.collectorDeviceId else { return false }
@@ -996,6 +1003,8 @@ final class DesktopStore {
             sourceRemovals = result.0.pendingRemovals ?? []
             devices = result.1
             descriptors = result.2
+            sourceArtwork.update(descriptors: result.2, sources: result.0.items)
+            if let meta { sourceArtwork.apply(meta: meta, for: api) }
             localDescriptors = selectedTypes
             sourcesLoaded = true
             if sourceScopeDigest != scope { sourceScopeDigest = scope

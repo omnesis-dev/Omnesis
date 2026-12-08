@@ -143,7 +143,8 @@ struct DesktopCollectingView: View {
             title: "This Mac collects for your library",
             message: "What you add here goes to your library on \(store.state.homeName ?? "your other computer")."
         ) {
-            Button("Stop Collecting…") {
+            Button(model.working ? "Checking…" : "Stop Collecting…") {
+                guard !model.working else { return }
                 Task { await model.review(collector: collector, context: store.apiContext) }
             }
             .buttonStyle(DesktopButtonStyle()).disabled(model.working || store.busy)
@@ -180,11 +181,11 @@ struct DesktopCollectingView: View {
         if let impact = model.impact, impact.hasSources {
             DesktopSection(title: "Sources this Mac collects") {
                 DesktopRowList(items: impact.sources.map(DesktopCollectingSource.init)) { source in
-                    let descriptor = store.descriptors.first(where: { $0.id == source.type })
+                    let identity = store.sourceIdentity(source.id, sourceType: source.type)
                     DesktopListRow(
-                        title: descriptor?.name ?? "Source",
+                        title: identity.name,
                         detail: source.shared ? "Your other computers keep collecting it" : nil,
-                        art: descriptor?.art
+                        art: identity.art
                     )
                 }
             }
@@ -210,7 +211,8 @@ struct DesktopCollectingView: View {
             if model.working { ProgressView().controlSize(.small).accessibilityLabel("Working") }
             Button("Cancel") { model.reviewing = false }
                 .buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction).disabled(model.working)
-            Button(deleting ? "Stop and Delete…" : "Stop Collecting", role: deleting ? .destructive : nil) {
+            Button(model.working ? "Stopping…" : deleting ? "Stop and Delete…" : "Stop Collecting", role: deleting ? .destructive : nil) {
+                guard !model.working else { return }
                 if deleting { confirmingDelete = true } else { stop() }
             }
             .buttonStyle(DesktopButtonStyle(primary: true)).disabled(model.working || store.busy)

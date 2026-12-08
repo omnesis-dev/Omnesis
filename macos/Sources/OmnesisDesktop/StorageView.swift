@@ -70,9 +70,11 @@ struct DesktopStorageView: View {
                 if !noQuota, DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil {
                     DesktopInlineNotice(tone: .error, text: "Enter a size in GB, for example 50.")
                 }
-                Button("Save limit") { context?.run { _ in await saveQuota() } }
-                    .buttonStyle(DesktopButtonStyle(primary: quotaChanged))
-                    .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
+                // What failed is said in the notice under the page, as for every storage change.
+                DesktopActionButton(title: "Save limit", workingTitle: "Saving…", doneTitle: "Saved", primary: quotaChanged, showsFailure: false) {
+                    try await reported { await saveQuota() }
+                }
+                .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
                     .accessibilityIdentifier("storage-save-limit")
             }
             sourceRetention
@@ -163,13 +165,13 @@ struct DesktopStorageView: View {
     }
 
     private func retentionRow(_ source: DesktopSource) -> some View {
-        let descriptor = store.descriptors.first { $0.id == source.type }
-        let name = descriptor?.name ?? "A connected source"
-        let account = DesktopSourceText.account(source, descriptor: descriptor)
+        let identity = store.sourceIdentity(source.id, sourceType: source.type)
+        let name = identity.name
+        let account = DesktopSourceText.account(source, descriptor: nil)
         let current = snapshot?.retention.first { $0.sourceId == source.id }?.maxAgeDays
         let choices = Self.retentionChoices.contains(current) ? Self.retentionChoices : Self.retentionChoices + [current]
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
-            DesktopIdentityIcon(art: descriptor?.art ?? DesktopIdentityArt(), size: 24)
+            DesktopIdentityIcon(art: identity.art, size: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
                 if let account {
@@ -234,12 +236,14 @@ struct DesktopStorageView: View {
                         status: job.active ? (.working, "Running") : job.state == "completed" && !job.hasPendingRemoval ? (.ready, "Done") : (.attention, "Stopped")
                     ) {
                         if job.active {
-                            Button("Stop") { context?.run { _ in await cancel(job.id) } }.disabled(working)
+                            DesktopActionButton(title: "Stop", workingTitle: "Stopping…", doneTitle: "Stopping", showsFailure: false) {
+                                try await reported { await cancel(job.id) }
+                            }.disabled(working)
                         }
                     }
                 }
             }
-            Button("Review cleanup…", role: .destructive) { confirmingCleanup = true }
+            Button(working ? "Working…" : "Review cleanup…", role: .destructive) { confirmingCleanup = true }
                 .disabled(working || snapshot == nil)
                 .accessibilityIdentifier("storage-review-cleanup")
         }
@@ -328,6 +332,13 @@ struct DesktopStorageView: View {
         }
         working = false
         await refresh()
+    }
+
+    /// Runs a storage change whose failure the page's notice says, as a button's action.
+    private func reported(_ work: @MainActor () async -> Void) async throws {
+        problem = nil
+        await work()
+        if let problem { throw DesktopAPIError.message(problem) }
     }
 
     private struct JobReply: Decodable { let job: DesktopStorageSnapshot.CleanupJob }

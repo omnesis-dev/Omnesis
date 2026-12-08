@@ -60,14 +60,14 @@ actor DesktopArtifactDownloader {
         guard !readableExport || artifact.kind == "export"
         else { throw DesktopAPIError.message("Readable downloads are available for data exports only.") }
         let action = readableExport ? "readable-download" : "download"
-        let url = api.connection.url.appendingPathComponent("admin/artifacts/\(artifact.id)/\(action)")
-        var request = URLRequest(url: url)
+        var request = try api.authorizedRequest(
+            "admin/artifacts/\(artifact.id)/\(action)",
+            method: readableExport ? "POST" : "GET",
+            accept: "application/x-tar"
+        )
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = readableExport ? 6 * 60 * 60 : 70
-        request.setValue("Bearer \(api.connection.token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/x-tar", forHTTPHeaderField: "Accept")
         if readableExport {
-            request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = Data(#"{"acknowledgeUnencryptedCopy":true}"#.utf8)
         }

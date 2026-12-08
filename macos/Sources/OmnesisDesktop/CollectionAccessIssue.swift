@@ -22,7 +22,7 @@ struct DesktopCollectionAccessIssue: Identifiable {
         sources: [DesktopSource],
         devices: [DesktopDevice],
         statuses: [String: DesktopSourceHealth],
-        descriptors: [DesktopDescriptor] = [],
+        catalog: DesktopSourceCatalog = DesktopSourceCatalog(),
         localId: String? = nil
     ) -> [Self] {
         sources.sorted { $0.id < $1.id }.flatMap { source -> [Self] in
@@ -42,7 +42,7 @@ struct DesktopCollectionAccessIssue: Identifiable {
                 ) }
                 return Self(
                     sourceId: source.id,
-                    name: descriptors.first(where: { $0.id == source.type })?.name ?? "A source",
+                    name: catalog.identity(sourceId: source.id, sourceType: source.type).name,
                     computer: candidate.map { DesktopSourceText.computer($0, devices: devices, localId: localId) } ?? "another computer",
                     target: target
                 )

@@ -7,14 +7,12 @@ import Observation
 import Omnesis
 import SwiftUI
 
-/// The icon and name a document's source declares, read from the source descriptors and the library's
-/// per-account artwork. Nothing here knows any source by name.
+/// The library's source names and icons (``DesktopSourceCatalog``) and the AI providers' marks. The
+/// store owns one for the current library, so every page draws a source the same way. Nothing here
+/// knows any source by name.
 @MainActor @Observable
 final class DesktopSourceArtwork {
-    private var metaById: [String: SourceMeta] = [:]
-    private var metaByType: [String: SourceMeta] = [:]
-    private var descriptors: [String: DesktopDescriptor] = [:]
-    private var sourceTypes: [String: String] = [:]
+    private(set) var catalog = DesktopSourceCatalog()
     private var loadedFor: ObjectIdentifier?
     private var loadingFor: ObjectIdentifier?
     /// Providers whose mark is in `DesktopProviderMarkCache`; observed so a loaded mark redraws.
@@ -22,46 +20,44 @@ final class DesktopSourceArtwork {
 
     /// Takes the descriptors and sources the app already holds.
     func update(descriptors: [DesktopDescriptor], sources: [DesktopSource]) {
-        self.descriptors = Dictionary(descriptors.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        sourceTypes = Dictionary(sources.map { ($0.id, $0.type) }, uniquingKeysWith: { first, _ in first })
+        var next = catalog
+        next.update(descriptors: descriptors, sources: sources)
+        if next != catalog { catalog = next }
     }
 
-    /// Reads the per-account artwork once per library connection; a failed read is tried again on the next
-    /// load. Missing artwork falls back to descriptor art.
+    /// Forgets another library's entries.
+    func reset() {
+        catalog = DesktopSourceCatalog()
+        loadedFor = nil
+        loadingFor = nil
+    }
+
+    /// Takes the entries the library's sources pushed, read for `api`.
+    func apply(meta: [String: SourceMeta], for api: DesktopAPI) {
+        loadedFor = ObjectIdentifier(api)
+        if catalog.meta != meta { catalog.meta = meta }
+    }
+
+    /// Reads the pushed entries once per library connection; a failed read is tried again on the next
+    /// load, and the store reads them again on each refresh. Missing entries fall back to descriptors.
     func load(from api: DesktopAPI) async {
         let identity = ObjectIdentifier(api)
         guard loadedFor != identity else { return }
         if loadingFor != identity {
             // Another library's artwork never stands in for this one's.
-            metaById = [:]
-            metaByType = [:]
+            catalog.meta = [:]
         }
         loadingFor = identity
         guard let meta = try? await api.admin.fetchSourceMeta(), loadingFor == identity else { return }
-        metaById = meta.filter { $0.key.contains(":") }
-        metaByType = meta.filter { !$0.key.contains(":") }
-        loadedFor = identity
+        apply(meta: meta, for: api)
     }
 
     func type(of sourceId: String, declared: String? = nil) -> String {
-        if let declared, !declared.isEmpty { return declared }
-        if let known = sourceTypes[sourceId] { return known }
-        return sourceId.split(separator: ":", maxSplits: 1).first.map(String.init) ?? sourceId
+        catalog.type(of: sourceId, declared: declared)
     }
 
     func art(sourceId: String, sourceType: String? = nil) -> DesktopIdentityArt {
-        let type = type(of: sourceId, declared: sourceType)
-        let descriptor = descriptors[type]?.art
-        let meta = metaById[sourceId] ?? metaByType[type]
-        func given(_ value: String?) -> String? {
-            value?.isEmpty == false ? value : nil
-        }
-        return DesktopIdentityArt(
-            image: given(meta?.icon) ?? descriptor?.image,
-            color: given(meta?.accentColor) ?? descriptor?.color,
-            background: given(meta?.bgColor) ?? descriptor?.background,
-            symbol: "doc.text"
-        )
+        catalog.identity(sourceId: sourceId, sourceType: sourceType).art
     }
 
     /// Reads the AI provider's mark from the library's cached logo route, once per provider.
@@ -84,9 +80,8 @@ final class DesktopSourceArtwork {
     }
 
     /// The source's own name, such as the one shown on the Sources page.
-    func name(sourceId: String, sourceType: String? = nil) -> String? {
-        let type = type(of: sourceId, declared: sourceType)
-        return metaById[sourceId]?.label ?? descriptors[type]?.name ?? metaByType[type]?.label
+    func name(sourceId: String, sourceType: String? = nil) -> String {
+        catalog.identity(sourceId: sourceId, sourceType: sourceType).name
     }
 }
 

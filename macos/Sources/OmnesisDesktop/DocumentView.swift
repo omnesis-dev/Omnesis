@@ -60,6 +60,11 @@ struct DesktopDocumentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                 header
+                if deleting {
+                    Label { Text("Deleting…") } icon: { ProgressView().controlSize(.small) }
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .accessibilityIdentifier("document-deleting")
+                }
                 if let deleteFailure { DesktopInlineFailure(message: deleteFailure) }
                 if loading, content == nil {
                     VStack(alignment: .leading, spacing: 10) {
@@ -256,7 +261,7 @@ struct DesktopDocumentView: View {
     }
 
     private func delete(keepCopy: Bool) {
-        guard let context, let document else { return }
+        guard let context, let document, !deleting else { return }
         deleting = true
         deleteFailure = nil
         context.run { scope in

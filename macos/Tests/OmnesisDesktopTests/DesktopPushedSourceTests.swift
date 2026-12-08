@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import DesktopCore
+import Omnesis
+@testable import OmnesisDesktop
+import SwiftUI
+import XCTest
+
+/// Sources a phone pushes: how every page names and draws them, the actions their menus offer, the
+/// problem their cards report, and the page that opens with no collector describing them.
+@MainActor
+final class DesktopPushedSourceTests: XCTestCase {
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    private static let phoneSource =
+        #"{"id":"apple-health:phone","type":"apple-health","accountId":"phone","enabled":true,"deviceId":"phone","members":["phone"],"pushBased":true,"resyncModes":["from-scratch"],"config":{"params":{}}}"#
+    private static let devices =
+        #"[{"id":"local","name":"Maya’s MacBook Pro","kind":"collector","online":true},{"id":"phone","name":"Maya’s iPhone","kind":"ios","online":true}]"#
+    private static let meta = ##"{"apple-health":{"label":"Apple Health","accentColor":"#FF2D55","bgColor":"#2D1620"}}"##
+    private static let phoneHealth =
+        #"{"sourceId":"apple-health:phone","deviceId":"phone","state":"error","notices":[{"kind":"error","severity":"error","title":"Health access was turned off.","detail":"Turn it back on in the Health app.","steps":["Open Settings on the iPhone","Turn on Health access for Omnesis"]}]}"#
+
+    // MARK: - Names and icons
+
+    func testCatalogLayersDescriptorFamilyAndAccountAsThePortalDoes() throws {
+        let descriptor = try decode(
+            DesktopDescriptor.self,
+            ##"{"id":"mail","name":"Mail","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"unitName":"email","icon":{"color":"#3366FF"}}"##
+        )
+        let source = try decode(DesktopSource.self, #"{"id":"mail:work","type":"mail","accountId":"work","enabled":true,"deviceId":"local"}"#)
+        let meta = try decode(
+            [String: SourceMeta].self,
+            ##"{"mail":{"label":"Example Mail"},"mail:work":{"label":"Work Mail","accentColor":"#112233"},"apple-health":{"label":"Apple Health"}}"##
+        )
+        let catalog = DesktopSourceCatalog(descriptors: [descriptor], sources: [source], meta: meta)
+
+        let work = catalog.identity(sourceId: "mail:work")
+        XCTAssertEqual(work.name, "Work Mail", "An account's own entry wins")
+        XCTAssertEqual(work.art.color, "#112233")
+        XCTAssertEqual(work.unitName, "email", "The unit comes from the descriptor")
+        XCTAssertEqual(catalog.identity(type: "mail").name, "Example Mail", "The family entry sits above the descriptor")
+        XCTAssertEqual(catalog.identity(sourceId: "apple-health:phone").name, "Apple Health", "A pushed family is named with no descriptor")
+        XCTAssertTrue(catalog.knows(sourceId: "apple-health:phone"))
+        XCTAssertEqual(catalog.identity(sourceId: "location-visits:phone").name, "Location Visits", "A type nothing names reads as words")
+        XCTAssertFalse(catalog.knows(sourceId: "location-visits:phone"))
+        XCTAssertEqual(DesktopSourceCatalog.readable("activity_segments"), "Activity Segments")
+    }
+
+    // MARK: - Menus
+
+    private func source(_ extra: String) throws -> DesktopSource {
+        try decode(DesktopSource.self, #"{"id":"notes:shared","type":"notes","accountId":"local","enabled":true,"deviceId":"local","resyncModes":["in-place"],"# + extra + "}")
+    }
+
+    private func devices(_ entries: [(String, Bool)]) throws -> [DesktopDevice] {
+        try decode(
+            [DesktopDevice].self,
+            "[" + entries.map { #"{"id":"\#($0.0)","name":"\#($0.0)","kind":"collector","online":\#($0.1)}"# }.joined(separator: ",") + "]"
+        )
+    }
+
+    func testSingleCollectorMenuOffersNoOtherComputerAndNoStop() throws {
+        let menu = try DesktopSourceMenu(
+            source: source(#""members":["local"],"multiDeviceMode":"replicated","joinCandidates":[]"#),
+            devices: devices([("local", true)]),
+            descriptor: nil
+        )
+        XCTAssertTrue(menu.canCollectNow)
+        XCTAssertTrue(menu.canPause)
+        XCTAssertFalse(menu.canResume)
+        XCTAssertTrue(menu.canReadAgain)
+        XCTAssertEqual(menu.joinCandidates, [], "No other connected computer: no Collect on another computer")
+        XCTAssertEqual(menu.detachable, [], "One computer collects it: no Stop collecting on")
+    }
+
+    func testMultiCollectorMenuOffersOnlyComputersThatCanAct() throws {
+        let menu = try DesktopSourceMenu(
+            source: source(#""members":["local","studio"],"multiDeviceMode":"replicated","joinCandidates":["spare","away","gone"]"#),
+            devices: devices([("local", true), ("studio", true), ("spare", true), ("away", false)]),
+            descriptor: nil
+        )
+        XCTAssertEqual(menu.joinCandidates, ["spare"], "Offline and unknown computers are no destination")
+        XCTAssertEqual(menu.detachable, ["local", "studio"])
+    }
+
+    func testSourceThatOneComputerOwnsOffersNoSharing() throws {
+        let menu = try DesktopSourceMenu(
+            source: source(#""members":["local"],"joinCandidates":["spare"]"#),
+            devices: devices([("local", true), ("spare", true)]),
+            descriptor: nil
+        )
+        XCTAssertEqual(menu.joinCandidates, [])
+        XCTAssertEqual(menu.detachable, [])
+    }
+
+    func testPushedSourceCannotBeAskedToCollectOrReadAgain() throws {
+        let menu = try DesktopSourceMenu(
+            source: decode(DesktopSource.self, Self.phoneSource),
+            devices: decode([DesktopDevice].self, Self.devices),
+            descriptor: nil
+        )
+        XCTAssertFalse(menu.canCollectNow)
+        XCTAssertFalse(menu.canReadAgain)
+        XCTAssertTrue(menu.canPause)
+        XCTAssertNil(menu.historyImport)
+    }
+
+    func testPausedSourceOffersResumeOnlyWhileAComputerCanCollectIt() throws {
+        let paused = try decode(
+            DesktopSource.self,
+            #"{"id":"notes:local","type":"notes","accountId":"local","enabled":false,"deviceId":"local","members":["local"]}"#
+        )
+        XCTAssertTrue(try DesktopSourceMenu(source: paused, devices: devices([("local", true)]), descriptor: nil).canResume)
+        XCTAssertFalse(DesktopSourceMenu(source: paused, devices: [], descriptor: nil).canResume, "No computer left to collect it")
+    }
+
+    // MARK: - Problems
+
+    func testProblemNamesTheDeviceAndItsOwnWords() throws {
+        let health = try decode(DesktopSourceHealth.self, Self.phoneHealth)
+        let problem = try XCTUnwrap(DesktopSourceProblem.of(health, source: decode(DesktopSource.self, Self.phoneSource)))
+        XCTAssertEqual(problem.deviceId, "phone")
+        XCTAssertEqual(problem.steps.count, 2)
+        XCTAssertEqual(
+            problem.summary(device: "Maya’s iPhone"),
+            "On Maya’s iPhone: Health access was turned off. Turn it back on in the Health app."
+        )
+    }
+
+    func testProblemFromAStructuredRemedyListsItsStepsProgramAndRestart() throws {
+        let health = try decode(
+            DesktopSourceHealth.self,
+            #"{"sourceId":"files:projects","deviceId":"studio","state":"error","errorMessage":"Operation not permitted","remediation":{"summary":"Allow Omnesis to read this folder.","steps":["Open System Settings","Add the program to Full Disk Access"],"executable":"/usr/local/bin/node","restartRequired":true}}"#
+        )
+        let source = try decode(DesktopSource.self, #"{"id":"files:projects","type":"files","accountId":"Projects","enabled":true,"deviceId":"studio"}"#)
+        let problem = try XCTUnwrap(DesktopSourceProblem.of(health, source: source))
+        XCTAssertEqual(problem.title, "Allow Omnesis to read this folder.")
+        XCTAssertEqual(problem.executable, "/usr/local/bin/node")
+        XCTAssertEqual(problem.steps.last, "Then restart Omnesis on that computer.")
+        XCTAssertEqual(problem.deviceId, "studio")
+    }
+
+    func testHealthySourceHasNoProblem() throws {
+        let health = try decode(DesktopSourceHealth.self, #"{"sourceId":"apple-health:phone","deviceId":"phone","state":"synced"}"#)
+        XCTAssertNil(try DesktopSourceProblem.of(health, source: decode(DesktopSource.self, Self.phoneSource)))
+    }
+
+    // MARK: - Devices
+
+    func testComputersAreDrawnAsLaptopsUnlessTheyStayOnADesk() {
+        XCTAssertEqual(DesktopDeviceIcon.symbol(kind: "collector", name: "Maya’s MacBook Air"), "laptopcomputer")
+        XCTAssertEqual(DesktopDeviceIcon.symbol(kind: "collector", name: "Studio"), "laptopcomputer")
+        XCTAssertEqual(DesktopDeviceIcon.symbol(kind: "collector", name: "Studio iMac"), "desktopcomputer")
+        XCTAssertEqual(DesktopDeviceIcon.symbol(kind: "collector", name: "Mac mini"), "desktopcomputer")
+        XCTAssertEqual(DesktopDeviceIcon.symbol(kind: "collector", name: "Mac mini", thisMac: true, laptop: true), "laptopcomputer")
+        XCTAssertEqual(DesktopDeviceIcon.symbol(kind: "collector", name: "MacBook", thisMac: true, laptop: false), "desktopcomputer")
+    }
+
+    func testPhonesAndBrowsersUseThePortalsPlatformMarks() {
+        XCTAssertEqual(DesktopPlatformMark(kind: "ios"), .apple)
+        XCTAssertEqual(DesktopPlatformMark(kind: "android"), .android)
+        XCTAssertEqual(DesktopPlatformMark(kind: "browser"), .chrome)
+        XCTAssertNil(DesktopPlatformMark(kind: "collector"))
+        XCTAssertTrue(DesktopPlatformMark.apple.template)
+        let marks = DesktopPlatformMarks()
+        marks.store(.android, svg: Data(#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>"#.utf8))
+        XCTAssertTrue(marks.art(.android)?.image?.hasPrefix("data:image/svg+xml;base64,") == true)
+        XCTAssertNil(marks.art(.chrome), "A mark the library never served falls back to its symbol")
+    }
+
+    // MARK: - Pages
+
+    private func phoneLibrary() throws -> (api: DesktopAPI, close: () -> Void) {
+        let revision = String(repeating: "c", count: 64)
+        let snapshot = #"{"source":\#(Self.phoneSource),"revision":"\#(revision)"}"#
+        let settings = #"{"sourceId":"apple-health:phone","type":"apple-health","accountId":"phone","revision":"r1","fields":[],"shared":{}}"#
+        return try SourceRenderFixtures.library(
+            sources: "[" + SourceRenderFixtures.source("mail:maya", "mail", account: "maya.reeves@example.com") + "," + Self.phoneSource + "]",
+            devices: Self.devices,
+            sourceMeta: Self.meta,
+            routes: [
+                "/admin/sources/apple-health:phone": snapshot,
+                "/admin/sources/apple-health:phone/settings": settings,
+            ]
+        )
+    }
+
+    private func store(_ api: DesktopAPI) async -> DesktopStore {
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = api
+        await store.refresh(reportFailure: false)
+        return store
+    }
+
+    func testSourcesPageNamesThePhoneSourceAndWhereItFailed() async throws {
+        let library = try phoneLibrary()
+        defer { library.close() }
+        let store = await store(library.api)
+        XCTAssertEqual(store.sourceIdentity("apple-health:phone").name, "Apple Health")
+        XCTAssertEqual(store.sourceIdentity("apple-health:phone").art.color, "#FF2D55")
+        let statuses = try [decode(DesktopSourceHealth.self, Self.phoneHealth)]
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack {
+                DesktopSourcesView(initialHealth: DesktopSourceHealthMonitor(initialStatuses: statuses), observeHealth: false)
+            }.environment(store),
+            name: "sources-phone-problem",
+            size: CGSize(width: 1000, height: 720)
+        ) { hosting in
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-problem-apple-health:phone", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Apple Health stopped collecting", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("On Maya’s iPhone: Health access was turned off.", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-details-apple-health:phone", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Apple-health", in: hosting), "No raw type is shown")
+        }
+    }
+
+    func testPhoneSourcePageOpensWithoutACollectorDescriptionAndEveryRequestCarriesCredentials() async throws {
+        let library = try phoneLibrary()
+        defer { library.close() }
+        let host = try XCTUnwrap(library.api.connection.url.host)
+        let store = await store(library.api)
+        XCTAssertNil(store.descriptors.first { $0.id == "apple-health" }, "No collector describes a phone source")
+        let source = try XCTUnwrap(store.sources.first { $0.id == "apple-health:phone" })
+        let flow = DesktopSourceSettingsFlow(source: source, descriptor: nil, api: library.api)
+        await flow.load()
+        XCTAssertNil(flow.error)
+        XCTAssertNotNil(flow.snapshot)
+        let health = try DesktopSourceHealthMonitor(initialStatuses: [decode(DesktopSourceHealth.self, Self.phoneHealth)])
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack {
+                DesktopSourceSettingsView(flow: flow, health: health, live: DesktopSourcesLive())
+            }.environment(store),
+            name: "source-detail-phone",
+            size: CGSize(width: 1000, height: 1000)
+        ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Apple Health", in: hosting))
+            XCTAssertNil(
+                try DesktopAccessibilityDriver.elements(in: hosting).first { $0.accessibilityIdentifier() == "source-settings-loading" },
+                "An absent description never reads as loading"
+            )
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-problem", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("On Maya’s iPhone: Health access was turned off.", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-steps", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-remove", in: hosting))
+            XCTAssertNil(
+                try DesktopAccessibilityDriver.elements(in: hosting).first { $0.accessibilityIdentifier() == "source-settings-collect" },
+                "A phone pushes what it collects; the library can't ask it to collect now"
+            )
+        }
+        flow.cancelPresentation()
+        let received = SourceRenderLibrary.received(host)
+        XCTAssertTrue(received.contains { $0.path == "/admin/sources/apple-health:phone" })
+        XCTAssertTrue(received.contains { $0.path == "/portal/source-meta.json" })
+        for request in received {
+            XCTAssertEqual(request.authorization, "Bearer invented-token", "\(request.path) carries the library's credentials")
+        }
+    }
+
+    // MARK: - Requests
+
+    func testRequestsAreBuiltWithCredentialsOnTheLibrarysOwnOrigin() throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let request = try library.api.authorizedRequest("admin/config")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer invented-token")
+        XCTAssertEqual(request.url?.host, library.api.connection.url.host)
+        for refused in ["/admin/config", "https://elsewhere.example.org/admin/config", "//elsewhere.example.org/admin"] {
+            XCTAssertThrowsError(try library.api.authorizedRequest(refused), refused)
+        }
+    }
+
+    /// Every request to the library is built by `DesktopAPI.authorizedRequest`, or sets its own
+    /// credentials where a page streams or steps up. A bare URL fetch would leave without them.
+    func testNoSourceSendsALibraryRequestWithoutCredentials() throws {
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/OmnesisDesktop")
+        let files = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        XCTAssertFalse(files.isEmpty)
+        // The widget page loads in a web view that signs its own requests.
+        let exempt: Set = ["DesktopAPIRequest.swift", "SourceWidgetView.swift"]
+        for file in files where !exempt.contains(file.lastPathComponent) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for bare in [".data(from:", ".bytes(from:", ".download(from:"] {
+                XCTAssertFalse(text.contains(bare), "\(file.lastPathComponent) fetches a URL with no credentials")
+            }
+            if text.contains("URLRequest(url:") {
+                XCTAssertTrue(
+                    text.contains("forHTTPHeaderField: \"Authorization\""),
+                    "\(file.lastPathComponent) builds a request without credentials; use DesktopAPI.authorizedRequest"
+                )
+            }
+        }
+    }
+}

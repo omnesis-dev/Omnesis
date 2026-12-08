@@ -13,31 +13,24 @@ let desktopLibraryLog = Logger(subsystem: "dev.omnesis.desktop", category: "libr
 
 // MARK: - Source identity
 
-/// What a page needs to show a source: its name, its unit noun and its art, read from descriptors.
+/// What a page needs to show a source: its name, its art and the provider's noun for one item.
+/// ``DesktopSourceCatalog`` resolves it; every page reads it through the store.
 struct DesktopSourceIdentity: Equatable {
     let type: String
     let name: String
     let art: DesktopIdentityArt
-
-    /// Resolves a document's `sourceId` (a source instance id or `type:account`) through the
-    /// configured sources and their descriptors. Unknown sources keep a neutral symbol.
-    static func resolve(sourceId: String, sources: [DesktopSource], descriptors: [DesktopDescriptor]) -> DesktopSourceIdentity {
-        let type = sources.first(where: { $0.id == sourceId })?.type ?? sourceTypeOf(sourceId)
-        return resolve(type: type, descriptors: descriptors)
-    }
-
-    static func resolve(type: String, descriptors: [DesktopDescriptor]) -> DesktopSourceIdentity {
-        if let descriptor = descriptors.first(where: { $0.id == type }) {
-            return DesktopSourceIdentity(type: type, name: descriptor.name, art: descriptor.art)
-        }
-        let readable = type.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
-        return DesktopSourceIdentity(type: type, name: readable.prefix(1).uppercased() + readable.dropFirst(), art: DesktopIdentityArt(symbol: "doc.text"))
-    }
+    var unitName: String?
 }
 
 extension DesktopStore {
-    func sourceIdentity(_ sourceId: String) -> DesktopSourceIdentity {
-        DesktopSourceIdentity.resolve(sourceId: sourceId, sources: sources, descriptors: descriptors)
+    /// A document's or a row's source, by its id (a source instance id or `type:account`).
+    func sourceIdentity(_ sourceId: String, sourceType: String? = nil) -> DesktopSourceIdentity {
+        sourceArtwork.catalog.identity(sourceId: sourceId, sourceType: sourceType)
+    }
+
+    /// A source family, by its type.
+    func sourceIdentity(type: String) -> DesktopSourceIdentity {
+        sourceArtwork.catalog.identity(type: type)
     }
 }
 

@@ -38,6 +38,10 @@ struct DesktopSourcesView: View {
     @State private var resyncing: DesktopSource?
     @State private var removing: DesktopSource?
     @State private var actionFailure: DesktopSourceActionFailure?
+    /// One action per source at a time: its row shows it working, then done, and repeat clicks are ignored.
+    @StateObject private var running = DesktopActionRunner(confirmation: .seconds(3))
+    /// Which action each source's runner is carrying out, for the words its row shows.
+    @State private var runningAction: [String: DesktopSourceAction] = [:]
     private let observe: Bool
 
     init(
@@ -57,6 +61,7 @@ struct DesktopSourcesView: View {
             DesktopSourceRow(
                 source: source,
                 descriptor: store.descriptors.first(where: { $0.id == source.type }),
+                identity: store.sourceIdentity(source.id, sourceType: source.type),
                 status: DesktopSourceStatus.make(source: source, health: health.statuses[source.id], devices: store.devices),
                 health: health.statuses[source.id]
             )
@@ -254,8 +259,9 @@ struct DesktopSourcesView: View {
     @ViewBuilder private func problemCard(_ row: DesktopSourceRow) -> some View {
         let name = row.name
         let art = AnyView(DesktopIdentityIcon(art: row.art, size: 28))
+        let problem = DesktopSourceProblem.of(row.health, source: row.source)
         switch row.status?.problem {
-        case .access(let device):
+        case .access(let device) where collects(device):
             let computer = DesktopSourceText.computer(device, devices: store.devices, localId: store.api?.connection.collectorDeviceId)
             DesktopStatusCard(
                 kind: .attention,
@@ -279,19 +285,31 @@ struct DesktopSourcesView: View {
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("source-reauth-\(row.source.id)-\(device)")
             }
-        case .failed:
-            // Omnesis retries a background failure itself, so the card offers the details, not a retry.
+        case .access, .failed:
+            // Omnesis retries a background failure itself, and a phone fixes its own access, so the card
+            // says what failed and where; its page shows the steps.
             DesktopStatusCard(
-                kind: .failed,
-                title: "\(name) stopped collecting",
-                message: row.health?.displayNotices.first.map(\.title) ?? "Omnesis will keep trying on its own.",
+                kind: row.status?.kind == .attention ? .attention : .failed,
+                title: row.status?.kind == .attention ? "\(name) needs permission" : "\(name) stopped collecting",
+                message: problem.map { $0.summary(device: deviceName($0.deviceId)) } ?? "Omnesis will keep trying on its own.",
                 icon: art
             ) {
                 Button("Details") { open(row.source) }.accessibilityIdentifier("source-details-\(row.source.id)")
             }
+            .accessibilityIdentifier("source-problem-\(row.source.id)")
         case nil:
             EmptyView()
         }
+    }
+
+    /// Whether the Mac's access flow can fix `device`: a collector, not a phone that fixes its own.
+    private func collects(_ device: String?) -> Bool {
+        guard let device else { return true }
+        return store.devices.first(where: { $0.id == device })?.collects ?? true
+    }
+
+    private func deviceName(_ id: String?) -> String? {
+        id.map { DesktopSourceText.computer($0, devices: store.devices, localId: store.api?.connection.collectorDeviceId) }
     }
 
     // MARK: - Rows
@@ -302,12 +320,19 @@ struct DesktopSourcesView: View {
             state?.label = "Collecting \(Int((progress * 100).rounded()))%"
         }
         let id = row.source.id
+        if let action = runningAction[id] {
+            switch running.phase(id) {
+            case .working: state = (.working, action.workingLabel)
+            case .done: state = (.ready, action.doneLabel)
+            case .idle, .failed: break
+            }
+        }
         let members = DesktopSourceActionPolicy(source: row.source, devices: store.devices).members
         let collectedBy = members.count > 1 ? "\(members.count) computers" : computer(members.first)
         return DesktopSourcesTableLine(
             row: row,
             state: state,
-            count: live.counts.items[id].map { DesktopSourceText.count($0, unitName: row.descriptor?.unitName) },
+            count: live.counts.items[id].map { DesktopSourceText.count($0, unitName: row.unitName) },
             indexed: live.counts.indexed[id].map { "\($0)%" },
             lastSync: (row.health?.lastSyncDate ?? row.source.lastSyncedAt.flatMap(DesktopSourceText.date))
                 .map { DesktopSourceText.relative($0) },
@@ -322,45 +347,50 @@ struct DesktopSourcesView: View {
     }
 
     /// The browser's row actions, in its order: recent items, collect, pause, the computers, settings
-    /// when the source has any, reading again, importing history and removing.
+    /// when the source has any, reading again, importing history and removing. An action the source's
+    /// current setup can't carry out is left out rather than shown disabled; while one of its actions
+    /// runs, the others wait.
     @ViewBuilder private func actions(for source: DesktopSource) -> some View {
-        let policy = DesktopSourceActionPolicy(source: source, devices: store.devices)
-        let descriptor = store.descriptors.first(where: { $0.id == source.type })
+        let menu = DesktopSourceMenu(source: source, devices: store.devices, descriptor: store.descriptors.first(where: { $0.id == source.type }))
+        let busy = running.isWorking(source.id)
         Button("Recent items", systemImage: "clock") { browsingRecent = source }
-        if !policy.historical {
-            Button("Collect now", systemImage: "arrow.clockwise") { perform(.sync, on: source) }.disabled(!policy.canSync)
-            if source.enabled {
-                Button("Pause", systemImage: "pause") { perform(.pause, on: source) }
-            } else {
-                Button("Resume", systemImage: "play") { perform(.resume, on: source) }.disabled(!policy.canResume)
-            }
+        if menu.canCollectNow {
+            Button(busy && runningAction[source.id] == .sync ? "Collecting…" : "Collect now", systemImage: "arrow.clockwise") {
+                perform(.sync, on: source)
+            }.disabled(busy)
         }
-        if DesktopSourceMember.shared(source) {
-            let candidates = (source.joinCandidates ?? []).sorted()
+        if menu.canPause {
+            Button("Pause", systemImage: "pause") { perform(.pause, on: source) }.disabled(busy)
+        } else if menu.canResume {
+            Button("Resume", systemImage: "play") { perform(.resume, on: source) }.disabled(busy)
+        }
+        if !menu.joinCandidates.isEmpty {
             Menu("Collect on another computer", systemImage: "plus.rectangle.on.rectangle") {
-                ForEach(candidates, id: \.self) { id in
+                ForEach(menu.joinCandidates, id: \.self) { id in
                     Button(computer(id)) { perform(.join(id), on: source) }
                 }
-            }.disabled(candidates.isEmpty)
+            }.disabled(busy)
+        }
+        if !menu.detachable.isEmpty {
             Menu("Stop collecting on", systemImage: "minus.rectangle") {
-                ForEach(policy.members, id: \.self) { id in
+                ForEach(menu.detachable, id: \.self) { id in
                     Button(computer(id)) { detaching = DesktopSourceMember(source: source, deviceId: id) }
                 }
-            }.disabled(policy.members.count < 2)
+            }.disabled(busy)
         }
         Divider()
         // A source with no setting to show (a gateway that does not say has some) opens from its row alone.
         if source.hasSettings != false {
             Button("Settings…", systemImage: "slider.horizontal.3") { open(source) }
         }
-        if !DesktopSourceResyncButtons.modes(source).isEmpty, !policy.historical {
-            Button("Read everything again…", systemImage: "arrow.triangle.2.circlepath") { resyncing = source }
+        if menu.canReadAgain {
+            Button("Read everything again…", systemImage: "arrow.triangle.2.circlepath") { resyncing = source }.disabled(busy)
         }
-        if let spec = descriptor?.historyImport, !policy.historical {
+        if let spec = menu.historyImport {
             Button("\(spec.label)…", systemImage: "square.and.arrow.down") { importing = source }
         }
         Divider()
-        Button("Remove…", systemImage: "trash", role: .destructive) { removing = source }
+        Button("Remove…", systemImage: "trash", role: .destructive) { removing = source }.disabled(busy)
     }
 
     // MARK: - Removals, suggestions and empty state
@@ -368,11 +398,11 @@ struct DesktopSourcesView: View {
     private var removals: some View {
         DesktopSection(title: "Being removed") {
             DesktopRowList(items: store.sourceRemovals) { removal in
-                let descriptor = store.descriptors.first(where: { $0.id == removal.type })
+                let identity = store.sourceIdentity(removal.id, sourceType: removal.type)
                 DesktopListRow(
-                    title: descriptor?.name ?? "Source",
+                    title: identity.name,
                     detail: "Deleting what Omnesis collected. Your originals stay where they are.",
-                    art: descriptor?.art,
+                    art: identity.art,
                     status: (.working, "Removing")
                 )
             }
@@ -442,7 +472,7 @@ struct DesktopSourcesView: View {
     // MARK: - Behaviour
 
     private func name(_ source: DesktopSource) -> String {
-        store.descriptors.first(where: { $0.id == source.type })?.name ?? "this source"
+        store.sourceIdentity(source.id, sourceType: source.type).name
     }
 
     private func reviewAccess(_ source: DesktopSource, device: String?) {
@@ -457,32 +487,21 @@ struct DesktopSourcesView: View {
         store.presentAccess = true
     }
 
+    /// Runs one row action through the source's runner: its row shows it working, then done, and a
+    /// failure becomes the card above the table.
     private func perform(_ action: DesktopSourceAction, on source: DesktopSource) {
+        guard let context else { return }
         actionFailure = nil
         let sourceName = name(source)
-        context?.run { scope in
+        runningAction[source.id] = action
+        running.run(source.id) {
             do {
-                switch action {
-                case .sync: try await scope.mutateSourceCollection(source.id, sync: true)
-                case .pause: try await scope.mutateSourceCollection(source.id, sync: false, enabled: false)
-                case .resume: try await scope.mutateSourceCollection(source.id, sync: false, enabled: true)
-                case .join(let device):
-                    try await scope.mutate("POST", "admin/sources/\(pathPart(source.id))/members", body: ["deviceId": device])
-                case .detach(let device):
-                    try await scope.mutate("DELETE", "admin/sources/\(pathPart(source.id))/members/\(pathPart(device))")
-                case .resync(let mode):
-                    try await scope.perform { try await $0.admin.resyncSource(sourceId: source.id, mode: mode) }
-                case .remove:
-                    guard let descriptor = store.descriptors.first(where: { $0.id == source.type }) else { return }
-                    let flow = DesktopSourceSettingsFlow(source: source, descriptor: descriptor, api: scope.api)
-                    await flow.load()
-                    await flow.removeSource()
-                    if let error = flow.error, !flow.removalRequested { throw DesktopAPIError.message(error) }
-                }
+                try context.check()
+                try await Self.carryOut(action, on: source, in: context)
                 await store.refresh(reportFailure: false)
                 healthRevision += 1
             } catch {
-                guard scope.isCurrent, !(error is CancellationError) else { return }
+                guard context.isCurrent, !(error is CancellationError) else { throw CancellationError() }
                 actionFailure = DesktopSourceActionFailure(
                     source: source,
                     action: action,
@@ -492,7 +511,27 @@ struct DesktopSourcesView: View {
                         fallback: "Omnesis couldn’t finish this. Check that the computer collecting it is on."
                     )
                 )
+                throw error
             }
+        }
+    }
+
+    @MainActor static func carryOut(_ action: DesktopSourceAction, on source: DesktopSource, in scope: DesktopAPIContext) async throws {
+        switch action {
+        case .sync: try await scope.mutateSourceCollection(source.id, sync: true)
+        case .pause: try await scope.mutateSourceCollection(source.id, sync: false, enabled: false)
+        case .resume: try await scope.mutateSourceCollection(source.id, sync: false, enabled: true)
+        case .join(let device):
+            try await scope.mutate("POST", "admin/sources/\(pathPart(source.id))/members", body: ["deviceId": device])
+        case .detach(let device):
+            try await scope.mutate("DELETE", "admin/sources/\(pathPart(source.id))/members/\(pathPart(device))")
+        case .resync(let mode):
+            try await scope.perform { try await $0.admin.resyncSource(sourceId: source.id, mode: mode) }
+        case .remove:
+            let flow = DesktopSourceSettingsFlow(source: source, descriptor: nil, api: scope.api)
+            await flow.load()
+            await flow.removeSource()
+            if let error = flow.error, !flow.removalRequested { throw DesktopAPIError.message(error) }
         }
     }
 
@@ -536,6 +575,7 @@ struct DesktopSourcesView: View {
 struct DesktopSourceRow: Identifiable {
     let source: DesktopSource
     let descriptor: DesktopDescriptor?
+    let identity: DesktopSourceIdentity
     let status: DesktopSourceStatus?
     let health: DesktopSourceHealth?
     var id: String {
@@ -543,7 +583,7 @@ struct DesktopSourceRow: Identifiable {
     }
 
     var name: String {
-        descriptor?.name ?? "Source"
+        identity.name
     }
 
     var account: String? {
@@ -551,7 +591,12 @@ struct DesktopSourceRow: Identifiable {
     }
 
     var art: DesktopIdentityArt {
-        descriptor?.art ?? DesktopIdentityArt()
+        identity.art
+    }
+
+    /// The device's own noun for one item, then the provider's.
+    var unitName: String? {
+        health?.unitName ?? identity.unitName
     }
 
     var sortKey: String {
@@ -574,6 +619,84 @@ enum DesktopSourceAction: Equatable {
         case .join: "Couldn’t add a computer to \(name)"
         case .detach: "Couldn’t stop collecting \(name) there"
         }
+    }
+
+    /// What the source's state says while the action runs.
+    var workingLabel: String {
+        switch self {
+        case .sync: "Collecting…"
+        case .pause: "Pausing…"
+        case .resume: "Resuming…"
+        case .remove: "Removing…"
+        case .resync: "Starting over…"
+        case .join: "Adding computer…"
+        case .detach: "Stopping…"
+        }
+    }
+
+    /// What it says for a moment once the library has the request.
+    var doneLabel: String {
+        switch self {
+        case .sync: "Collection started"
+        case .pause: "Paused"
+        case .resume: "Resumed"
+        case .remove: "Removing"
+        case .resync: "Reading again"
+        case .join: "Computer added"
+        case .detach: "Stopped there"
+        }
+    }
+}
+
+/// The actions a source's current setup can carry out, as the portal's row menu decides them.
+/// Anything not listed here is not offered: no disabled entries, no empty submenus.
+struct DesktopSourceMenu {
+    let source: DesktopSource
+    let devices: [DesktopDevice]
+    let descriptor: DesktopDescriptor?
+
+    private var policy: DesktopSourceActionPolicy {
+        DesktopSourceActionPolicy(source: source, devices: devices)
+    }
+
+    /// A device that pushes what it collects can't be asked to collect now or read again.
+    var manual: Bool {
+        source.pushBased != true && !policy.historical
+    }
+
+    var canCollectNow: Bool {
+        manual && policy.canSync
+    }
+
+    var canPause: Bool {
+        !policy.historical && source.enabled
+    }
+
+    var canResume: Bool {
+        !policy.historical && !source.enabled && policy.canResume
+    }
+
+    /// Connected computers that can start collecting this source too: the gateway names them, and
+    /// one it reports offline or no longer has is no destination.
+    var joinCandidates: [String] {
+        guard DesktopSourceMember.shared(source) else { return [] }
+        return (source.joinCandidates ?? []).filter { id in
+            devices.contains { $0.id == id && $0.revokedAt == nil && $0.online != false }
+        }.sorted()
+    }
+
+    /// The computers that can stop collecting it: only while another keeps collecting.
+    var detachable: [String] {
+        guard DesktopSourceMember.shared(source), policy.members.count > 1 else { return [] }
+        return policy.members
+    }
+
+    var canReadAgain: Bool {
+        manual && !DesktopSourceResyncButtons.modes(source).isEmpty
+    }
+
+    var historyImport: DesktopDescriptor.HistoryImport? {
+        policy.historical ? nil : descriptor?.historyImport
     }
 }
 

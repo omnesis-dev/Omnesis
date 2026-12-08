@@ -51,7 +51,7 @@ final class CollectionAccessIssueTests: XCTestCase {
             from: Data(#"{"id":"invented","name":"Invented Notes","description":"","hasAuthFlow":false,"hasDiscover":false}"#.utf8)
         )
         let remote = try DesktopCollectionAccessIssue.resolve(
-            sources: sources(), devices: devices(), statuses: statuses(), descriptors: [descriptor], localId: "local"
+            sources: sources(), devices: devices(), statuses: statuses(), catalog: DesktopSourceCatalog(descriptors: [descriptor]), localId: "local"
         )
         XCTAssertEqual(remote.first?.message, "Invented Notes needs your permission on Example library Mac")
         let unknown = try DesktopCollectionAccessIssue.resolve(sources: sources(), devices: devices(), statuses: statuses())

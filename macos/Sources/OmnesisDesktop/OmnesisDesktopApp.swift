@@ -60,7 +60,7 @@ struct DesktopRootView: View {
             sources: store.sources,
             devices: store.devices,
             statuses: accessHealth.statuses,
-            descriptors: store.descriptors,
+            catalog: store.sourceArtwork.catalog,
             localId: store.api?.connection.collectorDeviceId
         )
     }

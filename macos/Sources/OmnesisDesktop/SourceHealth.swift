@@ -44,6 +44,10 @@ struct DesktopSourceHealth: Decodable, Identifiable {
         let steps: [String]
         let actions: [DesktopPermissionAction]?
         let access: Access?
+        /// The program the person lists in a privacy setting, when the remedy names one.
+        let executable: String?
+        /// Whether the collector must restart once the person has acted.
+        let restartRequired: Bool?
     }
 
     let sourceId: String
@@ -55,6 +59,8 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     let members: [DesktopSourceHealth]?
     let errorMessage: String?
     let remediation: Remediation?
+    /// The provider's noun for one item, as the collecting device reported it.
+    let unitName: String?
     var needsAccessRecovery: Bool {
         ["permission-degraded", "background-access-missing"].contains(state) ||
             remediation?.access?.status == "denied" ||

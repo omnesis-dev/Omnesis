@@ -54,8 +54,10 @@ struct DesktopDeviceRow: Decodable, Identifiable, Equatable {
         DesktopDeviceKind(rawValue: kind)?.title ?? "Device"
     }
 
-    var art: DesktopIdentityArt {
-        DesktopIdentityArt(symbol: DesktopDeviceKind(rawValue: kind)?.symbol ?? "questionmark.square.dashed")
+    /// Its platform's mark, or a laptop or desktop for a computer (`laptop` is this Mac's own answer).
+    @MainActor
+    func art(isThisMac: Bool = false, laptop: Bool? = nil) -> DesktopIdentityArt {
+        DesktopDeviceIcon.art(kind: kind, name: name, thisMac: isThisMac, laptop: laptop)
     }
 
     func detail(isThisMac: Bool, now: Date = Date()) -> String {
@@ -201,6 +203,9 @@ struct DesktopDevicesView: View {
     @State private var newName = ""
     @State private var removing: DesktopDeviceRow?
     @State private var forgetting: DesktopDeviceRow?
+    /// One action per device at a time; its row says it is working, then done.
+    @StateObject private var running = DesktopActionRunner()
+    @State private var runningWords: [String: (working: String, done: String)] = [:]
 
     @MainActor init(model: DesktopDevicesModel? = nil) {
         _model = State(initialValue: model ?? DesktopDevicesModel())
@@ -243,10 +248,10 @@ struct DesktopDevicesView: View {
             if !model.removed.isEmpty {
                 DesktopSection(title: "Removed", footnote: "Removed devices can no longer reach your library.") {
                     DesktopRowList(items: model.removed) { device in
-                        DesktopListRow(title: device.name, detail: device.kindName, art: device.art) {
+                        DesktopListRow(title: device.name, detail: device.kindName, art: device.art(), status: actionStatus(device)) {
                             DesktopRowMenu(label: "Actions for \(device.name)") {
                                 Button("Forget…", role: .destructive) { forgetting = device }
-                            }
+                            }.disabled(running.isWorking(device.id))
                         }
                     }
                 }
@@ -259,24 +264,27 @@ struct DesktopDevicesView: View {
             Button("Rename") {
                 if let device = renaming, let context {
                     let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    context.run { scope in await model.rename(device, to: name, context: scope) }
+                    act(device, working: "Renaming…", done: "Renamed") { await model.rename(device, to: name, context: $0) }
                 }
             }.disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { device in
-            Button("Remove", role: .destructive) { context?.run { scope in await model.remove(device, context: scope) } }
+            Button("Remove", role: .destructive) { act(device, working: "Removing…", done: "Removed") { await model.remove(device, context: $0) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("It stops reaching your library right away. What it already added stays in your library.")
         }
         .confirmationDialog("Forget \(forgetting?.name ?? "")?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
                             titleVisibility: .visible, presenting: forgetting) { device in
-            Button("Forget", role: .destructive) { context?.run { scope in await model.forget(device, context: scope) } }
+            Button("Forget", role: .destructive) { act(device, working: "Forgetting…", done: "Forgotten") { await model.forget(device, context: $0) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("It disappears from this list for good.")
+        }
+        .task(id: store.apiContextEpoch) {
+            if let context { await DesktopPlatformMarks.shared.load(context) }
         }
         .task(id: store.apiContextEpoch) {
             if !model.loaded, !store.devices.isEmpty {
@@ -300,8 +308,8 @@ struct DesktopDevicesView: View {
         return DesktopListRow(
             title: device.name,
             detail: device.detail(isThisMac: isThisMac),
-            art: device.art,
-            status: device.status
+            art: device.art(isThisMac: isThisMac, laptop: store.serverPower.observation?.laptop),
+            status: actionStatus(device) ?? device.status
         ) {
             if device.needsPairing == true {
                 Button("Reconnect") { reconnecting = device }.buttonStyle(DesktopButtonStyle(primary: true))
@@ -317,9 +325,30 @@ struct DesktopDevicesView: View {
                     Divider()
                     Button("Remove…", role: .destructive) { removing = device }
                 }
-            }
+            }.disabled(running.isWorking(device.id))
         }
         .accessibilityIdentifier("device-row-\(device.name)")
+    }
+
+    /// Runs a device action once at a time: repeat requests while it runs are ignored.
+    private func act(_ device: DesktopDeviceRow, working: String, done: String, _ operation: @escaping @MainActor (DesktopAPIContext) async -> Void) {
+        guard let context else { return }
+        runningWords[device.id] = (working, done)
+        running.run(device.id) {
+            await operation(context)
+            // The model says what failed above the list; the row only stops saying it is working.
+            if model.actionFailure != nil { throw CancellationError() }
+        }
+    }
+
+    /// What a device's row says while its action runs and just after it finished.
+    private func actionStatus(_ device: DesktopDeviceRow) -> (DesktopStatusKind, String)? {
+        guard let words = runningWords[device.id] else { return nil }
+        switch running.phase(device.id) {
+        case .working: return (.working, words.working)
+        case .done: return (.ready, words.done)
+        case .idle, .failed: return nil
+        }
     }
 }
 
@@ -333,7 +362,7 @@ struct DesktopDeviceJoinCard: View {
             kind: .attention,
             title: "\(request.name) wants to use your library",
             message: "Approve only if you are setting it up now and it shows \(request.verificationCode).",
-            icon: AnyView(DesktopIdentityIcon(art: DesktopIdentityArt(symbol: DesktopDeviceKind(rawValue: request.kind)?.symbol ?? "desktopcomputer"), size: 26))
+            icon: AnyView(DesktopIdentityIcon(art: DesktopDeviceIcon.art(kind: request.kind, name: request.name), size: 26))
         ) {
             Button("Deny") { decide(false) }.buttonStyle(DesktopButtonStyle())
             Button("Approve") { decide(true) }.buttonStyle(DesktopButtonStyle(primary: true))
