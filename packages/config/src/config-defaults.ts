@@ -651,7 +651,7 @@ const CONFIG_UNSET_DESCRIPTIONS: Readonly<Record<string, string>> = {
 
 const SOURCE_UNSET_DESCRIPTIONS: Readonly<Record<string, string>> = {
   syncInterval:
-    "Effective precedence: account setting, source-type setting, sources.default.syncInterval, OMNESIS_SYNC_INTERVAL, then 5 minutes.",
+    "Effective precedence: account setting, source-type setting, the source's own default interval, sources.default.syncInterval, OMNESIS_SYNC_INTERVAL, then 5 minutes. A source a device pushes has no interval.",
   extractAttachments:
     "Effective precedence: account setting, source-type setting, sources.default.extractAttachments, then the source's built-in attachment behavior.",
   attachmentMaxSizeBytes:

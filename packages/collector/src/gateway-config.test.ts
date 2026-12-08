@@ -71,6 +71,25 @@ describe("toLegacyConfig adapter", () => {
     });
   });
 
+  test("a source's block carries its type's settings but not the default interval", () => {
+    const out = toLegacyConfig({
+      sources: {
+        default: { syncInterval: "5m", extractAttachments: false },
+        gmail: { maxAge: "2y" },
+        "gmail:x@example.com": {},
+        "gmail:y@example.com": { syncInterval: "1h" },
+      },
+    });
+    // Left out so the source's own default can apply before the broader one.
+    expect(out.sources?.["gmail:x@example.com"]).toEqual({
+      enabled: true,
+      extractAttachments: false,
+      maxAge: "2y",
+    });
+    expect(out.sources?.["gmail:y@example.com"]?.syncInterval).toBe("1h");
+    expect(out.defaultSyncInterval).toBe("5m");
+  });
+
   test("passes through dataRetention, search, and indexer unchanged", () => {
     const out = toLegacyConfig({
       dataRetention: { maxAge: "1y" },

@@ -37,3 +37,24 @@ export function formatTime(value, options = { hour: "2-digit", minute: "2-digit"
 export function formatNumber(value, options) {
   return new Intl.NumberFormat(getLocale(), options).format(value);
 }
+
+const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"];
+
+/**
+ * A byte count as a size in the active language, in steps of 1024: 26214400
+ * reads "25 MB", 1536 reads "1.5 kB" in English.
+ */
+export function formatByteSize(bytes) {
+  let value = Number(bytes);
+  let unit = 0;
+  while (Math.abs(value) >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return formatNumber(value, {
+    style: "unit",
+    unit: BYTE_UNITS[unit],
+    unitDisplay: "short",
+    maximumFractionDigits: 1,
+  });
+}

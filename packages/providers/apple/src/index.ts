@@ -452,6 +452,8 @@ export default defineProvider<AppleContext>({
       catalogRank: 3,
       description: "Contacts from Apple Contacts app",
       unitName: "contacts",
+      // Contacts are kept however old they are, so an age limit skips none.
+      maxAgeApplies: false,
       contract: {
         state: appleContactsStateSpec,
         apiVersion: 2,

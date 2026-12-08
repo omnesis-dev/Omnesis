@@ -1017,7 +1017,7 @@ export function AddSourceFlow({
     // Required check first
     for (const p of paramsToValidate) {
       const v = (params[p.name] || "").trim();
-      if (p.required && !v) errors[p.name] = `${p.label} is required`;
+      if (p.required && !v) errors[p.name] = t("sources.add.paramRequired", { label: p.label });
     }
     // Server-side validation for non-empty values
     if (Object.keys(errors).length === 0) {
@@ -1031,7 +1031,7 @@ export function AddSourceFlow({
             paramName: p.name,
             value: v,
           });
-          if (!r.valid) errors[p.name] = r.error || "Invalid value";
+          if (!r.valid) errors[p.name] = r.error || t("sources.add.paramInvalid");
         } catch (e) {
           errors[p.name] = errorText(e);
         }
@@ -1054,7 +1054,7 @@ export function AddSourceFlow({
             paramName: field.name,
             value,
           });
-          if (!r.valid) errors[field.name] = r.error || "Invalid value";
+          if (!r.valid) errors[field.name] = r.error || t("sources.add.paramInvalid");
         } catch (e) {
           errors[field.name] = errorText(e);
         }

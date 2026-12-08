@@ -234,7 +234,12 @@ class SourceDetailViewModel @Inject constructor(
             notices = attributed.unattributed.toNoticeUi(),
             resync = resyncOfferFor(snap),
             resyncBrainNote = resyncBrainNote(session.experimentalEnabled.value, session.lab.value),
-            settingsAvailable = sourceSettingsOffered(session.sourceSettingsAvailable.value, snap.isInternal, snap.record.archived),
+            settingsAvailable = sourceSettingsOffered(
+                session.sourceSettingsAvailable.value,
+                snap.isInternal,
+                snap.record.archived,
+                snap.record.hasSettings,
+            ),
         )
     }
 
@@ -429,7 +434,13 @@ class SourceDetailViewModel @Inject constructor(
 
 /**
  * Whether a source's detail offers its Settings: only where the gateway serves them (an older
- * gateway lacks the routes), and never for a gateway-internal or archived source.
+ * gateway lacks the routes), never for a gateway-internal or archived source, and not for one
+ * the listing says has no settings ([hasSettings] false). A gateway that predates `hasSettings`
+ * leaves it offered.
  */
-internal fun sourceSettingsOffered(gatewayServesSettings: Boolean, isInternal: Boolean, archived: Boolean): Boolean =
-    gatewayServesSettings && !isInternal && !archived
+internal fun sourceSettingsOffered(
+    gatewayServesSettings: Boolean,
+    isInternal: Boolean,
+    archived: Boolean,
+    hasSettings: Boolean?,
+): Boolean = gatewayServesSettings && !isInternal && !archived && hasSettings != false

@@ -261,3 +261,96 @@ describe("SourceConfigReconciler effective config replacement", () => {
     expect(config.sources["sessions:local"]?.maxAge).toBe("30d");
   });
 });
+
+describe("SourceConfigReconciler settings changed while a source is paused", () => {
+  const paused = (params: Record<string, string>, enabled: boolean) => [
+    { id: "sessions:local", enabled, config: { enabled, params } },
+  ];
+
+  function harness() {
+    const source = {
+      id: "sessions:local",
+      name: "Sessions",
+      providerId: "sessions-provider",
+      instance: {},
+    } as unknown as RegisteredSource;
+    const config: CollectorInternalConfig & {
+      sources: NonNullable<CollectorInternalConfig["sources"]>;
+    } = {
+      sources: {
+        "sessions:local": { enabled: true, params: { sessionsPath: "/srv/fictional-alpha" } },
+      },
+    };
+    const events: string[] = [];
+    const setupSources = vi.fn(async (configs: Record<string, { params?: unknown }>) => {
+      events.push(`rebuild ${JSON.stringify(configs["sessions:local"]?.params)}`);
+      return [];
+    });
+    const engine = {
+      getStatuses: () => [{ sourceId: source.id, state: "idle" }],
+      unhostedEntries: () => [],
+      getSourcesById: (id: string) => (id === source.id ? [source] : []),
+      updateSyncIntervals: vi.fn(),
+      startSourceSyncLoops: vi.fn(async () => undefined),
+      disableSource: vi.fn(async () => events.push("disable")),
+      enableSource: vi.fn(async () => {
+        events.push("enable");
+        return true;
+      }),
+    } as unknown as SyncEngine;
+    const reconciler = new SourceConfigReconciler({
+      getConfig: () => config,
+      getRegisteredKeys: () => new Set(["sessions:local"]),
+      engine,
+      setupSources,
+      findSourcesForKeys: () => [source],
+      saveConfig: vi.fn(),
+    });
+    return { reconciler, events, setupSources };
+  }
+
+  test("resumes with the settings saved while it was paused", async () => {
+    const h = harness();
+    await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-alpha" }, false));
+    await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-beta" }, false));
+    expect(h.setupSources).not.toHaveBeenCalled();
+    await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-beta" }, true));
+    // Rebuilt before it is enabled, so its first sync reads the new folder.
+    expect(h.events).toEqual([
+      "disable",
+      'rebuild {"sessionsPath":"/srv/fictional-beta"}',
+      "enable",
+    ]);
+  });
+
+  test("resumes with settings changed in the same snapshot that resumes it", async () => {
+    const h = harness();
+    await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-alpha" }, false));
+    await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-gamma" }, true));
+    expect(h.events).toEqual([
+      "disable",
+      'rebuild {"sessionsPath":"/srv/fictional-gamma"}',
+      "enable",
+    ]);
+  });
+
+  test("resumes without a rebuild when nothing changed", async () => {
+    const h = harness();
+    await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-alpha" }, false));
+    await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-alpha" }, true));
+    expect(h.events).toEqual(["disable", "enable"]);
+  });
+
+  test("resumes rebuilt after the retention cutoff changed while it was paused", async () => {
+    const h = harness();
+    await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-alpha" }, false));
+    await h.reconciler.rebuild(["sessions:local"]);
+    expect(h.setupSources).not.toHaveBeenCalled();
+    await h.reconciler.applySnapshot(paused({ sessionsPath: "/srv/fictional-alpha" }, true));
+    expect(h.events).toEqual([
+      "disable",
+      'rebuild {"sessionsPath":"/srv/fictional-alpha"}',
+      "enable",
+    ]);
+  });
+});

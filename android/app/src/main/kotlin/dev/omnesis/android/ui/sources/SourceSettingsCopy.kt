@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
-/** The words of a source's settings screen. Matches the portal's `sources.settings.*` strings. */
+/** The words of a source's settings screen, the same as the iOS app's `SourceSettingsCopy`. */
 internal object SourceSettingsCopy {
     const val LOADING = "Loading settings…"
     const val LEGACY_NOTE = "This source's collector is older than the gateway: it lists only some of its settings and does not say what changing them does. Update it to see them all."
@@ -36,9 +36,22 @@ internal object SourceSettingsCopy {
     const val SAVING = "Saving…"
     const val SAVED = "Saved."
     const val SAVED_RESYNC_STARTED = "Saved. The source is being read again in place."
+    const val RESYNC_PENDING = "No device that hosts this source is connected now. It will be read again when one connects."
+    const val DISCARD_TITLE = "Discard changes?"
+    const val DISCARD_MESSAGE = "Your changes to these settings have not been saved."
+    const val DISCARD_CONFIRM = "Discard"
+    const val KEEP_EDITING = "Keep editing"
     const val CHANGED_ELSEWHERE = "These settings changed since you opened them. The current values are shown; save again to apply your changes."
 
     fun title(label: String) = "$label settings"
+
+    fun resyncRefused(reason: String) = "The source was not read again: $reason"
+
+    /** The unset position of a three-way switch: the value it inherits when there is one, else the source's own default. */
+    fun unsetChoice(inherited: Boolean?): String = when (inherited) {
+        null -> SOURCE_DEFAULT
+        else -> "Inherited (${if (inherited) ON else OFF})"
+    }
 
     fun showAdvanced(count: Int) = "Show advanced settings ($count)"
 

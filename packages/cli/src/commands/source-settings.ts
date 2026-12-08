@@ -41,7 +41,7 @@ import type {
 } from "@omnesis/source-sdk";
 
 const USAGE =
-  "Usage: omnesis sources settings <source> [--set key=value ...] [--unset key ...] [--device <name|id>] [--resync] [--json]";
+  "Usage: omnesis sources settings <source> [--set key=value ...] [--unset key ...] [--device <name|id>] [--resync] [--all] [--verbose] [--json]";
 
 /** Whether a gateway's `/health` capabilities include the settings contract. */
 export function speaksSourceSettings(health: unknown): boolean {
@@ -74,7 +74,9 @@ export async function gatewaySpeaksSourceSettings(): Promise<boolean> {
  * The requests a change takes: one for the source's shared settings, then one
  * for the device's own, since the gateway changes one scope per request. A
  * name the view does not list goes with the shared ones, for the gateway to
- * refuse by name.
+ * refuse by name. A resync rides on a lone request; after two, it is asked
+ * for in a third request of its own, naming no device, so every copy of the
+ * source the change reaches is read again rather than only that device's.
  */
 export function settingsRequests(
   view: Pick<SourceSettingsView, "fields">,
@@ -97,8 +99,9 @@ export function settingsRequests(
         };
   };
   const requests = [pick(false), pick(true)].filter((r): r is SourceSettingsChange => r !== null);
-  if (change.resync && requests.length > 0) requests[requests.length - 1]!.resync = true;
-  return requests;
+  if (!change.resync || requests.length === 0) return requests;
+  if (requests.length === 1) return [{ ...requests[0]!, resync: true }];
+  return [...requests, { resync: true }];
 }
 
 /** The refusal for a gateway that predates the settings contract. */
@@ -137,18 +140,28 @@ function changeWords(field: SourceSettingField): string {
 
 /**
  * The view as lines of text: the source's own settings, then Omnesis's, each
- * with its value, where the value comes from and what changing it does. A
- * device's own settings are listed under each device hosting the source.
+ * by the key `--set` takes and its label, with its value, where the value
+ * comes from and what changing it does; `verbose` adds each setting's help.
+ * A device's own settings are listed under each device hosting the source.
  */
-export function renderSourceSettings(view: SourceSettingsView, showAdvanced: boolean): string[] {
+export function renderSourceSettings(
+  view: SourceSettingsView,
+  showAdvanced: boolean,
+  verbose = false,
+): string[] {
   const lines: string[] = [`${c.bold}${view.sourceId}${c.reset}`];
   if (view.providerSettings === "legacy") {
     lines.push(
       `${c.dim}Its collector is older than this gateway: it does not say what changing its own settings does.${c.reset}`,
     );
   } else if (view.providerSettings === "unavailable") {
+    const undescribed = view.fields.some(
+      (field) => field.owner === "omnesis" && field.readOnly === "unavailable",
+    );
     lines.push(
-      `${c.dim}No device hosting it is connected, so its own settings are shown as stored and cannot be changed.${c.reset}`,
+      undescribed
+        ? `${c.dim}No device has described this source yet: its own settings are listed by their stored keys without their values, and no setting can be changed until a device hosting it connects.${c.reset}`
+        : `${c.dim}No device hosting it is connected: its own settings can be changed once one connects. Omnesis settings can be changed now.${c.reset}`,
     );
   }
   const visible = view.fields.filter((field) => showAdvanced || !field.advanced);
@@ -161,12 +174,18 @@ export function renderSourceSettings(view: SourceSettingsView, showAdvanced: boo
     if (fields.length === 0) return;
     lines.push("", `${c.bold}${title}${c.reset}`);
     const width = Math.max(...fields.map((field) => field.name.length));
+    // A setting no connected device described carries its key as its label.
+    const labelOf = (field: SourceSettingField) => (field.label === field.name ? "" : field.label);
+    const labelWidth = Math.max(...fields.map((field) => labelOf(field).length));
     for (const field of fields) {
       const value = values[field.name];
       const origin = value ? ORIGIN_WORDS[value.origin] : "default";
+      const label = labelWidth > 0 ? `${labelOf(field).padEnd(labelWidth)}  ` : "";
       lines.push(
-        `  ${field.name.padEnd(width)}  ${formatSettingValue(value)}  ${c.dim}(${origin}; ${changeWords(field)})${c.reset}`,
+        `  ${field.name.padEnd(width)}  ${label}${formatSettingValue(value)}  ${c.dim}(${origin}; ${changeWords(field)})${c.reset}`,
       );
+      if (verbose && field.help)
+        lines.push(`  ${" ".repeat(width)}  ${c.dim}${field.help}${c.reset}`);
     }
   };
   const shared = visible.filter((field) => field.scope !== "member");
@@ -194,23 +213,47 @@ export function renderSourceSettings(view: SourceSettingsView, showAdvanced: boo
   return lines;
 }
 
-/** What to say once a change is saved. */
+/**
+ * What to say once a change is saved. The values are saved whatever became
+ * of a resync asked for with them: one that is waiting for a device or was
+ * refused is said as a notice. `canResync` is false for a source that cannot
+ * be read again, which is then not suggested.
+ */
 export function renderSettingsSaved(
   sourceId: string,
-  result: Pick<SourceSettingsChangeResult, "resyncStarted" | "resyncSuggested">,
+  result: Pick<
+    SourceSettingsChangeResult,
+    "resyncStarted" | "resyncSuggested" | "resyncPending" | "resyncRefused"
+  >,
+  canResync = true,
 ): string[] {
   const lines = [`${c.green}Saved the settings of ${sourceId}.${c.reset}`];
-  if (result.resyncStarted) {
+  const suggested = result.resyncSuggested;
+  if (result.resyncRefused) {
+    lines.push(`${c.yellow}It was not read again: ${result.resyncRefused.message}${c.reset}`);
+  } else if (result.resyncStarted) {
     lines.push(
       `${c.dim}It is being read again in place, so items already here reflect the change.${c.reset}`,
     );
-  } else if (result.resyncSuggested.length > 0) {
+  } else if (result.resyncPending) {
     lines.push(
-      `${c.dim}${result.resyncSuggested.join(", ")} ${result.resyncSuggested.length === 1 ? "applies" : "apply"} to items collected from now on. ` +
-        `To apply ${result.resyncSuggested.length === 1 ? "it" : "them"} to items already here: omnesis sources resync ${sourceId}${c.reset}`,
+      `${c.dim}No device hosting it is connected; it is read again in place once one connects.${c.reset}`,
+    );
+  } else if (suggested.length > 0) {
+    const verb = suggested.length === 1 ? "applies" : "apply";
+    lines.push(
+      canResync
+        ? `${c.dim}${suggested.join(", ")} ${verb} to items collected from now on. ` +
+            `To apply ${suggested.length === 1 ? "it" : "them"} to items already here: omnesis sources resync ${sourceId}${c.reset}`
+        : `${c.dim}${suggested.join(", ")} ${verb} to items collected from now on.${c.reset}`,
     );
   }
   return lines;
+}
+
+/** Whether a source's listing row allows a resync: an empty list of modes does not. */
+export function sourceCanResync(source: { resyncModes?: readonly string[] } | undefined): boolean {
+  return !Array.isArray(source?.resyncModes) || source.resyncModes.length > 0;
 }
 
 async function fail(res: Response, what: string): Promise<never> {
@@ -238,6 +281,7 @@ export const sourceSettingsCommand = defineCommand({
       description: "Once saved, read the source again in place so items already here reflect it",
     },
     all: { type: "boolean", description: "Show advanced settings too" },
+    verbose: { type: "boolean", description: "Show what each setting does" },
     json: { type: "boolean", description: "Print JSON" },
   },
   async run(ctx) {
@@ -280,13 +324,27 @@ export const sourceSettingsCommand = defineCommand({
       if (!res.ok) await fail(res, `Could not read the settings of ${sourceId}`);
       const view = (await res.json()) as SourceSettingsView;
       if (json) console.log(JSON.stringify(view, null, 2));
-      else for (const line of renderSourceSettings(view, ctx.args.all === true)) console.log(line);
+      else
+        for (const line of renderSourceSettings(
+          view,
+          ctx.args.all === true,
+          ctx.args.verbose === true,
+        ))
+          console.log(line);
       return;
     }
 
     let device: AdminDeviceEntry | undefined;
     if (ctx.args.device !== undefined)
       device = requireMemberDevice(devices, ctx.args.device, USAGE);
+    const canResync = sourceCanResync(sources.find((s) => s.id === sourceId));
+    let resync = ctx.args.resync === true;
+    if (resync && !canResync) {
+      console.error(
+        `${c.yellow}${sourceId} cannot be read again: its data is only ever pushed to the gateway. Saving without a resync.${c.reset}`,
+      );
+      resync = false;
+    }
     const current = await gatewayFetch(path);
     if (!current.ok) await fail(current, `Could not read the settings of ${sourceId}`);
     const view = (await current.json()) as SourceSettingsView;
@@ -295,18 +353,34 @@ export const sourceSettingsCommand = defineCommand({
       set,
       unset,
       ...(device ? { deviceId: device.id } : {}),
-      resync: ctx.args.resync === true,
+      resync,
     });
     const suggested = new Set<string>();
     let result: SourceSettingsChangeResult | undefined;
-    for (const [index, request] of requests.entries()) {
-      const res = await withSpinner(`Saving the settings of ${sourceId}`, () =>
-        gatewayFetch(path, { method: "PATCH", body: JSON.stringify({ revision, ...request }) }),
+    let resyncStarted = false;
+    let resyncPending = false;
+    let resyncRefused: SourceSettingsChangeResult["resyncRefused"];
+    let saved = 0;
+    for (const request of requests) {
+      const resyncOnly = request.set === undefined && request.unset === undefined;
+      const res = await withSpinner(
+        resyncOnly ? `Starting a resync of ${sourceId}` : `Saving the settings of ${sourceId}`,
+        () =>
+          gatewayFetch(path, {
+            method: "PATCH",
+            body: JSON.stringify(resyncOnly ? request : { revision, ...request }),
+          }),
       );
       if (!res.ok) {
+        if (resyncOnly) {
+          // Every value is saved by now; only the resync was refused.
+          const body = await readGatewayError(res);
+          resyncRefused = { code: body.code ?? `HTTP_${res.status}`, message: body.error };
+          break;
+        }
         await fail(
           res,
-          index === 0
+          saved === 0
             ? `${sourceId} was not changed`
             : `${sourceId}'s shared settings were saved, but not the device's own`,
         );
@@ -314,10 +388,21 @@ export const sourceSettingsCommand = defineCommand({
       result = (await res.json()) as SourceSettingsChangeResult;
       revision = result.settings.revision;
       for (const name of result.resyncSuggested) suggested.add(name);
+      resyncStarted ||= result.resyncStarted === true;
+      resyncPending ||= result.resyncPending === true;
+      if (result.resyncRefused) resyncRefused = result.resyncRefused;
+      if (!resyncOnly) saved += 1;
     }
     if (!result) return;
-    const summary = { ...result, resyncSuggested: [...suggested] };
+    const summary: SourceSettingsChangeResult = {
+      ...result,
+      // A source already being read again has no resync left to suggest.
+      resyncSuggested: resyncStarted || resyncPending ? [] : [...suggested],
+      resyncStarted,
+      ...(resyncPending ? { resyncPending } : {}),
+      ...(resyncRefused ? { resyncRefused } : {}),
+    };
     if (json) console.log(JSON.stringify(summary, null, 2));
-    else for (const line of renderSettingsSaved(sourceId, summary)) console.log(line);
+    else for (const line of renderSettingsSaved(sourceId, summary, canResync)) console.log(line);
   },
 });

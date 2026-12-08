@@ -30,6 +30,7 @@ import {
   schemaFromSettingSpecs,
   settingValueToText,
   type ConfigSchema,
+  type FrameworkSettingsSubject,
   type ProviderSettingsState,
   type SerializedDescriptor,
   type SettingOrigin,
@@ -39,9 +40,10 @@ import {
   type SourceSettingsMember,
   type SourceSettingsChange,
   type SourceSettingsChangeResult,
+  type SourceSettingsResyncRefusal,
   type SourceSettingsView,
 } from "@omnesis/source-sdk";
-import { sourceTypeOf, type DeviceId, type SourceId } from "@omnesis/types";
+import { memberResyncModes, sourceTypeOf, type DeviceId, type SourceId } from "@omnesis/types";
 import {
   getSource,
   getSourceForMember,
@@ -50,6 +52,7 @@ import {
   type SourceRecord,
 } from "../../data/repositories/SourceRepository.js";
 import { getDevice } from "../../data/repositories/DeviceRepository.js";
+import { getSourceMemberConfigContract } from "../../data/repositories/SourceMemberConfigContractRepository.js";
 import { gatewayHostedDescriptors } from "../../internal-source-descriptors.js";
 import {
   BadGatewayError,
@@ -71,7 +74,10 @@ export interface SourceSettingsServiceDeps {
   db: Db;
   configStore: Pick<ConfigStore, "get" | "update" | "settled">;
   sourceService: Pick<SourceService, "updateMemberConfig" | "resync">;
-  collectorDescriptors: Pick<CollectorDescriptorCache, "descriptorsFor">;
+  collectorDescriptors: Pick<
+    CollectorDescriptorCache,
+    "descriptorsFor" | "lastReported" | "allLastReported"
+  >;
   wsServer?: Pick<DeviceWsServer, "isConnected" | "sendCommand">;
 }
 
@@ -81,6 +87,24 @@ interface Resolved {
   providerSettings: ProviderSettingsState;
   fields: SourceSettingField[];
   byName: Map<string, SourceSettingField>;
+  /**
+   * The source's own settings stored under names nothing describes: shown
+   * by name only, their values withheld, since without a declaration there
+   * is no telling a key from a folder name.
+   */
+  undescribed: ReadonlySet<string>;
+}
+
+/** What is known about a source, and from where. */
+interface Description {
+  /** The descriptor that declares the source's own settings, if any is known. */
+  descriptor: SerializedDescriptor | null;
+  /** Whether that descriptor came from a device hosting the source that is connected now. */
+  live: boolean;
+  /** What decides which of Omnesis's settings apply; null when nothing describes the source's type. */
+  subject: FrameworkSettingsSubject | null;
+  /** A source whose own settings live on the device that pushes it, never here. */
+  pushedByDevice: boolean;
 }
 
 const VALIDATE_TIMEOUT_MS = 10_000;
@@ -93,6 +117,23 @@ export class SourceSettingsService {
 
   async read(sourceId: string): Promise<SourceSettingsView> {
     return this.view(await this.resolve(sourceId));
+  }
+
+  /**
+   * Whether a source has any setting to show, from what is already known
+   * about it — it asks no device and waits for none, so a list of every
+   * source can carry it. A source nothing describes yet counts as having
+   * settings: its editor explains why they cannot be changed.
+   */
+  hasSettings(source: SourceRecord): boolean {
+    const description = this.describe(source, null);
+    if (!description.subject) return true;
+    if (frameworkSettingsFor(description.subject).length > 0) return true;
+    if (description.pushedByDevice) return false;
+    if (description.descriptor) {
+      return descriptorSettingSpecs(description.descriptor).specs.length > 0;
+    }
+    return this.storedSettingNames(source).length > 0;
   }
 
   /**
@@ -218,30 +259,70 @@ export class SourceSettingsService {
       await this.writeMember(source, target, memberNames, text);
     }
 
+    if (touched.length > 0) log.info(`Settings of ${source.id} changed: ${touched.join(", ")}`);
     const resyncSuggested = touched.filter((name) => byName.get(name)!.change === "resync");
-    let resyncStarted = false;
-    if (change.resync) {
-      // Read again with the new values: the change reaches the collectors
-      // through the configuration's listeners, so they run first. A change
-      // to one device's own settings reads that device's copy again.
-      await this.deps.configStore.settled();
-      const dispatch = await this.deps.sourceService.resync(
-        source.id,
-        sharedNames.length === 0 && target ? target : undefined,
-        "in-place",
-      );
-      resyncStarted = dispatch.deviceIds.length + dispatch.restarting.length > 0;
-    }
-    if (touched.length > 0) {
-      log.info(
-        `Settings of ${source.id} changed: ${touched.join(", ")}${resyncStarted ? " (resync in place started)" : ""}`,
-      );
-    }
+    const resync = change.resync
+      ? await this.resyncAfterChange(
+          source,
+          sharedNames.length === 0 ? (target ?? change.deviceId) : undefined,
+        )
+      : null;
     return {
       settings: this.view(await this.resolve(sourceId)),
-      resyncSuggested: resyncStarted ? [] : resyncSuggested,
-      resyncStarted,
+      resyncSuggested: resync && !resync.refused ? [] : resyncSuggested,
+      resyncStarted: resync?.started ?? false,
+      ...(resync?.pending ? { resyncPending: true } : {}),
+      ...(resync?.refused ? { resyncRefused: resync.refused } : {}),
     };
+  }
+
+  /**
+   * Read the source again, in place, with the values just saved.
+   *
+   * A change to one device's own settings reads that device's copy again,
+   * where the source has a copy per device; any other change, and one to a
+   * source whose devices share one sync position, reads the whole source.
+   * The values are saved by now, so a resync that cannot happen is reported
+   * beside them rather than as a failed change.
+   */
+  private async resyncAfterChange(
+    source: SourceRecord,
+    deviceId: string | undefined,
+  ): Promise<{ started: boolean; pending: boolean; refused?: SourceSettingsResyncRefusal }> {
+    const perDevice =
+      deviceId !== undefined && memberResyncModes(source.multiDeviceMode).length > 0;
+    // The change reaches the collectors through the configuration's
+    // listeners, so they run before the source is read again.
+    await this.deps.configStore.settled();
+    try {
+      const dispatch = await this.deps.sourceService.resync(
+        source.id,
+        perDevice ? deviceId : undefined,
+        "in-place",
+      );
+      const started = dispatch.deviceIds.length + dispatch.restarting.length > 0;
+      log.info(
+        `Resync in place of ${source.id}${perDevice ? ` on ${deviceId}` : ""} after a settings change: ${started ? "started" : "waiting for a device that hosts it"}`,
+      );
+      return { started, pending: !started };
+    } catch (err) {
+      // The values are saved either way; a failed resync is reported with them.
+      if (err instanceof HttpError) {
+        log.info(`Resync of ${source.id} after a settings change refused: ${err.message}`);
+        return {
+          started: false,
+          pending: false,
+          refused: { code: err.code, message: err.message },
+        };
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      log.warn(`Resync of ${source.id} after a settings change failed: ${message}`);
+      return {
+        started: false,
+        pending: false,
+        refused: { code: "RESYNC_FAILED", message: "The resync could not be started." },
+      };
+    }
   }
 
   // ── Resolution ────────────────────────────────────────────────────────────
@@ -249,84 +330,183 @@ export class SourceSettingsService {
   private async resolve(rawId: string): Promise<Resolved> {
     const source = getSource(this.deps.db, rawId as SourceId);
     if (!source) throw new NotFoundError(`source ${rawId} not found`);
-    const descriptor = await this.descriptorFor(source);
+    const description = this.describe(source, await this.liveDescriptors(source));
     const framework = frameworkSettingsFor(
-      descriptor ?? { pushBased: false, documentPreviews: false },
-    ).map((spec): SourceSettingField => ({ ...spec, owner: "omnesis" }));
-    const { providerSettings, provider } = descriptor
-      ? this.declaredSettings(descriptor)
-      : {
-          providerSettings: "unavailable" as const,
-          // Nothing connected can describe the source, but what is stored for
-          // it is still worth showing: as text, under its own name, until a
-          // device that hosts it connects.
-          provider: this.storedSettingNames(source).map(({ name, scope }): SourceSettingField => ({
-            name,
-            label: name,
-            kind: "string",
-            ...(scope === "member" ? { scope } : {}),
-            owner: "source",
-            readOnly: "unavailable",
-          })),
+      description.subject ?? { pushBased: this.ownerPushes(source) },
+    ).map((spec): SourceSettingField => ({
+      ...spec,
+      owner: "omnesis",
+      // Nothing describes the source's type, so which of these do
+      // anything for it cannot be told; they are shown, not offered.
+      ...(description.subject ? {} : { readOnly: "unavailable" as const }),
+    }));
+    let providerSettings: ProviderSettingsState;
+    let provider: SourceSettingField[];
+    const undescribed = new Set<string>();
+    if (description.pushedByDevice) {
+      // The device that pushes the source keeps its own settings itself.
+      providerSettings = "declared";
+      provider = [];
+    } else if (description.descriptor) {
+      const declared = this.declaredSettings(description.descriptor, source);
+      providerSettings = description.live ? declared.providerSettings : "unavailable";
+      provider = description.live
+        ? declared.provider
+        : declared.provider.map((field) =>
+            field.readOnly ? field : { ...field, readOnly: "unavailable" as const },
+          );
+    } else {
+      providerSettings = "unavailable";
+      // Nothing describes the source, but what is stored for it is still
+      // worth showing: under its own name, until a device that hosts it
+      // connects.
+      provider = this.storedSettingNames(source).map(({ name, scope }): SourceSettingField => {
+        undescribed.add(name);
+        return {
+          name,
+          label: name,
+          kind: "string",
+          ...(scope === "member" ? { scope } : {}),
+          owner: "source",
+          readOnly: "unavailable",
         };
+      });
+    }
     // A source's own setting with the same name as a framework one would be
     // stored somewhere else entirely; the source's declaration wins the name.
     const providerNames = new Set(provider.map((field) => field.name));
     const fields = [...provider, ...framework.filter((field) => !providerNames.has(field.name))];
     return {
       source,
-      descriptor,
+      descriptor: description.descriptor,
       providerSettings,
       fields,
       byName: new Map(fields.map((field) => [field.name, field])),
-    };
-  }
-
-  /** The settings a descriptor declares, marked read-only where they cannot be changed here. */
-  private declaredSettings(descriptor: SerializedDescriptor): {
-    providerSettings: ProviderSettingsState;
-    provider: SourceSettingField[];
-  } {
-    const { specs, declared } = descriptorSettingSpecs(descriptor);
-    return {
-      providerSettings: declared ? "declared" : "legacy",
-      provider: specs.map((spec): SourceSettingField => ({
-        ...spec,
-        owner: "source",
-        ...(spec.change === "fixed"
-          ? { readOnly: "fixed" as const }
-          : !isKnownSettingKind(spec)
-            ? { readOnly: "unknown-kind" as const }
-            : {}),
-      })),
+      undescribed,
     };
   }
 
   /**
-   * The source's descriptor, from the device best placed to describe it.
+   * The settings a descriptor declares, marked read-only where they cannot be
+   * changed here.
    *
-   * The owner first, then any other member that is connected. A collector
-   * that declares its settings says strictly more than one that predates the
-   * contract, so a declaring member wins over an earlier one that does not.
+   * Which of them belong to one device is the source's stored contract when
+   * it has one — that is where its values were put — and the descriptor's
+   * declaration otherwise.
    */
-  private async descriptorFor(source: SourceRecord): Promise<SerializedDescriptor | null> {
+  private declaredSettings(
+    descriptor: SerializedDescriptor,
+    source: SourceRecord,
+  ): {
+    providerSettings: ProviderSettingsState;
+    provider: SourceSettingField[];
+  } {
+    const { specs, declared } = descriptorSettingSpecs(descriptor);
+    const contract = getSourceMemberConfigContract(this.deps.db, source.id);
+    return {
+      providerSettings: declared ? "declared" : "legacy",
+      provider: specs.map((spec): SourceSettingField => {
+        const { scope: declaredScope, ...rest } = spec;
+        const scope = contract
+          ? contract.includes(spec.name)
+            ? "member"
+            : undefined
+          : declaredScope;
+        return {
+          ...rest,
+          ...(scope === "member" ? { scope } : {}),
+          owner: "source",
+          ...(spec.change === "fixed"
+            ? { readOnly: "fixed" as const }
+            : !isKnownSettingKind(spec)
+              ? { readOnly: "unknown-kind" as const }
+              : {}),
+        };
+      }),
+    };
+  }
+
+  /**
+   * What is known about a source, from the best place that knows it.
+   *
+   * A source the gateway hosts is described by the gateway itself. One that a
+   * phone or a browser pushes keeps its own settings on that device; only
+   * the age limit, which the gateway applies to what it receives, is
+   * Omnesis's to set. A collector's source is described by a device hosting
+   * it — connected now (`live`) when one is, otherwise as that device last
+   * reported it — and, failing both, by any collector that reported the same
+   * type, which says which of Omnesis's settings apply but nothing about the
+   * values this source stores.
+   */
+  private describe(source: SourceRecord, live: SerializedDescriptor | null): Description {
     const hosted = gatewayHostedDescriptors().find((d) => d.id === source.type);
-    if (hosted) return hosted;
+    if (hosted) return { descriptor: hosted, live: true, subject: hosted, pushedByDevice: false };
+    const owner = getDevice(this.deps.db, source.deviceId);
+    if (owner && owner.kind !== "collector") {
+      return {
+        descriptor: null,
+        live: false,
+        subject: { pushBased: true, readsAttachments: false, documentPreviews: false },
+        pushedByDevice: true,
+      };
+    }
+    if (live) return { descriptor: live, live: true, subject: live, pushedByDevice: false };
+    const reported = this.pickDescriptor(
+      this.hostingCollectors(source).map((id) => this.deps.collectorDescriptors.lastReported(id)),
+      source.type,
+    );
+    if (reported)
+      return { descriptor: reported, live: false, subject: reported, pushedByDevice: false };
+    const sameType = this.pickDescriptor(
+      [...this.deps.collectorDescriptors.allLastReported().values()],
+      source.type,
+    );
+    return { descriptor: null, live: false, subject: sameType, pushedByDevice: false };
+  }
+
+  /**
+   * The source's descriptor from the connected collectors hosting it, asked
+   * together. A collector that declares its settings says strictly more than
+   * one that predates the contract, so a declaring one wins; among equals the
+   * owner wins.
+   */
+  private async liveDescriptors(source: SourceRecord): Promise<SerializedDescriptor | null> {
     const ws = this.deps.wsServer;
     if (!ws) return null;
-    const members = listSourceMembers(this.deps.db, source.id).map((m) => m.deviceId);
-    const candidates = [source.deviceId, ...members.filter((id) => id !== source.deviceId)];
+    const answers = await Promise.all(
+      this.hostingCollectors(source)
+        .filter((deviceId) => ws.isConnected(deviceId))
+        .map((deviceId) => this.deps.collectorDescriptors.descriptorsFor(deviceId)),
+    );
+    return this.pickDescriptor(answers, source.type);
+  }
+
+  private pickDescriptor(
+    reports: ReadonlyArray<readonly Readonly<Record<string, unknown>>[] | null>,
+    type: string,
+  ): SerializedDescriptor | null {
     let fallback: SerializedDescriptor | null = null;
-    for (const deviceId of candidates) {
-      if (!ws.isConnected(deviceId)) continue;
-      const descriptors = await this.deps.collectorDescriptors.descriptorsFor(deviceId);
-      const found = descriptors?.find((d) => d.id === source.type) as
-        SerializedDescriptor | undefined;
+    for (const descriptors of reports) {
+      const found = descriptors?.find((d) => d.id === type) as SerializedDescriptor | undefined;
       if (!found) continue;
       if (Array.isArray(found.settings)) return found;
       fallback ??= found;
     }
     return fallback;
+  }
+
+  /** The source's owner, then its other members — only those that are collectors, the devices that describe sources. */
+  private hostingCollectors(source: SourceRecord): DeviceId[] {
+    const members = listSourceMembers(this.deps.db, source.id).map((m) => m.deviceId);
+    return [source.deviceId, ...members.filter((id) => id !== source.deviceId)].filter(
+      (id) => getDevice(this.deps.db, id)?.kind === "collector",
+    );
+  }
+
+  /** Whether the source's owner said, when it last connected, that the source is pushed to it. */
+  private ownerPushes(source: SourceRecord): boolean {
+    const owner = getDevice(this.deps.db, source.deviceId);
+    return (owner?.capabilities.pushBasedSourceTypes ?? []).some((type) => type === source.type);
   }
 
   private storedSettingNames(
@@ -390,19 +570,22 @@ export class SourceSettingsService {
             ? [own[field.name], "source" as const]
             : typeBlock?.[field.name] !== undefined
               ? [typeBlock[field.name], "type" as const]
-              : all?.[field.name] !== undefined
-                ? [all[field.name], "all-sources" as const]
-                : field.name === "maxAge" && config.dataRetention?.maxAge !== undefined
-                  ? [config.dataRetention.maxAge, "retention" as const]
-                  : [defaultOf(field), "default" as const];
+              : field.name === "syncInterval" && defaultOf(field) !== undefined
+                ? // A source's own interval outranks the one set for all sources.
+                  [defaultOf(field), "default" as const]
+                : all?.[field.name] !== undefined
+                  ? [all[field.name], "all-sources" as const]
+                  : field.name === "maxAge" && config.dataRetention?.maxAge !== undefined
+                    ? [config.dataRetention.maxAge, "retention" as const]
+                    : [defaultOf(field), "default" as const];
         shared[field.name] = present(value, origin);
         continue;
       }
       const raw = sharedParams.values[field.name];
       shared[field.name] =
         raw === undefined
-          ? present(defaultOf(field), "default", field)
-          : present(typedValue(field, raw), sharedParams.origin, field);
+          ? present(defaultOf(field), "default", field, resolved.undescribed)
+          : present(typedValue(field, raw), sharedParams.origin, field, resolved.undescribed);
     }
 
     const members: SourceSettingsMember[] = [];
@@ -419,11 +602,12 @@ export class SourceSettingsService {
         const raw = overrideParams[field.name] ?? effectiveParams[field.name];
         values[field.name] =
           raw === undefined
-            ? present(defaultOf(field), "default", field)
+            ? present(defaultOf(field), "default", field, resolved.undescribed)
             : present(
                 typedValue(field, raw),
                 overrideParams[field.name] !== undefined ? "device" : "source",
                 field,
+                resolved.undescribed,
               );
       }
       members.push({
@@ -513,7 +697,14 @@ export class SourceSettingsService {
 
     const check = (specs: SourceSettingField[], candidate: Record<string, unknown>) => {
       const schema = safeSchema(specs);
-      if (!schema) return undefined;
+      if (!schema) {
+        // A value nothing can check is not saved unchecked.
+        throw new HttpError(
+          409,
+          "SETTING_NOT_EDITABLE",
+          `the settings ${source.id} declares cannot be checked, so they cannot be changed here`,
+        );
+      }
       const parsed = schema.parse(candidate);
       if (parsed.ok) return parsed.value as Record<string, unknown>;
       for (const issue of parsed.issues) {
@@ -600,9 +791,14 @@ export class SourceSettingsService {
     });
     if (checks.length === 0) return;
     const ws = this.deps.wsServer;
+    // A shared value is put to the owner, or, while it is offline, to any
+    // other connected device hosting the source: each runs the same check.
+    const sharedChecker =
+      this.hostingCollectors(source).find((id) => ws?.isConnected(id)) ??
+      (source.deviceId as DeviceId);
     for (const [name, value] of checks) {
       const field = byName.get(name)!;
-      const deviceId = field.scope === "member" ? target! : (source.deviceId as DeviceId);
+      const deviceId = field.scope === "member" ? target! : sharedChecker;
       if (!ws || !ws.isConnected(deviceId)) {
         const device = getDevice(this.deps.db, deviceId);
         throw new HttpError(
@@ -663,13 +859,17 @@ export class SourceSettingsService {
       const sources = { ...(current.sources ?? {}) } as Record<string, Record<string, unknown>>;
       const own = { ...(sources[source.id] ?? {}) };
       let params: Record<string, string> | undefined;
+      // The names the source keeps in each device's own settings. A source
+      // created before such a contract was recorded keeps every value here,
+      // its devices' own included, and must not lose them to an edit.
+      const memberNames = new Set(getSourceMemberConfigContract(this.deps.db, source.id) ?? []);
       const touchParams = () => {
         // An instance's `params` replaces its type's whole, so the first
         // edit of one shared setting carries every inherited one with it;
         // otherwise setting one would silently unset the rest.
         params ??= { ...stringRecord(this.sharedParams(current, source).values) };
         for (const name of Object.keys(params)) {
-          if (byName.get(name)?.scope === "member") delete params[name];
+          if (memberNames.has(name)) delete params[name];
         }
         return params;
       };
@@ -727,14 +927,15 @@ export class SourceSettingsService {
 function present(
   value: unknown,
   origin: SettingOrigin,
-  field?: SourceSettingField | SettingSpec,
+  field?: SourceSettingField,
+  withheld?: ReadonlySet<string>,
 ): SettingValue {
-  // A secret's value never leaves the gateway, and neither does one nothing
-  // connected describes: without a declaration there is no telling a key
-  // from a folder name.
+  // A secret's value never leaves the gateway, and neither does one whose
+  // kind is not known: without a declaration this gateway understands there
+  // is no telling a key from a folder name.
   if (
-    field?.kind === "secret" ||
-    (field && "readOnly" in field && field.readOnly === "unavailable" && field.owner === "source")
+    field &&
+    (field.kind === "secret" || field.readOnly === "unknown-kind" || withheld?.has(field.name))
   ) {
     return { origin, secretSet: value !== undefined && value !== "" };
   }

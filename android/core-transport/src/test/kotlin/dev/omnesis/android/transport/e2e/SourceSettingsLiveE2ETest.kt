@@ -115,7 +115,7 @@ class SourceSettingsLiveE2ETest {
         val field = before.fields.first { it.name == "syncInterval" }
         val original = before.shared["syncInterval"]
         fun edit(text: String): SettingDrafts {
-            val draft = nextSettingDraft(field, original, null, SettingDraft.Text(text))
+            val draft = nextSettingDraft(field, original, SHARED_SETTINGS_SCOPE, null, SettingDraft.Text(text))
             assertNotNull("typing a new value is a change", draft)
             return mapOf(SHARED_SETTINGS_SCOPE to mapOf("syncInterval" to draft!!))
         }
@@ -182,7 +182,7 @@ class SourceSettingsLiveE2ETest {
         assertEquals(JsonPrimitive(false), result.settings.shared["extractAttachments"]?.value)
 
         val edited = result.settings
-        assertTrue(canUseInheritedValue(maxAge, edited.shared["maxAge"]))
+        assertTrue(canUseInheritedValue(maxAge, edited.shared["maxAge"], SHARED_SETTINGS_SCOPE))
         val cleared = save(
             edited,
             mapOf(SHARED_SETTINGS_SCOPE to mapOf("maxAge" to SettingDraft.Unset, "extractAttachments" to SettingDraft.Unset)),

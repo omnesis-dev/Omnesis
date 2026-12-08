@@ -94,13 +94,39 @@ export interface SourceSettingsChange {
   deviceId?: string;
   set?: Record<string, unknown>;
   unset?: string[];
-  /** Read the source again, in place, once the change is saved. */
+  /**
+   * Read the source again, in place, once the change is saved. A request
+   * that changes only one device's own settings reads that device's copy
+   * again; any other request reads the whole source again. A request may
+   * carry nothing but this flag: an editor that saved shared settings and a
+   * device's own in two requests asks for the resync in a third, with no
+   * device, so every copy the change reaches is read again.
+   */
   resync?: boolean;
+}
+
+/** Why a resync asked for alongside a saved change did not happen. */
+export interface SourceSettingsResyncRefusal {
+  code: string;
+  message: string;
 }
 
 export interface SourceSettingsChangeResult {
   settings: SourceSettingsView;
   /** Settings this change touched whose new value only reaches items already collected through a resync. */
   resyncSuggested: string[];
+  /** A device hosting the source started reading it again. */
   resyncStarted: boolean;
+  /**
+   * The source was set to be read again from the start, but no device that
+   * hosts it is connected to start now; the next one to connect does.
+   * Absent from gateways that predate it.
+   */
+  resyncPending?: boolean;
+  /**
+   * The values were saved, but the resync asked for was refused — the source
+   * cannot be read again (its data is only ever pushed to the gateway), or a
+   * change of how it is shared is under way. Absent when none was refused.
+   */
+  resyncRefused?: SourceSettingsResyncRefusal;
 }

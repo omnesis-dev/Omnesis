@@ -8,6 +8,7 @@ import {
   renderSettingsSaved,
   renderSourceSettings,
   settingsRequests,
+  sourceCanResync,
   speaksSourceSettings,
 } from "./source-settings.js";
 import type { SourceSettingsView } from "@omnesis/source-sdk";
@@ -132,7 +133,7 @@ describe("omnesis sources settings", () => {
     expect(formatSettingValue({ value: false, origin: "source" })).toBe("false");
   });
 
-  test("a change to shared and device settings is sent as two requests, shared first, resync on the last", () => {
+  test("a change to shared and device settings is saved shared first, then resynced for the whole source", () => {
     expect(
       settingsRequests(view, {
         set: { syncInterval: "1h", vaultPath: "/elsewhere" },
@@ -142,10 +143,111 @@ describe("omnesis sources settings", () => {
       }),
     ).toEqual([
       { set: { syncInterval: "1h" }, unset: ["token"] },
-      { set: { vaultPath: "/elsewhere" }, deviceId: "d1", resync: true },
+      { set: { vaultPath: "/elsewhere" }, deviceId: "d1" },
+      { resync: true },
+    ]);
+    expect(
+      settingsRequests(view, {
+        set: { syncInterval: "1h", vaultPath: "/elsewhere" },
+        unset: [],
+        deviceId: "d1",
+        resync: false,
+      }),
+    ).toEqual([
+      { set: { syncInterval: "1h" } },
+      { set: { vaultPath: "/elsewhere" }, deviceId: "d1" },
     ]);
     expect(settingsRequests(view, { set: { nope: "x" }, unset: [], resync: false })).toEqual([
       { set: { nope: "x" } },
     ]);
+  });
+
+  test("a change to one scope carries its resync itself", () => {
+    expect(
+      settingsRequests(view, {
+        set: { vaultPath: "/elsewhere" },
+        unset: [],
+        deviceId: "d1",
+        resync: true,
+      }),
+    ).toEqual([{ set: { vaultPath: "/elsewhere" }, deviceId: "d1", resync: true }]);
+    expect(
+      settingsRequests(view, { set: { syncInterval: "1h" }, unset: [], resync: true }),
+    ).toEqual([{ set: { syncInterval: "1h" }, resync: true }]);
+  });
+
+  test("lists each setting by key and label, and its help with verbose", () => {
+    const withHelp: SourceSettingsView = {
+      ...view,
+      fields: view.fields.map((field) =>
+        field.name === "syncInterval" ? { ...field, help: "How often the source is read." } : field,
+      ),
+    };
+    const lines = plain(renderSourceSettings(withHelp, false));
+    expect(lines.find((line) => line.includes("syncInterval"))).toMatch(
+      /syncInterval\s+Sync every\s+30m/,
+    );
+    expect(lines.join("\n")).not.toContain("How often");
+    expect(plain(renderSourceSettings(withHelp, false, true)).join("\n")).toContain(
+      "How often the source is read.",
+    );
+  });
+
+  test("with no device connected, says the source's own settings wait while Omnesis's can change", () => {
+    const line = plain(
+      renderSourceSettings({ ...view, providerSettings: "unavailable" }, false),
+    )[1];
+    expect(line).toContain("can be changed once one connects");
+    expect(line).toContain("Omnesis settings can be changed now");
+  });
+
+  test("when nothing has described the source, says no setting can be changed", () => {
+    const undescribed = {
+      ...view,
+      providerSettings: "unavailable" as const,
+      fields: view.fields.map((field) =>
+        field.owner === "omnesis" ? { ...field, readOnly: "unavailable" as const } : field,
+      ),
+    };
+    const line = plain(renderSourceSettings(undescribed, false))[1];
+    expect(line).toContain("without their values");
+    expect(line).toContain("no setting can be changed");
+  });
+
+  test("a resync waiting for a device or refused is a notice beside the saved values", () => {
+    const pending = plain(
+      renderSettingsSaved("notes-synth:main", {
+        resyncStarted: false,
+        resyncSuggested: [],
+        resyncPending: true,
+      }),
+    );
+    expect(pending[0]).toContain("Saved the settings");
+    expect(pending[1]).toContain("once one connects");
+    const refused = plain(
+      renderSettingsSaved("notes-synth:main", {
+        resyncStarted: false,
+        resyncSuggested: ["maxAge"],
+        resyncRefused: { code: "RESYNC_UNSUPPORTED", message: "Its data is only pushed." },
+      }),
+    );
+    expect(refused[0]).toContain("Saved the settings");
+    expect(refused[1]).toContain("It was not read again: Its data is only pushed.");
+  });
+
+  test("a source that cannot be read again is never pointed to a resync", () => {
+    const lines = plain(
+      renderSettingsSaved(
+        "notes-synth:main",
+        { resyncStarted: false, resyncSuggested: ["maxAge"] },
+        false,
+      ),
+    );
+    expect(lines[1]).toContain("applies to items collected from now on.");
+    expect(lines[1]).not.toContain("omnesis sources resync");
+    expect(sourceCanResync({ resyncModes: [] })).toBe(false);
+    expect(sourceCanResync({ resyncModes: ["in-place"] })).toBe(true);
+    expect(sourceCanResync({})).toBe(true);
+    expect(sourceCanResync(undefined)).toBe(true);
   });
 });

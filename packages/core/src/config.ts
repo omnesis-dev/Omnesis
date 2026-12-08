@@ -352,61 +352,55 @@ type SyncIntervalConfig = { defaultSyncInterval?: string; sources?: Record<strin
  * Get the sync interval in ms for a specific source.
  *
  * Resolution order:
- * 1. Exact source config match (e.g. sources["gmail:user@gmail.com"].syncInterval)
- * 2. Base source type match (e.g. sources matching base type "gmail")
- * 3. config.defaultSyncInterval
- * 4. OMNESIS_SYNC_INTERVAL env var
- * 5. Hardcoded 5 minutes
+ * 1. The source's own block (e.g. sources["gmail:user@example.com"].syncInterval)
+ * 2. Its type's block (e.g. sources["gmail"].syncInterval) — never a sibling
+ *    account's block, which belongs to that account alone
+ * 3. The source's own default, `sourceDefault`, from its definition
+ * 4. config.defaultSyncInterval
+ * 5. OMNESIS_SYNC_INTERVAL env var
+ * 6. Hardcoded 5 minutes
+ *
+ * A value that does not parse is skipped with a warning, so one bad entry
+ * falls back to the next level instead of stopping the caller.
  *
  * Read from `config` on every call: a collector edits a source's block of its
  * configuration in place when the gateway sends a changed source, so nothing
  * computed from an earlier read can be reused. It runs only when a source is
  * scheduled or its interval is reapplied.
  */
-export function getSyncIntervalMs(sourceId: SourceId, config: SyncIntervalConfig): number {
-  const sources = config.sources;
-
-  if (sources) {
-    // Exact match by source ID
-    if (sources[sourceId]?.syncInterval) {
-      return parseDuration(sources[sourceId].syncInterval!);
-    }
-
-    // Source type match (strip account suffix)
-    const { sourceType } = parseSourceId(sourceId);
-    if (String(sourceType) !== String(sourceId)) {
-      // Look for any source with matching base type that has a syncInterval
-      for (const [key, source] of Object.entries(sources)) {
-        const { sourceType: keyBase } = parseSourceKey(key);
-        if (keyBase === sourceType && source.syncInterval) {
-          return parseDuration(source.syncInterval);
-        }
-      }
-    }
-  }
-
-  // Config default
-  if (config.defaultSyncInterval) {
-    return parseDuration(config.defaultSyncInterval);
-  }
-
-  // Env var. Use parseDuration so `OMNESIS_SYNC_INTERVAL=5m` works the
-  // same as the config-file fallback above. Pre-fix the env path used
-  // `parseInt`, which silently mapped `5m` → 5 ms (sync engine hammered
-  // every 5 ms). parseDuration also accepts plain integers as ms, so
-  // existing `OMNESIS_SYNC_INTERVAL=300000` setups keep working. A
-  // malformed value falls through to the default with a warn rather
-  // than throwing on first sync.
-  const envVal = process.env.OMNESIS_SYNC_INTERVAL;
-  if (envVal) {
+export function getSyncIntervalMs(
+  sourceId: SourceId,
+  config: SyncIntervalConfig,
+  sourceDefault?: string,
+): number {
+  const { sourceType } = parseSourceId(sourceId);
+  const candidates: Array<[string | undefined, string]> = [
+    [config.sources?.[sourceId]?.syncInterval, `sources["${sourceId}"].syncInterval`],
+    ...(String(sourceType) !== String(sourceId)
+      ? ([
+          [
+            config.sources?.[String(sourceType)]?.syncInterval,
+            `sources["${sourceType}"].syncInterval`,
+          ],
+        ] as Array<[string | undefined, string]>)
+      : []),
+    [sourceDefault, `the default interval of ${sourceType}`],
+    [config.defaultSyncInterval, "sources.default.syncInterval"],
+    [process.env.OMNESIS_SYNC_INTERVAL, "OMNESIS_SYNC_INTERVAL"],
+  ];
+  for (const [value, where] of candidates) {
+    if (!value) continue;
     try {
-      return parseDuration(envVal);
+      const ms = parseDuration(value);
+      if (ms > 0) return ms;
+      log.warn(
+        `Ignoring ${where}='${value}' for ${sourceId}: a sync interval must be longer than zero`,
+      );
     } catch (err) {
       log.warn(
-        `Invalid OMNESIS_SYNC_INTERVAL='${envVal}' (${err instanceof Error ? err.message : String(err)}); falling back to default ${DEFAULT_SYNC_INTERVAL_MS}ms`,
+        `Ignoring ${where}='${value}' for ${sourceId} (${err instanceof Error ? err.message : String(err)})`,
       );
     }
   }
-
   return DEFAULT_SYNC_INTERVAL_MS;
 }

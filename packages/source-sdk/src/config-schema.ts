@@ -219,6 +219,12 @@ export interface NumberField extends FieldCommon {
   max?: number;
   /** Reject a non-integer value. */
   integer?: boolean;
+  /**
+   * What the number counts, when an editor can show it more readably: a
+   * byte count as "25 MB". The value is still entered and stored as the
+   * plain number.
+   */
+  unit?: "bytes";
 }
 
 export interface BooleanField extends FieldCommon {

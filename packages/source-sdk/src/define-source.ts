@@ -801,6 +801,14 @@ export interface SourceDefinition<
    */
   readsAttachments?: boolean;
   /**
+   * Whether the age limit (`maxAge`) can skip any of this source's items.
+   * The gateway applies it to every item it receives, so it does something
+   * for every source except one whose items it exempts — contacts, which
+   * stay relevant however old they are. Such a source sets this to false and
+   * Omnesis offers no age limit for it. Defaults to true.
+   */
+  maxAgeApplies?: boolean;
+  /**
    * Self-identity hook — declares how this source's account id maps to the
    * self LID alias its normalizer emits, so the gateway resolves the source's
    * self-authored PersonMentions to the canonical self person without
@@ -889,11 +897,10 @@ export interface SourceDefinition<
    */
   documentEventProfile?: DocumentEventProfile;
   /**
-   * Suggested sync interval when this source is added. Applied to the
-   * source's stored config on `addSources`. The user can override later
-   * by editing the source's config. Falls back to `defaultSyncInterval`
-   * then 5m if unset. Useful for rate-limited providers (e.g. Notion:
-   * "30m") where the global default is too aggressive.
+   * The interval this source syncs at unless one is set for it or its type.
+   * It outranks the interval set for all sources, which applies to sources
+   * that declare none, then 5m. Useful for rate-limited providers (e.g.
+   * Notion: "30m") where the global default is too aggressive.
    */
   defaultSyncInterval?: string;
   /**
@@ -1048,6 +1055,8 @@ export interface ProviderSourceEntry<
   documentPreviews?: boolean;
   /** See `SourceDefinition.readsAttachments`. Set per-source within a provider. */
   readsAttachments?: boolean;
+  /** See `SourceDefinition.maxAgeApplies`. Set per-source within a provider. */
+  maxAgeApplies?: boolean;
   /** See `SourceDefinition.selfIdentity`. Set per-source within a provider. */
   selfIdentity?: SelfIdentitySpec;
   /**
