@@ -21,6 +21,7 @@ import {
 } from "./management-service.js";
 import { CloudRelayManagementFailure } from "./management.js";
 import { HostedNameTaken } from "./relay-configuration.js";
+import { PUBLIC_ROUTE_REFRESH_MS, PublicRouteProbe } from "./public-route-probe.js";
 import { googleBrowserTrust } from "./google-browser-trust.js";
 import { hostedGatewayHostname } from "./hosted-name.js";
 import { signInvite } from "./invites.js";
@@ -28,7 +29,6 @@ import { GatewayAccountLink } from "./gateway-account-link.js";
 import { GatewayUnregistered, readOrCreateGatewayOwnerKey } from "./gateway-key-client.js";
 import * as privateCredentials from "./google-credentials.js";
 import { readGatewayTlsPrivateKey } from "./gateway-private-key.js";
-import { PublicRouteProbe } from "./public-route-probe.js";
 
 vi.mock("node:fs/promises", { spy: true });
 
@@ -3983,7 +3983,7 @@ test("owned certificate-read uncertainty stops the periodic route check before a
   }
 });
 
-test("ordinary headless relay keeps existing probe cadence without the desktop periodic loop", async () => {
+test("a headless relay rechecks its public route on the shared refresh interval", async () => {
   const probe = vi.fn(async () => true),
     f = fixture({ probe });
   manager = await GatewayCloudRelayManagement.open(f.options);
@@ -3993,8 +3993,12 @@ test("ordinary headless relay keeps existing probe cadence without the desktop p
     await manager.enable();
     await idle();
     expect(probe).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(90_000);
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS - 1);
     expect(probe).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(3));
     expect((await manager.status()).publicMcp.ready).toBe(true);
   } finally {
     vi.useRealTimers();
