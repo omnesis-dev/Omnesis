@@ -4,21 +4,28 @@
 /** How often the gateway looks at whether its public route needs a probe; the look itself is local. */
 export const PUBLIC_ROUTE_REFRESH_MS = 30_000;
 /** A route that answered is probed again this often, unless its tunnel, certificate or name changes. */
-export const PUBLIC_ROUTE_READY_REFRESH_MS = 60 * 60_000;
+export const PUBLIC_ROUTE_READY_REFRESH_MS = 5 * 60_000;
+/** The longest wait between probes of a route that keeps not answering. */
+export const PUBLIC_ROUTE_BACKOFF_MAX_MS = 60 * 60_000;
 /** Consecutive misses on an unchanged route probed at the fast interval before backing off. */
 export const PUBLIC_ROUTE_FAST_MISSES = 10;
-export const PUBLIC_ROUTE_MAX_AGE_MS = 90_000;
+/**
+ * How long a successful probe vouches for the route. It outlasts the ready cadence plus one local
+ * look, so a route that keeps answering never reads as unverified between two probes.
+ */
+export const PUBLIC_ROUTE_MAX_AGE_MS = PUBLIC_ROUTE_READY_REFRESH_MS + 2 * PUBLIC_ROUTE_REFRESH_MS;
 
 /**
- * The wait before probing an unchanged route again. A route that answered waits an hour; one that
- * has not answered is probed every refresh interval for a few minutes, then backs off doubling up
- * to the hour, so a gateway whose route stays broken does not probe the relay twice a minute forever.
+ * The wait before probing an unchanged route again. A route that answered waits the ready cadence;
+ * one that has not answered is probed every refresh interval for a few minutes, then backs off
+ * doubling up to an hour, so a gateway whose route stays broken does not probe the relay twice a
+ * minute forever.
  */
 export function publicRouteProbeDelay(ready: boolean, misses: number): number {
   if (ready) return PUBLIC_ROUTE_READY_REFRESH_MS;
   if (misses <= PUBLIC_ROUTE_FAST_MISSES) return PUBLIC_ROUTE_REFRESH_MS;
   const doublings = Math.min(misses - PUBLIC_ROUTE_FAST_MISSES, 16);
-  return Math.min(PUBLIC_ROUTE_REFRESH_MS * 2 ** doublings, PUBLIC_ROUTE_READY_REFRESH_MS);
+  return Math.min(PUBLIC_ROUTE_REFRESH_MS * 2 ** doublings, PUBLIC_ROUTE_BACKOFF_MAX_MS);
 }
 export interface PublicRouteBinding {
   /** Internal identity only: origin, certificate and current tunnel incarnation. */

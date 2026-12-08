@@ -3,6 +3,8 @@
 
 import { expect, test, vi } from "vitest";
 import {
+  PUBLIC_ROUTE_BACKOFF_MAX_MS,
+  PUBLIC_ROUTE_MAX_AGE_MS,
   PUBLIC_ROUTE_READY_REFRESH_MS,
   PUBLIC_ROUTE_REFRESH_MS,
   PublicRouteProbe,
@@ -14,7 +16,7 @@ function fixture() {
     monotonic = 0;
   return {
     probe: new PublicRouteProbe({ wall: () => wall, monotonic: () => monotonic }),
-    binding: { identity: "invented-route", expiresAt: 200000 },
+    binding: { identity: "invented-route", expiresAt: 10_000_000 },
     wall: (value: number) => {
       wall = value;
     },
@@ -27,10 +29,13 @@ test("only actual completion stamps bounded evidence, reads never extend it", as
   const f = fixture();
   expect(f.probe.snapshot(f.binding)).toBeUndefined();
   await f.probe.check(f.binding, signal(), async () => true);
-  expect(f.probe.snapshot(f.binding)).toEqual({ checkedAt: 1000, validUntil: 91000 });
+  expect(f.probe.snapshot(f.binding)).toEqual({
+    checkedAt: 1000,
+    validUntil: 1000 + PUBLIC_ROUTE_MAX_AGE_MS,
+  });
   f.wall(40000);
-  expect(f.probe.snapshot(f.binding)?.validUntil).toBe(91000);
-  f.monotonic(90000);
+  expect(f.probe.snapshot(f.binding)?.validUntil).toBe(1000 + PUBLIC_ROUTE_MAX_AGE_MS);
+  f.monotonic(PUBLIC_ROUTE_MAX_AGE_MS);
   expect(f.probe.snapshot(f.binding)).toBeUndefined();
 });
 test.each(["origin", "certificate", "tunnel"])(
@@ -178,16 +183,25 @@ test("a superseded queued route never probes or publishes after an older physica
   expect(obsoleteProbe).not.toHaveBeenCalled();
   expect(await newest).toBe(true);
   expect(currentProbe).toHaveBeenCalledOnce();
-  expect(f.probe.snapshot(current)).toEqual({ checkedAt: 1000, validUntil: 91000 });
+  expect(f.probe.snapshot(current)).toEqual({
+    checkedAt: 1000,
+    validUntil: 1000 + PUBLIC_ROUTE_MAX_AGE_MS,
+  });
   await f.probe.join();
 });
 
-test("an unanswered route is probed fast for a few minutes, then backs off to the ready cadence", () => {
+test("an unanswered route is probed fast for a few minutes, then backs off to an hour", () => {
   expect(publicRouteProbeDelay(true, 0)).toBe(PUBLIC_ROUTE_READY_REFRESH_MS);
   expect(publicRouteProbeDelay(false, 1)).toBe(PUBLIC_ROUTE_REFRESH_MS);
   expect(publicRouteProbeDelay(false, 10)).toBe(PUBLIC_ROUTE_REFRESH_MS);
   expect(publicRouteProbeDelay(false, 11)).toBe(2 * PUBLIC_ROUTE_REFRESH_MS);
   expect(publicRouteProbeDelay(false, 12)).toBe(4 * PUBLIC_ROUTE_REFRESH_MS);
-  expect(publicRouteProbeDelay(false, 20)).toBe(PUBLIC_ROUTE_READY_REFRESH_MS);
-  expect(publicRouteProbeDelay(false, 10_000)).toBe(PUBLIC_ROUTE_READY_REFRESH_MS);
+  expect(publicRouteProbeDelay(false, 20)).toBe(PUBLIC_ROUTE_BACKOFF_MAX_MS);
+  expect(publicRouteProbeDelay(false, 10_000)).toBe(PUBLIC_ROUTE_BACKOFF_MAX_MS);
+});
+
+test("a successful probe stays valid until the next ready probe has had time to run", () => {
+  expect(PUBLIC_ROUTE_MAX_AGE_MS).toBeGreaterThan(
+    PUBLIC_ROUTE_READY_REFRESH_MS + PUBLIC_ROUTE_REFRESH_MS,
+  );
 });
