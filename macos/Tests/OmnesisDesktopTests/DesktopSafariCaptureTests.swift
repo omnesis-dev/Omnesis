@@ -5,6 +5,7 @@ import AppKit
 import DesktopCore
 import Omnesis
 @testable import OmnesisDesktop
+import ServiceManagement
 import SwiftUI
 import XCTest
 
@@ -179,6 +180,46 @@ final class DesktopSafariCaptureTests: XCTestCase {
         XCTAssertEqual(refusing.blocked, .unavailable)
     }
 
+    func testAnAgentLaunchdHasNeverSeenIsRegisteredRatherThanCalledUnavailable() {
+        // SMAppService reports a job that was never registered as not found.
+        XCTAssertEqual(DesktopSafariCaptureAgent.status(of: .notFound), .notRegistered)
+        XCTAssertEqual(DesktopSafariCaptureAgent.status(of: .notRegistered), .notRegistered)
+        XCTAssertEqual(DesktopSafariCaptureAgent.status(of: .enabled), .enabled)
+        XCTAssertEqual(DesktopSafariCaptureAgent.status(of: .requiresApproval), .approvalRequired)
+
+        final class Launchd: @unchecked Sendable {
+            var service = SMAppService.Status.notFound
+            var registrations = 0
+        }
+        let launchd = Launchd()
+        let agent = DesktopSafariCaptureAgent(
+            read: { DesktopSafariCaptureAgent.status(of: launchd.service) },
+            register: {
+                launchd.registrations += 1
+                launchd.service = .enabled
+            },
+            unregister: {}
+        )
+        XCTAssertNil(agent.blocked, "a never-registered agent is registered and then answers")
+        XCTAssertEqual(launchd.registrations, 1)
+
+        // A registration that does not take is unavailable, not a silent spinner.
+        let ignored = DesktopSafariCaptureAgent(read: { .notRegistered }, register: {}, unregister: {})
+        XCTAssertEqual(ignored.ensure(), .unavailable)
+        XCTAssertEqual(ignored.blocked, .unavailable)
+    }
+
+    func testEachUnfinishedCredentialStateIsAFailureTheButtonCanShow() {
+        XCTAssertEqual(DesktopSafariCaptureFailure(.unavailable), .agentUnavailable)
+        XCTAssertEqual(DesktopSafariCaptureFailure(.needsPasskey), .passkeyStillNeeded)
+        XCTAssertEqual(DesktopSafariCaptureFailure(.preparing), .stillPreparing)
+        XCTAssertNil(DesktopSafariCaptureFailure(.ready))
+        XCTAssertNil(DesktopSafariCaptureFailure(.needsApproval))
+        for failure in [DesktopSafariCaptureFailure.noLibrary, .agentUnavailable, .passkeyStillNeeded, .stillPreparing] {
+            XCTAssertFalse(failure.localizedDescription.isEmpty)
+        }
+    }
+
     // MARK: - Progress
 
     func testStepsTickOffInOrderAndSkippingIsNeverAProblem() {
@@ -193,6 +234,14 @@ final class DesktopSafariCaptureTests: XCTestCase {
         progress.pageSeen = true
         XCTAssertNil(progress.current)
         XCTAssertTrue(progress.isOn)
+
+        // The extension's own report finishes the last step without any page.
+        var reported = DesktopSafariCaptureProgress(extensionState: .on, openedSettings: true)
+        XCTAssertEqual(reported.current, .allowWebsites)
+        reported.websitesAllowed = true
+        XCTAssertNil(reported.current)
+        XCTAssertTrue(reported.isOn)
+        XCTAssertEqual(reported.detail, "Pages you read in Safari are saved.")
 
         let skipped = DesktopSafariCaptureProgress(extensionState: .off, skipped: true)
         XCTAssertFalse(skipped.isOn)
@@ -238,8 +287,83 @@ final class DesktopSafariCaptureTests: XCTestCase {
         try await guide(
             DesktopSafariCaptureProgress(extensionState: .on, credential: .ready),
             name: "enabled",
-            expect: ["Allow Omnesis on websites", "Always Allow on Every Website"]
+            expect: [
+                "Allow Omnesis on websites", "Always Allow on Every Website", "Open Safari Settings", "Safari Settings, under Extensions",
+            ],
+            absent: ["open a page", "Open a page"]
         )
+    }
+
+    func testGuideWhenTheCaptureAgentCannotStart() async throws {
+        try await guide(
+            DesktopSafariCaptureProgress(extensionState: .on, credential: .unavailable),
+            name: "agent-unavailable",
+            expect: ["Safari can’t save pages yet", "Try Again", "Allow Omnesis on websites"]
+        )
+        try await guide(
+            DesktopSafariCaptureProgress(extensionState: .on, websitesAllowed: true, credential: .unavailable),
+            name: "agent-unavailable-on",
+            expect: ["Safari capture is on", "Safari can’t save pages yet", "Try Again"]
+        )
+    }
+
+    func testGuideDoneFromTheExtensionsReport() async throws {
+        try await guide(
+            DesktopSafariCaptureProgress(extensionState: .on, websitesAllowed: true, credential: .ready),
+            name: "on-reported",
+            expect: ["Safari capture is on"],
+            absent: ["Not now", "Open Safari Settings", "Try Again"]
+        )
+    }
+
+    // MARK: - Icon
+
+    /// An app icon drawn with a transparent margin, as the system draws them, fills the badge once trimmed.
+    func testSafarisIconIsTrimmedToFillItsBadge() throws {
+        let pixels = 128
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSColor.clear.setFill()
+        NSRect(x: 0, y: 0, width: pixels, height: pixels).fill()
+        NSColor.systemBlue.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 40, y: 30, width: 56, height: 64), xRadius: 12, yRadius: 12).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+
+        let trimmed = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(DesktopIconTrim.trimmed(png: png))))
+        XCTAssertEqual(trimmed.pixelsWide, trimmed.pixelsHigh, "the icon stays square")
+        XCTAssertEqual(Double(trimmed.pixelsHigh), 64, accuracy: 2, "the margin around the icon is cut away")
+
+        let art = DesktopSafariArt.appIconArt(png: png, fallback: DesktopSafariArt.fallback)
+        XCTAssertTrue(art.isAppIcon)
+        XCTAssertTrue(art.image?.hasPrefix("data:image/png;base64,") == true)
+        XCTAssertEqual(art.symbol, "safari")
+
+        // Nothing visible: nothing to trim to.
+        let empty = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        XCTAssertNil(DesktopIconTrim.trimmed(png: try XCTUnwrap(empty.representation(using: .png, properties: [:]))))
+    }
+
+    /// Every tile in More ways to collect draws its icon as a badge of one size, Safari's included.
+    func testMoreWaysToCollectTilesShareOneBadgeSize() async throws {
+        let size: CGFloat = 32
+        let badges = [
+            DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0", symbol: "iphone"),
+            DesktopIdentityArt(image: "data:image/svg+xml;base64,PHN2Zy8+", color: "#0EA5E9", background: "#0B2230"),
+            DesktopSafariArt.fallback,
+            DesktopIdentityArt(color: "#FFFFFF", background: "#7A5AD8", symbol: "sparkles"),
+        ]
+        for art in badges {
+            let hosting = NSHostingView(rootView: DesktopIconBadge(art: art, size: size))
+            XCTAssertEqual(hosting.fittingSize, CGSize(width: size, height: size), art.symbol)
+        }
     }
 
     func testGuideDone() async throws {

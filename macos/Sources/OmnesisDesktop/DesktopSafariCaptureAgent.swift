@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Foundation
+import os
 import ServiceManagement
 
 /// The Safari capture agent's registration with launchd. The app registers the job in
@@ -12,8 +13,11 @@ struct DesktopSafariCaptureAgent: Sendable {
         case enabled
         /// The person turned Omnesis off in System Settings → General → Login Items.
         case approvalRequired
+        /// launchd has no job for the agent yet. `SMAppService` reports a job that was never
+        /// registered as `.notFound` and one that was unregistered as `.notRegistered`; both mean
+        /// "register it now".
         case notRegistered
-        /// This build has no agent: it is not signed by a team.
+        /// launchd refused to register the agent (an unsigned build has none to register).
         case unavailable
     }
 
@@ -24,15 +28,7 @@ struct DesktopSafariCaptureAgent: Sendable {
     var unregister: @Sendable () throws -> Void
 
     static let live = DesktopSafariCaptureAgent(
-        read: {
-            switch SMAppService.agent(plistName: DesktopSafariCaptureAgent.plistName).status {
-            case .enabled: .enabled
-            case .requiresApproval: .approvalRequired
-            case .notRegistered: .notRegistered
-            case .notFound: .unavailable
-            @unknown default: .unavailable
-            }
-        },
+        read: { status(of: SMAppService.agent(plistName: DesktopSafariCaptureAgent.plistName).status) },
         register: { try SMAppService.agent(plistName: DesktopSafariCaptureAgent.plistName).register() },
         unregister: {
             let service = SMAppService.agent(plistName: DesktopSafariCaptureAgent.plistName)
@@ -40,12 +36,34 @@ struct DesktopSafariCaptureAgent: Sendable {
         }
     )
 
+    /// What the app does about each status launchd reports for the agent.
+    static func status(of service: SMAppService.Status) -> Status {
+        switch service {
+        case .enabled: .enabled
+        case .requiresApproval: .approvalRequired
+        // A job launchd has never been told about reads as not found: it still has to be registered.
+        case .notRegistered, .notFound: .notRegistered
+        @unknown default: .notRegistered
+        }
+    }
+
     /// Registers the agent if launchd does not know it yet, and says where it stands afterwards.
-    /// Registration that fails leaves the status as launchd reports it.
+    /// A registration launchd refuses is logged and leaves capture unavailable.
     func ensure() -> Status {
-        guard read() == .notRegistered else { return read() }
-        try? register()
-        return read()
+        let before = read()
+        guard before == .notRegistered else { return before }
+        do {
+            try register()
+        } catch {
+            Self.log.error("The Safari capture agent was not registered: \(String(describing: error), privacy: .public)")
+            return .unavailable
+        }
+        let after = read()
+        if after == .notRegistered {
+            Self.log.error("The Safari capture agent is still not registered after registering it")
+            return .unavailable
+        }
+        return after
     }
 
     /// What the app shows while the agent cannot answer, or nil once it can.
@@ -56,4 +74,6 @@ struct DesktopSafariCaptureAgent: Sendable {
         case .notRegistered, .unavailable: .unavailable
         }
     }
+
+    private static let log = Logger(subsystem: "dev.omnesis.desktop", category: "safari-capture")
 }

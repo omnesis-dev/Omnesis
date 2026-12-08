@@ -5,22 +5,6 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// Safari's own app icon, so the row and the guide show the browser people recognise. A Safari symbol stands in
-/// until the system has drawn the icon, or when it cannot.
-@MainActor
-enum DesktopSafariArt {
-    private static let fallback = DesktopIdentityArt(color: "#FFFFFF", background: "#1E88E5", symbol: "safari")
-    private static var encoded: (png: Data, art: DesktopIdentityArt)?
-
-    static var art: DesktopIdentityArt {
-        guard let png = DesktopSystemIcons.shared.png(.application(bundleIdentifier: "com.apple.Safari")) else { return fallback }
-        if let encoded, encoded.png == png { return encoded.art }
-        let art = DesktopIdentityArt(image: "data:image/png;base64,\(png.base64EncodedString())", symbol: "safari")
-        encoded = (png, art)
-        return art
-    }
-}
-
 /// The optional guide that turns Safari capture on, one step at a time. Each step ticks itself off
 /// when the app sees it done, and the next appears only then. "Not now" leaves everything as it was
 /// and is never shown as a problem.
@@ -29,11 +13,16 @@ struct DesktopSafariCaptureGuide: View {
     var observe = true
     var dismiss: (() -> Void)?
 
+    /// The size every page-header identity icon is drawn at.
+    static let headerIconSize: CGFloat = 40
+    static let allowWebsitesDetail = "In Safari Settings, under Extensions, select Omnesis and click “Always Allow on Every Website…”. "
+        + "The Omnesis button in Safari’s toolbar offers it too. This ticks itself off as soon as Safari allows it."
+
     var body: some View {
         DesktopPage(
             title: "Capture pages you read in Safari",
             subtitle: "Pages you stay on become searchable in Omnesis. Pause it or skip a site any time from the Omnesis button in Safari.",
-            icon: AnyView(DesktopIdentityIcon(art: DesktopSafariArt.art, size: 40)),
+            icon: AnyView(DesktopIconBadge(art: DesktopSafariArt.art, size: Self.headerIconSize)),
             width: DesktopDesignTokens.Layout.readingWidth
         ) {
             let progress = capture.progress
@@ -49,12 +38,10 @@ struct DesktopSafariCaptureGuide: View {
                     title: "Safari capture is on",
                     message: "Pages you read in Safari are saved to your library, even while this window is closed."
                 ).accessibilityIdentifier("safari-capture-on")
-                if progress.credential == .needsPasskey { passkey }
-                if progress.credential == .needsApproval { approval }
+                credentialCard(progress.credential)
             } else {
                 steps(progress)
-                if progress.credential == .needsPasskey, progress.extensionState == .on { passkey }
-                if progress.credential == .needsApproval, progress.extensionState == .on { approval }
+                if progress.extensionState == .on { credentialCard(progress.credential) }
                 if !progress.skipped {
                     HStack {
                         Spacer()
@@ -103,8 +90,12 @@ struct DesktopSafariCaptureGuide: View {
                 DesktopChecklistRow(
                     kind: .working,
                     title: "Allow Omnesis on websites",
-                    detail: "Safari also asks before Omnesis reads a website. Click the Omnesis button in Safari’s toolbar and choose Always Allow on Every Website."
-                )
+                    detail: Self.allowWebsitesDetail
+                ) {
+                    Button("Open Safari Settings") { capture.openSafariSettings() }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("safari-capture-allow-websites-settings")
+                }
             }
         }
         .accessibilityIdentifier("safari-capture-steps")
@@ -122,15 +113,41 @@ struct DesktopSafariCaptureGuide: View {
         }
     }
 
+    @ViewBuilder private func credentialCard(_ credential: DesktopSafariCredentialState) -> some View {
+        switch credential {
+        case .needsPasskey: passkey
+        case .needsApproval: approval
+        case .unavailable: unavailable
+        case .unknown, .preparing, .ready: EmptyView()
+        }
+    }
+
     private var passkey: some View {
         DesktopStatusCard(
             kind: .working,
             title: "Confirm it’s you",
             message: "Your library asks for your passkey before Safari can save pages to it."
         ) {
-            Button("Confirm") { Task { await capture.confirmWithPasskey() } }
-                .buttonStyle(DesktopButtonStyle(primary: true))
+            DesktopActionButton(title: "Confirm", workingTitle: "Confirming…", doneTitle: "Confirmed", primary: true) {
+                try await capture.confirmWithPasskey()
+            }
+            .accessibilityIdentifier("safari-capture-confirm-passkey")
         }
+    }
+
+    /// The capture agent could not be started or reached, so Safari has nowhere to send pages.
+    private var unavailable: some View {
+        DesktopStatusCard(
+            kind: .failed,
+            title: "Safari can’t save pages yet",
+            message: "Omnesis couldn’t start the helper that takes pages from Safari. Pages you read stay in Safari until it can."
+        ) {
+            DesktopActionButton(title: "Try Again", workingTitle: "Trying…", doneTitle: "Ready", primary: true) {
+                try await capture.retry()
+            }
+            .accessibilityIdentifier("safari-capture-retry")
+        }
+        .accessibilityIdentifier("safari-capture-unavailable")
     }
 }
 
@@ -147,6 +164,7 @@ struct DesktopSafariCaptureTile: View {
             detail: detail,
             art: DesktopSafariArt.art,
             selected: capture.progress.isOn,
+            badgedIcon: true,
             action: open
         )
         // The tile reads its name; its state is read with it.
