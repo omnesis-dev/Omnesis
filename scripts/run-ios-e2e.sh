@@ -105,7 +105,7 @@ echo "→ Gateway up. Token captured."
 
 # Opt into only the products this fixture exercises. Keep the Brain off so
 # autonomous background work cannot alter the live transport test's inputs.
-for feature in tasks watches; do
+for feature in tasks watches sourceFilters; do
   curl --fail --silent --show-error --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
     -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
     -X PUT --data '{"enabled":true}' "${URL}/admin/lab/$feature" >/dev/null

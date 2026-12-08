@@ -16,8 +16,8 @@ export PATH="/opt/homebrew/opt/node@24/bin:$PATH"
 export OMNESIS_CONFIG_DIR="${OMNESIS_CONFIG_DIR:-/tmp/omnesis-android-e2e}"
 export OMNESIS_GATEWAY_PORT="${OMNESIS_GATEWAY_PORT:-17700}"
 export OMNESIS_SYNTH_UNIVERSE="${OMNESIS_SYNTH_UNIVERSE:-e2e-minimal}"
-# The task transport case opts into its Lab feature, and the isolated gateway
-# exercises experimental filter authoring.
+# The task transport case opts into its Lab feature, and the access-level case
+# turns on Source filters in the Lab below.
 export OMNESIS_EXPERIMENTAL=1
 
 URL="https://localhost:${OMNESIS_GATEWAY_PORT}"
@@ -68,6 +68,10 @@ if ! curl -sk "${URL}/health" >/dev/null 2>&1; then
 fi
 
 TOKEN="$(cat "$OMNESIS_CONFIG_DIR/token")"
+
+# The access-level case authors source filters, which need their own Lab choice.
+curl -skf -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -X PUT --data '{"enabled":true}' "${URL}/admin/lab/sourceFilters" >/dev/null
 FINGERPRINT="$(openssl x509 -fingerprint -sha256 -noout -in "$OMNESIS_CONFIG_DIR/tls/cert.pem" | cut -d= -f2 | tr -d ':')"
 
 # Wait for at least one document to be ingested so search has something to return.
