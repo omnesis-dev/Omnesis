@@ -70,7 +70,8 @@ struct DesktopReviewedUnderRow: View {
 
 /// A choice of privacy policy for an access level or assistant that releases reviewed answers:
 /// every policy in the library by name, the default marked. Pass the overview's policies and its
-/// default; `selection` is a policy id.
+/// default; `selection` is a policy id. A selection no listed policy has (none chosen yet, or a
+/// policy since deleted) shows as "Choose a policy" until another is picked.
 struct DesktopPrivacyPolicyPicker: View {
     var title = "Privacy policy"
     let policies: [AccessPolicyFamilySummary]
@@ -79,6 +80,7 @@ struct DesktopPrivacyPolicyPicker: View {
 
     var body: some View {
         Picker(title, selection: $selection) {
+            if !policies.contains(where: { $0.id == selection }) { Text("Choose a policy").tag(selection) }
             ForEach(Self.ordered(policies, defaultId: defaultPolicyFamilyId)) { policy in
                 Text(policy.id == defaultPolicyFamilyId ? "\(policy.name) (default)" : policy.name).tag(policy.id)
             }

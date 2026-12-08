@@ -231,17 +231,14 @@ struct DesktopAssistantPermissionsEditor: View {
             identifier: "assistant-access-reviewed"
         )
         .disabled(policies.isEmpty && !answer.reviewed)
-        if answer.reviewed, policies.count > 1 || !policies.contains(where: { $0.id == answer.policyFamilyId }) {
+        if answer.reviewed {
             DesktopRowSeparator()
-            Picker("Privacy policy", selection: Binding(
-                get: { answer.policyFamilyId },
-                set: { model.draft.answer?.policyFamilyId = $0 }
-            )) {
-                if !policies.contains(where: { $0.id == answer.policyFamilyId }) { Text("Choose a policy").tag(answer.policyFamilyId) }
-                ForEach(policies) { policy in Text(policy.name).tag(policy.id) }
-            }
+            DesktopPrivacyPolicyPicker(
+                policies: policies,
+                defaultPolicyFamilyId: model.overview?.defaultPolicyFamilyId,
+                selection: Binding(get: { answer.policyFamilyId }, set: { model.draft.answer?.policyFamilyId = $0 })
+            )
             .padding(DesktopDesignTokens.Space.medium)
-            .accessibilityIdentifier("assistant-access-policy")
         }
         if watchesAvailable {
             DesktopRowSeparator()
