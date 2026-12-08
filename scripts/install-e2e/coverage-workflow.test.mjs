@@ -102,7 +102,9 @@ describe("installer coverage CI admission and verdict", () => {
     ];
     for (const job of journeys) {
       const first = job.steps[0];
-      expect(first.run).toBe("sudo mdutil -a -i off");
+      expect(first.run).toBe(
+        `sudo mdutil -a -i off || echo "::warning::Spotlight indexing could not be turned off on every volume"`,
+      );
       expect(job.steps.findIndex((step) => step.uses?.startsWith("actions/checkout@"))).toBe(1);
     }
     expect(install.jobs["single-host"].steps[0].if).toBe("runner.os == 'macOS'");
