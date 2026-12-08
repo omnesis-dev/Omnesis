@@ -10,6 +10,7 @@ import {
   ManagedInstallationReader,
   managedRefusal,
   readManagedInstallation,
+  runsInManagedRuntime,
   type ManagedChange,
   type ManagedInstallation,
 } from "./managed-installation.js";
@@ -191,5 +192,51 @@ describe("reading the declaration", () => {
     writeFileSync(join(d, MANAGED_INSTALLATION_FILE), "{");
     expect(reader.declaration()?.by).toBe("the app that manages this installation");
     expect(reasons).toEqual(["not JSON"]);
+  });
+});
+
+describe("runsInManagedRuntime", () => {
+  const dirs: string[] = [];
+  const dir = (contents?: string) => {
+    const d = mkdtempSync(join(tmpdir(), "omnesis-managed-runtime-"));
+    dirs.push(d);
+    if (contents !== undefined) writeFileSync(join(d, MANAGED_INSTALLATION_FILE), contents);
+    return d;
+  };
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const launched = { OMNESIS_DESKTOP_MANAGED: "1" };
+  const runtimeOnly = JSON.stringify({
+    version: 1,
+    by: "the example app",
+    owns: [{ kind: "runtime" }],
+  });
+  const withoutRuntime = JSON.stringify({
+    version: 1,
+    by: "the example app",
+    owns: [{ kind: "account-link" }],
+  });
+
+  it.each([
+    ["launched, runtime declared", launched, runtimeOnly, true],
+    ["launched, every item declared", launched, JSON.stringify(declaration), true],
+    ["launched, an unreadable declaration", launched, "{", true],
+    ["launched, no declaration", launched, undefined, false],
+    ["launched, a declaration without the runtime", launched, withoutRuntime, false],
+    ["launched with another value", { OMNESIS_DESKTOP_MANAGED: "true" }, runtimeOnly, false],
+    ["not launched, runtime declared", {}, runtimeOnly, false],
+    ["not launched, no declaration", {}, undefined, false],
+  ] as const)("%s", (_case, env, contents, expected) => {
+    const d = dir(contents);
+    expect(runsInManagedRuntime({ ...env }, d)).toBe(expected);
+    expect(runsInManagedRuntime({ ...env, OMNESIS_CONFIG_DIR: d })).toBe(expected);
+  });
+
+  it("follows the declaration when the managing program writes it after the process started", () => {
+    const d = dir();
+    expect(runsInManagedRuntime(launched, d)).toBe(false);
+    writeFileSync(join(d, MANAGED_INSTALLATION_FILE), runtimeOnly);
+    expect(runsInManagedRuntime(launched, d)).toBe(true);
   });
 });

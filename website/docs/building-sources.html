@@ -272,7 +272,11 @@
           support the content version refuse its actions; the Mac app offers web setup when an older
           gateway supplies only a marker. Content needs a valid marker; a declared but unsupported
           guide never falls back to collector setup. Guide string limits use UTF-8 bytes across
-          clients.
+          clients. The base text is English; <code>translations</code>, keyed by language code,
+          gives the same text in another interface language, with one label per link and a note and
+          pairing label exactly where the base has them. Links and the pairing device kind always
+          come from the base, and a client shows the English text when its language has no matching
+          translation.
         </p>
         <p>
           Give every source an <code>icon</code>: an SF Symbol name, a brand <code>color</code> and

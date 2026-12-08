@@ -1648,20 +1648,20 @@ public final class AppStore {
                 "APNs push registration reconciled (\(PushRegistrar.environment))"
             )
             requestNotificationDrain()
-        } catch PushRegistrationError.unavailable(let reasonCode, _) where reasonCode == "relay-disabled" {
+        } catch PushRegistrationError.unavailable(let reasonCode, _, _) where reasonCode == "relay-disabled" {
             guard pushRegistrationAttemptIsCurrent(attempt, pairing: pairing) else { return }
             relayPushConsentRequest = RelayPushConsentRequest(pairing: pairing, appId: bundleId)
             pushConfigurationChecks.invalidate()
             pushGatewayConfiguration = .relayConsentRequired
             pushConfigurationAppId = bundleId
-        } catch PushRegistrationError.unavailable(let reasonCode, let reason) {
+        } catch PushRegistrationError.unavailable(let reasonCode, let reason, let installation) {
             guard pushRegistrationAttemptIsCurrent(attempt, pairing: pairing) else { return }
             if relayPushConsentRequest?.matches(pairing: pairing, appId: bundleId) == true {
                 relayPushConsentRequest = nil
             }
             pushConfigurationChecks.invalidate()
             pushGatewayConfiguration = reasonCode == "no-direct-credential"
-                ? .noDirectCredential : .unavailable(reason)
+                ? .noDirectCredential(installation) : .unavailable(reason)
             pushConfigurationAppId = bundleId
             AppLog.make(category: "push").warning(
                 "Failed to report APNs token: \(reason)"
@@ -3679,7 +3679,7 @@ struct RootView: View {
         deviceNames: PreviewMocks.deviceNames,
         statusSnapshot: PreviewMocks.statusSnapshot,
         indexStats: PreviewMocks.indexStats,
-        pushGatewayConfiguration: .noDirectCredential,
+        pushGatewayConfiguration: .noDirectCredential(.operatorRun),
         pushConfigurationAppId: PreviewMocks.independentlySignedAppId
     )
     return HomeView()

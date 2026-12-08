@@ -31,12 +31,20 @@ beforeEach(async () => {
   options = { backend: "file", configDir: directory, service: "fixture-gateway-scope" };
   await core.ensureInstallRootKey(options);
   await core.markSecretFileEncryptionRequired(directory, options);
+  await declareManagedRuntime(directory);
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
   core.clearSecretFileKeyCacheForTests();
   await rm(directory, { recursive: true, force: true });
 });
+/** The declaration a managing program writes when it owns the installation's runtime. */
+async function declareManagedRuntime(dir: string): Promise<void> {
+  await writeFile(
+    join(dir, core.MANAGED_INSTALLATION_FILE),
+    JSON.stringify({ version: 1, by: "the example app", owns: [{ kind: "runtime" }] }),
+  );
+}
 const publicKey = (key: Parameters<typeof createPublicKey>[0]) =>
   createPublicKey(key).export({ type: "spki", format: "der" }).toString("hex");
 
@@ -66,6 +74,7 @@ test.skipIf(process.platform === "win32")(
   "managed credential readers refuse final and parent aliases",
   async () => {
     vi.stubEnv("OMNESIS_DESKTOP_MANAGED", "1");
+    vi.stubEnv("OMNESIS_CONFIG_DIR", directory);
     const real = join(directory, "real");
     await mkdir(real, { mode: 0o700 });
     const path = join(real, "session.json");

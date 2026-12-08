@@ -187,7 +187,7 @@ async function runDevicePairing(
     .parse(env);
   const configDir = config.OMNESIS_CONFIG_DIR;
   const secretOptions = pairedDeviceSecretOptions(env);
-  const rootKey = secretOptions && (await readInstallRootKey(secretOptions));
+  const rootKey = await readInstallRootKey(secretOptions);
   if (env.OMNESIS_SECRET_SERVICE && !rootKey)
     throw new Error("The scoped installation key must be unlocked before pairing");
   const tokenPath = join(
@@ -233,7 +233,10 @@ async function runDevicePairing(
   });
   await withPairedDeviceFileLock(config.OMNESIS_CLOUD_RELAY_DEVICE_FILE, async () => {
     unchanged();
-    await savePrivateJson(config.OMNESIS_CLOUD_RELAY_DEVICE_FILE, result, secretOptions);
+    // The account's name for the gateway is not saved: no client reads it, and a release that
+    // predates it refuses a pairing file that carries it.
+    const { homeName: _homeName, ...pairing } = result;
+    await savePrivateJson(config.OMNESIS_CLOUD_RELAY_DEVICE_FILE, pairing, secretOptions);
     unchanged();
     if (result.kind === "collector") {
       ensurePrivateDirSync(configDir);

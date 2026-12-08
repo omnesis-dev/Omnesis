@@ -9,6 +9,7 @@ import {
   readWindowsPrivateFile,
   decodeSecretTextFileValue,
   isEncryptedSecretFile,
+  runsInManagedRuntime,
   serializeSecretFileValue,
   type SecretFileOptions,
 } from "@omnesis/core";
@@ -38,7 +39,7 @@ const relaySessionSchema = z.object({
 });
 function managedCredentialScope(options?: SecretFileOptions): boolean {
   return (
-    process.env.OMNESIS_DESKTOP_MANAGED === "1" ||
+    runsInManagedRuntime() ||
     /^dev\.omnesis\.desktop\.[a-f0-9]{64}$/u.test(
       options?.service ?? process.env.OMNESIS_SECRET_SERVICE ?? "",
     )

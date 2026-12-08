@@ -464,6 +464,44 @@ describe("health endpoint", () => {
     expect(body.version).toMatch(/^\d+\.\d+\.\d+/);
   });
 
+  test("tells only an authenticated caller whether the library is encrypted at rest", async () => {
+    const server = createServer(db, undefined, {
+      storageProtection: { version: 1, atRest: "unprotected" },
+    });
+    const health = (await (await server.request("/health")).json()) as Record<string, unknown>;
+    expect(health).not.toHaveProperty("storageProtection");
+    const whoami = await server.request("/whoami", {
+      headers: { Authorization: `Bearer ${TEST_TOKEN}` },
+    });
+    expect(await whoami.json()).toMatchObject({
+      storageProtection: { version: 1, atRest: "unprotected" },
+    });
+  });
+
+  test("/status carries content-protection progress only where encryption is required", async () => {
+    const running = {
+      state: "running" as const,
+      examined: 2,
+      total: 9,
+      encrypted: 1,
+      problems: [],
+      completedAt: null,
+    };
+    const read = async (
+      state: typeof running | (Omit<typeof running, "state"> & { state: "not-required" }),
+    ) => {
+      const server = createServer(db, undefined, { getContentProtection: () => state });
+      const res = await server.request("/status", {
+        headers: { Authorization: `Bearer ${TEST_TOKEN}` },
+      });
+      return (await res.json()) as Record<string, unknown>;
+    };
+    expect((await read(running)).contentProtection).toEqual(running);
+    expect(await read({ ...running, state: "not-required" })).not.toHaveProperty(
+      "contentProtection",
+    );
+  });
+
   test("exposes the public feature gate and compat subset", async () => {
     const res = await app.request("/health");
     const body = (await res.json()) as {

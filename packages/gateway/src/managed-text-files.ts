@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { closeSync, openSync, readSync } from "node:fs";
+import { open } from "node:fs/promises";
 import {
   decodeSecretTextFileValue,
   decodeSecretTextFileValueSync,
-  isEncryptedSecretFile,
   secretFileEncryptionRequired,
   secretFileScope,
   writeSecretTextFile,
@@ -34,7 +33,14 @@ export class ManagedTextFiles {
     let required = secretFileEncryptionRequired(this.configDir);
     if (!required) {
       try {
-        required = isEncryptedSecretFile(await readFile(path, "utf8"));
+        const handle = await open(path, "r");
+        try {
+          const head = Buffer.alloc(ENVELOPE_HEAD_BYTES);
+          const { bytesRead } = await handle.read(head, 0, head.length, 0);
+          required = startsLikeEnvelope(head.subarray(0, bytesRead));
+        } finally {
+          await handle.close();
+        }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
@@ -49,7 +55,13 @@ export class ManagedTextFiles {
     let required = secretFileEncryptionRequired(this.configDir);
     if (!required) {
       try {
-        required = isEncryptedSecretFile(readFileSync(logicalPath, "utf8"));
+        const fd = openSync(logicalPath, "r");
+        try {
+          const head = Buffer.alloc(ENVELOPE_HEAD_BYTES);
+          required = startsLikeEnvelope(head.subarray(0, readSync(fd, head, 0, head.length, 0)));
+        } finally {
+          closeSync(fd);
+        }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
@@ -62,4 +74,14 @@ export class ManagedTextFiles {
     if (!result.encrypted) throw new Error("The library's encryption key is unavailable.");
     return true;
   }
+}
+
+/**
+ * An envelope names its marker within its first line, so a write that only
+ * needs to know whether the file it replaces is protected reads that much of
+ * it, not the whole conversation.
+ */
+const ENVELOPE_HEAD_BYTES = 256;
+function startsLikeEnvelope(head: Buffer): boolean {
+  return head.toString("utf8").includes('"omnesis.secret-file"');
 }

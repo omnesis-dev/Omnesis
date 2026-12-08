@@ -11,6 +11,7 @@ import { delimiter, dirname, join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { z } from "zod";
 import { CodexAppServerRuntime } from "./codex-app-server-backend.js";
+import { managedRuntimeEnv } from "./test-fixtures/managed-runtime.js";
 import type { AgentEvent } from "@omnesis/core";
 
 /** Actual pinned vendor process; the fixture refuses every attempted provider request. */
@@ -101,7 +102,7 @@ test("managed runtime refuses unisolated model metadata before emitting or persi
       TEMP: temporary,
       TMP: temporary,
       PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
-      OMNESIS_DESKTOP_MANAGED: "1",
+      ...managedRuntimeEnv(),
       OMNESIS_FAKE_CODEX_PROXY: url,
     },
   });

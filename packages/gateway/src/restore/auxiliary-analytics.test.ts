@@ -128,7 +128,7 @@ async function restoreEngine(
   mode: "built-in" | "inconsistent" | "ineffective" | "upstream" | "missing-offline",
 ) {
   // The upstream test engine needs its pinned module. This preparation is not evidence
-  // that a packaged Mac has that file: the staged model below refuses file loads.
+  // that a packaged installation has that file: the staged model below refuses file loads.
   const { instance, connection } = await engine();
   const run = connection.run.bind(connection);
   const read = connection.runAndReadAll.bind(connection);

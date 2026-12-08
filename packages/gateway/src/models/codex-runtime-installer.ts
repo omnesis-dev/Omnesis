@@ -44,6 +44,7 @@ import {
   execWindowsJob,
   nodeCommandInvocation,
   resolveNpmInvocation,
+  runsInManagedRuntime,
 } from "@omnesis/core";
 import { CODEX_RUNTIME_LOCK } from "./codex-runtime-lock.js";
 import { buildNpmEnv } from "./codex-npm.js";
@@ -400,7 +401,7 @@ export class CodexRuntimeInstaller {
     if (commandStat.isSymbolicLink() || !commandStat.isFile()) {
       throw new Error("Installed Codex command is not a regular file.");
     }
-    if (this.env.OMNESIS_DESKTOP_MANAGED === "1")
+    if (runsInManagedRuntime(this.env))
       command = (
         await resolveManagedCodexNativeCommand({
           source: "managed",

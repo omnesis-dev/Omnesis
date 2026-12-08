@@ -8,6 +8,7 @@ import { z } from "zod";
 import {
   PublicRouteProbe,
   PUBLIC_ROUTE_REFRESH_MS,
+  publicRouteProbeDelay,
   type PublicRouteBinding,
 } from "./public-route-probe.js";
 import {
@@ -177,6 +178,8 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
   private publicReady = false;
   private readonly publicRouteProbe = new PublicRouteProbe();
   private publicRouteTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The route the last probe looked at, when it finished, and how many misses in a row it has had. */
+  private lastRouteProbe: { identity: string; at: number; misses: number } | undefined;
   private publicError: "public-endpoint-unreachable" | undefined;
   private fingerprint: string | undefined;
   private spkiFingerprint: string | undefined;
@@ -988,11 +991,13 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
   }
   private reachable(signal: AbortSignal): Promise<boolean> {
     return this.publicRouteBinding()
-      .then((binding) =>
-        this.publicRouteProbe.check(binding, signal, (active) =>
+      .then(async (binding) => {
+        const ready = await this.publicRouteProbe.check(binding, signal, (active) =>
           (this.options.probe ?? defaultPublicProbe)(this.settings!.publicOrigin, active),
-        ),
-      )
+        );
+        this.recordRouteProbe(binding.identity, ready);
+        return ready;
+      })
       .catch((error: unknown) => {
         if (this.cleanup.observe(error)) throw error;
         return false;
@@ -1032,7 +1037,26 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
           : 0,
     };
   }
-  /** Independent from certificate/enrollment renewal; all paths share one physical probe slot. */
+  private recordRouteProbe(identity: string, ready: boolean): void {
+    const last = this.lastRouteProbe;
+    const misses = ready ? 0 : last?.identity === identity ? last.misses + 1 : 1;
+    this.lastRouteProbe = { identity, at: Date.now(), misses };
+  }
+  /**
+   * Whether the route needs a probe now. A changed route (another name, certificate or tunnel
+   * connection) is probed at once; an unchanged one waits by its readiness and misses so far.
+   */
+  private routeProbeDue(identity: string): boolean {
+    const last = this.lastRouteProbe;
+    if (!last || last.identity !== identity) return true;
+    const elapsed = Date.now() - last.at;
+    return elapsed < 0 || elapsed >= publicRouteProbeDelay(this.publicReady, last.misses);
+  }
+  /**
+   * Independent from certificate/enrollment renewal; all paths share one physical probe slot.
+   * The timer only looks locally every refresh interval: nothing is sent while enrollment has not
+   * succeeded or the tunnel is down, since the relay could not route the probe to this gateway.
+   */
   private schedulePublicRouteRefresh(): void {
     clearTimeout(this.publicRouteTimer);
     if (
@@ -1045,6 +1069,10 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     const owner = this.abort;
     this.publicRouteTimer = setTimeout(() => {
       void this.run(async () => {
+        if (owner !== this.abort || owner.signal.aborted) return;
+        if (this.enrollment.state !== "enrolled" || this.tunnel?.status().state !== "online")
+          return;
+        if (!this.routeProbeDue((await this.publicRouteBinding()).identity)) return;
         const ready = await this.reachable(owner.signal);
         if (owner !== this.abort || owner.signal.aborted) return;
         if (this.publicReady !== ready) this.revision++;
@@ -1074,6 +1102,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
   }
   private async stop(): Promise<void> {
     this.publicRouteProbe.invalidate();
+    this.lastRouteProbe = undefined;
     clearTimeout(this.publicRouteTimer);
     this.abort.abort();
     this.google?.cancel();
@@ -1875,7 +1904,6 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
             e.OMNESIS_ACME_KEY_FILE!,
             e.OMNESIS_ACME_ACCOUNT_KEY_FILE!,
             `${e.OMNESIS_ACME_ACCOUNT_KEY_FILE!}.dns-broker.json`,
-            join(this.directory, "caa-observed.json"),
             this.registeredFile,
           ])
             await this.admitted(() => rm(file, { force: true }));
@@ -1916,11 +1944,19 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     });
   }
   /** The name and account the hosted name's CAA record must keep binding, once published. */
-  private async expectedCaa(): Promise<{ hostname: string; accountUri: string } | undefined> {
+  private async expectedCaa(): Promise<
+    { hostname: string; accountUri: string; publishedAt?: number } | undefined
+  > {
     return this.run(async () => {
       const accountUri = await this.admitted(() => this.controller?.expectedCaa?.());
       const origin = this.publicOrigin();
-      return accountUri && origin ? { hostname: new URL(origin).hostname, accountUri } : undefined;
+      if (!accountUri || !origin) return undefined;
+      const publishedAt = await this.admitted(() => this.controller?.caaPublishedAt?.());
+      return {
+        hostname: new URL(origin).hostname,
+        accountUri,
+        ...(publishedAt === undefined ? {} : { publishedAt }),
+      };
     });
   }
   /**

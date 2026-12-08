@@ -21,6 +21,8 @@ export interface PushRegistrationServiceDeps {
     | "setDeviceRelayPushRegistration"
   >;
   getConfig?: () => OmnesisConfig;
+  /** Whether another program (the desktop app) runs this gateway; absent means it does not. */
+  isManagedInstallation?: () => boolean;
   getRelaySettings(): { url: string; enabled?: boolean; visible?: boolean };
   getFcmProjectId(): Promise<string | undefined>;
   onDeviceChanged(): void;
@@ -50,6 +52,7 @@ export class PushRegistrationService {
       fcmAppId: config?.gateway?.fcm?.appId,
       relayUrl: relay.url,
       relayConsentAppId: device.relayConsent?.appId,
+      installation: this.deps.isManagedInstallation?.() ? "managed" : "operator",
     });
     if (plan.transport === "relay") this.validateDeclaredIdentity(device, request, true);
     return plan;

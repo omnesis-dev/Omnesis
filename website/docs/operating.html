@@ -720,7 +720,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           <code>omnesis config get</code> / <code>set</code> / <code>edit</code> /
           <code>ls</code> work on the file directly under the same validation, and the changes apply
           at the next start. <code>OMNESIS.md</code> in the same directory is yours rather than the
-          gateway's: the agent's standing instructions, in plain Markdown (see
+          gateway's: the agent's standing instructions, in Markdown that the gateway stores
+          encrypted where the keyring requires secret files to be encrypted, and that you then edit
+          in the portal (see
           <a href="agent#standing-instructions">The agent → Standing instructions</a>).
         </p>
         <p>
@@ -734,7 +736,8 @@ omnesis storage cancel JOB_ID --yes</pre>
           current values. When nobody is set yet and exactly one synced account has an email
           address, the portal's People page and the Mac app ask whether that address is you. The Mac
           app also lets you choose a different person or address, and change your answer later from
-          your own page under People; either answer applies at once, with no restart.
+          your own page under People. Either answer applies at once, with no restart, and joins the
+          addresses and numbers already under <code>self</code>.
         </p>
         <p>
           The portal, gateway, browser extension, and CLI show their interface in English or

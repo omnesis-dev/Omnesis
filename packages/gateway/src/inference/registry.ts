@@ -63,11 +63,9 @@ import {
   type TranscriptionProtocol,
   type HttpBackendConfig,
   type CatalogEntry,
+  runsInManagedRuntime,
 } from "@omnesis/core";
-import {
-  DESKTOP_CLAUDE_CODE_UNAVAILABLE,
-  isManagedDesktopRuntime,
-} from "../models/managed-desktop-policy.js";
+import { DESKTOP_CLAUDE_CODE_UNAVAILABLE } from "../models/managed-desktop-policy.js";
 import { PCM_SAMPLE_RATE } from "../transcribe/audio-decode.js";
 import { encodeMultipart, encodeWav, parseTranscriptText } from "../transcribe/http-transcriber.js";
 import {
@@ -342,7 +340,7 @@ function asNativeOcrRuntime(value: string): OcrNativeRuntime | undefined {
 }
 
 export class InferenceRegistry {
-  private readonly desktopManaged = isManagedDesktopRuntime();
+  private readonly desktopManaged = runsInManagedRuntime();
   readonly health: InferenceHealth;
   private healthSelections = new Map<
     CapabilityRole,

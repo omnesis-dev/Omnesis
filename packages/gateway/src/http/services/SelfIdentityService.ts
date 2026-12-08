@@ -4,7 +4,9 @@
 import { createLogger } from "@omnesis/core";
 import {
   computeSelfCandidate,
+  mergeSelfConfig,
   previewSelfChoice,
+  previewSelfTarget,
   SelfChoiceError,
   type ElectedSelf,
   type SelfChoice,
@@ -44,7 +46,9 @@ export class SelfIdentityService {
   }
 
   /**
-   * Make `choice` the canonical self and record its identity as `config.self`.
+   * Make `choice` the canonical self and record its identity in `config.self`, keeping the
+   * addresses and numbers the owner configured that belong to no other person
+   * (`mergeSelfConfig`).
    *
    * The config change is checked first (validation, and the managing program's guard), so a
    * refused change leaves the database as it was: boot reconciliation reads `config.self`, and a
@@ -53,8 +57,14 @@ export class SelfIdentityService {
   async elect(choice: SelfChoice): Promise<ElectedSelf> {
     const config = this.deps.config;
     if (config) {
-      const preview = selfChoiceOrHttpError(() => previewSelfChoice(this.deps.db, choice));
-      const check = config.check((current) => ({ ...current, self: preview }));
+      const db = this.deps.db;
+      const [identity, target] = selfChoiceOrHttpError(
+        () => [previewSelfChoice(db, choice), previewSelfTarget(db, choice)] as const,
+      );
+      const check = config.check((current) => ({
+        ...current,
+        self: mergeSelfConfig(db, current.self, identity, target),
+      }));
       if (!check.ok) throw configChangeRefused(check);
     }
     let elected: ElectedSelf;
@@ -65,7 +75,10 @@ export class SelfIdentityService {
     }
     if (config) {
       const { id: _id, ...identity } = elected;
-      const res = await config.update((current) => ({ ...current, self: identity }));
+      const res = await config.update((current) => ({
+        ...current,
+        self: mergeSelfConfig(this.deps.db, current.self, identity, elected.id),
+      }));
       if (!res.ok) {
         // Only a config change made between the check and this write can get here.
         log.error(

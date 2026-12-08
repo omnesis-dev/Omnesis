@@ -175,8 +175,7 @@ import { OcrService } from "./ocr/index.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
 import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
-import { protectManagedProse } from "./managed-prose.js";
-import { protectManagedHistory } from "./managed-history.js";
+import { ContentProtection } from "./content-protection.js";
 import { reconcileConfig } from "./config-reconcile.js";
 import {
   openIndexDb,
@@ -466,10 +465,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     );
   }
   // The operator's standing instructions to the agent — optional, absent until
-  // they write it. Read per prompt build (mtime-cached), so an edit in a terminal
-  // editor or the portal reaches the next run with no restart.
-  await protectManagedProse(configDir);
-  await protectManagedHistory(configDir);
+  // they write it. Read per prompt build (mtime-cached), so a saved edit reaches
+  // the next run with no restart. Where secret files must be encrypted, the file
+  // is an encrypted envelope and is edited through the portal; elsewhere it is
+  // plain Markdown any editor can change.
   const operatorInstructions = new OperatorInstructionsStore(configDir);
 
   // A program that launches this gateway and depends on parts of its setup declares them; the
@@ -1556,6 +1555,14 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     (files, cutoffMs) => ioGate.conversationRetentionCandidates([...files], cutoffMs),
     (files, cutoffMs) => ioGate.conversationCleanupCandidates([...files], cutoffMs),
   );
+  // Instructions, sweeps, chats and Brain transcripts an older build left in
+  // plaintext are encrypted in the background on an installation that requires
+  // it; serving never waits for it, and what it cannot protect it reports.
+  const contentProtection = new ContentProtection(configDir, {
+    conversationsExclusive: (fn) => conversationStore.runExclusive(fn),
+  });
+  void contentProtection.start();
+  boot.ownCleanup({ receipt: () => undefined, settle: () => contentProtection.stop() });
   const subscriptionsPolicyStore = new PrivacyPolicyStore(configDir, { db, writeGate });
   // Access grants may bind Answer to the Default policy as soon as the HTTP
   // server starts. Establish its first immutable revision before mounting any
@@ -3403,6 +3410,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     getConfigHealth: () => inferenceRegistry.configHealth(),
     getModelHealth: () => inferenceRegistry.modelHealth(),
     getReleaseCheck: () => releaseCheckService.snapshot(),
+    getContentProtection: () => contentProtection.status(),
     getBriefsStatus: () =>
       briefsFeatureStatus(inferenceRegistry, chatRoleReadinessDeps, () =>
         labFeatureEnabled(db, "brain"),

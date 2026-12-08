@@ -37,6 +37,7 @@ import { deviceVersionState } from "../../device-version.js";
 import { GATEWAY_VERSION } from "../../version.js";
 import { deviceNeedsPairing, type StatusCache } from "./StatusCache.js";
 import type {
+  ContentProtectionSummary,
   DiskUsageSnapshot,
   DoctorData,
   DoctorReport,
@@ -69,6 +70,7 @@ export interface DoctorServiceDeps {
   getInferenceOverview?: () => InferenceOverview;
   /** Last successful install-aware release check, or null before one succeeds. */
   getReleaseCheck?: () => ReleaseCheckSnapshot | null;
+  getContentProtection?: () => import("../../content-protection.js").ContentProtectionStatus;
   /** The served certificate's lifecycle; absent in compositions without TLS wiring. */
   getTlsLifecycle?: () => TlsLifecycleSnapshot | null;
   processVitals?: { snapshot(windowSeconds: number): ProcessVitalsSnapshot };
@@ -231,6 +233,7 @@ export class DoctorService {
         dbSizeBytes: this.dbSizeBytes(),
         diskUsage: this.deps.getDiskUsage?.() ?? null,
         release: this.deps.getReleaseCheck?.() ?? null,
+        contentProtection: protectionForDoctor(this.deps.getContentProtection?.()),
         tls: this.deps.getTlsLifecycle?.() ?? null,
       },
       processVitals: this.deps.processVitals?.snapshot(PROCESS_VITALS_WINDOW_SECONDS) ?? null,
@@ -298,4 +301,10 @@ export class DoctorService {
         return { security: null, securityError: reason };
       });
   }
+}
+
+function protectionForDoctor(
+  status: import("../../content-protection.js").ContentProtectionStatus | undefined,
+): ContentProtectionSummary | null {
+  return status && status.state !== "not-required" ? { ...status, state: status.state } : null;
 }

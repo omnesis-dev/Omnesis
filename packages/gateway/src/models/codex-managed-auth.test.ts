@@ -42,6 +42,10 @@ const script = fileURLToPath(
 const fixtures: Array<{ dir: string; service: CodexRuntimeService }> = [];
 async function fixture(extraEnv: NodeJS.ProcessEnv = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "omnesis-codex-managed-fixture-")));
+  await writeFile(
+    join(dir, core.MANAGED_INSTALLATION_FILE),
+    JSON.stringify({ version: 1, by: "the example app", owns: [{ kind: "runtime" }] }),
+  );
   const service = new CodexRuntimeService({
     configDir: dir,
     command: process.execPath,

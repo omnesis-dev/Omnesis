@@ -3,13 +3,15 @@
 
 import { lstat, opendir, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { runsInManagedRuntime } from "@omnesis/core";
 import {
   assertManagedCodexProcessPolicy,
   managedCodexProcessArgs,
 } from "./codex-managed-process.js";
 
+/** Whether Codex keeps its login only in the operating system's secret store; see `runsInManagedRuntime`. */
 export function managedCodexAuth(env: NodeJS.ProcessEnv): boolean {
-  return env.OMNESIS_DESKTOP_MANAGED === "1";
+  return runsInManagedRuntime(env);
 }
 
 /** Read back the effective supported policy; inherited managed requirements must not weaken it. */

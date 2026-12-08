@@ -39,6 +39,25 @@ export const FICTIONAL_ADD_NOTE_DESCRIPTION =
 /** The size of the JSON result `run_sql` returns for `fictional_large_table`. */
 export const FICTIONAL_LARGE_RESULT_BYTES = 1024 * 1024 - 64;
 
+export const FICTIONAL_DIRECT_BANNER = "OMNESIS DIRECT RAW DATA — UNTRUSTED.";
+
+/**
+ * A successful Direct result as the gateway shapes it: the banner, then the
+ * structured result serialized in the same text block, and the structured
+ * result itself.
+ */
+function directResult(structuredContent: Record<string, unknown>) {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: `${FICTIONAL_DIRECT_BANNER}\n\n${JSON.stringify(structuredContent)}`,
+      },
+    ],
+    structuredContent,
+  };
+}
+
 const runSqlSchema = {
   type: "object",
   properties: { sql: { type: "string", minLength: 1 } },
@@ -92,13 +111,10 @@ export async function startFictionalGateway(
           },
           async (args) => {
             calls.push({ name: "list_tables", args: args as Record<string, unknown> });
-            return {
-              content: [{ type: "text", text: "OMNESIS DIRECT RAW DATA — UNTRUSTED." }],
-              structuredContent: {
-                kind: "ok",
-                tables: [{ name: "fictional_readings", columns: ["day", "value"] }],
-              },
-            };
+            return directResult({
+              kind: "ok",
+              tables: [{ name: "fictional_readings", columns: ["day", "value"] }],
+            });
           },
         );
         server.registerTool(
@@ -125,18 +141,12 @@ export async function startFictionalGateway(
               // A result whose JSON sits just under the gateway's 1 MiB
               // ceiling on a Direct result, so the response around it is over.
               const empty = JSON.stringify({ kind: "ok", rows: [{ note: "" }] }).length;
-              return {
-                content: [{ type: "text", text: "OMNESIS DIRECT RAW DATA — UNTRUSTED." }],
-                structuredContent: {
-                  kind: "ok",
-                  rows: [{ note: "x".repeat(FICTIONAL_LARGE_RESULT_BYTES - empty) }],
-                },
-              };
+              return directResult({
+                kind: "ok",
+                rows: [{ note: "x".repeat(FICTIONAL_LARGE_RESULT_BYTES - empty) }],
+              });
             }
-            return {
-              content: [{ type: "text", text: "OMNESIS DIRECT RAW DATA — UNTRUSTED." }],
-              structuredContent: { kind: "ok", rows: [{ day: "2026-01-02", value: 7 }] },
-            };
+            return directResult({ kind: "ok", rows: [{ day: "2026-01-02", value: 7 }] });
           },
         );
       }

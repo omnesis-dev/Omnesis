@@ -75,7 +75,18 @@ function deriveKey(rootKey: Buffer, salt: Buffer, scope: string): Buffer {
   );
 }
 
+/**
+ * The bytes every envelope this build writes begins with. A reader that only
+ * needs to know whether a file is already protected compares this prefix
+ * instead of parsing the whole file; a file that does not match may still be an
+ * envelope in another layout, which `parseEnvelope` settles.
+ */
+export const SECRET_FILE_ENVELOPE_PREFIX = `{\n  "omnesis": "${ENVELOPE_MARKER}",\n  "version": ${ENVELOPE_VERSION},\n`;
+
 export function parseEnvelope(raw: string): SecretFileEnvelopeV1 | null {
+  // Every envelope names its marker; text that never does is not one, and a
+  // plaintext chat or transcript is not parsed a second time to learn that.
+  if (!raw.includes(`"${ENVELOPE_MARKER}"`)) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

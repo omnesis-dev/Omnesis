@@ -219,7 +219,12 @@ test("an unjoined credential read is not treated as an absent automatic pairing"
 });
 
 test("pairing secret selectors come only from the supplied environment", () => {
-  expect(pairedDeviceSecretOptions({})).toBeUndefined();
+  // Without a configuration directory, the one the client uses by default.
+  expect(pairedDeviceSecretOptions({})).toEqual({
+    configDir: core.DEFAULT_CONFIG_DIR,
+    service: core.OMNESIS_SECRET_SERVICE,
+    backend: "auto",
+  });
   expect(() =>
     pairedDeviceSecretOptions({ OMNESIS_SECRET_SERVICE: "invented-scoped-pairing" }),
   ).toThrow("configuration directory");

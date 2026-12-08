@@ -66,3 +66,27 @@ test("protected desktop and existing headless clients retain their authorized su
     expect(target.admitted).toHaveBeenCalledTimes(2);
   }
 });
+
+test("an encrypted library admits every request without reading the device row", async () => {
+  const app = new Hono<AppEnv>();
+  const requiresEncryptedStorage = vi.fn(() => true);
+  app.use("*", async (c, next) => {
+    c.set("auth", {
+      authMethod: "bearer",
+      deviceId: DeviceId("11111111-1111-4111-8111-111111111111"),
+      tokenId: TokenId("22222222-2222-4222-8222-222222222222"),
+      scopes: [],
+    });
+    return next();
+  });
+  app.use(
+    "*",
+    storageProtectionMiddleware({ requiresEncryptedStorage }, () => ({
+      version: 1,
+      atRest: "encrypted",
+    })),
+  );
+  app.all("*", (c) => c.json({ ok: true }));
+  expect((await app.request("/documents")).status).toBe(200);
+  expect(requiresEncryptedStorage).not.toHaveBeenCalled();
+});

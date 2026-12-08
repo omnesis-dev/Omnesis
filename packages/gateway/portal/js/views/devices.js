@@ -163,13 +163,14 @@ const KIND_LABELS = {
 
 
 function DeviceActionMenu({ onRepair, repairDisabled, onRevoke, onForget, onUpdate, revoked, managedReason }) {
-  // A device a managing program depends on stays paired: its revoke and forget are greyed out
-  // with the reason, and every other action stays available.
+  // A device a managing program depends on stays paired: its revoke is greyed out with the
+  // reason, and every other action stays available. Once revoked it no longer serves that
+  // program, so the gateway lets it be forgotten like any other revoked device.
   const managed = managedReason ? { disabled: true, hint: managedReason } : {};
   const items = [
     ...(onUpdate ? [{ label: t("access.devices.menu.update"), onSelect: onUpdate }] : []),
     ...(onRepair ? [{ label: t("access.devices.menu.repair"), onSelect: onRepair, disabled: repairDisabled, title: repairDisabled ? t("access.devices.menu.repairDisabledTitle") : undefined }] : []),
-    revoked ? { label: t("access.devices.menu.forget"), danger: true, onSelect: onForget, ...managed } : { label: t("access.devices.menu.revoke"), danger: true, onSelect: onRevoke, ...managed },
+    revoked ? { label: t("access.devices.menu.forget"), danger: true, onSelect: onForget } : { label: t("access.devices.menu.revoke"), danger: true, onSelect: onRevoke, ...managed },
   ];
   return html`<${RowActionMenu} label=${t("access.devices.menu.actionsAria")}
     className="source-action-menu" triggerClass="source-action-trigger"

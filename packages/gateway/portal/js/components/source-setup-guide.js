@@ -3,7 +3,7 @@
 
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
-import { t } from "../lib/i18n.js";
+import { getLocale, t } from "../lib/i18n.js";
 
 const deviceKinds = new Set([
   "collector",
@@ -56,8 +56,11 @@ export function safeSetupLink(value) {
   }
 }
 
-/** Same bounded version1 presentation contract as the native companion guide; never a mutation plan. */
-export function sourceSetupGuide(descriptor) {
+/**
+ * Same bounded version1 presentation contract as the native companion guide; never a mutation plan.
+ * Text comes in the portal's language when the provider translated it.
+ */
+export function sourceSetupGuide(descriptor, locale = getLocale()) {
   const guide = descriptor?.setupGuideContent;
   if (
     !text(descriptor?.setupGuide, 128) ||
@@ -76,7 +79,41 @@ export function sourceSetupGuide(descriptor) {
       (!deviceKinds.has(guide.pairing.deviceKind) || !text(guide.pairing.label, 120)))
   )
     return null;
-  return guide;
+  return localizedGuide(guide, locale);
+}
+
+/**
+ * The guide's text in `locale` when the provider translated it, otherwise the
+ * English base. A translation replaces text only and must match the base
+ * shape exactly; anything else falls back to the base instead of mixing.
+ */
+function localizedGuide(guide, locale) {
+  const translations = guide.translations;
+  if (translations == null || typeof translations !== "object" || !Object.hasOwn(translations, locale))
+    return guide;
+  const entry = translations[locale];
+  if (
+    !entry ||
+    !text(entry.title, 160) ||
+    !Array.isArray(entry.paragraphs) ||
+    entry.paragraphs.length < 1 ||
+    entry.paragraphs.length > 8 ||
+    !entry.paragraphs.every((item) => text(item, 2000)) ||
+    !Array.isArray(entry.linkLabels) ||
+    entry.linkLabels.length !== guide.links.length ||
+    !entry.linkLabels.every((label) => text(label, 120)) ||
+    (guide.note != null ? !text(entry.note, 2000) : entry.note != null) ||
+    (guide.pairing != null ? !text(entry.pairingLabel, 120) : entry.pairingLabel != null)
+  )
+    return guide;
+  return {
+    ...guide,
+    title: entry.title,
+    paragraphs: entry.paragraphs,
+    links: guide.links.map((link, index) => ({ ...link, label: entry.linkLabels[index] })),
+    ...(guide.note != null ? { note: entry.note } : {}),
+    ...(guide.pairing != null ? { pairing: { ...guide.pairing, label: entry.pairingLabel } } : {}),
+  };
 }
 
 export function SourceSetupGuide({ descriptor }) {

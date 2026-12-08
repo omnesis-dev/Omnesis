@@ -195,3 +195,4 @@ export { listAccountGateways, type GatewayDirectoryOptions } from "./gateway-cho
 
 export { readPairedDeviceFile, savePairedDeviceFile } from "./paired-device-storage.js";
 export { installationRelayUrl } from "./installation-relay.js";
+export { PUBLIC_ROUTE_MAX_AGE_MS } from "./public-route-probe.js";

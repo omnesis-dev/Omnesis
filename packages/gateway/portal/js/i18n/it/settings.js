@@ -15,6 +15,12 @@ export const settings = {
   "settings.promo.android.install": "Google Play (stabile)",
   "settings.promo.android.pair": "Ce l'hai già? Abbinala",
 
+  "settings.promo.extension.label": "Installa l'estensione del browser",
+  "settings.promo.extension.title": "Installa l'estensione Chrome",
+  "settings.promo.extension.tagline": "Acquisisce e indicizza le pagine web che leggi.",
+  "settings.promo.extension.body": "L'estensione Omnesis Browser Capture acquisisce e indicizza le pagine web che leggi, rendendole ricercabili insieme al resto dei tuoi dati. Installala dal Chrome Web Store, poi abbinala a questo gateway.",
+  "settings.promo.extension.install": "Installa dal Chrome Web Store",
+  "settings.promo.extension.pair": "Già installata? Abbinala",
 
   "settings.promo.ios.label": "Installa l'app iOS",
   "settings.promo.ios.title": "Scarica l'app per iPhone",
@@ -378,7 +384,7 @@ export const settings = {
   "settings.sweeps.inactiveCap": "agente in background",
   "settings.sweeps.loadError": "Impossibile caricare le scansioni: {error}",
   "settings.sweeps.loading": "Caricamento scansioni…",
-  "settings.sweeps.intro": "Passaggi pianificati sul tuo corpus. Ciascuno è un ritmo e un paragrafo su cosa cercare — nient'altro. Le scansioni incluse in Omnesis possono essere disattivate o personalizzate; le tue vivono come file in {dir}, modificabili con un editor di testo, versionabili e condivisibili.",
+  "settings.sweeps.intro": "Passaggi pianificati sul tuo corpus. Ciascuno è un ritmo e un paragrafo su cosa cercare — nient'altro. Le scansioni incluse in Omnesis possono essere disattivate o personalizzate; le tue vivono come file in {dir}. Modificale qui; se la libreria cifra i propri file su disco, vengono salvate cifrate e questa scheda è il posto in cui cambiarle.",
   "settings.sweeps.laneDisabled": "Le scansioni sono disattivate su questo gateway, quindi nulla qui sotto viene eseguito. Imposta {key} nella scheda Configurazione per avviare la pianificazione.",
   "settings.sweeps.issuesTitle": { one: "{count} file di scansione non può essere caricato — non è in esecuzione:", other: "{count} file di scansione non possono essere caricati — non sono in esecuzione:" },
   "settings.sweeps.digestConflict": "{ids} girano mentre viene scritto il riepilogo mattutino. Attende che la coda si svuoti, quindi arriverà più tardi e più snello. Assegna loro un orario diverso.",

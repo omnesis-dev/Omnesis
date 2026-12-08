@@ -39,6 +39,22 @@ class NotificationSetupBannerTest {
             notificationSetupIssue(true, PushPlanState.Ready(PushPlan("unavailable", reasonCode = "no-direct-credential")), "healthy"),
         )
         assertEquals(
+            NotificationSetupIssue.DIRECT_CREDENTIAL,
+            notificationSetupIssue(
+                true,
+                PushPlanState.Ready(PushPlan("unavailable", reasonCode = "no-direct-credential", installation = "operator")),
+                "healthy",
+            ),
+        )
+        assertEquals(
+            NotificationSetupIssue.TEST_BUILD,
+            notificationSetupIssue(
+                true,
+                PushPlanState.Ready(PushPlan("unavailable", reasonCode = "no-direct-credential", installation = "managed")),
+                "healthy",
+            ),
+        )
+        assertEquals(
             NotificationSetupIssue.RELAY_CONSENT,
             notificationSetupIssue(true, PushPlanState.Ready(PushPlan("unavailable", reasonCode = "relay-disabled")), "healthy"),
         )
@@ -70,8 +86,9 @@ class NotificationSetupBannerTest {
                 )
             }
         }
-        compose.onNodeWithText("No direct FCM credential covers dev.example.omnesis on this gateway. Run omnesis push setup for this package, then retry.")
-            .assertExists()
+        compose.onNodeWithText(
+            "This build isn't the Play Store app, so the official relay can't reach it. Install Omnesis from Google Play, or run omnesis push setup on your gateway host for dev.example.omnesis, then retry.",
+        ).assertExists()
         compose.onNodeWithText("Retry").performClick()
         compose.onNodeWithText("Setup guide").performClick()
         assertEquals(1, retries)
@@ -87,5 +104,20 @@ class NotificationSetupBannerTest {
         compose.onNodeWithText("Configure Firebase for dev.example.omnesis and rebuild the app. The phone cannot add build settings after installation.")
             .assertExists()
         compose.onNodeWithText("Retry").assertDoesNotExist()
+    }
+
+    @Test fun a_test_build_on_a_desktop_app_library_points_to_the_store_app_without_cli_or_actions() {
+        compose.setContent {
+            OmnesisTheme {
+                NotificationSetupBanner(NotificationSetupIssue.TEST_BUILD, "dev.example.omnesis", {}, {})
+            }
+        }
+        compose.onNodeWithText("This build can't receive background notifications").assertExists()
+        compose.onNodeWithText(
+            "This is a test build of Omnesis, and this library can only send background notifications to the Play Store app. Install Omnesis from Google Play to receive them.",
+        ).assertExists()
+        compose.onNodeWithText("omnesis push setup", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+        compose.onNodeWithText("Setup guide").assertDoesNotExist()
     }
 }

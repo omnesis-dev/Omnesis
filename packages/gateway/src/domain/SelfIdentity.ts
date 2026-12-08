@@ -377,6 +377,72 @@ export function previewSelfChoice(db: Db, choice: SelfChoice): Omit<ElectedSelf,
   };
 }
 
+/** `config.self` as the configuration schema holds it. */
+export interface ConfigSelf {
+  name?: string;
+  emails?: string[];
+  phones?: string[];
+}
+
+/**
+ * The `config.self` to record once `targetId` (or, for a brand-new self, nobody yet) is the
+ * owner: the elected identity, plus every address and number the current `config.self` names
+ * that no other person holds. An identifier the owner wrote that never became anyone's alias
+ * stays theirs; one that belongs to another person, such as the previous self, goes with that
+ * person. Entries are compared in normalized form (case-insensitive for addresses), and the
+ * elected person's real name wins over the configured one, which is kept when the person has
+ * none.
+ */
+export function mergeSelfConfig(
+  db: Db,
+  current: ConfigSelf | undefined,
+  identity: Omit<ElectedSelf, "id">,
+  targetId: string | undefined,
+): Omit<ElectedSelf, "id"> {
+  const heldElsewhere = db.prepare<[string, string], { person_id: string }>(
+    "SELECT person_id FROM person_aliases WHERE alias_type = ? AND alias = ?",
+  );
+  const merge = (
+    type: "email" | "phone",
+    elected: readonly string[],
+    configured: readonly string[] | undefined,
+  ): string[] => {
+    const normalize = (raw: string): string | null => {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      return (type === "email" ? normalizeEmail(trimmed) : normalizePhone(trimmed)) || trimmed;
+    };
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const value of elected) {
+      const key = normalize(value);
+      if (key === null || seen.has(key)) continue;
+      seen.add(key);
+      out.push(value);
+    }
+    for (const value of configured ?? []) {
+      const key = normalize(String(value));
+      if (key === null || seen.has(key)) continue;
+      const owners = heldElsewhere.all(type, key).map((row) => headOf(db, row.person_id));
+      if (owners.some((owner) => owner !== undefined && owner !== targetId)) continue;
+      seen.add(key);
+      out.push(String(value).trim());
+    }
+    return out;
+  };
+  const name = identity.name ?? current?.name?.trim();
+  return {
+    ...(name ? { name } : {}),
+    emails: merge("email", identity.emails, current?.emails),
+    phones: merge("phone", identity.phones, current?.phones),
+  };
+}
+
+/** The person `choice` names, or undefined for an identifier nobody is known by yet. */
+export function previewSelfTarget(db: Db, choice: SelfChoice): string | undefined {
+  return resolveSelfChoice(db, choice).target;
+}
+
 /**
  * Make the owner's choice the canonical self, at once.
  *

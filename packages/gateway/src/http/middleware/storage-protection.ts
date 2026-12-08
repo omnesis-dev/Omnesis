@@ -16,12 +16,13 @@ export function storageProtectionMiddleware(
     const auth = c.get("auth");
     // Identity and current protection remain readable so a client can explain
     // the refusal. These endpoints return no corpus contents or credentials.
+    // An encrypted library refuses nobody, so it never reads the device row.
     if (
       auth &&
+      protection()?.atRest !== "encrypted" &&
       c.req.path !== "/health" &&
       c.req.path !== "/whoami" &&
-      devices.requiresEncryptedStorage(auth) &&
-      protection()?.atRest !== "encrypted"
+      devices.requiresEncryptedStorage(auth)
     ) {
       c.header("Retry-After", "5");
       throw new HttpError(

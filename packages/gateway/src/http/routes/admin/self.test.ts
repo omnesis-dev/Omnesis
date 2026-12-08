@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 describe("PUT /admin/self", () => {
-  test("a chosen person becomes self at once and replaces config.self", async () => {
+  test("a chosen person becomes self at once and joins config.self", async () => {
     const res = await put(buildApp(), { personId: "maya" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -99,9 +99,63 @@ describe("PUT /admin/self", () => {
       personId: "maya",
       self: { name: "Maya", emails: ["maya@example.com"], phones: [] },
     });
-    expect(config.self).toEqual({ name: "Maya", emails: ["maya@example.com"], phones: [] });
+    expect(config.self).toEqual({
+      name: "Maya",
+      emails: ["maya@example.com", "old@example.com"],
+      phones: [],
+    });
     const self = db.prepare("SELECT id FROM people WHERE is_self = TRUE").all();
     expect(self).toEqual([{ id: "maya" }]);
+  });
+
+  test("identifiers the owner added by hand stay in config.self beside the elected person's", async () => {
+    config = {
+      self: {
+        name: "Rowan",
+        emails: ["Hand.Added@Example.org", "MAYA@example.com"],
+        phones: ["+1 (555) 010-0123"],
+      },
+    } as unknown as OmnesisConfig;
+    db.prepare(
+      `INSERT INTO person_aliases (id, person_id, alias, alias_type, source_id, created_at)
+       VALUES ('a2', 'maya', '+15550100456', 'phone', 'test', '2026-01-02')`,
+    ).run();
+    expect((await put(buildApp(), { personId: "maya" })).status).toBe(200);
+    expect(config.self).toEqual({
+      name: "Maya",
+      emails: ["maya@example.com", "Hand.Added@Example.org"],
+      phones: ["+15550100456", "+1 (555) 010-0123"],
+    });
+  });
+
+  test("identifiers another person holds, such as the previous self's, leave config.self", async () => {
+    db.prepare(
+      `INSERT INTO people (id, canonical_name, source, is_self, first_seen, last_seen, created_at, updated_at)
+       VALUES ('jamie', 'Jamie', 'test', TRUE, '2026-01-01', '2026-01-01', '2026-01-01', '2026-01-01')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO person_aliases (id, person_id, alias, alias_type, source_id, created_at)
+       VALUES ('a3', 'jamie', 'jamie@example.org', 'email', 'config', '2026-01-01')`,
+    ).run();
+    config = {
+      self: { name: "Jamie", emails: ["jamie@example.org", "kept@example.net"], phones: [] },
+    } as unknown as OmnesisConfig;
+    expect((await put(buildApp(), { personId: "maya" })).status).toBe(200);
+    expect(config.self).toEqual({
+      name: "Maya",
+      emails: ["maya@example.com", "kept@example.net"],
+      phones: [],
+    });
+    expect(db.prepare("SELECT id FROM people WHERE is_self = TRUE").all()).toEqual([
+      { id: "maya" },
+    ]);
+  });
+
+  test("the configured name stays when the elected person has no real name", async () => {
+    db.prepare("UPDATE people SET canonical_name = 'maya@example.com' WHERE id = 'maya'").run();
+    config = { self: { name: "Rowan", emails: [], phones: [] } } as unknown as OmnesisConfig;
+    expect((await put(buildApp(), { personId: "maya" })).status).toBe(200);
+    expect(config.self).toEqual({ name: "Rowan", emails: ["maya@example.com"], phones: [] });
   });
 
   test("an address answers the suggestion the same way", async () => {

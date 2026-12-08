@@ -19,6 +19,7 @@ import {
 } from "./gateway-secret-storage.js";
 import { isJoinedPrivateFileError } from "./private-file-errors.js";
 import { issueAcmeCertificate, type AcmeDnsPresenter } from "./acme-client.js";
+import { assertCertificatePathPolicy } from "./certificate-chain-policy.js";
 import { bindingOrigin, validateCertificateDates } from "./gateway-binding.js";
 import { publicKeyFingerprint } from "./gateway-key-auth.js";
 import { readBoundedJson, readPrivateText as readScopedPrivateText } from "./google-credentials.js";
@@ -117,13 +118,16 @@ export function validateAcmeCertificate(
       throw new Error("Invalid ACME certificate chain signature");
   }
   const last = chain.at(-1)!;
-  if (
-    !roots.some((pem) => {
-      const root = new X509Certificate(pem);
-      return root.ca && last.checkIssued(root) && last.verify(root.publicKey);
-    })
-  )
-    throw new Error("ACME certificate chain is not publicly trusted");
+  let anchor: X509Certificate | undefined;
+  for (const pem of roots) {
+    const root = new X509Certificate(pem);
+    if (root.ca && last.checkIssued(root) && last.verify(root.publicKey)) {
+      anchor = root;
+      break;
+    }
+  }
+  if (!anchor) throw new Error("ACME certificate chain is not publicly trusted");
+  assertCertificatePathPolicy(chain, anchor);
   return leaf;
 }
 

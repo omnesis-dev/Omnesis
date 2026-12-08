@@ -14,15 +14,13 @@ import {
 import {
   CLAUDE_CODE_SUPPORTED_ROLES,
   createLogger,
+  runsInManagedRuntime,
   type AgentEvent,
   type CapabilityRole,
   type ClaudeCodeBackendStatus,
   type ClaudeCodeModelStatus,
 } from "@omnesis/core";
-import {
-  DESKTOP_CLAUDE_CODE_UNAVAILABLE,
-  isManagedDesktopRuntime,
-} from "./managed-desktop-policy.js";
+import { DESKTOP_CLAUDE_CODE_UNAVAILABLE } from "./managed-desktop-policy.js";
 import { setupAgentAssignment, type AgentSetupResult } from "./agent-assignment-setup.js";
 import type { ConfigStore } from "../config-store.js";
 
@@ -95,7 +93,7 @@ export class ClaudeCodeService {
   };
 
   constructor(opts: ClaudeCodeServiceOptions) {
-    this.desktopManaged = isManagedDesktopRuntime(opts.env);
+    this.desktopManaged = runsInManagedRuntime(opts.env);
     if (this.desktopManaged)
       this.status = { ...this.status, reason: DESKTOP_CLAUDE_CODE_UNAVAILABLE };
     this.runtime = new ClaudeCodeRuntime({
