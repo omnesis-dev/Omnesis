@@ -271,7 +271,7 @@ private final class FixtureClock {
 @MainActor
 private final class DraftBindingFixture {
     let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
-    let clock = FixtureClock()
+    let clock: FixtureClock
     let router: DesktopActionRouter
     let chat = DesktopChat()
     let session: URLSession
@@ -281,7 +281,9 @@ private final class DraftBindingFixture {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [DraftBindingRefusalProtocol.self]
         session = URLSession(configuration: configuration)
-        router = DesktopActionRouter { [clock] in clock.now }
+        let clock = FixtureClock()
+        self.clock = clock
+        router = DesktopActionRouter { clock.now }
     }
 
     func bind(api: DesktopAPI? = nil) throws -> DesktopAPIContext {

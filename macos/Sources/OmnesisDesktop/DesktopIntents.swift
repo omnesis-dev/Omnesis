@@ -53,7 +53,7 @@ final class DesktopActionRouter {
 
     /// True while a question asked elsewhere waits for Omnesis to be ready and will still be sent.
     var holdsQuestion: Bool {
-        pending.map(sendsOnArrival) ?? false
+        pending.map { sendsOnArrival($0) } ?? false
     }
 
     @discardableResult func consume(_ request: Request) -> Bool {
