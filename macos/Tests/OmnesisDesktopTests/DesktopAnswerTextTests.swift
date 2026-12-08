@@ -56,6 +56,43 @@ final class DesktopAnswerTextTests: XCTestCase {
         XCTAssertNil(prepared.inline[code], "Code is not parsed or styled as an actionable Markdown link")
     }
 
+    /// A stream's last deltas can arrive in one burst just before the turn ends: every intermediate text is asked
+    /// for at once, and what is shown must be the final text, link included.
+    func testParseCatchesUpToTheLastTextOfABurst() async throws {
+        let parse = DesktopAnswerParse()
+        let final = "Maya's notes cover the plan. [Open the note](https://example.com/fictional-note)"
+        var text = ""
+        for character in final {
+            text.append(character)
+            parse.want(text)
+        }
+        await parse.settled()
+        XCTAssertEqual(parse.parsed, final)
+        XCTAssertEqual(parse.blocks, [.paragraph(final)])
+        let value = try XCTUnwrap(parse.inline[final])
+        XCTAssertEqual(String(value.characters), "Maya's notes cover the plan. Open the note")
+        XCTAssertEqual(value.runs.compactMap(\.link), [try XCTUnwrap(URL(string: "https://example.com/fictional-note"))])
+    }
+
+    func testANewerTextAskedForWhileParsingIsParsedAfterIt() async {
+        let parse = DesktopAnswerParse()
+        parse.want("The first half")
+        parse.want("The first half and the end.")
+        await parse.settled()
+        XCTAssertEqual(parse.parsed, "The first half and the end.")
+        parse.want("The first half and the end.")
+        await parse.settled()
+        XCTAssertEqual(parse.blocks, [.paragraph("The first half and the end.")])
+    }
+
+    /// A deep link to a note the app does not open reads as its text, never as raw Markdown or a dead link.
+    func testALinkTheAppDoesNotOpenReadsAsItsText() throws {
+        let raw = "See [Open the note](notes://showNote?identifier=FICTIONAL-0001) for details."
+        let value = try XCTUnwrap(DesktopPreparedAnswer(raw).inline[raw])
+        XCTAssertEqual(String(value.characters), "See Open the note for details.")
+        XCTAssertTrue(value.runs.allSatisfy { $0.link == nil && $0.underlineStyle == nil })
+    }
+
     func testPlainAndIncompleteMarkdownDoesNotInventLinkedOrUnderlinedRuns() throws {
         for raw in ["A fictional plain note.", "An unfinished [draft label]", "A literal `example` remains code."] {
             let value = try XCTUnwrap(DesktopPreparedAnswer(raw).inline[raw])

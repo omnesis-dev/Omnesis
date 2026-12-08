@@ -10,7 +10,7 @@ import XCTest
 
 /// Stops the test process with a readable reason when the main thread stops answering, so a page
 /// that loops in layout fails the test instead of hanging the whole run.
-private final class MainThreadWatchdog: @unchecked Sendable {
+final class MainThreadWatchdog: @unchecked Sendable {
     private let lock = NSLock()
     private var beat = ContinuousClock.now
     private var stage = "starting"
@@ -60,14 +60,14 @@ private final class MainThreadWatchdog: @unchecked Sendable {
 /// calendar documents linked in a ring.
 @MainActor
 final class DesktopLibraryNavigationTests: XCTestCase {
-    private struct Mounted {
+    struct Mounted {
         let fixture: ScriptedAgentFixture
         let store: DesktopStore
         let window: NSWindow
         let hosting: NSView
     }
 
-    private func mount(_ destination: DesktopStore.Destination) async throws -> Mounted {
+    func mount(_ destination: DesktopStore.Destination) async throws -> Mounted {
         let fixture = try await ScriptedAgentFixture.start()
         let connection = try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
             "url": fixture.url.absoluteString, "token": "gui-fixture-token",
@@ -99,9 +99,9 @@ final class DesktopLibraryNavigationTests: XCTestCase {
     }
 
     /// The window whose state a timeout describes.
-    private var watched: NSWindow?
+    var watched: NSWindow?
 
-    private func wait(_ what: String, _ condition: () throws -> Bool) async throws {
+    func wait(_ what: String, _ condition: () throws -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(8)
         while ContinuousClock.now < deadline {
             if (try? condition()) == true { return }
@@ -119,7 +119,7 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         return "window “\(window.title)” shows [\(Set(identifiers).sorted().joined(separator: ", "))]"
     }
 
-    private func has(_ identifier: String, _ mounted: Mounted) -> Bool {
+    func has(_ identifier: String, _ mounted: Mounted) -> Bool {
         (try? DesktopAccessibilityDriver.element(identifier, in: mounted.hosting)) != nil
     }
 
@@ -133,7 +133,7 @@ final class DesktopLibraryNavigationTests: XCTestCase {
     }
 
     /// Evidence only: a locked build host refuses screen capture, which is not this test's subject.
-    private func capture(_ mounted: Mounted, _ name: String) async {
+    func capture(_ mounted: Mounted, _ name: String) async {
         let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         try? await DesktopSnapshotRenderer.captureOwnedWindow(mounted.window, output: output, name: name, appearance: .aqua)

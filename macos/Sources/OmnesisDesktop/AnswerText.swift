@@ -8,25 +8,20 @@ import SwiftUI
 /// An answer's Markdown: headings, nested lists, quotes, tables and code with a copy button.
 struct DesktopAnswerText: View {
     let text: String
-    @State private var blocks: [DesktopAnswerBlock] = []
-    @State private var inlineText: [String: AttributedString] = [:]
+    @State private var parse = DesktopAnswerParse()
+
     var body: some View {
+        // Asks for the text on every render. Several deltas can land in one frame, and a change handler
+        // keyed on the text may see only some of them, which would leave the end of an answer unparsed.
+        let _ = parse.want(text)
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+            ForEach(Array(parse.blocks.enumerated()), id: \.offset) { _, block in
                 blockView(block)
             }
         }.font(DesktopDesignTokens.Typography.body).lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
             .tint(DesktopTheme.primary)
             .environment(\.openURL, OpenURLAction { url in DesktopAnswerBlock.allowsLink(url) ? .systemAction : .handled })
-            .task(id: text) {
-                let value = text
-                // Streaming updates must not parse a long answer on the main actor.
-                let worker = Task.detached(priority: .userInitiated) { DesktopPreparedAnswer(value) }
-                let parsed = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
-                guard !Task.isCancelled else { return }
-                inlineText = parsed.inline
-                blocks = parsed.blocks
-            }
+            .onDisappear { parse.cancel() }
     }
 
     @ViewBuilder private func blockView(_ block: DesktopAnswerBlock) -> some View {
@@ -63,7 +58,7 @@ struct DesktopAnswerText: View {
     }
 
     private func inline(_ raw: String) -> Text {
-        Text(inlineText[raw] ?? AttributedString(raw))
+        Text(parse.inline[raw] ?? AttributedString(raw))
     }
 }
 
@@ -148,6 +143,48 @@ private struct DesktopAnswerTable: View {
     }
 }
 
+/// The answer's parsed Markdown, kept up with its text. Parsing runs off the main actor, one parse at a time,
+/// and repeats until the parsed text is the latest text asked for, so the last delta of a stream is always shown.
+@MainActor @Observable
+final class DesktopAnswerParse {
+    private(set) var blocks: [DesktopAnswerBlock] = []
+    private(set) var inline: [String: AttributedString] = [:]
+    /// The text `blocks` and `inline` were parsed from.
+    private(set) var parsed: String?
+    @ObservationIgnored private var wanted: String?
+    @ObservationIgnored private var worker: Task<Void, Never>?
+
+    /// Asks for `text` to be shown; a parse already running is followed by one for the newest text.
+    func want(_ text: String) {
+        guard wanted != text else { return }
+        wanted = text
+        guard worker == nil, parsed != text else { return }
+        worker = Task { [weak self] in await self?.catchUp() }
+    }
+
+    func cancel() {
+        worker?.cancel()
+        worker = nil
+        wanted = nil
+    }
+
+    /// Resolves once the newest asked-for text is parsed. For tests.
+    func settled() async {
+        await worker?.value
+    }
+
+    private func catchUp() async {
+        while let value = wanted, value != parsed, !Task.isCancelled {
+            let prepared = await Task.detached(priority: .userInitiated) { DesktopPreparedAnswer(value) }.value
+            guard !Task.isCancelled else { break }
+            blocks = prepared.blocks
+            inline = prepared.inline
+            parsed = value
+        }
+        worker = nil
+    }
+}
+
 struct DesktopPreparedAnswer: Sendable {
     let blocks: [DesktopAnswerBlock]
     var inline: [String: AttributedString] = [:]
@@ -157,9 +194,14 @@ struct DesktopPreparedAnswer: Sendable {
         func prepare(_ raw: String) {
             guard inline[raw] == nil else { return }
             var value = (try? AttributedString(markdown: raw, options: options)) ?? AttributedString(raw)
-            let linkRanges = value.runs.compactMap { run in run.link == nil ? nil : run.range }
-            for range in linkRanges {
-                value[range].underlineStyle = .single
+            let links = value.runs.compactMap { run in run.link.map { (run.range, $0) } }
+            for (range, url) in links {
+                if DesktopAnswerBlock.allowsLink(url) {
+                    value[range].underlineStyle = .single
+                } else {
+                    // Like the portal, a link the app does not open reads as its own text, not as a dead link.
+                    value[range].link = nil
+                }
             }
             inline[raw] = value
         }

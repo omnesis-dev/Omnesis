@@ -71,7 +71,6 @@ private struct DesktopAskContent: View {
     @State private var presence = UUID()
     @State private var artwork = DesktopSourceArtwork()
     @State private var navigation = AskNavigation()
-    @State private var showHistory = false
     @FocusState private var composerFocused: Bool
     @State private var scrollGeometry: DesktopChatScrollGeometry?
     @State private var scrollTarget: String? = "chat-bottom"
@@ -133,17 +132,10 @@ private struct DesktopAskContent: View {
     var body: some View {
         GeometryReader { geometry in
             let layout = DesktopChatLayout(
-                width: geometry.size.width, historyRequested: showHistory, sourcesRequested: navigation.showsSources,
+                width: geometry.size.width, sourcesRequested: navigation.showsSources,
                 cited: !engine.trailAnnotations.byDoc.isEmpty || !engine.recordCitations.isEmpty
             )
             HStack(spacing: 0) {
-                if layout.showsHistory {
-                    AskConversationList(context: context, open: { id in
-                        if id != chat.conversationId { chat.requestOpen(id, in: context) }
-                    }, startNew: startConversation)
-                        .frame(width: DesktopChatLayout.historyWidth).frame(maxHeight: .infinity)
-                    Rectangle().fill(DesktopTheme.border).frame(width: DesktopChatLayout.separatorWidth)
-                }
                 reading.frame(width: layout.readingWidth).frame(maxHeight: .infinity)
                     .clipped().opacity(layout.showsReading ? 1 : 0)
                     .accessibilityHidden(!layout.showsReading).allowsHitTesting(layout.showsReading).disabled(!layout.showsReading)
@@ -165,14 +157,6 @@ private struct DesktopAskContent: View {
                             .accessibilityIdentifier("chat-evidence").help("Read the documents this conversation cites")
                             .disabled(chat.opening)
                     }
-                    Button("Conversation history", systemImage: "clock") {
-                        if navigation.showsSources, !layout.showsHistory {
-                            navigation.showsSources = false
-                            showHistory = true
-                        } else { showHistory.toggle() }
-                    }
-                    .accessibilityIdentifier("chat-history")
-                    .help(layout.showsHistory ? "Hide conversation history" : "Show conversation history")
                     Button("New conversation", systemImage: "square.and.pencil") { startConversation() }
                         .accessibilityIdentifier("chat-new").help("New conversation")
                 }
@@ -259,7 +243,6 @@ private struct DesktopAskContent: View {
     private var reading: some View {
         VStack(spacing: 0) {
             if chat.hasTranscript || chat.opening && engine.transcriptLoading {
-                if let model = chat.model, model.configured, model.available { AskModelHeader(model: model) }
                 transcript
             } else {
                 Spacer(minLength: DesktopDesignTokens.Space.regular)
@@ -270,8 +253,16 @@ private struct DesktopAskContent: View {
             AskComposer(context: context, focus: $composerFocused, placeholder: placeholder)
                 .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth)
                 .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
-                .padding(.bottom, chat.hasTranscript ? DesktopDesignTokens.Space.section : 0)
-            if !chat.hasTranscript { Spacer(minLength: DesktopDesignTokens.Space.wide) }
+            if chat.hasTranscript {
+                // The stored answers do not say which model wrote each one, so the line names only who answers next.
+                Group {
+                    if let model = chat.model, model.configured, model.available { AskModelHeader(model: model, next: true) }
+                }
+                .padding(.top, DesktopDesignTokens.Space.small)
+                .padding(.bottom, DesktopDesignTokens.Space.regular)
+            } else {
+                Spacer(minLength: DesktopDesignTokens.Space.wide)
+            }
         }
     }
 
@@ -498,6 +489,16 @@ struct AskModelHeader: View {
     @Environment(\.colorScheme) private var colorScheme
     let model: ModelDisplay
     var centered = false
+    /// Under a conversation, the line names who answers the next question; earlier answers may be someone else's.
+    var next = false
+
+    /// "ChatGPT · gpt-6.2-sol", or "Next answer: ChatGPT · gpt-6.2-sol" under a conversation.
+    static func line(_ model: ModelDisplay, next: Bool) -> String {
+        let provider = DesktopAIProviderCatalog.plainProviderName(model.providerLabel)
+        let name = DesktopAIProviderCatalog.plainModelName(model.modelName)
+        let who = provider.isEmpty ? name : "\(provider) · \(name)"
+        return next ? "Next answer: \(who)" : who
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -507,7 +508,7 @@ struct AskModelHeader: View {
             } else {
                 Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold))
             }
-            Text(model.providerLabel.isEmpty ? model.modelName : "\(model.providerLabel) · \(model.modelName)").lineLimit(1)
+            Text(Self.line(model, next: next)).lineLimit(1)
             if model.confidential {
                 Image(systemName: "lock.shield").font(.system(size: 10, weight: .semibold))
                     .help("Your questions reach this model only encrypted, inside verified secure hardware.")
@@ -516,7 +517,6 @@ struct AskModelHeader: View {
         }
         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)
         .frame(maxWidth: centered ? nil : .infinity, alignment: .center)
-        .padding(.top, centered ? 0 : DesktopDesignTokens.Space.small)
         .accessibilityElement(children: .combine).accessibilityIdentifier("chat-model")
     }
 }

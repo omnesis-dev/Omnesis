@@ -145,7 +145,7 @@ struct DesktopSourcesView: View {
             Text("Omnesis stops collecting it and deletes what it collected. Your original accounts and files are not touched.")
         }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
-            navigator?.path.removeAll()
+            if navigator?.path.isEmpty == false { navigator?.path.removeAll() }
             opened = nil
             repairing = nil
             showAdd = false

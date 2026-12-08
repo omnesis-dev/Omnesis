@@ -110,6 +110,9 @@ struct DesktopLibraryStack<Root: View>: View {
         }
         .environment(\.desktopLibraryNavigator, navigator)
         .onChange(of: place) {
+            // Writing the path when nothing is pushed would still count as a change to it, and the stack would
+            // answer in the same frame as the sidebar.
+            guard !navigator.path.isEmpty else { return }
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) { navigator.path.removeAll() }

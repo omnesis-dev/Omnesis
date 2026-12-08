@@ -117,41 +117,23 @@ struct DesktopRootView: View {
     }
 
     private var libraryNavigation: some View {
-        @Bindable var store = store
-        return NavigationSplitView(columnVisibility: $columns) {
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                HStack(spacing: DesktopDesignTokens.Space.small) {
-                    DesktopBrandMark(size: 24)
-                    Text("Omnesis").font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                        .accessibilityIdentifier("library-brand-title")
-                    Spacer()
-                }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.top, DesktopDesignTokens.Space.regular)
-                List(selection: $store.destination) {
-                    ForEach(DesktopStore.Destination.allCases.filter { $0 != .settings }) { item in sidebarRow(item) }
-                    Section { sidebarRow(.settings) }
-                }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                sidebarStatus
-            }.frame(maxHeight: .infinity)
+        NavigationSplitView(columnVisibility: $columns) {
+            DesktopSidebar()
                 .navigationSplitViewColumnWidth(min: 180, ideal: 216, max: 276)
                 .background(DesktopTheme.sidebar)
         } detail: {
             DesktopLibraryStack(place: store.destination ?? .ask) {
                 VStack(spacing: 0) {
-                    prerequisiteBanners
-                    DesktopApprovalStrip()
-                    failureBanner
-                    switch store.destination ?? .ask {
-                    case .ask: DesktopAskView()
-                    case .search: DesktopSearchView(context: store.apiContext).id(store.apiContextEpoch)
-                    case .sources: DesktopSourcesView(context: store.apiContext).id(store.apiContextEpoch)
-                    case .devices: DesktopDevicesView()
-                    case .assistants: DesktopAssistantsView(context: store.apiContext).id(store.apiContextEpoch)
-                    case .people: DesktopPeopleView()
-                    case .notes: DesktopNotesView()
-                    case .audit: DesktopAuditView()
-                    case .setup: DesktopSetupChecklist()
-                    case .settings: DesktopSettingsView()
+                    // The strips have a row of their own above the page, so no column of a page ever starts or
+                    // scrolls under them.
+                    VStack(spacing: 0) {
+                        prerequisiteBanners
+                        DesktopApprovalStrip()
+                        failureBanner
                     }
+                    .padding(.bottom, showsStrips ? DesktopDesignTokens.Space.medium : 0)
+                    .zIndex(1)
+                    page.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(DesktopTheme.canvas)
                     .modifier(DesktopRootPages())
@@ -163,37 +145,28 @@ struct DesktopRootView: View {
         }.navigationSplitViewStyle(.balanced).navigationTitle("Omnesis")
     }
 
-    private func sidebarRow(_ item: DesktopStore.Destination) -> some View {
-        DesktopSidebarLabel(title: item.rawValue, symbol: item.symbol)
-            .badge(item == .assistants ? store.approvals.assistantCount : item == .devices ? store.approvals.deviceCount : 0)
-            .frame(minHeight: 34).tag(item)
-            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-            .listRowSeparator(.hidden)
+    /// Whether any strip shows above the page.
+    private var showsStrips: Bool {
+        guard store.state.canOpenLibrary else { return false }
+        let destination = store.destination ?? .ask
+        let setup = destination != .setup && (store.requiredSetupNeedsAction && !store.requiredSetupReady || !accessIssues.isEmpty)
+        return setup || store.failure != nil || store.approvals.waiting.contains { $0.kind.destination != destination }
     }
 
-    /// The library's state as a coloured dot and two or three words; when something needs the person
-    /// it opens Setup.
-    private var sidebarStatus: some View {
-        let status = DesktopLibraryStatus.of(store)
-        return Button { if status.needsPerson { store.destination = .setup } } label: {
-            HStack(spacing: DesktopDesignTokens.Space.small) {
-                Circle().fill(status.kind.color).frame(width: 8, height: 8).accessibilityHidden(true)
-                Text(status.label).font(DesktopDesignTokens.Typography.metadata.weight(.medium))
-                    .foregroundStyle(status.needsPerson ? DesktopTheme.ink : DesktopTheme.secondary)
-                Spacer(minLength: 0)
-                if status.needsPerson {
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(DesktopTheme.decorative).accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, DesktopDesignTokens.Space.small)
-            .contentShape(Rectangle())
+    /// The page of the place in front; a missing place shows Ask.
+    @ViewBuilder private var page: some View {
+        switch store.destination ?? .ask {
+        case .ask: DesktopAskView()
+        case .search: DesktopSearchView(context: store.apiContext).id(store.apiContextEpoch)
+        case .sources: DesktopSourcesView(context: store.apiContext).id(store.apiContextEpoch)
+        case .devices: DesktopDevicesView()
+        case .assistants: DesktopAssistantsView(context: store.apiContext).id(store.apiContextEpoch)
+        case .people: DesktopPeopleView()
+        case .notes: DesktopNotesView()
+        case .audit: DesktopAuditView()
+        case .setup: DesktopSetupChecklist()
+        case .settings: DesktopSettingsView()
         }
-        .buttonStyle(.plain)
-        .allowsHitTesting(status.needsPerson)
-        .padding(.horizontal, DesktopDesignTokens.Space.xSmall).padding(.bottom, DesktopDesignTokens.Space.small)
-        .accessibilityLabel(Text("Status: \(status.label)"))
-        .accessibilityIdentifier("sidebar-status")
     }
 
     /// A failure once the library is open: one plain sentence and OK. The raw text goes to the log.

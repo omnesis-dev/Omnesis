@@ -308,16 +308,23 @@ enum DesktopAIProviderCatalog {
         return overview.inference.backends.first { $0.value.type == "http" && $0.value.preset == preset.id }?.key
     }
 
-    /// "Google AI (Gemini)" reads as "Google AI"; a name without a parenthesis is unchanged.
+    /// "Google AI (Gemini)" reads as "Google AI"; a name without a parenthesis is unchanged. The service a
+    /// ChatGPT plan answers through is "ChatGPT" to the person, who signed in with ChatGPT and never chose the
+    /// program the library runs for it.
     static func plainProviderName(_ name: String) -> String {
-        guard let open = name.firstIndex(of: "(") else { return name }
-        let base = name[..<open].trimmingCharacters(in: .whitespaces)
-        return base.isEmpty ? name : base
+        let base = withoutQualifier(name)
+        return base.lowercased().hasPrefix("codex") ? "ChatGPT" : base
     }
 
     /// "Claude Sonnet 4.6 (Anthropic API)" reads as "Claude Sonnet 4.6".
     static func plainModelName(_ name: String) -> String {
-        plainProviderName(name)
+        withoutQualifier(name)
+    }
+
+    private static func withoutQualifier(_ name: String) -> String {
+        guard let open = name.firstIndex(of: "(") else { return name }
+        let base = name[..<open].trimmingCharacters(in: .whitespaces)
+        return base.isEmpty ? name : base
     }
 
     /// Chat models a connected backend offers, the preset's suggestions first.

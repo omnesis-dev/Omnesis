@@ -42,6 +42,7 @@ struct DesktopChatSourcesView: View {
                         .padding(DesktopDesignTokens.Space.regular)
                 } else {
                     AskTimeline(events: events, annotations: engine.trailAnnotations, accent: accent, open: open)
+                        .padding(.top, close == nil ? DesktopDesignTokens.Space.regular : 0)
                         .padding(.leading, DesktopDesignTokens.Space.small)
                         .padding(.trailing, DesktopDesignTokens.Space.regular)
                         .padding(.bottom, DesktopDesignTokens.Space.regular)
