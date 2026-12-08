@@ -20,7 +20,7 @@ import Foundation
 /// conversation or workflow the caller named. A key from a newer gateway
 /// than this client shows verbatim rather than guessing a friendlier label,
 /// mirroring the portal.
-func directAuditSessionLabel(_ session: DirectAuditSessionSummary) -> String {
+public func directAuditSessionLabel(_ session: DirectAuditSessionSummary) -> String {
     guard let key = session.explicitKey else { return "Grouped by activity" }
     let parts = key.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
     guard parts.count == 2, !parts[0].isEmpty else { return key }
@@ -34,18 +34,18 @@ func directAuditSessionLabel(_ session: DirectAuditSessionSummary) -> String {
 
 /// The agent the session belongs to: the operator-approved principal name,
 /// or "External agent" when the principal row is gone.
-func directAuditAgentName(_ session: DirectAuditSessionSummary) -> String {
+public func directAuditAgentName(_ session: DirectAuditSessionSummary) -> String {
     let name = session.principalName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     return name.isEmpty ? "External agent" : name
 }
 
 /// Whether the session carries the heuristic marker: no caller grouping key
 /// was sent, so calls were grouped while idle gaps stayed under an hour.
-func directAuditSessionIsHeuristic(_ session: DirectAuditSessionSummary) -> Bool {
+public func directAuditSessionIsHeuristic(_ session: DirectAuditSessionSummary) -> Bool {
     session.explicitKey == nil
 }
 
-func directAuditCallCountLabel(_ eventCount: Int) -> String {
+public func directAuditCallCountLabel(_ eventCount: Int) -> String {
     eventCount == 1 ? "1 call" : "\(eventCount) calls"
 }
 
@@ -55,15 +55,15 @@ func directAuditCallCountLabel(_ eventCount: Int) -> String {
 /// group's heading is the transcript's top date; a later group's heading
 /// interleaves before its first call. Headings reuse the feed's day wording
 /// ("Today", "Yesterday", an abbreviated weekday date, "Date unknown").
-struct DirectTranscriptDay: Equatable, Sendable {
-    let id: String
-    let heading: String
-    var events: [DirectAuditEventSummary]
+public struct DirectTranscriptDay: Equatable, Sendable {
+    public let id: String
+    public let heading: String
+    public var events: [DirectAuditEventSummary]
 }
 
 /// Group an already-oldest-first transcript by local calendar day without
 /// reordering it.
-func directTranscriptDays(_ events: [DirectAuditEventSummary], now: Int64) -> [DirectTranscriptDay] {
+public func directTranscriptDays(_ events: [DirectAuditEventSummary], now: Int64) -> [DirectTranscriptDay] {
     var indexByKey: [String: Int] = [:]
     var result: [DirectTranscriptDay] = []
     for event in events {
@@ -88,7 +88,7 @@ func directTranscriptDays(_ events: [DirectAuditEventSummary], now: Int64) -> [D
 /// keys, falling back to a debug description when the value does not survive
 /// a JSON round-trip. Shown in the raw-JSON sheet behind each card's trailing
 /// affordance — the sheet scrolls, so the text is never clipped.
-func directAuditPayloadText(_ value: JSONValue) -> String {
+public func directAuditPayloadText(_ value: JSONValue) -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     guard let data = try? encoder.encode(value),
@@ -102,7 +102,7 @@ func directAuditPayloadText(_ value: JSONValue) -> String {
 /// Whether the record carries a result: refused/failed calls record no result
 /// (undefined on the wire), and read like the portal's "No result recorded."
 /// rather than rendering an empty card.
-func directRecordHasResult(_ record: JSONValue) -> Bool {
+public func directRecordHasResult(_ record: JSONValue) -> Bool {
     guard case .object(let fields) = record else { return false }
     guard let result = fields["result"] else { return false }
     return result != .null
@@ -110,7 +110,7 @@ func directRecordHasResult(_ record: JSONValue) -> Bool {
 
 /// Whether the fetched payload is a truncation sentinel rather than the call's
 /// args/result record.
-func directAuditPayloadIsTruncatedSentinel(_ value: JSONValue) -> Bool {
+public func directAuditPayloadIsTruncatedSentinel(_ value: JSONValue) -> Bool {
     guard case .object(let fields) = value,
           case .bool(let truncated) = fields["truncated"]
     else { return false }
