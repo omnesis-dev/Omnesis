@@ -81,7 +81,7 @@ struct DesktopActionButton: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: DesktopDesignTokens.Space.xSmall) {
-            Button(role: role) { runner.run(action) } label: { label }
+            Button(role: role) { runner.run("", action) } label: { label }
                 .buttonStyle(DesktopButtonStyle(primary: primary))
                 .disabled(runner.isWorking())
                 .accessibilityValue(accessibilityValue)
