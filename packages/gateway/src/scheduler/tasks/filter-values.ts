@@ -28,6 +28,8 @@ export interface FilterValuesTaskOpts {
     "applyFilterValueWork" | "advanceFilterValuePasses" | "mergeFilterPostings"
   >;
   log: Logger;
+  /** Whether filter indexing is on (`access/filter-indexing.ts`); idle while it is off. */
+  active: () => boolean;
   /** Cadence while there is work. Default 200ms. */
   periodMs?: number;
   /** Cadence once nothing is left. Default 30s. */
@@ -53,6 +55,7 @@ export function createFilterValuesTask(
     isIdle: isIdleResult,
     async run() {
       return runBackfillTick(name, opts.log, async () => {
+        if (!opts.active()) return { idle: true };
         const full = await opts.ioGate.filterPostingLevelToMerge();
         if (full !== null) {
           await opts.writeGate.mergeFilterPostings(full);

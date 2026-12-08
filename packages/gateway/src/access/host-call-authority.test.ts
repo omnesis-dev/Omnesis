@@ -3,6 +3,7 @@
 
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLabFlag } from "../lab/store.js";
 
 import { runSchemaSetup } from "../data/schema.js";
 import { commitPrivacyPolicy } from "../privacy/policy-history.js";
@@ -235,6 +236,7 @@ describe("HostCallAuthorizer", () => {
     db = new Database(":memory:") as unknown as Db;
     db.pragma("foreign_keys = ON");
     runSchemaSetup(db);
+    setLabFlag(db, "sourceFilters", true);
     commitPrivacyPolicy(db, {
       policy: "# Test policy\n\nAllow fictional summaries.\n",
       digest: "a".repeat(64),

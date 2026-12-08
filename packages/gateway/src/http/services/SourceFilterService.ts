@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { createLogger, experimentalEnabled, readTypedFilterIdentifier } from "@omnesis/core";
+import { createLogger, readTypedFilterIdentifier } from "@omnesis/core";
 import { accountResyncText } from "../../access/filter-wording.js";
 import { runWithPriority } from "../../priority.js";
 import { BadRequestError, NotFoundError, ServiceUnavailableError } from "../errors.js";
@@ -203,13 +203,15 @@ export class SourceFilterService {
 
   constructor(
     private readonly reads: Partial<SourceFilterReads> | undefined,
+    /** Whether the owner has turned on source filter editing (Omnesis Lab). */
+    private readonly authoringEnabled: () => boolean,
     private readonly canInspectSavedSource: (sourceId: string) => boolean = () => false,
     /** The source's own word for what an account holds ("emails"), when known. */
     private readonly contentNoun: (sourceId: string) => string | undefined = () => undefined,
   ) {}
 
   private assertEditable(sourceId: string): void {
-    if (!experimentalEnabled() && !this.canInspectSavedSource(sourceId))
+    if (!this.authoringEnabled() && !this.canInspectSavedSource(sourceId))
       throw new NotFoundError("Source filter editing is not enabled.");
   }
 
@@ -339,9 +341,10 @@ export class SourceFilterService {
     if (!view) throw new NotFoundError("Document not found.");
     const { sourceId, ...details } = view;
     // Without filter editing, a document has no filter details to show
-    // unless its account already carries a saved filter.
-    if (!experimentalEnabled() && !this.canInspectSavedSource(sourceId))
-      return { ...details, fields: [] };
+    // unless its account already carries a saved filter; the clients then
+    // offer no "Who can read this" page for it.
+    if (!this.authoringEnabled() && !this.canInspectSavedSource(sourceId))
+      throw new NotFoundError("Source filter editing is not enabled.");
     return details;
   }
 

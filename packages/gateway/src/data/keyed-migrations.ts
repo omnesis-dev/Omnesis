@@ -23,7 +23,19 @@
  */
 
 import { createHash } from "node:crypto";
-import { addRealtimeCallingLabFeature } from "../lab/store.js";
+import {
+  addRealtimeCallingLabFeature,
+  addSourceFiltersLabFeature,
+  initializeLabFlags,
+} from "../lab/store.js";
+import { createScopePolicyStore } from "../access/scope-policy-store.js";
+import {
+  createDocumentFilterValueTables,
+  createFilterValueQueueTriggers,
+} from "../access/filter-values.js";
+import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
+import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
+import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
 import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
 import { addWatchApprovalNotificationReadiness } from "./migration-watch-approval-notifications.js";
 import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
@@ -36,9 +48,6 @@ import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
 import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
 import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
-import { createScopePolicyStore } from "../access/scope-policy-store.js";
-import { createDocumentFilterValueTables } from "../access/filter-values.js";
-import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
 import { addSourceVersionDeclarations } from "./migration-source-version-declarations.js";
 import { addSourceFilterLists } from "./migration-source-filter-lists.js";
 import { addSourceVersion } from "./migration-source-version.js";
@@ -302,6 +311,29 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "keep the filter details of every record as indexed rows",
     invalidatesSourceCursors: false,
     up: createDocumentFilterValueTables,
+  },
+  {
+    // Source filters become a Lab opt-in, and the work that keeps what they
+    // read runs only while it is on or a filter is saved. The triggers on the
+    // access tables come with the first saved filter instead of here. A database that
+    // already holds a saved filter keeps the editor it was saved with.
+    key: "2026-12-08-source-filters-lab",
+    description: "add the explicit source filters Lab opt-in and gate filter indexing on it",
+    invalidatesSourceCursors: false,
+    up(db) {
+      addSourceFiltersLabFeature(db);
+      createSourceFilterIndexingTable(db);
+      createFilterValueQueueTriggers(db, "replace");
+      removeUnusedLegacyScopeFloor(db);
+      const saved =
+        db
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'access_scope_policy_sources'",
+          )
+          .get() !== undefined &&
+        db.prepare("SELECT 1 FROM access_scope_policy_sources LIMIT 1").get() !== undefined;
+      if (saved) initializeLabFlags(db, { sourceFilters: true });
+    },
   },
 ];
 

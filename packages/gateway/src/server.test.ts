@@ -57,6 +57,7 @@ import {
 import { initializeOrAssertSourceMemberConfigContract } from "./data/repositories/SourceMemberConfigContractRepository.js";
 import { createSession, createToken, lookupToken } from "./data/repositories/TokenRepository.js";
 import { upsertSourceDocumentProfiles } from "./data/repositories/SourceDocumentProfileRepository.js";
+import { startFilterIndexing } from "./access/filter-test-utils.js";
 import { directWriteGate, type WriteGate } from "./write-gate.js";
 import { DEFAULT_SEARCH_PARAMS, DEFAULT_SEARCH_BOOSTS } from "./search/search-config.js";
 import type { IComputeScheduler } from "./http/services/ports.js";
@@ -1014,7 +1015,6 @@ describe("auth middleware", () => {
       cursor: null,
       lastSyncedAt: null,
       wipeEpoch: 0,
-      filterListDigests: {},
     });
   });
 
@@ -5252,7 +5252,6 @@ describe("sync state endpoints", () => {
       cursor: null,
       lastSyncedAt: null,
       wipeEpoch: 0,
-      filterListDigests: {},
     });
   });
 
@@ -8078,7 +8077,6 @@ describe("POST /documents/delete-all/source/:sourceId", () => {
       cursor: null,
       lastSyncedAt: null,
       wipeEpoch: 1,
-      filterListDigests: {},
     });
 
     // Other sources' cursors must be untouched.
@@ -12868,7 +12866,13 @@ describe("filter lists on a sync page", () => {
       )
       .all(SOURCE);
 
+  test("a gateway without filter indexing sends no digests, so collectors read no lists", async () => {
+    db.prepare("UPDATE source_filter_indexing SET active = 0").run();
+    expect(await digests()).toBeUndefined();
+  });
+
   beforeEach(() => {
+    startFilterIndexing(db);
     upsertSourceDocumentProfiles(
       db,
       [

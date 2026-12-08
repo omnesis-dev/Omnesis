@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { markWatchApprovalNotificationReady } from "../push/watch-approval-delivery.js";
 import {
   type SyncIssue,
   type SyncIssueAssessment,
@@ -22,6 +21,7 @@ import {
   type MultiDeviceMode,
   type SyncRemediation,
 } from "@omnesis/types";
+import { markWatchApprovalNotificationReady } from "../push/watch-approval-delivery.js";
 import {
   membershipInventoryContext,
   pruneMembershipInventories,
@@ -42,6 +42,7 @@ import {
   type FailStorageTrimJob,
 } from "../storage/trim-job-store.js";
 import { initializeLabFlags, setLabFlag, type LabFeatureId, type LabFlags } from "../lab/store.js";
+import { reconcileSourceFilterIndexing } from "../access/filter-indexing.js";
 
 import {
   reserveNoteHandoff,
@@ -1906,8 +1907,16 @@ export const writerHandlers = {
   ): { openedEpisode: boolean } => recordAgentMessage(db, conversationId, now),
   "conversationReadState.forget": (db: Db, conversationIds: readonly string[]): void =>
     forgetConversationReadState(db, conversationIds),
-  "lab.initialize": (db: Db, flags: Partial<LabFlags>) => initializeLabFlags(db, flags),
-  "lab.set": (db: Db, id: LabFeatureId, enabled: boolean) => setLabFlag(db, id, enabled),
+  // Each Lab write, including the one every startup makes, also brings filter
+  // indexing in line with the effective opt-in and the saved filters.
+  "lab.initialize": (db: Db, flags: Partial<LabFlags>) => {
+    initializeLabFlags(db, flags);
+    reconcileSourceFilterIndexing(db);
+  },
+  "lab.set": (db: Db, id: LabFeatureId, enabled: boolean) => {
+    setLabFlag(db, id, enabled);
+    reconcileSourceFilterIndexing(db);
+  },
   "devAnnotations.create": (db: Db, input: CreateDevAnnotationInput, now: number) =>
     createDevAnnotation(db, input, now),
   "devAnnotations.resolve": (db: Db, id: string, now: number, resolvedNote?: string | null) =>

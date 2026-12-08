@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { labFeatureEnabled } from "../lab/store.js";
 import { withScopePolicyMutation } from "./scope-storage-floor.js";
 import {
   ScopePolicyEditError,
@@ -399,6 +400,7 @@ function applyLevelRules(
   const sourceExists = db.prepare<[string], { present: number }>(
     "SELECT 1 AS present FROM sources WHERE id = ?",
   );
+  const authoringEnabled = labFeatureEnabled(db, "sourceFilters");
   try {
     assertScopeEditRevisions(previous, rules, expectedFilterRevisions);
     rules = rules.map((rule) => {
@@ -407,6 +409,7 @@ function applyLevelRules(
         rule,
         level.id,
         (sourceId) => !!sourceExists.get(sourceId),
+        authoringEnabled,
       );
       const {
         filterRevision: _suppliedRevision,

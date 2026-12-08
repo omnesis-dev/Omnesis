@@ -96,7 +96,36 @@ export function createFilterCopyTables(indexDb: Db): void {
       identifier_value TEXT NOT NULL,
       PRIMARY KEY (source_id, field, device_id, generation, item_id, identifier_type, identifier_value)
     ) WITHOUT ROWID;
+    -- The corpus's filter-indexing generation this copy was started under.
+    CREATE TABLE IF NOT EXISTS index_filter_generation (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      generation INTEGER NOT NULL
+    );
   `);
+}
+
+/**
+ * Start the copy over when the corpus's filter indexing has turned on since
+ * the copy was last kept (`access/filter-indexing.ts`): documents indexed
+ * while it was off have no row, so every source's rows are rewritten. Until
+ * a source's pass finishes, the check hides the rows it has not reached.
+ */
+export function startFilterCopyGeneration(indexDb: Db, generation: number): void {
+  const current = indexDb
+    .prepare<[], { generation: number }>(
+      "SELECT generation FROM index_filter_generation WHERE id = 1",
+    )
+    .get()?.generation;
+  if (current === generation) return;
+  indexDb.transaction(() => {
+    indexDb.prepare("DELETE FROM index_filter_sources").run();
+    indexDb
+      .prepare(
+        `INSERT INTO index_filter_generation (id, generation) VALUES (1, ?)
+         ON CONFLICT(id) DO UPDATE SET generation = excluded.generation`,
+      )
+      .run(generation);
+  })();
 }
 
 /** Tables of the index database this module owns; all are rebuilt from the corpus. */
@@ -106,6 +135,7 @@ export const FILTER_COPY_TABLES = [
   "index_filter_lists",
   "index_filter_items",
   "index_filter_item_members",
+  "index_filter_generation",
 ] as const;
 
 /** What a missing parent is recorded as; no document has this id. */

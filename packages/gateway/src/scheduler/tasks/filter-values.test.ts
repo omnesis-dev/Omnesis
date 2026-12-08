@@ -31,6 +31,7 @@ function taskOver(answers: {
   const calls: string[] = [];
   const task = createFilterValuesTask({
     log,
+    active: () => true,
     batchSize: 10,
     ioGate: {
       filterPostingLevelToMerge: async () => {

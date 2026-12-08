@@ -16,6 +16,7 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
+import { startFilterIndexing } from "../../access/filter-test-utils.js";
 import { EventBus, type DocumentUpsertedEvent } from "../../events.js";
 import { EventService } from "../../http/services/EventService.js";
 import { runMigrations } from "../migrations.js";
@@ -47,6 +48,7 @@ beforeEach(() => {
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
   runMigrations(db);
+  startFilterIndexing(db);
 });
 
 afterEach(() => {
@@ -188,6 +190,18 @@ describe("a re-read that finds the document unchanged", () => {
       db.prepare("SELECT doc_count, needs_refresh, dirty_version FROM source_stats").all(),
     ).toEqual(statsBefore);
     expect(queued()).toEqual([before.a.id, before.b.id].sort());
+  });
+
+  test("keeps the stored version and queues nothing while filter indexing is off", () => {
+    db.prepare("UPDATE source_filter_indexing SET active = 0").run();
+    upsertWithCursor(db, page([note("a")], 1));
+    const before = stored("a");
+    vi.setSystemTime(T0 + HOUR);
+
+    upsertWithCursor(db, page([note("a")], 2));
+
+    expect(stored("a")).toEqual(before);
+    expect(queued()).toEqual([]);
   });
 
   test("leaves the indexer's clock with nothing new to read", () => {

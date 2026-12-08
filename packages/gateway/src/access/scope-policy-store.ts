@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { experimentalEnabled } from "@omnesis/core";
 import { isScopeQuarantined } from "./scope-quarantine.js";
 
-import { createScopeStorageFloor, withScopePolicyMutation } from "./scope-storage-floor.js";
+import {
+  createScopeStorageFloor,
+  installLegacyScopeFloor,
+  withScopePolicyMutation,
+} from "./scope-storage-floor.js";
 import { createScopePolicySourceIndex } from "./scope-policy-source-index.js";
 import { encodeStoredScopePolicies, decodeStoredScopePolicies } from "./scope-policy-encoding.js";
 import type { SourceFilter } from "@omnesis/types";
@@ -47,14 +50,6 @@ export function createScopePolicyStore(db: Db): void {
   )`);
   createScopePolicySourceIndex(db);
   createScopeStorageFloor(db);
-  db.exec(`CREATE TRIGGER IF NOT EXISTS access_scope_grant_delete
-    AFTER DELETE ON access_grants BEGIN
-      DELETE FROM access_scope_capabilities WHERE owner_kind = 'grant' AND owner_id = OLD.id;
-    END;
-    CREATE TRIGGER IF NOT EXISTS access_scope_level_delete
-    AFTER DELETE ON access_levels BEGIN
-      DELETE FROM access_scope_capabilities WHERE owner_kind = 'level' AND owner_id = OLD.id;
-    END;`);
 }
 
 export function readScopeState(
@@ -107,6 +102,7 @@ export function writeScopeState(
   state: StoredScopeState | null,
 ): void {
   withScopePolicyMutation(db, owner, id, () => {
+    if (state) installLegacyScopeFloor(db);
     db.prepare(
       "DELETE FROM access_scope_legacy_denials WHERE owner_kind=? AND owner_id=? AND capability=?",
     ).run(owner, id, capability);
@@ -187,6 +183,7 @@ export function nextScopeState(
   next: ScopeRuleState,
   levelId: string,
   sourceExists: (sourceId: string) => boolean,
+  authoringEnabled: boolean,
 ): StoredScopeState | null {
   const scopePolicies = next.scopePolicies ?? [];
   if (next.capability === "notes" && scopePolicies.length)
@@ -200,7 +197,7 @@ export function nextScopeState(
   }
   const saved = current?.scopePolicies ?? [];
   const changed = JSON.stringify(saved) !== JSON.stringify(scopePolicies);
-  if (changed && !experimentalEnabled()) {
+  if (changed && !authoringEnabled) {
     const savedPolicies = new Set(saved.map((policy) => JSON.stringify(policy)));
     const kept = new Set(scopePolicies.map((policy) => JSON.stringify(policy)));
     const narrows =
@@ -211,7 +208,7 @@ export function nextScopeState(
           !boundaryAllowsSource(next, policy.sourceId) ||
           !sourceExists(policy.sourceId),
       );
-    if (!narrows) throw new Error("Source filters require experimental mode.");
+    if (!narrows) throw new Error("Source filter editing is turned off in Omnesis Lab.");
   }
   const revision = (current?.filterRevision ?? 0) + Number(changed);
   if (!revision) return null;

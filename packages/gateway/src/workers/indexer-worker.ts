@@ -26,8 +26,13 @@ import {
   readFilterIndexQueue,
   refreshFilterCopyDeclarations,
   refreshFilterListCopy,
+  startFilterCopyGeneration,
   writeFilterCopyBatch,
 } from "../indexer/filter-copy.js";
+import {
+  sourceFilterIndexingActive,
+  sourceFilterIndexingState,
+} from "../access/filter-indexing.js";
 import { registerFilterSqlFunctions } from "../access/filter-people.js";
 import {
   DOCUMENT_PURGE_BATCH_SIZE,
@@ -155,6 +160,7 @@ const FILTER_COPY_BATCH = 500;
 function copyFilterDetails(gatewayDb: Db, indexDb: Db, documentIds: readonly string[]): void {
   if (documentIds.length === 0) return;
   try {
+    if (!sourceFilterIndexingActive(gatewayDb)) return;
     writeFilterCopyBatch(indexDb, buildFilterCopyBatch(gatewayDb, documentIds));
   } catch (error) {
     log(
@@ -174,6 +180,9 @@ function copyFilterDetails(gatewayDb: Db, indexDb: Db, documentIds: readonly str
  */
 function maintainFilterCopy(gatewayDb: Db, indexDb: Db): boolean {
   try {
+    const indexing = sourceFilterIndexingState(gatewayDb);
+    if (!indexing.active) return false;
+    startFilterCopyGeneration(indexDb, indexing.generation);
     const lists = refreshFilterListCopy({ corpusDb: gatewayDb, indexDb });
     const declared = refreshFilterCopyDeclarations({
       corpusDb: gatewayDb,

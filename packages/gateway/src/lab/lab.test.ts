@@ -7,7 +7,8 @@ import { Hono } from "hono";
 import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { mountLabRoutes } from "../http/routes/lab.js";
 import { HttpError, errorResponse } from "../http/errors.js";
-import { KEYED_MIGRATIONS, MIGRATIONS } from "../data/migrations.js";
+import { KEYED_MIGRATIONS, MIGRATIONS, runMigrations } from "../data/migrations.js";
+import { runSchemaSetup } from "../data/schema.js";
 import {
   addRecordingsLabFeature,
   createLabTable,
@@ -39,6 +40,7 @@ describe("Omnesis Lab opt-ins", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
+      sourceFilters: false,
     });
   });
   test("feature choices persist independently; restart initialization preserves explicit opt-outs", () => {
@@ -48,6 +50,7 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: true,
       realtimeCalling: false,
+      sourceFilters: false,
     });
     setLabFlag(db, "tasks", false);
     setLabFlag(db, "recordings", false);
@@ -57,6 +60,7 @@ describe("Omnesis Lab opt-ins", () => {
       watches: false,
       recordings: true,
       realtimeCalling: false,
+      sourceFilters: false,
     });
     expect(labFlags(db)).toEqual({
       brain: true,
@@ -64,6 +68,7 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: false,
       realtimeCalling: false,
+      sourceFilters: false,
     });
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     vi.stubEnv("OMNESIS_SYNTHETIC", "1");
@@ -73,6 +78,7 @@ describe("Omnesis Lab opt-ins", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
+      sourceFilters: false,
     });
     expect(labOptIns(db)).toEqual({
       brain: true,
@@ -80,6 +86,7 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: false,
       realtimeCalling: false,
+      sourceFilters: false,
     });
   });
   test.each([false, true])(
@@ -102,6 +109,7 @@ describe("Omnesis Lab opt-ins", () => {
         watches: false,
         recordings: recorded,
         realtimeCalling: false,
+        sourceFilters: false,
       });
       setLabFlag(db, "recordings", !recorded);
       expect(labOptIns(db).recordings).toBe(!recorded);
@@ -141,6 +149,7 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: true,
       realtimeCalling: false,
+      sourceFilters: false,
     });
     setLabFlag(db, "realtimeCalling", true);
     migration.up(db);
@@ -150,6 +159,7 @@ describe("Omnesis Lab opt-ins", () => {
       watches: true,
       recordings: true,
       realtimeCalling: true,
+      sourceFilters: false,
     });
   });
   test("calling migration preserves columns, other feature IDs, indexes and triggers from another migration", () => {
@@ -201,6 +211,47 @@ describe("Omnesis Lab opt-ins", () => {
       db.prepare('UPDATE lab_features SET "future note" = ? WHERE id = ?').run("", "tasks"),
     ).toThrow();
   });
+  test.each([false, true])(
+    "source filters migration admits the opt-in, on only where a filter is saved: %s",
+    (saved) => {
+      const full = new Database(":memory:");
+      try {
+        runSchemaSetup(full);
+        runMigrations(full);
+        full.exec(`DROP TABLE lab_features;
+          CREATE TABLE lab_features (
+            id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings', 'realtimeCalling')),
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+          );
+          INSERT INTO lab_features (id, enabled) VALUES ('watches', 1);`);
+        if (saved)
+          full
+            .prepare(
+              `INSERT INTO access_scope_policy_sources (owner_kind, owner_id, capability, source_id)
+               VALUES ('level', 'level-1', 'answer', 'ledger:north')`,
+            )
+            .run();
+        const migration = KEYED_MIGRATIONS.find((m) => m.key === "2026-12-08-source-filters-lab")!;
+        migration.up(full);
+        migration.up(full);
+        expect(labOptIns(full)).toMatchObject({ watches: true, sourceFilters: saved });
+        setLabFlag(full, "sourceFilters", true);
+        expect(labOptIns(full).sourceFilters).toBe(true);
+      } finally {
+        full.close();
+      }
+    },
+  );
+  test("source filters need experimental mode and their own opt-in", () => {
+    expect(labFlags(db).sourceFilters).toBe(false);
+    setLabFlag(db, "sourceFilters", true);
+    expect(labFlags(db).sourceFilters).toBe(true);
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
+    expect(labFlags(db).sourceFilters).toBe(false);
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "sourceFilters", false);
+    expect(labFlags(db).sourceFilters).toBe(false);
+  });
   test.each([false, true])("upgrade recognizes task history: %s", (history) => {
     db.exec("CREATE TABLE open_loops (id TEXT); CREATE TABLE open_loop_ledger (id TEXT)");
     if (history) db.exec("INSERT INTO open_loop_ledger VALUES ('deleted-task-history')");
@@ -221,6 +272,7 @@ describe("Omnesis Lab opt-ins", () => {
       ["watches", false],
       ["recordings", false],
       ["realtimeCalling", false],
+      ["sourceFilters", false],
     ]);
     for (const feature of state.features) {
       expect(feature.description.length).toBeGreaterThan(30);
@@ -283,6 +335,7 @@ describe("Lab HTTP boundary", () => {
         watches: false,
         recordings: false,
         realtimeCalling: enabled,
+        sourceFilters: false,
       });
     }
   });
@@ -320,6 +373,7 @@ describe("Lab HTTP boundary", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
+      sourceFilters: false,
     });
   });
   test("experimental env gates the complete surface, including previously saved choices", async () => {

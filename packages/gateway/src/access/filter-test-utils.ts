@@ -39,11 +39,14 @@ export interface FilterFixture {
  * whose metadata is not JSON; without them the tests can hold one, to prove
  * the check does not depend on that refusal.
  */
-export function openFilterFixture(options: { unreadableMetadata?: boolean } = {}): FilterFixture {
+export function openFilterFixture(
+  options: { unreadableMetadata?: boolean; filterIndexing?: boolean } = {},
+): FilterFixture {
   const db = new Database(":memory:") as unknown as Db;
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
   runMigrations(db);
+  if (options.filterIndexing !== false) startFilterIndexing(db);
   if (options.unreadableMetadata) {
     const readers = db
       .prepare<[], { type: string; name: string }>(
@@ -65,6 +68,18 @@ export function openFilterFixture(options: { unreadableMetadata?: boolean } = {}
       indexDb.close();
     },
   };
+}
+
+/**
+ * Turn filter indexing on as the Lab opt-in does (`filter-indexing.ts`),
+ * without depending on the experimental environment.
+ */
+export function startFilterIndexing(db: Db): void {
+  db.prepare(
+    `INSERT INTO source_filter_indexing (id, active, generation) VALUES (1, 1, 1)
+     ON CONFLICT(id) DO UPDATE SET active = 1, generation = generation + 1`,
+  ).run();
+  db.prepare("DELETE FROM document_filter_value_sources").run();
 }
 
 export const LABEL_NOUN = { one: "label", many: "labels" };

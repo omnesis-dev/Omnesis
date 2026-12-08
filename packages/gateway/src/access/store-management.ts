@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { experimentalEnabled } from "@omnesis/core";
 import { DEFAULT_PRIVACY_POLICY_FAMILY_ID } from "@omnesis/types/privacy";
+import { labFeatureEnabled } from "../lab/store.js";
 import { privacyPolicyDeletionBlockedReason } from "../privacy/policy-history.js";
 import { filterFieldsFor } from "./filter-fields.js";
 
@@ -354,7 +354,7 @@ export function listAccessOverview(
     .all()
     .map(credentialFromRow);
   const levels = listAccessLevels(db, now);
-  const filtersEnabled = experimentalEnabled();
+  const filtersEnabled = labFeatureEnabled(db, "sourceFilters");
   const includeFilters =
     filtersEnabled ||
     levels.some((level) => level.rules.some((rule) => rule.scopePolicies?.length)) ||

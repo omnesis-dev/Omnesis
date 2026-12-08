@@ -42,6 +42,7 @@ import { extractPeopleFromMetadata, type DocumentProjection } from "../document-
 import { documentsMetadataCodec, type DocumentsMetadata } from "../json-columns.js";
 import { applyDeclaredEdges } from "../../domain/EdgeDeclarationWriter.js";
 import { writeDocumentFilterValues, type FilterValueDocument } from "../../access/filter-values.js";
+import { sourceFilterIndexingActive } from "../../access/filter-indexing.js";
 import { reviewBrainArtifactsForDeletedDocs } from "../../brain/source-deletion-review.js";
 import { recordDocumentDeletions } from "../document-deletions.js";
 import { sourcePrefixPredicate } from "../source-addressing.js";
@@ -565,6 +566,10 @@ export function upsertDocuments(
     const inventorySources = new Set<string>();
     // What this transaction stored, as its filter rows are cut from it.
     const filterRecords: FilterValueDocument[] = [];
+    // A re-read record keeps the version it was stored at unless filter
+    // indexing is on: only filters read it, and turning indexing on cuts
+    // every record again.
+    const stampVersions = sourceFilterIndexingActive(db);
     for (const doc of docs) {
       if (documentTemporalProjection && doc.sourceId !== documentTemporalProjection.sourceId) {
         throw new Error(
@@ -638,7 +643,7 @@ export function upsertDocuments(
           continue;
         }
       }
-      if (stored === undefined && sourceVersion > 0) {
+      if (stampVersions && stored === undefined && sourceVersion > 0) {
         const stamped = stampVersionStmt.get(
           sourceVersion,
           doc.providerId,

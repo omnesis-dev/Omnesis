@@ -83,6 +83,11 @@ import { sourceTypeOf } from "@omnesis/types";
 import { filterFieldsFor, type SourceFilterFields } from "./filter-fields.js";
 import { filterPeopleSpec, projectFilterPeople, type FilterPeopleSpec } from "./filter-people.js";
 import { filterDeclarationDigest, filterFieldJsonPath } from "./filter-sql.js";
+import {
+  createSourceFilterIndexingTable,
+  SOURCE_FILTER_INDEXING_ACTIVE_SQL,
+  sourceFilterIndexingActive,
+} from "./filter-indexing.js";
 import type { Db } from "../data/types.js";
 
 /** Field name of an attachment's row naming the record it was attached to. */
@@ -140,16 +145,13 @@ export const FILTER_VALUE_TABLES = [
 ] as const;
 
 export function createDocumentFilterValueTables(db: Db): void {
+  createSourceFilterIndexingTable(db);
   // Every trigger below names `documents.source_version`; on an upgrade that
   // predates it, the migration that adds the column creates them later.
   const hasVersion = (db.pragma("table_info(documents)") as { name: string }[]).some(
     (row) => row.name === "source_version",
   );
   if (!hasVersion) return;
-  const queue = (id: string, source: string) =>
-    `INSERT INTO document_filter_value_queue (document_id, source_id, revision)
-       VALUES (${id}, ${source}, 1)
-       ON CONFLICT(document_id) DO UPDATE SET source_id = excluded.source_id, revision = revision + 1;`;
   // The attachments waiting on a record of this key.
   const queueAttachments = (row: "OLD" | "NEW") =>
     `INSERT INTO document_filter_value_queue (document_id, source_id, revision)
@@ -267,18 +269,6 @@ export function createDocumentFilterValueTables(db: Db): void {
     BEGIN${countRemove}${countAdd}
     END;
 
-    CREATE TRIGGER IF NOT EXISTS document_filter_values_document_insert
-      AFTER INSERT ON documents BEGIN
-      ${queue("NEW.id", "NEW.source_id")}
-    END;
-    CREATE TRIGGER IF NOT EXISTS document_filter_values_document_update
-      AFTER UPDATE OF metadata, source_version, source_id, stream_id, external_id, provider_id ON documents
-      WHEN OLD.metadata IS NOT NEW.metadata OR OLD.source_version IS NOT NEW.source_version
-        OR OLD.source_id IS NOT NEW.source_id OR OLD.stream_id IS NOT NEW.stream_id
-        OR OLD.external_id IS NOT NEW.external_id OR OLD.provider_id IS NOT NEW.provider_id
-    BEGIN
-      ${queue("NEW.id", "NEW.source_id")}
-    END;
     -- A record that changed account or stream leaves its rows behind at once,
     -- and the attachments that named it by its old key are cut again.
     CREATE TRIGGER IF NOT EXISTS document_filter_values_document_rekey
@@ -292,6 +282,40 @@ export function createDocumentFilterValueTables(db: Db): void {
       AFTER DELETE ON documents BEGIN${forget("OLD")}
       DELETE FROM document_filter_value_queue WHERE document_id = OLD.id;
       ${queueAttachments("OLD")}
+    END;
+  `);
+  createFilterValueQueueTriggers(db, "IF NOT EXISTS");
+}
+
+/**
+ * The triggers that queue a written record for its filter rows. They fire
+ * only while filter indexing is on (`filter-indexing.ts`); a record written
+ * while it is off is cut by the pass that starts when it turns on. Removing a
+ * record's rows on delete and re-key stays unconditional, so rows are never
+ * left behind under a rowid another record may take.
+ */
+export function createFilterValueQueueTriggers(db: Db, mode: "IF NOT EXISTS" | "replace"): void {
+  const ifNotExists = mode === "IF NOT EXISTS" ? "IF NOT EXISTS " : "";
+  if (mode === "replace") {
+    db.exec(`DROP TRIGGER IF EXISTS document_filter_values_document_insert;
+             DROP TRIGGER IF EXISTS document_filter_values_document_update;`);
+  }
+  const queue = `INSERT INTO document_filter_value_queue (document_id, source_id, revision)
+       VALUES (NEW.id, NEW.source_id, 1)
+       ON CONFLICT(document_id) DO UPDATE SET source_id = excluded.source_id, revision = revision + 1;`;
+  db.exec(`
+    CREATE TRIGGER ${ifNotExists}document_filter_values_document_insert
+      AFTER INSERT ON documents WHEN ${SOURCE_FILTER_INDEXING_ACTIVE_SQL} BEGIN
+      ${queue}
+    END;
+    CREATE TRIGGER ${ifNotExists}document_filter_values_document_update
+      AFTER UPDATE OF metadata, source_version, source_id, stream_id, external_id, provider_id ON documents
+      WHEN (OLD.metadata IS NOT NEW.metadata OR OLD.source_version IS NOT NEW.source_version
+        OR OLD.source_id IS NOT NEW.source_id OR OLD.stream_id IS NOT NEW.stream_id
+        OR OLD.external_id IS NOT NEW.external_id OR OLD.provider_id IS NOT NEW.provider_id)
+        AND ${SOURCE_FILTER_INDEXING_ACTIVE_SQL}
+    BEGIN
+      ${queue}
     END;
   `);
 }
@@ -879,7 +903,7 @@ function asDocument(row: StoredRecord): FilterValueDocument {
  * record: its stored version and metadata.
  */
 export function writeDocumentFilterValues(db: Db, documents: readonly FilterValueDocument[]): void {
-  if (documents.length === 0) return;
+  if (documents.length === 0 || !sourceFilterIndexingActive(db)) return;
   db.transaction(() => {
     const writer = new RowWriter(db);
     const cuts = documents.map((document) => ({

@@ -7,7 +7,7 @@ import {
   pruneMembershipInventories,
   type InventoryScope,
 } from "./data/repositories/MembershipInventoryRepository.js";
-import type { MembershipInventoryContext } from "@omnesis/source-sdk";
+import type { MembershipInventoryContext, AccountDescriptor, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
 import type { AbsenceImportWindow } from "./absence/import-window.js";
 import {
   reconcileStorageRetentionBindings,
@@ -34,6 +34,7 @@ import {
   type FailStorageTrimJob,
 } from "./storage/trim-job-store.js";
 import { initializeLabFlags, setLabFlag, type LabFeatureId, type LabFlags } from "./lab/store.js";
+import { reconcileSourceFilterIndexing } from "./access/filter-indexing.js";
 
 import {
   reserveNoteHandoff,
@@ -2745,7 +2746,6 @@ import type {
 } from "./brain/storage/types.js";
 import type { StoredHistoryCleanupJob } from "./storage/history-cleanup-types.js";
 import type { KnowledgeCanonicalFence } from "./brain/knowledge/canonical-fence.js";
-import type { AccountDescriptor, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
 /**
  * Dispatch function signature — takes an op name + positional args and
@@ -4107,8 +4107,14 @@ export function directWriteGate(db: Db): WriteGate {
     createDevAnnotation: async (input, now) => createDevAnnotation(db, input, now),
     resolveDevAnnotation: async (id, now, resolvedNote) =>
       resolveDevAnnotation(db, id, now, resolvedNote),
-    initializeLabFlags: async (flags) => initializeLabFlags(db, flags),
-    setLabFlag: async (id, enabled) => setLabFlag(db, id, enabled),
+    initializeLabFlags: async (flags) => {
+      initializeLabFlags(db, flags);
+      reconcileSourceFilterIndexing(db);
+    },
+    setLabFlag: async (id, enabled) => {
+      setLabFlag(db, id, enabled);
+      reconcileSourceFilterIndexing(db);
+    },
     deleteDevAnnotation: async (id) => deleteDevAnnotation(db, id),
     beginAnswerTask: async (input) => beginAnswerTask(db, input),
     completeAnswerTask: async (input) => completeAnswerTask(db, input),

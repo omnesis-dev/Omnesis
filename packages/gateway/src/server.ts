@@ -1836,6 +1836,7 @@ export function createServer(
   mountSourceFilterRoutes(app, {
     service: new SourceFilterService(
       opts?.readPorts,
+      () => labFeatureEnabled(db, "sourceFilters"),
       (sourceId) => accessService.hasSavedSourceFilters(sourceId),
       (sourceId) => opts?.syncStatus?.get(SourceId(sourceId))?.unitName,
     ),

@@ -21,6 +21,7 @@ import {
   SCOPE_WRITE_ALL,
   type SourceFilter,
 } from "@omnesis/types";
+import { labFeatureEnabled, setLabFlag } from "../../lab/store.js";
 import { runMigrations } from "../../data/migrations.js";
 import { runSchemaSetup } from "../../data/schema.js";
 import { directWriteGate } from "../../write-gate.js";
@@ -111,6 +112,7 @@ beforeEach(() => {
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
   runMigrations(db);
+  setLabFlag(db, "sourceFilters", true);
   const device = db.prepare("INSERT INTO devices(id,name,kind,paired_at) VALUES(?,?,?,1)");
   device.run(PHONE, "Invented phone", "ios");
   device.run(COLLECTOR, "Invented collector", "collector");
@@ -142,8 +144,10 @@ afterEach(() => {
 
 function app(auth: AuthContext | null, service?: SourceFilterService) {
   const access = new AccessService(db, directWriteGate(db));
-  service ??= new SourceFilterService(directReadPort(SOURCE_FILTER_READS, db), (id) =>
-    access.hasSavedSourceFilters(id),
+  service ??= new SourceFilterService(
+    directReadPort(SOURCE_FILTER_READS, db),
+    () => labFeatureEnabled(db, "sourceFilters"),
+    (id) => access.hasSavedSourceFilters(id),
   );
   const value = strictRoute(new Hono<AppEnv>());
   value.onError((error, c) => {
@@ -461,7 +465,10 @@ describe("saved filters and filter editing switched off", () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     expect((await send(app(native), ROUTES[2]!)).status).toBe(404);
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
-    const response = await send(app(native, new SourceFilterService(undefined)), ROUTES[1]!);
+    const response = await send(
+      app(native, new SourceFilterService(undefined, () => true)),
+      ROUTES[1]!,
+    );
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: expect.stringContaining("read worker") });
   });

@@ -21,6 +21,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { setLabFlag } from "../lab/store.js";
 import { createDatabase } from "../db.js";
 import {
   createGatewayDocumentByUrlPort,
@@ -54,6 +55,7 @@ import {
   publishList,
   publishProfile,
   shareOnly,
+  startFilterIndexing,
 } from "./filter-test-utils.js";
 import { readDocumentAccessAudit } from "./source-filter-editor.js";
 import { createAccessLevel } from "./store-levels.js";
@@ -392,6 +394,8 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "omnesis-filter-equivalence-"));
   db = createDatabase(join(dir, "corpus.db")) as unknown as Db;
   index = createIndexDatabase(join(dir, "index.db"));
+  setLabFlag(db, "sourceFilters", true);
+  startFilterIndexing(db);
   seedAccounts();
   saveLevels();
   seedDocuments();

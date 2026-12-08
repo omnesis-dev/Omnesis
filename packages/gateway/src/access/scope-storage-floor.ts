@@ -29,13 +29,6 @@ export function createScopeStorageFloor(db: Db): void {
   db.exec(
     `CREATE TABLE IF NOT EXISTS access_scope_legacy_denials(owner_kind TEXT NOT NULL,owner_id TEXT NOT NULL,capability TEXT NOT NULL,PRIMARY KEY(owner_kind,owner_id,capability)) WITHOUT ROWID;`,
   );
-  for (const [owner, table] of [
-    ["level", "access_levels"],
-    ["grant", "access_grants"],
-  ] as const)
-    db.exec(`CREATE TRIGGER IF NOT EXISTS scope_policy_quarantine_${owner}_delete AFTER DELETE ON ${table} BEGIN
-      DELETE FROM access_scope_legacy_denials WHERE owner_kind='${owner}' AND owner_id=OLD.id;
-    END;`);
   const array = (row: string) =>
     `CASE WHEN json_valid(${row}.policies) THEN ${row}.policies ELSE 'null' END`;
   const invalid = `json_type(${array("NEW")}) IS NOT 'array' OR EXISTS(
@@ -62,6 +55,40 @@ export function createScopeStorageFloor(db: Db): void {
     END;
     CREATE TRIGGER IF NOT EXISTS scope_policy_denial_delete AFTER DELETE ON access_scope_capabilities BEGIN
       DELETE FROM access_scope_legacy_denials WHERE owner_kind=OLD.owner_kind AND owner_id=OLD.owner_id AND capability=OLD.capability;
+    END;`);
+}
+
+/** A trigger {@link installLegacyScopeFloor} creates, to tell whether it ran. */
+const LEGACY_FLOOR_MARKER = "scope_legacy_level_insert";
+
+/**
+ * The triggers on the access tables a gateway built before source filters
+ * reads and writes: they refuse any write of such a gateway that would widen
+ * a filtered capability, and remove a deleted level's or grant's filters.
+ * Installed with the first saved filter, so a gateway that never saved one
+ * has no trigger on its access tables. Once installed they stay.
+ */
+export function installLegacyScopeFloor(db: Db): void {
+  if (
+    db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?")
+      .get(LEGACY_FLOOR_MARKER)
+  )
+    return;
+  for (const [owner, table] of [
+    ["level", "access_levels"],
+    ["grant", "access_grants"],
+  ] as const)
+    db.exec(`CREATE TRIGGER IF NOT EXISTS scope_policy_quarantine_${owner}_delete AFTER DELETE ON ${table} BEGIN
+      DELETE FROM access_scope_legacy_denials WHERE owner_kind='${owner}' AND owner_id=OLD.id;
+    END;`);
+  db.exec(`CREATE TRIGGER IF NOT EXISTS access_scope_grant_delete
+    AFTER DELETE ON access_grants BEGIN
+      DELETE FROM access_scope_capabilities WHERE owner_kind = 'grant' AND owner_id = OLD.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS access_scope_level_delete
+    AFTER DELETE ON access_levels BEGIN
+      DELETE FROM access_scope_capabilities WHERE owner_kind = 'level' AND owner_id = OLD.id;
     END;`);
   for (const [table, key, owner] of [
     ["access_level_capabilities", "level_id", "level"],
@@ -92,4 +119,32 @@ export function createScopeStorageFloor(db: Db): void {
   END;`);
     }
   }
+}
+
+/**
+ * Remove the access-table triggers from a database that holds no saved
+ * filter, where nothing needs them; {@link installLegacyScopeFloor} puts them
+ * back with the first one.
+ */
+export function removeUnusedLegacyScopeFloor(db: Db): void {
+  if (
+    !db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'access_scope_capabilities'",
+      )
+      .get()
+  )
+    return;
+  if (db.prepare("SELECT 1 FROM access_scope_capabilities LIMIT 1").get()) return;
+  for (const name of [
+    "scope_policy_quarantine_level_delete",
+    "scope_policy_quarantine_grant_delete",
+    "access_scope_grant_delete",
+    "access_scope_level_delete",
+    "scope_legacy_level_insert",
+    "scope_legacy_level_update",
+    "scope_legacy_grant_insert",
+    "scope_legacy_grant_update",
+  ])
+    db.exec(`DROP TRIGGER IF EXISTS ${name}`);
 }

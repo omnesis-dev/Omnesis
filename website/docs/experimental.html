@@ -164,10 +164,10 @@
           Start the gateway with <code>OMNESIS_EXPERIMENTAL=1</code>, then open
           <strong>Settings → Omnesis Lab</strong> in the portal, iOS app, or Android app. Turn on
           <strong>Brain</strong>, <strong>Tasks</strong>, <strong>Watches</strong>,
-          <strong>Recordings</strong>, and <strong>Real-time calling</strong> individually. They
-          start off on new installs. Choices are shared by all clients and saved independently of
-          feature settings; switching experimental mode off hides them and stops their runtime
-          without forgetting your choices.
+          <strong>Recordings</strong>, <strong>Real-time calling</strong>, and
+          <strong>Source filters</strong> individually. They start off on new installs. Choices are
+          shared by all clients and saved independently of feature settings; switching experimental
+          mode off hides them and stops their runtime without forgetting your choices.
         </p>
         <p>
           Tasks works without the Brain: keep your task journal manually or ask Omnesis in chat or
@@ -289,12 +289,16 @@
 
         <h2 id="source-filters">Source filters for external agents</h2>
         <p>
-          <code>OMNESIS_EXPERIMENTAL=1</code> is required to create or change source filters. This
-          contract is unstable. A filter narrows what one access level's Answer or Direct may read
-          of one source account. It names a single list of items and shares either only those items
-          or everything except them. No filter is added automatically to an existing access level:
-          an upgrade leaves every level granting its source accounts whole until you narrow one.
-          Saved filters keep applying when experimental mode is switched off.
+          Creating or changing source filters requires <code>OMNESIS_EXPERIMENTAL=1</code> and
+          <strong>Source filters</strong> turned on in <a href="#lab">Omnesis Lab</a>. This contract
+          is unstable. While it is on, or while any filter is saved, the gateway keeps an index of
+          the details filters read, built in the background from every record already stored, and
+          collectors send the lists a filter chooses from. A filter narrows what one access level's
+          Answer or Direct may read of one source account. It names a single list of items and
+          shares either only those items or everything except them. No filter is added automatically
+          to an existing access level: an upgrade leaves every level granting its source accounts
+          whole until you narrow one. Saved filters keep applying when the Lab choice or
+          experimental mode is switched off.
         </p>
 
         <h3 id="source-filters-records">How a record is decided</h3>

@@ -473,7 +473,7 @@ describe("removal", () => {
     ).toBe(1);
     expect(deleteFilterCopySource(fixture.indexDb, LEDGER)).toBe(true);
     expect(copyRow("other")).toBeDefined();
-    for (const table of FILTER_COPY_TABLES) {
+    for (const table of FILTER_COPY_TABLES.filter((name) => name !== "index_filter_generation")) {
       const left = fixture.indexDb
         .prepare<[string], { n: number }>(`SELECT count(*) AS n FROM ${table} WHERE source_id = ?`)
         .get(LEDGER)!.n;

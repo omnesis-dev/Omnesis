@@ -52,6 +52,7 @@ import { ModelsDevDecisionCatalog } from "./models/models-dev-decisions.js";
 import { getDocumentTitlesAndSources, openReadOnlyDatabase } from "./db.js";
 import { createServer } from "./server.js";
 import { labFeatureEnabled } from "./lab/store.js";
+import { sourceFilterIndexingActive } from "./access/filter-indexing.js";
 import { GATEWAY_VERSION } from "./version.js";
 import { ReleaseCheckService } from "./release-check/service.js";
 import { createReleaseCheckTask } from "./release-check/task.js";
@@ -4165,6 +4166,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   const filterValuesTask = createFilterValuesTask({
     ioGate,
     writeGate,
+    active: () => sourceFilterIndexingActive(db),
     log: log.child("filter-values"),
   });
   scheduleAfterRepairs(filterValuesTask);

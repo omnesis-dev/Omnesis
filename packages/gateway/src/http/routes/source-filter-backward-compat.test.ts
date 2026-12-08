@@ -7,6 +7,7 @@ import Database from "better-sqlite3";
 import { Hono } from "hono";
 import { DeviceId, Scope, TokenId, type SourceFilter } from "@omnesis/types";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { setLabFlag } from "../../lab/store.js";
 
 import {
   createCorpusAuthorization,
@@ -85,6 +86,7 @@ beforeEach(() => {
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
   runMigrations(db as unknown as Database.Database);
+  setLabFlag(db as unknown as Database.Database, "sourceFilters", true);
   commitPrivacyPolicy(db, {
     policy: "# Test policy\n\nAllow fictional summaries.\n",
     digest: "a".repeat(64),

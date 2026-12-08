@@ -47,6 +47,7 @@ import {
 import { getExtractedDatesForDocument } from "../../enrichment/dates/storage.js";
 import { BadRequestError, NotFoundError } from "../errors.js";
 import { filterListDigestsFor, publishFilterLists } from "../../access/filter-lists.js";
+import { sourceFilterIndexingActive } from "../../access/filter-indexing.js";
 import { decodePageCursor, encodePageCursor } from "../pagination-cursor.js";
 import { documentsRateLimiter } from "../../rate-limit.js";
 import { credentialRateLimitKey, isLoopbackRequest } from "./admin/internals.js";
@@ -1439,11 +1440,11 @@ export function mountSyncStateRoutes(
     // The digest of each list this gateway holds for the source's filterable
     // fields. The collector compares its own against these and sends only the
     // lists that differ, so a gateway that lost its lists is sent them again.
-    const filterListDigests = filterListDigestsFor(
-      db,
-      sourceId,
-      sourceService.streamFor(sourceId, c.get("auth")),
-    );
+    // Without filter indexing there are none: a collector that is sent no
+    // digests reads and sends no lists.
+    const filterListDigests = sourceFilterIndexingActive(db)
+      ? filterListDigestsFor(db, sourceId, sourceService.streamFor(sourceId, c.get("auth")))
+      : undefined;
     if (!state || state.last_synced_at === null) {
       return c.json({
         cursor: null,

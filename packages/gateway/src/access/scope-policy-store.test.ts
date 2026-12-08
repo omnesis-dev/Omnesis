@@ -3,6 +3,7 @@
 
 import Database from "better-sqlite3";
 import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
+import { setLabFlag } from "../lab/store.js";
 import { createDevice } from "../data/repositories/DeviceRepository.js";
 import { runMigrations } from "../data/migrations.js";
 import { runSchemaSetup } from "../data/schema.js";
@@ -39,6 +40,7 @@ beforeEach(() => {
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
   runMigrations(db);
+  setLabFlag(db, "sourceFilters", true);
   const device = createDevice(db, { name: "Synthetic collector", kind: "collector" }).id;
   const insert = db.prepare(
     "INSERT INTO sources (id, type, account_id, device_id, created_at, updated_at) VALUES (?, 'parley', ?, ?, 1, 1)",

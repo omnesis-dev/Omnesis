@@ -863,9 +863,10 @@ describe("an install several versions behind, upgrading", () => {
           { type: "table", name: "scope_policy_mutation_context" },
           { type: "table", name: "answer_task_scope" },
           { type: "table", name: "answer_task_scope_documents" },
-          { type: "trigger", name: "scope_legacy_level_insert" },
         ]),
       );
+      // The triggers on the access tables come with the first saved filter.
+      expect(expected).not.toContainEqual({ type: "trigger", name: "scope_legacy_level_insert" });
       windBack(head);
       expect(sourceFilterObjects(head)).toEqual([]);
     } finally {

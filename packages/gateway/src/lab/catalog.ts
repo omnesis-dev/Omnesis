@@ -51,6 +51,13 @@ export const LAB_FEATURES = [
       '<path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
     ),
   },
+  {
+    id: "sourceFilters",
+    name: "Source filters",
+    description:
+      "Narrow what an access level shares from a source, such as only some email labels or chats. Filters you save keep applying if you turn this off.",
+    iconSvg: icon('<path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/>'),
+  },
 ] as const;
 
 export type LabFeatureId = (typeof LAB_FEATURES)[number]["id"];

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { randomUUID } from "node:crypto";
-import { experimentalEnabled } from "@omnesis/core";
+import { labFeatureEnabled } from "../lab/store.js";
 import {
   ScopePolicyEditError,
   conservativeSources,
@@ -105,8 +105,8 @@ export function insertLevel(
     if (rule.capability === "notes")
       throw new ScopePolicyEditError("Notes cannot carry source filters.");
     const capability = rule.capability;
-    if (!copy && !experimentalEnabled())
-      throw new ScopePolicyEditError("Source filters require experimental mode.");
+    if (!copy && !labFeatureEnabled(db, "sourceFilters"))
+      throw new ScopePolicyEditError("Source filter editing is turned off in Omnesis Lab.");
     if (
       !copy &&
       rule.scopePolicies.some(
