@@ -236,6 +236,9 @@ final class DesktopSourcesPageTests: XCTestCase {
         let flow = DesktopSourceSettingsFlow(source: source, descriptor: descriptor, api: library.api)
         await flow.load()
         XCTAssertNil(flow.error)
+        // The page reads its Omnesis settings when it appears; a render does not wait for that read.
+        await flow.omnesisSettings.load()
+        XCTAssertNil(flow.omnesisSettings.loadError)
         let health = try DesktopSourceHealthMonitor(initialStatuses: SourceRenderFixtures.health(messagesNeedAccess: false))
         try await DesktopSnapshotRenderer.render(
             NavigationStack {

@@ -250,7 +250,10 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
         ) { hosting in
             _ = try DesktopAccessibilityDriver.element("source-settings-omnesis", in: hosting)
             _ = try DesktopAccessibilityDriver.element("source-setting-problem-syncInterval", in: hosting)
-            _ = try DesktopAccessibilityDriver.element("source-settings-omnesis-save-resync", in: hosting)
+            // "Sync every" takes effect at the next sync, so changing only it offers no Save and resync.
+            XCTAssertNil(try DesktopAccessibilityDriver.elements(in: hosting).first {
+                $0.accessibilityIdentifier() == "source-settings-omnesis-save-resync"
+            })
             let save = try DesktopAccessibilityDriver.element("source-settings-omnesis-save", in: hosting)
             XCTAssertFalse(save.isAccessibilityEnabled(), "Save waits until the interval has a unit")
         }

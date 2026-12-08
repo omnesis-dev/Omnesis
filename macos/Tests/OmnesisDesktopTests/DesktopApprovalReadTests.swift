@@ -71,7 +71,7 @@ final class DesktopApprovalReadTests: XCTestCase {
         return [
             "/status": #"{"tailscaleEmbed":\#(tailscale),"lab":{"watches":\#(watches)}}"#,
             "/admin/privacy/approvals": #"{"approvals":[],"totalCount":0}"#,
-            "/admin/access": #"{"overview":{"principals":[],"sources":[],"policyFamilies":[],"pendingRequests":[{"id":"r1","clientName":"Invented assistant","createdAt":1,"expiresAt":\#(expires)}]}}"#,
+            "/admin/access": #"{"principals":[],"sources":[],"policyFamilies":[],"pendingRequests":[{"id":"r1","clientName":"Invented assistant","createdAt":1,"expiresAt":\#(expires)}]}"#,
             "/admin/cloud-pairing/requests": #"{"items":[]}"#,
             "/admin/tailscale/join-requests": #"{"requests":[{"id":"j1","name":"studio-mac","kind":"collector","machine":"studio-mac","login":"maya@example.com","requestedAt":"2026-01-01T00:00:00Z","expiresAt":"\#(isoExpiry)"}]}"#,
             "/admin/privacy/subscription-approvals": #"{"approvals":[{"id":"w1","subscriptionId":"s1","workflowHandle":"invented","integration":{"displayName":"Invented assistant","source":"token"},"status":"pending","interpretedCondition":{"summary":"A new invoice arrives","pushDetail":"existence"},"revisionId":"r","revision":1,"createdAt":1,"expiresAt":\#(expires)}],"totalCount":1}"#,
