@@ -251,8 +251,16 @@ private struct AskTimelineCard: View {
             if event.doc == nil {
                 Image(systemName: "cylinder.split.1x2").font(.system(size: 11, weight: .medium))
                     .foregroundStyle(DesktopTheme.tertiary)
-            } else if let icon = fileIcon {
-                Image(nsImage: icon).resizable().frame(width: 14, height: 14).alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
+            } else if let type = fileType {
+                // The space is kept while the system draws the icon, so the title does not move when it arrives.
+                Group {
+                    if let icon = DesktopSystemIcons.shared.image(.fileType(type)) {
+                        Image(nsImage: icon).resizable()
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: 14, height: 14).alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
             }
             Text(titleText).font(.system(size: 13, weight: .semibold)).foregroundStyle(DesktopTheme.ink)
                 .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading)
@@ -266,12 +274,11 @@ private struct AskTimelineCard: View {
         return "Untitled"
     }
 
-    /// The file's own icon for a cited file or attachment, read from its type.
-    private var fileIcon: NSImage? {
+    /// The type whose icon marks a cited file or attachment.
+    private var fileType: UTType? {
         guard let doc = event.doc, ["file", "attachment"].contains(doc.documentType ?? "") else { return nil }
-        let type = doc.mimeType.flatMap { UTType(mimeType: $0) }
+        return doc.mimeType.flatMap { UTType(mimeType: $0) }
             ?? UTType(filenameExtension: (doc.title as NSString).pathExtension)
-        return type.map { NSWorkspace.shared.icon(for: $0) }
     }
 }
 

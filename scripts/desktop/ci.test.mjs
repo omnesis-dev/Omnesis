@@ -14,8 +14,8 @@ const workflow = parse(
 );
 const job = workflow.jobs["native-desktop"];
 const matrix = [
-  { arch: "arm64", os: "macos-26", ui_tests: true },
-  { arch: "x64", os: "macos-26-intel", ui_tests: false },
+  { arch: "arm64", os: "macos-26", ui_tests: true, system_icons: true },
+  { arch: "x64", os: "macos-26-intel", ui_tests: false, system_icons: false },
 ];
 
 test("desktop CI runs the full native job independently on ARM and Intel", () => {
@@ -275,7 +275,11 @@ test.skipIf(process.platform === "win32").each([
       const step = job.steps.find(
         (candidate) => candidate.name === "Build and exercise native application",
       );
-      expect(step.env).toEqual({ DESKTOP_UI_TESTS: "${{ matrix.ui_tests }}" });
+      expect(step.env).toEqual({
+        DESKTOP_UI_TESTS: "${{ matrix.ui_tests }}",
+        TEST_RUNNER_OMNESIS_SYSTEM_ICONS:
+          "${{ matrix.system_icons && 'available' || 'unavailable' }}",
+      });
       const result = spawnSync(
         "/bin/bash",
         [
@@ -306,6 +310,10 @@ node() { printf '{}\n'; }
       const call = (await readFile(join(root, "test-call"), "utf8")).trim();
       expect(call.endsWith("test-without-building")).toBe(true);
       expect(call.includes("-skip-testing:OmnesisDesktopUITests")).toBe(skipped);
+      // A hung test fails on its own within a bounded allowance instead of holding the job.
+      expect(call).toContain(
+        "-test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300",
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }
