@@ -38,7 +38,7 @@ import { readTestInstance } from "../services/test-instance.js";
 import { telemetryStatus } from "../services/telemetry.js";
 import { GATEWAY_VERSION } from "../../version.js";
 import { GATEWAY_COMPAT } from "../../compat.js";
-import { BadRequestError, ValidationError } from "../errors.js";
+import { BadRequestError, ValidationError, configChangeRefused } from "../errors.js";
 import { inactiveDictationStatus, type DictationFeatureStatus } from "../../dictation/index.js";
 import type { ReleaseCheckSnapshot } from "@omnesis/core/release-check";
 import type { DiskUsageSnapshot } from "@omnesis/core/doctor";
@@ -448,7 +448,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
         () => materialized,
         configDir,
       );
-      if (!res.ok) throw new ValidationError("Validation failed", res.errors);
+      if (!res.ok) throw configChangeRefused(res);
       return c.json({
         ok: true,
         version: res.version,
@@ -475,7 +475,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
         () => materialized,
         configDir,
       );
-      if (!res.ok) throw new ValidationError("Validation failed", res.errors);
+      if (!res.ok) throw configChangeRefused(res);
       return c.json({
         ok: true,
         version: res.version,

@@ -4,6 +4,7 @@
 import { createLogger } from "@omnesis/core";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import type { ConfigMutationErr } from "../config-store.js";
 
 const log = createLogger("gateway:http");
 
@@ -107,6 +108,24 @@ export class ManagedSettingError extends HttpError {
     super(409, "MANAGED_SETTING", message, { ...(managerId ? { managerId } : {}), by });
     this.name = "ManagedSettingError";
   }
+}
+
+/**
+ * The HTTP error for a config change the store refused: `MANAGED_SETTING` when a managing
+ * program fixed the value, otherwise the validation errors.
+ */
+export function configChangeRefused(
+  result: ConfigMutationErr,
+  message = "Validation failed",
+): HttpError {
+  if (result.managed) {
+    return new ManagedSettingError(
+      result.managed.message,
+      result.managed.by,
+      result.managed.managerId,
+    );
+  }
+  return new ValidationError(message, result.errors);
 }
 
 /** A mutable ordering changed while the client was walking a keyset page. */

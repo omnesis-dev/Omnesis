@@ -229,6 +229,33 @@ describe("a managed installation", () => {
     expect(allowed.status).toBe(200);
   });
 
+  test("reports a refused config write from the store as a failed write, never a throw", async () => {
+    const { configStore } = await setup();
+    declare([{ kind: "config", key: "gateway.memoryLimitMb" }]);
+    // Internal callers (source settings sync, model setup) only read the result.
+    const result = await configStore.patch({ gateway: { memoryLimitMb: 2048 } });
+    expect(result).toMatchObject({
+      ok: false,
+      managed: { code: "MANAGED_SETTING", by: BY, message: REFUSAL },
+    });
+    expect(configStore.check((current) => ({ ...current, releaseCheck: false })).ok).toBe(true);
+    expect(configStore.get().gateway?.memoryLimitMb).toBeUndefined();
+  });
+
+  test("refuses choosing who the owner is when config.self is fixed, and elects nobody", async () => {
+    const { call } = await setup();
+    declare([{ kind: "config", key: "self" }]);
+    db.prepare(
+      `INSERT INTO people (id, canonical_name, source, is_self, first_seen, last_seen, created_at, updated_at)
+       VALUES ('maya', 'Self candidate', 'test', FALSE, '2026-01-01', '2026-01-01', '2026-01-01', '2026-01-01')`,
+    ).run();
+    await expectRefused(await call("/admin/self", { method: "PUT", body: { personId: "maya" } }));
+    expect(db.prepare("SELECT id FROM people WHERE is_self = TRUE").all()).toEqual([]);
+    expect(
+      (await call("/admin/self", { method: "PUT", body: { email: "not-an-address" } })).status,
+    ).toBe(400);
+  });
+
   test("does not command an owned device to update itself", async () => {
     const { call, collector } = await setup();
     declare([{ kind: "device", id: collector.id }]);
