@@ -87,6 +87,8 @@ interface Resolved {
    * is no telling a key from a folder name.
    */
   undescribed: ReadonlySet<string>;
+  /** The sync interval the source's definition declares, if it declares one. */
+  ownInterval: string | undefined;
 }
 
 /** What is known about a source, and from where. */
@@ -377,6 +379,7 @@ export class SourceSettingsService {
       fields,
       byName: new Map(fields.map((field) => [field.name, field])),
       undescribed,
+      ownInterval: description.subject?.defaultSyncInterval,
     };
   }
 
@@ -564,9 +567,9 @@ export class SourceSettingsService {
             ? [own[field.name], "source" as const]
             : typeBlock?.[field.name] !== undefined
               ? [typeBlock[field.name], "type" as const]
-              : field.name === "syncInterval" && defaultOf(field) !== undefined
+              : field.name === "syncInterval" && resolved.ownInterval !== undefined
                 ? // A source's own interval outranks the one set for all sources.
-                  [defaultOf(field), "default" as const]
+                  [resolved.ownInterval, "default" as const]
                 : all?.[field.name] !== undefined
                   ? [all[field.name], "all-sources" as const]
                   : field.name === "maxAge" && config.dataRetention?.maxAge !== undefined
