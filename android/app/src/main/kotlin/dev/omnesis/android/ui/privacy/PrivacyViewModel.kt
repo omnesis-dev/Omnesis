@@ -29,6 +29,7 @@ import dev.omnesis.android.ui.common.appendUnique
 import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.common.gatewayErrorDetail
 import dev.omnesis.android.ui.common.prependUnique
+import dev.omnesis.android.ui.watches.watchHasInstructionChange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -355,7 +356,7 @@ class PrivacyViewModel @Inject constructor(
                 return@launch
             }
             if (generation != instructionChangesGeneration) return@launch
-            _state.value = _state.value.copy(instructionChanges = watches.filter { it.instructionsChange != null })
+            _state.value = _state.value.copy(instructionChanges = watches.filter(::watchHasInstructionChange))
         }
     }
 

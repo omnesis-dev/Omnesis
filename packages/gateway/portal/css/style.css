@@ -573,26 +573,6 @@ a:hover { text-decoration: underline; }
 }
 .sidebar-item:hover .sidebar-icon { color: var(--text-secondary); }
 .sidebar-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Generic "Experimental" pill, shared by any surface that gates on
-   experimental mode (experimental capability model cards, the Watches and
-   Privacy views). */
-.experimental-tag {
-  flex-shrink: 0;
-  display: inline-block;
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 1px 5px;
-  border-radius: 6px;
-  color: var(--text-muted);
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-light);
-  vertical-align: middle;
-}
-.cap-card-title .experimental-tag {
-  margin-left: 6px;
-}
 
 .app-main {
   min-width: 0;
@@ -8010,6 +7990,8 @@ p.devices-pair-expiry {
 .audit-filter-popover .audit-filter-option { min-height: 44px; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
 .audit-filter-option[aria-checked="true"] { background: var(--bg-tertiary); }
 .audit-filter-option .row-action-check { flex: 0 0 auto; margin-left: auto; }
+.row-action-item-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--text-muted); }
+.row-action-item-icon .privacy-glyph { width: 14px; height: 14px; }
 .audit-timeline-controls .segmented {
   box-sizing: border-box;
   height: var(--audit-control-height);
@@ -20829,7 +20811,7 @@ div.privacy-watch-audit-row:hover {
 .watch-hook-note,
 .watch-hook-facts { margin: 0; color: var(--text-secondary); font-size: 12.5px; }
 .watch-hook-form { display: grid; gap: 10px; max-width: 560px; }
-.watch-hook-formats { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; border: none; }
+.watch-hook-formats { display: grid; gap: 6px; margin: 0; padding: 0; border: none; }
 .watch-hook-formats legend { padding: 0; margin-bottom: 4px; color: var(--text-secondary); font-size: 12px; }
 .watch-hook-formats label { display: inline-flex; align-items: center; gap: 6px; }
 .watch-hook-field { display: grid; gap: 4px; color: var(--text-secondary); font-size: 12px; }
@@ -20849,6 +20831,7 @@ div.privacy-watch-audit-row:hover {
 .watch-hook-field input:focus-visible,
 .watch-hook-field select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .watch-hook-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.watch-hook-warning { margin: 0; padding: 8px 10px; border-left: 3px solid var(--warning); border-radius: 4px; background: color-mix(in srgb, var(--warning) 9%, transparent); color: var(--text-primary); font-size: 12.5px; line-height: 1.5; }
 .watch-hook-secret { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-secondary); }
 .watch-hook-secret p { margin: 0; }
 .watch-hook-secret .copy-block { justify-self: stretch; }
@@ -21044,6 +21027,12 @@ div.privacy-watch-audit-row:hover {
 .watch-decision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .watch-decision-actions .watch-link { margin-left: var(--space-2); font-size: 13px; }
 
+/* A watch its app named: the name is the title, the request the line under it. */
+.watch-detail-request { margin: 4px 0 0; max-width: 72ch; color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
+.privacy-conversation-main .watch-row-request,
+.privacy-approval-main .watch-row-request { color: var(--text-secondary); }
+.privacy-approval-main .watch-row-name { color: var(--text-primary); font-weight: 500; }
+
 /* Delivery settings: groups of labelled rows, read down the label column. */
 .watch-settings { display: grid; gap: var(--space-6); margin-top: var(--space-5); }
 .watch-settings-group h2 {
@@ -21140,8 +21129,9 @@ div.privacy-watch-audit-row:hover {
 }
 
 /* One firing's page: three plain sections in reading order — what happened,
-   where it went, what the agent did — and the engineer's view folded away. */
-.watch-firing { display: grid; gap: var(--space-6); max-width: 760px; }
+   where it went, what the agent did — and the engineer's view folded away.
+   It spans the width the other watch pages use; prose keeps its own measure. */
+.watch-firing { display: grid; gap: var(--space-6); }
 .watch-firing-head h1 { margin: 0; font-size: 22px; line-height: 1.35; text-wrap: balance; }
 .watch-firing-head p { margin: 6px 0 0; color: var(--text-secondary); font-size: 13px; }
 .watch-firing-head time { font-variant-numeric: tabular-nums; }
@@ -21174,13 +21164,20 @@ div.privacy-watch-audit-row:hover {
   .watch-firing-technical > summary::before { transition: none; }
 }
 
-/* Instructions & approvals: who asked, who decided, oldest first. */
-.watch-decision-log { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-.watch-decision-log li { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 20px; padding: 12px 0; border-top: 1px solid var(--border-light); font-size: 13.5px; line-height: 1.55; }
-.watch-decision-log li p { margin: 0; max-width: 68ch; }
-.watch-decision-log-time { flex: 0 0 auto; color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* Instructions & approvals: who asked, who decided, oldest first. The heading
+   stands apart from the list, which reads as one tight block of rows between
+   two rules, with room before the Audit link under it. */
+.watch-decisions-group h2 { margin-bottom: var(--space-4); }
+.watch-decision-log { display: grid; gap: 0; margin: 0; padding: 6px 0; list-style: none; border-top: 1px solid var(--border-light); border-bottom: 1px solid var(--border-light); }
+.watch-decision-log li { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 13.5px; line-height: 1.5; }
+.watch-decision-log li p { flex: 1 1 auto; min-width: 0; margin: 0; max-width: 68ch; }
+.watch-decision-log-actor { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--text-muted); }
+.watch-decision-log-actor .privacy-glyph { width: 14px; height: 14px; opacity: 0.9; }
+.watch-decision-log-time { flex: 0 0 auto; margin-left: auto; color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; cursor: default; }
+.watch-decisions-group .watch-decision-log-audit { margin: var(--space-4) 0 0; }
 @media (max-width: 720px) {
-  .watch-decision-log li { flex-direction: column; }
+  .watch-decision-log li { flex-wrap: wrap; }
+  .watch-decision-log-time { margin-left: 26px; flex-basis: 100%; }
 }
 
 /* The Technical tab names the watch it draws; the name opens the whole-watch pane. */

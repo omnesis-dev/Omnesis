@@ -239,10 +239,40 @@ describe("get_watch_ticket", () => {
     // The push stream the plugin opens next is its route, not "none".
     expect(answer["structuredContent"]).toMatchObject({
       status: "pending_approval",
-      route: { kind: "stream", open: false },
+      route: { kind: "stream" },
     });
+    // Whether a stream is open says nothing about this session: it is not told.
+    expect((answer["structuredContent"] as { route: object }).route).not.toHaveProperty("open");
     const text = JSON.stringify(answer["content"]);
     expect(text).toContain("Once the user approves it, its firings are delivered to this session");
+  });
+
+  it("never tells the plugin's session that another session's stream is closed", async () => {
+    const earlier = {
+      ...view,
+      watchId: "watch-earlier",
+      route: { kind: "stream" as const, open: false },
+    };
+    const plugin = tools({ list: async () => [earlier], issueTicket: async () => TICKET });
+    const listed = await plugin.handlers.get("list_watches")!({});
+    const text = JSON.stringify(listed["content"]);
+    expect(text).not.toContain("closed");
+    expect(text).toContain("the session that created the watch");
+    expect(listed["structuredContent"]).toEqual({
+      watches: [expect.objectContaining({ route: { kind: "stream" } })],
+    });
+    // A client holding its own stream is still told whether it is open.
+    const own = tools({ list: async () => [earlier] });
+    const ownText = JSON.stringify((await own.handlers.get("list_watches")!({}))["content"]);
+    expect(ownText).toContain("which is closed now");
+    // A stream open now is reported open to the plugin as well.
+    const opened = tools({
+      get: async () => ({ ...earlier, route: { kind: "stream" as const, open: true } }),
+      issueTicket: async () => TICKET,
+    });
+    expect(
+      (await opened.handlers.get("get_watch")!({ watchId: "watch-earlier" }))["structuredContent"],
+    ).toMatchObject({ route: { kind: "stream", open: true } });
   });
 
   it("says who declined a watch", async () => {
@@ -530,20 +560,18 @@ describe("a watch still compiling", () => {
     expect(text).not.toContain("plugin");
   });
 
-  it("tells the plugin's session that its plugin follows it, as before", async () => {
+  it("tells the plugin's session that its plugin follows it, and that it may create others", async () => {
     const { handlers } = tools({ create: async () => compiling, issueTicket: async () => TICKET });
     const answer = await handlers.get("create_watch")!(base);
-    expect(textOf(answer)).toBe(
-      "Watch watch-slow is compiling. The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.",
-    );
-    expect(answer["structuredContent"]).toMatchObject({
-      next: "The plugin follows compilation and approval automatically; do not poll or ask the user to report approval.",
-    });
+    const next =
+      "The plugin follows compilation and approval automatically; do not poll or ask the user to report approval. You may create other watches meanwhile.";
+    expect(textOf(answer)).toBe(`Watch watch-slow is compiling. ${next}`);
+    expect(answer["structuredContent"]).toMatchObject({ next });
   });
 
-  it("says when it answers with an earlier watch still compiling instead of starting one", async () => {
+  it("says a request waits its turn, and how many wait ahead of it", async () => {
     const { handlers } = tools({
-      create: async () => ({ ...compiling, requestId: "request-earlier", alreadyCompiling: true }),
+      create: async (input) => ({ ...compiling, requestId: input.requestId, queuedAhead: 2 }),
     });
     const answer = await handlers.get("create_watch")!({
       condition: "A fictional invoice of any kind arrives.",
@@ -551,14 +579,25 @@ describe("a watch still compiling", () => {
     });
     expect(answer["structuredContent"]).toEqual({
       ...compiling,
-      requestId: "request-earlier",
-      alreadyCompiling: true,
-      next: expect.stringContaining("A watch from this connection is still compiling"),
+      requestId: "request-0002",
+      queuedAhead: 2,
+      next: expect.stringContaining("It is queued, 2 ahead of it"),
     });
     const text = textOf(answer);
     expect(text).toMatch(/^Watch watch-slow is compiling\./);
-    expect(text).toContain("A watch from this connection is still compiling");
-    expect(text).toContain("delete this one with delete_watch first");
+    expect(text).toContain("starts by itself");
+    expect(text).toContain("You may create other, different watches meanwhile.");
+    // Nothing points the agent anywhere but these tools.
+    expect(text).not.toMatch(/\bomnesis watch/);
+  });
+
+  it("names the next request to start as next in line", async () => {
+    const { handlers } = tools({
+      get: async () => ({ ...request, status: "compiling" as const, queuedAhead: 0 }),
+    });
+    const answer = await handlers.get("get_watch")!({ watchId: "watch-slow" });
+    expect(answer["structuredContent"]).toMatchObject({ status: "compiling", queuedAhead: 0 });
+    expect(textOf(answer)).toContain("It is queued: it starts as soon as one of the compiles");
   });
 
   it("gets a request id when the client gave none, and returns it", async () => {

@@ -35,28 +35,9 @@
       "reason": "reviewed existing fixture"
     },
     {
-      "value": "120000000000000001@g.us",
-      "paths": [
-        "packages/providers/whatsapp/src/document-event-profile.test.ts",
-        "packages/providers/whatsapp/src/import/chatstorage-parser.test.ts",
-        "packages/providers/whatsapp/src/import/decrypt-parse.test.ts",
-        "packages/providers/whatsapp/src/import/msgstore-parser.test.ts",
-        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
-      ],
-      "reason": "reviewed existing fixture"
-    },
-    {
       "value": "120363000000@g.us",
       "paths": ["packages/providers/whatsapp/src/provider.e2e.test.ts"],
       "reason": "reviewed existing fixture"
-    },
-    {
-      "value": "120363000000000001@g.us",
-      "paths": [
-        "packages/providers/whatsapp/src/normalizer.test.ts",
-        "packages/core/src/filter-identifiers.test.ts"
-      ],
-      "reason": "reviewed invented fixture"
     },
     {
       "value": "120363000000000002@g.us",
@@ -1166,14 +1147,6 @@
       "reason": "reviewed existing fixture"
     },
     {
-      "value": "mayareeves@gmail.com",
-      "paths": [
-        "packages/gateway/src/people.test.ts",
-        "packages/core/src/filter-identifiers.test.ts"
-      ],
-      "reason": "reviewed existing fixture"
-    },
-    {
       "value": "me-self@x.com",
       "paths": ["packages/gateway/src/merge-rules.test.ts"],
       "reason": "reviewed existing fixture"
@@ -1811,6 +1784,33 @@
       "value": "Jamie.Lopez+work@gmail.com",
       "paths": ["packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts"],
       "reason": "Invented Gmail identity required to test dot and plus canonicalization."
+    },
+    {
+      "value": "120000000000000001@g.us",
+      "paths": [
+        "packages/providers/whatsapp/src/document-event-profile.test.ts",
+        "packages/providers/whatsapp/src/import/chatstorage-parser.test.ts",
+        "packages/providers/whatsapp/src/import/decrypt-parse.test.ts",
+        "packages/providers/whatsapp/src/import/msgstore-parser.test.ts",
+        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
+      ],
+      "reason": "reviewed existing fixture"
+    },
+    {
+      "value": "120363000000000001@g.us",
+      "paths": [
+        "packages/providers/whatsapp/src/normalizer.test.ts",
+        "packages/core/src/filter-identifiers.test.ts"
+      ],
+      "reason": "reviewed invented fixture"
+    },
+    {
+      "value": "mayareeves@gmail.com",
+      "paths": [
+        "packages/gateway/src/people.test.ts",
+        "packages/core/src/filter-identifiers.test.ts"
+      ],
+      "reason": "reviewed existing fixture"
     },
     {
       "value": "fictional.scope.check+filter@gmail.com",
@@ -3299,28 +3299,6 @@
       "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
     },
     {
-      "value": "Jamie Lopez",
-      "paths": [
-        "evals/universes/immich-sync/cast.json",
-        "evals/universes/immich-sync/sources/immich/fake-corpus.json",
-        "evals/universes/sacha-bellamy/cast.json",
-        "evals/universes/sacha-bellamy/sources/apple-imessage/messages.json",
-        "evals/universes/sacha-bellamy/sources/granola-meetings/meetings.json",
-        "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json",
-        "packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts",
-        "packages/gateway/src/domain/merge/merge-judge.test.ts",
-        "packages/providers/discord/src/normalizer.test.ts",
-        "packages/providers/immich/src/document-event-profile.test.ts",
-        "packages/providers/immich/src/source.test.ts",
-        "packages/gateway/src/access/filter-editor-reads.test.ts",
-        "packages/gateway/src/access/filter-sql.test.ts",
-        "packages/collector/src/e2e/mcp-source-filter-answer.e2e.test.ts",
-        "packages/collector/src/e2e/filter-people-mail-cap.e2e.test.ts",
-        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
-      ],
-      "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
-    },
-    {
       "value": "Juniper Digital Guides",
       "paths": ["evals/universes/sacha-bellamy/sources/enable-banking-accounts/transactions.json"],
       "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
@@ -3419,34 +3397,6 @@
         "evals/universes/sacha-bellamy/sources/granola-meetings/meetings.json",
         "evals/universes/sacha-bellamy/sources/lunchflow-accounts/transactions.json",
         "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json"
-      ],
-      "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
-    },
-    {
-      "value": "Maya Reeves",
-      "paths": [
-        "evals/universes/immich-sync/cast.json",
-        "evals/universes/immich-sync/sources/immich/fake-corpus.json",
-        "evals/universes/sacha-bellamy/sources/gmail/messages.json",
-        "evals/universes/sacha-bellamy/sources/google-drive/files.json",
-        "packages/collector/src/e2e/immich-sync.e2e.test.ts",
-        "packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts",
-        "packages/gateway/src/domain/merge/merge-judge.test.ts",
-        "packages/providers/discord/src/normalizer.test.ts",
-        "packages/providers/discord/src/source.test.ts",
-        "packages/providers/granola/src/broker.test.ts",
-        "packages/providers/immich/src/document-event-profile.test.ts",
-        "packages/providers/immich/src/provider.test.ts",
-        "packages/providers/immich/src/source.test.ts",
-        "packages/providers/strava/src/broker.test.ts",
-        "packages/core/src/filter-identifiers.test.ts",
-        "packages/gateway/portal/js/components/source-filter-editor.test.ts",
-        "packages/gateway/src/access/filter-decision.test.ts",
-        "packages/gateway/src/access/filter-editor-reads.test.ts",
-        "packages/gateway/src/access/filter-people.test.ts",
-        "packages/gateway/src/access/filter-sql.test.ts",
-        "packages/gateway/src/indexer/filter-copy.test.ts",
-        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
       ],
       "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
     },
@@ -3894,22 +3844,6 @@
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
-      "value": "David Lin",
-      "paths": [
-        "packages/providers-synth/apple/src/fixtures.test.ts",
-        "packages/providers-synth/whatsapp/src/fixtures.test.ts",
-        "packages/providers/discord/src/normalizer.test.ts",
-        "packages/providers/discord/src/source.test.ts",
-        "evals/universes/immich-sync/cast.json",
-        "evals/universes/immich-sync/sources/immich/fake-corpus.json",
-        "packages/providers/immich/src/normalizer.test.ts",
-        "packages/providers/immich/src/provider.test.ts",
-        "packages/collector/src/e2e/filter-people-mail-cap.e2e.test.ts",
-        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
-      ],
-      "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
-    },
-    {
       "value": "Dina Hazell",
       "paths": ["evals/universes/sacha-bellamy/_build/shared.mjs"],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
@@ -4337,16 +4271,6 @@
     {
       "value": "Stellar Sound",
       "paths": ["evals/universes/sacha-bellamy/_build/media_test.py"],
-      "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
-    },
-    {
-      "value": "Studio Northstar",
-      "paths": [
-        "evals/universes/sacha-bellamy/_build/media_test.py",
-        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts",
-        "packages/providers/notion/src/broker.test.ts",
-        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
-      ],
       "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
     },
     {
@@ -7032,35 +6956,6 @@
       "value": "Clara Nolan",
       "paths": ["packages/gateway/src/merge-candidates.test.ts"],
       "reason": "reviewed existing fixture"
-    },
-    {
-      "value": "Claude Code",
-      "paths": [
-        "packages/agent/src/claude-code-backend.test.ts",
-        "packages/agent/src/test-fixtures/fake-claude-code.mjs",
-        "packages/collector/src/document-event-profiles.test.ts",
-        "packages/collector/src/e2e/claude-code-agent.e2e.test.ts",
-        "packages/collector/src/e2e/mcp-oauth-lifecycle.e2e.test.ts",
-        "packages/core/src/doctor/checks.test.ts",
-        "packages/gateway/portal/js/lib/backend-options.test.ts",
-        "packages/gateway/portal/js/lib/cloud-inference.test.ts",
-        "packages/gateway/portal/js/views/access-agent-location.test.ts",
-        "packages/gateway/portal/js/views/access-cloud-relay.test.ts",
-        "packages/gateway/portal/js/views/audit/shared.test.ts",
-        "packages/gateway/portal/js/views/claude-code-ui.test.ts",
-        "packages/gateway/portal/js/views/models-cloud-consent.test.ts",
-        "packages/gateway/src/agent/agent-lifecycle.test.ts",
-        "packages/gateway/src/http/routes/oauth-access.test.ts",
-        "packages/gateway/src/models/routes.test.ts",
-        "packages/providers/claude-code/src/index.test.ts",
-        "scripts/release/install-sh-docker.test.mjs",
-        "scripts/release/install-sh-first-run.test.mjs",
-        "scripts/release/install-sh-package.test.mjs",
-        "scripts/release/omnesis-watches/host-hook-recording.test.mjs",
-        "scripts/release/omnesis-watches/watch-delivery.test.mjs",
-        "packages/providers/claude-code/src/project-folder.test.ts"
-      ],
-      "reason": "product name, not a person"
     },
     {
       "value": "Claude Fable",
@@ -10723,35 +10618,6 @@
       "reason": "reviewed existing fixture"
     },
     {
-      "value": "Riverside Estate",
-      "paths": [
-        "ios/Sources/Omnesis/UI/PreviewMocks.swift",
-        "packages/agent-integration/src/inbox.test.ts",
-        "packages/collector/src/attachments/extract-pkpass.test.ts",
-        "packages/collector/src/attachments/fixtures/gen-pkpass-fixtures.mjs",
-        "packages/collector/src/e2e/brain-adjudication.e2e.test.ts",
-        "packages/collector/src/e2e/brain-annotations.e2e.test.ts",
-        "packages/collector/src/e2e/brain-loops.e2e.test.ts",
-        "packages/collector/src/e2e/brain-observability.e2e.test.ts",
-        "packages/collector/src/e2e/brain-rhythm.e2e.test.ts",
-        "packages/collector/src/e2e/brain-verification.e2e.test.ts",
-        "packages/core/src/models/decision-cassette.test.ts",
-        "packages/gateway/src/agent/record-port.test.ts",
-        "packages/gateway/src/brain/admin-http-observation-routes.test.ts",
-        "packages/gateway/src/http/routes/subscriptions.test.ts",
-        "packages/gateway/src/sources/omnesis-notes/upsert.test.ts",
-        "packages/providers/outlook/src/outlook-calendar.test.ts",
-        "packages/providers/whatsapp/src/document-event-profile.test.ts",
-        "packages/source-sdk/src/record-citation.test.ts",
-        "packages/watch/src/runtime/update-storm.test.ts",
-        "packages/watch/universes/poc/events.json",
-        "packages/watch/universes/poc/watches/alice-declines-dinner.json",
-        "packages/providers/discord/src/source.test.ts",
-        "packages/gateway/src/access/filter-editor-reads.test.ts"
-      ],
-      "reason": "reviewed existing fixture"
-    },
-    {
       "value": "Riverside Florist",
       "paths": [
         "packages/gateway/src/domain/MergeCandidateDetector.ts",
@@ -12979,17 +12845,6 @@
       "reason": "reviewed: invented Discord fixture (CLAUDE.md example names and made-up servers; Discord permission and header labels, not people)"
     },
     {
-      "value": "Northstar Labs",
-      "paths": [
-        "packages/providers/discord/src/document-event-profile.test.ts",
-        "packages/providers/discord/src/normalizer.test.ts",
-        "packages/providers/discord/src/source.test.ts",
-        "packages/providers/discord/src/sync-cycle.test.ts",
-        "packages/gateway/src/access/filter-sql.test.ts"
-      ],
-      "reason": "reviewed: invented Discord fixture (CLAUDE.md example names and made-up servers; Discord permission and header labels, not people)"
-    },
-    {
       "value": "Developer Portal",
       "paths": ["packages/providers/discord/src/provider.test.ts"],
       "reason": "reviewed: invented Discord fixture (CLAUDE.md example names and made-up servers; Discord permission and header labels, not people)"
@@ -13268,14 +13123,6 @@
         "packages/core/src/models/provider-brands.test.ts"
       ],
       "reason": "Product name of a decision model provider preset, not a person's name."
-    },
-    {
-      "value": "Omnesis Lab",
-      "paths": [
-        "packages/gateway/portal/js/components/source-filter-editor.test.ts",
-        "packages/gateway/portal/js/views/settings.test.ts",
-        "packages/gateway/src/lab/lab.test.ts"
-      ]
     },
     {
       "value": "Tasks Lab",
@@ -13899,6 +13746,169 @@
       "value": "The Claude Code",
       "paths": ["scripts/release/agent-plugin-skills.test.mjs"],
       "reason": "Public product name in plugin guidance assertion."
+    },
+    {
+      "value": "The Delivery",
+      "paths": ["packages/gateway/portal/js/views/watches/route-chooser.test.ts"],
+      "reason": "Product wording (the watch page's Delivery tab), not a person."
+    },
+    {
+      "value": "While Research",
+      "paths": ["packages/gateway/portal/js/views/watches/route-chooser.test.ts"],
+      "reason": "Product sentence about an invented connection named \"Research desk\", not a person."
+    },
+    {
+      "value": "Jamie Lopez",
+      "paths": [
+        "evals/universes/immich-sync/cast.json",
+        "evals/universes/immich-sync/sources/immich/fake-corpus.json",
+        "evals/universes/sacha-bellamy/cast.json",
+        "evals/universes/sacha-bellamy/sources/apple-imessage/messages.json",
+        "evals/universes/sacha-bellamy/sources/granola-meetings/meetings.json",
+        "evals/universes/sacha-bellamy/sources/whatsapp-messages/messages.json",
+        "packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
+        "packages/providers/discord/src/normalizer.test.ts",
+        "packages/providers/immich/src/document-event-profile.test.ts",
+        "packages/providers/immich/src/source.test.ts",
+        "packages/gateway/src/access/filter-editor-reads.test.ts",
+        "packages/gateway/src/access/filter-sql.test.ts",
+        "packages/collector/src/e2e/mcp-source-filter-answer.e2e.test.ts",
+        "packages/collector/src/e2e/filter-people-mail-cap.e2e.test.ts",
+        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
+      ],
+      "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": [
+        "evals/universes/immich-sync/cast.json",
+        "evals/universes/immich-sync/sources/immich/fake-corpus.json",
+        "evals/universes/sacha-bellamy/sources/gmail/messages.json",
+        "evals/universes/sacha-bellamy/sources/google-drive/files.json",
+        "packages/collector/src/e2e/immich-sync.e2e.test.ts",
+        "packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts",
+        "packages/gateway/src/domain/merge/merge-judge.test.ts",
+        "packages/providers/discord/src/normalizer.test.ts",
+        "packages/providers/discord/src/source.test.ts",
+        "packages/providers/granola/src/broker.test.ts",
+        "packages/providers/immich/src/document-event-profile.test.ts",
+        "packages/providers/immich/src/provider.test.ts",
+        "packages/providers/immich/src/source.test.ts",
+        "packages/providers/strava/src/broker.test.ts",
+        "packages/core/src/filter-identifiers.test.ts",
+        "packages/gateway/portal/js/components/source-filter-editor.test.ts",
+        "packages/gateway/src/access/filter-decision.test.ts",
+        "packages/gateway/src/access/filter-editor-reads.test.ts",
+        "packages/gateway/src/access/filter-people.test.ts",
+        "packages/gateway/src/access/filter-sql.test.ts",
+        "packages/gateway/src/indexer/filter-copy.test.ts",
+        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
+      ],
+      "reason": "Reviewed deterministic output of the original fictional universe authoring modules; fictional cast/venue/product or public title-case prose, never personal corpus data."
+    },
+    {
+      "value": "David Lin",
+      "paths": [
+        "packages/providers-synth/apple/src/fixtures.test.ts",
+        "packages/providers-synth/whatsapp/src/fixtures.test.ts",
+        "packages/providers/discord/src/normalizer.test.ts",
+        "packages/providers/discord/src/source.test.ts",
+        "evals/universes/immich-sync/cast.json",
+        "evals/universes/immich-sync/sources/immich/fake-corpus.json",
+        "packages/providers/immich/src/normalizer.test.ts",
+        "packages/providers/immich/src/provider.test.ts",
+        "packages/collector/src/e2e/filter-people-mail-cap.e2e.test.ts",
+        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
+      ],
+      "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
+    },
+    {
+      "value": "Studio Northstar",
+      "paths": [
+        "evals/universes/sacha-bellamy/_build/media_test.py",
+        "packages/collector/src/e2e/mcp-watch-events.e2e.test.ts",
+        "packages/providers/notion/src/broker.test.ts",
+        "packages/collector/src/e2e/filter-people-old-records.e2e.test.ts"
+      ],
+      "reason": "Reviewed original fictional demo cast, invented venue/product, or public title-case prose in the named authoring module/test; no personal-corpus provenance."
+    },
+    {
+      "value": "Claude Code",
+      "paths": [
+        "packages/agent/src/claude-code-backend.test.ts",
+        "packages/agent/src/test-fixtures/fake-claude-code.mjs",
+        "packages/collector/src/document-event-profiles.test.ts",
+        "packages/collector/src/e2e/claude-code-agent.e2e.test.ts",
+        "packages/collector/src/e2e/mcp-oauth-lifecycle.e2e.test.ts",
+        "packages/core/src/doctor/checks.test.ts",
+        "packages/gateway/portal/js/lib/backend-options.test.ts",
+        "packages/gateway/portal/js/lib/cloud-inference.test.ts",
+        "packages/gateway/portal/js/views/access-agent-location.test.ts",
+        "packages/gateway/portal/js/views/access-cloud-relay.test.ts",
+        "packages/gateway/portal/js/views/audit/shared.test.ts",
+        "packages/gateway/portal/js/views/claude-code-ui.test.ts",
+        "packages/gateway/portal/js/views/models-cloud-consent.test.ts",
+        "packages/gateway/src/agent/agent-lifecycle.test.ts",
+        "packages/gateway/src/http/routes/oauth-access.test.ts",
+        "packages/gateway/src/models/routes.test.ts",
+        "packages/providers/claude-code/src/index.test.ts",
+        "scripts/release/install-sh-docker.test.mjs",
+        "scripts/release/install-sh-first-run.test.mjs",
+        "scripts/release/install-sh-package.test.mjs",
+        "scripts/release/omnesis-watches/host-hook-recording.test.mjs",
+        "scripts/release/omnesis-watches/watch-delivery.test.mjs",
+        "packages/providers/claude-code/src/project-folder.test.ts"
+      ],
+      "reason": "product name, not a person"
+    },
+    {
+      "value": "Riverside Estate",
+      "paths": [
+        "ios/Sources/Omnesis/UI/PreviewMocks.swift",
+        "packages/agent-integration/src/inbox.test.ts",
+        "packages/collector/src/attachments/extract-pkpass.test.ts",
+        "packages/collector/src/attachments/fixtures/gen-pkpass-fixtures.mjs",
+        "packages/collector/src/e2e/brain-adjudication.e2e.test.ts",
+        "packages/collector/src/e2e/brain-annotations.e2e.test.ts",
+        "packages/collector/src/e2e/brain-loops.e2e.test.ts",
+        "packages/collector/src/e2e/brain-observability.e2e.test.ts",
+        "packages/collector/src/e2e/brain-rhythm.e2e.test.ts",
+        "packages/collector/src/e2e/brain-verification.e2e.test.ts",
+        "packages/core/src/models/decision-cassette.test.ts",
+        "packages/gateway/src/agent/record-port.test.ts",
+        "packages/gateway/src/brain/admin-http-observation-routes.test.ts",
+        "packages/gateway/src/http/routes/subscriptions.test.ts",
+        "packages/gateway/src/sources/omnesis-notes/upsert.test.ts",
+        "packages/providers/outlook/src/outlook-calendar.test.ts",
+        "packages/providers/whatsapp/src/document-event-profile.test.ts",
+        "packages/source-sdk/src/record-citation.test.ts",
+        "packages/watch/src/runtime/update-storm.test.ts",
+        "packages/watch/universes/poc/events.json",
+        "packages/watch/universes/poc/watches/alice-declines-dinner.json",
+        "packages/providers/discord/src/source.test.ts",
+        "packages/gateway/src/access/filter-editor-reads.test.ts"
+      ],
+      "reason": "reviewed existing fixture"
+    },
+    {
+      "value": "Northstar Labs",
+      "paths": [
+        "packages/providers/discord/src/document-event-profile.test.ts",
+        "packages/providers/discord/src/normalizer.test.ts",
+        "packages/providers/discord/src/source.test.ts",
+        "packages/providers/discord/src/sync-cycle.test.ts",
+        "packages/gateway/src/access/filter-sql.test.ts"
+      ],
+      "reason": "reviewed: invented Discord fixture (CLAUDE.md example names and made-up servers; Discord permission and header labels, not people)"
+    },
+    {
+      "value": "Omnesis Lab",
+      "paths": [
+        "packages/gateway/portal/js/components/source-filter-editor.test.ts",
+        "packages/gateway/portal/js/views/settings.test.ts",
+        "packages/gateway/src/lab/lab.test.ts"
+      ]
     },
     {
       "value": "Fictional Drive",

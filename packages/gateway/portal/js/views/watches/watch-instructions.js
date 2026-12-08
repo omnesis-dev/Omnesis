@@ -31,11 +31,16 @@ export function watchInstructionsSaySomething(version) {
   return Boolean(version?.instructions) || Boolean(watchPreferText(version?.prefer));
 }
 
-/** One version of a watch's instructions: the quoted text and the start it asks for. */
-export function WatchInstructionsVersion({ version, empty }) {
+/**
+ * One version of a watch's instructions: the quoted text and, with
+ * `showPrefer`, the start it asks for. The watch's own page leaves the start
+ * out: it is how the agent resumes, not something the owner acts on; a change
+ * card and an approval keep it, since a change may be only that.
+ */
+export function WatchInstructionsVersion({ version, empty, showPrefer = true }) {
   const resolvedEmpty = empty ?? t("content.watches.instructions.emptyDefault");
-  const prefer = watchPreferText(version?.prefer);
-  if (!watchInstructionsSaySomething(version)) {
+  const prefer = showPrefer ? watchPreferText(version?.prefer) : null;
+  if (!(version?.instructions || prefer)) {
     return html`<p class="watch-instructions-facts">${resolvedEmpty}</p>`;
   }
   return html`<div class="watch-instructions-version">

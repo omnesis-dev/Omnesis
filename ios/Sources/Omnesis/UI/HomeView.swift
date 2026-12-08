@@ -28,6 +28,9 @@ private struct AccessAuthorizationPresentation: Identifiable {
 struct PrivacyApprovalPresentation: Identifiable {
     let id: String
     var approvalKind: NotificationApprovalKind = .answer
+    /// Set for a change an agent asked for to a watch's instructions: the
+    /// watch whose page opens on it.
+    var instructionChangeWatchId: String?
 }
 
 // MARK: - Deferred presentations
@@ -494,9 +497,19 @@ struct HomeView: View {
             }
         )
         .sheet(item: $privacyApprovalPresentation, onDismiss: sheetDidDismiss) { presentation in
-            PrivacyApprovalSheet(approvalId: presentation.id, approvalKind: presentation.approvalKind) {
-                privacyApprovalPresentation = nil
-                store.phoneSetup.requestDeferredPresentation(.privacyApproval)
+            Group {
+                if let watchId = presentation.instructionChangeWatchId {
+                    WatchInstructionChangeSheet(watchId: watchId)
+                } else {
+                    PrivacyApprovalSheet(approvalId: presentation.id, approvalKind: presentation.approvalKind) {
+                        // The decided review is still leaving the screen. A
+                        // notification tapped meanwhile presents from its
+                        // dismissal, not over it, where it would be dropped.
+                        awaitingApprovalSheetDismissal = true
+                        privacyApprovalPresentation = nil
+                        store.phoneSetup.requestDeferredPresentation(.privacyApproval)
+                    }
+                }
             }
             .id("\(presentation.approvalKind.rawValue):\(presentation.id)")
             .environment(store)

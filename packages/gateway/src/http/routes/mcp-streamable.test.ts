@@ -2602,7 +2602,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
         "The plugin follows compilation and approval automatically",
       );
       expect(plugin.instructions).toContain("the plugin follows its lifecycle");
-      expect(plugin.instructions).toContain("omnesis watches wait");
+      expect(plugin.instructions).not.toMatch(/\bomnesis watch/u);
     });
   });
 

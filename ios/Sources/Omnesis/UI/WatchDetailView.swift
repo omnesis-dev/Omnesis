@@ -23,6 +23,9 @@ struct WatchDetailView: View {
     /// The firing a notification named, when a notification is what brought the
     /// reader here. Nil when they opened the watch themselves.
     let firingSeq: Int?
+    /// Opens the approval this watch's request waits on. Nil when none waits,
+    /// or when the list could not name it.
+    var onReviewRequest: (() -> Void)?
 
     @Environment(AppStore.self) private var store
     @State private var firings: [WatchFiringRecord] = []
@@ -74,7 +77,8 @@ struct WatchDetailView: View {
             ),
             onDecideInstructions: { decision in
                 Task { await instructionChange.decide(decision, watchId: watchId, store: store) }
-            }
+            },
+            onReviewRequest: onReviewRequest
         )
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
@@ -234,6 +238,8 @@ struct WatchDetailContent: View {
     /// the owner, or the decision just taken on one.
     var instructionChange: WatchInstructionChangePresentation?
     var onDecideInstructions: (WatchInstructionsDecision) -> Void = { _ in }
+    /// Opens the approval this watch's request waits on, when one does.
+    var onReviewRequest: (() -> Void)?
 
     var body: some View {
         Group {
@@ -244,6 +250,12 @@ struct WatchDetailContent: View {
             } else {
                 ScrollViewReader { proxy in
                     List {
+                        // First of all: until it is approved the watch reaches
+                        // nobody, and deciding is the one thing to do here.
+                        if let onReviewRequest {
+                            Section { WatchPendingApprovalCard(onReview: onReviewRequest) }
+                                .listRowBackground(Theme.bgPrimary)
+                        }
                         // First: it waits on the owner, and it is what a
                         // notification about the change opens this page for.
                         if let instructionChange {
@@ -450,14 +462,41 @@ private struct WatchSummary: View {
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
+            Text(watch.name)
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
             HStack(spacing: 8) {
-                WatchStatusChip(status: watch.status)
+                if watchAwaitsApproval(watch) {
+                    WatchStateChip.needsApproval
+                } else {
+                    WatchStateChip(status: watch.status)
+                }
                 if let note = watch.note, !note.isEmpty {
                     Text(note)
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// Says a watch waits for the owner's approval, and opens the request.
+@available(iOS 17.0, *)
+struct WatchPendingApprovalCard: View {
+    let onReview: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Label(String(localized: "This watch is waiting for your approval."), systemImage: "hand.raised")
+                .font(.subheadline)
+                .foregroundStyle(Theme.warning)
+            Button(action: onReview) {
+                Text(String(localized: "Review request")).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("watch-review-request")
         }
         .padding(.vertical, 6)
     }

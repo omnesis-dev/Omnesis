@@ -72,6 +72,8 @@ export type CompileRequest = (input: {
   withoutBacktest?: boolean;
   /** Told the compile's progress as it happens. */
   observe?: CompileObserver;
+  /** Aborted when the asker withdraws the request; the compile then stops. */
+  signal?: AbortSignal;
 }) => Promise<
   | {
       status: "compiled";
@@ -89,6 +91,7 @@ export type CompileRequest = (input: {
       compileRunId: string | null;
     }
   | { status: "timed-out"; compileRunId: string | null }
+  | { status: "withdrawn"; compileRunId: string | null }
   | { status: "no-model" }
 >;
 
@@ -358,6 +361,11 @@ export interface AuthorWatchRequest {
   readonly requestedAt?: string;
   /** Told the compile's progress as it happens, for the owner's live view of it. */
   readonly observeCompile?: CompileObserver;
+  /**
+   * Aborted when the asker withdraws the request. The compile stops, and
+   * nothing is installed once it has.
+   */
+  readonly signal?: AbortSignal;
 }
 
 export type AuthorWatchResult =
@@ -420,6 +428,8 @@ export type AuthorWatchResult =
     }
   /** The model did not finish in time. Asking again may well work. */
   | { readonly status: "timed-out" }
+  /** The asker withdrew the request while it compiled; nothing was installed. */
+  | { readonly status: "withdrawn" }
   | { readonly status: "no-compiler" };
 
 /**
@@ -555,7 +565,11 @@ export async function previewWatch(
       ...(input.withoutBacktest === true ? { withoutBacktest: true } : {}),
     }),
   );
-  if (result.status === "timed-out") return { status: "timed-out" };
+  // A preview passes no signal, so it is never withdrawn; the arm is here for
+  // the type, and reads as what it would be: nothing decided.
+  if (result.status === "timed-out" || result.status === "withdrawn") {
+    return { status: "timed-out" };
+  }
   if (result.status === "no-model") return { status: "no-compiler" };
   if (result.status !== "compiled") {
     return {
@@ -663,8 +677,10 @@ async function authorOneWatch(
     ...(input.conversationKey ? { conversationKey: input.conversationKey } : {}),
     ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
     ...(input.observeCompile ? { observe: input.observeCompile } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   if (result.status === "timed-out") return { status: "timed-out" };
+  if (result.status === "withdrawn" || input.signal?.aborted) return { status: "withdrawn" };
   if (result.status === "no-model") return { status: "no-compiler" };
   if (result.status !== "compiled") {
     return {

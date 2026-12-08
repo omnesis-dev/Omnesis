@@ -22,6 +22,7 @@ import {
 import { t } from "../../lib/i18n.js";
 import { lazy } from "../../lib/lazy.js";
 import { plainNavigation } from "../../lib/navigation.js";
+import { currentPortalPath } from "../../lib/return-path.js";
 import { replaceRoute } from "../../lib/router.js";
 import { watchAuditHref, watchFiringPageHref, watchPageHref, watchTechnicalHref } from "../../lib/watch-paths.js";
 import { DocChip } from "../../components/doc-chip.js";
@@ -44,8 +45,7 @@ import { WatchBreadcrumbs } from "./breadcrumbs.js";
 import { connectionDeliveryRoute, firingDeliveryStatus, watchDeliveryRoute } from "./delivery.js";
 import {
   installedWatchDocument,
-  installedWatchRequest,
-  installedWatchSummary,
+  installedWatchTitle,
   privacySubscriptionDocument,
   privacySubscriptionFiringDocument,
   subscriptionSummary,
@@ -129,15 +129,29 @@ function When({ at }) {
   return html`<time datetime=${privacyDateTimeAttribute(at)} title=${formatPrivacyDate(at)}>${formatPrivacyDate(at)}</time>`;
 }
 
-/** What made the watch fire: the documents it read, else the kind of thing that came true. */
-function WhatHappened({ firing, condition }) {
+/**
+ * What made the watch fire, in one sentence: the document it saw, or how many
+ * it saw; null for a firing nothing in the corpus is behind.
+ */
+export function firingMatchSentence(documents) {
+  if (documents.length === 0) return null;
+  if (documents.length === 1) {
+    const title = documents[0].title?.trim();
+    return title ? t("content.watches.firing.matchedOne", { title }) : t("content.watches.firing.matchedOneUntitled");
+  }
+  return t("content.watches.firing.matchedMany", { count: documents.length });
+}
+
+/** What made the watch fire: the documents it saw, else the kind of thing that came true. */
+function WhatHappened({ firing }) {
   const documents = Array.isArray(firing.evidenceDocuments) ? firing.evidenceDocuments : [];
+  const sentence = firingMatchSentence(documents);
   return html`<section class="watch-firing-part" aria-labelledby="watch-firing-what">
     <h2 id="watch-firing-what">${t("content.watches.firing.whatHappened")}</h2>
-    ${condition ? html`<p class="watch-firing-lede">${t("content.watches.firing.matched", { condition })}</p>` : null}
-    ${documents.length === 0
+    ${sentence === null
       ? html`<p class="watch-firing-note">${t("content.watches.firing.noCorpusEvidence")}</p>`
-      : html`<div class="watch-firing-evidence">
+      : html`<p class="watch-firing-lede">${sentence}</p>
+        <div class="watch-firing-evidence">
           ${documents.map((document) => html`<${DocChip}
             key=${document.id}
             documentId=${document.id}
@@ -148,10 +162,21 @@ function WhatHappened({ firing, condition }) {
   </section>`;
 }
 
+/**
+ * Where the firing went, as the delivery alone says it: sent, received, given
+ * up on. Whether the app then asked Omnesis about it is the next section's, so
+ * a handled firing reads here as the receipt it was.
+ */
+export function firingWhereStatus(record, options = {}) {
+  if (record?.state !== "handled") return firingDeliveryStatus(record, options);
+  const received = firingDeliveryStatus({ state: "delivered", deliveredAt: record.deliveredAt ?? null }, options);
+  return { ...received, detail: null };
+}
+
 /** Where the firing went, in the connected app's name and with its logo. */
 function WhereItWent({ firing, watch, app }) {
   const record = firingDeliveryRecord(firing, watch);
-  const status = record ? firingDeliveryStatus(record, { route: firingRoute(firing, watch), app: app?.name ?? null }) : null;
+  const status = record ? firingWhereStatus(record, { route: firingRoute(firing, watch), app: app?.name ?? null }) : null;
   const caller = { externalAgent: app?.externalAgent ?? {} };
   return html`<section class="watch-firing-part" aria-labelledby="watch-firing-where">
     <h2 id="watch-firing-where">${t("content.watches.firing.whereItWent")}</h2>
@@ -179,7 +204,7 @@ function WhatTheAgentDid({ firing, app }) {
       ? html`<p class="watch-firing-note">${t("content.watches.firing.noAnswerTasks", { agent })}</p>`
       : html`<ul class="watch-firing-asks">
           ${tasks.map((task) => {
-            const href = exchangeDetailPath(task.conversationId, task.taskId);
+            const href = exchangeDetailPath(task.conversationId, task.taskId, currentPortalPath());
             return html`<li key=${task.taskId}>
               <a class="privacy-feed-row" href=${href} onClick=${plainNavigation(href)}>
                 <span class="privacy-feed-main">
@@ -247,10 +272,8 @@ function FiringTechnical({ firing, watchId }) {
  * @param subscription The record that authorised the firing's egress.
  */
 export function WatchFiringDetail({ firing, watch = null, subscription = null }) {
-  const disclosure = watchDisclosure(watch);
   const app = firingApp(firing, watch, subscription);
-  const title = watch ? installedWatchSummary(watch) : subscriptionSummary(subscription);
-  const condition = disclosure?.interpretation || (watch ? installedWatchRequest(watch) : null);
+  const title = watch ? installedWatchTitle(watch) : subscriptionSummary(subscription);
   const firedAt = Number.isFinite(firing.firedAt) ? firing.firedAt : firing.createdAt;
   return html`<article class="watch-firing">
     <header class="watch-firing-head">
@@ -263,7 +286,7 @@ export function WatchFiringDetail({ firing, watch = null, subscription = null })
         <span>${t("content.watches.firing.firedAt")} <${When} at=${firedAt} /></span>
       </p>
     </header>
-    <${WhatHappened} firing=${firing} condition=${condition} />
+    <${WhatHappened} firing=${firing} />
     <${WhereItWent} firing=${firing} watch=${watch} app=${app} />
     <${WhatTheAgentDid} firing=${firing} app=${app} />
     <${FiringTechnical} firing=${firing} watchId=${watch?.id ?? firing.watchId ?? null} />
@@ -338,7 +361,7 @@ export function WatchFiringRoute({ ownerId, firingId, recordId = null }) {
   }, [ownerId, firingId, recordId]);
 
   const { watch, subscription, firing } = state;
-  const watchLabel = watch ? installedWatchSummary(watch) : subscription ? subscriptionSummary(subscription) : null;
+  const watchLabel = watch ? installedWatchTitle(watch) : subscription ? subscriptionSummary(subscription) : null;
   const firedAt = firing ? (Number.isFinite(firing.firedAt) ? firing.firedAt : firing.createdAt) : null;
   // A firing read without its watch outlived it: the watch's page is gone,
   // and what remains of the watch is its activity in Audit.

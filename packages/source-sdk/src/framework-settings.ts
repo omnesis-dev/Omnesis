@@ -51,6 +51,8 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
     help: 'How often Omnesis checks this source for new items, for example "15m" or "2h".',
     pattern: SYNC_INTERVAL,
     patternHint: 'Use a duration with a unit, such as "30m", "2h" or "1d"',
+    // The collector's built-in interval, for a source that declares none.
+    default: "5m",
     change: "next-sync",
   },
   {

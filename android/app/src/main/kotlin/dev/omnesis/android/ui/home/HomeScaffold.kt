@@ -92,6 +92,7 @@ import dev.omnesis.android.ui.privacy.PrivacyPolicyScreen
 import dev.omnesis.android.feature.recording.ui.RecordingScreen
 import dev.omnesis.android.feature.recording.ui.RecordingSpeakersScreen
 import dev.omnesis.android.feature.recording.ui.RecordingSpeakersViewModel
+import dev.omnesis.android.ui.watches.WatchCompilingScreen
 import dev.omnesis.android.ui.watches.WatchDetailScreen
 import dev.omnesis.android.ui.watches.WatchesScreen
 import dev.omnesis.android.ui.privacy.PrivacyScreen
@@ -172,10 +173,16 @@ fun HomeScaffold(
     val currentRoute = backStackEntry?.destination?.route
     // Reading the policy named by a review is part of deciding that review.
     val approvalContextEntry = when {
-        currentRoute == "privacy/approvals/{approvalId}" -> backStackEntry
+        currentRoute == ANSWER_APPROVAL_ROUTE || currentRoute == WATCH_REQUEST_ROUTE -> backStackEntry
         currentRoute == POLICY_ROUTE_PATTERN &&
-            nav.previousBackStackEntry?.destination?.route == "privacy/approvals/{approvalId}" -> nav.previousBackStackEntry
+            nav.previousBackStackEntry?.destination?.route in setOf(ANSWER_APPROVAL_ROUTE, WATCH_REQUEST_ROUTE) ->
+            nav.previousBackStackEntry
         else -> null
+    }
+    // The decision in front, by its key: an approval (or the policy it names), or a compiling
+    // request's page, which opens its own decision when it settles.
+    val reviewingKey = decisionScreenKey(approvalContextEntry?.destination?.route ?: currentRoute) { name ->
+        (approvalContextEntry ?: backStackEntry)?.arguments?.getString(name)
     }
     LaunchedEffect(currentRoute, tasksAvailable, lab.watches) {
         if ((currentRoute == "tasks" && !tasksAvailable) ||
@@ -424,8 +431,28 @@ fun HomeScaffold(
         }
     }
 
-    LaunchedEffect(approvalContextEntry) {
-        vm.setReviewingApproval(approvalContextEntry?.arguments?.getString("approvalId"))
+    LaunchedEffect(reviewingKey) {
+        vm.setReviewing(reviewingKey)
+    }
+
+    // Opens one decision screen: a second decision of the same kind replaces the first rather
+    // than reusing its screen, which would keep showing the first.
+    fun openDecision(pattern: String, argument: String, id: String, route: String) {
+        val entry = nav.currentBackStackEntry
+        when (decisionNavigation(entry?.destination?.route, entry?.arguments?.getString(argument), pattern, id)) {
+            DecisionNavigation.STAY -> Unit
+            DecisionNavigation.REPLACE -> nav.navigate(route) {
+                popUpTo(checkNotNull(entry).destination.id) { inclusive = true }
+            }
+            DecisionNavigation.PUSH -> nav.navigate(route) { launchSingleTop = true }
+        }
+    }
+
+    fun openWatchRequest(approvalId: String) =
+        openDecision(WATCH_REQUEST_ROUTE, "subscriptionApprovalId", approvalId, "privacy/subscription-approvals/${Uri.encode(approvalId)}")
+
+    fun openWatch(watchId: String, firingKey: String? = null, offer: Boolean = false) {
+        openDecision(WATCH_DETAIL_ROUTE, "watchId", watchId, watchDetailPath(watchId, firingKey, offer, Uri::encode))
     }
 
     // A tapped privacy notification always lands on the decision it names. Not gated on
@@ -436,9 +463,10 @@ fun HomeScaffold(
         if (request != null && !vm.setupPresenting.value) {
             vm.recordExplicitLaunch()
             closeDrawer()
-            val approvalRoute = if (request.approvalKind == NotificationApprovalKind.WATCH) "privacy/subscription-approvals" else "privacy/approvals"
-            nav.navigate("$approvalRoute/${Uri.encode(request.approvalId)}") {
-                launchSingleTop = true
+            if (request.approvalKind == NotificationApprovalKind.WATCH) {
+                openWatchRequest(request.approvalId)
+            } else {
+                openDecision(ANSWER_APPROVAL_ROUTE, "approvalId", request.approvalId, "privacy/approvals/${Uri.encode(request.approvalId)}")
             }
             vm.consumePrivacyApprovalRequest()
         }
@@ -451,12 +479,19 @@ fun HomeScaffold(
         if (vm.setupPresenting.value || pendingApprovalToPresent == null ||
             currentRoute?.startsWith("capture") == true
         ) return@LaunchedEffect
-        val approvalId = vm.takePendingApprovalToPresent(
+        val offer = vm.takePendingApprovalToPresent(
             explicitLaunchPending = latestHasExplicitLaunch,
         ) ?: return@LaunchedEffect
         closeDrawer()
-        nav.navigate("privacy/approvals/${Uri.encode(approvalId)}") {
-            launchSingleTop = true
+        when (offer) {
+            is PendingDecisionOffer.Answer -> openDecision(
+                ANSWER_APPROVAL_ROUTE,
+                "approvalId",
+                offer.approvalId,
+                "privacy/approvals/${Uri.encode(offer.approvalId)}",
+            )
+            is PendingDecisionOffer.WatchRequest -> openWatchRequest(offer.approvalId)
+            is PendingDecisionOffer.InstructionChange -> openWatch(offer.watchId, offer = true)
         }
     }
 
@@ -596,8 +631,7 @@ fun HomeScaffold(
             if (!lab.watches) { vm.consumeWatchFiringRequest(); return@LaunchedEffect }
             vm.recordExplicitLaunch()
             closeDrawer()
-            val firing = request.firingKey?.let { "?firingKey=${Uri.encode(it)}" } ?: ""
-            nav.navigate("watches/${Uri.encode(request.watchId)}$firing") { launchSingleTop = true }
+            openWatch(request.watchId, request.firingKey)
             vm.consumeWatchFiringRequest()
         }
     }
@@ -886,14 +920,36 @@ fun HomeScaffold(
                 WatchesScreen(
                     onOpenMenu = { openDrawer() },
                     onOpenWatch = { nav.navigate("watches/${Uri.encode(it)}") },
+                    onOpenApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
+                    onOpenCompiling = { nav.navigate("watches/compiling/${Uri.encode(it)}") },
                     onOpenSettings = openSettings,
                 )
             }
+            // A connected app's request while it compiles. When it settles, the page is replaced
+            // by what it became, so going back returns to the list rather than to a finished compile.
             composable(
-                route = "watches/{watchId}?firingKey={firingKey}",
+                route = WATCH_COMPILING_ROUTE,
+                arguments = listOf(navArgument("watchId") { type = NavType.StringType }),
+            ) { entry ->
+                val replaceWith = { route: String ->
+                    nav.navigate(route) { popUpTo(entry.destination.id) { inclusive = true } }
+                }
+                WatchCompilingScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenApproval = { replaceWith("privacy/subscription-approvals/${Uri.encode(it)}") },
+                    onOpenWatch = { replaceWith("watches/${Uri.encode(it)}") },
+                )
+            }
+            composable(
+                route = WATCH_DETAIL_ROUTE,
                 arguments = listOf(
                     navArgument("watchId") { type = NavType.StringType },
                     navArgument("firingKey") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(WATCH_OFFER_ARGUMENT) {
                         type = NavType.StringType
                         nullable = true
                         defaultValue = null
@@ -902,6 +958,7 @@ fun HomeScaffold(
             ) {
                 WatchDetailScreen(
                     onBack = { nav.popBackStack() },
+                    onOpenApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
                     onOpenSettings = openSettings,
                 )
             }
@@ -938,7 +995,7 @@ fun HomeScaffold(
                 )
             }
             composable(
-                route = "privacy/subscription-approvals/{subscriptionApprovalId}",
+                route = WATCH_REQUEST_ROUTE,
                 arguments = listOf(
                     navArgument("subscriptionApprovalId") { type = NavType.StringType },
                 ),
@@ -996,7 +1053,7 @@ fun HomeScaffold(
                 )
             }
             composable(
-                route = "privacy/approvals/{approvalId}",
+                route = ANSWER_APPROVAL_ROUTE,
                 arguments = listOf(navArgument("approvalId") { type = NavType.StringType }),
             ) {
                 PrivacyApprovalScreen(

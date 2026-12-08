@@ -18,7 +18,7 @@ vi.mock("../../components/agent/assistant-markdown.js", () => ({
 }));
 
 // @ts-expect-error — portal modules are plain JS.
-import { AuditTimeline, auditEntryAboutWatch, auditTimelineEntry, auditTimelineWindow } from "./timeline.js";
+import { AuditTimeline, auditEntryAboutWatch, auditTimelineAgents, auditTimelineEntry, auditTimelineWindow } from "./timeline.js";
 // @ts-expect-error — portal modules are plain JS.
 import { getWatchV2Watch, listPrivacyExchangeFeed, listDirectAuditSessions, listSubscriptionApprovals, listWatchAgentActivity } from "../../api.js";
 
@@ -263,5 +263,18 @@ describe("Audit narrowed to one watch", () => {
     const filter = host.querySelector(".audit-watch-filter");
     expect(filter?.textContent).toContain("Tell me when a fictional parcel ships");
     expect(filter?.querySelector("a")?.getAttribute("href")).toBe("/portal/audit/watches");
+  });
+});
+
+describe("the Agent filter's agents", () => {
+  test("each agent once, sorted, with the caller of a row that has a logo", () => {
+    const plain = auditTimelineEntry("answer", answer("a1", 1));
+    const branded = auditTimelineEntry("answer", answer("a2", 2, { externalAgent: { displayName: "Atlas", clientName: "claude" } }));
+    const direct = auditTimelineEntry("direct", { id: "d1", principalName: "Beacon", createdAt: at(3) });
+    const agents = auditTimelineAgents([plain, direct, branded]);
+    expect(agents.map((agent: { name: string }) => agent.name)).toEqual(["Atlas", "Beacon"]);
+    expect(agents[0].caller.externalAgent.clientName).toBe("claude");
+    // An agent with no logo on any row keeps its row's caller; the filter draws the generic glyph.
+    expect(agents[1].caller).toEqual({ id: "d1", principalName: "Beacon", createdAt: at(3) });
   });
 });

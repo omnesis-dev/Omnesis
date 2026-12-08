@@ -273,7 +273,9 @@ async function createOnWatchV2(
     // scoping `replayedRequest` applies to the record itself.
     requestKey: `${deviceId}\u0000${request.idempotencyKey}`,
   });
-  if (result.status === "timed-out") {
+  // Nothing withdraws a compile asked for here, so `withdrawn` reads as what it
+  // would mean: nothing was decided.
+  if (result.status === "timed-out" || result.status === "withdrawn") {
     // 503, not the 422 a refusal gets: nothing was decided about the request,
     // and an agent told its condition was unsupported would stop asking.
     throw new ServiceUnavailableError(

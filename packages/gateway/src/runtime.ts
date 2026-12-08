@@ -2732,6 +2732,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         // handed back per compile: the recorder is stateless, and the recording
         // it mints is the per-compile object.
         record: () => watchCompileRecorder,
+        // What the compile's live view and transcript name: the assignment as
+        // configured, which falls back to the agent's as the resolution does.
+        modelLabel: () =>
+          inferenceRegistry.assignmentValue("watch-compiler") ??
+          inferenceRegistry.assignmentValue("agent") ??
+          null,
         // A compile is not a short call: the prompt is tens of thousands of
         // tokens and the answer is a document. The completion default aborts it
         // mid-answer, which surfaces as a failure of the request rather than of
@@ -2767,7 +2773,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         // Read through the lifecycle rather than captured: the service is rebuilt
         // when the operator swaps the agent model, and a captured one would go on
         // compiling against a runtime that had been replaced.
-        session: (sessionId, { timeoutMs, onEvent }) =>
+        session: (sessionId, { timeoutMs, onEvent, signal }) =>
           createCompilerSession(
             {
               backend: resolveWatchCompilerBackend,
@@ -2779,6 +2785,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
                 ? {}
                 : { reasoningTokens: compileReasoningTokens }),
               onEvent,
+              ...(signal ? { signal } : {}),
             },
             sessionId,
           ),
@@ -2838,6 +2845,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       onInstructionsChangeRequested: (change) =>
         notifyWatchInstructionsChange(pushBroadcaster, change),
       onOwnerDecisionsChanged: () => portalSignals.publish("watches"),
+      onCompilingChanged: () => portalSignals.publish("watches"),
       pauses,
       enabled: () => labFeatureEnabled(db, "watches"),
       compiles: compilesInFlight,

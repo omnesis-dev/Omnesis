@@ -3,6 +3,10 @@
 
 package dev.omnesis.android.transport.client
 
+import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.dto.WatchAgentRequestDto
+import dev.omnesis.android.transport.dto.WatchAgentRequestsDto
+import dev.omnesis.android.transport.dto.WatchCompileDocumentDto
 import dev.omnesis.android.transport.dto.WatchDetailDto
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringsDto
@@ -184,6 +188,28 @@ class WatchesClient(private val http: GatewayHttp) {
             awaitingHookId?.let { mapOf("awaitingHookId" to it) } ?: emptyMap(),
         )
         http.execute(http.newRequest(url).delete().build())
+    }
+
+    /**
+     * `GET /admin/watch/agents/requests` — connected apps' watch requests that are not a watch yet:
+     * still compiling, or ended without one. A gateway with Watches off, or one that predates the
+     * route, answers 404, which reads as none.
+     */
+    suspend fun agentRequests(): List<WatchAgentRequestDto> = try {
+        http.getPrivateJson<WatchAgentRequestsDto>(listOf("admin", "watch", "agents", "requests")).requests
+    } catch (_: GatewayException.NotFound) {
+        emptyList()
+    }
+
+    /**
+     * `GET /admin/watch/watches/:id/compile` — the compile's transcript so far. Null once the
+     * gateway holds nothing for the watch (never compiled here, a restart, long finished) and on
+     * a gateway without the route.
+     */
+    suspend fun compile(watchId: String): WatchCompileDocumentDto? = try {
+        http.getPrivateJson(listOf("admin", "watch", "watches", watchId, "compile"))
+    } catch (_: GatewayException.NotFound) {
+        null
     }
 
     /** `GET /admin/watch/pending-decisions` — how many decisions wait across Watches. */

@@ -41,6 +41,26 @@
         }
       }
     },
+    "%@ asked for a watch": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ha chiesto un watch"
+          }
+        }
+      }
+    },
+    "%@ asked for this": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ l'ha chiesto"
+          }
+        }
+      }
+    },
     "%@ can record at most %lld source selections.": {
       "localizations": {
         "it": {
@@ -111,6 +131,26 @@
         }
       }
     },
+    "%@'s watch request could not be compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile compilare la richiesta di watch di %@"
+          }
+        }
+      }
+    },
+    "%@'s watch request failed to compile": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La compilazione della richiesta di watch di %@ non è riuscita"
+          }
+        }
+      }
+    },
     "%@: %@. %@": {
       "localizations": {
         "it": {
@@ -147,6 +187,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld filtrati"
+          }
+        }
+      }
+    },
+    "%lld firings": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld attivazioni"
           }
         }
       }
@@ -221,6 +271,16 @@
         }
       }
     },
+    "1 firing": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 attivazione"
+          }
+        }
+      }
+    },
     "1 item": {
       "localizations": {
         "it": {
@@ -277,6 +337,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un account salvato non è più connesso. Mantienilo com'era stato salvato o scegli un account connesso."
+          }
+        }
+      }
+    },
+    "A watch request": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una richiesta di watch"
           }
         }
       }
@@ -751,6 +821,16 @@
         }
       }
     },
+    "Asked by %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiesto da %@"
+          }
+        }
+      }
+    },
     "Authorize an MCP connection": {
       "localizations": {
         "it": {
@@ -901,6 +981,16 @@
         }
       }
     },
+    "Change needs approval": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica da approvare"
+          }
+        }
+      }
+    },
     "Changes": {
       "localizations": {
         "it": {
@@ -917,6 +1007,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modificare questo livello di accesso in seguito le modifica tutte."
+          }
+        }
+      }
+    },
+    "Checker": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica"
           }
         }
       }
@@ -1007,6 +1107,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chiudi"
+          }
+        }
+      }
+    },
+    "Compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilato"
+          }
+        }
+      }
+    },
+    "Compiled by %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilato da %@"
+          }
+        }
+      }
+    },
+    "Compiler": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilatore"
+          }
+        }
+      }
+    },
+    "Compiling": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In compilazione"
+          }
+        }
+      }
+    },
+    "Compiling for %lld min %lld s": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilazione da %lld min %lld s"
+          }
+        }
+      }
+    },
+    "Compiling for %lld s": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilazione da %lld s"
+          }
+        }
+      }
+    },
+    "Compiling…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilazione…"
           }
         }
       }
@@ -1361,6 +1531,16 @@
         }
       }
     },
+    "Earlier steps are not shown.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I passaggi precedenti non sono mostrati."
+          }
+        }
+      }
+    },
     "Edit": {
       "localizations": {
         "it": {
@@ -1407,6 +1587,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Inserisci un nome per questa connessione."
+          }
+        }
+      }
+    },
+    "Error": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Errore"
           }
         }
       }
@@ -1477,6 +1667,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nascondi i contenuti corrispondenti"
+          }
+        }
+      }
+    },
+    "How it was compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Come è stata compilata"
           }
         }
       }
@@ -1761,6 +1961,16 @@
         }
       }
     },
+    "Needs approval": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da approvare"
+          }
+        }
+      }
+    },
     "Never used": {
       "localizations": {
         "it": {
@@ -1941,6 +2151,16 @@
         }
       }
     },
+    "Not compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non compilato"
+          }
+        }
+      }
+    },
     "Not granted": {
       "localizations": {
         "it": {
@@ -1977,6 +2197,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun Watch creato da un agente parte finché non lo approvi."
+          }
+        }
+      }
+    },
+    "Nothing was recorded.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato registrato nulla."
           }
         }
       }
@@ -2047,6 +2277,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gli account Omnesis sono solo su invito per ora: per crearne uno serve un link di invito. Per crearlo con il tuo invito, apri il portale sul tuo gateway."
+          }
+        }
+      }
+    },
+    "Omnesis is turning the request into a watch. This page updates when it is done.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis sta trasformando la richiesta in un watch. Questa pagina si aggiorna quando ha finito."
           }
         }
       }
@@ -2157,6 +2397,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Proposta"
+          }
+        }
+      }
+    },
+    "Queued · %lld ahead": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In coda · %lld davanti"
+          }
+        }
+      }
+    },
+    "Queued · next": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In coda · prossima"
           }
         }
       }
@@ -2291,6 +2551,16 @@
         }
       }
     },
+    "Request": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiesta"
+          }
+        }
+      }
+    },
     "Request denied": {
       "localizations": {
         "it": {
@@ -2387,6 +2657,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rivedi filtro"
+          }
+        }
+      }
+    },
+    "Review request": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esamina la richiesta"
           }
         }
       }
@@ -2681,6 +2961,26 @@
         }
       }
     },
+    "Starting the compiler…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvio del compilatore…"
+          }
+        }
+      }
+    },
+    "Step": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passaggio"
+          }
+        }
+      }
+    },
     "Suggested": {
       "localizations": {
         "it": {
@@ -2761,6 +3061,26 @@
         }
       }
     },
+    "The compiler did not produce a watch.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il compilatore non ha prodotto un watch."
+          }
+        }
+      }
+    },
+    "The compiler's transcript is no longer kept.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La trascrizione del compilatore non è più conservata."
+          }
+        }
+      }
+    },
     "The current sign-in of %@": {
       "localizations": {
         "it": {
@@ -2837,6 +3157,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non devono riconnettersi."
+          }
+        }
+      }
+    },
+    "Thinking": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ragionamento"
           }
         }
       }
@@ -3001,6 +3331,36 @@
         }
       }
     },
+    "This watch is waiting for your approval.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo watch attende la tua approvazione."
+          }
+        }
+      }
+    },
+    "This watch request expired before you decided.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa richiesta di watch è scaduta prima della tua decisione."
+          }
+        }
+      }
+    },
+    "Tool": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strumento"
+          }
+        }
+      }
+    },
     "Touch and hold an access level to delete it.": {
       "localizations": {
         "it": {
@@ -3111,6 +3471,36 @@
         }
       }
     },
+    "Voice conversation": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversazione vocale"
+          }
+        }
+      }
+    },
+    "Waiting for a free compile slot · %lld ahead": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa di uno slot di compilazione libero · %lld davanti"
+          }
+        }
+      }
+    },
+    "Waiting for a free compile slot · next": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa di uno slot di compilazione libero · prossima"
+          }
+        }
+      }
+    },
     "Waiting for you": {
       "localizations": {
         "it": {
@@ -3137,6 +3527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "In attesa della tua conferma. Fino ad allora non riceve nulla."
+          }
+        }
+      }
+    },
+    "Watch": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch"
           }
         }
       }
@@ -3201,6 +3601,16 @@
         }
       }
     },
+    "What was asked": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cosa è stato chiesto"
+          }
+        }
+      }
+    },
     "What would you like to change?": {
       "localizations": {
         "it": {
@@ -3241,12 +3651,52 @@
         }
       }
     },
+    "Why it could not be compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perché non è stato possibile compilarlo"
+          }
+        }
+      }
+    },
     "Wire protocol": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Protocollo wire"
+          }
+        }
+      }
+    },
+    "Working…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In corso…"
+          }
+        }
+      }
+    },
+    "You approved this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai approvato questa richiesta di watch."
+          }
+        }
+      }
+    },
+    "You denied this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai rifiutato questa richiesta di watch."
           }
         }
       }
@@ -3277,6 +3727,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il tuo gateway accetta questa decisione solo nel suo portale web. Apri lì il watch per decidere."
+          }
+        }
+      }
+    },
+    "Your privacy policy approved this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua policy sulla privacy ha approvato questa richiesta di watch."
+          }
+        }
+      }
+    },
+    "Your privacy policy denied this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua policy sulla privacy ha rifiutato questa richiesta di watch."
           }
         }
       }
@@ -3337,6 +3807,16 @@
         }
       }
     },
+    "finished": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "terminato"
+          }
+        }
+      }
+    },
     "folder": {
       "localizations": {
         "it": {
@@ -3353,6 +3833,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "cartelle"
+          }
+        }
+      }
+    },
+    "held": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in pausa"
           }
         }
       }
@@ -3403,6 +3893,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "persona"
+          }
+        }
+      }
+    },
+    "running": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "attivo"
           }
         }
       }

@@ -18,6 +18,7 @@ import { Loading } from "../../components/loading.js";
 import { lazy } from "../../lib/lazy.js";
 import { t } from "../../lib/i18n.js";
 import { WatchBreadcrumbs } from "./breadcrumbs.js";
+import { compileModel } from "./compiling.js";
 import { errorMessage, formatPrivacyDate } from "../shared/privacy-vocabulary.js";
 
 const TranscriptViewer = lazy(() => import("../cognition.js").then((m) => m.TranscriptViewer));
@@ -27,6 +28,7 @@ export function watchCompileOutcome(compile) {
   if (compile?.status === "completed") return { label: t("content.watches.compile.compiled"), tone: "success" };
   if (compile?.failureCode === "refused") return { label: t("content.watches.compile.refused"), tone: "warning" };
   if (compile?.failureCode === "timed_out") return { label: t("content.watches.compile.timedOut"), tone: "warning" };
+  if (compile?.failureCode === "withdrawn") return { label: t("content.watches.compile.withdrawn"), tone: "muted" };
   if (compile?.status === "pending") return { label: t("content.watches.compile.compiling"), tone: "muted" };
   return { label: t("content.watches.compile.failed"), tone: "warning" };
 }
@@ -48,7 +50,7 @@ export function WatchCompileRoute({ runId }) {
   const compile = state.data?.compile;
   const outcome = compile ? watchCompileOutcome(compile) : null;
   return html`<div class="privacy-view">
-    <${WatchBreadcrumbs} trail=${[{ label: state.loading ? null : t("watches.settings.transcript") }]} />
+    <${WatchBreadcrumbs} trail=${[{ label: state.loading ? null : t("content.watches.compile.crumb") }]} />
     ${state.loading ? html`<${Loading} label=${t("content.watches.compile.loading")} />` : null}
     ${state.error
       ? html`<div class="privacy-banner error" role="alert">${t("content.watches.compile.loadFailed", { error: state.error })}</div>`
@@ -61,6 +63,9 @@ export function WatchCompileRoute({ runId }) {
               ${compile.startedAt ? t("content.watches.compile.startedAt", { date: formatPrivacyDate(Date.parse(compile.startedAt)) }) : ""}
               ${compile.attempts ? (compile.attempts === 1 ? t("content.watches.compile.attemptOne", { count: compile.attempts }) : t("content.watches.compile.attemptMany", { count: compile.attempts })) : ""}
             </p>
+            ${compileModel(compile)
+              ? html`<p class="privacy-page-lede watch-compile-model">${t("content.watches.compile.compiledBy", { model: compileModel(compile) })}</p>`
+              : null}
           </header>
           ${compile.refusals.length > 0
             ? html`<section class="privacy-banner warning watch-compile-refusals">

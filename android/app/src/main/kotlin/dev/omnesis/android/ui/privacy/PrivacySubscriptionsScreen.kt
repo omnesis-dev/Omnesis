@@ -44,6 +44,10 @@ import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.R
+import dev.omnesis.android.ui.watches.WatchSignalBus
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.session.SessionManager.GatewaySession
 import dev.omnesis.android.session.StepUpBrowser
@@ -174,6 +178,7 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
     private val session: SessionManager,
     private val resolutionBus: PrivacySubscriptionResolutionBus,
     private val stepUpBrowser: StepUpBrowser,
+    watchSignals: WatchSignalBus,
 ) : ViewModel() {
     private val approvalId: String = checkNotNull(savedStateHandle["subscriptionApprovalId"])
     private val _state = MutableStateFlow(PrivacySubscriptionApprovalUiState())
@@ -188,6 +193,8 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
 
     init {
         load()
+        // Decided on another device or by the policy while open: the page says so at once.
+        viewModelScope.launch { watchSignals.changed.collect { load() } }
         viewModelScope.launch {
             session.state.collect {
                 val current = session.session
@@ -395,6 +402,7 @@ fun PrivacySubscriptionApprovalContent(
     onOpenPolicy: PrivacyPolicyOpener? = null,
 ) {
     Scaffold(
+        containerColor = OmTheme.colors.bgPrimary,
         topBar = {
             CenterAlignedTopAppBar(
                 navigationIcon = {
@@ -414,8 +422,11 @@ fun PrivacySubscriptionApprovalContent(
             )
         },
     ) { padding ->
+        // The request stays on screen while it is read again — on returning to the app, after a
+        // reconnect, or when the gateway says it changed. Only the first read shows a spinner.
         when {
-            state.loading -> LoadingView(Modifier.padding(padding))
+            state.detail == null && state.loading ->
+                LoadingView(Modifier.padding(padding).background(OmTheme.colors.bgPrimary))
             state.error != null && state.detail == null -> GatewayErrorView(
                 context = "load the watch request",
                 error = state.error,
@@ -459,6 +470,19 @@ private fun SubscriptionApprovalBody(
         verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
         item { PrivacyWatchRequestHead(detail) }
+        watchRequestDecidedLine(detail)?.let { line ->
+            item {
+                Text(
+                    stringResource(line),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.textPrimary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.bgSecondary, RoundedCornerShape(OmRadius.medium))
+                        .padding(OmSpacing.md),
+                )
+            }
+        }
         if (detail.status == "pending") {
             item {
                 Row(
@@ -581,6 +605,25 @@ private fun SubscriptionApprovalBody(
         }
     }
 }
+
+/**
+ * What a request that no longer waits says at its top, so a notification opened after the
+ * decision — here, on another device, or by the privacy policy — shows what was decided rather
+ * than buttons that can no longer act. Null while it waits and for a status this build cannot read.
+ */
+@StringRes
+internal fun watchRequestDecidedLine(detail: PrivacySubscriptionApprovalDetail): Int? =
+    when (privacyWatchDecision(detail)) {
+        PrivacyWatchDecision.OWNER_APPROVED -> R.string.watch_request_you_approved
+        PrivacyWatchDecision.OWNER_DECLINED -> R.string.watch_request_you_denied
+        PrivacyWatchDecision.POLICY_ALLOWED -> R.string.watch_request_policy_approved
+        PrivacyWatchDecision.POLICY_REFUSED -> R.string.watch_request_policy_denied
+        PrivacyWatchDecision.EXPIRED -> R.string.watch_request_expired
+        // A decision with no recorded decider names nobody; the outcome chip above says what it was.
+        PrivacyWatchDecision.APPROVED, PrivacyWatchDecision.NOT_ALLOWED,
+        PrivacyWatchDecision.POLICY_ASKED, PrivacyWatchDecision.WAITING, PrivacyWatchDecision.UNKNOWN,
+        -> null
+    }
 
 internal fun canRevokePrivacySubscription(status: String): Boolean =
     status == "pending_approval" || status == "active" || status == "paused"

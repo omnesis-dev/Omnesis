@@ -31,6 +31,8 @@ import {
   CompilingWatchRoute,
   CompilingWatchView,
   MAX_COMPILE_ENTRIES,
+  compileModel,
+  compileQueuedAhead,
   compilingRequestAsWatch,
   compilingWatchDocument,
   findCompilingRequest,
@@ -289,5 +291,33 @@ describe("a compiling watch's page, mounted", () => {
       render(h(CompilingWatchView as any, { watch, transcript: null, transcriptAvailable: false }), host);
     });
     expect(text()).toMatch(/Added .*5 minutes ago/);
+  });
+
+  test("names the model that compiles, and a request's place while it waits for a slot", async () => {
+    const view = (transcript: object) => act(async () => {
+      render(h(CompilingWatchView as any, { watch: COMPILING, transcript: { mode: "live", entries: [], truncated: false, done: null, model: null, queuedAhead: null, ...transcript } }), host);
+    });
+    await view({ queuedAhead: 2 });
+    expect(text()).toContain("Waiting for a free compile slot · 2 ahead");
+    expect(text()).not.toContain("Compiling with");
+    await view({ queuedAhead: 0 });
+    expect(text()).toContain("Waiting for a free compile slot · next");
+    await view({ model: "example-backend/example-model" });
+    expect(text()).toContain("Compiling with example-backend/example-model");
+    expect(text()).toContain("Starting the compiler…");
+    await view({ model: "example-backend/example-model", done: { outcome: "compiled", watchStatus: "active" } });
+    expect(text()).toContain("Compiled by example-backend/example-model");
+  });
+});
+
+describe("what a compile document says about its model and queue", () => {
+  test("reads only well-formed values, so an older gateway shows nothing", () => {
+    expect(compileModel({ model: "example-backend/example-model" })).toBe("example-backend/example-model");
+    expect(compileModel({ model: null })).toBeNull();
+    expect(compileModel({})).toBeNull();
+    expect(compileQueuedAhead({ queuedAhead: 0 })).toBe(0);
+    expect(compileQueuedAhead({ queuedAhead: null })).toBeNull();
+    expect(compileQueuedAhead({ queuedAhead: -1 })).toBeNull();
+    expect(compileQueuedAhead({})).toBeNull();
   });
 });

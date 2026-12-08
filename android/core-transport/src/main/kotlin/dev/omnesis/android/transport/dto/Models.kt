@@ -176,8 +176,9 @@ data class CapabilityMeta(
     val icon: String = "",
     /**
      * Whether this capability only serves an experimental feature. The gateway
-     * only sends it in the grid in experimental mode; the card carries an
-     * "Experimental" tag. Defaults false for older gateways that omit it.
+     * only sends it in the grid in experimental mode, where its Omnesis Lab
+     * opt-in already says so, so the card carries no tag of its own. Defaults
+     * false for older gateways that omit it.
      */
     val experimental: Boolean = false,
     /**

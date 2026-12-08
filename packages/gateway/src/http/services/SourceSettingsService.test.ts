@@ -669,6 +669,20 @@ describe("which settings a source is offered", () => {
     expect(omnesisNames(view)).not.toContain("extractAttachments");
   });
 
+  test("an agent's transcripts, filed under a collector, offer their age limit to change", async () => {
+    for (const type of ["openclaw", "hermes"]) {
+      // No collector describes them, yet nothing waits for one to connect.
+      const f = hostedBy({ kind: "collector", type, descriptor: null });
+      const view = await f.service.read(f.source.id);
+      expect(view.providerSettings).toBe("declared");
+      expect(view.fields.map((field) => [field.name, field.readOnly])).toEqual([
+        ["maxAge", undefined],
+      ]);
+      await f.service.change(f.source.id, { set: { maxAge: "90d" } });
+      expect(f.config().sources?.[f.source.id]?.maxAge).toBe("90d");
+    }
+  });
+
   test("a source pushed to a collector whose items an age limit never skips has none", async () => {
     const f = hostedBy({
       kind: "collector",
@@ -718,6 +732,18 @@ describe("which settings a source is offered", () => {
     expect((await typed.service.read(typed.source.id)).shared.syncInterval).toEqual({
       value: "1h",
       origin: "type",
+    });
+  });
+
+  test("with no interval set anywhere, the built-in one is what applies", async () => {
+    const f = hostedBy({
+      kind: "collector",
+      type: "ledger",
+      descriptor: descriptor({ id: "ledger", settings: [] }),
+    });
+    expect((await f.service.read(f.source.id)).shared.syncInterval).toEqual({
+      value: "5m",
+      origin: "default",
     });
   });
 

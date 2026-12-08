@@ -4,9 +4,10 @@
 /**
  * Descriptors for sources the gateway hosts itself — no collector syncs them.
  *
- * Currently the single entry is the unified Web Pages dataset: its
- * documents arrive via the browser extension's HTTP push, so no collector is
- * involved. Because the descriptor follows the host, the **gateway** advertises
+ * These are the unified Web Pages dataset, whose documents arrive via the
+ * browser extension's HTTP push, and the OpenClaw and Hermes conversation
+ * transcripts, which their agent harnesses push to the gateway: no collector
+ * is involved. Because the descriptor follows the host, the **gateway** advertises
  * these (merged into `/admin/source-descriptors`) and
  * seeds their display identity, while collectors deliberately exclude
  * `gatewayHosted` descriptors from what they advertise (see
@@ -20,6 +21,8 @@
  * source that declares neither.
  */
 
+import hermesDefinition from "@omnesis/provider-hermes";
+import openclawDefinition from "@omnesis/provider-openclaw";
 import webDefinition from "@omnesis/provider-web";
 import {
   memberScopedParamNames,
@@ -33,7 +36,7 @@ import { createLogger } from "@omnesis/core";
 
 const log = createLogger("gateway").child("internal-sources");
 
-const GATEWAY_HOSTED_DEFINITIONS = [webDefinition];
+const GATEWAY_HOSTED_DEFINITIONS = [webDefinition, openclawDefinition, hermesDefinition];
 
 /** The definitions this gateway hosts, for a caller comparing against them. */
 export function gatewayHostedDefinitions(): typeof GATEWAY_HOSTED_DEFINITIONS {

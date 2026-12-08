@@ -7,6 +7,8 @@
 
 import { describe, expect, test } from "vitest";
 
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { WatchInstructionsVersion } from "./watch-instructions.js";
 import {
   watchActivityPageDecisions,
   watchApprovalSentence,
@@ -92,5 +94,43 @@ describe("the decision log", () => {
       watchDecisionEntries({ watch, agentName: "Atlas", approval: { status: "pending", createdAt: 1_000 } })
         .map((entry: { key: string }) => entry.key),
     ).toEqual(["approval:asked"]);
+  });
+});
+
+describe("who acted, in the decision log", () => {
+  const watch = { id: "w1", addedAt: "2026-05-01T09:00:00.000Z" };
+  const caller = { externalAgent: { clientName: "claude" } };
+
+  test("the agent asks, the owner or Omnesis decides", () => {
+    const entries = watchDecisionEntries({
+      watch,
+      agentName: "Atlas",
+      agentCaller: caller,
+      approval: { status: "approved", resolvedBy: "policy", createdAt: 1_000, resolvedAt: 2_000 },
+      decisions: [
+        { id: "u", kind: "call", method: "update_watch", outcome: "ok", subject: { watchId: "w1", instructionsChange: true }, connection, at: 3_000 },
+        { id: "d", kind: "decision", decision: "instructions_kept", watchId: "w1", connection, at: 4_000 },
+      ],
+    });
+    expect(entries.map((entry: { actor: { kind: string } }) => entry.actor.kind)).toEqual(["agent", "omnesis", "agent", "owner"]);
+    expect(entries[0].actor.caller).toBe(caller);
+    expect(entries[2].actor.caller).toBe(connection);
+  });
+
+  test("an owner's approval and the owner's own watch are the owner's", () => {
+    expect(watchDecisionEntries({ watch, approval: { status: "approved", resolvedBy: "owner", createdAt: 1, resolvedAt: 2 } })[1].actor.kind).toBe("owner");
+    expect(watchDecisionEntries({ watch, approval: { status: "expired", createdAt: 1, resolvedAt: 2 } })[1].actor.kind).toBe("omnesis");
+    expect(watchDecisionEntries({ watch })[0].actor.kind).toBe("owner");
+  });
+});
+
+describe("the instructions on the watch's own page", () => {
+  test("quote the agent's words without how a woken run starts", () => {
+    const version = { instructions: "Summarise the parcel update.", prefer: "same_conversation" };
+    const own = JSON.stringify(WatchInstructionsVersion({ version, showPrefer: false }));
+    expect(own).toContain("Summarise the parcel update.");
+    expect(own).not.toContain("continue the conversation");
+    // A change card still shows it: a change may be only that.
+    expect(JSON.stringify(WatchInstructionsVersion({ version }))).toContain("continue the conversation");
   });
 });

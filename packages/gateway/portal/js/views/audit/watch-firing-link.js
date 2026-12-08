@@ -15,7 +15,7 @@ import { getWatchV2Watch } from "../../api.js";
 import { t } from "../../lib/i18n.js";
 import { plainNavigation } from "../../lib/navigation.js";
 import { watchFiringPageHref } from "../../lib/watch-paths.js";
-import { installedWatchDocument, installedWatchSummary } from "../watches/vocabulary.js";
+import { installedWatchDocument, installedWatchTitle } from "../watches/vocabulary.js";
 
 const present = (value) => typeof value === "string" && value.length > 0;
 
@@ -52,7 +52,7 @@ function useWatchLabel(watchId) {
     getWatchV2Watch(watchId)
       .then((payload) => {
         const watch = installedWatchDocument(payload);
-        if (live && watch) setLabel(installedWatchSummary(watch));
+        if (live && watch) setLabel(installedWatchTitle(watch));
       })
       .catch(() => {});
     return () => {

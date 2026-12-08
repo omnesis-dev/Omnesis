@@ -190,7 +190,10 @@ describe("Omnesis's own settings", () => {
       (setting) => setting.name === "syncInterval",
     );
     expect(interval).toMatchObject({ default: "12h" });
-    expect(FRAMEWORK_SETTINGS.find((s) => s.name === "syncInterval")).not.toHaveProperty("default");
+    // A source that declares none syncs at the collector's built-in interval.
+    expect(frameworkSettingsFor({}).find((s) => s.name === "syncInterval")).toMatchObject({
+      default: "5m",
+    });
   });
 
   test("a sync interval needs a unit and must be longer than zero", () => {

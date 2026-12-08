@@ -653,8 +653,14 @@ describe("subscription privacy surfaces", () => {
     expect(nodes.find((node) => node.tag === "h1")?.text).toBe("Tell me when a rollout plan arrives");
     const text = nodes.map((node) => node.text).join(" ");
     expect(text).toContain("Northstar rollout plan");
-    expect(text).toContain("deskbot 5 asked Omnesis about it at");
-    expect(text).toContain("deskbot 5 received it at");
+    // What happened names what matched, not the request again.
+    expect(text).toContain("It matched “Northstar rollout plan”.");
+    expect(text).not.toContain("A rollout plan arrives");
+    // Where it went is the delivery alone; the agent's question is the next section's.
+    const where = nodes.find((node) => node.props?.["aria-labelledby"] === "watch-firing-where")?.text ?? "";
+    expect(where).toContain("Received by deskbot 5 at");
+    expect(where).not.toContain("asked Omnesis");
+    expect(text).toContain("deskbot 5 asked Omnesis about it");
     expect(text).not.toContain("sfiring_detail");
     // The evidence is reachable, not just named.
     expect(nodes.find((node) => node.props?.class?.startsWith("doc-chip"))?.props.href).toBe(
@@ -665,6 +671,10 @@ describe("subscription privacy surfaces", () => {
     );
     // The engineer's view is one folded section at the end.
     expect(nodes.filter((node) => node.tag === "<FiringTechnical>")).toHaveLength(1);
+    // A watch its app gave a short name is titled by that name.
+    const named = { ...watch, dsl: { watch: { delivery: { kind: "mcp-event", label: "Rollout plans" } } } };
+    const namedNodes = expandToHostNodes(WatchFiringDetail({ firing: FIRING_DETAIL, watch: named }));
+    expect(namedNodes.find((node) => node.tag === "h1")?.text).toBe("Rollout plans");
   });
 
   test("says plainly when nothing in the corpus is behind a firing and the agent asked nothing", () => {
@@ -830,6 +840,22 @@ describe("one watch, one page", () => {
     expect(text).not.toContain("Watches you asked for");
     expect(text).not.toContain("Watches an integration asked for");
     expect(nodes.some((node) => node.props?.class === "privacy-subscription-icon")).toBe(false);
+  });
+
+  test("titles a row by the watch's short name with its request beneath, else by the request", () => {
+    const nodes = expandToHostNodes(
+      InstalledWatchList({
+        watches: [
+          { ...INSTALLED_WATCH_ENTRY, label: "Late shipments" },
+          { ...INSTALLED_WATCH_ENTRY, id: "watch-unnamed-example", request: "tell me when a fictional invoice is overdue" },
+        ],
+      }),
+    );
+    const strong = nodes.filter((node) => node.tag === "strong").map((node) => node.text);
+    expect(strong).toContain("Late shipments");
+    expect(strong).toContain("tell me when a fictional invoice is overdue");
+    const secondary = nodes.filter((node) => node.props?.class === "watch-row-request").map((node) => node.text);
+    expect(secondary).toEqual([INSTALLED_WATCH_ENTRY.request]);
   });
 
   test("says where a firing goes and leaves the record's bookkeeping off screen", () => {

@@ -53,6 +53,7 @@ import {
 } from "../shared/privacy-vocabulary.js";
 import { PrivacyAnswerComparison, answerDiffLines } from "./answer-comparison.js";
 import { PrivacyCitationList, sameCitations } from "./citations.js";
+import { ExchangeBackNav } from "./exchange-back.js";
 import { ExchangeWatchFiring } from "./watch-firing-link.js";
 import { chatMessagesToTurns } from "../agent-reducer.js";
 import {
@@ -804,11 +805,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
 
   return html`
     <div class="privacy-view">
-      <a
-        class="doc-back"
-        href="/portal/audit"
-        onClick=${(event) => { event.preventDefault(); navigate("/portal/audit"); }}
-      >${t("access.audit.activity.backToActivity")}</a>
+      <${ExchangeBackNav} />
 
       ${loading ? html`<${Loading} label=${t("access.audit.detail.loadingExchange")} />` : null}
       ${!loading && error
