@@ -86,6 +86,7 @@ import {
   type ServiceComponent,
 } from "@omnesis/core";
 import { upsertDotEnv } from "@omnesis/config";
+import { refuseManagedRuntime } from "../managed-refusal.js";
 import { dockerReleaseImages, newestCommonDockerTag } from "../update/docker-registry.js";
 import {
   planDockerDaemonHomes,
@@ -2006,6 +2007,8 @@ export async function runWithUpdateLock<T>(
     continuation?: boolean;
   } = {},
 ): Promise<T> {
+  // An installation another program manages is updated by that program.
+  refuseManagedRuntime(configDir, "runtime.update", { preview: dryRun });
   if (dryRun) return action(undefined, { waitedMs: 0 });
   const handedOffId = env[UPDATE_LOCK_ENV]?.trim();
   if (opts.continuation && !handedOffId) {

@@ -7,7 +7,6 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineCommand, runCommand } from "citty";
 import { parse as parseYaml } from "yaml";
-import { planDockerDaemonHomes, applyDockerDaemonHomes } from "../update/docker-home.js";
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   acquireUpdateLock,
@@ -16,6 +15,7 @@ import {
   UpdateLockBusyError,
 } from "@omnesis/core";
 import * as core from "@omnesis/core";
+import { planDockerDaemonHomes, applyDockerDaemonHomes } from "../update/docker-home.js";
 import { UpdateProcessCleanupUncertainError } from "../update/process-cleanup.js";
 import { assertSourceNodeVersion } from "../update/source-node.js";
 import { npmRefusal } from "../update/build-tools.js";

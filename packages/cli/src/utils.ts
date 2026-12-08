@@ -28,6 +28,7 @@ import {
   cloudflareAccessRefusal,
   DEFAULT_CONFIG_DIR,
   localGatewayRequestUrl,
+  MANAGED_SETTING_CODE,
   operatorCommand,
   readCollectorPairingState,
   readPackageVersion,
@@ -247,12 +248,31 @@ export async function gatewayFetch(path: string, init: RequestInit = {}): Promis
   return res;
 }
 
+/**
+ * The sentence to show for a refused gateway call: a change a managing program owns is refused
+ * with one plain sentence (`MANAGED_SETTING`), shown as it is; anything else stays the raw body.
+ */
+export function gatewayRefusalText(status: number, body: string, fallback: string): string {
+  if (status !== 409) return fallback;
+  try {
+    const parsed = JSON.parse(body) as { code?: unknown; error?: unknown };
+    if (parsed.code === MANAGED_SETTING_CODE && typeof parsed.error === "string")
+      return parsed.error;
+  } catch {
+    /* not JSON */
+  }
+  return fallback;
+}
+
 export async function gatewayJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await gatewayFetch(path, init);
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
     const code = pickGatewayExitCode(res.status);
-    throw new CliError(`Gateway ${res.status} ${path}: ${txt}`, code);
+    throw new CliError(
+      gatewayRefusalText(res.status, txt, `Gateway ${res.status} ${path}: ${txt}`),
+      code,
+    );
   }
   return res.json() as Promise<T>;
 }

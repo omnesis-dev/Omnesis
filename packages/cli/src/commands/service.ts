@@ -44,6 +44,7 @@ import {
 import { stableNodeBinDir } from "../service/node-bin-dir.js";
 import { createSupervisor, defaultExecRunner, type ExecRunner } from "../service/supervisor.js";
 import { dockerServiceRefusal } from "../service/docker-refusal.js";
+import { refuseManagedRuntime } from "../managed-refusal.js";
 import { defaultExecResolveDeps, resolveServiceExec } from "../service/exec-resolver.js";
 import {
   assertRootControlledCode,
@@ -62,6 +63,7 @@ import {
   repositoryNeedsCredential,
   resolveBootstrapTarget,
 } from "../service/hardened-bootstrap.js";
+import { macServerGuidance } from "./mac-server-guidance.js";
 
 const COMPONENT_CHOICES = `${SERVICE_COMPONENTS.join(" | ")} | all`;
 
@@ -168,15 +170,19 @@ function parseConfigDirFlag(raw: unknown): string {
 /**
  * Inside a Docker install the services are containers this command cannot
  * reach: say the host command instead of asking a service manager that is not
- * there (see `service/docker-refusal.ts`).
+ * there (see `service/docker-refusal.ts`). An installation another program
+ * manages is started, stopped and installed by that program.
  */
 function refuseInsideDocker(
   configDirFlag: unknown,
   verb: Parameters<typeof dockerServiceRefusal>[1],
   component: unknown,
 ): void {
-  const refusal = dockerServiceRefusal(parseConfigDirFlag(configDirFlag), verb, component);
+  const configDir = parseConfigDirFlag(configDirFlag);
+  const refusal = dockerServiceRefusal(configDir, verb, component);
   if (refusal) throw refusal;
+  // Reading the services is always fine; changing them belongs to a managing program.
+  if (verb !== "status" && verb !== "logs") refuseManagedRuntime(configDir, "runtime.service");
 }
 
 // ── Keyring wiring ─────────────────────────────────────────────────────
@@ -875,6 +881,8 @@ const serviceInstallCommand = defineCommand({
         `Installed and started ${c.bold}${supervisor.unitName(component, instance)}${c.reset} ${c.dim}(${supervisor.unitPath(component, instance)})${c.reset}`,
       );
       console.log(`  ${c.dim}exec: ${exec.join(" ")}${c.reset}`);
+      const availabilityGuide = macServerGuidance(supervisor.platform, component === "gateway");
+      if (availabilityGuide) process.stdout.write(`\n${availabilityGuide}\n\n`);
       const fdaNote = collectorFdaNote(component, supervisor.platform, process.execPath);
       if (fdaNote) {
         console.log(`  ${c.yellow}${fdaNote}${c.reset}`);
