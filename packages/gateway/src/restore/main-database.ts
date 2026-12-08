@@ -229,7 +229,9 @@ export function reconcileRestoredMainDatabase(
     completed = true;
     return { sourcesPaused, ...devices, targetLabs, recordings };
   } catch {
-    throw new Error("The backup data could not be reconciled with this Mac's library authority");
+    throw new Error(
+      "The backup data could not be reconciled with this installation's library authority",
+    );
   } finally {
     output?.close();
     target?.close();

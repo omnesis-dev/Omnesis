@@ -35,7 +35,7 @@ export function reconcileRestoredRetirements(
     .all();
   if (sourceRetirements.some((row) => current.has(row.device_id) && !forgotten.has(row.device_id)))
     throw new Error(
-      "The backup retirement history conflicts with this Mac's current device authority",
+      "The backup retirement history conflicts with this installation's current device authority",
     );
   const addRetirement = output.prepare(
     "INSERT INTO forgotten_devices(device_id,name,kind,forgotten_at) VALUES(?,?,?,?)",
