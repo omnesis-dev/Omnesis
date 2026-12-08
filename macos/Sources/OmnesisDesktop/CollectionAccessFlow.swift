@@ -55,6 +55,8 @@ final class DesktopCollectionAccessFlow {
     private var deniedScopeDigest: String?
     private var appliedHealthEvidence: String?
     private var verifiedCollection = false
+    /// What the last check found, while a routine recheck of it is pending.
+    private var recheckingFrom: State?
     private let probe: @MainActor (DesktopAPI, DesktopAccessTarget) async throws -> DesktopPermissionObservation
     init(probe: @escaping @MainActor (DesktopAPI, DesktopAccessTarget) async throws -> DesktopPermissionObservation = { api, target in
         try await api.collectionAccess(target)
@@ -64,6 +66,17 @@ final class DesktopCollectionAccessFlow {
 
     var allowsCollection: Bool {
         verifiedCollection && (state == .available || state == .notRequired)
+    }
+
+    /// What the Setup page shows: while a routine recheck of allowed access is pending, the last
+    /// answer stays on screen instead of going back to checking. Decisions use `allowsCollection`.
+    var shownAllowsCollection: Bool {
+        allowsCollection || (state == .checking && [.available, .notRequired].contains(recheckingFrom))
+    }
+
+    /// `state` as pages show it: a routine recheck keeps the last answer on screen until the new one.
+    var shownState: State {
+        state == .checking ? recheckingFrom ?? .checking : state
     }
 
     var hasManagedPublicationGuard: Bool {
@@ -94,12 +107,15 @@ final class DesktopCollectionAccessFlow {
             return
         }
         let current = generation
+        recheckingFrom = allowsCollection || [.denied, .unavailable, .unsupported].contains(state) ? state : nil
         observation = nil // Previous success is not current while fresh evidence is pending.
         verifiedCollection = false
         state = .checking
         failure = nil
         let pending = Task { [self] in
-            defer { if generation == current { request = nil } }
+            defer { if generation == current { request = nil
+                recheckingFrom = nil
+            } }
             do {
                 try Task.checkCancellation()
                 let result = try await probe(api, target)
@@ -137,6 +153,7 @@ final class DesktopCollectionAccessFlow {
         request?.cancel()
         request = nil
         restarting = false
+        recheckingFrom = nil
         if state == .checking { state = .needed }
     }
 
@@ -228,6 +245,11 @@ final class DesktopCollectionAccessRegistry {
     private var apiIdentity: ObjectIdentifier?
     var ready: Bool {
         flows.values.allSatisfy { $0.allowsCollection && !$0.memberAccessProblem }
+    }
+
+    /// `ready` as the Setup page shows it, keeping allowed access shown through a routine recheck.
+    var shownReady: Bool {
+        flows.values.allSatisfy { $0.shownAllowsCollection && !$0.memberAccessProblem }
     }
 
     func configure(targets: [DesktopAccessTarget], api: DesktopAPI?, context: String) {

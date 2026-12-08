@@ -55,4 +55,62 @@ public enum DesktopMacServerGuidance {
         guard known, let observation else { return [desktop, laptop] }
         return [observation.laptop ? laptop : desktop]
     }
+
+    /// How this Mac comes back after a restart, as Setup and the steps page say it.
+    public struct RestartNote: Equatable, Sendable {
+        public enum Kind: Equatable, Sendable { case ready, attention, note }
+        public let kind: Kind
+        public let title: String
+        public let detail: String?
+        /// Whether turning on automatic login in Users & Groups is something the person can do here.
+        public let offersAutomaticLogin: Bool
+        /// Whether it needs the person: only a desktop Mac kept as the library that could sign in by itself.
+        public let needsPerson: Bool
+    }
+
+    public static let usersAndGroups = URL(string: "x-apple.systempreferences:com.apple.Users-Groups-Settings.extension")!
+
+    /// Nil until the check has read how this Mac starts. A laptop gets one plain line: it sleeps and
+    /// restarts with its owner nearby, so signing in is expected.
+    public static func restart(for observation: DesktopMacServerPowerObservation?) -> RestartNote? {
+        guard let observation, let restart = observation.restart else { return nil }
+        if observation.laptop {
+            return RestartNote(
+                kind: .note, title: "After a restart, Omnesis opens when you sign in", detail: nil,
+                offersAutomaticLogin: false, needsPerson: false
+            )
+        }
+        switch restart {
+        case .automatic:
+            return RestartNote(
+                kind: .ready, title: "After a restart, Omnesis starts by itself", detail: nil,
+                offersAutomaticLogin: false, needsPerson: false
+            )
+        case .waitsForSignIn(fileVault: true):
+            return RestartNote(
+                kind: .attention,
+                title: "After a restart, Omnesis waits until you sign in",
+                detail: "FileVault is on, so this Mac asks for your password when it starts and can’t sign you in by itself. "
+                    + "FileVault keeps your files safe if this Mac is lost or stolen. Keeping it on means your library stays "
+                    + "offline after an update or a power cut until you sign in.",
+                offersAutomaticLogin: false, needsPerson: false
+            )
+        case .waitsForSignIn(fileVault: false):
+            return RestartNote(
+                kind: .attention,
+                title: "After a restart, Omnesis waits until you sign in",
+                detail: "Automatic login is off for your account. Turn it on in Users & Groups so Omnesis starts after an "
+                    + "update or a power cut. Anyone who can reach this Mac then gets into your account without a password.",
+                offersAutomaticLogin: true, needsPerson: true
+            )
+        case .waitsForSignIn(fileVault: nil):
+            return RestartNote(
+                kind: .attention,
+                title: "After a restart, Omnesis waits until you sign in",
+                detail: "Automatic login is off for your account. With FileVault off, you can turn it on in Users & Groups "
+                    + "so Omnesis starts after an update or a power cut.",
+                offersAutomaticLogin: true, needsPerson: false
+            )
+        }
+    }
 }

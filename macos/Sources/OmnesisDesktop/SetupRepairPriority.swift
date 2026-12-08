@@ -8,13 +8,16 @@ import SwiftUI
 enum DesktopSetupRepair: Equatable {
     case installation, background, connection, startup, power, storage, route, access, sources, devices
 
+    /// Set once the person chooses not to be reminded on every page about this Mac's power and restart.
+    static let powerReminderKey = "desktop.powerReminderDismissed"
+
     static func first(in store: DesktopStore) -> Self? {
         if store.applicationOwnership?.installation == .recoveredVersionInstallNeeded { return .installation }
         if store.backgroundStartupBlock != nil { return .background }
         if !store.installationIdentityReady || !store.nativeOwnerReady { return .connection }
         if !store.automaticStartup.ready { return .startup }
         if store.state.mode == "home" {
-            if !store.serverPower.ready { return .power }
+            if !store.serverPower.satisfied { return .power }
             if [.blocked, .unavailable].contains(store.homeServices.storage) { return .storage }
             if [.blocked, .unavailable].contains(store.homeServices.route) { return .route }
         }
@@ -50,7 +53,8 @@ enum DesktopSetupRepair: Equatable {
             }
         case .power:
             switch store.serverPower.status {
-            case .needed, .checking, .ready: return "Checking sleep settings…"
+            case .ready: return store.serverPower.restart?.title ?? "Checking sleep settings…"
+            case .needed, .checking: return "Checking sleep settings…"
             case .sleepEnabled: return "Keep this Mac awake"
             case .onBattery: return "Plug this Mac into power"
             case .unavailable: return "Sleep settings couldn’t be checked"
@@ -62,10 +66,10 @@ enum DesktopSetupRepair: Equatable {
             if store.sourceMetadataFailure != nil { return "Permissions couldn’t be checked" }
             guard store.collectionAccess.context == store.permissionContext else { return "Checking permissions…" }
             let observations = store.collectionAccess.flows.values
-            if observations.contains(where: { $0.memberAccessProblem || $0.unresolvedDenial || $0.state == .denied }) {
+            if observations.contains(where: { $0.memberAccessProblem || $0.unresolvedDenial || $0.shownState == .denied }) {
                 return "Omnesis needs your permission"
             }
-            if observations.contains(where: { [.unavailable, .unsupported].contains($0.state) }) {
+            if observations.contains(where: { [.unavailable, .unsupported].contains($0.shownState) }) {
                 return "Permissions couldn’t be checked"
             }
             return "Checking permissions…"

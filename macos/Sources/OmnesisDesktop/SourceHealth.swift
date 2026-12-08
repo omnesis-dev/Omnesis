@@ -129,6 +129,8 @@ final class DesktopSourceHealthMonitor {
     private(set) var revision = 0
     var onUpdate: (() -> Void)?
     private var generation = UUID()
+    /// The connection the shown reports came from; a refresh on the same one keeps them on screen.
+    private var reported: ObjectIdentifier?
     init(initialStatuses: [DesktopSourceHealth] = []) {
         statuses = Dictionary(initialStatuses.map { ($0.sourceId, $0) }, uniquingKeysWith: { _, latest in latest })
         loaded = !initialStatuses.isEmpty
@@ -137,6 +139,7 @@ final class DesktopSourceHealthMonitor {
     func invalidate(clear: Bool = false) {
         generation = UUID()
         loaded = false
+        reported = nil
         if clear {
             statuses = [:]
             failure = nil
@@ -144,13 +147,19 @@ final class DesktopSourceHealthMonitor {
     }
 
     /// One aggregate request while the source list is visible; an old connection
-    /// cannot publish after cancellation or mark retained reports as current.
+    /// cannot publish after cancellation or mark retained reports as current. Observing the same
+    /// connection again, as returning to the app does, keeps its current reports shown until the
+    /// next one replaces them, so nothing on screen goes back to checking.
     func observe(api: DesktopAPI?, refreshInterval: Duration = .seconds(5)) async {
         let requestGeneration = UUID()
         generation = requestGeneration
-        statuses = [:]
-        failure = nil
-        loaded = false
+        let identity = api.map(ObjectIdentifier.init)
+        if identity == nil || identity != reported || !loaded {
+            statuses = [:]
+            failure = nil
+            loaded = false
+        }
+        reported = identity
         guard let api else { return }
         while !Task.isCancelled, generation == requestGeneration {
             do {

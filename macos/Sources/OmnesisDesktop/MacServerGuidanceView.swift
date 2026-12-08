@@ -6,27 +6,36 @@ import DesktopCore
 import Foundation
 import SwiftUI
 
-/// Whether the Mac that keeps the library stays awake, as one checklist row. The power watcher reports
-/// adapter changes; while the row needs the person it also re-checks every few seconds, so changing the
-/// sleep setting updates it without a button.
+/// Whether the Mac that keeps the library stays available, as checklist rows: staying awake, and on a
+/// desktop Mac whether Omnesis starts again by itself after a restart. A laptop that sleeps is a
+/// supported library, so its row says what sleeping means instead of asking for a fix. The power
+/// watcher reports adapter changes; while something needs the person the rows also re-check every
+/// few seconds, so changing a setting updates them without a button.
 struct DesktopMacServerPrerequisite: View {
     @Environment(\.scenePhase) private var scenePhase
     let flow: DesktopMacServerPowerFlow
     var primaryAction = true
+    var openUsersAndGroups: @MainActor () -> Void = { NSWorkspace.shared.open(DesktopMacServerGuidance.usersAndGroups) }
     @State private var showSteps = false
 
     var body: some View {
-        row
-            .task { await flow.refresh() }
-            .task(id: flow.ready) {
-                guard !flow.ready else { return }
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                    await flow.refresh()
-                }
+        VStack(spacing: 0) {
+            row
+            if !flow.laptop, let restart = flow.restart {
+                DesktopRowSeparator()
+                restartRow(restart)
             }
-            .onChange(of: scenePhase) { if scenePhase == .active { Task { await flow.refresh() } } }
-            .desktopPage(isPresented: $showSteps) { DesktopMacServerGuidanceView(observation: flow.observation) }
+        }
+        .task { await flow.refresh() }
+        .task(id: flow.satisfied) {
+            guard !flow.satisfied else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                await flow.refresh()
+            }
+        }
+        .onChange(of: scenePhase) { if scenePhase == .active { Task { await flow.refresh() } } }
+        .desktopPage(isPresented: $showSteps) { DesktopMacServerGuidanceView(observation: flow.observation) }
     }
 
     @ViewBuilder private var row: some View {
@@ -42,12 +51,38 @@ struct DesktopMacServerPrerequisite: View {
         case .needed, .checking:
             DesktopChecklistRow(kind: .working, title: "Checking sleep settings…")
         case .sleepEnabled, .onBattery, .unavailable:
-            DesktopChecklistRow(kind: .attention, title: title, detail: detail) {
-                Button("Show Steps") { showSteps = true }.buttonStyle(DesktopButtonStyle(primary: primaryAction))
-                    .accessibilityIdentifier("mac-server-steps")
+            if flow.laptop {
+                DesktopChecklistRow(kind: .paused, title: "Your library pauses while this Mac sleeps", detail: Self.laptopSleepDetail) {
+                    Button("Keep It Awake…") { showSteps = true }.buttonStyle(DesktopButtonStyle(primary: false))
+                        .accessibilityIdentifier("mac-server-steps")
+                }
+                .accessibilityIdentifier("mac-server-power-status")
+            } else {
+                DesktopChecklistRow(kind: .attention, title: title, detail: detail) {
+                    Button("Show Steps") { showSteps = true }.buttonStyle(DesktopButtonStyle(primary: primaryAction))
+                        .accessibilityIdentifier("mac-server-steps")
+                }
+                .accessibilityIdentifier("mac-server-power-status")
             }
-            .accessibilityIdentifier("mac-server-power-status")
         }
+    }
+
+    static let laptopSleepDetail = "Assistants and your phone can’t reach your library while the lid is closed or this Mac sleeps. "
+        + "Your phone keeps what it collects and sends it when this Mac wakes."
+
+    private func restartRow(_ note: DesktopMacServerGuidance.RestartNote) -> some View {
+        DesktopChecklistRow(
+            kind: note.kind == .ready ? .ready : note.kind == .attention ? .attention : .off,
+            title: note.title,
+            detail: note.detail
+        ) {
+            if note.offersAutomaticLogin {
+                Button("Open Users & Groups", action: openUsersAndGroups)
+                    .buttonStyle(DesktopButtonStyle(primary: note.needsPerson && primaryAction && flow.ready))
+                    .accessibilityIdentifier("mac-server-automatic-login")
+            }
+        }
+        .accessibilityIdentifier("mac-server-restart-status")
     }
 
     /// What still matters once sleep is off: a MacBook's lid, and starting up again after a power cut
@@ -68,11 +103,9 @@ struct DesktopMacServerPrerequisite: View {
 
     private var detail: String {
         switch flow.status {
-        case .onBattery: "Your library needs this Mac on power, with its lid open, to stay available."
+        case .onBattery: "Your library needs this Mac on power to stay available."
         case .unavailable: "Follow the steps to make sure this Mac doesn’t sleep."
-        default: flow.laptop
-            ? "Turn off automatic sleep on power, and keep the lid open."
-            : "Turn off automatic sleep so your other devices can always reach your library."
+        default: "Turn off automatic sleep so your other devices can always reach your library."
         }
     }
 }
@@ -108,11 +141,32 @@ struct DesktopMacServerGuidanceView: View {
             if settingsUnavailable {
                 DesktopStatusCard(kind: .attention, title: "Open System Settings from the Apple menu", message: "Then follow the steps above.")
             }
-            Text("After a restart, sign in to this Mac so Omnesis can open again.")
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            restart
             Link("Apple’s guide to sleep settings", destination: DesktopMacServerGuidance.appleGuide).desktopTextLink()
                 .font(DesktopDesignTokens.Typography.secondary)
                 .accessibilityIdentifier("mac-server-apple-guide")
+        }
+    }
+
+    /// How this Mac comes back after a restart: one line on a laptop, the reason and the setting on a
+    /// desktop Mac. Before the check has read it, the general rule.
+    @ViewBuilder private var restart: some View {
+        if let note = DesktopMacServerGuidance.restart(for: observation) {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                Text(note.title).font(DesktopDesignTokens.Typography.body.weight(note.kind == .note ? .regular : .semibold))
+                    .accessibilityIdentifier("mac-server-restart-title")
+                if let detail = note.detail {
+                    Text(detail).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if note.offersAutomaticLogin {
+                    Button("Open Users & Groups") { NSWorkspace.shared.open(DesktopMacServerGuidance.usersAndGroups) }
+                        .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("mac-server-guide-automatic-login")
+                }
+            }
+        } else {
+            Text("After a restart, Omnesis opens again once you sign in to this Mac.")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
         }
     }
 

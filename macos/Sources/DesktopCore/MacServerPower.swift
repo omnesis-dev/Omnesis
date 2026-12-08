@@ -12,11 +12,50 @@ public struct DesktopMacServerPowerObservation: Equatable, Sendable {
     /// "Start up automatically after a power failure", when the hardware offers it; nil when it doesn't
     /// (MacBooks) or the setting couldn't be read.
     public let autoRestart: Bool?
+    /// Whether Omnesis opens again by itself after this Mac restarts; nil when it couldn't be read.
+    public let restart: Restart?
 
-    public init(status: Status, laptop: Bool = false, autoRestart: Bool? = nil) {
+    /// A login item opens only once someone signs in, so after a restart Omnesis opens by itself only
+    /// when macOS signs this user in automatically. FileVault makes macOS ask for a password at
+    /// startup, which turns automatic login off.
+    public enum Restart: Equatable, Sendable {
+        case automatic
+        /// `fileVault` is nil when FileVault's state couldn't be read.
+        case waitsForSignIn(fileVault: Bool?)
+
+        /// Whether the person can make this Mac sign in by itself: only with FileVault known to be off.
+        public var canTurnOnAutomaticLogin: Bool {
+            self == .waitsForSignIn(fileVault: false)
+        }
+
+        /// From the system's automatic-login user and `fdesetup status` output.
+        public static func read(autoLoginUser: String?, currentUser: String, fileVaultStatus: String?) -> Self {
+            if let autoLoginUser, !autoLoginUser.isEmpty, autoLoginUser == currentUser { return .automatic }
+            return .waitsForSignIn(fileVault: fileVaultStatus.flatMap(Self.fileVault))
+        }
+
+        /// `fdesetup status` begins "FileVault is On." or "FileVault is Off."; encryption or decryption in
+        /// progress is reported as on, since automatic login stays unavailable until it finishes.
+        static func fileVault(_ output: String) -> Bool? {
+            let first = output.split(separator: "\n").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            if first.hasPrefix("FileVault is On") { return true }
+            if first.hasPrefix("FileVault is Off") {
+                return output.contains("Encryption in progress") || output.contains("Decryption in progress") ? true : false
+            }
+            return nil
+        }
+    }
+
+    public init(status: Status, laptop: Bool = false, autoRestart: Bool? = nil, restart: Restart? = nil) {
         self.status = status
         self.laptop = laptop
         self.autoRestart = autoRestart
+        self.restart = restart
+    }
+
+    /// The same observation with how this Mac comes back after a restart.
+    public func with(restart: Restart?) -> Self {
+        Self(status: status, laptop: laptop, autoRestart: autoRestart, restart: restart)
     }
 
     /// The persisted system idle-sleep policy is distinct from display sleep or temporary assertions.
@@ -70,10 +109,19 @@ public enum DesktopMacServerPowerInspector {
                 try Task.checkCancellation()
                 let battery = try read(["-g", "batt"])
                 try Task.checkCancellation()
-                return DesktopMacServerPowerObservation.parse(custom: custom, battery: battery)
-            } catch { return DesktopMacServerPowerObservation(status: .unavailable) }
+                return DesktopMacServerPowerObservation.parse(custom: custom, battery: battery).with(restart: restart())
+            } catch { return DesktopMacServerPowerObservation(status: .unavailable, restart: restart()) }
         }
         return await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+    }
+
+    /// Reads the automatic-login user and FileVault's state; neither needs an administrator.
+    static func restart() -> DesktopMacServerPowerObservation.Restart {
+        let loginWindow = URL(fileURLWithPath: "/Library/Preferences/com.apple.loginwindow.plist")
+        let user = (try? Data(contentsOf: loginWindow))
+            .flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] }?["autoLoginUser"] as? String
+        let fileVault = try? read(["status"], executable: URL(fileURLWithPath: "/usr/bin/fdesetup"))
+        return .read(autoLoginUser: user, currentUser: NSUserName(), fileVaultStatus: fileVault)
     }
 
     private enum Failure: Error { case unavailable }

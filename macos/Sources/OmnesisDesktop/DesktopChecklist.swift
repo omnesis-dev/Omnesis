@@ -112,6 +112,9 @@ struct DesktopStatusStrip: View {
     let text: String
     let actionTitle: String
     var identifier = "status-strip"
+    /// A second, quieter choice that stops this reminder, when the strip offers one.
+    var dismissTitle: String?
+    var dismiss: () -> Void = {}
     let action: () -> Void
 
     var body: some View {
@@ -122,6 +125,11 @@ struct DesktopStatusStrip: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(identifier + "-label")
             Spacer(minLength: DesktopDesignTokens.Space.medium)
+            if let dismissTitle {
+                Button(dismissTitle, action: dismiss).buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                    .font(DesktopDesignTokens.Typography.secondary)
+                    .accessibilityIdentifier(identifier + "-dismiss")
+            }
             Button(actionTitle, action: action).buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier(identifier + "-action")
         }

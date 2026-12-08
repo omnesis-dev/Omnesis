@@ -117,6 +117,8 @@ final class DesktopStore {
     var interaction: RuntimeInteraction?
     /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
     private(set) var accountProgress: DesktopAccountProgress?
+    /// Which stage of preparing the library runs now, while the runtime reports it.
+    private(set) var setupProgress: DesktopSetupProgress?
     /// This session's finished account connection, so later screens can confirm it.
     private(set) var accountConnected: DesktopAccountProgress?
     /// Pages already opened for a connection: each is opened once, then on request.
@@ -218,7 +220,8 @@ final class DesktopStore {
     var sourceAccessReady: Bool {
         guard sourcesLoaded, sources.isEmpty || state.usesLibraryOnly || api?.connection.collectorDeviceId != nil else { return false }
         guard localSourceDescriptorsReady else { return false }
-        return requiredAccessTargets.isEmpty || (collectionAccess.context == permissionContext && collectionAccess.ready)
+        // Shown readiness: a routine recheck of allowed access does not turn Setup back to checking.
+        return requiredAccessTargets.isEmpty || (collectionAccess.context == permissionContext && collectionAccess.shownReady)
     }
 
     var localSourceDescriptorsReady: Bool {
@@ -249,18 +252,18 @@ final class DesktopStore {
             backgroundStartupBlock ==
             nil && automaticStartup
             .ready &&
-            (state.mode != "home" || (serverPower.ready && homeServices.storage == .ready && homeServices.route == .ready)) &&
+            (state.mode != "home" || (serverPower.satisfied && homeServices.storage == .ready && homeServices.route == .ready)) &&
             sourceAccessReady && localCollectionIdentityReady && sourceConnectionsReady
     }
 
     var requiredSetupNeedsAction: Bool {
         backgroundStartupBlock != nil || applicationOwnership?.installation == .recoveredVersionInstallNeeded ||
             [.disabled, .approvalRequired, .unavailable].contains(automaticStartup.status) ||
-            (state.mode == "home" && [.sleepEnabled, .onBattery, .unavailable].contains(serverPower.status)) ||
+            (state.mode == "home" && serverPower.needsPerson) ||
             (state.mode == "home" && (homeServices.storage == .blocked || homeServices.storage == .unavailable ||
                     homeServices.route == .unavailable)) ||
             collectionAccess.flows.values
-            .contains { $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.state) } ||
+            .contains { $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.shownState) } ||
             (sourcesLoaded && !localSourceDescriptorsReady) ||
             (collectionHealth.loaded && (!sourceConnectionsReady || !localCollectionIdentityReady)) || collectionHealth
             .failure != nil || sourceMetadataFailure != nil
@@ -380,6 +383,7 @@ final class DesktopStore {
         recoveryDraft = nil
         interaction = nil
         accountProgress = nil
+        setupProgress = nil
         replyWaiter?.failAll(message)
         updateInteractionTask?.cancel()
         if reportFailure { failure = message }
@@ -753,6 +757,10 @@ final class DesktopStore {
                     closeAccountPage()
                 }
                 if interaction?.id == prompt.id { interaction = nil }
+                if setupProgress?.id == prompt.id { setupProgress = nil }
+            } else if prompt.kind == "setupProgress" {
+                // A malformed report leaves the last one shown rather than a question with no answer.
+                if let progress = DesktopSetupProgress(prompt) { setupProgress = progress }
             } else if prompt.kind == "accountConnect" {
                 showAccountProgress(prompt)
             } else if prompt.kind == "openBrowser" {
@@ -972,7 +980,7 @@ final class DesktopStore {
         guard let api else { return }
         let operation = UUID()
         metadataGeneration = operation
-        sourcesLoaded = false
+        // The current lists stay shown while they are read again; a failed read clears them below.
         do {
             async let sourceRows = api.sourcePage()
             async let deviceRows = api.devices()
@@ -1004,6 +1012,7 @@ final class DesktopStore {
             sourceMetadataFailure = nil
         } catch {
             guard !Task.isCancelled, self.api === api, metadataGeneration == operation else { return }
+            sourcesLoaded = false
             sourceMetadataFailure = "The current source and computer settings could not be checked. Check the library connection and try again."
             if reportFailure { failure = error.localizedDescription }
         }
