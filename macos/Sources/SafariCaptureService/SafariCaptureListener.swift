@@ -45,9 +45,8 @@ public final class SafariCaptureListener: NSObject, NSXPCListenerDelegate, @unch
     /// The kind of Omnesis component running as `pid`, from its code signature.
     static func production(team: String, pid: pid_t) -> SafariCapturePeer? {
         var guest: SecCode?
-        guard pid > 0,
-              SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: NSNumber(value: pid)] as CFDictionary, [], &guest) == errSecSuccess,
-              let guest else { return nil }
+        let attributes = [kSecGuestAttributePid: NSNumber(value: pid)] as CFDictionary
+        guard pid > 0, SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess, let guest else { return nil }
         for peer in [SafariCapturePeer.safariExtension, .application, .backgroundHelper] {
             var requirement: SecRequirement?
             guard SecRequirementCreateWithString(Self.requirement(for: peer, team: team) as CFString, [], &requirement) == errSecSuccess,
@@ -85,14 +84,14 @@ private final class Endpoint: NSObject, SafariCaptureXPC, @unchecked Sendable {
         let handle = handle
         let answer = UncheckedReply(reply)
         Task.detached(priority: .utility) {
-            let object: [String: Any]
-            if let decoded = try? SafariCaptureLink.decode(request) {
-                object = await handle(decoded, peer)
+            let object: [String: Any] = if let decoded = try? SafariCaptureLink.decode(request) {
+                await handle(decoded, peer)
             } else {
-                object = SafariCaptureService.refused
+                SafariCaptureService.refused
             }
             // A library answer too large to pass on is the same, to the extension, as no answer.
-            let data = (try? SafariCaptureLink.encode(object)) ?? (try? SafariCaptureLink.encode(["ok": false, "reason": "network"])) ?? Data()
+            let unanswered: [String: Any] = ["ok": false, "reason": "network"]
+            let data = (try? SafariCaptureLink.encode(object)) ?? (try? SafariCaptureLink.encode(unanswered)) ?? Data()
             answer.send(data)
         }
     }
@@ -100,5 +99,7 @@ private final class Endpoint: NSObject, SafariCaptureXPC, @unchecked Sendable {
 
 private struct UncheckedReply: @unchecked Sendable {
     let send: (Data) -> Void
-    init(_ send: @escaping (Data) -> Void) { self.send = send }
+    init(_ send: @escaping (Data) -> Void) {
+        self.send = send
+    }
 }

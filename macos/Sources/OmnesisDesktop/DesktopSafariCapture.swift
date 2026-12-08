@@ -210,8 +210,7 @@ final class DesktopSafariCapture {
         let agent = agent
         provisioning = Task { [weak self] in
             let blocked = await Task.detached(priority: .utility, operation: { agent.blocked }).value
-            let outcome: DesktopSafariCredentialState
-            if let blocked { outcome = blocked } else { outcome = await Self.provision(api, confirm: nil) }
+            let outcome: DesktopSafariCredentialState = if let blocked { blocked } else { await Self.provision(api, confirm: nil) }
             guard !Task.isCancelled, let self else { return }
             provisioning = nil
             if self.api === api { progress.credential = outcome }
