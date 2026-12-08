@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// The words of the source settings editor, the same as the portal's.
+/// The words of the source settings editor.
 public enum SourceSettingsCopy {
     public static let none = "—"
     public static let on = "On"
@@ -30,6 +30,57 @@ public enum SourceSettingsCopy {
             + "once one connects."
     public static let empty = "This source has no settings to change."
     public static let loading = "Loading settings…"
+    public static let notPaired = "Not paired"
+    public static let resyncPending =
+        "No device that hosts this source is connected now. It will be read again when one connects."
+    public static let discardTitle = "Discard changes?"
+    public static let discardMessage = "Your changes to these settings have not been saved."
+    public static let discardConfirm = "Discard"
+    public static let keepEditing = "Keep editing"
+    public static let back = "Back"
+
+    public static func resyncRefused(_ reason: String) -> String {
+        "The source was not read again: \(reason)"
+    }
+
+    /// The unset position of a three-way switch: the value it inherits when
+    /// there is one, else the source's own default.
+    public static func unsetChoice(inherited: Bool?) -> String {
+        guard let inherited else { return sourceDefault }
+        return "Inherited (\(inherited ? on : off))"
+    }
+
+    public static func problemRequired(_ label: String) -> String {
+        "\(label) is required"
+    }
+
+    public static func problemNumber(_ label: String) -> String {
+        "\(label) must be a number"
+    }
+
+    public static func problemInteger(_ label: String) -> String {
+        "\(label) must be a whole number"
+    }
+
+    public static func problemMin(_ label: String, _ min: Double) -> String {
+        "\(label) must be at least \(SourceSettingsEditing.text(.double(min)))"
+    }
+
+    public static func problemMax(_ label: String, _ max: Double) -> String {
+        "\(label) must be at most \(SourceSettingsEditing.text(.double(max)))"
+    }
+
+    public static func problemMaxLength(_ label: String, _ max: Int) -> String {
+        "\(label) must be at most \(max) characters"
+    }
+
+    public static func problemOption(_ label: String) -> String {
+        "Choose one of the options for \(label)"
+    }
+
+    public static func problemPattern(_ label: String) -> String {
+        "\(label) is not in the expected form"
+    }
 
     public static func showAdvanced(_ count: Int) -> String {
         "Show advanced settings (\(count))"

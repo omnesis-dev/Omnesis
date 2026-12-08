@@ -120,13 +120,13 @@ describe("Omnesis settings chosen while adding a source", () => {
     ]);
   });
 
-  test("without any, the source keeps its own suggested interval", async () => {
+  test("without any, no interval is recorded, so the source's own default keeps applying", async () => {
     await managerFor(descriptor()).addSources({
       descriptorId: TYPE,
       accountIds: ["shelf"],
       params: { folder },
     });
-    expect(upserted[0]?.config.syncInterval).toBe("15m");
+    expect(upserted[0]?.config.syncInterval).toBeUndefined();
   });
 
   test.each([

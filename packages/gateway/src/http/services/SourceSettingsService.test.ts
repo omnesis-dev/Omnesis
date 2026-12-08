@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { AccountId, SourceType } from "@omnesis/types";
+import { AccountId, DEVICE_HOSTED_SOURCE_TYPES, SourceType } from "@omnesis/types";
 import { createDatabase } from "../../db.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import {
@@ -79,6 +79,10 @@ function fixture(
     config?: OmnesisConfig;
     online?: (deviceId: string) => boolean;
     validate?: (paramName: string, value: string | undefined) => { valid: boolean; error?: string };
+    /** What the source's owner reported when it was last connected. */
+    reported?: SerializedDescriptor;
+    /** What a collector not hosting the source reported for its type. */
+    reportedElsewhere?: SerializedDescriptor;
   } = {},
 ) {
   const db = createDatabase(":memory:");
@@ -129,6 +133,12 @@ function fixture(
       opts.validate?.(body.paramName, body.value) ?? { valid: true },
   );
   const online = opts.online ?? (() => true);
+  const reports = () => {
+    const out = new Map<DeviceId, readonly Readonly<Record<string, unknown>>[]>();
+    if (opts.reported) out.set(alpha.id, [opts.reported] as never);
+    if (opts.reportedElsewhere) out.set("elsewhere" as DeviceId, [opts.reportedElsewhere] as never);
+    return out;
+  };
   const described = opts.descriptor === undefined ? descriptor() : opts.descriptor;
   const deps: SourceSettingsServiceDeps = {
     db,
@@ -140,6 +150,8 @@ function fixture(
     collectorDescriptors: {
       descriptorsFor: async () =>
         (described ? [described] : []) as unknown as Readonly<Record<string, unknown>>[],
+      lastReported: (deviceId: DeviceId) => reports().get(deviceId) ?? null,
+      allLastReported: () => reports(),
     },
     wsServer: {
       isConnected: (id: DeviceId) => online(id),
@@ -253,13 +265,42 @@ describe("SourceSettingsService.read", () => {
     const view = await f.service.read(f.source.id);
     expect(view.providerSettings).toBe("legacy");
     const provider = view.fields.filter((field) => field.owner === "source");
+    // Which settings are a device's own is the source's stored contract:
+    // its values were put where that contract said, whatever a collector
+    // declares now.
     expect(provider.map((field) => [field.name, field.change, field.scope])).toEqual([
       ["vaultPath", undefined, "member"],
-      ["cacheDir", undefined, "member"],
+      ["cacheDir", undefined, undefined],
     ]);
   });
 
-  test("with no hosting device connected, shows what is stored as read-only text", async () => {
+  test("with its host offline, describes the source as the host last reported it", async () => {
+    const f = fixture({ online: () => false, reported: descriptor({ readsAttachments: false }) });
+    const view = await f.service.read(f.source.id);
+    expect(view.providerSettings).toBe("unavailable");
+    // Its declared settings, labelled, but not changeable until it is back.
+    expect(
+      view.fields
+        .filter((field) => field.owner === "source")
+        .map((field) => [field.name, field.label, field.readOnly]),
+    ).toEqual([
+      ["vaultPath", "Vault path", "unavailable"],
+      ["exclude", "Exclude", "unavailable"],
+      ["pageSize", "Page size", "unavailable"],
+      ["workspace", "Workspace", "fixed"],
+      ["token", "Token", "unavailable"],
+      ["colour", "Colour", "unknown-kind"],
+    ]);
+    // Omnesis's own settings need no device: the ones that apply stay
+    // editable, and the ones that do not stay out.
+    const omnesis = view.fields.filter((field) => field.owner === "omnesis");
+    expect(omnesis.map((field) => [field.name, field.readOnly])).toEqual([
+      ["syncInterval", undefined],
+      ["maxAge", undefined],
+    ]);
+  });
+
+  test("with nothing that ever described it, shows what is stored and changes nothing", async () => {
     const f = fixture({ online: () => false });
     const view = await f.service.read(f.source.id);
     expect(view.providerSettings).toBe("unavailable");
@@ -272,15 +313,22 @@ describe("SourceSettingsService.read", () => {
       ["workspace", "unavailable"],
       ["vaultPath", "unavailable"],
     ]);
-    // Omnesis's own settings need no device: they stay editable.
-    expect(view.fields.find((field) => field.name === "syncInterval")?.readOnly).toBeUndefined();
+    // Which of Omnesis's settings do anything for it cannot be told yet.
+    for (const field of view.fields.filter((field) => field.owner === "omnesis")) {
+      expect(field.readOnly).toBe("unavailable");
+    }
+    const err = await refusal(f.service.change(f.source.id, { set: { syncInterval: "1h" } }));
+    expect(err.code).toBe("SOURCE_SETTINGS_UNAVAILABLE");
+    expect(f.configStore.update).not.toHaveBeenCalled();
   });
 
   test("leaves out Omnesis settings that would do nothing for the source", async () => {
     const push = fixture({ descriptor: descriptor({ pushBased: true }) });
     const names = (await push.service.read(push.source.id)).fields.map((field) => field.name);
     expect(names).not.toContain("syncInterval");
-    expect(names).not.toContain("maxAge");
+    // The gateway still ages out what is pushed to it.
+    expect(names).toContain("maxAge");
+    expect(names).not.toContain("extractAttachments");
     const previews = fixture({ descriptor: descriptor({ documentPreviews: true }) });
     const withPreviews = await previews.service.read(previews.source.id);
     expect(withPreviews.shared.documentPreviews).toEqual({ value: true, origin: "default" });
@@ -467,7 +515,7 @@ describe("SourceSettingsService.change", () => {
   });
 
   test("saves Omnesis's own settings while the device is away, but not a value only it can check", async () => {
-    const offline = fixture({ online: () => false });
+    const offline = fixture({ online: () => false, reported: descriptor() });
     await offline.service.change(offline.source.id, { set: { syncInterval: "1h" } });
     expect(offline.config().sources?.[offline.source.id]?.syncInterval).toBe("1h");
 
@@ -507,5 +555,310 @@ describe("SourceSettingsService.change", () => {
         sources: { [f.source.id]: { params: { pageSize: "-5", workspace: "north" } } },
       }) as unknown as OmnesisConfig;
     await expect(f.service.change(f.source.id, { set: { exclude: ["a"] } })).resolves.toBeDefined();
+  });
+});
+
+/**
+ * A gateway with one source hosted by a device of any kind, and a service
+ * over it, for the cases the main fixture's replicated collector source does
+ * not reach.
+ */
+function hostedBy(opts: {
+  kind: "collector" | "ios" | "android" | "browser";
+  type: string;
+  multiDeviceMode?: "exclusive" | "replicated" | "partitioned";
+  memberScopedParams?: string[];
+  sourceParams?: Record<string, string>;
+  memberParams?: Record<string, string>;
+  descriptor?: SerializedDescriptor | null;
+  online?: (deviceId: string) => boolean;
+  resync?: () => Promise<unknown>;
+  config?: OmnesisConfig;
+}) {
+  const db = createDatabase(":memory:");
+  databases.push(db);
+  const host = createDevice(db, {
+    name: "host",
+    kind: opts.kind,
+    capabilities: opts.memberScopedParams
+      ? { memberScopedParams: { [opts.type]: opts.memberScopedParams } }
+      : {},
+  });
+  const source = createSource(db, {
+    type: SourceType(opts.type),
+    accountId: AccountId("main"),
+    deviceId: host.id,
+    multiDeviceMode: opts.multiDeviceMode ?? "exclusive",
+    ...(opts.memberScopedParams ? { memberScopedParams: opts.memberScopedParams } : {}),
+    ...(opts.memberParams ? { memberConfigOverride: { params: opts.memberParams } } : {}),
+    config: opts.sourceParams ? { params: opts.sourceParams } : {},
+  });
+  let config =
+    opts.config ??
+    ({
+      sources: opts.sourceParams ? { [source.id]: { params: opts.sourceParams } } : {},
+    } as OmnesisConfig);
+  const descriptorsFor = vi.fn(async () =>
+    opts.descriptor ? ([opts.descriptor] as unknown as Readonly<Record<string, unknown>>[]) : [],
+  );
+  const resync = vi.fn(
+    opts.resync ??
+      (async () => ({ deviceIds: [host.id], restarting: [], skipped: [], disabled: [] }) as never),
+  );
+  const service = new SourceSettingsService({
+    db,
+    configStore: {
+      get: () => config,
+      update: vi.fn(async (transform: (current: OmnesisConfig) => unknown) => {
+        config = transform(config) as OmnesisConfig;
+        return { ok: true as const, version: 2, changedPaths: [], config };
+      }),
+      settled: vi.fn(async () => {}),
+    } as unknown as SourceSettingsServiceDeps["configStore"],
+    sourceService: {
+      updateMemberConfig: vi.fn(async () => source),
+      resync,
+    } as unknown as SourceSettingsServiceDeps["sourceService"],
+    collectorDescriptors: {
+      descriptorsFor,
+      lastReported: () => null,
+      allLastReported: () => new Map(),
+    },
+    wsServer: {
+      isConnected: (id: DeviceId) => (opts.online ?? (() => true))(id),
+      sendCommand: vi.fn(async () => ({ valid: true })) as never,
+    },
+  });
+  return { db, host, source, service, config: () => config, descriptorsFor, resync };
+}
+
+const omnesisNames = (view: { fields: Array<{ name: string; owner: string }> }) =>
+  view.fields.filter((field) => field.owner === "omnesis").map((field) => field.name);
+
+describe("which settings a source is offered", () => {
+  test.each(["ios", "android"] as const)(
+    "a source a phone (%s) pushes offers only the age limit, and its phone is never asked to describe it",
+    async (kind) => {
+      const f = hostedBy({ kind, type: "motion-log" });
+      const view = await f.service.read(f.source.id);
+      expect(view.providerSettings).toBe("declared");
+      expect(view.fields.filter((field) => field.owner === "source")).toEqual([]);
+      expect(omnesisNames(view)).toEqual(["maxAge"]);
+      expect(view.fields.every((field) => field.readOnly === undefined)).toBe(true);
+      expect(f.descriptorsFor).not.toHaveBeenCalled();
+      expect(f.service.hasSettings(f.source)).toBe(true);
+      const err = await refusal(f.service.change(f.source.id, { set: { syncInterval: "1h" } }));
+      expect(err.code).toBe("UNKNOWN_SETTING");
+    },
+  );
+
+  test.each(
+    (["ios", "android"] as const).flatMap((kind) =>
+      DEVICE_HOSTED_SOURCE_TYPES[kind].map((type) => [String(type), kind] as const),
+    ),
+  )("%s, pushed by its %s phone, offers only the age limit", async (type, kind) => {
+    const f = hostedBy({ kind, type });
+    expect(omnesisNames(await f.service.read(f.source.id))).toEqual(["maxAge"]);
+  });
+
+  test("the gateway's own web source has no sync interval", async () => {
+    const f = hostedBy({ kind: "browser", type: "web" });
+    const view = await f.service.read(f.source.id);
+    expect(omnesisNames(view)).not.toContain("syncInterval");
+    expect(omnesisNames(view)).toContain("maxAge");
+    expect(omnesisNames(view)).not.toContain("extractAttachments");
+  });
+
+  test("a source pushed to a collector whose items an age limit never skips has none", async () => {
+    const f = hostedBy({
+      kind: "collector",
+      type: "card-file",
+      descriptor: descriptor({
+        id: "card-file",
+        pushBased: true,
+        maxAgeApplies: false,
+        readsAttachments: false,
+        settings: [],
+      }),
+    });
+    const view = await f.service.read(f.source.id);
+    expect(view.fields).toEqual([]);
+  });
+
+  test("a source's own interval is shown as what applies when none is set", async () => {
+    const f = hostedBy({
+      kind: "collector",
+      type: "ledger",
+      descriptor: descriptor({ id: "ledger", defaultSyncInterval: "12h", settings: [] }),
+    });
+    const view = await f.service.read(f.source.id);
+    expect(view.shared.syncInterval).toEqual({ value: "12h", origin: "default" });
+  });
+
+  test("a source's own interval outranks the all-sources interval, below its type's and its own", async () => {
+    const ledger = descriptor({ id: "ledger", defaultSyncInterval: "12h", settings: [] });
+    const global = hostedBy({
+      kind: "collector",
+      type: "ledger",
+      descriptor: ledger,
+      config: { sources: { default: { syncInterval: "5m" } } } as OmnesisConfig,
+    });
+    expect((await global.service.read(global.source.id)).shared.syncInterval).toEqual({
+      value: "12h",
+      origin: "default",
+    });
+    const typed = hostedBy({
+      kind: "collector",
+      type: "ledger",
+      descriptor: ledger,
+      config: {
+        sources: { default: { syncInterval: "5m" }, ledger: { syncInterval: "1h" } },
+      } as OmnesisConfig,
+    });
+    expect((await typed.service.read(typed.source.id)).shared.syncInterval).toEqual({
+      value: "1h",
+      origin: "type",
+    });
+  });
+
+  test("without an own interval, the all-sources interval applies", async () => {
+    const f = hostedBy({
+      kind: "collector",
+      type: "ledger",
+      descriptor: descriptor({ id: "ledger", settings: [] }),
+      config: { sources: { default: { syncInterval: "5m" } } } as OmnesisConfig,
+    });
+    expect((await f.service.read(f.source.id)).shared.syncInterval).toEqual({
+      value: "5m",
+      origin: "all-sources",
+    });
+  });
+});
+
+describe("resync after a settings change", () => {
+  test("a change spanning shared and device settings resyncs the whole source in a final request", async () => {
+    const f = fixture();
+    const beta = f.addBeta();
+    await f.service.change(f.source.id, { set: { exclude: ["x"] } });
+    await f.service.change(f.source.id, { deviceId: beta.id, set: { vaultPath: "/b2" } });
+    const result = await f.service.change(f.source.id, { resync: true });
+    expect(f.resync).toHaveBeenCalledTimes(1);
+    expect(f.resync).toHaveBeenCalledWith(f.source.id, undefined, "in-place");
+    expect(result.resyncStarted).toBe(true);
+  });
+
+  test("a change to one device's own settings reads that device's copy again", async () => {
+    const f = fixture();
+    const beta = f.addBeta();
+    await f.service.change(f.source.id, {
+      deviceId: beta.id,
+      set: { vaultPath: "/b2" },
+      resync: true,
+    });
+    expect(f.resync).toHaveBeenCalledWith(f.source.id, beta.id, "in-place");
+  });
+
+  test("on a source whose devices share one sync position, a device's change resyncs the source", async () => {
+    const f = hostedBy({
+      kind: "collector",
+      type: "notes-dir",
+      memberScopedParams: ["folder"],
+      memberParams: { folder: "/notes" },
+      descriptor: descriptor({
+        id: "notes-dir",
+        multiDeviceMode: "exclusive",
+        settings: [
+          { name: "folder", kind: "path", label: "Folder", scope: "member", change: "resync" },
+        ],
+      }),
+    });
+    await f.service.change(f.source.id, { set: { folder: "/notes2" }, resync: true });
+    expect(f.resync).toHaveBeenCalledWith(f.source.id, undefined, "in-place");
+  });
+
+  test("a refused resync is reported beside the saved values, not as a failed change", async () => {
+    const f = hostedBy({
+      kind: "collector",
+      type: "drop-box",
+      descriptor: descriptor({ id: "drop-box", settings: [] }),
+      resync: async () => {
+        throw new HttpError(409, "RESYNC_PUSH_ONLY", "drop-box:main only receives pushed data");
+      },
+    });
+    const result = await f.service.change(f.source.id, { set: { maxAge: "1y" }, resync: true });
+    expect(f.config().sources?.[f.source.id]?.maxAge).toBe("1y");
+    expect(result).toMatchObject({
+      resyncStarted: false,
+      resyncSuggested: ["maxAge"],
+      resyncRefused: { code: "RESYNC_PUSH_ONLY" },
+    });
+  });
+
+  test("a resync that fails unexpectedly is reported beside the saved values", async () => {
+    const f = hostedBy({
+      kind: "collector",
+      type: "drop-box",
+      descriptor: descriptor({ id: "drop-box", settings: [] }),
+      resync: async () => {
+        throw new Error("socket closed");
+      },
+    });
+    const result = await f.service.change(f.source.id, { set: { maxAge: "1y" }, resync: true });
+    expect(f.config().sources?.[f.source.id]?.maxAge).toBe("1y");
+    expect(result).toMatchObject({
+      resyncStarted: false,
+      resyncRefused: { code: "RESYNC_FAILED" },
+    });
+  });
+
+  test("with no host online to start it, the resync waits for one", async () => {
+    const f = hostedBy({
+      kind: "collector",
+      type: "ledger",
+      descriptor: descriptor({ id: "ledger", settings: [] }),
+      resync: async () => ({ deviceIds: [], restarting: [], skipped: [], disabled: [] }),
+    });
+    const result = await f.service.change(f.source.id, { set: { maxAge: "1y" }, resync: true });
+    expect(result).toMatchObject({
+      resyncStarted: false,
+      resyncPending: true,
+      resyncSuggested: [],
+    });
+  });
+});
+
+describe("a source created before its devices' own settings were recorded apart", () => {
+  test("a shared edit keeps the folder its host reads", async () => {
+    const f = hostedBy({
+      kind: "collector",
+      type: "vault-synth",
+      sourceParams: { vaultPath: "/vaults/main", pageSize: "20" },
+      descriptor: descriptor(),
+    });
+    await f.service.change(f.source.id, { set: { pageSize: "30" } });
+    expect(f.config().sources?.[f.source.id]?.params).toEqual({
+      vaultPath: "/vaults/main",
+      pageSize: "30",
+    });
+  });
+});
+
+describe("a value only a device can check", () => {
+  test("a shared one is put to another host while the owner is offline", async () => {
+    const sharedChecked: SettingSpec[] = [
+      { name: "server", kind: "string", label: "Server", change: "next-sync", hostCheck: true },
+    ];
+    const g = fixture({
+      online: (id) => id !== g.alpha.id,
+      descriptor: descriptor({ settings: sharedChecked }),
+    });
+    const beta = g.addBeta();
+    await g.service.change(g.source.id, { set: { server: "mail.example.com" } });
+    expect(g.sendCommand).toHaveBeenCalledWith(
+      beta.id,
+      "source.validate-param",
+      expect.objectContaining({ paramName: "server" }),
+      expect.any(Number),
+    );
   });
 });

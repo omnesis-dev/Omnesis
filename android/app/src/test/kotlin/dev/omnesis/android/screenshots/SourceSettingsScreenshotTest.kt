@@ -123,6 +123,52 @@ class SourceSettingsScreenshotTest {
         SourceSettingsContent(Loadable.Content(ui), onBack = {})
     }
 
+    /** An inherited switch, a byte count, and values refused before and by a save. */
+    private val checked = SourceSettingsUi(
+        label = "Synthetic Notes",
+        view = view.copy(
+            fields = view.fields + listOf(
+                SourceSettingField(name = "followLinks", kind = "boolean", label = "Follow linked notes", change = "next-sync"),
+                SourceSettingField(
+                    name = "attachmentMaxSizeBytes", kind = "number", label = "Largest attachment to read (bytes)", owner = "omnesis",
+                    advanced = true, change = "resync", integer = true, min = 1.0, defaultValue = JsonPrimitive(26_214_400),
+                ),
+            ),
+            shared = view.shared + mapOf(
+                "followLinks" to SettingValue(JsonPrimitive(true), "type"),
+                "attachmentMaxSizeBytes" to SettingValue(JsonPrimitive(26_214_400), "default"),
+            ),
+        ),
+        drafts = mapOf(SHARED_SETTINGS_SCOPE to mapOf("attachmentMaxSizeBytes" to SettingDraft.Text("0"), "maxAge" to SettingDraft.Text("soon"))),
+        refused = mapOf(SHARED_SETTINGS_SCOPE to mapOf("maxAge" to "must be a duration such as 30d or 1y")),
+    )
+
+    // Tall enough to show the whole form, down to the checks and the notice under the last setting.
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun source_settings_checked_light() = capture("source_settings_checked_light", false) {
+        SourceSettingsContent(Loadable.Content(checked), onBack = {})
+    }
+
+    // Tall enough to show the whole form, down to the checks and the notice under the last setting.
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun source_settings_checked_dark() = capture("source_settings_checked_dark", true) {
+        SourceSettingsContent(Loadable.Content(checked), onBack = {})
+    }
+
+    // Tall enough to show the whole form, down to the checks and the notice under the last setting.
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun source_settings_pending_no_resync_light() = capture("source_settings_pending_no_resync_light", false) {
+        val ui = edited.copy(
+            canResync = false,
+            banner = SettingsBanner(
+                "Saved.",
+                error = false,
+                notice = "No device that hosts this source is connected now. It will be read again when one connects.",
+            ),
+        )
+        SourceSettingsContent(Loadable.Content(ui), onBack = {})
+    }
+
     @Test fun source_detail_settings_action_light() = capture("source_detail_settings_action_light", false) {
         SourceDetailContent(
             state = Loadable.Content(

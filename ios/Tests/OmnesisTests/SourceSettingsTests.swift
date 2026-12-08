@@ -167,7 +167,7 @@ final class SourceSettingsTests: XCTestCase {
     func testSavedInputsByKind() throws {
         let settings = try view()
         let saved = { (name: String) throws -> SettingInput in
-            try SourceSettingsEditing.savedInput(self.field(name, in: settings), current: settings.shared[name])
+            try SourceSettingsEditing.savedInput(self.field(name, in: settings), current: settings.shared[name], scope: .shared)
         }
         XCTAssertEqual(try saved("includeDrafts"), .choice(nil))
         XCTAssertEqual(try saved("attachments"), .toggle(true))
@@ -188,14 +188,14 @@ final class SourceSettingsTests: XCTestCase {
         let format = try field("format", in: settings)
         let current = settings.shared["format"]
         XCTAssertEqual(
-            SourceSettingsEditing.draft(after: .text("plain"), field: format, current: current, existing: nil),
+            SourceSettingsEditing.draft(after: .text("plain"), field: format, current: current, scope: .shared, existing: nil),
             .edit(.text("plain"))
         )
         XCTAssertNil(SourceSettingsEditing.draft(
-            after: .text("markdown"), field: format, current: current, existing: .edit(.text("plain"))
+            after: .text("markdown"), field: format, current: current, scope: .shared, existing: .edit(.text("plain"))
         ))
         XCTAssertEqual(
-            SourceSettingsEditing.draft(after: .text("markdown"), field: format, current: current, existing: .unset),
+            SourceSettingsEditing.draft(after: .text("markdown"), field: format, current: current, scope: .shared, existing: .unset),
             .edit(.text("markdown"))
         )
     }
@@ -203,28 +203,28 @@ final class SourceSettingsTests: XCTestCase {
     func testLeavingAThreeWaySwitchToTheSourceClearsTheValue() {
         let field = SourceSettingField(name: "flag", kind: "boolean", label: "Flag")
         let own = SourceSettingValue(value: .bool(true), origin: "source")
-        XCTAssertEqual(SourceSettingsEditing.draft(after: .choice(nil), field: field, current: own, existing: nil), .unset)
+        XCTAssertEqual(SourceSettingsEditing.draft(after: .choice(nil), field: field, current: own, scope: .shared, existing: nil), .unset)
         XCTAssertEqual(
-            SourceSettingsEditing.draft(after: .choice(false), field: field, current: own, existing: nil),
+            SourceSettingsEditing.draft(after: .choice(false), field: field, current: own, scope: .shared, existing: nil),
             .edit(.choice(false))
         )
         let unset = SourceSettingValue(origin: "default")
-        XCTAssertNil(SourceSettingsEditing.draft(after: .choice(nil), field: field, current: unset, existing: nil))
+        XCTAssertNil(SourceSettingsEditing.draft(after: .choice(nil), field: field, current: unset, scope: .shared, existing: nil))
     }
 
     func testShownInputFollowsTheDraft() throws {
         let settings = try view()
         let interval = try field("syncInterval", in: settings)
         XCTAssertEqual(
-            SourceSettingsEditing.shownInput(interval, current: settings.shared["syncInterval"], draft: nil),
+            SourceSettingsEditing.shownInput(interval, current: settings.shared["syncInterval"], scope: .shared, draft: nil),
             .text("15m")
         )
         XCTAssertEqual(
-            SourceSettingsEditing.shownInput(interval, current: settings.shared["syncInterval"], draft: .unset),
+            SourceSettingsEditing.shownInput(interval, current: settings.shared["syncInterval"], scope: .shared, draft: .unset),
             .text("")
         )
         let attachments = try field("attachments", in: settings)
-        XCTAssertEqual(SourceSettingsEditing.shownInput(attachments, current: nil, draft: .unset), .toggle(true))
+        XCTAssertEqual(SourceSettingsEditing.shownInput(attachments, current: nil, scope: .shared, draft: .unset), .toggle(true))
     }
 
     func testUseInheritedValueOnlyForThisScopesOwnValue() throws {
@@ -287,22 +287,23 @@ final class SourceSettingsTests: XCTestCase {
 
     // MARK: - Save
 
-    func testSaveChainsRevisionsAndResyncsOnlyOnTheLastRequest() async throws {
+    func testSaveChainsRevisionsThenResyncsTheWholeSourceInItsOwnRequest() async throws {
         let settings = try view()
         let changes = SourceSettingsEditing.changes(
             [.shared: ["format": .edit(.text("plain"))], .device("dev-a"): ["cache": .unset]], settings: settings
         )
         var sent: [SourceSettingsChange] = []
-        let responses = try [result(revision: "r2", suggested: ["format"]), result(revision: "r3")]
+        let responses = try [result(revision: "r2"), result(revision: "r3"), result(revision: "r3", started: true)]
         let report = await SourceSettingsEditing.save(changes, from: settings, resync: true) { change in
             sent.append(change)
             return responses[sent.count - 1]
         }
-        XCTAssertEqual(sent.map(\.revision), ["r1", "r2"])
-        XCTAssertEqual(sent.map(\.resync), [nil, true])
+        XCTAssertEqual(sent.map(\.revision), ["r1", "r2", nil])
+        XCTAssertEqual(sent.map(\.resync), [nil, nil, true])
+        XCTAssertEqual(sent[2], SourceSettingsChange(resync: true), "the resync names no device and changes nothing")
         XCTAssertEqual(report.savedScopes, [.shared, .device("dev-a")])
         XCTAssertEqual(report.settings.revision, "r3")
-        XCTAssertEqual(report.outcome, .saved("Saved. The source is being read again in place."))
+        XCTAssertEqual(report.outcome, .saved("Saved. The source is being read again in place.", notice: nil))
     }
 
     func testSaveWithoutResyncNamesWhatAResyncWouldUpdate() async throws {
@@ -315,11 +316,11 @@ final class SourceSettingsTests: XCTestCase {
         }
         XCTAssertEqual(
             report.outcome,
-            .saved("Saved. Note format applies to new items; resync the source to update the ones already here.")
+            .saved("Saved. Note format applies to new items; resync the source to update the ones already here.", notice: nil)
         )
         let plain = try result(revision: "r2")
         let quiet = await SourceSettingsEditing.save(changes, from: settings, resync: false) { _ in plain }
-        XCTAssertEqual(quiet.outcome, .saved("Saved."))
+        XCTAssertEqual(quiet.outcome, .saved("Saved.", notice: nil))
     }
 
     func testSaveStopsAtASettingsChangedRefusal() async throws {

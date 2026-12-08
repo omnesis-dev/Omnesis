@@ -21462,6 +21462,12 @@ div.privacy-watch-audit-row:hover {
   margin: 6px 0 0;
   accent-color: var(--accent);
 }
+.setting-row-size {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
 .setting-row-readonly {
   padding: 4px 0;
   font-size: var(--text-sm);

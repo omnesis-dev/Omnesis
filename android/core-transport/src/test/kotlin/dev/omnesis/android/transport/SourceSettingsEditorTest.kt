@@ -58,32 +58,34 @@ class SourceSettingsEditorTest {
 
     @Test fun typing_the_saved_value_back_is_no_change() {
         val current = view.shared["label"]
-        assertEquals(SettingDraft.Text("Home"), nextSettingDraft(label, current, null, SettingDraft.Text("Home")))
-        assertNull(nextSettingDraft(label, current, SettingDraft.Text("Home"), SettingDraft.Text("Work")))
+        assertEquals(SettingDraft.Text("Home"), nextSettingDraft(label, current, SHARED_SETTINGS_SCOPE, null, SettingDraft.Text("Home")))
+        assertNull(nextSettingDraft(label, current, SHARED_SETTINGS_SCOPE, SettingDraft.Text("Home"), SettingDraft.Text("Work")))
     }
 
     @Test fun a_switch_without_default_has_three_positions() {
         assertTrue(isThreeWaySwitch(archived))
-        assertEquals(SettingDraft.Unset, savedSettingInput(archived, null))
-        assertEquals(SettingDraft.Flag(true), savedSettingInput(archived, SettingValue(JsonPrimitive(true), "source")))
+        assertEquals(SettingDraft.Unset, savedSettingInput(archived, null, SHARED_SETTINGS_SCOPE))
+        assertEquals(SettingDraft.Flag(true), savedSettingInput(archived, SettingValue(JsonPrimitive(true), "source"), SHARED_SETTINGS_SCOPE))
         // Choosing "source default" on a set switch clears it; on an unset switch it is no change.
-        assertEquals(SettingDraft.Unset, nextSettingDraft(archived, SettingValue(JsonPrimitive(true), "source"), null, SettingDraft.Unset))
-        assertNull(nextSettingDraft(archived, null, null, SettingDraft.Unset))
+        val own = SettingValue(JsonPrimitive(true), "source")
+        assertEquals(SettingDraft.Unset, nextSettingDraft(archived, own, SHARED_SETTINGS_SCOPE, null, SettingDraft.Unset))
+        assertNull(nextSettingDraft(archived, null, SHARED_SETTINGS_SCOPE, null, SettingDraft.Unset))
         val twoWay = archived.copy(defaultValue = JsonPrimitive(false))
-        assertEquals(SettingDraft.Flag(false), savedSettingInput(twoWay, null))
+        assertEquals(SettingDraft.Flag(false), savedSettingInput(twoWay, null, SHARED_SETTINGS_SCOPE))
     }
 
     @Test fun secrets_never_show_their_value() {
         val secret = SourceSettingField(name = "token", kind = "secret", label = "Token")
-        assertEquals(SettingDraft.Text(""), savedSettingInput(secret, SettingValue(origin = "source", secretSet = true)))
+        assertEquals(SettingDraft.Text(""), savedSettingInput(secret, SettingValue(origin = "source", secretSet = true), SHARED_SETTINGS_SCOPE))
     }
 
     @Test fun inherited_value_is_offered_only_for_an_own_optional_value() {
-        assertTrue(canUseInheritedValue(label, SettingValue(JsonPrimitive("x"), "source")))
-        assertTrue(canUseInheritedValue(folder, SettingValue(JsonPrimitive("/x"), "device")))
-        assertEquals(false, canUseInheritedValue(label, SettingValue(JsonPrimitive("x"), "type")))
-        assertEquals(false, canUseInheritedValue(label.copy(required = true), SettingValue(JsonPrimitive("x"), "source")))
-        assertEquals(false, canUseInheritedValue(label.copy(readOnly = "fixed"), SettingValue(JsonPrimitive("x"), "source")))
+        assertTrue(canUseInheritedValue(label, SettingValue(JsonPrimitive("x"), "source"), SHARED_SETTINGS_SCOPE))
+        assertTrue(canUseInheritedValue(folder, SettingValue(JsonPrimitive("/x"), "device"), "dev-1"))
+        assertEquals(false, canUseInheritedValue(folder, SettingValue(JsonPrimitive("/x"), "source"), "dev-1"))
+        assertEquals(false, canUseInheritedValue(label, SettingValue(JsonPrimitive("x"), "type"), SHARED_SETTINGS_SCOPE))
+        assertEquals(false, canUseInheritedValue(label.copy(required = true), SettingValue(JsonPrimitive("x"), "source"), SHARED_SETTINGS_SCOPE))
+        assertEquals(false, canUseInheritedValue(label.copy(readOnly = "fixed"), SettingValue(JsonPrimitive("x"), "source"), SHARED_SETTINGS_SCOPE))
     }
 
     @Test fun changes_go_one_per_scope_shared_first() {
@@ -118,14 +120,19 @@ class SourceSettingsEditorTest {
         "dev-1" to mapOf("folder" to SettingDraft.Text("/notes")),
     )
 
-    @Test fun save_chains_revisions_and_resyncs_only_on_the_last_request() = runTest {
+    @Test fun save_chains_revisions_then_resyncs_the_whole_source_in_its_own_request() = runTest {
         val sent = mutableListOf<SourceSettingsChange>()
         val outcome = saveSourceSettings(view, twoScopes, resync = true) {
             sent += it
-            if (it.deviceId == null) result("r2", suggested = listOf("includeArchived")) else result("r3", started = true)
+            when {
+                it.resync == true -> result("r3", started = true)
+                it.deviceId == null -> result("r2", suggested = listOf("includeArchived"))
+                else -> result("r3")
+            }
         }
-        assertEquals(listOf("r1", "r2"), sent.map { it.revision })
-        assertEquals(listOf(null, true), sent.map { it.resync })
+        assertEquals(listOf("r1", "r2", null), sent.map { it.revision })
+        assertEquals(listOf(null, null, true), sent.map { it.resync })
+        assertEquals(SourceSettingsChange(resync = true), sent[2])
         outcome as SettingsSaveOutcome.Saved
         assertEquals("r3", outcome.settings.revision)
         assertTrue(outcome.resyncStarted)
