@@ -73,6 +73,7 @@ struct DesktopAssistantsView: View {
     @State private var connecting: DesktopAssistantKind?
     @State private var openedAnswer: PrivacyApprovalSummary?
     @State private var openedConnection: AccessPendingRequest?
+    @State private var openedWatch: DesktopWatchDecision?
     @State private var showingPolicies = false
     @State private var renaming: DesktopAssistantEntry?
     @State private var newName = ""
@@ -92,7 +93,7 @@ struct DesktopAssistantsView: View {
 
     var body: some View {
         DesktopPage(title: "Assistants", subtitle: "AI assistants that can ask your library questions.") {
-            DesktopApprovalsSection(openedAnswer: $openedAnswer, openedConnection: $openedConnection)
+            DesktopApprovalsSection(openedAnswer: $openedAnswer, openedConnection: $openedConnection, openedWatch: $openedWatch)
             if let failure = actionFailure { DesktopInlineFailure(message: failure) }
             connected
             DesktopSection(title: entries.isEmpty ? "Connect an assistant" : "Connect another assistant") {
@@ -126,7 +127,14 @@ struct DesktopAssistantsView: View {
         .desktopPage(item: $openedConnection) { request in
             DesktopConnectAssistantView(kind: .other, context: context, waiting: request).environment(store)
         }
+        .desktopPage(item: $openedWatch) { decision in
+            switch decision {
+            case .request(let request): DesktopWatchRequestView(request: request).environment(store)
+            case .change(let change): DesktopWatchChangeView(change: change).environment(store)
+            }
+        }
         .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
+        .desktopOpensApprovals([.answer, .connection, .watchRequest, .watchChange]) { open($0) }
         .alert("Rename \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
             Button("Rename") { if let entry = renaming { rename(entry) } }
@@ -178,6 +186,22 @@ struct DesktopAssistantsView: View {
 
     private func reload() {
         context?.run { scope in await connections.load(context: scope) }
+    }
+
+    /// Shows a waiting item's own page, as choosing its row does.
+    private func open(_ target: DesktopApprovalTarget) {
+        let approvals = store.approvals
+        // One request page at a time: the one asked for replaces whichever was open.
+        if target.kind != .answer { openedAnswer = nil }
+        if target.kind != .connection { openedConnection = nil }
+        if target.kind != .watchRequest, target.kind != .watchChange { openedWatch = nil }
+        switch target.kind {
+        case .answer: openedAnswer = approvals.answers.first { $0.id == target.id }
+        case .connection: openedConnection = approvals.connections.first { $0.id == target.id }
+        case .watchRequest: openedWatch = approvals.watchRequests.first { $0.id == target.id }.map { .request($0) }
+        case .watchChange: openedWatch = approvals.watchChanges.first { $0.watchId == target.id }.map { .change($0) }
+        case .device, .tailscaleJoin: break
+        }
     }
 
     private func rename(_ entry: DesktopAssistantEntry) {

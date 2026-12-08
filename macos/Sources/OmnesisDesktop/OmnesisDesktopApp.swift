@@ -141,6 +141,7 @@ struct DesktopRootView: View {
             DesktopLibraryStack(place: store.destination ?? .ask) {
                 VStack(spacing: 0) {
                     prerequisiteBanners
+                    DesktopApprovalStrip()
                     failureBanner
                     switch store.destination ?? .ask {
                     case .ask: DesktopAskView()
@@ -167,7 +168,7 @@ struct DesktopRootView: View {
 
     private func sidebarRow(_ item: DesktopStore.Destination) -> some View {
         DesktopSidebarLabel(title: item.rawValue, symbol: item.symbol)
-            .badge(item == .assistants ? store.pendingApprovals : 0)
+            .badge(item == .assistants ? store.approvals.assistantCount : item == .devices ? store.approvals.deviceCount : 0)
             .frame(minHeight: 34).tag(item)
             .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
             .listRowSeparator(.hidden)

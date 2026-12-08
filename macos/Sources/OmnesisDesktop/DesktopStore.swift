@@ -82,14 +82,10 @@ final class DesktopStore {
     let serverPower: DesktopMacServerPowerFlow
     let collectionAccess = DesktopCollectionAccessRegistry()
     let collectionHealth = DesktopSourceHealthMonitor()
-    /// Answers, assistants and devices waiting for the owner's decision.
+    /// Answers, assistants, watches and devices waiting for the owner's decision.
     let approvals = DesktopApprovalCenter()
     /// Safari capture: the extension's state and the credential this Mac's background service holds.
     let safariCapture = DesktopSafariCapture()
-    var pendingApprovals: Int {
-        approvals.count
-    }
-
     /// The Ask conversation for one library connection. The store owns it rather than the page: SwiftUI can build
     /// the Ask page while a new window is still settling and then replace it, and a question placed by Ask Omnesis
     /// or New Conversation must reach the composer the person actually sees. It is held with its context, so a later
@@ -368,6 +364,7 @@ final class DesktopStore {
             )
         }
         approvals.pollsAutomatically = startRuntime
+        approvals.showDestination = { [weak self] in self?.destination = $0 }
         safariCapture.isLive = startRuntime
         if startRuntime { start() }
     }

@@ -29,7 +29,17 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
         }
         self.store = store
         self.actions = actions
+        // A clicked approval notification opens the window at the item it names.
+        DesktopApprovalNotifications.shared.open = { [weak store] target in
+            store?.approvals.open(target)
+            actions.openMain()
+        }
         installMenuIfReady()
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before launch finishes, so the click that launched the app reaches it.
+        DesktopApprovalNotifications.shared.install()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
