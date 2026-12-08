@@ -11,7 +11,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // @ts-expect-error — portal modules are plain JS.
 import { AccountConnect } from "./account-step.js";
-// @ts-expect-error — portal modules are plain JS.
 import { setManagedInstallation } from "../../lib/managed-installation.js";
 
 let host: HTMLElement;
