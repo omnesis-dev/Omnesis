@@ -5099,12 +5099,26 @@ final class PreviewSnapshotTests: XCTestCase {
             pairedDeviceId: "dev_iphone",
             statusSnapshot: PreviewMocks.statusSnapshot,
             indexStats: PreviewMocks.indexStats,
-            pushGatewayConfiguration: .noDirectCredential,
+            pushGatewayConfiguration: .noDirectCredential(.operatorRun),
             pushConfigurationAppId: PreviewMocks.independentlySignedAppId
         )
         snapshot(
             SettingsView(initialDestination: .notifications, previewData: true).environment(store),
             name: "138-settings-direct-push-missing"
+        )
+    }
+
+    func testSettingsTestBuildOnManagedLibrary() {
+        let store = AppStore.preview(
+            pairedDeviceId: "dev_iphone",
+            statusSnapshot: PreviewMocks.statusSnapshot,
+            indexStats: PreviewMocks.indexStats,
+            pushGatewayConfiguration: .noDirectCredential(.managed),
+            pushConfigurationAppId: PreviewMocks.independentlySignedAppId
+        )
+        snapshot(
+            SettingsView(initialDestination: .notifications, previewData: true).environment(store),
+            name: "138b-settings-test-build-managed-library"
         )
     }
 
@@ -10287,7 +10301,7 @@ final class PreviewSnapshotTests: XCTestCase {
             deviceNames: PreviewMocks.deviceNames,
             statusSnapshot: PreviewMocks.statusSnapshot,
             indexStats: PreviewMocks.indexStats,
-            pushGatewayConfiguration: .noDirectCredential,
+            pushGatewayConfiguration: .noDirectCredential(.operatorRun),
             pushConfigurationAppId: PreviewMocks.independentlySignedAppId,
             agentPreview: PreviewMocks.agentConversationsRich
         )
