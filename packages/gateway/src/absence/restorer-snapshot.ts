@@ -14,7 +14,6 @@ import {
 import { snapshotParamsMatch, type SnapshotParamsBinding } from "./snapshot-binding.js";
 import type { Db } from "../data/types.js";
 
-
 const METADATA_READ_CHUNK = 500;
 
 /** Resolve import protection on a reader, in the same snapshot as its document revision fence. */
