@@ -21,6 +21,8 @@ struct DesktopRecoveryView: View {
     @State private var codeSaved = false
     @State private var keptSeparately = false
     @State private var error: String?
+    /// The command this page last sent, so only its button reads as working.
+    @State private var pending: String?
 
     var body: some View {
         DesktopPage(
@@ -101,11 +103,11 @@ struct DesktopRecoveryView: View {
             }
         } else if status.hasEnvelope {
             DesktopStatusCard(kind: .attention, title: "Your recovery key couldn’t be checked", message: "Create a new one to be safe.") {
-                Button("Create New Key") { prepare(replacing: true) }.buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
+                Button(working("prepare", "Create New Key", "Creating…")) { prepare(replacing: true) }.buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
             }
         } else {
             DesktopStatusCard(kind: .attention, title: "No recovery key yet", message: "It takes a minute and protects your backups.") {
-                Button("Create Recovery Key") { prepare(replacing: false) }.buttonStyle(DesktopButtonStyle(primary: true))
+                Button(working("prepare", "Create Recovery Key", "Creating…")) { prepare(replacing: false) }.buttonStyle(DesktopButtonStyle(primary: true))
                     .disabled(store.busy)
             }
         }
@@ -151,11 +153,13 @@ struct DesktopRecoveryView: View {
                 Text("Your current key stays in place until you confirm.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 Spacer()
-                Button("Confirm") {
+                Button(working("commit", "Confirm", "Saving…")) {
+                    guard !store.busy else { return }
                     guard !draft.expired else {
                         error = "That took longer than five minutes, so nothing was changed. Start again when you’re ready."
                         return
                     }
+                    pending = "commit"
                     store.command("recoveryCommit", params: ["draftId": .string(draft.draftId)])
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true))
@@ -187,8 +191,9 @@ struct DesktopRecoveryView: View {
                 }.buttonStyle(DesktopButtonStyle()).disabled(store.busy)
                     .accessibilityIdentifier("recovery-import-cancel")
                 Spacer()
-                Button("Restore Access") {
-                    guard let importFile else { return }
+                Button(working("import", "Restore Access", "Restoring…")) {
+                    guard let importFile, !store.busy else { return }
+                    pending = "import"
                     store.command("recoveryImport", params: ["envelope": importFile, "recoveryCode": .string(importCode)])
                     importCode = ""
                 }
@@ -198,8 +203,15 @@ struct DesktopRecoveryView: View {
         }
     }
 
+    /// The button's title, or what it is doing while the library carries out the command it sent.
+    private func working(_ action: String, _ title: String, _ workingTitle: String) -> String {
+        pending == action && store.busy ? workingTitle : title
+    }
+
     private func prepare(replacing: Bool) {
+        guard !store.busy else { return }
         error = nil
+        pending = "prepare"
         store.command("recoveryPrepare", params: ["replaceExisting": .bool(replacing)])
     }
 

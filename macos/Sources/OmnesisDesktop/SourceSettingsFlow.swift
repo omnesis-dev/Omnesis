@@ -46,7 +46,11 @@ extension DesktopAPI {
 @MainActor @Observable
 final class DesktopSourceSettingsFlow {
     var isCurrentAPI: (() -> Bool)?
-    let descriptor: DesktopDescriptor
+    /// The source type's description from the connected collectors; nil for a source none of them
+    /// offers, such as one a phone pushes. Such a source has no collector settings to edit, but its
+    /// state, collection and removal work the same.
+    let descriptor: DesktopDescriptor?
+    let sourceType: String
     let api: DesktopAPI
     private(set) var selectedDescriptor: DesktopDescriptor?
     private var descriptorDeviceId: String?
@@ -93,8 +97,9 @@ final class DesktopSourceSettingsFlow {
     static let removalRetrying = "Omnesis can’t check on the removal right now. It keeps checking, and removal continues either way."
     static let fallback = "Omnesis couldn’t update this source. Check that the computer collecting it is on, then try again."
 
-    init(source: DesktopSource, descriptor: DesktopDescriptor, api: DesktopAPI, focusDeviceId: String? = nil) {
+    init(source: DesktopSource, descriptor: DesktopDescriptor?, api: DesktopAPI, focusDeviceId: String? = nil) {
         sourceId = source.id
+        sourceType = source.type
         self.descriptor = descriptor
         self.api = api
         requiredDeviceId = focusDeviceId
@@ -173,7 +178,9 @@ final class DesktopSourceSettingsFlow {
         omnesisSettings.canResync = DesktopSourceSettingsEditor.canResync(row)
         devices = roster
         memberIds = members
-        if !policy.canRepair(selected) {
+        // Collector settings come from the selected collector's own description of the source type; a
+        // type no collector describes has none, and its state and lifecycle still load.
+        if !policy.canRepair(selected) || descriptor == nil {
             snapshot = global
             selectedDeviceId = selected
             descriptorReady = false
@@ -182,7 +189,7 @@ final class DesktopSourceSettingsFlow {
         }
         var decodingFields = false
         do {
-            let scoped = try await api.descriptor(id: descriptor.id, deviceId: selected)
+            let scoped = try await api.descriptor(id: sourceType, deviceId: selected)
             try check(current)
             let local = try await api.sourceSettings(sourceId, member: selected)
             _ = try local.checkedRevision()
@@ -250,7 +257,7 @@ final class DesktopSourceSettingsFlow {
         let current = generation
         defer { if current == generation { busy = false } }
         do {
-            let freshDescriptor = try await api.descriptor(id: descriptor.id, deviceId: selectedDeviceId)
+            let freshDescriptor = try await api.descriptor(id: sourceType, deviceId: selectedDeviceId)
             try check(current)
             guard freshDescriptor == selectedDescriptor else {
                 throw DesktopAPIError.message("These settings changed on the computer while you were editing. Review them, then save again.")

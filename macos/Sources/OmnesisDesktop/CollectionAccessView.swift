@@ -260,25 +260,25 @@ struct DesktopAccessCoach: View {
     }
 
     private func focused(_ target: DesktopAccessTarget) -> some View {
-        let descriptor = store.descriptors.first(where: { $0.id == target.descriptorId })
+        let identity = store.sourceIdentity(target.sourceId, sourceType: target.descriptorId)
         let source = store.sources.first(where: { $0.id == target.sourceId })
-        let account = source.flatMap { DesktopSourceText.account($0, descriptor: descriptor) }
+        let account = source.flatMap { DesktopSourceText.account($0, descriptor: nil) }
         return DesktopPage(
-            title: descriptor?.name ?? "Access",
+            title: identity.name,
             subtitle: account,
-            icon: AnyView(DesktopIdentityIcon(art: descriptor?.art ?? DesktopIdentityArt(), size: 40)),
+            icon: AnyView(DesktopIdentityIcon(art: identity.art, size: 40)),
             width: DesktopDesignTokens.Layout.formWidth
         ) {
             if resumed.contains(target.id) {
                 DesktopStatusCard(
                     kind: .ready,
-                    title: "\(descriptor?.name ?? "This source") is collecting again",
+                    title: "\(identity.name) is collecting again",
                     message: "Omnesis has access and picks up where it left off."
                 ) {
                     Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                 }.accessibilityIdentifier("collection-access-resumed")
             } else if let flow = flows[target.id] {
-                accessCard(target, flow: flow, name: descriptor?.name, art: descriptor?.art)
+                accessCard(target, flow: flow, name: identity.name, art: identity.art)
             } else {
                 DesktopLoadingRows(count: 1)
             }
@@ -286,15 +286,15 @@ struct DesktopAccessCoach: View {
     }
 
     private func card(_ target: DesktopAccessTarget, flow: DesktopCollectionAccessFlow) -> some View {
-        let descriptor = store.descriptors.first(where: { $0.id == target.descriptorId })
+        let identity = store.sourceIdentity(target.sourceId, sourceType: target.descriptorId)
         return Group {
             if resumed.contains(target.id) {
                 DesktopStatusCard(
-                    kind: .ready, title: "\(descriptor?.name ?? "This source") is collecting again",
-                    icon: descriptor.map { AnyView(DesktopIdentityIcon(art: $0.art, size: 28)) }
+                    kind: .ready, title: "\(identity.name) is collecting again",
+                    icon: AnyView(DesktopIdentityIcon(art: identity.art, size: 28))
                 )
             } else {
-                accessCard(target, flow: flow, name: descriptor?.name, art: descriptor?.art)
+                accessCard(target, flow: flow, name: identity.name, art: identity.art)
             }
         }
     }

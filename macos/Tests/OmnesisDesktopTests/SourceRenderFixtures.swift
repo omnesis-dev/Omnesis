@@ -128,9 +128,15 @@ enum SourceRenderFixtures {
     }
 
     /// A library on a private host name that answers every request the Sources pages make.
-    static func library(permission: String = "denied", sources: String = sourcesJSON) throws -> (api: DesktopAPI, close: () -> Void) {
+    static func library(
+        permission: String = "denied",
+        sources: String = sourcesJSON,
+        devices: String = devicesJSON,
+        sourceMeta: String = "{}",
+        routes: [String: String] = [:]
+    ) throws -> (api: DesktopAPI, close: () -> Void) {
         let host = "sources-render-\(UUID().uuidString.lowercased()).example.com"
-        let sources = sources, devices = devicesJSON, descriptors = descriptorsJSON(), recent = recentJSON
+        let sources = sources, devices = devices, descriptors = descriptorsJSON(), recent = recentJSON
         let access = Self.permission(permission)
         let mailSource = source("mail:maya", "mail", account: "maya.reeves@example.com", config: #"{"params":{"folders":"Inbox, Sent"}}"#)
         let revision = String(repeating: "a", count: 64)
@@ -140,6 +146,7 @@ enum SourceRenderFixtures {
             + #""shared":{"syncInterval":{"value":"12h","origin":"default"}}}"#
         SourceRenderLibrary.register(host) { request in
             let path = request.url?.path ?? ""
+            if let reply = routes[path] { return reply }
             switch path {
             case "/admin/sources": return #"{"items":\#(sources),"pendingRemovals":[]}"#
             case "/admin/devices": return #"{"items":\#(devices)}"#
@@ -149,6 +156,7 @@ enum SourceRenderFixtures {
             case "/admin/sources/mail:maya", "/admin/sources/mail:maya/members/local": return mail
             case "/admin/sources/mail:maya/settings": return mailSettings
             case "/sources/mail:maya/recent": return recent
+            case "/portal/source-meta.json": return sourceMeta
             default: return path.hasPrefix("/sources/") ? #"{"kind":"empty"}"# : "{}"
             }
         }
@@ -170,13 +178,17 @@ enum SourceRenderFixtures {
 final class SourceRenderLibrary: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     private static var handlers: [String: @Sendable (URLRequest) -> String] = [:]
+    private static var log: [String: [(path: String, authorization: String?)]] = [:]
 
     static func register(_ host: String, _ handler: @escaping @Sendable (URLRequest) -> String) {
         lock.withLock { handlers[host] = handler }
     }
 
     static func unregister(_ host: String) {
-        lock.withLock { handlers[host] = nil }
+        lock.withLock {
+            handlers[host] = nil
+            log[host] = nil
+        }
     }
 
     override class func canInit(with request: URLRequest) -> Bool {
@@ -187,8 +199,17 @@ final class SourceRenderLibrary: URLProtocol, @unchecked Sendable {
         request
     }
 
+    /// Every request each host received: its path and the credentials it carried.
+    static func received(_ host: String) -> [(path: String, authorization: String?)] {
+        lock.withLock { log[host] ?? [] }
+    }
+
     override func startLoading() {
-        let handler = Self.lock.withLock { Self.handlers[request.url?.host ?? ""] }
+        let host = request.url?.host ?? ""
+        let handler = Self.lock.withLock {
+            Self.log[host, default: []].append((request.url?.path ?? "", request.value(forHTTPHeaderField: "Authorization")))
+            return Self.handlers[host]
+        }
         guard let handler, let url = request.url,
               let response = HTTPURLResponse(
                   url: url,

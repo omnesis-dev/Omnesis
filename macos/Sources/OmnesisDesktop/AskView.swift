@@ -69,7 +69,10 @@ private struct DesktopAskContent: View {
     private let chat: DesktopChat
     /// This page's claim on the chat, so a page SwiftUI replaced cannot detach it from its successor.
     @State private var presence = UUID()
-    @State private var artwork = DesktopSourceArtwork()
+    private var artwork: DesktopSourceArtwork {
+        store.sourceArtwork
+    }
+
     @State private var navigation = AskNavigation()
     @State private var showHistory = false
     @FocusState private var composerFocused: Bool
@@ -225,9 +228,6 @@ private struct DesktopAskContent: View {
                 let supported = await engine.refreshConversationControls()
                 do { try await Task.sleep(for: .seconds(supported ? 2 : 60)) } catch { return }
             }
-        }
-        .onChange(of: store.descriptors.count + store.sources.count, initial: true) {
-            artwork.update(descriptors: store.descriptors, sources: store.sources)
         }
         .onChange(of: chat.conversationId) {
             scrollTarget = "chat-bottom"

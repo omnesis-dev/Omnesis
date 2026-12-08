@@ -120,7 +120,7 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
         let health = store.collectionHealth.statuses.values
         let name = { (sourceId: String) -> String? in
             guard let source = self.store.sources.first(where: { $0.id == sourceId }) else { return nil }
-            return self.store.descriptors.first(where: { $0.id == source.type })?.name ?? source.type
+            return self.store.sourceIdentity(source.id, sourceType: source.type).name
         }
         return DesktopStatusMenuModel.Facts(
             library: library,

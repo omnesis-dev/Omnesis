@@ -38,12 +38,12 @@ struct DesktopSearchView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Source families the person has added, in the order their descriptors list them.
+    /// Source families the library holds, by name.
     private var sourceTypes: [DesktopSourceIdentity] {
         var seen = Set<String>()
         return store.sources.compactMap { source in
             guard seen.insert(source.type).inserted else { return nil }
-            return DesktopSourceIdentity.resolve(type: source.type, descriptors: store.descriptors)
+            return store.sourceIdentity(type: source.type)
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 

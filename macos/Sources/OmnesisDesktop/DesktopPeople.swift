@@ -674,7 +674,7 @@ struct DesktopMergeCandidatesView: View {
                     Spacer()
                     HStack(spacing: 4) {
                         ForEach(Array(Set((person.sourceIds ?? []).map { store.sourceIdentity($0).type })).sorted(), id: \.self) { type in
-                            DesktopIdentityIcon(art: DesktopSourceIdentity.resolve(type: type, descriptors: store.descriptors).art, size: 16)
+                            DesktopIdentityIcon(art: store.sourceIdentity(type: type).art, size: 16)
                         }
                     }
                 }

@@ -134,6 +134,8 @@ struct DesktopNotesView: View {
     @State private var editing: String?
     @State private var editText = ""
     @State private var deleting: NoteEntry?
+    /// Deleting a note runs once per note; its row says so until it is gone.
+    @StateObject private var running = DesktopActionRunner()
     @FocusState private var composerFocused: Bool
 
     @MainActor init(model: DesktopNotesModel? = nil) {
@@ -170,7 +172,7 @@ struct DesktopNotesView: View {
         }
         .confirmationDialog("Delete this note?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { note in
-            Button("Delete", role: .destructive) { context?.run { scope in await model.delete(note, context: scope) } }
+            Button("Delete", role: .destructive) { delete(note) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Omnesis forgets what this note told it.")
@@ -214,7 +216,12 @@ struct DesktopNotesView: View {
                         .font(DesktopDesignTokens.Typography.secondary).lineLimit(2)
                 }
                 Spacer()
-                Button(model.saveFailure == nil ? "Save note" : "Try again", action: save)
+                Button(action: save) {
+                    HStack(spacing: DesktopDesignTokens.Space.small) {
+                        if model.saving { ProgressView().controlSize(.small) }
+                        Text(model.saving ? "Saving…" : model.saveFailure == nil ? "Save note" : "Try again")
+                    }
+                }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(trimmedDraft.isEmpty || model.saving || context == nil)
@@ -237,8 +244,16 @@ struct DesktopNotesView: View {
         }
     }
 
+    private func delete(_ note: NoteEntry) {
+        guard let context else { return }
+        running.run(note.id) {
+            await model.delete(note, context: context)
+            if let failure = model.failure { throw DesktopAPIError.message(failure) }
+        }
+    }
+
     private func save() {
-        guard let context, !trimmedDraft.isEmpty else { return }
+        guard let context, !trimmedDraft.isEmpty, !model.saving else { return }
         let text = trimmedDraft, id = draftID
         let deviceId = store.api?.connection.collectorDeviceId
         context.run { scope in
@@ -267,15 +282,20 @@ struct DesktopNotesView: View {
                 HStack {
                     Spacer()
                     Button("Cancel") { editing = nil }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
-                    Button("Save") {
+                    // What failed is said above the notes, as for every note change.
+                    DesktopActionButton(title: "Save", workingTitle: "Saving…", primary: true, showsFailure: false) {
+                        guard let context else { throw CancellationError() }
                         let text = editText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        context?.run { scope in if await model.edit(note, text: text, context: scope) { editing = nil } }
-                    }.buttonStyle(DesktopButtonStyle(primary: true))
-                        .disabled(editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        guard await model.edit(note, text: text, context: context) else {
+                            throw DesktopAPIError.message(model.failure ?? "Your change was not saved. Try again.")
+                        }
+                        editing = nil
+                    }
+                    .disabled(editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }.padding(DesktopDesignTokens.Space.medium)
         } else {
-            DesktopNoteRow(note: note) {
+            DesktopNoteRow(note: note, deleting: running.isWorking(note.id)) {
                 editText = note.text
                 editing = note.id
             } delete: { deleting = note }
@@ -293,10 +313,12 @@ struct DesktopNotesView: View {
 
 struct DesktopNoteRow: View {
     let note: NoteEntry
+    var deleting = false
     let edit: () -> Void
     let delete: () -> Void
 
     private var status: (DesktopStatusKind, String)? {
+        if deleting { return (.working, "Deleting") }
         if note.transcription == "pending" { return (.working, "Transcribing") }
         guard let agent = note.agent else { return nil }
         switch agent.state {
@@ -335,7 +357,7 @@ struct DesktopNoteRow: View {
             DesktopRowMenu(label: "Note actions") {
                 Button("Edit…", action: edit)
                 Button("Delete…", role: .destructive, action: delete)
-            }
+            }.disabled(deleting)
         }
         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
         .contextMenu {
