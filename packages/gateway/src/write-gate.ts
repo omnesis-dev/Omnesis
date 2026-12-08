@@ -7,7 +7,12 @@ import {
   pruneMembershipInventories,
   type InventoryScope,
 } from "./data/repositories/MembershipInventoryRepository.js";
-import type { MembershipInventoryContext, AccountDescriptor, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
+import type {
+  MembershipInventoryContext,
+  AccountDescriptor,
+  SourceSyncMeta,
+  SyncCursor,
+} from "@omnesis/source-sdk";
 import type { AbsenceImportWindow } from "./absence/import-window.js";
 import {
   reconcileStorageRetentionBindings,

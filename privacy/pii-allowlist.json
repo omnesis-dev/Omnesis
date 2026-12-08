@@ -13277,6 +13277,7 @@
     {
       "value": "Omnesis Lab",
       "paths": [
+        "packages/gateway/portal/js/components/source-filter-editor.test.ts",
         "packages/gateway/portal/js/views/settings.test.ts",
         "packages/gateway/src/lab/lab.test.ts"
       ]
