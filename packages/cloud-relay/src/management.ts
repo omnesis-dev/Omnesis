@@ -129,6 +129,8 @@ export interface CloudRelayManagementStatus {
      * doesn't say which happened.
      */
     existingAccount?: true;
+    /** With `existingAccount`: the owner sent an invite, which was not used. */
+    inviteUnused?: true;
     /** An independent DNS broker check before this gateway obtains its public name. */
     verification?: { url: string; expiresAt: number };
     authorizeUrl?: string;
