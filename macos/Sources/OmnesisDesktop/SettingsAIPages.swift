@@ -18,6 +18,7 @@ struct DesktopChatGPTSignInPage: View {
     @State private var finished = false
     @State private var confirmingSignOut = false
     @State private var openedBrowser = false
+    @StateObject private var actions = DesktopActionRunner()
 
     init(model: DesktopAISettingsModel, initialFlow: CodexLoginFlow? = nil) {
         self.model = model
@@ -40,6 +41,7 @@ struct DesktopChatGPTSignInPage: View {
             } else if signedIn {
                 signedInCard
                 if finished { DesktopInlineNotice(tone: .success, text: "You’re signed in. Omnesis now answers with ChatGPT.") }
+                if case let .failed(message) = actions.phase("sign-out") { DesktopInlineNotice(tone: .error, text: message) }
             } else {
                 DesktopStatusCard(kind: problem == nil ? .off : .attention, title: problem == nil ? "Not signed in" : "Sign-in didn’t finish",
                                   message: problem ?? "Sign in once; Omnesis keeps you signed in.") {
@@ -53,7 +55,7 @@ struct DesktopChatGPTSignInPage: View {
         }
         .task(id: flow?.id) { await waitForSignIn() }
         .confirmationDialog("Sign out of ChatGPT?", isPresented: $confirmingSignOut) {
-            Button("Sign out", role: .destructive) { model.context?.run { _ in await signOut() } }
+            Button("Sign out", role: .destructive) { signOut() }
                 .accessibilityIdentifier("chatgpt-sign-out-confirm")
         } message: {
             Text("Anything that uses ChatGPT stops until you sign in again or choose another model. ChatGPT on your other apps stays signed in.")
@@ -108,15 +110,27 @@ struct DesktopChatGPTSignInPage: View {
             message: usesChatGPT ? "Answering with \(display?.modelName ?? "ChatGPT")." : "ChatGPT is ready to use."
         ) {
             if !usesChatGPT {
-                Button("Use for answers") { model.context?.run { _ in try? await model.useChatGPT() } }
-                    .buttonStyle(DesktopButtonStyle(primary: true))
+                DesktopActionButton(title: "Use for answers", workingTitle: "Setting up…", doneTitle: "In use", primary: true) {
+                    try await DesktopSettingsError.explained("Omnesis couldn’t start using ChatGPT. Try again.") {
+                        try await model.useChatGPT()
+                    }
+                }
+                .accessibilityIdentifier("chatgpt-use-for-answers")
             }
-            Menu {
-                Button("Sign out of ChatGPT…", role: .destructive) { confirmingSignOut = true }
-            } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("More actions for ChatGPT")
-                .accessibilityIdentifier("chatgpt-actions")
+            if actions.isWorking("sign-out") {
+                HStack(spacing: DesktopDesignTokens.Space.small) {
+                    ProgressView().controlSize(.small)
+                    Text("Signing out…").font(DesktopDesignTokens.Typography.secondary)
+                }
+                .accessibilityIdentifier("chatgpt-signing-out")
+            } else {
+                Menu {
+                    Button("Sign out of ChatGPT…", role: .destructive) { confirmingSignOut = true }
+                } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("More actions for ChatGPT")
+                    .accessibilityIdentifier("chatgpt-actions")
+            }
         }
         .accessibilityIdentifier("chatgpt-signed-in")
     }
@@ -162,12 +176,24 @@ struct DesktopChatGPTSignInPage: View {
         }
     }
 
-    private func signOut() async {
-        do {
-            try await model.signOutOfChatGPT()
-            finished = false
-        } catch is CancellationError {} catch {
-            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t sign out of ChatGPT. Try again.")
+    /// Signing out removes this app's ChatGPT sign-in from the library and from Keychain; the card
+    /// shows the work while it runs and the reason when it fails.
+    private func signOut() {
+        guard model.context?.isCurrent == true else { return }
+        finished = false
+        actions.run("sign-out") {
+            try await DesktopSettingsError.explained("Omnesis couldn’t sign out of ChatGPT. Try again.") {
+                try await model.signOutOfChatGPT()
+            }
+        }
+    }
+}
+
+extension DesktopSettingsError {
+    /// Runs a library action for an action button, turning a failure into the sentence shown under it.
+    static func explained(_ fallback: String, _ action: () async throws -> Void) async throws {
+        do { try await action() } catch is CancellationError { throw CancellationError() } catch {
+            throw DesktopAPIError.message(sentence(error, fallback))
         }
     }
 }

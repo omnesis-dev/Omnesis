@@ -13,7 +13,11 @@ final class DesktopNotesModel {
     var saving = false
     var saveFailure: String?
     var justSaved = false
+    /// Notes with an edit or a deletion on its way to the library.
+    private(set) var changing: [String: Change] = [:]
     private var nextCursor: String?
+
+    enum Change: Equatable { case editing, deleting }
 
     init(notes: [NoteEntry] = [], loaded: Bool = false) {
         self.notes = notes
@@ -99,6 +103,9 @@ final class DesktopNotesModel {
     }
 
     func edit(_ note: NoteEntry, text: String, context: DesktopAPIContext) async -> Bool {
+        guard changing[note.id] == nil else { return false }
+        changing[note.id] = .editing
+        defer { changing[note.id] = nil }
         do {
             let updated = try await context.perform { try await Self.client($0).editNote(id: note.id, text: text) }
             if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index] = updated }
@@ -111,6 +118,9 @@ final class DesktopNotesModel {
     }
 
     func delete(_ note: NoteEntry, context: DesktopAPIContext) async {
+        guard changing[note.id] == nil else { return }
+        changing[note.id] = .deleting
+        defer { changing[note.id] = nil }
         do {
             try await context.perform { try await Self.client($0).deleteNote(id: note.id) }
             notes.removeAll { $0.id == note.id }
@@ -214,7 +224,16 @@ struct DesktopNotesView: View {
                         .font(DesktopDesignTokens.Typography.secondary).lineLimit(2)
                 }
                 Spacer()
-                Button(model.saveFailure == nil ? "Save note" : "Try again", action: save)
+                Button(action: save) {
+                    if model.saving {
+                        HStack(spacing: DesktopDesignTokens.Space.small) {
+                            ProgressView().controlSize(.small)
+                            Text("Saving…")
+                        }
+                    } else {
+                        Text(model.saveFailure == nil ? "Save note" : "Try again")
+                    }
+                }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(trimmedDraft.isEmpty || model.saving || context == nil)
@@ -267,15 +286,23 @@ struct DesktopNotesView: View {
                 HStack {
                     Spacer()
                     Button("Cancel") { editing = nil }.buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
-                    Button("Save") {
+                    let saving = model.changing[note.id] == .editing
+                    Button {
                         let text = editText.trimmingCharacters(in: .whitespacesAndNewlines)
                         context?.run { scope in if await model.edit(note, text: text, context: scope) { editing = nil } }
-                    }.buttonStyle(DesktopButtonStyle(primary: true))
-                        .disabled(editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    } label: {
+                        HStack(spacing: DesktopDesignTokens.Space.small) {
+                            if saving { ProgressView().controlSize(.small) }
+                            Text(saving ? "Saving…" : "Save")
+                        }
+                    }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
+                    .disabled(saving || editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("notes-edit-save")
                 }
             }.padding(DesktopDesignTokens.Space.medium)
         } else {
-            DesktopNoteRow(note: note) {
+            DesktopNoteRow(note: note, deleting: model.changing[note.id] == .deleting) {
                 editText = note.text
                 editing = note.id
             } delete: { deleting = note }
@@ -293,6 +320,7 @@ struct DesktopNotesView: View {
 
 struct DesktopNoteRow: View {
     let note: NoteEntry
+    var deleting = false
     let edit: () -> Void
     let delete: () -> Void
 
@@ -331,16 +359,22 @@ struct DesktopNoteRow: View {
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)
             }
             Spacer(minLength: DesktopDesignTokens.Space.small)
-            if let status { DesktopStatusBadge(kind: status.0, label: status.1, compact: true) }
-            DesktopRowMenu(label: "Note actions") {
-                Button("Edit…", action: edit)
-                Button("Delete…", role: .destructive, action: delete)
+            if deleting {
+                ProgressView().controlSize(.small).accessibilityLabel("Deleting")
+            } else {
+                if let status { DesktopStatusBadge(kind: status.0, label: status.1, compact: true) }
+                DesktopRowMenu(label: "Note actions") {
+                    Button("Edit…", action: edit)
+                    Button("Delete…", role: .destructive, action: delete)
+                }
             }
         }
         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
         .contextMenu {
-            Button("Edit…", action: edit)
-            Button("Delete…", role: .destructive, action: delete)
+            if !deleting {
+                Button("Edit…", action: edit)
+                Button("Delete…", role: .destructive, action: delete)
+            }
         }
     }
 }

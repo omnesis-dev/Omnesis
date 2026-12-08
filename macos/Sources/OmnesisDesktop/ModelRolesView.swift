@@ -4,23 +4,35 @@
 import Omnesis
 import SwiftUI
 
-/// The page for one kind of AI work: what it uses now, and every model that can do it. Choosing a
-/// row uses it at once; a model outside the library's computer asks first.
+/// The page for one kind of AI work: what it uses now, the models of every connected service that
+/// can do it, grouped by service, and the services not connected yet that could. Choosing a model
+/// uses it at once; a model outside the library's computer asks first.
 struct DesktopModelCapabilityPage: View {
     let role: String
     let model: DesktopAISettingsModel
+    @Environment(DesktopStore.self) private var store
     @State private var pending: DesktopModelChoice?
     @State private var applying: String?
     @State private var notice: String?
     @State private var problem: String?
-    @State private var showServices = false
+    @State private var connecting: DesktopAIProvider?
+    /// The heading of the service connected from this page, whose recommended model is offered first.
+    @State private var connected: String?
+    @State private var opened: DesktopAIProvider?
 
     private var capability: CapabilityMeta? {
         model.overview?.capabilities.first { $0.role == role }
     }
 
-    private var choices: [DesktopModelChoice] {
-        model.overview.map { DesktopModelSelection.choices(for: role, overview: $0) } ?? []
+    private var groups: [DesktopModelChoiceGroup] {
+        DesktopModelSelection.groups(model.overview.map { DesktopModelSelection.choices(for: role, overview: $0) } ?? [])
+    }
+
+    private var services: [DesktopAIProvider] {
+        guard let overview = model.overview else { return [] }
+        return DesktopAIProviderCatalog.connectable(
+            for: role, overview: overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
+        )
     }
 
     var body: some View {
@@ -34,32 +46,34 @@ struct DesktopModelCapabilityPage: View {
                 .background(DesktopTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)))
         ) {
             current
+            if let notice { DesktopInlineNotice(tone: .success, text: notice) }
+            if let problem { DesktopInlineNotice(tone: .error, text: problem) }
             DesktopSection(title: "Choose a model", footnote: footnote) {
-                if choices.isEmpty, model.overview?.assignmentDisplays[role]?.configured == true {
+                if groups.isEmpty, model.overview?.assignmentDisplays[role]?.configured != true {
+                    Text(services.isEmpty
+                        ? "No model can do this yet, and no service Omnesis offers can."
+                        : "No model can do this yet. Connect a service below and its models appear here.")
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("model-choices-empty-" + role)
+                }
+                ForEach(groups) { group in serviceGroup(group) }
+                if !groups.isEmpty || model.overview?.assignmentDisplays[role]?.configured == true {
                     DesktopRowGroup { offRow }
-                    Button("Connect another service") { showServices = true }
-                } else if choices.isEmpty {
-                    DesktopEmptyState(
-                        symbol: "sparkles",
-                        title: "No model can do this yet",
-                        message: "Connect an AI service, or download a private model, and it appears here."
-                    ) {
-                        Button("Connect a service") { showServices = true }.buttonStyle(DesktopButtonStyle(primary: true))
-                    }
-                } else {
+                }
+            }
+            if !services.isEmpty {
+                DesktopSection(title: "Use another AI service") {
                     DesktopRowGroup {
-                        ForEach(choices) { choice in
-                            row(choice)
-                            DesktopRowSeparator()
+                        ForEach(Array(services.enumerated()), id: \.element.id) { index, service in
+                            if index > 0 { DesktopRowSeparator() }
+                            serviceRow(service)
                         }
-                        offRow
                     }
                 }
             }
-            if let notice { DesktopInlineNotice(tone: .success, text: notice) }
-            if let problem { DesktopInlineNotice(tone: .error, text: problem) }
         }
-        .desktopPage(isPresented: $showServices) { DesktopAIMoreServicesPage(model: model, includeFeatured: true) }
+        .desktopPage(item: $connecting, onDismiss: noteConnection) { DesktopAIProviderPage(provider: $0, model: model) }
         .confirmationDialog(
             "Send information to \(pending?.provider ?? "this service")?",
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -78,7 +92,7 @@ struct DesktopModelCapabilityPage: View {
     }
 
     private var footnote: String? {
-        choices.contains { !$0.onHost }
+        groups.contains { !$0.onHost }
             ? "Models from an AI service receive the information each task needs. Private models keep it on your library’s computer."
             : nil
     }
@@ -90,8 +104,8 @@ struct DesktopModelCapabilityPage: View {
             let provider = DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
             DesktopStatusCard(
                 kind: display.available ? .ready : .attention,
-                title: display.available ? "Using \(name)" : "\(name) isn’t responding",
-                message: display.available ? "From \(provider)" : "Choose another model below, or reconnect \(provider).",
+                title: display.available ? "Using \(name) · \(provider)" : "\(name) · \(provider) isn’t responding",
+                message: display.available ? nil : "Choose another model below, or reconnect \(provider).",
                 icon: AnyView(DesktopProviderMark(brandId: display.providerId, size: 40, context: model.context))
             )
             .accessibilityIdentifier("model-current-" + role)
@@ -99,6 +113,64 @@ struct DesktopModelCapabilityPage: View {
             DesktopStatusCard(kind: .off, title: "Not set up", message: "Choose a model below to turn this on.")
                 .accessibilityIdentifier("model-current-" + role)
         }
+    }
+
+    /// One service's models under its name. A service just connected from this page offers its
+    /// recommended model first, ready to use.
+    private func serviceGroup(_ group: DesktopModelChoiceGroup) -> some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                DesktopProviderMark(
+                    brandId: group.brandId, symbol: group.onHost ? "desktopcomputer" : "sparkles", size: 18, context: model.context
+                )
+                Text(group.provider).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if connected == group.provider, let recommended = group.recommended, !isCurrent(recommended) {
+                DesktopStatusCard(
+                    kind: .ready,
+                    title: "\(group.provider) is connected",
+                    message: "Omnesis recommends \(recommended.model.isEmpty ? recommended.title : recommended.model) for this."
+                ) {
+                    Button("Use \(recommended.model.isEmpty ? recommended.title : recommended.model)") { choose(recommended) }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(applying != nil)
+                        .accessibilityIdentifier("model-use-recommended-" + role)
+                }
+            }
+            DesktopRowGroup {
+                ForEach(Array(group.choices.enumerated()), id: \.element.id) { index, choice in
+                    if index > 0 { DesktopRowSeparator() }
+                    row(choice)
+                }
+            }
+        }
+        .accessibilityIdentifier("model-group-\(role)-\(group.provider)")
+    }
+
+    private func serviceRow(_ service: DesktopAIProvider) -> some View {
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            DesktopProviderMark(brandId: service.brandId, symbol: service.symbol, size: 28, context: model.context)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(service.name).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
+                Text(service.detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+            }
+            Spacer(minLength: DesktopDesignTokens.Space.medium)
+            Button("Connect…") {
+                opened = service
+                connecting = service
+            }
+                .accessibilityIdentifier("model-connect-\(role)-\(service.id)")
+        }
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("model-service-\(role)-\(service.id)")
+    }
+
+    /// After a service's page closes: when the service is now connected, its models are listed and
+    /// its recommended one is offered first.
+    private func noteConnection() {
+        guard let overview = model.overview, let service = opened else { return }
+        connected = DesktopAIProviderCatalog.groupName(for: service, overview: overview)
     }
 
     private func isCurrent(_ choice: DesktopModelChoice) -> Bool {
@@ -118,13 +190,10 @@ struct DesktopModelCapabilityPage: View {
         let selected = isCurrent(choice)
         return Button { if !selected { choose(choice) } } label: {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
-                DesktopProviderMark(
-                    brandId: choice.brandId, symbol: choice.onHost ? "desktopcomputer" : "sparkles", size: 28, context: model.context
-                )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(choice.model.isEmpty ? choice.title : choice.model)
                         .font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
-                    Text(choice.onHost ? "\(choice.provider) · Stays on your library’s computer" : "\(choice.provider) · Sends information to \(choice.provider)")
+                    Text(Self.detail(choice))
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.medium)
@@ -144,6 +213,11 @@ struct DesktopModelCapabilityPage: View {
         .disabled(applying != nil)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("model-choice-\(role)-\(choice.id)")
+    }
+
+    static func detail(_ choice: DesktopModelChoice) -> String {
+        let place = choice.onHost ? "Stays on your library’s computer" : "Sends information to \(choice.provider)"
+        return choice.recommended ? "Recommended · " + place : place
     }
 
     private var offRow: some View {

@@ -59,8 +59,10 @@ final class DesktopSettingsRenderTests: XCTestCase {
 
     private static let presets = """
     [
-      {"id":"openai","name":"OpenAI","modelsDevId":"openai","defaultUrl":"https://api.example.com/v1","knownModels":["fictional-large","fictional-small"]},
-      {"id":"google","name":"Google AI","modelsDevId":"google","defaultUrl":"https://ai.example.com/v1","knownModels":["fictional-gemini"]},
+      {"id":"openai","name":"OpenAI","modelsDevId":"openai","defaultUrl":"https://api.example.com/v1","knownModels":["fictional-large","fictional-small"],
+       "capabilities":["agent","embed"]},
+      {"id":"google","name":"Google AI","modelsDevId":"google","defaultUrl":"https://ai.example.com/v1","knownModels":["fictional-gemini"],
+       "capabilities":["agent"]},
       {"id":"groq","name":"Groq","defaultUrl":"https://groq.example.com/v1"},
       {"id":"mistral","name":"Mistral","defaultUrl":"https://mistral.example.com/v1"},
       {"id":"ollama","name":"Ollama","kind":"local","defaultUrl":"http://127.0.0.1:11434/v1"}
@@ -168,6 +170,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertTrue(try self.text("ChatGPT", in: view))
             XCTAssertTrue(try self.text("Ready", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ai-hero-change", in: view))
+            XCTAssertTrue(try self.text("Change model or service", in: view))
         }
     }
 
@@ -267,13 +270,42 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
+    func testSignedInToChatGPTButNotAnsweringOffersToUseIt() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: true, answering: false))
+        try await render(DesktopChatGPTSignInPage(model: model), store: store, name: "ai-chatgpt-signed-in") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-signed-in", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-use-for-answers", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-actions", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("chatgpt-signing-out", in: view))
+        }
+    }
+
     func testCapabilityPageShowsWhatIsInUseAndTheChoices() async throws {
         let store = try store()
         let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: true, answering: true))
         try await render(DesktopModelCapabilityPage(role: "agent", model: model), store: store, name: "ai-capability-answers") { view in
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-current-agent", in: view))
-            XCTAssertTrue(try self.text("Using fictional-chat-5", in: view))
+            XCTAssertTrue(try self.text("Using fictional-chat-5 · ChatGPT", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-agent-none", in: view))
+            // Models are grouped under their service; services not connected yet offer Connect.
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-group-agent-ChatGPT", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-agent-codex/fictional-chat-5-mini", in: view))
+            XCTAssertTrue(try self.text("Use another AI service", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-connect-agent-preset-openai", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-connect-agent-chatgpt", in: view), "ChatGPT is connected")
+        }
+    }
+
+    func testCapabilityPageWithNoModelOffersOnlyServicesThatCanDoTheWork() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: false, answering: false))
+        try await render(DesktopModelCapabilityPage(role: "transcriber", model: model), store: store, name: "ai-capability-voice") { view in
+            XCTAssertTrue(try self.text("Not set up", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choices-empty-transcriber", in: view))
+            XCTAssertTrue(try self.text("no service Omnesis offers can", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-choice-transcriber-none", in: view), "Nothing to turn off")
+            XCTAssertFalse(try self.text("Use another AI service", in: view))
         }
     }
 

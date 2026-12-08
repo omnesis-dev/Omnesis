@@ -74,4 +74,75 @@ final class DesktopModelSelectionTests: XCTestCase {
         XCTAssertTrue(choice.onHost)
         XCTAssertEqual(choice.apply, .activate("installed-search", "embed"))
     }
+
+    // MARK: Services on a capability page
+
+    private static func overview(chatGPTSignedIn: Bool) throws -> ModelsOverview {
+        try JSONDecoder().decode(ModelsOverview.self, from: Data("""
+        {
+          "assignmentDisplays": {}, "capabilities": [], "installed": [],
+          "catalog": [
+            {"kind":"anthropic-api","id":"fictional-claude","name":"Fictional Claude","roles":["agent"],"recommended":true}
+          ],
+          "presets": [
+            {"id":"openai","name":"OpenAI","defaultUrl":"https://api.example.com/v1","capabilities":["agent","embed"]},
+            {"id":"google","name":"Google AI (Gemini)","defaultUrl":"https://ai.example.com/v1","capabilities":["agent"]},
+            {"id":"voice","name":"Example Voice","defaultUrl":"https://voice.example.com/v1","capabilities":["transcribe"]},
+            {"id":"saved","name":"Example Cloud","defaultUrl":"https://cloud.example.com/v1","capabilities":["agent","embed"],
+             "knownModels":["cloud-large","cloud-small"]}
+          ],
+          "inference": {
+            "allowRemoteInference": true, "assignments": {},
+            "backends": {
+              "saved": {"type":"http","status":"ok","url":"https://cloud.example.com/v1","preset":"saved",
+                        "models":["cloud-small","cloud-large","cloud-embed"],
+                        "modelRoles":{"cloud-small":["agent"],"cloud-large":["agent"],"cloud-embed":["embedder"]}}
+            },
+            "codex": {"type":"codex","configured":\(chatGPTSignedIn),"status":"ok","loggedIn":\(chatGPTSignedIn),
+                      "runtime":{"source":"bundled","command":"codex","supported":true},
+                      "models":["chat-5","chat-5-mini"],
+                      "modelDetails":[{"id":"chat-5","name":"Chat 5"},{"id":"chat-5-mini","name":"Chat 5 mini","recommended":true}],
+                      "modelRoles":{"chat-5":["agent"],"chat-5-mini":["agent"]}}
+          }
+        }
+        """.utf8))
+    }
+
+    private static let claudeKey = """
+    [{"fileKey":"anthropic","providerType":"anthropic","providerName":"Anthropic","configured":false,
+      "spec":{"fields":[{"name":"apiKey","label":"API key","secret":true}]}}]
+    """
+
+    func testModelsAreGroupedOnePerServiceWithEachServicesRecommendation() throws {
+        let groups = DesktopModelSelection.groups(DesktopModelSelection.choices(for: "agent", overview: try Self.overview(chatGPTSignedIn: true)))
+        XCTAssertEqual(groups.map(\.provider), ["Example Cloud", "ChatGPT"])
+        XCTAssertEqual(groups.map { $0.choices.map(\.model) }, [["cloud-small", "cloud-large"], ["Chat 5", "Chat 5 mini"]])
+        XCTAssertEqual(groups.map { $0.recommended?.model }, ["cloud-large", "Chat 5 mini"], "The preset's first known model, the plan's pick")
+        XCTAssertEqual(DesktopModelCapabilityPage.detail(try XCTUnwrap(groups[1].recommended)), "Recommended · Sends information to ChatGPT")
+    }
+
+    func testAnotherServiceListsOnlyUnconnectedServicesThatCanDoTheWork() throws {
+        let credentials = try JSONDecoder().decode([ModelCredentialEntry].self, from: Data(Self.claudeKey.utf8))
+        let signedOut = try Self.overview(chatGPTSignedIn: false)
+        func names(_ role: String, _ overview: ModelsOverview) -> [String] {
+            DesktopAIProviderCatalog.connectable(for: role, overview: overview, credentials: credentials, libraryOnThisMac: true).map(\.name)
+        }
+        // Connected services are listed with their models instead; each listed service can do the work.
+        XCTAssertEqual(names("agent", signedOut), ["ChatGPT", "Claude", "OpenAI", "Gemini"])
+        XCTAssertEqual(names("agent", try Self.overview(chatGPTSignedIn: true)), ["Claude", "OpenAI", "Gemini"])
+        XCTAssertEqual(names("embedder", signedOut), ["OpenAI"])
+        XCTAssertEqual(names("transcriber", signedOut), ["Example Voice"])
+        XCTAssertEqual(names("ocr", signedOut), ["ChatGPT"])
+    }
+
+    func testAConnectedServiceIsFoundUnderTheHeadingItsModelsUse() throws {
+        let overview = try Self.overview(chatGPTSignedIn: true)
+        let groups = Set(DesktopModelSelection.groups(DesktopModelSelection.choices(for: "agent", overview: overview)).map(\.provider))
+        let chatGPT = DesktopAIProvider(kind: .chatGPT, name: "ChatGPT", detail: "", brandId: "openai", symbol: "")
+        let saved = DesktopAIProvider(kind: .preset(id: "saved"), name: "Example Cloud", detail: "", brandId: "", symbol: "")
+        XCTAssertTrue(groups.contains(DesktopAIProviderCatalog.groupName(for: chatGPT, overview: overview)))
+        XCTAssertTrue(groups.contains(DesktopAIProviderCatalog.groupName(for: saved, overview: overview)))
+        let gemini = DesktopAIProvider(kind: .preset(id: "google"), name: "Gemini", detail: "", brandId: "", symbol: "")
+        XCTAssertEqual(DesktopAIProviderCatalog.groupName(for: gemini, overview: overview), "Google AI")
+    }
 }

@@ -81,7 +81,7 @@ struct DesktopModelsView: View {
                     title: "Omnesis can answer questions",
                     message: "Using \(readiness.model) via \(readiness.provider)"
                 ) {
-                    Button("Change") { route = .capability("agent") }.accessibilityIdentifier("ai-hero-change")
+                    Button("Change model or service") { route = .capability("agent") }.accessibilityIdentifier("ai-hero-change")
                 }
                 .accessibilityIdentifier("ai-hero")
             case .unavailable:
@@ -90,7 +90,7 @@ struct DesktopModelsView: View {
                     title: "Omnesis can’t answer right now",
                     message: "\(readiness.model) via \(readiness.provider) isn’t responding. Choose another model or reconnect the service."
                 ) {
-                    Button("Choose another") { route = .capability("agent") }
+                    Button("Change model or service") { route = .capability("agent") }
                         .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("ai-hero-change")
                 }
                 .accessibilityIdentifier("ai-hero")

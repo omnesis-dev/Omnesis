@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 /// source's colour, with the words quoted from it and the agent's note. Choosing a document opens it on its own
 /// page.
 struct DesktopChatSourcesView: View {
+    @Environment(DesktopStore.self) private var store
     @Environment(AgentCoordinator.self) private var engine
     @Environment(DesktopSourceArtwork.self) private var artwork
     @Environment(AskNavigation.self) private var navigation
@@ -41,7 +42,10 @@ struct DesktopChatSourcesView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(DesktopDesignTokens.Space.regular)
                 } else {
-                    AskTimeline(events: events, annotations: engine.trailAnnotations, accent: accent, open: open)
+                    AskTimeline(
+                        events: events, annotations: engine.trailAnnotations, accent: accent, open: open,
+                        openSource: { store.openURL($0) }
+                    )
                         .padding(.top, close == nil ? DesktopDesignTokens.Space.regular : 0)
                         .padding(.leading, DesktopDesignTokens.Space.small)
                         .padding(.trailing, DesktopDesignTokens.Space.regular)
@@ -75,6 +79,8 @@ struct AskTimeline: View {
     let annotations: AgentTrailAnnotations
     let accent: (String?) -> Color
     let open: (AgentTrailEvent) -> Void
+    /// Opens a cited document in the app it came from.
+    var openSource: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
     private enum Row: Identifiable {
         case day(String?, accent: Color, next: Color)
@@ -132,7 +138,8 @@ struct AskTimeline: View {
                             event: event,
                             annotations: event.doc.flatMap { annotations.byDoc[$0.documentId] },
                             authorColors: authors,
-                            open: { open(event) }
+                            open: { open(event) },
+                            openSource: openSource
                         )
                     }
                     .padding(.bottom, AskTimelineLayout.rowGap)
@@ -196,6 +203,7 @@ private struct AskTimelineCard: View {
     let annotations: AgentDocAnnotations?
     let authorColors: [String: Color]
     let open: () -> Void
+    let openSource: (URL) -> Void
 
     private var opens: Bool {
         event.doc != nil || event.record?.boundDocumentId != nil
@@ -207,11 +215,24 @@ private struct AskTimelineCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if opens {
-                Button(action: open) { title }.buttonStyle(.plain)
-                    .help("Read this document").accessibilityIdentifier(identifier)
-            } else {
-                title
+            // The open-in-source mark follows the title's last word, on its first line, as on the portal.
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if opens {
+                    Button(action: open) { title }.buttonStyle(.plain)
+                        .help("Read this document").accessibilityIdentifier(identifier)
+                } else {
+                    title
+                }
+                if let link = AskSourceLink.openable(event.doc?.sourceUrl) {
+                    Button { openSource(link) } label: {
+                        Image(systemName: "arrow.up.forward.square").font(.system(size: 12, weight: .medium))
+                    }
+                    .buttonStyle(.borderless).foregroundStyle(DesktopTheme.tertiary)
+                    .help("Open in source")
+                    .accessibilityLabel("Open \(titleText) in source")
+                    .accessibilityIdentifier("chat-document-source-" + (event.doc?.documentId ?? event.eventId))
+                }
+                Spacer(minLength: 0)
             }
             let meta = [AskTimelineFormat.time(event.at), event.doc == nil ? event.record?.tableDisplayName : nil]
                 .compactMap { $0 }.filter { !$0.isEmpty }
@@ -265,7 +286,6 @@ private struct AskTimelineCard: View {
             }
             Text(titleText).font(.system(size: 13, weight: .semibold)).foregroundStyle(DesktopTheme.ink)
                 .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
         }.contentShape(Rectangle())
     }
 
@@ -280,6 +300,22 @@ private struct AskTimelineCard: View {
         guard let doc = event.doc, ["file", "attachment"].contains(doc.documentType ?? "") else { return nil }
         return doc.mimeType.flatMap { UTType(mimeType: $0) }
             ?? UTType(filenameExtension: (doc.title as NSString).pathExtension)
+    }
+}
+
+/// The link a citation opens in the app it came from, when it has one. As on the portal, any scheme an
+/// app can hand off counts (https, notion, things, message, …) except those that open no source: file,
+/// data, javascript and about.
+enum AskSourceLink {
+    static func openable(_ value: String?) -> URL? {
+        guard let value, !value.isEmpty,
+              value.unicodeScalars.allSatisfy({ $0.value > 0x20 && $0.value != 0x7F }),
+              let url = URL(string: value), let scheme = url.scheme?.lowercased(),
+              scheme.first?.isLetter == true,
+              !["file", "data", "javascript", "about"].contains(scheme),
+              url.host != nil || !url.path.isEmpty || url.query != nil || url.absoluteString.count > scheme.count + 1
+        else { return nil }
+        return url
     }
 }
 
