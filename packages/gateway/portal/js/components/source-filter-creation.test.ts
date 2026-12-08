@@ -10,6 +10,7 @@ import { runSchemaSetup } from "../../../src/data/schema.js";
 import { createDevice } from "../../../src/data/repositories/DeviceRepository.js";
 import { createAccessLevel } from "../../../src/access/store-levels.js";
 import { publishList, publishProfile } from "../../../src/access/filter-test-utils.js";
+import { setLabFlag } from "../../../src/lab/store.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 const api = vi.hoisted(() => ({
   decideAccessAuthorization: vi.fn(),
@@ -45,6 +46,7 @@ beforeEach(() => {
   vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   db = new Database(":memory:");
   runSchemaSetup(db);
+  setLabFlag(db, "sourceFilters", true);
   const device = createDevice(db, { name: "Fictional collector", kind: "collector" }).id;
   db.prepare(
     "INSERT INTO sources(id,type,account_id,device_id,created_at,updated_at) VALUES('fictional:one','fictional','one',?,1,1)",

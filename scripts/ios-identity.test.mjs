@@ -1294,7 +1294,7 @@ function bootstrap(failedFeature = "") {
 }
 
 describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", () => {
-  it("opts into Tasks and Watches before launching native tests, keeping Brain off", () => {
+  it("opts into Tasks, Watches and Source filters before launching native tests, keeping Brain off", () => {
     const result = bootstrap();
     expect(result.status, result.stderr).toBe(59);
     expect(result.calls).toEqual([
@@ -1304,6 +1304,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", ()
       "start:experimental=1",
       "lab:tasks",
       "lab:watches",
+      "lab:sourceFilters",
       "people",
       "pair",
       "xcodebuild",
@@ -1311,7 +1312,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", ()
     ]);
   });
 
-  it.each(["tasks", "watches"])(
+  it.each(["tasks", "watches", "sourceFilters"])(
     "fails before Xcode and cleans up when %s opt-in fails",
     (feature) => {
       const result = bootstrap(feature);
