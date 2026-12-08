@@ -3,7 +3,7 @@
 
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import {
   assertNoManagedCodexAuthFile,
@@ -18,6 +18,9 @@ import {
   codexKeyringAccount,
   confirmMacosKeychainEntriesAbsent,
   createLogger,
+  createSecretStore,
+  ownedCodexHomes,
+  type SecretCommandRunner,
   execWindowsJob,
   nodeCommandInvocation,
 } from "@omnesis/core";
@@ -37,6 +40,8 @@ export async function clearCodexAuthentication(options: {
   assertActive(): void;
   assertCleanup(): void;
   holdCleanup(error: unknown): void;
+  /** The Keychain command runner; tests substitute it. */
+  runKeychainCommand?: SecretCommandRunner;
 }): Promise<void> {
   const managed = managedCodexAuth(options.env);
   const homes = managed
@@ -75,15 +80,38 @@ export async function clearCodexAuthentication(options: {
     !(await confirmMacosKeychainEntriesAbsent(homes.map(codexKeyringAccount), {
       backend: "macos-keychain",
       service: CODEX_KEYRING_SERVICE,
+      ...(options.runKeychainCommand ? { runCommand: options.runKeychainCommand } : {}),
     }))
   )
     throw new Error(
       "This app’s ChatGPT sign-in remains in Keychain. Unlock Keychain and retry sign-out.",
     );
   options.assertCleanup();
+  if (managed && options.legacyHome) await removeOtherOwnedSignIns(options, homes);
   for (const home of homes) await rm(join(home, "auth.json"), { force: true });
   if (managed) {
     if (options.poolHome) await removeManagedCodexPoolAuth(options.poolHome);
     await assertNoManagedCodexAuthFile(options.env, homes);
   }
+}
+
+/**
+ * Earlier generations and pool members keep their own Keychain sign-in under
+ * their own home's account. Those homes never run a logout, so their items are
+ * deleted directly; each deletion is confirmed before sign-out succeeds.
+ */
+async function removeOtherOwnedSignIns(
+  options: { legacyHome?: string; runKeychainCommand?: SecretCommandRunner },
+  loggedOut: readonly string[],
+): Promise<void> {
+  const others = ownedCodexHomes(dirname(options.legacyHome!)).filter(
+    (home) => !loggedOut.includes(home),
+  );
+  if (!others.length) return;
+  const store = createSecretStore({
+    backend: "macos-keychain",
+    service: CODEX_KEYRING_SERVICE,
+    ...(options.runKeychainCommand ? { runCommand: options.runKeychainCommand } : {}),
+  });
+  for (const home of others) await store.delete(codexKeyringAccount(home));
 }

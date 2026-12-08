@@ -94,32 +94,18 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         )
         stage = "finishing the visible streaming controls"
         try await wait { (try? DesktopAccessibilityDriver.element("chat-stop", in: hosting)) == nil }
-        let historyRequests = try await fixture.status().historyRequests
-        stage = "opening conversation history"
-        try DesktopAccessibilityDriver.press("chat-history", in: hosting)
-        stage = "showing history fetched after opening it"
+        stage = "listing the saved conversation in the sidebar, selected"
         try await wait {
-            let status = try await fixture.status()
-            return try status.historyRequests > historyRequests && DesktopAccessibilityDriver.contains(
-                "Fictional conversation",
-                in: hosting
-            )
+            (try? DesktopAccessibilityDriver.element("sidebar-conversation-fixture-conversation", in: hosting)) != nil
         }
-        XCTAssertTrue(
-            try DesktopAccessibilityDriver.contains("Fictional conversation", in: hosting),
-            "A newly saved answer must appear in actual conversation history"
-        )
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Fictional conversation", in: hosting))
         XCTAssertTrue(try DesktopAccessibilityDriver.contains("Conversations", in: hosting))
-        XCTAssertEqual(
-            try DesktopAccessibilityDriver.element("chat-history-new", in: hosting).accessibilityLabel(), "New conversation"
-        )
-        stage = "checking setup banner reserves space above the brand and history controls"
+        XCTAssertNil(try? DesktopAccessibilityDriver.element("chat-history", in: hosting), "The sidebar replaces the history button")
+        stage = "checking setup banner reserves space above the brand and the conversation list"
         DesktopSnapshotRenderer.assertOwnedWindowChrome(window)
         try DesktopSnapshotRenderer.writeOwnedLayoutFacts(window, name: "hosted-history-banner")
-        try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title", "chat-history-new"])
+        try DesktopSnapshotRenderer.assertRequiredBannerLayout(hosting, below: ["library-brand-title", "sidebar-conversations-search"])
         try await capture(window, name: "hosted-chat-history")
-        stage = "closing conversation history"
-        try DesktopAccessibilityDriver.press("chat-history", in: hosting)
         try await capture(window, name: "hosted-chat-complete")
         // A wide window docks the cited sources beside the answer by themselves, as the portal does. It needs a
         // screen that holds such a window; DesktopChatLayoutTests cover the docking rule on any screen.

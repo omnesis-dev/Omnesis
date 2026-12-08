@@ -645,6 +645,13 @@ export function createServer(
     getRecentModels?: (
       capability: import("@omnesis/core").CapabilityRole,
     ) => import("./models/recent-models.js").RecentModelsResult;
+    /** Automatic private-model setup by role, served as `localSetup` on `GET /admin/models`. */
+    getLocalModelSetup?: () => Partial<
+      Record<
+        import("@omnesis/core").CapabilityRole,
+        import("./models/local-model-setup.js").LocalModelSetupStatus
+      >
+    >;
     startCodexLogin?: () => Promise<import("@omnesis/core").CodexLoginFlow>;
     getCodexLogin?: () => import("@omnesis/core").CodexLoginFlow | null;
     cancelCodexLogin?: () => Promise<{
@@ -1817,6 +1824,7 @@ export function createServer(
       refreshClaudeCodeStatus: opts.refreshClaudeCodeStatus,
       setupClaudeCodeAgent: opts.setupClaudeCodeAgent,
       getRecentModels: opts.getRecentModels,
+      getLocalModelSetup: opts.getLocalModelSetup,
     });
   }
 

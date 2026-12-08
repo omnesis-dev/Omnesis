@@ -16,18 +16,54 @@ struct DesktopModelChoice: Identifiable, Equatable {
     var model = ""
     /// The provider's brand id, for its mark.
     var brandId = ""
+    /// Whether the service recommends this model for the work.
+    var recommended = false
+}
+
+/// The models one service offers for a kind of work, under that service's name.
+struct DesktopModelChoiceGroup: Identifiable, Equatable {
+    let provider: String
+    let brandId: String
+    let choices: [DesktopModelChoice]
+    var id: String { provider }
+    var onHost: Bool { choices.allSatisfy(\.onHost) }
+    /// The model the service recommends, else its first.
+    var recommended: DesktopModelChoice? { choices.first(where: \.recommended) ?? choices.first }
 }
 
 enum DesktopModelSelection {
-    static func choices(for role: String, overview: ModelsOverview) -> [DesktopModelChoice] {
-        var choices: [DesktopModelChoice] = []
-        let catalogRole: String? = switch role {
+    /// The catalog role whose models can do `role`'s work, when the catalog has one.
+    static func catalogRole(for role: String) -> String? {
+        switch role {
         case "embedder": "embed"
         case "agent", "privacy-reviewer": "agent"
         case "transcriber": "transcribe"
         default: nil
         }
-        if let catalogRole {
+    }
+
+    /// Roles a ChatGPT plan's models can serve.
+    static let chatGPTRoles: Set<String> = [
+        "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier", "ocr",
+    ]
+
+    /// `choices` grouped under one heading per service, in the order the services first appear.
+    static func groups(_ choices: [DesktopModelChoice]) -> [DesktopModelChoiceGroup] {
+        var order: [String] = []
+        var byProvider: [String: [DesktopModelChoice]] = [:]
+        for choice in choices {
+            if byProvider[choice.provider] == nil { order.append(choice.provider) }
+            byProvider[choice.provider, default: []].append(choice)
+        }
+        return order.map { provider in
+            let members = byProvider[provider] ?? []
+            return DesktopModelChoiceGroup(provider: provider, brandId: members.first?.brandId ?? "", choices: members)
+        }
+    }
+
+    static func choices(for role: String, overview: ModelsOverview) -> [DesktopModelChoice] {
+        var choices: [DesktopModelChoice] = []
+        if let catalogRole = catalogRole(for: role) {
             let installed = Set(overview.installed.map(\.id))
             for entry in overview.catalog where entry.roles.contains(catalogRole) {
                 if entry.kind == "gguf", installed.contains(entry.id) {
@@ -38,7 +74,8 @@ enum DesktopModelSelection {
                         apply: .activate(entry.id, catalogRole),
                         provider: "Private model",
                         model: entry.name,
-                        brandId: "local"
+                        brandId: "local",
+                        recommended: entry.recommended == true
                     ))
                 } else if entry.kind == "anthropic-api", overview.inference.backends["anthropic"]?.hasApiKey == true,
                           overview.inference.backends["anthropic"]?.status == "ok" {
@@ -49,7 +86,8 @@ enum DesktopModelSelection {
                         apply: .activate(entry.id, catalogRole),
                         provider: "Claude",
                         model: DesktopAIProviderCatalog.plainModelName(entry.name),
-                        brandId: "anthropic"
+                        brandId: "anthropic",
+                        recommended: entry.recommended == true
                     ))
                 }
             }
@@ -60,7 +98,9 @@ enum DesktopModelSelection {
             let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? "")
             let preset = overview.presets.first(where: { $0.id == backend.preset })
             let name = preset?.name ?? key
-            for model in backend.models ?? [] where backend.modelRoles?[model]?.contains(role) == true {
+            let served = (backend.models ?? []).filter { backend.modelRoles?[$0]?.contains(role) == true }
+            let suggested = preset?.knownModels?.first(where: served.contains)
+            for model in served {
                 choices.append(.init(
                     id: key + "/" + model,
                     title: "\(name) · \(model)",
@@ -68,11 +108,13 @@ enum DesktopModelSelection {
                     apply: .assign(key + "/" + model),
                     provider: DesktopAIProviderCatalog.plainProviderName(name),
                     model: model,
-                    brandId: preset?.brandId ?? key
+                    brandId: preset?.brandId ?? key,
+                    recommended: model == suggested
                 ))
             }
         }
         if let codex = overview.inference.codex, codex.status == "ok", codex.configured, codex.loggedIn, codex.runtime?.supported == true {
+            let suggested = recommendedChatGPTModel(codex)
             for model in codex.models where codex.modelRoles?[model]?.contains(role) == true {
                 let label = codex.modelDetails?.first(where: { $0.id == model })?.name ?? model
                 choices.append(.init(
@@ -82,7 +124,8 @@ enum DesktopModelSelection {
                     apply: .assign("codex/" + model),
                     provider: "ChatGPT",
                     model: label,
-                    brandId: "openai"
+                    brandId: "openai",
+                    recommended: model == suggested
                 ))
             }
         }
@@ -292,6 +335,47 @@ enum DesktopAIProviderCatalog {
             }
     }
 
+    /// Services not connected yet whose models can do `role`'s work, in the order Settings → AI shows
+    /// them. A service listed here offers at least one model for the work once it is connected.
+    static func connectable(
+        for role: String,
+        overview: ModelsOverview,
+        credentials: [ModelCredentialEntry],
+        libraryOnThisMac: Bool
+    ) -> [DesktopAIProvider] {
+        let catalogRole = DesktopModelSelection.catalogRole(for: role)
+        let all = featured(overview, credentials: credentials, libraryOnThisMac: libraryOnThisMac).filter { $0.kind != .more }
+            + presetServices(overview)
+        return all.filter { provider in
+            guard !provider.connected else { return false }
+            switch provider.kind {
+            case .chatGPT:
+                return DesktopModelSelection.chatGPTRoles.contains(role)
+            case .credential:
+                guard let catalogRole else { return false }
+                return overview.catalog.contains { $0.kind == "anthropic-api" && $0.roles.contains(catalogRole) }
+            case .preset(let id):
+                guard let catalogRole else { return false }
+                return overview.presets.first { $0.id == id }?.capabilities.contains(catalogRole) == true
+            case .local:
+                return role == "agent"
+            case .more:
+                return false
+            }
+        }
+    }
+
+    /// The heading a connected service's models appear under on a capability page.
+    static func groupName(for provider: DesktopAIProvider, overview: ModelsOverview) -> String {
+        switch provider.kind {
+        case .chatGPT: "ChatGPT"
+        case .credential: "Claude"
+        case .preset(let id): plainProviderName(overview.presets.first { $0.id == id }?.name ?? id)
+        case .local: "Private model"
+        case .more: provider.name
+        }
+    }
+
     static func claudeCredential(_ credentials: [ModelCredentialEntry]) -> ModelCredentialEntry? {
         credentials.first { $0.providerType == claudeProviderType && !$0.spec.fields.isEmpty }
     }
@@ -308,16 +392,23 @@ enum DesktopAIProviderCatalog {
         return overview.inference.backends.first { $0.value.type == "http" && $0.value.preset == preset.id }?.key
     }
 
-    /// "Google AI (Gemini)" reads as "Google AI"; a name without a parenthesis is unchanged.
+    /// "Google AI (Gemini)" reads as "Google AI"; a name without a parenthesis is unchanged. The service a
+    /// ChatGPT plan answers through is "ChatGPT" to the person, who signed in with ChatGPT and never chose the
+    /// program the library runs for it.
     static func plainProviderName(_ name: String) -> String {
-        guard let open = name.firstIndex(of: "(") else { return name }
-        let base = name[..<open].trimmingCharacters(in: .whitespaces)
-        return base.isEmpty ? name : base
+        let base = withoutQualifier(name)
+        return base.lowercased().hasPrefix("codex") ? "ChatGPT" : base
     }
 
     /// "Claude Sonnet 4.6 (Anthropic API)" reads as "Claude Sonnet 4.6".
     static func plainModelName(_ name: String) -> String {
-        plainProviderName(name)
+        withoutQualifier(name)
+    }
+
+    private static func withoutQualifier(_ name: String) -> String {
+        guard let open = name.firstIndex(of: "(") else { return name }
+        let base = name[..<open].trimmingCharacters(in: .whitespaces)
+        return base.isEmpty ? name : base
     }
 
     /// Chat models a connected backend offers, the preset's suggestions first.

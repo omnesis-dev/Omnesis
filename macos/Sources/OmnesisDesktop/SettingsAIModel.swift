@@ -14,16 +14,30 @@ final class DesktopAISettingsModel {
     let context: DesktopAPIContext?
     private(set) var overview: ModelsOverview?
     private(set) var credentials: [ModelCredentialEntry] = []
+    /// Private models the library is setting up on its own, by role.
+    private(set) var localSetup: [String: DesktopLocalModelSetup] = [:]
     /// One sentence when the library could not be read; the last good overview stays shown.
     private(set) var loadProblem: String?
     private var generation = UUID()
     /// Called with every fresh overview, so the rest of the app learns about the change.
     var observe: (ModelsOverview) -> Void = { _ in }
 
-    init(context: DesktopAPIContext?, overview: ModelsOverview? = nil, credentials: [ModelCredentialEntry] = []) {
+    init(
+        context: DesktopAPIContext?,
+        overview: ModelsOverview? = nil,
+        credentials: [ModelCredentialEntry] = [],
+        localSetup: [String: DesktopLocalModelSetup] = [:]
+    ) {
         self.context = context
         self.overview = overview
         self.credentials = credentials
+        self.localSetup = localSetup
+    }
+
+    /// What the library is doing to set up a private model for `role`, while the role is unassigned.
+    func setupLine(for role: String) -> (setup: DesktopLocalModelSetup, line: String)? {
+        guard let setup = localSetup[role], overview?.assignmentDisplays[role]?.configured != true else { return nil }
+        return (setup, setup.line(downloads: overview?.activeDownloads ?? []))
     }
 
     var readiness: DesktopAIReadiness? {
@@ -43,14 +57,15 @@ final class DesktopAISettingsModel {
             return
         }
         do {
-            async let models = context.perform { try await $0.admin.modelOverview() }
+            async let models: DesktopModelsRead = context.request("GET", "admin/models")
             async let keys = context.perform { try await $0.admin.listModelCredentials() }
             let result = try await (models, keys)
             guard generation == mark, context.isCurrent else { return }
-            overview = result.0
+            overview = result.0.overview
+            localSetup = result.0.localSetup
             credentials = result.1
             loadProblem = nil
-            observe(result.0)
+            observe(result.0.overview)
         } catch is CancellationError {} catch {
             guard generation == mark, context.isCurrent else { return }
             loadProblem = DesktopSettingsError.sentence(error, "Omnesis couldn’t read your AI settings. It will try again shortly.")
@@ -83,10 +98,11 @@ final class DesktopAISettingsModel {
     private func reloadAfterWrite() async {
         guard let context, context.isCurrent else { return }
         do {
-            let fresh = try await context.perform { try await $0.admin.modelOverview() }
+            let fresh: DesktopModelsRead = try await context.request("GET", "admin/models")
             guard context.isCurrent else { return }
-            overview = fresh
-            observe(fresh)
+            overview = fresh.overview
+            localSetup = fresh.localSetup
+            observe(fresh.overview)
             if let keys = try? await context.perform({ try await $0.admin.listModelCredentials() }), context.isCurrent {
                 credentials = keys
             }

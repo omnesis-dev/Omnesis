@@ -1226,6 +1226,10 @@ export {
   CATALOG,
   catalogForRole,
   defaultForRole,
+  AUTO_LOCAL_ROLES,
+  LOCAL_MODEL_DISK_RESERVE_BYTES,
+  localModelMemoryBudgetGb,
+  planLocalModel,
   getCatalogEntry,
   getCatalogEntryByFilename,
   loadManifest,
@@ -1287,6 +1291,9 @@ export {
 
 export type {
   RateLimitPatience,
+  AutoLocalRole,
+  HostResources,
+  LocalModelPlan,
   ModelRole,
   CatalogEntry,
   GgufCatalogEntry,
@@ -1436,6 +1443,7 @@ export {
   CODEX_WORKSPACE_DIR,
   codexPaths,
   codexKeyringAccount,
+  ownedCodexHomes,
   CODEX_KEYRING_SERVICE,
   CODEX_RUNTIME_STORE_DIR,
 } from "./codex-paths.js";

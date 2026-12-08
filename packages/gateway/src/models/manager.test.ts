@@ -342,6 +342,18 @@ describe("ModelManager", () => {
     expect(mgr.isInstalled("phantom")).toBe(false);
   });
 
+  it("reconcileOnStartup keeps the partial download of a model asked to resume and drops the rest", async () => {
+    const mgr = new ModelManager({ modelsDir: dir });
+    const kept = CATALOG.find((e) => e.id === "whisper-small");
+    const dropped = CATALOG.find((e) => e.id === "whisper-base");
+    if (kept?.kind !== "gguf" || dropped?.kind !== "gguf") throw new Error("catalog changed");
+    writeFileSync(join(dir, `${kept.filename}.partial`), "half");
+    writeFileSync(join(dir, `${dropped.filename}.partial`), "half");
+    await mgr.reconcileOnStartup({ keepPartial: (id) => id === "whisper-small" });
+    expect(existsSync(join(dir, `${kept.filename}.partial`))).toBe(true);
+    expect(existsSync(join(dir, `${dropped.filename}.partial`))).toBe(false);
+  });
+
   it("getOverview surfaces inference overview + activeDownloads", () => {
     const mgr = new ModelManager({ modelsDir: dir, hasAnthropicApiKey: () => true });
     const fakeInference: InferenceOverview = {

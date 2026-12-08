@@ -439,6 +439,8 @@ export const settings = {
   "settings.models.configuredUnavailable": "Configurato ma non disponibile",
   "settings.models.needsAttention": "Richiede attenzione",
   "settings.models.notConfigured": "Non configurato",
+  "settings.models.localSetup.downloading": "Configurazione · {done} di {total}",
+  "settings.models.localSetup.retrying": "Configurazione di {model} · nuovo tentativo a breve",
   "settings.models.configureBackends": "Configura backend",
   "settings.models.status.connected": "Connesso",
   "settings.models.status.probing": "Verifica…",
