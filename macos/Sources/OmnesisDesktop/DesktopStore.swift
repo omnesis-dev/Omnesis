@@ -368,6 +368,7 @@ final class DesktopStore {
             )
         }
         approvals.pollsAutomatically = startRuntime
+        safariCapture.isLive = startRuntime
         if startRuntime { start() }
     }
 

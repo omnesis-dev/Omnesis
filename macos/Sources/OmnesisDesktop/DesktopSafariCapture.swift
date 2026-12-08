@@ -107,6 +107,9 @@ final class DesktopSafariCapture {
     }
 
     private var previewing = false
+    /// Off in a store that runs no background runtime (tests): the state is then never read from
+    /// Safari or the background service, and no credential is made.
+    var isLive = true
 
     // MARK: - Person's choices
 
@@ -131,7 +134,7 @@ final class DesktopSafariCapture {
     /// Keeps the state current while a view showing it is on screen: at once, every two seconds, and
     /// whenever Omnesis comes back to the front.
     func observe() async {
-        guard !previewing else { return }
+        guard !previewing, isLive else { return }
         await refresh()
         let activation = NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification)
         await withTaskGroup(of: Void.self) { group in
@@ -152,7 +155,7 @@ final class DesktopSafariCapture {
     }
 
     func refresh() async {
-        guard !previewing else { return }
+        guard !previewing, isLive else { return }
         progress.extensionState = await Self.extensionState()
         if let status = await Self.serviceStatus() {
             progress.pageSeen = status.pageSeen
@@ -186,7 +189,7 @@ final class DesktopSafariCapture {
     /// the service keeps what it holds, so pages already queued in Safari still have their owner.
     func follow(_ api: DesktopAPI?) {
         self.api = api
-        guard let api, !previewing else { return }
+        guard let api, !previewing, isLive else { return }
         provisioning?.cancel()
         lastAttempt = ContinuousClock.now
         provisioning = Task { [weak self] in
@@ -209,7 +212,7 @@ final class DesktopSafariCapture {
         provisioning = nil
         api = nil
         progress.credential = .unknown
-        guard !previewing else { return }
+        guard !previewing, isLive else { return }
         Task.detached(priority: .utility) { _ = try? Self.ask(.clear) }
     }
 
