@@ -176,13 +176,13 @@ test.describe("Portal", () => {
     await loginToPortal(page);
     await page.goto("/portal/sources");
     const cards = page.locator(".sources-promo-row > .ext-promo");
-    await expect(cards).toHaveCount(3);
+    await expect(cards).toHaveCount(4);
 
     for (const [width, columns] of [
       [1280, 2],
       [1366, 2],
       [390, 1],
-      [1920, 3],
+      [1920, 4],
     ]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(async () => {
