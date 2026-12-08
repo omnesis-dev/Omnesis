@@ -3,9 +3,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFileSync } from "node:child_process";
-import { cp, lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashFile, inventoryBundle, refreshRuntimeInventory } from "./native-inventory.mjs";
 import { parseArguments } from "./arguments.mjs";
@@ -26,26 +26,38 @@ export function nestedCodeBundles(entries) {
 }
 
 /**
- * The entitlements each signed bundle carries, from the files the Xcode project names. All three
- * share the app group whose container holds the Safari capture socket; the Safari extension is
- * also sandboxed, which Safari requires of every web extension.
+ * The entitlements each signed bundle carries, from the files the Xcode project names. Only the
+ * Safari extension has any: it is sandboxed, which Safari requires of every web extension, and its
+ * app group is what lets it look up the Safari capture agent's Mach service.
  */
 export const BUNDLE_ENTITLEMENTS = new Map([
   ["Contents/PlugIns/OmnesisSafariExtension.appex", "OmnesisSafariExtension.entitlements"],
-  ["Contents/Library/LoginItems/OmnesisBackground.app", "OmnesisBackground.entitlements"],
-  ["", "OmnesisDesktop.entitlements"],
 ]);
+
+/**
+ * Bare tools carry no Info.plist codesign would read their identifier from, so each is signed under
+ * the identifier its peers check: the background helper trusts the runtime launcher, and every
+ * Safari capture client trusts the capture agent.
+ */
+export const TOOL_IDENTIFIERS = new Map([
+  ["runtime-exec", "dev.omnesis.desktop.runtime-exec"],
+  ["OmnesisSafariCapture", "dev.omnesis.desktop.capture"],
+]);
+
+/** The Safari capture agent's launchd job, which names its Mach service under the team's app group. */
+export const CAPTURE_AGENT_PLIST =
+  "Contents/Library/LaunchAgents/dev.omnesis.desktop.capture.plist";
 
 /** The team a Developer ID identity names, as `Developer ID Application: Name (TEAMID)`. */
 export function teamOfIdentity(identity) {
   return /\(([A-Z0-9]{10})\)\s*$/u.exec(identity)?.[1];
 }
 
-/** An entitlements file with Xcode's team prefix filled in, as codesign takes it. */
-export async function expandEntitlements(source, team, output) {
+/** A property list with Xcode's team prefix filled in, as codesign and launchd take it. */
+export async function expandEntitlements(source, team, output, flag = "wx") {
   const plist = (await readFile(source, "utf8")).replaceAll("$(TeamIdentifierPrefix)", `${team}.`);
   if (plist.includes("$(")) throw new Error(`Unexpanded build setting in ${basename(source)}`);
-  await writeFile(output, plist, { flag: "wx" });
+  await writeFile(output, plist, { flag });
   return output;
 }
 
@@ -112,13 +124,22 @@ export async function distribute({
       const args = ["--force", "--options", "runtime", "--timestamp", "--sign", identity];
       if (entry.path === "Contents/Resources/runtime/node")
         args.push("--entitlements", nodeEntitlements);
-      // A bare tool has no Info.plist to name it, so codesign would identify it by file
-      // name. The background helper only trusts the launcher under its bundle identifier.
-      if (basename(entry.path) === "runtime-exec")
-        args.push("--identifier", "dev.omnesis.desktop.runtime-exec");
+      const identifier = TOOL_IDENTIFIERS.get(basename(entry.path));
+      if (identifier) args.push("--identifier", identifier);
       exec("codesign", [...args, join(app, entry.path)]);
     }
     for (const bundle of nestedCodeBundles(entries)) sign(join(app, bundle), bundle);
+    // The capture agent's Mach service names the team this copy is signed for, which may not be
+    // the team the build was made with; the outer signature then seals the job as written here.
+    await mkdir(join(app, dirname(CAPTURE_AGENT_PLIST)), { recursive: true });
+    await expandEntitlements(
+      fileURLToPath(
+        new URL(`../../macos/LaunchAgents/${basename(CAPTURE_AGENT_PLIST)}`, import.meta.url),
+      ),
+      team,
+      join(app, CAPTURE_AGENT_PLIST),
+      "w",
+    );
     // codesign changes Mach-O bytes, so the unsigned build inventory is stale.
     // Seal these updated runtime hashes inside the outer app signature.
     await refreshRuntimeInventory(join(app, "Contents/Resources/runtime"), architecture);

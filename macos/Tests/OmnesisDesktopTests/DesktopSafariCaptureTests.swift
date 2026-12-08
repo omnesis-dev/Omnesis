@@ -144,6 +144,41 @@ final class DesktopSafariCaptureTests: XCTestCase {
         XCTAssertEqual(plan.step(from: held), .mint)
     }
 
+    // MARK: - Capture agent
+
+    func testTheCaptureAgentIsRegisteredOnceAndAskedForApprovalWhenTurnedOff() {
+        final class Launchd: @unchecked Sendable {
+            var status = DesktopSafariCaptureAgent.Status.notRegistered
+            var registrations = 0
+            var removals = 0
+        }
+        let launchd = Launchd()
+        let agent = DesktopSafariCaptureAgent(
+            read: { launchd.status },
+            register: {
+                launchd.registrations += 1
+                launchd.status = .enabled
+            },
+            unregister: {
+                launchd.removals += 1
+                launchd.status = .notRegistered
+            }
+        )
+        XCTAssertNil(agent.blocked)
+        XCTAssertNil(agent.blocked)
+        XCTAssertEqual(launchd.registrations, 1, "an enabled agent is not registered again")
+
+        launchd.status = .approvalRequired
+        XCTAssertEqual(agent.blocked, .needsApproval)
+        XCTAssertEqual(launchd.registrations, 1, "the person's choice in Login Items is never overridden")
+        launchd.status = .unavailable
+        XCTAssertEqual(agent.blocked, .unavailable)
+
+        // A registration launchd refuses leaves capture unavailable rather than pretending.
+        let refusing = DesktopSafariCaptureAgent(read: { .notRegistered }, register: { throw CocoaError(.featureUnsupported) }, unregister: {})
+        XCTAssertEqual(refusing.blocked, .unavailable)
+    }
+
     // MARK: - Progress
 
     func testStepsTickOffInOrderAndSkippingIsNeverAProblem() {
@@ -239,6 +274,14 @@ final class DesktopSafariCaptureTests: XCTestCase {
             DesktopSafariCaptureProgress(extensionState: .on, credential: .needsPasskey),
             name: "passkey",
             expect: ["Confirm it’s you", "Confirm"]
+        )
+    }
+
+    func testGuideAskingToAllowTheCaptureAgentInTheBackground() async throws {
+        try await guide(
+            DesktopSafariCaptureProgress(extensionState: .on, credential: .needsApproval),
+            name: "background-approval",
+            expect: ["Allow Omnesis in the background", "Open Login Items"]
         )
     }
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import DesktopCore
 import Foundation
 import Omnesis
 import os
@@ -13,14 +12,16 @@ public enum SafariCapturePeer: Equatable, Sendable {
     case safariExtension
     /// The Omnesis app itself.
     case application
+    /// The background helper, which only ever asks the service to forget everything.
+    case backgroundHelper
 }
 
-/// This Mac's Safari capture service, run by the background helper so capture keeps working while
-/// the Omnesis window is closed. The extension's JavaScript holds no address and no credential: its
+/// This Mac's Safari capture service, run by the capture agent that launchd starts on demand, so
+/// capture keeps working while the Omnesis window is closed. The extension's JavaScript holds no address and no credential: its
 /// messages arrive here and are answered by the same bridge the iPhone app's extension handler runs,
 /// which sends only the allow-listed requests, only to the library the credential names, only with
 /// that web-capture credential. The app mints the credential for this Mac's own device and hands it
-/// over; it lives in the helper's own Keychain item, which the extension cannot read.
+/// over; it lives in the agent's own Keychain item, which the extension cannot read.
 ///
 /// When the library cannot be reached the bridge answers `network`, and the extension keeps the page
 /// in its own durable queue and sends it again later, with the same queue, de-duplication and
@@ -34,7 +35,7 @@ public struct SafariCaptureService: Sendable {
         self.bridge = bridge
     }
 
-    /// The service the helper runs: its own Keychain item and the pairing's trust rule.
+    /// The service the capture agent runs: its own Keychain item and the pairing's trust rule.
     public static func live() -> SafariCaptureService {
         let store = Keychain(service: "dev.omnesis.desktop.safari-capture")
         return SafariCaptureService(store: store, bridge: .live(store: store))
@@ -55,6 +56,9 @@ public struct SafariCaptureService: Sendable {
         case (.clear, .application):
             SafariCaptureCredentials.clear(keychain: store)
             return status()
+        case (.forget, .application), (.forget, .backgroundHelper):
+            forget()
+            return ["ok": true]
         default:
             return Self.refused
         }

@@ -545,7 +545,7 @@ describe("prebuilt native shell integration", () => {
     );
   });
 
-  test("signs the Safari extension, the helper and the app with their team's app group", async () => {
+  test("signs only the Safari extension into the team's app group and names the capture agent's service for that team", async () => {
     const { distribute, nestedCodeBundles } = await import("./distribute.mjs");
     const options = await inputs();
     const shellApp = join(options.root, "shell/Omnesis.app");
@@ -564,6 +564,13 @@ describe("prebuilt native shell integration", () => {
     const extension = "Contents/PlugIns/OmnesisSafariExtension.appex";
     await put(shellApp, `${extension}/Contents/MacOS/OmnesisSafariExtension`, thin("arm64"));
     await put(shellApp, `${extension}/Contents/Resources/manifest.json`, "{}");
+    await put(shellApp, "Contents/MacOS/OmnesisSafariCapture", thin("arm64"));
+    // What a build signed by another team wrote: distribution names its own team's service.
+    await put(
+      shellApp,
+      "Contents/Library/LaunchAgents/dev.omnesis.desktop.capture.plist",
+      "<string>ZYXWV98765.dev.omnesis.desktop.capture</string>",
+    );
     await put(shellApp, "Contents/Resources/Metadata.appintents/extract.actionsdata", "{}");
     await assembleApp({ ...options, executable: undefined, shellApp });
     expect(nestedCodeBundles(await inventoryBundle(options.output, "arm64"))).toContain(extension);
@@ -580,9 +587,18 @@ describe("prebuilt native shell integration", () => {
       if (command === "codesign" && args.includes("--sign")) {
         const at = args.indexOf("--entitlements");
         signed.set(args.at(-1), at < 0 ? null : readFileSync(args[at + 1], "utf8"));
+        const named = args.indexOf("--identifier");
+        if (named >= 0) identifiers.set(args.at(-1), args[named + 1]);
+        if (args.at(-1) === options.output)
+          sealedJob = readFileSync(
+            join(options.output, "Contents/Library/LaunchAgents/dev.omnesis.desktop.capture.plist"),
+            "utf8",
+          );
       }
       if (command === "hdiutil") writeFileSync(args.at(-1), "invented installer");
     };
+    const identifiers = new Map();
+    let sealedJob;
     await distribute({
       app: options.output,
       architecture: "arm64",
@@ -591,14 +607,24 @@ describe("prebuilt native shell integration", () => {
       run,
       platform: "darwin",
     });
-    const group = "<string>ABCDE12345.dev.omnesis.desktop</string>";
-    for (const bundle of [extension, "Contents/Library/LoginItems/OmnesisBackground.app", ""]) {
-      const plist = signed.get(bundle ? join(options.output, bundle) : options.output);
-      expect(plist).toContain(group);
-      expect(plist).not.toContain("$(");
-    }
-    expect(signed.get(join(options.output, extension))).toContain("com.apple.security.app-sandbox");
-    expect(signed.get(options.output)).not.toContain("com.apple.security.app-sandbox");
+    const extensionEntitlements = signed.get(join(options.output, extension));
+    expect(extensionEntitlements).toContain("<string>ABCDE12345.dev.omnesis.desktop</string>");
+    expect(extensionEntitlements).not.toContain("$(");
+    expect(extensionEntitlements).toContain("com.apple.security.app-sandbox");
+    // Neither the app nor the helper is sandboxed or needs the group to reach the agent.
+    expect(signed.get(options.output)).toBeNull();
+    expect(
+      signed.get(join(options.output, "Contents/Library/LoginItems/OmnesisBackground.app")),
+    ).toBeNull();
+    // Every capture client checks the agent by this identifier.
+    expect(identifiers.get(join(options.output, "Contents/MacOS/OmnesisSafariCapture"))).toBe(
+      "dev.omnesis.desktop.capture",
+    );
+    // The job is sealed into the app's signature with this team's service name and no other.
+    expect(sealedJob).toContain("<key>ABCDE12345.dev.omnesis.desktop.capture</key>");
+    expect(sealedJob).toContain("<string>Contents/MacOS/OmnesisSafariCapture</string>");
+    expect(sealedJob).not.toContain("ZYXWV98765");
+    expect(sealedJob).not.toContain("$(");
   });
 
   test("refuses to sign without knowing the team the app group belongs to", async () => {

@@ -2,8 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- Safari runs only sandboxed web extensions. This one reads and writes nothing but the
-         capture socket in the group container, and makes no network connection of its own. -->
+    <!-- Safari runs only sandboxed web extensions. This one makes no network connection of its
+         own and reaches nothing but the Safari capture agent's Mach service, whose name begins
+         with this app group: the sandbox lets it look up only names under its groups. -->
     <key>com.apple.security.app-sandbox</key>
     <true/>
     <key>com.apple.security.application-groups</key>

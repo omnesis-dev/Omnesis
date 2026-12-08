@@ -8,7 +8,7 @@ import Security
 /// Public code/peer metadata only; this does not query TCC responsibility.
 public enum DesktopBackgroundPeerTrust {
     public enum Failure: Error { case untrustedPeer }
-    public enum Kind: Equatable, Sendable { case helper, client, observer, safariExtension }
+    public enum Kind: Equatable, Sendable { case helper, client, observer }
     public struct Peer: Sendable {
         public let pid: Int32
         public let executable: URL
@@ -73,7 +73,6 @@ public enum DesktopBackgroundPeerTrust {
         case .helper: "dev.omnesis.desktop.background"
         case .client: "dev.omnesis.desktop.runtime-exec"
         case .observer: "dev.omnesis.desktop"
-        case .safariExtension: "dev.omnesis.desktop.safari-extension"
         }
         let text = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
         var requirement: SecRequirement?
@@ -100,12 +99,6 @@ public enum DesktopBackgroundPeerTrust {
             guard executable.path.hasSuffix("/Contents/MacOS/Omnesis") else { throw Failure.untrustedPeer }
             try DesktopRuntimeBootstrap
                 .validateRunningApplication(executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
-        case .safariExtension:
-            // Safari runs the extension from inside the installed app, never from a copy.
-            let suffix = "/Contents/PlugIns/OmnesisSafariExtension.appex/Contents/MacOS/OmnesisSafariExtension"
-            guard executable.path.hasSuffix(suffix) else { throw Failure.untrustedPeer }
-            try DesktopRuntimeBootstrap
-                .validateRunningApplication(URL(fileURLWithPath: String(executable.path.dropLast(suffix.count)), isDirectory: true))
         case .client:
             guard isPublishedRuntimeLauncher(executable, runtimeRoot: DesktopRuntimeCache.defaultRoot)
             else { throw Failure.untrustedPeer }

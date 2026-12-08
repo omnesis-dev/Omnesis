@@ -4,32 +4,19 @@
 import Foundation
 import os
 
-/// The Safari extension handler's whole job: wrap the message Safari delivered, pass it to the
-/// background service and return the service's answer unchanged. It never adds an address, a
-/// credential or a path; the service decides what is sent and where.
+/// The Safari extension handler's whole job: wrap the message Safari delivered, pass it to this
+/// Mac's capture service and return the service's answer unchanged. It never adds an address, a
+/// credential or a path; the service decides what is sent and where. The message leaves the
+/// extension only over a connection whose other end is signed as the capture service.
 ///
-/// Nothing is written to the socket until its listener has proved it is this Mac's Omnesis
-/// background service (`SafariCaptureServerTrust`).
-///
-/// When the service cannot be reached, or the listener is not the service, a status question is
-/// answered as unknown, never as "not paired", which would make the extension drop the pages it
-/// holds; a request is answered as a network failure, which keeps the page queued in Safari.
+/// When the service cannot be reached, or is not the service, a status question is answered as
+/// unknown, never as "not paired", which would make the extension drop the pages it holds; a request
+/// is answered as a network failure, which keeps the page queued in Safari.
 public enum SafariCaptureForwarder {
     public typealias Exchange = (Data) throws -> Data
 
     public static func forward(_ message: Any?) -> [String: Any] {
-        forward(message) { request in
-            try verifiedExchange(at: SafariCaptureLink.socketURL(), server: SafariCaptureServerTrust.backgroundService())(request)
-        }
-    }
-
-    /// One exchange with the listener at `path`, sent only once it runs `server`'s code.
-    public static func verifiedExchange(at path: URL, server: SafariCaptureServerTrust.Identity) -> Exchange {
-        { request in
-            try SafariCaptureLink.exchange(request, at: path) { fd in
-                try SafariCaptureServerTrust.verify(socket: fd, is: server)
-            }
-        }
+        forward(message) { request in try SafariCaptureClient.live().exchange(request) }
     }
 
     public static func forward(_ message: Any?, exchange: Exchange) -> [String: Any] {

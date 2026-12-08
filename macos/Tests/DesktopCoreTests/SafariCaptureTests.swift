@@ -210,151 +210,140 @@ final class SafariCaptureTests: XCTestCase {
         }
     }
 
-    // MARK: - Socket
+    // MARK: - Channel
 
-    private func socketPath() -> URL {
-        URL(fileURLWithPath: "/tmp/oc-\(UUID().uuidString.prefix(8)).sock")
-    }
-
-    func testTheSocketDeliversAnAuthorizedPeersPageAndRefusesAnyOtherSender() async throws {
-        let library = Library(online: true)
-        let capture = service(library)
-        _ = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()])), from: .application)
-        let path = socketPath()
-        let peer = PeerSwitch()
-        let server = try SafariCaptureServer(path: path, authorize: { _ in peer.current }) { request, peer in
-            await capture.handle(request, from: peer)
-        }
-        defer { server.stop() }
-
-        let exchange: SafariCaptureForwarder.Exchange = { try SafariCaptureLink.exchange($0, at: path, timeout: .seconds(5)) }
-        let message = try SafariCaptureLink.encode(page())
-        let send: @Sendable () -> Data = {
-            let reply = SafariCaptureForwarder.forward(try? SafariCaptureLink.decode(message), exchange: exchange)
-            return (try? SafariCaptureLink.encode(reply)) ?? Data()
-        }
-        peer.current = nil
-        let refused = try SafariCaptureLink.decode(await Task.detached(operation: send).value)
-        XCTAssertEqual(refused["reason"] as? String, "refused")
-        XCTAssertTrue(library.requests.isEmpty)
-
-        peer.current = .safariExtension
-        let delivered = try SafariCaptureLink.decode(await Task.detached(operation: send).value)
-        XCTAssertEqual(delivered["status"] as? Int, 200)
-        XCTAssertEqual(library.requests.count, 1)
-
-        var info = stat()
-        XCTAssertEqual(lstat(path.path, &info), 0)
-        XCTAssertEqual(info.st_mode & 0o777, 0o600)
-    }
-
-    func testThisTestProcessIsNotATrustedPeer() async throws {
-        let library = Library(online: true)
-        let capture = service(library)
-        let path = socketPath()
-        let server = try SafariCaptureServer(path: path, authorize: SafariCaptureServer.productionPeer) { request, peer in
-            await capture.handle(request, from: peer)
-        }
-        defer { server.stop() }
-        let request = try SafariCaptureLink.request(.store, fields: ["credential": credential()])
-        let reply = try SafariCaptureLink.decode(await Task.detached { try SafariCaptureLink.exchange(request, at: path, timeout: .seconds(5)) }.value)
-        XCTAssertEqual(reply["reason"] as? String, "refused")
-        let status = await capture.handle(["v": 1, "op": "status"], from: .application)
-        XCTAssertTrue(status["credential"] is NSNull, "an unsigned sender stored nothing")
-    }
-
-    // MARK: - Server trust
-
-    /// The code this test process runs and its executable, as the extension would name its server.
-    private func thisProcess() throws -> SafariCaptureServerTrust.Identity {
+    /// This test process's own designated requirement: what an in-process listener's code meets.
+    private func ownRequirement() throws -> String {
         var own: SecCode?
         var staticCode: SecStaticCode?
         var requirement: SecRequirement?
         var text: CFString?
-        var information: CFDictionary?
         XCTAssertEqual(SecCodeCopySelf([], &own), errSecSuccess)
         XCTAssertEqual(SecCodeCopyStaticCode(try XCTUnwrap(own), [], &staticCode), errSecSuccess)
-        let code = try XCTUnwrap(staticCode)
-        XCTAssertEqual(SecCodeCopyDesignatedRequirement(code, [], &requirement), errSecSuccess)
+        XCTAssertEqual(SecCodeCopyDesignatedRequirement(try XCTUnwrap(staticCode), [], &requirement), errSecSuccess)
         XCTAssertEqual(SecRequirementCopyString(try XCTUnwrap(requirement), [], &text), errSecSuccess)
-        XCTAssertEqual(SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &information), errSecSuccess)
-        let executable = try XCTUnwrap((information as? [String: Any])?[kSecCodeInfoMainExecutable as String] as? URL)
-        return SafariCaptureServerTrust.Identity(requirement: try XCTUnwrap(text) as String, executable: executable)
+        return try XCTUnwrap(text) as String
     }
 
-    private func listen(at path: URL, library: Library, handled: Counter) async throws -> SafariCaptureServer {
+    /// A capture service on an anonymous XPC listener, the way the agent serves its Mach name.
+    private final class Served {
+        let listener = NSXPCListener.anonymous()
+        let delegate: SafariCaptureListener
+        let handled: Counter
+
+        init(
+            _ capture: SafariCaptureService,
+            identify: @escaping SafariCaptureListener.Identify,
+            bind: @escaping SafariCaptureListener.Bind = { _ in nil }
+        ) {
+            let handled = Counter()
+            self.handled = handled
+            delegate = SafariCaptureListener(identify: identify, bind: bind) { request, peer in
+                handled.increment()
+                return await capture.handle(request, from: peer)
+            }
+            listener.delegate = delegate
+            listener.resume()
+        }
+
+        func client(requiring requirement: String) -> SafariCaptureClient {
+            let endpoint = listener.endpoint
+            return SafariCaptureClient(serviceRequirement: requirement) { NSXPCConnection(listenerEndpoint: endpoint) }
+        }
+
+        deinit { listener.invalidate() }
+    }
+
+    private func stored(_ library: Library) async throws -> SafariCaptureService {
         let capture = service(library)
-        _ = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()])), from: .application)
-        return try SafariCaptureServer(path: path, authorize: { _ in .safariExtension }) { request, peer in
-            handled.increment()
-            return await capture.handle(request, from: peer)
+        let store = try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()]))
+        _ = await capture.handle(store, from: .application)
+        return capture
+    }
+
+    private func send(_ message: [String: Any], with client: SafariCaptureClient) async throws -> [String: Any] {
+        let encoded = try SafariCaptureLink.encode(message)
+        return await Task.detached {
+            SafariCaptureForwarder.forward(try? SafariCaptureLink.decode(encoded)) { try client.exchange($0, timeout: .seconds(5)) }
+        }.value
+    }
+
+    func testTheServiceIsNamedUnderTheAppGroupAndEachComponentByItsTeamSignature() {
+        let name = SafariCaptureLink.serviceName(team: "ABCDE12345")
+        XCTAssertEqual(name, "ABCDE12345.dev.omnesis.desktop.capture")
+        // The App Sandbox lets the extension look up only names under its group and a period.
+        XCTAssertTrue(name.hasPrefix(SafariCaptureLink.groupIdentifier(team: "ABCDE12345") + "."))
+        XCTAssertEqual(
+            SafariCaptureTrust.requirement(.service, team: "ABCDE12345"),
+            #"anchor apple generic and identifier "dev.omnesis.desktop.capture" and certificate leaf[subject.OU] = "ABCDE12345""#
+        )
+        XCTAssertThrowsError(try SafariCaptureClient.live(team: nil))
+        XCTAssertThrowsError(try SafariCaptureClient.live(team: "not a team"))
+        let identifiers = SafariCaptureTrust.Component.allCases.map(\.rawValue)
+        XCTAssertEqual(Set(identifiers).count, identifiers.count, "no two components share a signature")
+        for peer: SafariCapturePeer in [.safariExtension, .application, .backgroundHelper] {
+            XCTAssertFalse(SafariCaptureListener.requirement(for: peer, team: "ABCDE12345").contains("dev.omnesis.desktop.capture\""))
         }
     }
 
-    func testTheExtensionExpectsTheHelperOfTheAppItRunsInside() throws {
-        let appex = URL(fileURLWithPath: "/Applications/Omnesis.app/Contents/PlugIns/OmnesisSafariExtension.appex", isDirectory: true)
-        let identity = try SafariCaptureServerTrust.backgroundService(extensionBundle: appex, team: "ABCDE12345")
-        XCTAssertEqual(
-            identity.executable.path,
-            "/Applications/Omnesis.app/Contents/Library/LoginItems/OmnesisBackground.app/Contents/MacOS/OmnesisBackground"
-        )
-        XCTAssertEqual(
-            identity.requirement,
-            #"anchor apple generic and identifier "dev.omnesis.desktop.background" and certificate leaf[subject.OU] = "ABCDE12345""#
-        )
-        XCTAssertThrowsError(try SafariCaptureServerTrust.backgroundService(extensionBundle: appex, team: nil))
-        XCTAssertThrowsError(try SafariCaptureServerTrust.backgroundService(extensionBundle: appex, team: "not a team"))
-        for elsewhere in ["/tmp/OmnesisSafariExtension.appex", "/Applications/Omnesis.app", "/Applications/Omnesis.app/Contents/MacOS/Omnesis"] {
-            XCTAssertThrowsError(try SafariCaptureServerTrust.backgroundService(extensionBundle: URL(fileURLWithPath: elsewhere), team: "ABCDE12345"))
-        }
-    }
-
-    func testAListenerThatIsNotTheBackgroundServiceIsSentNothingAndThePageStaysQueued() async throws {
+    func testAPageReachesTheServiceOnlyOverAConnectionToTheCodeTheClientRequires() async throws {
         let library = Library(online: true)
-        let handled = Counter()
-        let path = socketPath()
-        // Whatever listens here accepts every sender: only the extension's own check can refuse it.
-        let server = try await listen(at: path, library: library, handled: handled)
-        defer { server.stop() }
-        let appex = URL(fileURLWithPath: "/Applications/Omnesis.app/Contents/PlugIns/OmnesisSafariExtension.appex", isDirectory: true)
-        let helper = try SafariCaptureServerTrust.backgroundService(extensionBundle: appex, team: "ABCDE12345")
-        let exchange = SafariCaptureForwarder.verifiedExchange(at: path, server: helper)
-        let message = try SafariCaptureLink.encode(page())
+        let served = Served(try await stored(library)) { _ in .safariExtension }
 
-        let reply = await Task.detached { SafariCaptureForwarder.forward(try? SafariCaptureLink.decode(message), exchange: exchange) }.value
-        XCTAssertEqual(reply["reason"] as? String, "network", "the page stays queued in Safari")
-        let status = await Task.detached { SafariCaptureForwarder.forward(["type": "status"], exchange: exchange) }.value
-        XCTAssertEqual(status["reason"] as? String, "unavailable", "never read as unpaired")
-        XCTAssertEqual(handled.value, 0, "the listener received no request")
+        let impostor = served.client(requiring: SafariCaptureTrust.requirement(.service, team: "ABCDE12345"))
+        let refused = try await send(page(), with: impostor)
+        XCTAssertEqual(refused["reason"] as? String, "network", "the page stays queued in Safari")
+        let unknown = try await send(["type": "status"], with: impostor)
+        XCTAssertEqual(unknown["reason"] as? String, "unavailable", "never read as unpaired")
+        XCTAssertEqual(served.handled.value, 0, "no request left the client")
+        XCTAssertTrue(library.requests.isEmpty)
+
+        let delivered = try await send(page(), with: served.client(requiring: try ownRequirement()))
+        XCTAssertEqual(delivered["status"] as? Int, 200)
+        XCTAssertEqual(served.handled.value, 1)
+        XCTAssertEqual(library.requests.count, 1)
+    }
+
+    func testTheServiceRefusesAProcessThatIsNotSignedAsAnOmnesisComponent() async throws {
+        let library = Library(online: true)
+        let served = Served(try await stored(library)) { SafariCaptureListener.production(team: "ABCDE12345", pid: $0.processIdentifier) }
+        XCTAssertNil(SafariCaptureListener.production(team: "ABCDE12345", pid: getpid()))
+        let reply = try await send(page(), with: served.client(requiring: try ownRequirement()))
+        XCTAssertEqual(reply["reason"] as? String, "network")
+        XCTAssertEqual(served.handled.value, 0)
         XCTAssertTrue(library.requests.isEmpty)
     }
 
-    func testTheServerCheckAcceptsOnlyTheCodeAndExecutableItNames() async throws {
+    func testAnAcceptedConnectionCarriesOnlyMessagesFromTheKindItWasAcceptedAs() async throws {
         let library = Library(online: true)
-        let handled = Counter()
-        let path = socketPath()
-        // The listener runs in this test process, so this process's own signature is the code to name.
-        let server = try await listen(at: path, library: library, handled: handled)
-        defer { server.stop() }
-        let own = try thisProcess()
-        let message = try SafariCaptureLink.encode(page())
-        let send: @Sendable (SafariCaptureServerTrust.Identity) async -> [String: Any] = { identity in
-            let exchange = SafariCaptureForwarder.verifiedExchange(at: path, server: identity)
-            return await Task.detached { SafariCaptureForwarder.forward(try? SafariCaptureLink.decode(message), exchange: exchange) }.value
+        // Accepted as the extension, but bound to a signature this process does not have.
+        let served = Served(try await stored(library), identify: { _ in .safariExtension }) {
+            SafariCaptureListener.requirement(for: $0, team: "ABCDE12345")
         }
+        let reply = try await send(page(), with: served.client(requiring: try ownRequirement()))
+        XCTAssertEqual(reply["reason"] as? String, "network")
+        XCTAssertEqual(served.handled.value, 0)
+        XCTAssertTrue(library.requests.isEmpty)
+    }
 
-        let elsewhere = URL(fileURLWithPath: "/usr/bin/true")
-        let wrongPlace = await send(SafariCaptureServerTrust.Identity(requirement: own.requirement, executable: elsewhere))
-        XCTAssertEqual(wrongPlace["reason"] as? String, "network")
-        let helperRequirement = #"identifier "dev.omnesis.desktop.background""#
-        let wrongCode = await send(SafariCaptureServerTrust.Identity(requirement: helperRequirement, executable: own.executable))
-        XCTAssertEqual(wrongCode["reason"] as? String, "network")
-        XCTAssertEqual(handled.value, 0)
+    func testOperationsAreRefusedToEveryComponentThatMayNotSendThem() async throws {
+        let capture = try await stored(Library(online: true))
+        let native = try SafariCaptureLink.decode(SafariCaptureLink.request(.native, fields: ["message": page()]))
+        let helperPage = await capture.handle(native, from: .backgroundHelper)
+        XCTAssertEqual(helperPage["reason"] as? String, "refused")
+        for operation: SafariCaptureLink.Operation in [.status, .store, .clear, .repin] {
+            let reply = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(operation)), from: .backgroundHelper)
+            XCTAssertEqual(reply["reason"] as? String, "refused", operation.rawValue)
+        }
+        let fromExtension = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.forget)), from: .safariExtension)
+        XCTAssertEqual(fromExtension["reason"] as? String, "refused")
+        let held = await capture.handle(["v": 1, "op": "status"], from: .application)
+        XCTAssertNotNil(held["credential"] as? [String: Any], "nothing above dropped the credential")
 
-        let delivered = await send(own)
-        XCTAssertEqual(delivered["status"] as? Int, 200)
-        XCTAssertEqual(handled.value, 1)
-        XCTAssertEqual(library.requests.count, 1)
+        let forgotten = await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.forget)), from: .backgroundHelper)
+        XCTAssertEqual(forgotten["ok"] as? Bool, true)
+        let after = await capture.handle(["v": 1, "op": "status"], from: .application)
+        XCTAssertTrue(after["credential"] is NSNull)
     }
 
     // MARK: - Certificate renewal
@@ -431,23 +420,6 @@ final class SafariCaptureTests: XCTestCase {
         XCTAssertNotNil(stored["credential"] as? [String: Any])
         let refused = await keyPinned.handle(try repin(renewal), from: .application)
         XCTAssertEqual(refused["reason"] as? String, "refused")
-    }
-
-    func testTheServiceLeavesAnythingButItsOwnSocketAlone() throws {
-        let path = socketPath()
-        FileManager.default.createFile(atPath: path.path, contents: Data("not a socket".utf8))
-        defer { try? FileManager.default.removeItem(at: path) }
-        XCTAssertThrowsError(try SafariCaptureServer(path: path, authorize: { _ in nil }) { _, _ in [:] })
-        XCTAssertEqual(try String(contentsOf: path, encoding: .utf8), "not a socket")
-    }
-}
-
-private final class PeerSwitch: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: SafariCapturePeer?
-    var current: SafariCapturePeer? {
-        get { lock.lock(); defer { lock.unlock() }; return value }
-        set { lock.lock(); value = newValue; lock.unlock() }
     }
 }
 
