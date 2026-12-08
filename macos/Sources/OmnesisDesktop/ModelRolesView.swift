@@ -35,6 +35,11 @@ struct DesktopModelCapabilityPage: View {
         )
     }
 
+    /// A private model is on its way for this work; the owner can still choose another or turn it off.
+    private var settingUp: Bool {
+        model.setupLine(for: role)?.setup.settingUp == true
+    }
+
     var body: some View {
         let presentation = capability.map(DesktopAIRolePresentation.presentation(for:))
             ?? .init(title: "AI model", detail: "", symbol: "sparkles")
@@ -49,7 +54,7 @@ struct DesktopModelCapabilityPage: View {
             if let notice { DesktopInlineNotice(tone: .success, text: notice) }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
             DesktopSection(title: "Choose a model", footnote: footnote) {
-                if groups.isEmpty, model.overview?.assignmentDisplays[role]?.configured != true {
+                if groups.isEmpty, model.overview?.assignmentDisplays[role]?.configured != true, !settingUp {
                     Text(services.isEmpty
                         ? "No model can do this yet, and no service Omnesis offers can."
                         : "No model can do this yet. Connect a service below and its models appear here.")
@@ -58,7 +63,7 @@ struct DesktopModelCapabilityPage: View {
                         .accessibilityIdentifier("model-choices-empty-" + role)
                 }
                 ForEach(groups) { group in serviceGroup(group) }
-                if !groups.isEmpty || model.overview?.assignmentDisplays[role]?.configured == true {
+                if !groups.isEmpty || model.overview?.assignmentDisplays[role]?.configured == true || settingUp {
                     DesktopRowGroup { offRow }
                 }
             }
@@ -109,9 +114,20 @@ struct DesktopModelCapabilityPage: View {
                 icon: AnyView(DesktopProviderMark(brandId: display.providerId, size: 40, context: model.context))
             )
             .accessibilityIdentifier("model-current-" + role)
+        } else if let setup = model.setupLine(for: role), setup.setup.settingUp {
+            DesktopStatusCard(
+                kind: .working, title: setup.line,
+                message: "Omnesis is setting up \(setup.setup.name ?? "a private model") on your library’s computer "
+                    + "and uses it once it’s ready. Choose another model below, or turn this off."
+            )
+            .accessibilityIdentifier("model-current-" + role)
         } else {
-            DesktopStatusCard(kind: .off, title: "Not set up", message: "Choose a model below to turn this on.")
-                .accessibilityIdentifier("model-current-" + role)
+            DesktopStatusCard(
+                kind: .off, title: "Not set up",
+                message: [model.setupLine(for: role)?.line, "Choose a model below to turn this on."]
+                    .compactMap(\.self).joined(separator: " ")
+            )
+            .accessibilityIdentifier("model-current-" + role)
         }
     }
 
@@ -221,7 +237,7 @@ struct DesktopModelCapabilityPage: View {
     }
 
     private var offRow: some View {
-        let off = model.overview?.assignmentDisplays[role]?.configured != true
+        let off = model.overview?.assignmentDisplays[role]?.configured != true && !settingUp
         return DesktopListRow(
             title: "Don’t use a model for this",
             detail: role == "agent" ? "Search keeps working; Omnesis won’t write answers." : "This work is skipped.",

@@ -154,7 +154,10 @@ struct DesktopModelsView: View {
         DesktopSection(title: "What AI does in Omnesis") {
             DesktopTileGrid(minimum: 220) {
                 ForEach(DesktopAIRolePresentation.visible(overview)) { capability in
-                    DesktopAICapabilityCard(capability: capability, overview: overview, context: model.context) {
+                    DesktopAICapabilityCard(
+                        capability: capability, overview: overview, context: model.context,
+                        setup: model.setupLine(for: capability.role)
+                    ) {
                         route = .capability(capability.role)
                     }
                 }
@@ -233,6 +236,8 @@ struct DesktopAICapabilityCard: View {
     let capability: CapabilityMeta
     let overview: ModelsOverview
     var context: DesktopAPIContext?
+    /// The private model the library is setting up for this work on its own, while it is unassigned.
+    var setup: (setup: DesktopLocalModelSetup, line: String)?
     let action: () -> Void
     @State private var hovered = false
 
@@ -240,8 +245,9 @@ struct DesktopAICapabilityCard: View {
         let presentation = DesktopAIRolePresentation.presentation(for: capability)
         let display = overview.assignmentDisplays[capability.role]
         let configured = display?.configured == true
-        let status: (DesktopStatusKind, String) = !configured ? (.off, "Not set up")
-            : display?.available == true ? (.ready, "Ready") : (.attention, "Not responding")
+        let status: (DesktopStatusKind, String) = configured
+            ? (display?.available == true ? (.ready, "Ready") : (.attention, "Not responding"))
+            : setup?.setup.settingUp == true ? (.working, "Setting up") : (.off, "Not set up")
         Button(action: action) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 HStack(alignment: .top) {
@@ -264,6 +270,10 @@ struct DesktopAICapabilityCard: View {
                             .font(DesktopDesignTokens.Typography.metadata.weight(.medium)).lineLimit(1)
                         Text(DesktopAIProviderCatalog.plainProviderName(display.providerLabel))
                             .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                    } else if let setup {
+                        Text(setup.line).font(DesktopDesignTokens.Typography.metadata)
+                            .foregroundStyle(DesktopTheme.secondary).lineLimit(2)
+                            .accessibilityIdentifier("model-setup-" + capability.role)
                     } else {
                         Text("Choose a model").font(DesktopDesignTokens.Typography.metadata.weight(.medium))
                             .foregroundStyle(DesktopTheme.accent)
