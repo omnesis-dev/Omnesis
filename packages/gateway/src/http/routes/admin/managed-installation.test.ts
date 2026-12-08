@@ -14,7 +14,11 @@ import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
 import { createServer } from "../../../server.js";
 import { ConfigStore } from "../../../config-store.js";
-import { createDevice, getDevice } from "../../../data/repositories/DeviceRepository.js";
+import {
+  createDevice,
+  getDevice,
+  revokeDevice,
+} from "../../../data/repositories/DeviceRepository.js";
 import { createToken, listTokens } from "../../../data/repositories/TokenRepository.js";
 import { ManagedInstallationService } from "../../services/ManagedInstallationService.js";
 import type Database from "better-sqlite3";
@@ -50,7 +54,9 @@ function declare(owns: ManagedInstallation["owns"], managerId?: string) {
 }
 
 function relay() {
-  const status = vi.fn(async () => ({}) as never);
+  const status = vi.fn(
+    async () => ({ config: { termsAccepted: false, invitationRequired: true } }) as never,
+  );
   return {
     status,
     configure: vi.fn(async () => ({}) as never),
@@ -159,6 +165,16 @@ describe("a managed installation", () => {
     expect(getDevice(db, phone.id)?.revokedAt).not.toBeNull();
   });
 
+  test("lets an owned device that is already revoked be forgotten", async () => {
+    const { call, collector } = await setup();
+    declare([{ kind: "device", id: collector.id }]);
+    revokeDevice(db, collector.id);
+    expect(
+      (await call(`/admin/devices/${collector.id}?forget=true`, { method: "DELETE" })).status,
+    ).toBe(200);
+    expect(getDevice(db, collector.id)).toBeNull();
+  });
+
   test("lets an owned device leave on its own", async () => {
     const { call, app } = await setup();
     declare([{ kind: "device", id: app.id }]);
@@ -178,6 +194,41 @@ describe("a managed installation", () => {
     createToken(db, phone.id, [SCOPE_READ]);
     const phoneToken = listTokens(db, phone.id)[0]!;
     expect((await call(`/admin/tokens/${phoneToken.id}`, { method: "DELETE" })).status).toBe(200);
+  });
+
+  test("lets the relay's route settings be saved again unchanged, and refuses a change", async () => {
+    const { call, management } = await setup();
+    declare([{ kind: "account-link" }]);
+    management.status.mockResolvedValue({
+      config: {
+        relayUrl: "https://relay.example.org",
+        publicOrigin: "https://g-example.relay.example.org",
+        acmeDirectoryUrl: "https://acme.example.org/directory",
+        termsAccepted: true,
+        invitationRequired: false,
+      },
+    } as never);
+    const unchanged = await call("/admin/cloud-relay/configure", {
+      method: "POST",
+      body: {
+        relayUrl: "https://relay.example.org/",
+        publicOrigin: "https://g-example.relay.example.org",
+        acmeDirectoryUrl: "https://acme.example.org/directory",
+        termsAccepted: true,
+      },
+    });
+    expect(unchanged.status).toBe(200);
+    expect(management.configure).toHaveBeenCalledTimes(1);
+    await expectRefused(
+      await call("/admin/cloud-relay/configure", {
+        method: "POST",
+        body: {
+          relayUrl: "https://relay.example.org",
+          publicOrigin: "https://custom.example.org",
+        },
+      }),
+    );
+    expect(management.configure).toHaveBeenCalledTimes(1);
   });
 
   test("refuses unlinking the account, starting over and turning the relay off", async () => {
@@ -227,6 +278,33 @@ describe("a managed installation", () => {
       body: { releaseCheck: false },
     });
     expect(allowed.status).toBe(200);
+  });
+
+  test("reports a refused config write from the store as a failed write, never a throw", async () => {
+    const { configStore } = await setup();
+    declare([{ kind: "config", key: "gateway.memoryLimitMb" }]);
+    // Internal callers (source settings sync, model setup) only read the result.
+    const result = await configStore.patch({ gateway: { memoryLimitMb: 2048 } });
+    expect(result).toMatchObject({
+      ok: false,
+      managed: { code: "MANAGED_SETTING", by: BY, message: REFUSAL },
+    });
+    expect(configStore.check((current) => ({ ...current, releaseCheck: false })).ok).toBe(true);
+    expect(configStore.get().gateway?.memoryLimitMb).toBeUndefined();
+  });
+
+  test("refuses choosing who the owner is when config.self is fixed, and elects nobody", async () => {
+    const { call } = await setup();
+    declare([{ kind: "config", key: "self" }]);
+    db.prepare(
+      `INSERT INTO people (id, canonical_name, source, is_self, first_seen, last_seen, created_at, updated_at)
+       VALUES ('maya', 'Self candidate', 'test', FALSE, '2026-01-01', '2026-01-01', '2026-01-01', '2026-01-01')`,
+    ).run();
+    await expectRefused(await call("/admin/self", { method: "PUT", body: { personId: "maya" } }));
+    expect(db.prepare("SELECT id FROM people WHERE is_self = TRUE").all()).toEqual([]);
+    expect(
+      (await call("/admin/self", { method: "PUT", body: { email: "not-an-address" } })).status,
+    ).toBe(400);
   });
 
   test("does not command an owned device to update itself", async () => {

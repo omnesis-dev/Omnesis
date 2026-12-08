@@ -10,7 +10,10 @@ import { SCOPE_ADMIN, SCOPE_READ, type Scope } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
 import { electSelf, type SelfChoice } from "../../../domain/SelfIdentity.js";
 import { HttpError, errorResponse } from "../../errors.js";
+import { SelfIdentityService } from "../../services/SelfIdentityService.js";
+import { TaskExecutionError } from "../../../scheduler/types.js";
 import { mountSelfRoutes } from "./self.js";
+import type { ConfigMutationResult } from "../../../config-store.js";
 import type { OmnesisConfig } from "@omnesis/config";
 import type Database from "better-sqlite3";
 import type { AdminRoutesDeps } from "./internals.js";
@@ -22,7 +25,10 @@ let tmpDir: string;
 let db: Db;
 let config: OmnesisConfig;
 
-function buildApp(scopes: Scope[] = [SCOPE_ADMIN]): Hono<AppEnv> {
+function buildApp(
+  scopes: Scope[] = [SCOPE_ADMIN],
+  overrides: { check?: () => ConfigMutationResult; electSelf?: () => Promise<never> } = {},
+): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.onError((error, c) => {
     if (error instanceof HttpError) return errorResponse(c, error);
@@ -32,17 +38,28 @@ function buildApp(scopes: Scope[] = [SCOPE_ADMIN]): Hono<AppEnv> {
     c.set("auth", { authMethod: "bearer", deviceId: null, tokenId: null, scopes });
     await next();
   });
-  const deps = {
+  const accept = (transform: (current: OmnesisConfig) => OmnesisConfig): ConfigMutationResult => ({
+    ok: true,
+    version: 1,
+    config: transform(config),
+    changedPaths: ["/self"],
+  });
+  const selfIdentity = new SelfIdentityService({
     db,
-    getConfig: () => config,
-    updateConfig: async (transform: (current: OmnesisConfig) => OmnesisConfig) => {
-      config = transform(config);
-      return { ok: true, version: 2, config, changedPaths: ["/self"] };
-    },
     // The real writer runs this op on the writer worker against the same database.
-    writeGate: { electSelf: async (choice: SelfChoice) => electSelf(db, choice) },
-  } as unknown as AdminRoutesDeps;
-  mountSelfRoutes(app, deps);
+    writeGate: {
+      electSelf: overrides.electSelf ?? (async (choice: SelfChoice) => electSelf(db, choice)),
+    },
+    config: {
+      get: () => config,
+      check: (transform) => overrides.check?.() ?? accept(transform),
+      update: async (transform) => {
+        config = transform(config);
+        return { ok: true, version: 2, config, changedPaths: ["/self"] };
+      },
+    },
+  });
+  mountSelfRoutes(app, { selfIdentity } as unknown as AdminRoutesDeps);
   return app;
 }
 
@@ -105,5 +122,41 @@ describe("PUT /admin/self", () => {
 
   test("only an admin may say who the owner is", async () => {
     expect((await put(buildApp([SCOPE_READ]), { personId: "maya" })).status).toBe(403);
+  });
+
+  test("a config change that would be refused leaves the database as it was", async () => {
+    const managed = {
+      ok: false as const,
+      errors: [{ path: "", message: "Managed by the example app — change it there." }],
+      managed: {
+        code: "MANAGED_SETTING" as const,
+        by: "the example app",
+        message: "Managed by the example app — change it there.",
+      },
+    };
+    const res = await put(buildApp([SCOPE_ADMIN], { check: () => managed }), { personId: "maya" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "MANAGED_SETTING" });
+    const invalid = await put(
+      buildApp([SCOPE_ADMIN], {
+        check: () => ({ ok: false, errors: [{ path: "/self", message: "Invalid" }] }),
+      }),
+      { email: "maya@example.com" },
+    );
+    expect(invalid.status).toBe(400);
+    expect(db.prepare("SELECT id FROM people WHERE is_self = TRUE").all()).toEqual([]);
+    expect(config.self).toEqual({ emails: ["old@example.com"], phones: [] });
+  });
+
+  test("a choice the writer finds names nothing is a 404, not a server error", async () => {
+    const gone = new Error("No such person");
+    gone.name = "SelfChoiceError";
+    Object.defineProperty(gone, "code", { value: "not-found", enumerable: true });
+    const app = buildApp([SCOPE_ADMIN], {
+      electSelf: () => Promise.reject(new TaskExecutionError("people.electSelf", gone)),
+    });
+    const res = await put(app, { personId: "maya" });
+    expect(res.status).toBe(404);
+    expect(config.self).toEqual({ emails: ["old@example.com"], phones: [] });
   });
 });

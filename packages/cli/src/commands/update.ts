@@ -2008,7 +2008,7 @@ export async function runWithUpdateLock<T>(
   } = {},
 ): Promise<T> {
   // An installation another program manages is updated by that program.
-  refuseManagedRuntime(configDir, "runtime.update");
+  refuseManagedRuntime(configDir, "runtime.update", { preview: dryRun });
   if (dryRun) return action(undefined, { waitedMs: 0 });
   const handedOffId = env[UPDATE_LOCK_ENV]?.trim();
   if (opts.continuation && !handedOffId) {

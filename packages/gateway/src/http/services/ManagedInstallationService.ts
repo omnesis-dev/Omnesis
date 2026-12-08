@@ -59,7 +59,14 @@ export class ManagedInstallationService {
     throw new ManagedSettingError(refusal.message, refusal.by, refusal.managerId);
   }
 
-  /** The config-store guard: a write that changes a fixed value is refused. */
-  readonly configGuard = (before: unknown, after: unknown): void =>
-    this.assert({ action: "config.write", before, after });
+  /**
+   * The config-store guard: a write that changes a fixed value is refused. It returns the
+   * refusal rather than throwing, so the store reports it as a failed write to every caller,
+   * including the internal ones that are not answering a request.
+   */
+  readonly configGuard = (before: unknown, after: unknown): ManagedRefusal | undefined => {
+    const refusal = this.refusal({ action: "config.write", before, after });
+    if (refusal) log.info(`Refused config.write: managed by ${refusal.by}`);
+    return refusal;
+  };
 }

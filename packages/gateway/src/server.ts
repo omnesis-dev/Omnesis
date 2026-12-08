@@ -118,7 +118,7 @@ import {
   seedOmnesisRecordingsSourceMeta,
 } from "./sources/omnesis-recordings/index.js";
 import { mountOcrRoutes } from "./http/routes/ocr.js";
-import { ForbiddenError, HttpError, errorResponse } from "./http/errors.js";
+import { ForbiddenError, HttpError, configChangeRefused, errorResponse } from "./http/errors.js";
 import { credentialedCorsOrigins, portalSessionMayAct } from "./http/session-origin.js";
 import { requestIdMiddleware } from "./http/middleware/request-id.js";
 import { requestContextMiddleware } from "./http/middleware/request-context.js";
@@ -154,6 +154,7 @@ import { mountPortalRoutes } from "./http/routes/portal.js";
 import { mountPortalHandoffRoutes } from "./http/routes/portal-handoff.js";
 import { devicePathObservation } from "./http/device-path-observation.js";
 import { mountAdminRoutes } from "./http/routes/admin.js";
+import { SelfIdentityService } from "./http/services/SelfIdentityService.js";
 import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { mountDirectCandidateRoutes } from "./http/routes/direct-candidates.js";
 import { mountDeviceEnrollmentRoutes } from "./http/routes/device-enrollment.js";
@@ -1539,6 +1540,7 @@ export function createServer(
     if (!res.ok) {
       const message = res.errors.map((e) => `${e.path} ${e.message}`).join("; ");
       log.warn(`Config file sync for ${id} rejected: ${message}`);
+      if (required && res.managed) throw configChangeRefused(res);
       if (required) throw new Error(`Config file sync for ${id} rejected: ${message}`);
     }
   }
@@ -2031,16 +2033,26 @@ export function createServer(
 
   // Admin block (metrics, devices, tokens, sources core, sync/status,
   // sources/auth, /oauth/callback, /devices/pair).
+  const configStore = opts?.configStore;
   mountAdminRoutes(app, {
     managedInstallation,
     db,
     writeGate: w,
+    selfIdentity: new SelfIdentityService({
+      db,
+      writeGate: w,
+      ...(configStore
+        ? {
+            config: {
+              get: () => configStore.get(),
+              check: (transform) => configStore.check(transform),
+              update: (transform) => configStore.update(transform),
+            },
+          }
+        : {}),
+    }),
     accessService,
     sourceUrlRecanonicalization,
-    getConfig: opts?.configStore ? () => opts.configStore!.get() : undefined,
-    updateConfig: opts?.configStore
-      ? (transform) => opts.configStore!.update(transform)
-      : undefined,
     pushPlan: opts?.pushPlan,
     statusCache,
     sourceService,

@@ -753,3 +753,10 @@ export const importHistoryBody = z.object({
   values: z.record(z.string(), z.string()).default({}),
 });
 export type ImportHistoryBody = z.infer<typeof importHistoryBody>;
+
+/** `PUT /admin/self`: exactly one of a person, an address or a number. */
+export const selfChoiceBody = z.union([
+  z.object({ personId: z.string().min(1) }).strict(),
+  z.object({ email: z.string().min(1) }).strict(),
+  z.object({ phone: z.string().min(1) }).strict(),
+]);

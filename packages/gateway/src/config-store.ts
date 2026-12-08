@@ -10,6 +10,7 @@ import {
   newerSettingsPath,
   restoreNewerSettings,
   speechToSpeechAssignment,
+  type ManagedRefusal,
 } from "@omnesis/core";
 import {
   applyMergePatch,
@@ -97,6 +98,8 @@ export interface ConfigMutationOk {
 export interface ConfigMutationErr {
   ok: false;
   errors: ConfigValidationError[];
+  /** Set when the change was refused because a program managing the installation fixed a value. */
+  managed?: ManagedRefusal;
 }
 
 export type ConfigMutationResult = ConfigMutationOk | ConfigMutationErr;
@@ -146,10 +149,11 @@ export interface ConfigStoreOptions {
    */
   release?: string;
   /**
-   * Checked before every change this store writes (never a hand edit of the file): throws to
-   * refuse a change, such as one to a value a managing program fixed.
+   * Checked before every change this store writes (never a hand edit of the file): returns a
+   * refusal to refuse the change, such as one to a value a managing program fixed. The refusal
+   * is reported as a failed mutation, like a validation error, so no caller has to catch it.
    */
-  guard?: (before: OmnesisConfig, after: OmnesisConfig) => void;
+  guard?: (before: OmnesisConfig, after: OmnesisConfig) => ManagedRefusal | undefined;
 }
 
 /**
@@ -370,7 +374,27 @@ export class ConfigStore {
     }
   }
 
-  private async validateAndCommit(candidate: unknown): Promise<ConfigMutationResult> {
+  /**
+   * Whether `transform` applied to the current config would be accepted — validation and the
+   * guard — without writing anything. For a caller that must know a config change will go
+   * through before it commits a side effect elsewhere that the change records.
+   */
+  check(transform: (current: OmnesisConfig) => unknown): ConfigMutationResult {
+    const evaluated = this.evaluate(transform(this.current));
+    if (!evaluated.ok) return evaluated;
+    return {
+      ok: true,
+      version: this.version,
+      config: evaluated.after,
+      changedPaths: evaluated.changedPaths,
+    };
+  }
+
+  private evaluate(
+    candidate: unknown,
+  ):
+    | ConfigMutationErr
+    | { ok: true; before: OmnesisConfig; after: OmnesisConfig; changedPaths: string[] } {
     const validation = validateConfig(
       preserveRecordingReview(
         candidate,
@@ -396,7 +420,17 @@ export class ConfigStore {
       };
     }
     const changedPaths = diffConfigPaths(before, after);
-    if (changedPaths.length > 0) this.guard?.(before, after);
+    const refusal = changedPaths.length > 0 ? this.guard?.(before, after) : undefined;
+    if (refusal) {
+      return { ok: false, errors: [{ path: "", message: refusal.message }], managed: refusal };
+    }
+    return { ok: true, before, after, changedPaths };
+  }
+
+  private async validateAndCommit(candidate: unknown): Promise<ConfigMutationResult> {
+    const evaluated = this.evaluate(candidate);
+    if (!evaluated.ok) return evaluated;
+    const { before, after, changedPaths } = evaluated;
     if (changedPaths.length === 0) {
       // No-op mutation — still bump version? No: keep semantics tight, only
       // bump on real changes.

@@ -14,18 +14,31 @@ import { CliError, EXIT_USER_ERROR } from "./utils.js";
 
 export type ManagedRuntimeAction = "runtime.update" | "runtime.service" | "runtime.uninstall";
 
-/** The refusal for `action` on the installation in `configDir`, or null when it may go ahead. */
+/**
+ * The refusal for `action` on the installation in `configDir`, or null when it may go ahead.
+ * With `preview`, the refusal says that no preview is available either, since the program that
+ * manages the installation decides its updates.
+ */
 export function managedRuntimeRefusal(
   configDir: string,
   action: ManagedRuntimeAction,
+  opts: { preview?: boolean } = {},
 ): CliError | null {
   const read = readManagedInstallation(configDir);
   if (read.state === "absent") return null;
   const refusal = managedRefusal(read.declaration, { action });
-  return refusal ? new CliError(refusal.message, EXIT_USER_ERROR) : null;
+  if (!refusal) return null;
+  const message = opts.preview
+    ? `${refusal.message} A preview is unavailable on a managed installation.`
+    : refusal.message;
+  return new CliError(message, EXIT_USER_ERROR);
 }
 
-export function refuseManagedRuntime(configDir: string, action: ManagedRuntimeAction): void {
-  const refusal = managedRuntimeRefusal(configDir, action);
+export function refuseManagedRuntime(
+  configDir: string,
+  action: ManagedRuntimeAction,
+  opts: { preview?: boolean } = {},
+): void {
+  const refusal = managedRuntimeRefusal(configDir, action, opts);
   if (refusal) throw refusal;
 }
