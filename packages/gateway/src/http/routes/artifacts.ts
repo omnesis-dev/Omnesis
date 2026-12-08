@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { bodyLimit } from "hono/body-limit";
 import { scope } from "../scope.js";
+import { requireStepUp } from "../step-up.js";
 import { validateJson, validateQuery } from "../validate.js";
 import {
   artifactCatalogQuery,
@@ -19,9 +21,13 @@ export interface ArtifactRoutesDeps {
   stillAuthorized(context: Context<AppEnv>): boolean;
 }
 export function mountArtifactRoutes(app: RouteApp, deps: ArtifactRoutesDeps): void {
+  // A readable export decrypts the whole library, so it asks for the owner's passkey whenever
+  // step-up applies (a request through the relay, or a device that joined on its own).
   app.post(
     "/admin/artifacts/:id/readable-download",
     scope.admin(),
+    bodyLimit({ maxSize: 1024 }),
+    requireStepUp(),
     validateJson(readableArtifactConsent),
     async (c) => {
       const parsed = artifactDownloadId.safeParse(c.req.param("id"));
