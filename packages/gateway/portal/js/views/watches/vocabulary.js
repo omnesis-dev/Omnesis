@@ -186,11 +186,6 @@ export function firingDeliveryStatusLabel(status) {
   return labels[status] ?? "Unknown";
 }
 
-export function subscriptionFiringHref(subscriptionId, firingId) {
-  return `/portal/watches/${encodeURIComponent(subscriptionId)}`
-    + `/firings/${encodeURIComponent(firingId)}`;
-}
-
 // --- Watches installed in the runtime ---
 //
 // A watch compiled from a request — asked for in conversation, or added from

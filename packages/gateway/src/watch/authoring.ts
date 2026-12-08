@@ -39,6 +39,7 @@ import {
 } from "@omnesis/watch";
 import { ANCHOR_UNMINTED_NOTE, holdUnarmed, isUnarmedNote } from "./health.js";
 import { wakesAnAgent, type WakeBindings, type WakeTarget } from "./anchors.js";
+import type { CompileObserver } from "./compile-live.js";
 import type { WatchCompileRequester } from "./compile-run.js";
 import type { InFlightRequests } from "./in-flight-requests.js";
 import type { StoredWatch, WatchDefinitionStore } from "./definitions.js";
@@ -69,6 +70,8 @@ export type CompileRequest = (input: {
   compileOnly?: boolean;
   /** Whether to compile without replaying the candidate first. */
   withoutBacktest?: boolean;
+  /** Told the compile's progress as it happens. */
+  observe?: CompileObserver;
 }) => Promise<
   | {
       status: "compiled";
@@ -347,6 +350,14 @@ export interface AuthorWatchRequest {
   readonly requestKey?: string;
   /** Identity reserved by a connection before its asynchronous compile starts. */
   readonly watchId?: string;
+  /**
+   * When the asker made the request, as an ISO time. A compile can take
+   * minutes, and the watch is dated by the request rather than by the moment
+   * its compile finished, so it reads the same while compiling and after.
+   */
+  readonly requestedAt?: string;
+  /** Told the compile's progress as it happens, for the owner's live view of it. */
+  readonly observeCompile?: CompileObserver;
 }
 
 export type AuthorWatchResult =
@@ -651,6 +662,7 @@ async function authorOneWatch(
     ...requesterOf(input.delivery),
     ...(input.conversationKey ? { conversationKey: input.conversationKey } : {}),
     ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
+    ...(input.observeCompile ? { observe: input.observeCompile } : {}),
   });
   if (result.status === "timed-out") return { status: "timed-out" };
   if (result.status === "no-model") return { status: "no-compiler" };
@@ -674,7 +686,7 @@ async function authorOneWatch(
     name: parsed.watch.name,
     status: "active",
     dsl: document,
-    addedAt: new Date().toISOString(),
+    addedAt: input.requestedAt ?? new Date().toISOString(),
     fromSeq,
     note: null,
     referenceDigest: null,

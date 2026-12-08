@@ -119,6 +119,7 @@ export const bundles = {
     tests: [
       "answer-boundary.e2e.test.ts",
       "approval-hook.e2e.test.ts",
+      "approval-hook-watches.e2e.test.ts",
       "notification-queue.e2e.test.ts",
       "push-transport-selection.e2e.test.ts",
       "relay-push.e2e.test.ts",

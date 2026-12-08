@@ -165,6 +165,9 @@ export class RelaySessions {
     const id = z.string().uuid().parse(gatewayId).toLowerCase();
     if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds <= 0 || ttlSeconds > 3600)
       throw new Error("Enrollment invitation lifetime must be between 1 and 3600 seconds");
+    // One clock read for both claims: the verifier refuses exp > iat + 3600, and two
+    // reads that straddle a second would stretch the lifetime by one second.
+    const now = Math.floor(Date.now() / 1000);
     return new SignJWT({
       purpose: "gateway-enrollment-v2",
       gatewayId: id,
@@ -173,8 +176,8 @@ export class RelaySessions {
       .setProtectedHeader({ alg: "HS256" })
       .setIssuer("omnesis-cloud-relay")
       .setAudience("omnesis-gateway-enrollment-v2")
-      .setIssuedAt()
-      .setExpirationTime(`${ttlSeconds}s`)
+      .setIssuedAt(now)
+      .setExpirationTime(now + ttlSeconds)
       .sign(this.secret);
   }
 

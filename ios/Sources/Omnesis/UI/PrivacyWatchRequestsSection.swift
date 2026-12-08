@@ -15,9 +15,11 @@ import SwiftUI
 // asked for, and it lives on the Watches tab along with everything else it does,
 // the record of what it may disclose included.
 
-/// The watch requests awaiting a decision. Nothing waiting is nothing to show:
+/// The watch requests awaiting a decision, and the watches whose agent asked
+/// to change what they do when they fire. Nothing waiting is nothing to show:
 /// the section is absent from the Activity feed unless a request is pending, a
 /// load is in flight, or a load failed and owes the operator an explanation.
+/// An instruction change is decided on its watch's page, which a row opens.
 @available(iOS 17.0, *)
 struct PrivacyWatchRequestsSection: View {
     @Environment(AppStore.self) private var store
@@ -26,6 +28,9 @@ struct PrivacyWatchRequestsSection: View {
 
     @State private var approvals: [PrivacySubscriptionApprovalSummary] = []
     @State private var totalCount = 0
+    /// Watches with an instruction change waiting. A gateway without them has
+    /// none, and a failed read keeps the last answer.
+    @State private var instructionChanges: [WatchRecord] = []
     @State private var paging = CursorPagingState()
     @State private var loading = true
     @State private var loadError: Error?
@@ -41,11 +46,13 @@ struct PrivacyWatchRequestsSection: View {
     #if DEBUG
     init(
         previewApprovals: [PrivacySubscriptionApprovalSummary] = [],
+        previewInstructionChanges: [WatchRecord] = [],
         previewLoading: Bool = false,
         previewLoadError: Error? = nil
     ) {
         self.refreshToken = 0
         self._approvals = State(initialValue: previewApprovals)
+        self._instructionChanges = State(initialValue: previewInstructionChanges)
         self._totalCount = State(initialValue: previewApprovals.count)
         self._loading = State(initialValue: previewLoading)
         self._loadError = State(initialValue: previewLoadError)
@@ -59,7 +66,7 @@ struct PrivacyWatchRequestsSection: View {
         // is conditional never runs while that condition is false — and here
         // the condition is what the task is loading.
         VStack(alignment: .leading, spacing: 0) {
-            if !approvals.isEmpty || loading || loadError != nil {
+            if !approvals.isEmpty || !instructionChanges.isEmpty || loading || loadError != nil {
                 section
             }
         }
@@ -74,14 +81,14 @@ struct PrivacyWatchRequestsSection: View {
     /// that nothing is waiting, which is exactly what the screen cannot say.
     private var countLabel: String? {
         guard !approvals.isEmpty || (loadError == nil && !loading) else { return nil }
-        return totalCount.formatted()
+        return (totalCount + instructionChanges.count).formatted()
     }
 
     private var section: some View {
         FlatSection("Watch requests", trailing: countLabel) {
-            if loading, approvals.isEmpty {
+            if loading, approvals.isEmpty, instructionChanges.isEmpty {
                 PrivacyLoadingRow(label: "Loading watch requests…")
-            } else if let loadError, approvals.isEmpty {
+            } else if let loadError, approvals.isEmpty, instructionChanges.isEmpty {
                 GatewayErrorView(
                     context: "load watch requests",
                     error: loadError,
@@ -90,6 +97,15 @@ struct PrivacyWatchRequestsSection: View {
                 .frame(minHeight: GatewayErrorView.minScrollHeight)
             } else {
                 VStack(spacing: 0) {
+                    ForEach(instructionChanges) { watch in
+                        NavigationLink(value: PrivacyRoute.watch(watchId: watch.id, name: watch.name)) {
+                            PrivacyInstructionChangeRow(watch: watch)
+                        }
+                        .buttonStyle(.plain)
+                        if watch.id != instructionChanges.last?.id || !approvals.isEmpty {
+                            Divider().background(Theme.borderLight)
+                        }
+                    }
                     ForEach(Array(approvals.enumerated()), id: \.element.id) { index, approval in
                         NavigationLink(value: PrivacyRoute.subscriptionApproval(approval.id)) {
                             PrivacySubscriptionApprovalRow(approval: approval)
@@ -125,6 +141,7 @@ struct PrivacyWatchRequestsSection: View {
         defer {
             if generation == loadGeneration { loading = false }
         }
+        await loadInstructionChanges(generation: generation)
         do {
             let page = try await client.listSubscriptionApprovals(status: "pending", limit: 50)
             guard generation == loadGeneration, paging.owns(request) else { return }
@@ -152,6 +169,22 @@ struct PrivacyWatchRequestsSection: View {
                 loadError = privacyRefreshFailure(previous: loadError, caught: error)
                 paging.failRefresh(request)
             }
+        }
+    }
+
+    /// The watches whose agent asked to change their instructions, from the
+    /// listing every watch row comes from. Best effort: the watch requests
+    /// above must not wait on it or fail with it.
+    private func loadInstructionChanges(generation: Int) async {
+        guard let client = store.watches else { return }
+        do {
+            let watches = try await client.listWatches()
+            guard generation == loadGeneration else { return }
+            instructionChanges = watches.filter { $0.instructionsChange != nil }
+        } catch GatewayClient.Error.notFound {
+            if generation == loadGeneration { instructionChanges = [] }
+        } catch {
+            return
         }
     }
 
@@ -183,6 +216,52 @@ struct PrivacyWatchRequestsSection: View {
     }
 }
 
+/// A watch whose agent asked to change what it does when it fires. The
+/// change is decided on the watch's page, which the row opens.
+@available(iOS 17.0, *)
+struct PrivacyInstructionChangeRow: View {
+    let watch: WatchRecord
+
+    private var agentName: String {
+        watchInstructionsAgentName(watch.disclosure)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+            Image(systemName: "square.and.pencil")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.warning)
+                .frame(width: 26, height: 26)
+                .background(Theme.warning.opacity(0.13))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(localized: "\(agentName) wants to change what a watch does when it fires"))
+                    .scaledFont(size: 14, weight: .semibold)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(watch.request ?? watch.name)
+                    .scaledFont(size: 11)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+                PrivacyChip(text: String(localized: "Waiting for you"), tone: .review)
+                if let asked = watch.instructionsChange.flatMap({ watchInstructionsDate($0.requestedAt) }) {
+                    Text(asked.formatted(.relative(presentation: .named)))
+                        .scaledFont(size: 10)
+                        .foregroundStyle(Theme.textMuted)
+                }
+            }
+            Spacer(minLength: Theme.Spacing.sm)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.textMuted)
+                .padding(.top, 5)
+        }
+        .padding(.vertical, Theme.Spacing.sm)
+        .contentShape(Rectangle())
+        .accessibilityIdentifier("privacy-watch-instruction-change")
+    }
+}
+
 #if DEBUG
 /// The section is written to sit inside Privacy's scrolling Activity pane, so
 /// the previews give it the same surround rather than rendering it bare.
@@ -207,6 +286,15 @@ private struct PrivacyWatchSectionHarness<Content: View>: View {
 #Preview("Watch requests — pending") {
     PrivacyWatchSectionHarness {
         PrivacyWatchRequestsSection(previewApprovals: [PreviewMocks.subscriptionApproval])
+    }
+}
+
+#Preview("Watch requests — instruction change") {
+    PrivacyWatchSectionHarness {
+        PrivacyWatchRequestsSection(
+            previewApprovals: [PreviewMocks.subscriptionApproval],
+            previewInstructionChanges: [PreviewMocks.watchWithInstructionChange]
+        )
     }
 }
 

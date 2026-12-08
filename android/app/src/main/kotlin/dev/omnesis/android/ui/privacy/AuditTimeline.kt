@@ -7,6 +7,7 @@ import dev.omnesis.android.transport.dto.DirectAuditSession
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.transport.dto.PrivacyExternalAgentIdentity
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
+import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.WatchActivityWatch
 import dev.omnesis.android.transport.dto.WatchAgentActivity
@@ -573,6 +574,8 @@ data class AuditTimelineView(
     val agents: List<String>,
     val pinnedAnswers: List<PrivacyExchangePresentation>,
     val pinnedWatches: List<PrivacySubscriptionApprovalSummary>,
+    /** Watches whose agent asked to change their instructions, pinned beside [pinnedWatches]. */
+    val pinnedInstructionChanges: List<WatchRecordDto> = emptyList(),
     /** Outcome counts over the Answers kind's rows before the outcome filter. */
     val outcomeCounts: Map<PrivacyFeedFilter, Int>,
 ) {
@@ -684,6 +687,7 @@ fun auditTimelineView(
         agents = auditTimelineAgents(all.flatMap { it.stream.entries }),
         pinnedAnswers = pinnedAnswers,
         pinnedWatches = if (reviewsOn) state.pendingWatchRequests else emptyList(),
+        pinnedInstructionChanges = if (state.watchesEnabled) state.instructionChanges else emptyList(),
         outcomeCounts = privacyFeedFilterCounts(
             unfiltered.mapNotNull { (it as? AuditTimelineEntry.Answer)?.exchange },
         ),

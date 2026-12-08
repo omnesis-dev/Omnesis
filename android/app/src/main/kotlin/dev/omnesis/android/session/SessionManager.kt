@@ -378,6 +378,22 @@ class SessionManager @Inject constructor(
      */
     private val _watchApprovalStepUp = MutableStateFlow(false)
     val watchApprovalStepUp: StateFlow<Boolean> = _watchApprovalStepUp.asStateFlow()
+
+    /**
+     * Whether the gateway's status says it takes this app's decision on a change an agent asked for
+     * to a watch's instructions; null until a status has been read. A gateway without it takes
+     * that decision only in its portal, so the app shows the change read-only.
+     */
+    private val _watchInstructionsDecide = MutableStateFlow<Boolean?>(null)
+    val watchInstructionsDecide: StateFlow<Boolean?> = _watchInstructionsDecide.asStateFlow()
+
+    /**
+     * Whether the gateway's status says it takes this app's confirmation or removal of a Claude
+     * task an agent supplied, once its watch request is settled. False until a status says so: a
+     * gateway without it confirms such a task only in its portal, and the app shows it read-only.
+     */
+    private val _watchTaskConfirm = MutableStateFlow(false)
+    val watchTaskConfirm: StateFlow<Boolean> = _watchTaskConfirm.asStateFlow()
     @Volatile private var tailscaleJoinNotified = false
 
     /** A `tailscale-join` notification was opened: only a gateway with its own Tailscale device sends one. */
@@ -407,6 +423,13 @@ class SessionManager @Inject constructor(
 
     private val _taskConversationsAvailable = MutableStateFlow(false)
     val taskConversationsAvailable: StateFlow<Boolean> = _taskConversationsAvailable.asStateFlow()
+
+    /**
+     * Whether the gateway serves a source's settings (`sourceSettings` on `/status`), from the
+     * same probe. Cleared on every rebuild so an older gateway is never offered the editor.
+     */
+    private val _sourceSettingsAvailable = MutableStateFlow(false)
+    val sourceSettingsAvailable: StateFlow<Boolean> = _sourceSettingsAvailable.asStateFlow()
 
     /** Independent note-processing verdict; null until known and reset on re-pair. */
     private val _noteAgent = MutableStateFlow<NoteAgentStatusDto?>(null)
@@ -618,10 +641,13 @@ class SessionManager @Inject constructor(
         tailscaleJoinNotified = false
         _tailscaleEmbed.value = false
         _watchApprovalStepUp.value = false
+        _watchInstructionsDecide.value = null
+        _watchTaskConfirm.value = false
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
         _taskConversationsAvailable.value = false
         _accessLevelEditingAvailable.value = false
+        _sourceSettingsAvailable.value = false
         _dictation.value = null
         _watchRelayStatus.value = null
         _noteAgent.value = null
@@ -1003,6 +1029,8 @@ class SessionManager @Inject constructor(
         _developerEnabled.value = status.developer
         _tailscaleEmbed.value = status.tailscaleEmbed || tailscaleJoinNotified
         _watchApprovalStepUp.value = status.watchApprovalStepUp
+        _watchInstructionsDecide.value = status.watchInstructionsDecide
+        _watchTaskConfirm.value = status.watchTaskConfirm
         val tasksWereAvailable = _tasksAvailable.value
         _tasksAvailable.value = status.tasksAvailable
         if (!_tasksAvailable.value) TaskWidgetUpdates.tasksDisabled(applicationContext)
@@ -1010,6 +1038,7 @@ class SessionManager @Inject constructor(
         _taskNoteCaptureAvailable.value = status.taskNoteCapture
         _taskConversationsAvailable.value = status.taskConversations
         _accessLevelEditingAvailable.value = status.accessLevelEditing
+        _sourceSettingsAvailable.value = status.sourceSettings
         _dictation.value = status.dictation
         _watchRelayStatus.value =
             WatchRelayStatus(status.dictation, status.watchCapture ?: WatchCaptureStatusDto())

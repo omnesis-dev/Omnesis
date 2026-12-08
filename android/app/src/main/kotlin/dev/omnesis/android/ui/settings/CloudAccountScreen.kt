@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +79,7 @@ import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.R
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_MANAGE
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_PROBLEMS_HELP
 import dev.omnesis.android.pairing.CLOUD_ACCOUNT_TURN_OFF_FOOTNOTE
@@ -105,9 +107,12 @@ import dev.omnesis.android.pairing.cloudAccountProblems
 import dev.omnesis.android.pairing.cloudAccountShown
 import dev.omnesis.android.pairing.cloudAccountTroubled
 import dev.omnesis.android.pairing.cloudAccountUsesAccount
+import dev.omnesis.android.pairing.cloudAccountChoosing
+import dev.omnesis.android.pairing.cloudAccountOffersCreate
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.transport.dto.CloudRelayManaging
 import dev.omnesis.android.transport.dto.CloudRelayStatus
+import dev.omnesis.android.transport.dto.RelaySignupAccess
 import dev.omnesis.android.transport.dto.DeviceEnrollmentSettings
 import dev.omnesis.android.ui.common.GatewayErrorView
 import kotlinx.coroutines.Job
@@ -284,7 +289,8 @@ fun CloudAccountContent(
             PhaseHero(status, phase, state, canAct, dates, actions)
             state.error?.let { Notice(it, c.danger, Modifier.testTag("cloudAccount.error")) }
             val problems = cloudAccountProblems(status, phase, dates::date)
-            if (cloudAccountTroubled(problems, phase)) {
+            // A create the relay refused is said with the choice it leaves, not as something wrong.
+            if (problems.isNotEmpty() || (cloudAccountTroubled(problems, phase) && !cloudAccountChoosing(status, phase))) {
                 ProblemsBox(problems) { cloudAccountDiagnostics(status, phase, now()) }
             }
             if (phase.established) {
@@ -311,14 +317,22 @@ private fun PhaseHero(
     val c = OmTheme.colors
     val busy = state.busy
     val connectError = status.connect?.error ?: status.enrollment?.error
-    when (phase) {
-        CloudAccountPhase.NotConnected -> Hero(
+    // Before a connect, and after the relay refused to create the account, the ways to connect.
+    if (cloudAccountChoosing(status, phase)) {
+        val signup = state.signup
+        Hero(
             dot = null,
-            title = "Enroll this gateway in your Omnesis Account",
+            title = if (signup == RelaySignupAccess.Closed) stringResource(R.string.cloud_account_closed_title)
+                else "Enroll this gateway in your Omnesis Account",
             lede = "An Omnesis account lets you reach your gateway from your phone and laptop outside your home network " +
                 "and pair new devices by signing in. Traffic is encrypted end to end, and the keys never leave this gateway. " +
                 "Connecting gives this gateway a public address and a certificate.",
-        ) { ConnectChoices(state, canAct, actions) }
+        ) { ConnectChoices(state, signup, canAct, actions) }
+        return
+    }
+    when (phase) {
+        // Always a choice, offered above.
+        CloudAccountPhase.NotConnected -> Unit
         CloudAccountPhase.Waiting -> Hero(
             dot = c.accent,
             progress = true,
@@ -389,20 +403,36 @@ private fun PhaseHero(
     }
 }
 
-/** The two ways into a connect. Both start the same sign-in; the relay's page opens on the matching form. */
+/**
+ * The ways into a connect. Both start the same sign-in; the relay's page opens on the matching form.
+ * Where the relay creates no account, or needs an invite the app has no field for, only signing in
+ * to an existing account is offered here, with the reason.
+ */
 @Composable
-private fun ConnectChoices(state: CloudAccountSettingsController.State, canAct: Boolean, actions: CloudAccountActions) {
+private fun ConnectChoices(
+    state: CloudAccountSettingsController.State,
+    signup: RelaySignupAccess,
+    canAct: Boolean,
+    actions: CloudAccountActions,
+) {
     val connecting = state.busy == "connect"
-    PrimaryButton(
-        if (connecting && state.connectIntent == "create") "Connecting…" else "Create an Omnesis account",
-        enabled = canAct,
-        modifier = Modifier.testTag("cloudAccount.create"),
-    ) { actions.connect("create") }
-    SecondaryButton(
-        if (connecting && state.connectIntent == "existing") "Connecting…" else "I already have one",
-        enabled = canAct,
-        modifier = Modifier.testTag("cloudAccount.existing"),
-    ) { actions.connect("existing") }
+    val existing = if (connecting && state.connectIntent == "existing") "Connecting…" else "I already have one"
+    if (cloudAccountOffersCreate(signup)) {
+        PrimaryButton(
+            if (connecting && state.connectIntent == "create") "Connecting…" else "Create an Omnesis account",
+            enabled = canAct,
+            modifier = Modifier.testTag("cloudAccount.create"),
+        ) { actions.connect("create") }
+        SecondaryButton(existing, enabled = canAct, modifier = Modifier.testTag("cloudAccount.existing")) { actions.connect("existing") }
+        return
+    }
+    Text(
+        stringResource(if (signup == RelaySignupAccess.Closed) R.string.cloud_account_signup_closed else R.string.cloud_account_signup_invite_only),
+        style = MaterialTheme.typography.bodyMedium,
+        color = OmTheme.colors.textPrimary,
+        modifier = Modifier.testTag("cloudAccount.signupNote"),
+    )
+    PrimaryButton(existing, enabled = canAct, modifier = Modifier.testTag("cloudAccount.existing")) { actions.connect("existing") }
 }
 
 /** Finishing the sign-in on another device: the relay's address and the code to enter there. */

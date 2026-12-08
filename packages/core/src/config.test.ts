@@ -284,6 +284,15 @@ describe("getSyncIntervalMs", () => {
     expect(getSyncIntervalMs("gmail:user@gmail.com", config)).toBe(120_000);
   });
 
+  test("a source's interval edited in place is read on the next call", () => {
+    const config: LegacyConfigShape = {
+      sources: { "gmail:user@gmail.com": { enabled: true, syncInterval: "2h" } },
+    };
+    expect(getSyncIntervalMs("gmail:user@gmail.com", config)).toBe(7_200_000);
+    config.sources!["gmail:user@gmail.com"] = { enabled: true, syncInterval: "45m" };
+    expect(getSyncIntervalMs("gmail:user@gmail.com", config)).toBe(2_700_000);
+  });
+
   test("base source type match via source config", () => {
     const config: LegacyConfigShape = {
       sources: {

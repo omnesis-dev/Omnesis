@@ -248,7 +248,10 @@ import { agentWakeDelivery } from "./watch/wake.js";
 import { createWakeAnchors, watchAnchorBreaches, wakesAnAgent } from "./watch/anchors.js";
 import { readWatchOwnerSample } from "./watch/owner-sample.js";
 import { watchPauses } from "./watch/pause.js";
-import { ConnectionWatchService } from "./subscriptions/connection-watches.js";
+import {
+  ConnectionWatchService,
+  DEFAULT_AUTO_APPROVED_FIRINGS_PER_DAY,
+} from "./subscriptions/connection-watches.js";
 import { watchDisclosure, watchDisclosureSummaries } from "./watch/disclosure.js";
 import { LiveRecall } from "./watch/recall.js";
 import { createCompilePort, DEFAULT_COMPILE_TIMEOUT_MS } from "./watch/compile-port.js";
@@ -2607,7 +2610,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       stores: watchStores.stores,
       journal: watchV2.store,
       journalHistories: (requests) => ioGate.watchDocumentHistories(requests),
-      documentText: (document, terms) => ioGate.watchDocumentText(document, terms),
+      documentText: (document, terms, match) => ioGate.watchDocumentText(document, terms, match),
       // Shared with the materializer: both write the journal from the main
       // runner, and a synchronous driver makes the loser block the event loop
       // rather than wait.
@@ -2800,7 +2803,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       ownerWatchSample: (seq) => readWatchOwnerSample(watchV2.store, seq),
       maxAutoApprovedFiringsPerDay: () => {
         const gateway = configStore.get().gateway;
-        return (gateway?.watch ?? gateway?.watchV2)?.maxAutoApprovedFiringsPerDay ?? 10;
+        return (
+          (gateway?.watch ?? gateway?.watchV2)?.maxAutoApprovedFiringsPerDay ??
+          DEFAULT_AUTO_APPROVED_FIRINGS_PER_DAY
+        );
       },
       db,
       writeGate,
@@ -2858,6 +2864,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           watchNotificationWakeOutcomes(db, id),
         ),
       firingCount: (id) => watchV2Engine.firingCount(id),
+      connectionReceipts: (id, limit) =>
+        connectionWatches?.ownerFiringReceipts(id, limit) ?? new Map(),
+      compilingWatch: (id) => connectionWatches?.ownerCompiling(id) ?? null,
       // Straight off the trace store, which owns them: they are written beside
       // the judgement rows and rolled off on the same terms.
       judgeExchanges: (id, limit) => watchV2Engine.traces.judgeExchanges(id, limit),
@@ -2914,7 +2923,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           {
             journal: watchV2.store,
             journalHistories: (requests) => ioGate.watchDocumentHistories(requests),
-            documentText: (document, terms) => ioGate.watchDocumentText(document, terms),
+            documentText: (document, terms, match) =>
+              ioGate.watchDocumentText(document, terms, match),
             now: () => Date.now(),
             ontology: async () =>
               Ontology.parse(

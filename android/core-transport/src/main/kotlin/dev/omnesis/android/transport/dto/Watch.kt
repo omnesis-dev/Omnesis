@@ -45,6 +45,12 @@ data class WatchRecordDto(
     val disclosure: WatchDisclosureDto? = null,
     /** The runtime's own reading of whether the watch is any good. */
     val verdict: WatchVerdictDto? = null,
+    /**
+     * A change to the watch's instructions its agent asked for, waiting for the owner. Absent
+     * when none waits, and on a gateway that predates it.
+     */
+    @Serializable(with = WatchInstructionsChangeRefSerializer::class)
+    val instructionsChange: WatchInstructionsChangeRef? = null,
 )
 
 /**

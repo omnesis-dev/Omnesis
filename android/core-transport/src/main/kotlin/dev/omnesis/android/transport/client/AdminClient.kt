@@ -110,6 +110,9 @@ import dev.omnesis.android.transport.dto.SourceMetaEntry
 import dev.omnesis.android.transport.dto.SourceInventory
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResponse
+import dev.omnesis.android.transport.dto.SourceSettingsChange
+import dev.omnesis.android.transport.dto.SourceSettingsChangeResult
+import dev.omnesis.android.transport.dto.SourceSettingsView
 import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.dto.TokenRecord
@@ -199,7 +202,8 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         )
     }
 
-    override suspend fun cloudRelayStatus(): CloudRelayStatus = http.getJson("admin/cloud-relay")
+    override suspend fun cloudRelayStatus(signup: Boolean): CloudRelayStatus =
+        http.getJson("admin/cloud-relay", if (signup) mapOf("signup" to "1") else emptyMap())
 
     override suspend fun connectCloudRelay(intent: String): CloudRelayStatus =
         http.postJson("admin/cloud-relay/connect", CloudRelayConnectBody(termsAccepted = true, intent = intent))
@@ -621,7 +625,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
                 put("limit", limit.coerceIn(1, 50).toString())
                 cursor?.let { put("cursor", it) }
             },
-            if (appStepUp) APP_STEP_UP_HEADERS else emptyMap(),
+            if (appStepUp) GatewayStepUp.APP_HEADERS else emptyMap(),
         )
 
     /**
@@ -666,7 +670,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         )
         val request = http.newRequest(
             http.urlForSegments(listOf("admin", "privacy", "subscription-approvals", id, "resolve")),
-        ).apply { if (confirm != null) APP_STEP_UP_HEADERS.forEach { (name, value) -> header(name, value) } }
+        ).apply { if (confirm != null) GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
             .post(body.toRequestBody(JSON_MEDIA)).build()
         if (confirm == null) http.execute(request) else GatewayStepUp(http, confirm).send(request)
     }
@@ -1017,6 +1021,22 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         }
     }
 
+    /**
+     * `GET /admin/sources/:id/settings` — every setting the source has, with its value, where
+     * that value comes from and what changing it does. Only on a gateway that advertises the
+     * `sourceSettings` capability.
+     */
+    suspend fun sourceSettings(sourceId: String): SourceSettingsView =
+        http.getJson("admin/sources/$sourceId/settings")
+
+    /**
+     * `PATCH /admin/sources/:id/settings` — change the named settings of one scope (the shared
+     * ones, or [SourceSettingsChange.deviceId]'s own). 409 `SETTINGS_CHANGED` when the stored
+     * settings moved past the change's revision.
+     */
+    suspend fun patchSourceSettings(sourceId: String, change: SourceSettingsChange): SourceSettingsChangeResult =
+        http.patchJson("admin/sources/$sourceId/settings", change)
+
     /** Replace the complete, expiring OS-permission snapshot for one phone-hosted source. */
     suspend fun putPermissionHealth(sourceId: String, snapshot: PermissionHealthSnapshot) {
         http.putJson<PermissionHealthSnapshot, OkResponse>(
@@ -1100,9 +1120,6 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
         /** Pretty-printer for the free-form debug payload (display only, never re-sent). */
         val DEBUG_PRETTY = Json(OmnesisJson) { prettyPrint = true }
-
-        /** Says this app runs the passkey step-up, which lets the gateway guard a watch approval from it. */
-        val APP_STEP_UP_HEADERS = mapOf("X-Omnesis-App-Step-Up" to "1")
 
         /**
          * Percent-encode one URL path segment (parity with the iOS client's

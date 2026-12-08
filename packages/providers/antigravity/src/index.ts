@@ -352,6 +352,7 @@ export default defineSource({
   icon: antigravityIcon,
   config: configSchema.object({
     antigravityHome: configSchema.path({
+      change: "next-sync",
       label: "Antigravity home",
       help: "Where Antigravity keeps its brain directory. Leave blank to collect from ~/.gemini/antigravity-cli and ~/.gemini/antigravity.",
       scope: "member",

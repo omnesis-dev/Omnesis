@@ -51,6 +51,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiring
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
+import dev.omnesis.android.transport.dto.WatchInstructionsDecision
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.common.TimeFormat
@@ -63,8 +64,10 @@ fun WatchDetailScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
     vm: WatchDetailViewModel = hiltViewModel(),
+    instructionsVm: WatchInstructionChangeViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val instructionChange by instructionsVm.state.collectAsStateWithLifecycle()
     Scaffold(
         containerColor = OmTheme.colors.bgPrimary,
         topBar = {
@@ -82,10 +85,15 @@ fun WatchDetailScreen(
     ) { padding ->
         WatchDetailContent(
             state = state,
-            onRetry = vm::reload,
+            onRetry = {
+                vm.reload()
+                instructionsVm.load()
+            },
             onShowDefinition = vm::loadDefinition,
             onRevoke = vm::revoke,
             onOpenSettings = onOpenSettings,
+            instructionChange = instructionChange?.takeIf { it.visible },
+            onDecideInstructions = instructionsVm::decide,
             modifier = Modifier.padding(padding),
         )
     }
@@ -105,6 +113,9 @@ fun WatchDetailContent(
     onShowDefinition: () -> Unit,
     onRevoke: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    /** A change to the watch's instructions its agent asked for, or the decision just taken. */
+    instructionChange: WatchInstructionChangeUi? = null,
+    onDecideInstructions: (WatchInstructionsDecision) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = OmTheme.colors
@@ -129,9 +140,16 @@ fun WatchDetailContent(
     val targetIndex = state.targetFiringSeq
         ?.let { seq -> rows.indexOfFirst { it.caught?.seq == seq } }
         ?.takeIf { it >= 0 }
-    // Summary (when the watch is known), the disclosure section (when it discloses anything),
-    // the definition, and the section heading all precede the firing rows.
-    val leadingItems = listOf(state.watch != null, state.disclosure != null, true, true).count { it }
+    // The instruction change (when one waits), the summary (when the watch is known), the
+    // disclosure section (when it discloses anything), the definition, and the section heading all
+    // precede the firing rows.
+    val leadingItems = listOf(
+        instructionChange != null,
+        state.watch != null,
+        state.disclosure != null,
+        true,
+        true,
+    ).count { it }
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = targetIndex?.plus(leadingItems) ?: 0,
     )
@@ -141,6 +159,17 @@ fun WatchDetailContent(
         contentPadding = PaddingValues(OmSpacing.md),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
     ) {
+        // First: it waits on the owner, and it is what a notification about the change opens
+        // this page for.
+        instructionChange?.let { change ->
+            item("instruction-change") {
+                WatchInstructionChangeCard(
+                    ui = change,
+                    agentName = watchInstructionsAgentName(state.disclosure ?: state.watch?.disclosure),
+                    onDecide = onDecideInstructions,
+                )
+            }
+        }
         state.watch?.let { watch ->
             item("summary") {
                 Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {

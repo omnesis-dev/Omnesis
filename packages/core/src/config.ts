@@ -346,23 +346,7 @@ export const DEFAULT_SYNC_INTERVAL_MS = 300_000; // 5 minutes
 // Sync interval resolution
 // ---------------------------------------------------------------------------
 
-/**
- * Per-config-instance memoization of `getSyncIntervalMs(sourceId, config)`.
- *
- * The scheduler / sync engine hits `getSyncIntervalMs` once per source per
- * tick (one tick is ~minutes); for a 30-source setup that's 30
- * `Object.entries` scans + duration re-parses per tick. The function is
- * pure with respect to `(sourceId, config)`, so we cache per-config in a
- * WeakMap. The config store replaces the whole config object on reload, so
- * a new object identity naturally invalidates the cache — no manual flush
- * needed.
- *
- * The env-var fallback is also cached on a config-less symbol key so a
- * source resolved purely from `OMNESIS_SYNC_INTERVAL` doesn't re-parse on
- * every call.
- */
 type SyncIntervalConfig = { defaultSyncInterval?: string; sources?: Record<string, SourceConfig> };
-const syncIntervalCache = new WeakMap<SyncIntervalConfig, Map<string, number>>();
 
 /**
  * Get the sync interval in ms for a specific source.
@@ -373,22 +357,13 @@ const syncIntervalCache = new WeakMap<SyncIntervalConfig, Map<string, number>>()
  * 3. config.defaultSyncInterval
  * 4. OMNESIS_SYNC_INTERVAL env var
  * 5. Hardcoded 5 minutes
+ *
+ * Read from `config` on every call: a collector edits a source's block of its
+ * configuration in place when the gateway sends a changed source, so nothing
+ * computed from an earlier read can be reused. It runs only when a source is
+ * scheduled or its interval is reapplied.
  */
 export function getSyncIntervalMs(sourceId: SourceId, config: SyncIntervalConfig): number {
-  let perConfig = syncIntervalCache.get(config);
-  if (!perConfig) {
-    perConfig = new Map();
-    syncIntervalCache.set(config, perConfig);
-  }
-  const cached = perConfig.get(sourceId);
-  if (cached !== undefined) return cached;
-
-  const result = computeSyncIntervalMs(sourceId, config);
-  perConfig.set(sourceId, result);
-  return result;
-}
-
-function computeSyncIntervalMs(sourceId: SourceId, config: SyncIntervalConfig): number {
   const sources = config.sources;
 
   if (sources) {

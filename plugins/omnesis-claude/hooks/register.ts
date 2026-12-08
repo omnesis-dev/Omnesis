@@ -11,6 +11,7 @@ import {
   markAnnounced,
   MCP_SERVER_LISTED_NAME,
   mcpUrlFrom,
+  moreStatusesLine,
   parseHelperLine,
   parseSessionDelivery,
   promptFor,
@@ -146,7 +147,7 @@ async function onHelperLine($: EngineInterface, text: string): Promise<void> {
   if (line.type === "lifecycle") {
     const status = state?.statuses?.[line.watchId];
     $.ui.log(
-      `Omnesis watch ${line.label || line.watchId}: ${status ? stateText(status) : line.state.replaceAll("_", " ")}${line.reason ? ` — ${line.reason}` : ""}`,
+      `Omnesis watch ${status?.label || line.label || line.watchId}: ${status ? stateText(status) : line.state.replaceAll("_", " ")}${line.reason ? ` — ${line.reason}` : ""}`,
     );
     $.ui.invalidate("ui.render");
   }
@@ -288,6 +289,7 @@ export const register: Register = (on, options) => {
     const latest = visibleStatuses(state, await $.clock.now());
     if (latest.length === 0) return next(e);
     const origin = mcpUrl ? new URL(mcpUrl).origin : null;
+    const more = moreStatusesLine(state, await $.clock.now(), origin);
     const existing = await next(e);
     return {
       type: "Box",
@@ -296,9 +298,12 @@ export const register: Register = (on, options) => {
         existing,
         {
           type: "Text",
-          children: latest.map(
-            ([watchId, status]) => `${statusLine(watchId, status, origin, timeOfDay)}\n`,
-          ),
+          children: [
+            ...latest.map(
+              ([watchId, status]) => `${statusLine(watchId, status, origin, timeOfDay)}\n`,
+            ),
+            ...(more ? [`${more}\n`] : []),
+          ],
         },
       ],
     };

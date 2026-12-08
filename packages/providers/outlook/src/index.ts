@@ -194,6 +194,7 @@ export default defineProvider<MicrosoftContext>({
       name: "Outlook Email",
       description: "Emails from your Outlook.com / Hotmail account",
       unitName: "emails",
+      readsAttachments: true,
       urlPatterns: [
         { regex: "outlook\\.live\\.com/mail/\\d+/id/([^/]+)" },
         { regex: "outlook\\.office365\\.com/mail/.*?/id/([^/]+)" },
@@ -247,6 +248,7 @@ export default defineProvider<MicrosoftContext>({
       name: "OneDrive",
       description: "Files from your personal Microsoft OneDrive",
       unitName: "files",
+      readsAttachments: true,
       urlPatterns: [
         // OneDrive personal web links, e.g.
         // https://onedrive.live.com/?id=<itemId>&cid=<driveId> and the

@@ -39,7 +39,14 @@ test("the invite page and its script are served with a strict policy, and nothin
   expect(html).toContain("Settings, then Connectivity, then Omnesis account");
   // The script shows one of the two states once it has read the fragment; neither shows before.
   expect(html).toContain('<div id="invite-missing" hidden><h1>This link has no invite in it</h1>');
-  expect(html).toContain('<div id="invite-found"><h1>You\'re invited to Omnesis</h1>');
+  expect(html).toContain(
+    '<div id="invite-found"><h1 id="invite-heading">You\'re invited to Omnesis</h1>',
+  );
+  // As served it describes an invite-only relay; the closed notice waits for the relay to say so,
+  // and links to where news of accounts reopening is posted.
+  expect(html).toContain('<div id="invite-closed" hidden><p>Omnesis accounts are closed for now.');
+  expect(html).toContain('<a href="https://omnesis.dev" rel="noopener noreferrer">omnesis.dev</a>');
+  expect(html).toContain('<div id="invite-use"><h2 id="invite-use-heading">Use it</h2>');
   expect(html).toContain('<code id="invite-command"></code>');
   // A small copy button sits beside the invite and beside the command, not a large one below.
   expect(html).toContain(
@@ -59,6 +66,8 @@ test("the invite page and its script are served with a strict policy, and nothin
   expect(style.headers.get("content-security-policy")).toContain("style-src 'self'");
   const css = await style.text();
   expect(css).toContain(".terminal{margin-top:2.5rem}");
+  // A hidden part stays hidden, even a copy row whose own rule makes it a flex box.
+  expect(css).toContain("[hidden]{display:none!important}");
   expect(css).toContain("button.copy{");
   const script = await fetch(`${url}/invite/script.js`);
   expect(script.headers.get("content-type")).toBe("application/javascript; charset=utf-8");

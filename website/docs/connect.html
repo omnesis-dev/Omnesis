@@ -618,8 +618,12 @@
         <p>
           Your service displays Omnesis's complete plain-text review, offers Approve and Decline,
           and returns the decision with opaque context. It does not need to interpret individual
-          approval types; future types can use the same integration. This also covers proposed
-          changes to Watch instructions.
+          approval types; future types can use the same integration. Every privacy approval an
+          external agent's request creates, and that the portal or the mobile apps show, is also
+          delivered to the service: held answers and, where
+          <a href="experimental">Watches</a> are enabled, watch requests (with their expected
+          activity and why they need your attention), changes to a watch's instructions and Claude
+          tasks an agent supplied for its watch.
         </p>
         <p>
           <strong
@@ -627,8 +631,9 @@
           >
           and can decide every pending privacy approval. Trust it with that data and authority.
           Callback authentication identifies the service; the service must show the complete
-          disclosure and authenticate the deciding person. Device enrollment and agent access
-          approvals are separate and are not delegated.
+          disclosure and authenticate the deciding person. Device approvals (enrollment, held
+          devices, gateway pairing and Tailscale join requests) and agent access approvals are
+          separate and are not delegated.
         </p>
         <p>
           Open <strong>Settings → Access</strong> in the portal, then choose
@@ -649,11 +654,12 @@
           and never reveal the credential again. Choose <strong>Edit configuration</strong> to
           change the URL, authentication mode or public key; <strong>Cancel</strong> discards the
           draft. The current configuration remains active until a replacement is confirmed and
-          saved. Use the same page to rotate a lost or exposed credential or disable the hook.
-          Rotation and replacement generate a new credential and invalidate the old credential and
-          event receipts. Disabling stops delivery and revokes callbacks; app approvals remain
-          available. These actions cannot undo data already sent or decisions already made.
-          Configuration takes effect without a restart.
+          saved. You can save the same URL and public key again to generate a new bearer credential.
+          Use the same page to rotate a lost or exposed credential or disable the hook. Rotation and
+          replacement generate a new credential and invalidate the old credential and event
+          receipts. Disabling stops delivery and revokes callbacks; app approvals remain available.
+          These actions cannot undo data already sent or decisions already made. Configuration takes
+          effect without a restart.
         </p>
         <p>
           The HTTPS API offers the same settings: configure with

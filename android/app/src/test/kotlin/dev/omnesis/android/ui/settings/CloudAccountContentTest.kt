@@ -29,6 +29,7 @@ import dev.omnesis.android.transport.dto.CloudRelayCertificate
 import dev.omnesis.android.transport.dto.CloudRelayConfig
 import dev.omnesis.android.transport.dto.CloudRelayConnect
 import dev.omnesis.android.transport.dto.CloudRelayVerification
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import dev.omnesis.android.transport.dto.CloudRelayEnrollment
 import dev.omnesis.android.transport.dto.CloudRelayPublicMcp
@@ -121,6 +122,52 @@ class CloudAccountContentTest {
         compose.onNodeWithText("I already have one").performClick()
         assertEquals(listOf("create", "existing"), intents)
         assertEquals(0, compose.onAllNodesWithText("Connect").fetchSemanticsNodes().size)
+    }
+
+    private val closedNote = "Omnesis accounts are closed for now. Check omnesis.dev for news on when they'll reopen."
+
+    @Test fun `closed sign-up offers only an existing account and says why`() {
+        val intents = mutableListOf<String>()
+        show(fresh.copy(signup = JsonObject(mapOf("closed" to JsonPrimitive(true)))), actions = CloudAccountActions(connect = { intents += it }))
+        compose.onNodeWithText("Do you already have an Omnesis account?").assertExists()
+        compose.onNodeWithTag("cloudAccount.signupNote").assertTextEquals(closedNote)
+        compose.onNodeWithTag("cloudAccount.create").assertDoesNotExist()
+        assertEquals(0, compose.onAllNodesWithText("invite", substring = true).fetchSemanticsNodes().size)
+        compose.onNodeWithText("I already have one").performClick()
+        assertEquals(listOf("existing"), intents)
+    }
+
+    @Test fun `invite-only sign-up says creating needs an invite in the portal and keeps signing in`() {
+        val intents = mutableListOf<String>()
+        show(fresh.copy(signup = JsonObject(mapOf("inviteOnly" to JsonPrimitive(true)))), actions = CloudAccountActions(connect = { intents += it }))
+        compose.onNodeWithText("Enroll this gateway in your Omnesis Account").assertExists()
+        compose.onNodeWithTag("cloudAccount.signupNote").assertTextEquals(
+            "Omnesis accounts are invite-only for now: creating one needs an invite link. To create one with your invite, open the portal on your gateway.",
+        )
+        compose.onNodeWithTag("cloudAccount.create").assertDoesNotExist()
+        compose.onNodeWithText("I already have one").performClick()
+        assertEquals(listOf("existing"), intents)
+    }
+
+    @Test fun `a connect the relay refused because sign-up is closed shows the closed choice, not a failure`() {
+        show(fresh.copy(connect = CloudRelayConnect("failed", error = "signup-closed")))
+        compose.onNodeWithTag("cloudAccount.signupNote").assertTextEquals(closedNote)
+        compose.onNodeWithText("Couldn't connect").assertDoesNotExist()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+        compose.onNodeWithTag("cloudAccount.problems").assertDoesNotExist()
+        compose.onNodeWithText("I already have one").assertIsEnabled()
+    }
+
+    @Test fun `a create the gateway just refused as closed reads as closed before the next status read`() {
+        val state = CloudAccountSettingsController.State(status = fresh, loading = false, signupRefusal = "signup-closed")
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                OmnesisTheme { CloudAccountContent(state, onBack = {}, zone = TimeZone.getTimeZone("UTC")) }
+            }
+        }
+        compose.onNodeWithTag("cloudAccount.signupNote").assertTextEquals(closedNote)
+        compose.onNodeWithTag("cloudAccount.create").assertDoesNotExist()
+        compose.onNodeWithTag("cloudAccount.error").assertDoesNotExist()
     }
 
     @Test fun `waiting opens the sign-in again, cancels, and shows the code for another device`() {

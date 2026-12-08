@@ -101,12 +101,15 @@ test("deleting an account removes every row about it and its gateways, in every 
     // The account its first gateway created, with Google and a vouched-for passkey that
     // countersigned the Google sign-in.
     const invite = { id: "FixtureInvite000000000", expiresAt: Math.floor(Date.now() / 1000) + 600 };
+    // Created while invite-only, so the invite it brought is spent.
+    identities.signupPolicy = () => "invite";
     const account = identities.signInFederated("google", digest, {
       gatewayId: first.gatewayId,
       ownerAccountId: first.owner,
       assertCurrent() {},
       invite,
     });
+    identities.signupPolicy = () => "open";
     identities.bindGoogleAliases(digest, [digest, legacy]);
     identities.registerPasskey(
       account,
@@ -174,6 +177,8 @@ test("deleting an account removes every row about it and its gateways, in every 
     const unlinked = "relay_removed_gateways";
     // Invites already used, which never name the account they created.
     const spent = "omnesis_redeemed_invites";
+    // The relay's last known sign-up policy, which is about no account.
+    const policy = "omnesis_signup_policy";
     expect(before.get(forgotten)).toEqual([]);
     expect(before.get(unlinked)).toEqual([]);
     expect(named(before, invite.id)).toEqual([spent]);
@@ -183,7 +188,8 @@ test("deleting an account removes every row about it and its gateways, in every 
           !table.startsWith("sqlite_") &&
           table !== forgotten &&
           table !== unlinked &&
-          table !== spent,
+          table !== spent &&
+          table !== policy,
       ),
     ).toEqual([...new Set(about.flatMap((value) => named(before, value)))].sort());
 

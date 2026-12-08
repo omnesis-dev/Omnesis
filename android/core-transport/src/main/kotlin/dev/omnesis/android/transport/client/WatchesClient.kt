@@ -9,9 +9,20 @@ import dev.omnesis.android.transport.dto.WatchFiringsDto
 import dev.omnesis.android.transport.dto.WatchListDto
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchAgentActivityPage
+import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.WatchInstructionsDecision
+import dev.omnesis.android.transport.dto.WatchInstructionsState
+import dev.omnesis.android.transport.dto.WatchPendingDecisions
+import dev.omnesis.android.transport.dto.watchInstructionsState
 import dev.omnesis.android.transport.http.GatewayHttp
+import dev.omnesis.android.transport.http.GatewayStepUp
+import dev.omnesis.android.transport.http.JSON_MEDIA
+import dev.omnesis.android.transport.http.StepUpConfirm
+import dev.omnesis.android.transport.http.decodeBody
 import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.getPrivateJson
+import kotlinx.serialization.Serializable
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -24,9 +35,13 @@ import kotlinx.serialization.json.jsonObject
  * view of what their index is being asked, which is not something a paired
  * integration is granted.
  *
- * Reads only. A watch is created by asking for one in conversation or from the
- * CLI, and removed the same way; a phone that could delete one from a list
- * would be the easiest place to do it by accident.
+ * Reads, plus the owner's answers to what an agent asked for. A watch is
+ * created by asking for one in conversation or from the CLI, and removed the
+ * same way; a phone that could delete one from a list would be the easiest
+ * place to do it by accident. The writes are the owner's answer to a change an
+ * agent asked for to what its watch does when it fires, and to a Claude task an
+ * agent supplied as its watch's destination, which wait for the owner wherever
+ * they are.
  */
 class WatchesClient(private val http: GatewayHttp) {
 
@@ -90,6 +105,97 @@ class WatchesClient(private val http: GatewayHttp) {
                 cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
             },
         )
+
+    /**
+     * `GET /admin/watch/watches/:id/instructions` — what the watch says to do when it fires, and
+     * a change waiting for the owner. 404 for a watch no connected app keeps, and on a gateway
+     * without the surface; the caller reads that as nothing to decide. The read says this app runs
+     * the passkey step-up, so the change's `stepUpRequired` answers for the approval it would send.
+     */
+    suspend fun instructions(watchId: String): WatchInstructionsState =
+        watchInstructionsState(
+            http.getPrivateJson<JsonElement>(
+                listOf("admin", "watch", "watches", watchId, "instructions"),
+                emptyMap(),
+                GatewayStepUp.APP_HEADERS,
+            ),
+        )
+
+    /**
+     * `POST /admin/watch/watches/:id/instructions/decide` — approve the change or keep the current
+     * instructions, naming the change the owner read.
+     *
+     * Approving loosens what a firing tells the agent, so a gateway that requires a step-up for
+     * this request asks for the owner's passkey first (428 `STEP_UP_REQUIRED`), whatever the app
+     * says; an approval therefore always says this app confirms (`X-Omnesis-App-Step-Up`) and runs
+     * [confirm] on the gateway's page when asked. Keeping never asks. A 404 means the change no
+     * longer waits: the agent asked for another, or it was decided elsewhere.
+     */
+    suspend fun decideInstructions(
+        watchId: String,
+        changeId: String,
+        decision: WatchInstructionsDecision,
+        confirm: StepUpConfirm,
+    ): WatchInstructionsState {
+        val body = OmnesisJson.encodeToString(
+            DecideBody.serializer(),
+            DecideBody(changeId = changeId, decision = decision.wire),
+        )
+        val stepUp = confirm.takeIf { decision == WatchInstructionsDecision.APPROVE }
+        val request = http.newRequest(
+            http.urlForSegments(listOf("admin", "watch", "watches", watchId, "instructions", "decide")),
+        ).apply { if (stepUp != null) GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
+            .post(body.toRequestBody(JSON_MEDIA)).build()
+        val answer = if (stepUp == null) http.execute(request) else GatewayStepUp(http, stepUp).send(request)
+        return watchInstructionsState(decodeBody<JsonElement>(answer))
+    }
+
+    /**
+     * `POST /admin/watch/watches/:id/hook/confirm` — confirm the Claude task an agent supplied as
+     * the watch's destination, so its firings reach the task. [askGrantId] names the connection
+     * allowed to ask about each firing; null keeps the one the agent named.
+     *
+     * Confirming starts delivering to an address outside the gateway, so a gateway that requires a
+     * step-up for it asks for the owner's passkey first (428 `STEP_UP_REQUIRED`); the request says
+     * this app confirms (`X-Omnesis-App-Step-Up`) and runs [confirm] on the gateway's page when
+     * asked. A 404 means no task waits any more: it was confirmed or removed elsewhere.
+     */
+    suspend fun confirmTask(watchId: String, confirm: StepUpConfirm, askGrantId: String? = null) {
+        val body = OmnesisJson.encodeToString(ConfirmTaskBody.serializer(), ConfirmTaskBody(askGrantId))
+        val request = http.newRequest(
+            http.urlForSegments(listOf("admin", "watch", "watches", watchId, "hook", "confirm")),
+        ).apply { GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
+            .post(body.toRequestBody(JSON_MEDIA)).build()
+        GatewayStepUp(http, confirm).send(request)
+    }
+
+    /**
+     * `DELETE /admin/watch/watches/:id/hook` — remove the watch's delivery address, which is how
+     * the owner declines a Claude task an agent supplied. Removing only narrows what a watch
+     * delivers, so it never asks for a passkey. A 404 means the watch has no hook any more.
+     *
+     * [awaitingHookId] names the waiting task the owner saw, so a task confirmed meanwhile stays
+     * (409 `TASK_NOT_AWAITING`); null, from a gateway that does not show it, removes whatever hook
+     * the watch has.
+     */
+    suspend fun removeTask(watchId: String, awaitingHookId: String? = null) {
+        val url = http.urlForSegments(
+            listOf("admin", "watch", "watches", watchId, "hook"),
+            awaitingHookId?.let { mapOf("awaitingHookId" to it) } ?: emptyMap(),
+        )
+        http.execute(http.newRequest(url).delete().build())
+    }
+
+    /** `GET /admin/watch/pending-decisions` — how many decisions wait across Watches. */
+    suspend fun pendingDecisions(): WatchPendingDecisions =
+        http.getPrivateJson(listOf("admin", "watch", "pending-decisions"))
+
+    @Serializable
+    private data class DecideBody(val changeId: String, val decision: String)
+
+    /** `{}` keeps the connection the agent named; a null [askGrantId] is omitted. */
+    @Serializable
+    private data class ConfirmTaskBody(val askGrantId: String? = null)
 
     private suspend fun readWatch(watchId: String): WatchDetailDto =
         http.getPrivateJson(listOf("admin", "watch", "watches", watchId))

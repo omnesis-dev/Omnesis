@@ -129,6 +129,7 @@ if expected == 0 or tests != expected or skipped or failed:
 PY
 }
 run_suite :core-transport dev.omnesis.android.transport.e2e.GatewayLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.SourceSettingsLiveE2ETest
 run_suite :core-pairing dev.omnesis.android.pairing.e2e.DeviceEnrollmentLiveE2ETest
 
 echo "✓ Android live-gateway E2E complete."

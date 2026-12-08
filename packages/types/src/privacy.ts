@@ -615,6 +615,13 @@ export interface PrivacyExchangePresentation {
   question: string;
   status: AnswerTaskAuditStatus;
   outcome: PrivacyExchangeOutcome;
+  /**
+   * Who the exchange waits on now: `owner` while it is held for the owner's
+   * approval (`needs_review`); `agent` once it is released — by the policy or
+   * by the owner's approval — and the asking agent has not collected it yet
+   * (`ready`); null once nothing waits. Absent from gateways that predate it.
+   */
+  waitingOn?: "owner" | "agent" | null;
   createdAt: number;
   resolvedAt: number | null;
   /** The recorded external egress time; null until the caller receives the release. */

@@ -52,6 +52,7 @@ import { addSourceVersionDeclarations } from "./migration-source-version-declara
 import { addSourceFilterLists } from "./migration-source-filter-lists.js";
 import { addSourceVersion } from "./migration-source-version.js";
 import { addInventoryFullRead } from "./migration-inventory-full-read.js";
+import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
 import type { Db } from "./types.js";
@@ -263,6 +264,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "index owner decisions on watch instruction changes for the Audit page",
     invalidatesSourceCursors: false,
     up: createWatchDecisionAuditIndex,
+  },
+  {
+    key: "2026-12-07-watch-activity-by-watch",
+    description: "index connection events, watch calls and decisions by watch for the Audit filter",
+    invalidatesSourceCursors: false,
+    up: createWatchActivityByWatchIndexes,
   },
   {
     key: "2026-12-06-source-version-declarations",

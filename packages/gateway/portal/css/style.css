@@ -6993,6 +6993,12 @@ p.devices-pair-expiry {
   flex-direction: column;
 }
 
+/* What is still being compiled or waits for a decision sits above the
+   Current/Past tabs; the tabs start a new part of the page, so they keep a
+   clear distance from the last card rather than touching it. */
+.watch-list > .config-tabs:not(:first-child) { margin-top: var(--space-6); }
+.watch-list > .config-tabs + * { margin-top: var(--space-2); }
+
 /* What waits for the owner — a new watch, or a change to one — is tinted, and
    only that. Everything below it is a fact; these are questions. */
 .watch-list .privacy-approval-row,
@@ -9308,14 +9314,12 @@ a.ext-promo-open { text-decoration: none; }
 .agent-promo-marks .provider-icon { display: block; width: 16px; height: 16px; object-fit: contain; }
 .ext-promo-pair { color: var(--text-link); font-size: 13px; }
 
-/* The promo's modal body: the full copy, optional numbered steps, then the
+/* The promo's modal body: the full copy, then the
  * primary link and the pair link on one line.
  */
 .promo-modal { font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
 .promo-modal p { margin: 0 0 12px; }
-.promo-modal-steps { margin: 0 0 12px; padding-left: 20px; }
-.promo-modal-steps li { margin-bottom: 4px; }
-.promo-modal-steps a { color: var(--text-link); }
+.promo-modal p a { color: var(--text-link); }
 .promo-modal-actions {
   display: flex;
   align-items: center;
@@ -19048,7 +19052,6 @@ pre.watch-pane-code.sql-static {
 .watch-firings { border-top: none; padding-top: 0; margin-top: 28px; }
 .watch-firings .privacy-section-head { margin-bottom: 6px; }
 .watch-firings .privacy-section-head h2 { font-size: 18px; }
-.watch-match-intro { color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
 .watch-match-list { list-style: none; padding: 0; margin: 20px 0 0; border-top: 1px solid var(--border-light); }
 .watch-match-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px 28px; padding: 20px 0; border-bottom: 1px solid var(--border-light); }
 .watch-match-main { min-width: 0; flex: 1 1 auto; }
@@ -19056,8 +19059,6 @@ pre.watch-pane-code.sql-static {
 .watch-match-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 8px; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
 .watch-match-meta time { font-variant-numeric: tabular-nums; }
 .watch-match-meta .privacy-item-status { white-space: normal; }
-.watch-match-links { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; }
-.watch-match-links .watch-firing-record { margin: 0; min-height: 32px; font-size: 13px; }
 .watch-match-delivery-help { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); }
 .watch-match-delivery-note { color: var(--text-secondary); }
 .watch-firing-evidence.is-flat { display: flex; flex-direction: column; align-items: flex-start; margin: 0; padding: 0; border: none; gap: 8px; }
@@ -19069,8 +19070,7 @@ pre.watch-pane-code.sql-static {
 @media (max-width: 720px) {
   .privacy-subscription-detail .privacy-detail-header h1 { font-size: 21px; }
   .watch-match-row { flex-direction: column; gap: 8px; padding: 18px 0; }
-  .watch-match-links { width: 100%; }
-  .watch-match-links .watch-firing-record, .watch-settings-record-links .watch-link, .watch-settings-actions button { min-height: 44px; }
+  .watch-match-row .watch-firing-record { min-height: 44px; }
 }
 
 /* ── Sweeps tab ──────────────────────────────────────────────────────────
@@ -20401,6 +20401,8 @@ summary.decision-card-head {
 .relay-hint { font-size: 12px; line-height: 1.55; color: var(--text-muted); }
 .relay-mono { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
 .relay-notice { margin: 0 0 16px !important; padding: 2px 0 2px 12px; border-left: 2px solid var(--warning); font-size: 13px; line-height: 1.55; color: var(--text-primary); }
+/* That no account can be created for now: apart from the explanation, as wide as it reads. */
+.relay-closed-notice { margin: 14px 0 4px !important; max-width: 62ch; }
 
 /* Problems: the one box on the page, so it cannot be missed. */
 .relay-problems { margin: 0 0 28px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--border)); border-left-width: 3px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--warning) 8%, transparent); }
@@ -20718,13 +20720,11 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 
 .source-history-label { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
 
-/* Audit → Watches: the webhook and activity rows are records, not links, so
-   they drop the feed row's chevron column. */
-.privacy-watch-audit-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.privacy-watch-audit-row:hover {
+/* Audit → Watches: an activity row opens its firing or watch like an answer
+   row opens its exchange. A row about something that no longer exists is a
+   record, not a link: it keeps the chevron column empty so its time still
+   lines up with the rows around it, and takes no hover. */
+div.privacy-watch-audit-row:hover {
   background: none;
 }
 
@@ -20745,14 +20745,9 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
   margin-top: 8px;
 }
 
-/* Sources → a source's settings dialog: one card per setting. */
+/* Sources → the Web Pages settings dialog: the capture switch above the editor. */
 .source-settings { display: flex; flex-direction: column; gap: 12px; }
-.source-setting {
-  border: 1px solid var(--border-light);
-  border-radius: 10px;
-  padding: 14px 16px;
-  background: var(--bg-secondary);
-}
+.source-setting { padding: var(--space-1) 0 var(--space-4); }
 .source-setting-toggle {
   display: flex;
   align-items: center;
@@ -20789,10 +20784,6 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .watch-request-detail {
   color: var(--text-muted);
   font-size: 12px;
-}
-
-.watch-request-compiling {
-  cursor: default;
 }
 
 /* Watches → how a request was compiled. The banner stacks its heading, the
@@ -21095,8 +21086,6 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .watch-setting-state.warning .watch-setting-dot { background: var(--warning); }
 .watch-setting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
 .watch-setting-actions .privacy-item-status { white-space: normal; }
-.watch-setting-links { display: flex; flex-wrap: wrap; gap: 6px 20px; }
-.watch-setting-name { font-size: 12.5px; }
 .watch-estimate { display: grid; gap: 4px; }
 .watch-estimate .watch-replay-samples { margin-top: 8px; }
 @media (max-width: 720px) {
@@ -21118,3 +21107,369 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .watch-match-when { font-variant-numeric: tabular-nums; }
 .watch-match-condition { color: var(--text-muted); overflow-wrap: anywhere; }
 .watch-estimate-caveat { color: var(--text-secondary); font-size: 12.5px; }
+
+/* ── One home for watches: breadcrumbs, firing page, Activity rows ─────────── */
+
+/* Watches › a watch › a firing. Every level above the page is a link, so the
+   way back always goes up the same tree. */
+.watch-breadcrumbs { margin: 0 0 var(--space-4); font-size: 13px; }
+.watch-breadcrumbs ol { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.watch-breadcrumbs li { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; color: var(--text-secondary); }
+.watch-breadcrumbs li + li::before { content: "›"; color: var(--text-muted); padding-right: 2px; }
+.watch-breadcrumbs a,
+.watch-breadcrumbs span { max-width: 42ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-breadcrumbs a { color: var(--text-secondary); text-decoration: none; }
+.watch-breadcrumbs a:hover { color: var(--text-link); }
+.watch-breadcrumbs [aria-current="page"] { color: var(--text-primary); }
+@media (max-width: 720px) {
+  .watch-breadcrumbs a { display: inline-block; line-height: 44px; }
+  .watch-breadcrumbs a, .watch-breadcrumbs span { max-width: 26ch; }
+}
+
+/* Activity rows open the firing as a whole: the time is the real link and
+   stretches over the row; the documents inside it stay their own links. */
+.watch-match-row.is-link { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 14px; align-items: center; gap: 16px; }
+.watch-match-row.is-link:hover { background: color-mix(in srgb, var(--text-primary) 3%, transparent); }
+.watch-match-open { color: inherit; text-decoration: none; }
+.watch-match-open::after { content: ""; position: absolute; inset: 0; }
+.watch-match-open:focus-visible { outline: none; }
+.watch-match-row.is-link:has(.watch-match-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm, 4px); }
+.watch-match-row.is-link :is(.doc-chip, button, .watch-match-reason a) { position: relative; z-index: 1; }
+@media (max-width: 720px) {
+  .watch-match-row.is-link { display: grid; }
+}
+
+/* One firing's page: three plain sections in reading order — what happened,
+   where it went, what the agent did — and the engineer's view folded away. */
+.watch-firing { display: grid; gap: var(--space-6); max-width: 760px; }
+.watch-firing-head h1 { margin: 0; font-size: 22px; line-height: 1.35; text-wrap: balance; }
+.watch-firing-head p { margin: 6px 0 0; color: var(--text-secondary); font-size: 13px; }
+.watch-firing-head time { font-variant-numeric: tabular-nums; }
+.watch-firing-byline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.watch-firing-byline-app { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); font-weight: 500; }
+.watch-firing-byline-app svg { width: 14px; height: 14px; }
+.watch-firing-part { display: grid; gap: 8px; }
+.watch-firing-part h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.watch-firing-lede { margin: 0; max-width: 68ch; color: var(--text-primary); font-size: 14px; line-height: 1.6; }
+.watch-firing-note { margin: 0; max-width: 68ch; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
+.watch-firing-part .watch-firing-evidence { margin: 2px 0 0; padding-left: 0; border-left: none; gap: 6px; }
+.watch-firing-destination { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; }
+.watch-firing-destination strong { font-weight: 600; }
+.watch-firing-destination.is-success strong { color: var(--success); }
+.watch-firing-destination.is-warning strong { color: var(--warning); }
+.watch-firing-destination.is-error strong { color: var(--danger); }
+.watch-firing-app-mark { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bg-secondary); }
+.watch-firing-error { margin: 0; color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
+.watch-firing-asks { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.watch-firing-technical { padding-top: var(--space-4); border-top: 1px solid var(--border-light); }
+.watch-firing-technical > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; color: var(--text-secondary); }
+.watch-firing-technical > summary::-webkit-details-marker { display: none; }
+.watch-firing-technical > summary::before { content: "›"; display: inline-block; transition: transform 120ms ease; }
+.watch-firing-technical[open] > summary::before { transform: rotate(90deg); }
+.watch-firing-technical > summary h2 { margin: 0; font-size: 14px; font-weight: 600; color: inherit; }
+.watch-firing-technical > summary:hover { color: var(--text-primary); }
+.watch-firing-technical .watch-pane-rows { margin-top: var(--space-4); }
+.watch-firing-trace-title { margin: var(--space-5) 0 var(--space-2); font-size: 13px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .watch-firing-technical > summary::before { transition: none; }
+}
+
+/* Instructions & approvals: who asked, who decided, oldest first. */
+.watch-decision-log { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.watch-decision-log li { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 20px; padding: 12px 0; border-top: 1px solid var(--border-light); font-size: 13.5px; line-height: 1.55; }
+.watch-decision-log li p { margin: 0; max-width: 68ch; }
+.watch-decision-log-time { flex: 0 0 auto; color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .watch-decision-log li { flex-direction: column; }
+}
+
+/* The Technical tab names the watch it draws; the name opens the whole-watch pane. */
+.watch-technical-intro { margin: 0 0 var(--space-3); color: var(--text-secondary); font-size: 13px; }
+.watch-technical-intro .watch-technical-name {
+  display: inline;
+  width: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-link);
+}
+.watch-technical-intro .watch-technical-name:hover { text-decoration: underline; }
+.watch-technical-name code { font-size: 12.5px; color: inherit; }
+
+/* Debug › Watch: engine-wide state only. */
+.watch-engine { display: grid; gap: var(--space-2); }
+.watch-engine-warning { color: var(--warning); }
+.watch-engine-note { margin: 8px 0 0; max-width: 32ch; color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+
+/* Audit narrowed to one watch: the scope reads as a removable chip. */
+.audit-watch-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 4px 2px 10px; border: 1px solid var(--border-light); border-radius: 999px; color: var(--text-secondary); font-size: 12.5px; }
+.audit-watch-filter-value { max-width: 32ch; overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
+.audit-watch-filter-clear { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; color: var(--text-secondary); }
+.audit-watch-filter-clear:hover { background: var(--bg-secondary); color: var(--text-primary); }
+.privacy-row-chevron.is-placeholder { visibility: hidden; }
+
+/* A watch while it compiles: what was asked, then the compiler's transcript,
+   which follows new steps as they arrive while the reader is at the bottom. */
+.watch-compiling { display: grid; gap: var(--space-6); }
+.watch-compiling .watch-detail-status.is-compiling .watch-setting-dot { background: var(--accent); animation: watch-compile-pulse 1.4s ease-in-out infinite; }
+.watch-compiling-part { display: grid; gap: 8px; max-width: 760px; }
+.watch-compiling-part h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.watch-compiling-part h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.watch-compiling-request { margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.6; }
+.watch-compiling-note { margin: 0; max-width: 68ch; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
+.watch-compiling-instructions { margin-top: 4px; }
+.watch-compile-transcript { max-height: min(60vh, 560px); overflow-y: auto; overscroll-behavior: contain; padding: 4px 14px 10px; border: 1px solid var(--border-light); border-radius: 12px; background: var(--bg-secondary); scroll-behavior: smooth; }
+.watch-compile-transcript ol { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.watch-compile-entry { display: grid; gap: 2px; padding: 10px 0; }
+.watch-compile-entry + .watch-compile-entry { border-top: 1px solid color-mix(in srgb, var(--border-light) 60%, transparent); }
+.watch-compile-entry-head { display: flex; align-items: baseline; gap: 10px; color: var(--text-secondary); font-size: 12px; }
+.watch-compile-entry-kind { font-weight: 600; }
+.watch-compile-entry-head time { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.watch-compile-entry-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; color: var(--text-primary); }
+.watch-compile-entry.is-thinking .watch-compile-entry-text { color: var(--text-secondary); font-style: italic; }
+.watch-compile-entry:is(.is-tool_call, .is-tool_result) .watch-compile-entry-text { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--text-secondary); }
+.watch-compile-entry.is-error .watch-compile-entry-text,
+.watch-compile-entry.is-error .watch-compile-entry-kind { color: var(--danger); }
+.watch-compile-truncated { margin: 8px 0 0; color: var(--text-muted); font-size: 12px; }
+.watch-compile-working { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; color: var(--text-secondary); font-size: 13px; }
+.watch-compile-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: watch-compile-pulse 1.4s ease-in-out infinite; }
+@keyframes watch-compile-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .watch-compile-pulse, .watch-compiling .watch-detail-status.is-compiling .watch-setting-dot { animation: none; }
+  .watch-compile-transcript { scroll-behavior: auto; }
+}
+
+/* Sources → a source's settings, in its dialog and on the Add page: sections of
+   rows, each a label and help beside (compact) or above (wide) its control,
+   with a status line saying where the value comes from and what changing it
+   does. Sections separate by space and one hairline; rows by space alone. */
+.source-settings-editor { display: flex; flex-direction: column; }
+.settings-section { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5) 0; }
+.settings-section:first-child { padding-top: var(--space-1); }
+.settings-section + .settings-section { border-top: 1px solid var(--border-light); }
+.settings-section-head { display: flex; flex-direction: column; gap: 2px; }
+.settings-section-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.settings-section-hint,
+.settings-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.settings-note { padding: var(--space-3) 0; }
+
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "text control" "status control";
+  column-gap: var(--space-5);
+  row-gap: 6px;
+  align-items: start;
+}
+.setting-row--wide {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "text" "control" "status";
+  row-gap: var(--space-2);
+}
+.setting-row-text { grid-area: text; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setting-row-control { grid-area: control; min-width: 0; }
+.setting-row-status { grid-area: status; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.setting-row-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+.setting-row.is-changed .setting-row-label::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 7px;
+  vertical-align: 2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.setting-row-help {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.setting-row-control input:not([type="checkbox"]),
+.setting-row-control select,
+.setting-row-control textarea {
+  box-sizing: border-box;
+  height: var(--control-height-compact);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  outline: none;
+}
+.setting-row-control input::placeholder,
+.setting-row-control textarea::placeholder { color: var(--text-muted); }
+.setting-row-control input:focus,
+.setting-row-control select:focus,
+.setting-row-control textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.setting-row-control input:disabled,
+.setting-row-control select:disabled,
+.setting-row-control textarea:disabled { opacity: 0.6; }
+.setting-row--compact .setting-row-control input:not([type="checkbox"]) { width: 128px; }
+.setting-row--compact .setting-row-control--number input { width: 128px; font-variant-numeric: tabular-nums; }
+.setting-row--compact .setting-row-control select { width: auto; min-width: 128px; max-width: 220px; padding-right: 28px; }
+.setting-row--wide .setting-row-control input,
+.setting-row--wide .setting-row-control select { width: 100%; }
+.setting-row-control textarea {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 72px;
+  padding: 7px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.setting-row-control input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 6px 0 0;
+  accent-color: var(--accent);
+}
+.setting-row-readonly {
+  padding: 4px 0;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.setting-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.setting-row-origin.is-own { color: var(--text-primary); font-weight: 500; }
+.setting-row-effect::before {
+  content: "·";
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.setting-row-meta > :first-child::before { content: none; }
+.setting-row-action {
+  margin-left: var(--space-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text-link);
+  cursor: pointer;
+}
+.setting-row-action:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 2px; }
+.setting-row-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.setting-row-error { margin: 0; font-size: 12px; color: var(--danger); }
+.setting-row.has-error .setting-row-control :is(input, select, textarea) { border-color: var(--danger); }
+@media (max-width: 520px) {
+  .setting-row {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "text" "control" "status";
+  }
+}
+
+.settings-advanced-toggle {
+  align-self: flex-start;
+  margin: var(--space-1) 0 var(--space-3);
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-link);
+  cursor: pointer;
+}
+.settings-advanced-toggle::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 8px;
+  vertical-align: 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 150ms ease-out;
+}
+.settings-advanced-toggle[aria-expanded="true"]::after { transform: rotate(-135deg); vertical-align: -1px; }
+.settings-advanced-toggle:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* The save bar stays in view at the dialog's foot while there is a change. */
+.settings-savebar {
+  position: sticky;
+  bottom: -20px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) -20px -20px;
+  padding: var(--space-3) 20px var(--space-4);
+  border-top: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+.settings-savebar-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.settings-savebar-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+
+/* Sources → Add: the optional settings beyond the form, as a disclosure. */
+.add-source-settings {
+  margin: var(--space-2) 0 var(--space-4);
+  border-top: 1px solid var(--border-light);
+}
+.add-source-settings summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-4) 0;
+  cursor: pointer;
+  list-style: none;
+}
+.add-source-settings summary::-webkit-details-marker { display: none; }
+.add-source-settings-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); }
+.add-source-settings-title::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 10px;
+  vertical-align: 2px;
+  border-right: 1.5px solid var(--text-secondary);
+  border-bottom: 1.5px solid var(--text-secondary);
+  transform: rotate(45deg);
+  transition: transform 150ms ease-out;
+}
+.add-source-settings[open] .add-source-settings-title::after { transform: rotate(-135deg); vertical-align: -1px; }
+.add-source-settings summary:hover .add-source-settings-title { color: var(--text-link); }
+.add-source-settings summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.add-source-settings-hint { font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); }
+/* On the wide Add form a compact control follows its text column rather than
+   the form's far edge. */
+.add-source-settings .setting-row--compact {
+  grid-template-columns: minmax(0, 560px) auto;
+  justify-content: start;
+}
+.add-source-settings-rows { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-1) 0 var(--space-2); }

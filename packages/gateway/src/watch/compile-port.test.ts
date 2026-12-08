@@ -279,6 +279,82 @@ describe("which model a compile runs on", () => {
   });
 });
 
+describe("a compile as it happens", () => {
+  it("tells an observer its prompt before the model answers, then the reply and how it ended", async () => {
+    const seen: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const port = createCompilePort({
+      timeoutMs: () => 60_000,
+      record: () => null,
+      backend: () => ({
+        complete: async () => {
+          seen.push("model asked");
+          await held;
+          return '```json\n{"decision":"refuse","reasons":["not today"]}\n```';
+        },
+      }),
+      people: () => [],
+      session: () => null,
+    });
+    const result = port({
+      authoredBy: "integration",
+      request: "tell me when a parcel ships",
+      ontology,
+      observe: {
+        begin: (runId) => seen.push(`begin ${runId}`),
+        event: (event) => seen.push(event.type),
+        settled: (outcome) => seen.push(`settled ${outcome}`),
+      },
+    });
+    await vi.waitFor(() => expect(seen).toContain("model asked"));
+    // While the model works, the observer already holds the prompt.
+    expect(seen).toEqual([
+      "begin null",
+      "agent.user.message",
+      "agent.message.start",
+      "model asked",
+    ]);
+    release();
+    expect((await result).status).toBe("refused");
+    expect(seen.slice(4)).toEqual(["agent.text.delta", "agent.message.end", "settled refused"]);
+  });
+
+  it("ends the message it began when the model fails", async () => {
+    const seen: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const port = createCompilePort({
+      timeoutMs: () => 60_000,
+      record: () => null,
+      backend: () => ({
+        complete: () => Promise.reject(new Error("The fictional backend is unreachable")),
+      }),
+      people: () => [],
+      session: () => null,
+    });
+    await port({
+      authoredBy: "integration",
+      request: "tell me when a parcel ships",
+      ontology,
+      observe: {
+        begin: () => undefined,
+        event: (event) => seen.push(event as never),
+        settled: () => undefined,
+      },
+    }).catch(() => undefined);
+    expect(seen.map((event) => event.type)).toEqual([
+      "agent.user.message",
+      "agent.message.start",
+      "agent.error",
+      "agent.message.end",
+    ]);
+    expect(seen[2]!.payload).toMatchObject({ message: "The fictional backend is unreachable" });
+    expect(seen[3]!.payload).toMatchObject({
+      messageId: seen[1]!.payload["messageId"],
+      stopReason: "error",
+    });
+  });
+});
+
 describe("a compile that ran out of time", () => {
   /** What `AbortSignal.timeout` rejects with, by name. */
   function abortedBy(name: string): Error {

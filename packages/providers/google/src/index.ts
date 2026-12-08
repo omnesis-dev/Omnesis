@@ -101,6 +101,7 @@ function authFor(ctx: GoogleContext, purpose: GoogleBrokerPurpose) {
  */
 const gmailSettings = config.object({
   indexDrafts: config.boolean({
+    change: "resync",
     label: "Index drafts",
     help: "Makes your unsent drafts searchable, each as its own document. Turn off to stop reading drafts and remove the ones already indexed.",
     default: true,
@@ -170,6 +171,7 @@ export default defineProvider<GoogleContext>({
       name: "Gmail",
       description: "Emails from your Gmail account",
       unitName: "emails",
+      readsAttachments: true,
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
       // Gmail's web app — already ingested here, so the browser-capture
       // source skips it rather than double-capturing the inbox UI.
@@ -320,6 +322,7 @@ export default defineProvider<GoogleContext>({
       name: "Google Drive",
       description: "Files from your Google Drive",
       unitName: "files",
+      readsAttachments: true,
       urlPatterns: [
         { regex: "docs\\.google\\.com/(?:document|spreadsheets|presentation)/d/([^/]+)" },
         { regex: "drive\\.google\\.com/file/d/([^/]+)" },

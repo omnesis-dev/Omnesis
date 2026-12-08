@@ -252,6 +252,10 @@ final class PreviewSnapshotTests: XCTestCase {
             name: "omnesis-account-not-connected-large",
             size: tall
         )
+        snapshot(screen(PreviewMocks.cloudRelayInviteOnly), name: "omnesis-account-invite-only")
+        snapshot(screen(PreviewMocks.cloudRelayClosed), name: "omnesis-account-closed")
+        snapshot(screen(PreviewMocks.cloudRelayClosed).dynamicTypeSize(.accessibility2), name: "omnesis-account-closed-large", size: tall)
+        snapshot(screen(PreviewMocks.cloudRelayCreateRefused), name: "omnesis-account-create-refused")
         snapshot(screen(PreviewMocks.cloudRelayWaiting), name: "omnesis-account-waiting")
         snapshot(screen(PreviewMocks.cloudRelayVerification), name: "omnesis-account-security-check")
         snapshot(
@@ -2205,6 +2209,74 @@ final class PreviewSnapshotTests: XCTestCase {
             indexStats: PreviewMocks.indexStats
         )
         snapshot(SourcesView(menuOpen: .constant(false)).environment(store), name: "02d-sources-internal-row")
+    }
+
+    /// The Settings row on a source's detail screen, offered because the
+    /// gateway advertises `capabilities.sourceSettings`.
+    func testSourceDetailSettingsOffered() {
+        let store = AppStore.preview(
+            sources: PreviewMocks.sources,
+            statusesBySource: PreviewMocks.syncStatuses,
+            deviceNames: PreviewMocks.deviceNames,
+            statusSnapshot: PreviewMocks.statusSnapshotSourceSettings,
+            indexStats: PreviewMocks.indexStats
+        )
+        snapshot(
+            NavigationStack { SourceDetailView(sourceId: PreviewMocks.sourceAppleNotes.id) }.environment(store),
+            name: "03b-source-detail-settings-offered"
+        )
+    }
+
+    /// A source's settings: its own, Omnesis's, then each hosting device's,
+    /// saved, edited with a resync offered, with advanced settings shown,
+    /// and with no host connected.
+    func testSourceSettings() {
+        let settings = PreviewMocks.sourceSettings
+        let tall = CGSize(width: 393, height: 1900)
+        snapshot(
+            NavigationStack { SourceSettingsScreen(sourceId: settings.sourceId, settings: settings) }
+                .environment(AppStore.preview()),
+            name: "03c-source-settings",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(sourceId: settings.sourceId, settings: settings, drafts: PreviewMocks.sourceSettingsDrafts)
+            }
+            .environment(AppStore.preview()),
+            name: "03d-source-settings-edited",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(sourceId: settings.sourceId, settings: settings, drafts: PreviewMocks.sourceSettingsDrafts)
+            }
+            .environment(AppStore.preview()),
+            name: "03e-source-settings-edited-viewport"
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: settings.sourceId,
+                    settings: settings,
+                    showAdvanced: true,
+                    banner: .info(SourceSettingsCopy.savedMessage(resyncStarted: false, suggestedLabels: ["Skip folders"]))
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03f-source-settings-advanced-saved",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: PreviewMocks.sourceSettingsUnavailable.sourceId,
+                    settings: PreviewMocks.sourceSettingsUnavailable
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03g-source-settings-unavailable"
+        )
     }
 
     func testSourceDetailHistorical() {
@@ -8252,6 +8324,54 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    /// Once the watch is approved, a Claude task still waiting offers the
+    /// owner's two answers where the gateway takes them from the app, and
+    /// sends the owner to the portal where it does not.
+    func testPrivacySubscriptionApprovalClaudeTaskStillWaiting() {
+        let answerable = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
+            )
+        }
+        .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotWatchTaskConfirm))
+        snapshot(
+            answerable,
+            name: "111tsfc-privacy-subscription-claude-task-waiting",
+            size: CGSize(width: 393, height: 1900)
+        )
+        let portalOnly = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            portalOnly,
+            name: "111tsfd-privacy-subscription-claude-task-portal-only",
+            size: CGSize(width: 393, height: 1900)
+        )
+    }
+
+    /// The task section's answers: on their way, and refused.
+    func testPrivacyWatchTaskSectionAnswers() {
+        let states: [(String, PrivacyWatchTaskActionsState)] = [
+            ("confirming", PrivacyWatchTaskActionsState(busy: .confirm)),
+            ("failed", PreviewMocks.watchTaskActionFailed),
+        ]
+        for (name, actions) in states {
+            let view = ScrollView {
+                PrivacyWatchTaskSection(
+                    task: PreviewMocks.watchTaskAwaiting,
+                    requestPending: false,
+                    actions: actions
+                )
+                .padding(Theme.Spacing.lg)
+            }
+            .background(Theme.bgPrimary)
+            snapshot(view, name: "111tsfe-privacy-watch-task-\(name)", size: CGSize(width: 393, height: 520))
+        }
+    }
+
     /// The privacy policy allowed the watch: its check, and no actions.
     func testPrivacySubscriptionApprovalPolicyAllowed() {
         let view = NavigationStack {
@@ -12461,5 +12581,90 @@ extension PreviewSnapshotTests {
             NavigationStack { SourceDetailView(sourceId: PreviewMocks.sourceLocalPhotos.id) }.environment(store),
             name: "284-source-detail-phone-source-progress"
         )
+    }
+}
+
+extension PreviewSnapshotTests {
+    /// An agent asked to change what its watch does when it fires: the
+    /// decision at the top of the watch's page, the current instructions
+    /// beside the proposed ones, and the owner's two answers.
+    func testWatchDetailInstructionChange() {
+        snapshot(
+            NavigationStack {
+                WatchDetailContent(
+                    watch: PreviewMocks.watchWithInstructionChange,
+                    firings: PreviewMocks.watchFirings,
+                    firingSeq: nil,
+                    loading: false,
+                    loadError: nil,
+                    onRetry: {},
+                    disclosure: PreviewMocks.watchDisclosure,
+                    disclosed: true,
+                    instructionChange: PreviewMocks.watchInstructionChange
+                )
+                .navigationTitle("invoice-due")
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "344-watch-detail-instruction-change",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The same decision where approving asks for the owner's passkey, a
+    /// change that removes the instructions on a gateway that decides only in
+    /// its portal, and the line left once it is approved.
+    func testWatchInstructionChangeCardStates() {
+        var passkey = PreviewMocks.watchInstructionChange
+        passkey.stepUpRequired = true
+        var portalOnly = PreviewMocks.watchInstructionRemoval
+        portalOnly.decidable = false
+        portalOnly.portalURL = URL(string: "https://gateway.example.test:7942/portal/watches/w-invoice")
+        var approved = PreviewMocks.watchInstructionChange
+        approved.state = WatchInstructionsState(current: approved.state.change?.proposed, change: nil)
+        approved.decided = .approve
+        let view = ScrollView {
+            VStack(spacing: Theme.Spacing.lg) {
+                WatchInstructionChangeCard(presentation: passkey)
+                WatchInstructionChangeCard(presentation: portalOnly)
+                WatchInstructionChangeCard(presentation: approved)
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "345-watch-instruction-change-states", size: CGSize(width: 393, height: 1700))
+    }
+
+    /// A decision on its way, one that did not go through, a change the agent
+    /// replaced while the owner read it, and one decided elsewhere.
+    func testWatchInstructionChangeCardOutcomes() {
+        let view = ScrollView {
+            VStack(spacing: Theme.Spacing.lg) {
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeDeciding)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeFailed)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeSuperseded)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided)
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1550))
+    }
+
+    /// Privacy's watch requests: a watch whose agent asked to change its
+    /// instructions waits beside a request for a new watch.
+    func testPrivacyWatchRequestsInstructionChange() {
+        let view = NavigationStack {
+            ScrollView {
+                PrivacyWatchRequestsSection(
+                    previewApprovals: [PreviewMocks.subscriptionApproval],
+                    previewInstructionChanges: [PreviewMocks.watchWithInstructionChange]
+                )
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.md)
+            }
+            .background(Theme.bgPrimary)
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "346-privacy-watch-requests-instruction-change", size: CGSize(width: 393, height: 600))
     }
 }

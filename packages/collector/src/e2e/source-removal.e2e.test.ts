@@ -2,12 +2,17 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   MultiCollectorHarness,
   waitForCondition,
   type PairedCollector,
 } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 describe("whole-source removal across members", () => {
   let harness: MultiCollectorHarness;
@@ -197,7 +202,7 @@ describe("whole-source removal across members", () => {
     } finally {
       release();
     }
-  }, 60_000);
+  });
 
   test.each([
     { type: "notes-synth", remainingDocuments: 2 },

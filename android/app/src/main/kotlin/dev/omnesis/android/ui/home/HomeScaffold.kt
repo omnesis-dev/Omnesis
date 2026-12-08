@@ -104,6 +104,7 @@ import dev.omnesis.android.setup.flow.PhoneSetupEntry
 import dev.omnesis.android.ui.phonesetup.PhoneSetupScreen
 import dev.omnesis.android.ui.sources.SourceDetailScreen
 import dev.omnesis.android.ui.sources.SourceRecentScreen
+import dev.omnesis.android.ui.sources.SourceSettingsScreen
 import dev.omnesis.android.ui.sources.SourcesScreen
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -1061,7 +1062,14 @@ fun HomeScaffold(
                     onBack = { nav.popBackStack() },
                     onOpenRecent = { nav.navigate("source/${Uri.encode(it)}/recent") },
                     onOpenSettings = openSettings,
+                    onOpenSourceSettings = { nav.navigate("source/${Uri.encode(it)}/settings") },
                 )
+            }
+            composable(
+                route = "source/{id}/settings",
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) {
+                SourceSettingsScreen(onBack = { nav.popBackStack() }, onOpenSettings = openSettings)
             }
             composable(
                 route = "source/{id}/recent",

@@ -17,7 +17,7 @@ import { getWatchCompile, getWatchCompileTranscript } from "../../api.js";
 import { Loading } from "../../components/loading.js";
 import { lazy } from "../../lib/lazy.js";
 import { t } from "../../lib/i18n.js";
-import { navigate } from "../../lib/router.js";
+import { WatchBreadcrumbs } from "./breadcrumbs.js";
 import { errorMessage, formatPrivacyDate } from "../shared/privacy-vocabulary.js";
 
 const TranscriptViewer = lazy(() => import("../cognition.js").then((m) => m.TranscriptViewer));
@@ -48,15 +48,7 @@ export function WatchCompileRoute({ runId }) {
   const compile = state.data?.compile;
   const outcome = compile ? watchCompileOutcome(compile) : null;
   return html`<div class="privacy-view">
-    <a
-      class="doc-back"
-      href="/portal/watches"
-      onClick=${(event) => {
-        event.preventDefault();
-        navigate("/portal/watches");
-      }}
-      >${t("content.watches.backLink")}</a
-    >
+    <${WatchBreadcrumbs} trail=${[{ label: state.loading ? null : t("watches.settings.transcript") }]} />
     ${state.loading ? html`<${Loading} label=${t("content.watches.compile.loading")} />` : null}
     ${state.error
       ? html`<div class="privacy-banner error" role="alert">${t("content.watches.compile.loadFailed", { error: state.error })}</div>`

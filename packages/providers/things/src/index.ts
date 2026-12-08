@@ -222,6 +222,7 @@ export default defineSource({
   ],
   config: configSchema.object({
     dbPath: configSchema.path({
+      change: "next-sync",
       label: "Things database (optional)",
       // Member-scoped: it names a file on one Mac, and a second Mac hosting
       // this source has its own copy in its own container.

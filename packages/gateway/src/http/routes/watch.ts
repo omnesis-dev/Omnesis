@@ -530,6 +530,30 @@ export interface WatchV2RoutesDeps {
     degraded: string | null;
     at: string;
   }[];
+  /**
+   * For a watch a connected app keeps: whether the app received each of its
+   * latest `limit` firings and its agent asked about it, by the watch firing's
+   * key. Optional, like the rest of the connection surface; absent, a firing
+   * reads as delivered once it was handed to the watch's record.
+   */
+  readonly connectionReceipts?: (
+    watchId: string,
+    limit: number,
+  ) => ReadonlyMap<
+    string,
+    {
+      state: string;
+      deliveredAt: number | null;
+      handledAt: number | null;
+      gaveUpAt: number | null;
+    }
+  >;
+  /**
+   * A connected app's request that is not a watch yet — still compiling, or
+   * refused while compiling — as its watch page reads it, under the id the
+   * watch will keep. Optional; absent, such an id is not found.
+   */
+  readonly compilingWatch?: (watchId: string) => { status: string } | null;
   /** How many firings, without reading their payloads. */
   readonly firingCount: (watchId: string) => number;
   /**
@@ -976,7 +1000,13 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
    */
   app.get("/admin/watch/watches/:id", scope.admin(), async (c) => {
     const watch = deps.definitions.get(c.req.param("id"));
-    if (!watch) throw new NotFoundError("no such watch");
+    if (!watch) {
+      // A request still compiling has the id its watch will keep, and a page
+      // that shows it compiling until it is one.
+      const compiling = deps.compilingWatch?.(c.req.param("id"));
+      if (compiling) return c.json({ watch: compiling });
+      throw new NotFoundError("no such watch");
+    }
     // What this watch is allowed to say and to whom, from the record that
     // authorised it. It hangs off the watch rather than living on a page of its
     // own: the runtime object and the privacy object are one thing, and giving
@@ -1736,6 +1766,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     // Bounded at the store: the ledger of a watch that has run for a year is
     // decoded a payload at a time, and this route keeps a page of it.
     const page = deps.firings(watch.id, limit);
+    const receipts = deps.connectionReceipts?.(watch.id, limit) ?? new Map();
     // One lookup for the page rather than one per firing: a watch on a joining
     // condition cites the same document from several firings, and a ledger
     // that asked separately each time would read the corpus once per row.
@@ -1748,6 +1779,16 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
       // `forced` rides along in `...firing`: a firing an operator asked for
       // must never read as something the watch caught.
       const outcome = outcomes.get(`${firing.seq}:${nodeId}:${keyHash}`);
+      // For a connection's watch, handing the firing to its record is not
+      // delivering it: it is delivered once the app received it, which is
+      // what `delivered` says here, with `received` saying when, and whether
+      // the agent asked about it.
+      // A firing from before receipts were recorded keeps the old meaning.
+      const tracked =
+        outcome?.kind === "mcp-event"
+          ? receipts.get(watchV2FiringKey({ watchId: watch.id, seq: firing.seq, nodeId, keyHash }))
+          : undefined;
+      const receipt = tracked?.state === "untracked" ? undefined : tracked;
       return {
         ...firing,
         // What the runtime read to decide, in the order it collected them.
@@ -1768,7 +1809,22 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
                 // comparing two admin surfaces must not be shown two names for
                 // one channel.
                 kind: isNotifyDeliveryKind(outcome.kind) ? CURRENT_NOTIFY_KIND : outcome.kind,
-                delivered: outcome.delivered,
+                delivered:
+                  receipt === undefined
+                    ? outcome.delivered
+                    : receipt.deliveredAt !== null || receipt.handledAt !== null
+                      ? 1
+                      : 0,
+                ...(receipt === undefined
+                  ? {}
+                  : {
+                      received: {
+                        state: receipt.state,
+                        receivedAt: receipt.deliveredAt,
+                        askedAt: receipt.handledAt,
+                        gaveUpAt: receipt.gaveUpAt,
+                      },
+                    }),
                 ...(outcome.attempted === null ? {} : { attempted: outcome.attempted }),
                 ...(outcome.error === null ? {} : { error: outcome.error }),
                 // Present only when something was lost. A delivered banner

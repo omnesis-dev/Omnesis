@@ -373,4 +373,44 @@
     <string name="document_filter_none">None</string>
     <string name="document_filter_not_recorded">Not recorded</string>
     <string name="document_filter_source_version">Source version</string>
+    <string name="watch_instruction_change_title">%1$s wants to change what happens when this watch fires</string>
+    <string name="watch_instruction_change_agent">The agent</string>
+    <string name="watch_instruction_change_lede">Until you approve, firings keep using the current instructions.</string>
+    <string name="watch_instruction_change_lede_asked">Asked %1$s. Until you approve, firings keep using the current instructions.</string>
+    <string name="watch_instruction_change_now">Now</string>
+    <string name="watch_instruction_change_proposed">Proposed</string>
+    <string name="watch_instruction_change_none">No instructions.</string>
+    <string name="watch_instruction_change_removal">Remove the instructions.</string>
+    <string name="watch_instruction_change_portal_only">Your gateway takes this decision only in its web portal. Open the watch there to decide.</string>
+    <string name="watch_instruction_change_open_portal">Open in the portal</string>
+    <string name="watch_instruction_change_passkey_hint">Approving opens your gateway\'s own page, where your passkey confirms it.</string>
+    <string name="watch_instruction_change_approve_passkey">Approve with passkey</string>
+    <string name="watch_instruction_change_approve">Approve change</string>
+    <string name="watch_instruction_change_keep">Keep current</string>
+    <string name="watch_instruction_change_approved">Approved. Firings now follow the new instructions.</string>
+    <string name="watch_instruction_change_kept">Kept the current instructions. The agent\'s change was dropped.</string>
+    <string name="watch_instruction_change_already_decided">This change was already decided.</string>
+    <string name="watch_instruction_change_superseded">The agent asked for another change since. This is what waits now.</string>
+    <string name="watch_instruction_change_not_saved">Your decision could not be saved. Refresh and try again.</string>
+    <string name="privacy_watch_instruction_change_title">%1$s wants to change what a watch does when it fires</string>
+    <string name="privacy_watch_waiting_for_you">Waiting for you</string>
+    <plurals name="privacy_watches_waiting">
+        <item quantity="one">One watch is waiting for you</item>
+        <item quantity="other">%d watches are waiting for you</item>
+    </plurals>
+
+    <!-- A Claude task an agent supplied as its watch's destination, waiting on an approved watch. -->
+    <string name="privacy_watch_task_waiting">Waiting for you to confirm it. Until then it receives nothing.</string>
+    <string name="privacy_watch_task_confirm">Confirm task</string>
+    <string name="privacy_watch_task_remove">Remove</string>
+    <string name="privacy_watch_task_cancel">Cancel</string>
+    <string name="privacy_watch_task_remove_title">Remove this Claude task?</string>
+    <string name="privacy_watch_task_remove_message">The watch keeps running, but its firings no longer reach this task.</string>
+    <string name="privacy_watch_task_removed">Task removed. The watch\'s firings no longer reach it.</string>
+    <string name="privacy_watch_task_failed">Your decision could not be saved. Refresh and try again.</string>
+    <string name="privacy_watch_task_portal_only">Your gateway confirms this task only in its web portal. Open the watch there to confirm it.</string>
+    <string name="privacy_watch_task_open_portal">Open in the portal</string>
+    <string name="cloud_account_closed_title">Do you already have an Omnesis account?</string>
+    <string name="cloud_account_signup_closed">Omnesis accounts are closed for now. Check omnesis.dev for news on when they\'ll reopen.</string>
+    <string name="cloud_account_signup_invite_only">Omnesis accounts are invite-only for now: creating one needs an invite link. To create one with your invite, open the portal on your gateway.</string>
 </resources>

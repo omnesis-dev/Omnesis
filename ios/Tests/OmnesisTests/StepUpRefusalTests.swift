@@ -145,7 +145,7 @@ final class PairingDenialFollowUpTests: XCTestCase {
         }
 
         func decidePairingApproval(requestId _: String, approve _: Bool) async throws {}
-        func cloudRelayStatus() async throws -> CloudRelayStatus {
+        func cloudRelayStatus(signup _: Bool) async throws -> CloudRelayStatus {
             try JSONDecoder().decode(CloudRelayStatus.self, from: Data(#"{"enabled":true}"#.utf8))
         }
 

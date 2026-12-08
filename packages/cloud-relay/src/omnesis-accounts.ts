@@ -13,6 +13,7 @@ import {
 import { ACCOUNT_SESSION_SECONDS } from "./identity.js";
 import { InviteRefused } from "./invites.js";
 import { RelayError } from "./tunnels.js";
+import { signupPolicySchema, type SignupPolicy, type SignupPolicyStore } from "./signup-policy.js";
 import type { AccountAdmission } from "./account-admission.js";
 import type Database from "better-sqlite3";
 import type { WebAuthnCredential, CredentialDeviceType } from "@simplewebauthn/server";
@@ -92,15 +93,36 @@ export class OmnesisAccounts {
     CREATE TABLE IF NOT EXISTS omnesis_deleted_passkeys (credential_digest TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS omnesis_redeemed_invites (
       invite_id TEXT PRIMARY KEY, redeemed_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS omnesis_signup_policy (
+      id INTEGER PRIMARY KEY CHECK (id = 1), policy TEXT NOT NULL, observed_at INTEGER NOT NULL
     );`);
   }
 
   /**
-   * Set while the relay's sign-up policy is invite-only: a new account then needs an invite, or a
-   * Google link from before accounts existed. Checked inside the transaction that creates the
-   * account, whichever sign-in path asked for it.
+   * The relay's sign-up policy now. Under `invite` a new account needs an invite and under
+   * `closed` none is created, except one carrying over a Google link from before accounts existed,
+   * whose owner already uses this relay. Checked inside the transaction that creates the account,
+   * whichever sign-in path asked for it.
    */
-  invitesRequired = false;
+  signupPolicy: () => SignupPolicy = () => "open";
+
+  /** The last sign-up policy the relay learned from its flag, kept across restarts. */
+  readonly signupPolicyStore: SignupPolicyStore = {
+    load: () => {
+      const row = this.db.prepare("SELECT policy FROM omnesis_signup_policy WHERE id = 1").get() as
+        { policy: string } | undefined;
+      const parsed = signupPolicySchema.safeParse(row?.policy);
+      return parsed.success ? parsed.data : undefined;
+    },
+    save: (policy) => {
+      this.db
+        .prepare(
+          "INSERT INTO omnesis_signup_policy (id, policy, observed_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET policy = excluded.policy, observed_at = excluded.observed_at",
+        )
+        .run(signupPolicySchema.parse(policy), Date.now());
+    },
+  };
 
   /** Whether an account was already created with this invite. */
   inviteRedeemed(inviteId: string): boolean {
@@ -703,13 +725,18 @@ export class OmnesisAccounts {
   }
 
   private create(account: string, admission?: AccountAdmission): void {
-    if (this.invitesRequired && !admission?.invite && !admission?.carriedOver)
+    const policy = this.signupPolicy();
+    if (policy === "closed" && !admission?.carriedOver)
+      throw new RelayError(403, "Omnesis accounts are closed for now", "signup-closed");
+    if (policy === "invite" && !admission?.invite && !admission?.carriedOver)
       throw new RelayError(
         403,
         "An invite is required to create an Omnesis account",
         "invite-required",
       );
-    if (admission?.invite && admission.invite.expiresAt <= Math.floor(Date.now() / 1000))
+    // An invite counts only where one is needed: anywhere else it is neither checked nor spent.
+    const invite = policy === "invite" ? admission?.invite : undefined;
+    if (invite && invite.expiresAt <= Math.floor(Date.now() / 1000))
       throw new InviteRefused("invite-expired");
     if (admission) {
       admission.assertCurrent();
@@ -743,13 +770,13 @@ export class OmnesisAccounts {
       this.db
         .prepare("INSERT OR REPLACE INTO omnesis_account_admissions VALUES (?,?,?)")
         .run(admission.gatewayId, admission.ownerAccountId, account);
-    if (admission?.invite) {
+    if (invite) {
       // Recorded without the account, so deleting the account leaves the invite spent. The primary
       // key makes a second account with the same invite fail, however the two raced.
-      if (this.inviteRedeemed(admission.invite.id)) throw new InviteRefused("invite-used");
+      if (this.inviteRedeemed(invite.id)) throw new InviteRefused("invite-used");
       this.db
         .prepare("INSERT INTO omnesis_redeemed_invites VALUES (?,?,?)")
-        .run(admission.invite.id, Date.now(), admission.invite.expiresAt);
+        .run(invite.id, Date.now(), invite.expiresAt);
     }
   }
 

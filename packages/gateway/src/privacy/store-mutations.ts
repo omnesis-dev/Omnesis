@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import { assertNever } from "@omnesis/core";
 
+import { recordAnswerDecided } from "../mcp/events/answer-decided.js";
 import { recordFiringHandled } from "../subscriptions/store-firing-delivery.js";
 import { appendAnswerAuditEvent, auditDisplay } from "./store-audit.js";
 import { detectCredentialHardStop } from "./reviewer.js";
@@ -647,6 +648,7 @@ export function resolvePrivacyApproval(
         payload: { reason: "user_denied", approvalId: input.approvalId },
         now: input.now,
       });
+      recordAnswerDecided(db, { taskId: joined.id, decision: "denied", now: input.now });
       return responseForTask(db, joined.id);
     }
 
@@ -700,6 +702,7 @@ export function resolvePrivacyApproval(
         payload: { reason: "hard_stop", approvalId: input.approvalId, finding: hardStop },
         now: input.now,
       });
+      recordAnswerDecided(db, { taskId: joined.id, decision: "denied", now: input.now });
       return responseForTask(db, joined.id);
     }
     const reductions = parseApprovalReductions(joined.approval_reductions_json);
@@ -755,6 +758,8 @@ export function resolvePrivacyApproval(
       },
       now: input.now,
     });
+    // The app that asked about its watch's firing hears that it may collect it.
+    recordAnswerDecided(db, { taskId: joined.id, decision: "approved", now: input.now });
     return responseForTask(db, joined.id);
   })();
   if (sourceScopeStale) throw scopeChanged();

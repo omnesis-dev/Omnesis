@@ -18,11 +18,11 @@
  * via `runWithPriority`.
  */
 
-import type { DocumentTextReader } from "@omnesis/watch";
-import type { AbsenceImportPolicy } from "../absence/import-window.js";
 import { STORAGE_INDEX_READS } from "../storage/reads.js";
 import { IO_READS } from "./io-read-ports.js";
 import { ioReadOpNames, ioReadPort, type ReadPort } from "./read-port.js";
+import type { AbsenceImportPolicy } from "../absence/import-window.js";
+import type { DocumentTextReader } from "@omnesis/watch";
 import type { KnowledgeSelectionReads } from "../brain/knowledge/selection-reads.js";
 import type {
   AutoDetectedRule,
@@ -744,7 +744,8 @@ export function ioGateFromScheduler(scheduler: Scheduler): IoGate {
     knowledgeArcs: (inputs, bound) => call("io.knowledgeArcs", [[...inputs], bound]),
     knowledgeDiscoveryBacklog: (options) => call("io.knowledgeDiscoveryBacklog", [options]),
     watchPeopleDirectory: (knownHash) => call("io.watchPeopleDirectory", [knownHash]),
-    watchDocumentText: (document, terms) => call("io.watchDocumentText", [document, [...terms]]),
+    watchDocumentText: (document, terms, match = "token") =>
+      call("io.watchDocumentText", [document, [...terms], match]),
     watchDocumentHistories: (requests) => call("io.watchDocumentHistories", [[...requests]]),
     sqliteTableStats: (tableName) => call("io.sqliteTableStats", [tableName]),
     bootstrapCorpusByMonth: (recencyFloor, todayIso) =>

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { DEBUG_TAB_KEYS, DEFAULT_DEBUG_TAB } from "./debug-tabs.js";
+import { watchFiringPageHref, watchPageHref, watchTechnicalHref } from "./watch-paths.js";
 import { NOTE_DAY_RE } from "./notes.js";
 import { TASK_VIEW_KEYS } from "./tasks-model.js";
 import {
@@ -342,31 +343,42 @@ export function parseRoute() {
     const watchId = decodePathSegment(watchFiringMatch[1]);
     const watchFiringId = decodePathSegment(watchFiringMatch[2]);
     if (watchId === null || watchFiringId === null) return { view: "search" };
-    const canonical =
-      `/portal/watches/${encodeURIComponent(watchId)}` +
-      `/firings/${encodeURIComponent(watchFiringId)}`;
+    const watchRecordId = new URLSearchParams(location.search).get("record") || null;
+    const canonical = watchFiringPageHref(watchId, watchFiringId, watchRecordId);
     return {
       view: "watches",
       watchApprovalId: null,
       watchId,
       watchFiringId,
+      ...(watchRecordId ? { watchRecordId } : {}),
       ...(path.startsWith("/portal/watches/") ? {} : { redirectTo: canonical }),
     };
   }
 
+  // /portal/watches/<id>[/<tab>] — one watch, on one of its tabs. Activity is
+  // the bare path; `/activity` is accepted and settles on it. Technical may
+  // name a journal event (`/technical/<seq>`), which lights the path that event
+  // took across the watch's graph. A sequence may be negative: the runtime
+  // journals its own timers counting down from -1.
   // "approvals" is excluded so the bare `/portal/watches/approvals` falls through
   // to the inbox instead of asking the gateway for a watch by that id.
-  const watchMatch = path.match(/^\/portal\/(?:watches|audit\/subscriptions)\/([^/]+)\/?$/);
-  if (watchMatch && watchMatch[1] !== "approvals") {
-    const watchId = decodePathSegment(watchMatch[1]);
+  const watchMatch = path.match(
+    /^\/portal\/(watches|audit\/subscriptions)\/([^/]+)(?:\/(activity|instructions|delivery|technical)(?:\/(-?\d+))?)?\/?$/,
+  );
+  if (watchMatch && watchMatch[2] !== "approvals" && (watchMatch[4] === undefined || watchMatch[3] === "technical")) {
+    const watchId = decodePathSegment(watchMatch[2]);
     if (watchId === null) return { view: "search" };
-    const canonical = `/portal/watches/${encodeURIComponent(watchId)}`;
+    const watchTab = watchMatch[3] && watchMatch[3] !== "activity" ? watchMatch[3] : "activity";
+    const watchSeq = watchMatch[4] === undefined ? null : Number(watchMatch[4]);
+    const canonical = watchPageHref(watchId, watchTab, watchSeq);
     return {
       view: "watches",
       watchApprovalId: null,
       watchId,
       watchFiringId: null,
-      ...(path.startsWith("/portal/watches/") ? {} : { redirectTo: canonical }),
+      watchTab,
+      watchSeq,
+      ...(watchMatch[1] === "watches" && watchMatch[3] !== "activity" ? {} : { redirectTo: canonical }),
     };
   }
 
@@ -452,7 +464,9 @@ export function parseRoute() {
   }
 
   // Watch activity by connected agents: the Audit page's Watches tab.
+  // `?watch=<id>` narrows it to one watch — the watch page's "See in Audit".
   if (/^\/portal\/audit\/watches\/?$/.test(path)) {
+    const auditWatchId = new URLSearchParams(location.search).get("watch");
     return {
       view: "privacy",
       approvalId: null,
@@ -461,6 +475,7 @@ export function parseRoute() {
       directTab: false,
       watchesTab: true,
       directSessionId: null,
+      auditWatchId: auditWatchId && auditWatchId.length > 0 ? auditWatchId : null,
     };
   }
 
@@ -561,31 +576,32 @@ export function parseRoute() {
     };
   }
 
-  // Watch debug sub-area (experimental): one watch's definition, drawn as the
-  // graph the runtime evaluates. `/portal/debug/watch[/<watchId>[/history/<seq>]]`
-  // — the bare path lists the installed watches, a watch id opens its canvas,
-  // and a sequence number lights the path that journal event took across it.
-  // The event lives in the URL rather than in the view's state so that a firing
-  // in the Watches ledger can link straight to the moment it happened. Like the
-  // cognition block above, it nests deeper than the other Debug tabs, so it
-  // needs its own matcher ahead of the single-segment `debugMatch` (which would
-  // otherwise never match it and drop the path through to search). A watch id
-  // is opaque, so the segment is decoded rather than constrained; a sequence
-  // number may be negative, because the runtime journals its own timers with
-  // sequences counting down from -1.
-  // The `/history` segment is matched with or without a sequence after it, so a
-  // link that lost its event still lands on the watch's canvas rather than
-  // falling past every Debug matcher to the search view.
+  // Watch debug: engine-wide state at the bare `/portal/debug/watch`.
+  // `/portal/debug/watch/<watchId>[/history[/<seq>]]` redirects to that
+  // watch's Technical tab, which draws its canvas and event trace, so a
+  // bookmark or a link in a notification lands there. A sequence number may be
+  // negative, because the runtime journals its own timers counting down from
+  // -1. Matched ahead of the single-segment `debugMatch`, which would otherwise
+  // drop a nested path through to search.
   const watchDebugMatch = path.match(
     /^\/portal\/debug\/watch(?:\/([^/]+)(?:\/history(?:\/(-?\d+))?)?)?\/?$/,
   );
   if (watchDebugMatch) {
-    const watchDebugId = watchDebugMatch[1] ? decodePathSegment(watchDebugMatch[1]) : null;
+    if (!watchDebugMatch[1]) return { view: "debug", tab: "watch" };
+    const watchId = decodePathSegment(watchDebugMatch[1]);
+    if (watchId === null) return { view: "debug", tab: "watch", redirectTo: "/portal/debug/watch" };
+    // One watch's canvas and trace live on that watch's Technical tab; an old
+    // per-watch Debug address (a bookmark, a notification) lands there.
+    const seq = watchDebugMatch[2] === undefined ? null : Number(watchDebugMatch[2]);
+    const redirectTo = watchTechnicalHref(watchId, seq);
     return {
-      view: "debug",
-      tab: "watch",
-      watchDebugId,
-      watchDebugSeq: watchDebugMatch[2] === undefined ? null : Number(watchDebugMatch[2]),
+      view: "watches",
+      watchApprovalId: null,
+      watchId,
+      watchFiringId: null,
+      watchTab: "technical",
+      watchSeq: seq,
+      redirectTo,
     };
   }
 

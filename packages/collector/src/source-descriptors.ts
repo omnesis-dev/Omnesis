@@ -11,6 +11,8 @@ import {
   resolveOutputRevision,
   resolveProvider,
   memberScopedParamNames,
+  settingSpecsFor,
+  settingValidatorFor,
 } from "@omnesis/source-sdk";
 import { SourceType, ProviderType, AccountId } from "@omnesis/types";
 import { brandDiscoveredAccounts } from "./discovered-accounts.js";
@@ -52,6 +54,7 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
     widgetRenderer: def.widgetRenderer,
     conversational: def.conversational,
     documentPreviews: def.documentPreviews,
+    readsAttachments: def.readsAttachments,
     selfIdentity: def.selfIdentity,
     unitName: def.unitName,
     primaryCount: def.primaryCount,
@@ -62,6 +65,8 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
     icon: def.icon,
     attribution: def.attribution,
     params: def.params,
+    settings: settingSpecsFor(def),
+    validateSetting: settingValidatorFor(def),
     memberScopedParamNames: memberScopedParamNames(def),
     execution: executionModeOf(def),
     pushBased: !isDrivenByHost(def),
@@ -148,6 +153,7 @@ function providerSourceToDescriptor(
     widgetRenderer: providerDef.widgetRenderer,
     conversational: sourceDef.conversational,
     documentPreviews: sourceDef.documentPreviews,
+    readsAttachments: sourceDef.readsAttachments,
     selfIdentity: sourceDef.selfIdentity,
     unitName: sourceDef.unitName,
     primaryCount: sourceDef.primaryCount,
@@ -158,6 +164,8 @@ function providerSourceToDescriptor(
     icon: sourceDef.icon,
     attribution: sourceDef.attribution,
     params: sourceDef.params,
+    settings: settingSpecsFor(sourceDef),
+    validateSetting: settingValidatorFor(sourceDef),
     memberScopedParamNames: memberScopedParamNames(sourceDef),
     execution: executionModeOf(sourceDef),
     pushBased: !isDrivenByHost(sourceDef),

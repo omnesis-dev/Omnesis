@@ -350,9 +350,13 @@ class HomeViewModel @Inject constructor(
             }
             if (lab.value.watches) {
                 val watches = attempt { current.admin.privacySubscriptionApprovals(limit = 1) }
+                val changes = attempt { current.watches.pendingDecisions() }
                 if (generation == privacyPendingGeneration && session.session === current) {
                     _privacyPendingCount.value = privacyDecisionsWaiting(
-                        approvals?.totalCount, watches?.totalCount, experimental = true,
+                        approvals?.totalCount,
+                        watches?.totalCount,
+                        experimental = true,
+                        instructionChanges = changes?.instructionChanges,
                     )
                 }
             }
@@ -570,15 +574,17 @@ class HomeViewModel @Inject constructor(
 }
 
 /**
- * The decisions the menu badge counts: held answers always, and watch requests only where the
- * experimental surface that resolves them exists. A queue that could not be read counts as
- * none — the badge is a hint, and a failed read must not become a wrong number.
+ * The decisions the menu badge counts: held answers always, and watch requests and instruction
+ * changes an agent asked for only where the experimental surface that resolves them exists. A
+ * queue that could not be read counts as none — the badge is a hint, and a failed read must not
+ * become a wrong number.
  */
 internal fun privacyDecisionsWaiting(
     heldAnswers: Int?,
     watchRequests: Int?,
     experimental: Boolean,
-): Int = (heldAnswers ?: 0) + if (experimental) watchRequests ?: 0 else 0
+    instructionChanges: Int? = null,
+): Int = (heldAnswers ?: 0) + if (experimental) (watchRequests ?: 0) + (instructionChanges ?: 0) else 0
 
 /** A best-effort read: a failure is "no answer", but cancellation is never swallowed. */
 private suspend fun <T> attempt(block: suspend () -> T): T? = try {

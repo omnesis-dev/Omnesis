@@ -76,6 +76,7 @@ const SHOWN_CONNECT_FAILURES: readonly string[] = [
   "invite-invalid",
   "invite-expired",
   "invite-used",
+  "signup-closed",
 ] satisfies ConnectFailure[];
 function shownConnectFailure(error: unknown): ConnectFailure | undefined {
   return error instanceof CloudRelayManagementFailure && SHOWN_CONNECT_FAILURES.includes(error.code)
@@ -83,9 +84,13 @@ function shownConnectFailure(error: unknown): ConnectFailure | undefined {
     : undefined;
 }
 const PROBE_RETRIES = 20;
-/** How long the relay's answer about who may sign up is kept, and how soon a failed read is retried. */
-const SIGNUP_ACCESS_TTL_MS = 10 * 60_000;
-const SIGNUP_ACCESS_RETRY_MS = 60_000;
+/**
+ * How long the relay's answer about who may sign up is kept for showing. Short, because the relay's
+ * operator may change it at any time; starting a connection asks again, and the relay still decides.
+ */
+const SIGNUP_ACCESS_TTL_MS = 30_000;
+/** How soon a read the relay did not answer is tried again, keeping the last answer meanwhile. */
+const SIGNUP_ACCESS_RETRY_MS = 30_000;
 /** A status read waits this long at most for the relay's signup answer; a later read has it. */
 const SIGNUP_ACCESS_WAIT_MS = 1500;
 /** At most one account read the portal asked for per this long. */
@@ -215,6 +220,8 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     | {
         relayUrl: string;
         value: GatewaySignupAccess | undefined;
+        /** Whether the relay ever answered, so an absent `value` means anyone may sign up. */
+        answered: boolean;
         until: number;
       }
     | undefined;
@@ -1221,25 +1228,30 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
   /**
    * Asks the relay whether its accounts need approval, so the page can say where to ask before
    * anyone tries. Public metadata, read only for a gateway that is not linked to an account, at
-   * most every ten minutes. Never throws: a relay that does not answer keeps the last answer.
+   * most every thirty seconds unless `fresh` asks again now, as starting a connection does. Never
+   * throws: a relay that does not answer keeps the last answer.
    */
-  async refreshSignupAccess(): Promise<void> {
+  async refreshSignupAccess(options: { fresh?: boolean } = {}): Promise<void> {
     return this.run(async () => {
       const relayUrl = this.signupRelayUrl();
       if (this.closed || !relayUrl) return;
       const known = this.signupAccess?.relayUrl === relayUrl ? this.signupAccess : undefined;
-      if (known && known.until > Date.now()) return;
+      if (known && known.until > Date.now() && !options.fresh) return;
       this.signupAccessRead ??= (this.options.signupAccess ?? relaySignupAccess)(
         relayUrl,
         AbortSignal.timeout(5000),
         this.options.fetch,
       )
         .then(
-          (value) => ({ value, until: Date.now() + SIGNUP_ACCESS_TTL_MS }),
+          (value) => ({ value, answered: true, until: Date.now() + SIGNUP_ACCESS_TTL_MS }),
           (error: unknown) => {
             if (this.cleanup.observe(error)) throw error;
             log.debug(`Reading the relay's signup access failed: ${String(error)}`);
-            return { value: known?.value, until: Date.now() + SIGNUP_ACCESS_RETRY_MS };
+            return {
+              value: known?.value,
+              answered: known?.answered ?? false,
+              until: Date.now() + SIGNUP_ACCESS_RETRY_MS,
+            };
           },
         )
         .then((answer) => {
@@ -1259,15 +1271,28 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
       clearTimeout(timer);
     });
   }
+  /** The relay's last answer about who may sign up, for the relay this gateway would connect to. */
+  private knownSignupAccess(): GatewaySignupAccess | undefined {
+    const relayUrl = this.signupRelayUrl();
+    return relayUrl && this.signupAccess?.relayUrl === relayUrl
+      ? this.signupAccess.value
+      : undefined;
+  }
+  /** Whether that relay answered that anyone may create an account, rather than not answering. */
+  private signupOpenToAnyone(): boolean {
+    const relayUrl = this.signupRelayUrl();
+    return Boolean(
+      relayUrl &&
+      this.signupAccess?.relayUrl === relayUrl &&
+      this.signupAccess.answered &&
+      this.signupAccess.value === undefined,
+    );
+  }
   async status(): Promise<CloudRelayManagementStatus> {
     return this.run(async () => {
       const s = this.settings,
         direct = this.options.directIdentity();
-      const signupRelayUrl = this.signupRelayUrl();
-      const signup =
-        signupRelayUrl && this.signupAccess?.relayUrl === signupRelayUrl
-          ? this.signupAccess.value
-          : undefined;
+      const signup = this.knownSignupAccess();
       let certificate: CloudRelayManagementStatus["certificate"] = { state: "unconfigured" };
       if (s) {
         try {
@@ -1460,7 +1485,17 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         throw new CloudRelayManagementFailure(400, "ca-terms-required");
       if (this.account!.status().linked)
         throw new CloudRelayManagementFailure(409, "already-connected");
-      if (input.invite !== undefined) await this.checkInvite(input.invite);
+      await this.refreshSignupAccess({ fresh: true });
+      const access = this.knownSignupAccess();
+      // Creating an account is refused up front while the relay creates none; signing in to one
+      // that exists is not. The relay decides either way when the sign-in happens.
+      if (access && "closed" in access && input.intent === "create")
+        throw new CloudRelayManagementFailure(400, "signup-closed");
+      // Where the relay said anyone may create an account, an invite is not checked first. It is
+      // still sent: the relay keeps a good one in case it turns invite-only before the account is
+      // created, and spends it only then.
+      if (input.invite !== undefined && !this.signupOpenToAnyone())
+        await this.checkInvite(input.invite);
       if (
         ["waiting", "registering", "linking"].includes(this.connection.state) &&
         (this.connection.state !== "waiting" || this.connectPreparation || this.signup)
@@ -1544,6 +1579,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
       log.debug(`Checking the invite with the relay failed: ${String(error)}`);
       return;
     }
+    if (answer.status === "closed") throw new CloudRelayManagementFailure(400, "signup-closed");
     if (answer.status !== "valid")
       throw new CloudRelayManagementFailure(400, `invite-${answer.status}`);
   }
@@ -1586,7 +1622,13 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         expiresAt: pending.expiresAt,
       };
       this.revision++;
-      void this.finishConnect(client, pending, lifetime, input.intent).catch(() => {});
+      void this.finishConnect(
+        client,
+        pending,
+        lifetime,
+        input.intent,
+        input.invite !== undefined,
+      ).catch(() => {});
     });
   }
   private async finishConnect(
@@ -1594,6 +1636,8 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     pending: GatewaySignupPending,
     signal: AbortSignal,
     intent: "create" | "existing",
+    /** Whether the owner sent an invite with this connection. */
+    invited: boolean,
   ): Promise<void> {
     return this.run(async () => {
       const fail = (error: NonNullable<CloudRelayManagementStatus["connect"]>["error"]) => {
@@ -1663,7 +1707,7 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
         // The relay says whether this sign-in created the account; an older relay says nothing.
         this.connection =
           intent === "create" && approved.accountCreated === false
-            ? { state: "done", existingAccount: true }
+            ? { state: "done", existingAccount: true, ...(invited ? { inviteUnused: true } : {}) }
             : { state: "done" };
         this.signup = undefined;
         this.revision++;

@@ -603,7 +603,7 @@ private actor SlowStatusClient: CloudRelayManaging {
         self.fresh = fresh
     }
 
-    func cloudRelayStatus() async throws -> CloudRelayStatus {
+    func cloudRelayStatus(signup _: Bool) async throws -> CloudRelayStatus {
         started = true
         startWaiters.forEach { $0.resume() }
         startWaiters = []

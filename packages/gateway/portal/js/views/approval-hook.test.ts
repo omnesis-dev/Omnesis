@@ -132,9 +132,26 @@ describe("approval hook settings", () => {
     expect(host.querySelector<HTMLTextAreaElement>("#hook-public-key")?.value).toBe(KEY + "\n");
     expect(host.querySelector("#hook-credential")).toBeNull();
     expect(host.textContent).not.toContain("must-not-read-back");
-    await trust();
     expect(button("Save replacement").disabled).toBe(true);
+    await trust();
+    expect(button("Save replacement").disabled).toBe(false);
     expect(api.configureApprovalHook).not.toHaveBeenCalled();
+  });
+
+  test.each(["signed", "bearer"])("replaces unchanged %s settings to recover a lost credential", async (auth) => {
+    api.getApprovalHook.mockResolvedValue({ ...ON, publicKey: auth === "signed" ? KEY : null });
+    await mount(); await click("Edit configuration");
+    expect(button("Save replacement").disabled).toBe(true);
+    await trust();
+    expect(button("Save replacement").disabled).toBe(false);
+    await submit();
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("revokes the current credential");
+    expect(api.configureApprovalHook).not.toHaveBeenCalled();
+    await click("Replace hook", dialog);
+    expect(api.configureApprovalHook).toHaveBeenCalledExactlyOnceWith({ url: ON.url, ...(auth === "signed" ? { publicKey: KEY } : {}) });
+    expect(host.querySelector<HTMLInputElement>("#hook-credential")?.value).toBe(CREDENTIAL);
+    expect(focused?.id).toBe("hook-credential");
   });
 
   test("editing focuses the URL and Cancel discards all draft authority without calling the API", async () => {

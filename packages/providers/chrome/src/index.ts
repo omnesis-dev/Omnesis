@@ -164,6 +164,7 @@ export default defineSource({
 
   config: configSchema.object({
     basePath: configSchema.path({
+      change: "next-sync",
       label: "Chrome user-data folder",
       // Member-scoped: it names a folder on one machine, and a second machine
       // hosting this source has Chrome's data in its own place.
@@ -175,6 +176,7 @@ export default defineSource({
       help: "Leave blank to use this machine's standard Chrome location",
     }),
     profileDir: configSchema.string({
+      change: "next-sync",
       label: "Profile folder",
       scope: "member",
       advanced: true,

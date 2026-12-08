@@ -2698,6 +2698,91 @@ enum PreviewMocks {
         ),
     ]
 
+    /// A change an agent asked for to what its watch does when it fires,
+    /// waiting for the owner. Invented wording.
+    static let watchInstructionChange = WatchInstructionChangePresentation(
+        agentName: "Fictional OpenClaw integration",
+        state: WatchInstructionsState(
+            current: PrivacyWatchInstructions(
+                instructions: "Remind me in this conversation two days before the invoice is due.",
+                prefer: .sameConversation
+            ),
+            change: WatchInstructionsChange(
+                id: "change-example",
+                proposed: PrivacyWatchInstructions(
+                    instructions: "File the invoice under Bills, then draft a payment reminder for me to review.",
+                    prefer: .freshRun
+                ),
+                requestedAt: Date(timeIntervalSinceNow: -3600)
+            )
+        )
+    )
+
+    /// An agent asking to drop its instructions altogether.
+    static let watchInstructionRemoval = WatchInstructionChangePresentation(
+        agentName: "Fictional OpenClaw integration",
+        state: WatchInstructionsState(
+            current: PrivacyWatchInstructions(instructions: "Summarise the invoice for me.", prefer: nil),
+            change: WatchInstructionsChange(id: "change-removal", proposed: nil, requestedAt: nil)
+        )
+    )
+
+    /// The owner tapped Approve and the gateway has not answered yet.
+    static var watchInstructionChangeDeciding: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.deciding = .approve
+        return presentation
+    }
+
+    /// The decision did not go through; the change still waits.
+    static var watchInstructionChangeFailed: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.message = watchInstructionsFailure(URLError(.notConnectedToInternet))
+        return presentation
+    }
+
+    /// The agent asked for another change while the owner read the first one.
+    static var watchInstructionChangeSuperseded: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.state = WatchInstructionsState(
+            current: presentation.state.current,
+            change: WatchInstructionsChange(
+                id: "change-newer",
+                proposed: PrivacyWatchInstructions(
+                    instructions: "Draft a payment reminder for me to review; do not file anything.",
+                    prefer: .sameConversation
+                ),
+                requestedAt: Date(timeIntervalSinceNow: -120)
+            )
+        )
+        presentation.message = watchInstructionsSuperseded
+        return presentation
+    }
+
+    /// The change was decided elsewhere (the portal, another phone) meanwhile.
+    static var watchInstructionChangeAlreadyDecided: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.state = WatchInstructionsState(current: presentation.state.current, change: nil)
+        presentation.message = watchInstructionsAlreadyDecided
+        return presentation
+    }
+
+    /// The invoice watch with an instruction change waiting, as the listing marks it.
+    static let watchWithInstructionChange = WatchRecord(
+        id: "w-invoice",
+        name: "invoice-due",
+        status: "active",
+        firings: 5,
+        note: nil,
+        request: "Tell me when an invoice I have not paid reaches its due date.",
+        delivery: "agent-wake",
+        disclosure: watchDisclosureSummary,
+        instructionsChange: WatchInstructionsChangeRef(
+            id: "change-example",
+            requestedAt: Date(timeIntervalSinceNow: -3600).ISO8601Format()
+        )
+    )
+
     /// What the listing carries about a watch that wakes an agent: who asked,
     /// which record authorises it, where that record stands, and whom it wakes.
     static let watchDisclosureSummary = WatchDisclosure(
@@ -5877,14 +5962,54 @@ extension PreviewMocks {
 
     /// A connected app's watch whose agent supplied a Claude scheduled task as
     /// its destination, waiting for the owner to approve both.
-    static let subscriptionApprovalClaudeTaskDetail: PrivacySubscriptionApprovalDetail = {
+    static let subscriptionApprovalClaudeTaskDetail = claudeTaskApproval(status: "pending", resolvedAt: nil)
+
+    /// The same watch once approved without its task, which still waits for
+    /// the owner to confirm or remove it.
+    static let subscriptionApprovalClaudeTaskApprovedDetail = claudeTaskApproval(
+        status: "approved",
+        resolvedAt: subscriptionApprovalConnectionDetail.createdAt + 60000
+    )
+
+    /// A Claude task waiting for the owner, as a watch request shows it.
+    static let watchTaskAwaiting = PrivacyWatchTaskDestination(
+        watchId: "watch-juniper-invoices",
+        triggerId: "trig_01ExampleInvoices",
+        awaitingOwner: true,
+        askGrantId: "grant-juniper-example",
+        askConnectionName: "Juniper Notes on the studio laptop"
+    )
+
+    /// The same task once the owner confirmed it.
+    static let watchTaskConfirmed = PrivacyWatchTaskDestination(
+        watchId: watchTaskAwaiting.watchId,
+        triggerId: watchTaskAwaiting.triggerId,
+        awaitingOwner: false,
+        askGrantId: watchTaskAwaiting.askGrantId,
+        askConnectionName: watchTaskAwaiting.askConnectionName
+    )
+
+    /// A confirmation the gateway could not save.
+    static let watchTaskActionFailed = PrivacyWatchTaskActionsState(
+        message: watchTaskActionFailure(URLError(.networkConnectionLost))
+    )
+
+    /// A gateway that takes this app's answers on a watch's Claude task.
+    static let statusSnapshotWatchTaskConfirm = StatusSnapshot(
+        documents: statusSnapshot.documents,
+        dbSizeBytes: statusSnapshot.dbSizeBytes,
+        latestActivityBySource: statusSnapshot.latestActivityBySource,
+        capabilities: GatewayCapabilities(watchTaskConfirm: GatewayCapabilityRange(min: 1, max: 1))
+    )
+
+    private static func claudeTaskApproval(status: String, resolvedAt: Int64?) -> PrivacySubscriptionApprovalDetail {
         let base = subscriptionApprovalConnectionDetail
         return PrivacySubscriptionApprovalDetail(
             id: "subscription-approval-juniper-task",
             subscriptionId: base.subscriptionId,
             workflowHandle: base.workflowHandle,
             integration: base.integration,
-            status: "pending",
+            status: status,
             interpretedCondition: base.interpretedCondition,
             interpretation: base.interpretation,
             workflowId: base.workflowId,
@@ -5896,25 +6021,19 @@ extension PreviewMocks {
             revision: base.revision,
             createdAt: base.createdAt,
             expiresAt: base.expiresAt,
-            resolvedAt: nil,
+            resolvedAt: resolvedAt,
             condition: base.condition,
             reaction: base.reaction,
             categories: base.categories,
             policyRevision: base.policyRevision,
-            deliverTo: PrivacyWatchTaskDestination(
-                watchId: "watch-juniper-invoices",
-                triggerId: "trig_01ExampleInvoices",
-                awaitingOwner: true,
-                askGrantId: "grant-juniper-example",
-                askConnectionName: "Juniper Notes on the studio laptop"
-            ),
+            deliverTo: watchTaskAwaiting,
             instructions: PrivacyWatchInstructions(
                 instructions: "Add the invoice's amount and due date to the fictional budget sheet, "
                     + "then file the invoice under Bills.",
                 prefer: .freshRun
             )
         )
-    }()
+    }
 
     /// The privacy policy's review of a watch request: whether the bare signal
     /// that an invented condition occurred may leave Omnesis.

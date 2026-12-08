@@ -11,7 +11,7 @@
 
 import { html } from "htm/preact";
 import { t, tRich } from "../../lib/i18n.js";
-import { relayInviteOnly } from "../../lib/cloud-relay-api.js";
+import { relayInviteOnly, relaySignupClosed } from "../../lib/cloud-relay-api.js";
 import { relayPhase, relayEstablished } from "../relay.js";
 import { tailscalePhase } from "../tailscale.js";
 import { DevicesChoice, devicePolicies } from "./devices-step.js";
@@ -103,13 +103,16 @@ export function Summary({ remote, setRemote, relay, tailscale, headingRef, onSta
   const applies = policies.relayLinked || policies.tailscaleOn;
   const accountNow = accountState(relayStatus);
   const [accountMark, accountTitle, plainDetail] = accountItem(accountNow);
-  // Before any account, the line says up front that creating one needs an invite.
+  // Before any account, the line says up front that creating one needs an invite, or that
+  // none can be created for now.
   const accountDetail =
-    accountNow === "none" && relayInviteOnly(relayStatus)
-      ? t("access.remote.summary.invitePrefix", { detail: plainDetail })
-      : accountNow === "unfinished"
-        ? `${unfinishedReason(relayStatus)} ${plainDetail}`
-        : plainDetail;
+    accountNow === "none" && relaySignupClosed(relayStatus)
+      ? t("access.remote.summary.closedPrefix", { detail: plainDetail })
+      : accountNow === "none" && relayInviteOnly(relayStatus)
+        ? t("access.remote.summary.invitePrefix", { detail: plainDetail })
+        : accountNow === "unfinished"
+          ? `${unfinishedReason(relayStatus)} ${plainDetail}`
+          : plainDetail;
   const google = !relayStatus?.account?.linked && relayStatus?.google?.linked;
   const mcp = mcpRows(remote);
   const mcpOn = mcp.filter((row) => row.reach !== "off");

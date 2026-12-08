@@ -7,7 +7,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { RelaySessions } from "./identity.js";
 
 const origin = "https://relay.example.test";
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 test("operator invitations bind token purpose, UUID, recipient and a bounded lifetime without granting routing sessions", async () => {
   const secret = randomBytes(32);
   const sessions = new RelaySessions(secret);
@@ -61,4 +64,28 @@ test("operator invitations bind token purpose, UUID, recipient and a bounded lif
   }
   vi.useFakeTimers({ toFake: ["Date"], now: (now + 3601) * 1000 });
   await expect(sessions.verifyEnrollmentInvitation(invitation, gateway, origin)).rejects.toThrow();
+});
+
+test("an invitation issued as the clock crosses a second keeps the full lifetime the gateway accepts", async () => {
+  // Every clock read lands one millisecond after the previous one, starting a
+  // millisecond before a second boundary, so two separate reads while signing
+  // fall in different seconds.
+  const RealDate = Date;
+  let ms = 1_900_000_000_999;
+  class SteppingDate extends RealDate {
+    constructor(...args: [] | [string | number | Date]) {
+      if (args.length === 0) super(ms++);
+      else super(args[0]);
+    }
+    static override now(): number {
+      return ms++;
+    }
+  }
+  vi.stubGlobal("Date", SteppingDate);
+  const sessions = new RelaySessions(randomBytes(32));
+  const gateway = randomUUID();
+  const invitation = await sessions.issueEnrollmentInvitation(gateway, origin);
+  await expect(
+    sessions.verifyEnrollmentInvitation(invitation, gateway, origin),
+  ).resolves.toBeUndefined();
 });

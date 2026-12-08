@@ -451,6 +451,7 @@ export default defineSource({
   provider: { id: "local-files", name: "Local Files" },
   authType: "local",
   unitName: "files",
+  readsAttachments: true,
   singleInstance: true,
   // Pinned at creation: each machine observes a genuinely distinct stream,
   // the union is the truth, and identical paths on two machines are two
@@ -489,6 +490,7 @@ export default defineSource({
         check: (value, probe) => rootRefusal(probe.resolve(value), value.trim()),
       }),
       {
+        change: "next-sync",
         label: "Folders to index",
         help: "One folder per line",
         // Member-scoped: these name directories on one machine, and a second
@@ -499,6 +501,7 @@ export default defineSource({
       },
     ),
     exclude: configSchema.list(configSchema.string({ label: "Glob pattern" }), {
+      change: "next-sync",
       separator: "newline",
       label: "Exclude",
       help: "Glob patterns to skip, relative to a folder, one per line",

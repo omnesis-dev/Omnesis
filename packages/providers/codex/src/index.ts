@@ -348,6 +348,7 @@ export default defineSource({
   icon: codexIcon,
   config: configSchema.object({
     codexHome: configSchema.path({
+      change: "next-sync",
       label: "Codex home",
       help: "Where Codex keeps its sessions. Leave blank to use the location this machine already uses.",
       // Member-scoped: it names a directory on one machine. Two hosts running

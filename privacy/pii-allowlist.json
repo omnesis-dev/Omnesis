@@ -2793,6 +2793,14 @@
   ],
   "names": [
     {
+      "value": "Confirm Claude",
+      "paths": [
+        "packages/collector/src/e2e/approval-hook-watches.e2e.test.ts",
+        "packages/gateway/src/privacy/approval-hook-adapters.test.ts"
+      ],
+      "reason": "Product wording of the watch-task approval title (\"Confirm Claude task\"), not a person."
+    },
+    {
       "value": "Tue Jan",
       "paths": ["packages/core/src/gateway-lock.test.ts"],
       "reason": "Invented process-start timestamp in locale regression tests, not a person's name."
@@ -9788,7 +9796,8 @@
         "evals/universes/default/agent-demos/privacy-member-reference.jsonl",
         "packages/collector/src/e2e/approval-hook.e2e.test.ts",
         "packages/collector/src/e2e/mcp-answer.e2e.test.ts",
-        "packages/collector/src/e2e/restart-durability.e2e.test.ts"
+        "packages/collector/src/e2e/restart-durability.e2e.test.ts",
+        "packages/collector/src/e2e/watch-events-stream.e2e.test.ts"
       ],
       "reason": "reviewed invented privacy-approval fixture"
     },
@@ -12362,6 +12371,14 @@
       "reason": "public store name in the iOS install promo copy, not a person"
     },
     {
+      "value": "Google Play",
+      "paths": [
+        "packages/gateway/portal/js/components/android-promo.test.ts",
+        "packages/gateway/portal/js/views/devices.test.ts"
+      ],
+      "reason": "public store name in the Android install promo copy, not a person"
+    },
+    {
       "value": "System One",
       "paths": [
         "packages/collector/src/e2e/brain-bench/bench.ts",
@@ -12937,6 +12954,21 @@
       "value": "Expected Failure",
       "paths": ["scripts/ci/verify-ios-e2e-results.test.mjs"],
       "reason": "Public xcresulttool TestResult enum value, not a person's name."
+    },
+    {
+      "value": "Main Thread",
+      "paths": ["scripts/ci/gradlew.test.mjs"],
+      "reason": "Part of the name Robolectric gives the thread that runs a test, in a JVM thread dump, not a person's name."
+    },
+    {
+      "value": "Native Method",
+      "paths": ["scripts/ci/gradlew.test.mjs"],
+      "reason": "How a JVM thread dump marks a native frame, not a person's name."
+    },
+    {
+      "value": "Gradle Test Executor",
+      "paths": ["scripts/ci/gradlew.test.mjs"],
+      "reason": "The name Gradle gives a forked test JVM, not a person's name."
     },
     {
       "value": "User-Agent Discord",

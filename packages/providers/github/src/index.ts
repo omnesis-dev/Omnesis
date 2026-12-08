@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { defineProvider, readConnectionState, withFilterLists } from "@omnesis/source-sdk";
+import {
+  defineProvider,
+  readConnectionState,
+  withFilterLists,
+  type SourceParam,
+} from "@omnesis/source-sdk";
 import { SourceId } from "@omnesis/types";
 import {
   BrokeredCredentials,
@@ -60,9 +65,10 @@ export type { GithubContext, GithubThreadsCursor, GithubCommitsCursor } from "./
  * read every public repository on GitHub, so the repositories a token names
  * govern only its private access, not what ends up indexed.
  */
-const REPO_PARAMS = [
+const REPO_PARAMS: SourceParam[] = [
   {
     name: "accountLabel",
+    change: "fixed",
     label:
       "Connection name — only for a second token for the same GitHub user, such as one " +
       "scoped to an organization. Name it after that scope. It is read when the connection " +
@@ -77,6 +83,7 @@ const REPO_PARAMS = [
   },
   {
     name: "repos",
+    change: "resync",
     label:
       "Repositories to index (comma-separated owner/repo). Leave empty to index every " +
       "repository this token lists: the ones you own, the ones you were added to as a " +
@@ -89,6 +96,7 @@ const REPO_PARAMS = [
   },
   {
     name: "excludeRepos",
+    change: "resync",
     label:
       "Repositories to skip (comma-separated owner/repo) — removes individual " +
       "repositories, whether the list above is set or left empty.",
@@ -98,6 +106,7 @@ const REPO_PARAMS = [
   },
   {
     name: "forks",
+    change: "resync",
     label: "Forks",
     type: "select" as const,
     required: false,
@@ -116,9 +125,10 @@ const REPO_PARAMS = [
  * branches. A fork carries its upstream project's whole history, so an author
  * filter is what keeps the index to the operator's own work there.
  */
-const COMMIT_PARAMS = [
+const COMMIT_PARAMS: SourceParam[] = [
   {
     name: "authors",
+    change: "resync",
     label: "Only commits by",
     type: "string" as const,
     required: false,
@@ -138,6 +148,7 @@ const COMMIT_PARAMS = [
   },
   {
     name: "branches",
+    change: "resync",
     label: "Branches",
     type: "select" as const,
     required: false,

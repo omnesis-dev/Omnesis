@@ -87,6 +87,7 @@ export default defineStructuredSource({
   analyticsSchemas: allSchemas,
   config: configSchema.object({
     dbPath: configSchema.path({
+      change: "next-sync",
       label: "Screen Time database",
       // Member-scoped: it names a file on one Mac, and a second Mac hosting
       // this source has its own.

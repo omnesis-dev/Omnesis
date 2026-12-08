@@ -31,8 +31,8 @@ import {
   resolveSubprocessEntry,
 } from "@omnesis/core";
 import { serializeDescriptor } from "@omnesis/source-sdk";
-import { spawnAuthProcess, type AuthProcess } from "./auth-process.js";
 import { authSubprocessEnvironment } from "./auth-subprocess-env.js";
+import { spawnAuthProcess, type AuthProcess } from "./auth-process.js";
 import {
   parseAuthSubprocessEvent,
   type AuthSubprocessEvent,
@@ -269,9 +269,10 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
       .getDescriptors()
       .find((d) => String(d.id) === body.descriptorId);
     if (!descriptor) throw new Error(`Unknown source: ${body.descriptorId}`);
-    const param = descriptor.params?.find((p) => p.name === body.paramName);
-    if (!param?.validate) return { valid: true };
-    const error = param.validate(String(body.value ?? ""));
+    const value = String(body.value ?? "");
+    const error = descriptor.validateSetting
+      ? descriptor.validateSetting(body.paramName, value)
+      : (descriptor.params?.find((p) => p.name === body.paramName)?.validate?.(value) ?? null);
     return error ? { valid: false, error } : { valid: true };
   }
 
@@ -310,6 +311,7 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
       descriptorId: body.descriptorId,
       accountIds: body.accountIds,
       params: body.params,
+      settings: body.settings,
     });
     try {
       deps.onSourcesChanged?.();

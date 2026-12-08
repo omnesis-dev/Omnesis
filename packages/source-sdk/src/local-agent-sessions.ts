@@ -260,9 +260,18 @@ function rootEnumeration(
   scan: { rootFailures: Record<string, string>; truncated?: string },
 ): SnapshotEnumeration {
   const enumeration = new SnapshotEnumeration(roots.map(localAgentRootId));
+  // A file that never parsed in full gaps its root only when nothing about it
+  // could be read — not even which session it belongs to. One whose readable
+  // part named its session is held by the ids that part would produce
+  // (`pinnedExternalIds`), so its root is still claimed.
   const unparsed = new Set<string>();
   for (const [, state] of Object.entries(files)) {
-    if (state.complete === false && !state.lastKnownComplete && state.rootId !== undefined)
+    if (
+      state.complete === false &&
+      !state.lastKnownComplete &&
+      state.pinnedExternalIds === undefined &&
+      state.rootId !== undefined
+    )
       unparsed.add(state.rootId);
   }
   // Grouped by whatever root each file records. Only the declared roots are
@@ -271,7 +280,11 @@ function rootEnumeration(
   const held = new Map<string, string[]>();
   for (const [, state] of livingFiles(files, policy)) {
     if (state.rootId === undefined) continue;
-    held.set(state.rootId, [...(held.get(state.rootId) ?? []), ...state.externalIds]);
+    held.set(state.rootId, [
+      ...(held.get(state.rootId) ?? []),
+      ...state.externalIds,
+      ...(state.pinnedExternalIds ?? []),
+    ]);
   }
   for (const root of roots) {
     const id = localAgentRootId(root);
@@ -377,6 +390,80 @@ function keptProjectFolder(
   previous: LocalAgentSessionFileState | undefined,
 ): Pick<LocalAgentSessionFileState, "projectFolder"> {
   return previous?.projectFolder === undefined ? {} : { projectFolder: previous.projectFolder };
+}
+
+/**
+ * The ids the readable part of a file that did not parse in full would
+ * produce, or undefined when that part cannot be attributed to a session.
+ *
+ * Rendered by the same path a complete file takes, so the ids are exactly the
+ * ones the gateway holds for those days; the documents themselves are dropped.
+ * A file the parser could not tie to a session, or whose readable part fails a
+ * limit, has no ids anyone can trust and keeps gapping its root.
+ */
+function readablePartExternalIds(
+  session: ParsedLocalAgentSession,
+  options: CreateLocalAgentSessionSourceOptions,
+): string[] | undefined {
+  if (session.ignored) return undefined;
+  if (!session.id.trim() || Buffer.byteLength(session.id) > MAX_SESSION_ID_BYTES) return undefined;
+  try {
+    return renderSession(session, options, Number.POSITIVE_INFINITY).map(
+      (document) => document.externalId,
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+const UNREADABLE_FILES_NAMED = 5;
+
+/**
+ * An informational note naming the session files that do not parse in full.
+ *
+ * Such a file no longer stops deletion detection on its own, so nothing would
+ * otherwise say it exists: its unreadable records are simply missing from
+ * Omnesis. The note costs nothing to ignore — what could be read is kept, and
+ * the rest of the source syncs — but tells the operator which transcripts to
+ * look at if one matters to them.
+ */
+function unreadableFilesIssue(
+  files: Record<string, LocalAgentSessionFileState>,
+  pathsByKey: ReadonlyMap<string, string>,
+): SyncIssue | undefined {
+  const keys = Object.entries(files)
+    .filter(([, state]) => state.complete === false)
+    .map(([key]) => key);
+  if (keys.length === 0) return undefined;
+  // A file in a root this cycle could not read has no path to show; it is
+  // still counted.
+  const names = keys
+    .map((key) => pathsByKey.get(key))
+    .filter((path): path is string => path !== undefined)
+    .map((path) => basename(path))
+    .sort();
+  const shown = names.slice(0, UNREADABLE_FILES_NAMED);
+  const unnamed = keys.length - shown.length;
+  const listed =
+    shown.length === 0 ? "" : ` (${shown.join(", ")}${unnamed > 0 ? ` and ${unnamed} more` : ""})`;
+  const counted = keys.length === 1 ? "1 session file" : `${keys.length} session files`;
+  return {
+    code: "session-files-unreadable",
+    scope: "item",
+    kind: "unknown",
+    count: keys.length,
+    subject: "Session files",
+    severity: "info",
+    message: `${counted} could not be read in full`,
+    remediation: {
+      summary: `Part of ${keys.length === 1 ? "it is" : "them is"} damaged${listed}; those records are not in Omnesis`,
+      steps: [
+        "What could be read is kept, and the rest of the source, deletions included, syncs normally.",
+        "Nothing needs doing. Deleting a transcript you no longer need clears it from this note.",
+      ],
+      restartRequired: false,
+    },
+  };
 }
 
 /** How long a watched session directory must stay unchanged before it is read. */
@@ -608,7 +695,7 @@ export function createLocalAgentSessionSource(
       const documentFileKeys: string[] = [];
       let pageDocumentBytes = 0;
       let cursorExternalIdCount = Object.values(files).reduce(
-        (count, state) => count + state.externalIds.length,
+        (count, state) => count + state.externalIds.length + (state.pinnedExternalIds?.length ?? 0),
         0,
       );
 
@@ -617,7 +704,9 @@ export function createLocalAgentSessionSource(
         const file = scannedByKey.get(fileKey);
         const previous = previousFiles[fileKey];
         if (!file) {
-          cursorExternalIdCount -= files[fileKey]?.externalIds.length ?? 0;
+          cursorExternalIdCount -=
+            (files[fileKey]?.externalIds.length ?? 0) +
+            (files[fileKey]?.pinnedExternalIds?.length ?? 0);
           delete files[fileKey];
           continue;
         }
@@ -634,6 +723,16 @@ export function createLocalAgentSessionSource(
             log.warn(
               `Session file contains malformed records: ${basename(file.path)}; preserving prior document state`,
             );
+            cursorExternalIdCount -= files[fileKey]?.pinnedExternalIds?.length ?? 0;
+            const pinnedExternalIds = lastKnownComplete
+              ? undefined
+              : readablePartExternalIds(session, options);
+            const pinned =
+              pinnedExternalIds !== undefined &&
+              cursorExternalIdCount + pinnedExternalIds.length <= MAX_CURSOR_EXTERNAL_IDS
+                ? pinnedExternalIds
+                : undefined;
+            cursorExternalIdCount += pinned?.length ?? 0;
             files[fileKey] = {
               size: file.size,
               mtimeMs: file.mtimeMs,
@@ -647,6 +746,7 @@ export function createLocalAgentSessionSource(
               complete: false,
               lastKnownComplete,
               ...keptProjectFolder(previous),
+              ...(pinned === undefined ? {} : { pinnedExternalIds: pinned }),
             };
             continue;
           }
@@ -720,7 +820,8 @@ export function createLocalAgentSessionSource(
           }
           const nextExternalIdCount =
             cursorExternalIdCount -
-            (files[fileKey]?.externalIds.length ?? 0) +
+            (files[fileKey]?.externalIds.length ?? 0) -
+            (files[fileKey]?.pinnedExternalIds?.length ?? 0) +
             sessionDocuments.length;
           if (nextExternalIdCount > MAX_CURSOR_EXTERNAL_IDS) {
             throw new Error(`Session cursor exceeds ${MAX_CURSOR_EXTERNAL_IDS} document ids`);
@@ -768,6 +869,11 @@ export function createLocalAgentSessionSource(
             complete: false,
             lastKnownComplete,
             ...keptProjectFolder(previous),
+            // A read that failed outright says nothing new about the file, so
+            // what an earlier read of its readable part pinned stays pinned.
+            ...(!lastKnownComplete && previous?.pinnedExternalIds !== undefined
+              ? { pinnedExternalIds: previous.pinnedExternalIds }
+              : {}),
           };
         }
       }
@@ -832,10 +938,15 @@ export function createLocalAgentSessionSource(
         if (stray)
           enumeration.blindSpot("a session belongs to a folder that could not be read in full");
         const issue = enumeration.withheldIssue();
-        issues = issue ? [issue] : [];
+        const unreadable = unreadableFilesIssue(
+          files,
+          new Map(scan.files.map((file) => [file.key, file.path])),
+        );
+        issues = [...(issue ? [issue] : []), ...(unreadable ? [unreadable] : [])];
         if (!drifted && claims.length > 0 && stray === undefined) {
           presentClaims = claims;
-          log.warn(enumeration.withheldReason() ?? "Snapshot withheld");
+          const withheld = enumeration.withheldReason();
+          if (withheld) log.warn(withheld);
         }
       }
       const nextCursor: LocalAgentSessionCursor = {

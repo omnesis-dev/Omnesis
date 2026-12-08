@@ -37,7 +37,7 @@ import { accessLevels, accessRules, errorMessage, overviewPolicies } from "./acc
 import { answerPrivacySummary, reachSummary } from "./access/terms.js";
 import { CHROME_WEB_STORE_URL } from "../lib/extension-links.js";
 import { APP_STORE_URL, TESTFLIGHT_URL } from "../lib/ios-links.js";
-import { ANDROID_OPT_IN_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
+import { ANDROID_OPT_IN_URL, ANDROID_PLAY_URL, ANDROID_TESTER_GROUP_URL } from "../lib/android-links.js";
 import { KindIcon, PairKindIcon } from "../lib/device-kind-icon.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { formatDate } from "../lib/locale-format.js";
@@ -223,8 +223,9 @@ export function PhoneAppInstall({ kind }) {
           docs: external(MOBILE_APPS_DOCS_URL, t("access.devices.install.docs")),
         })
       : tRich("access.devices.install.android", {
+          play: external(ANDROID_PLAY_URL, t("access.devices.install.googlePlay")),
           group: external(ANDROID_TESTER_GROUP_URL, t("access.devices.install.testerGroup")),
-          play: external(ANDROID_OPT_IN_URL, t("access.devices.install.playOptIn")),
+          optIn: external(ANDROID_OPT_IN_URL, t("access.devices.install.optIn")),
           docs: external(MOBILE_APPS_DOCS_URL, t("access.devices.install.docs")),
         })}
   </p>`;

@@ -73,6 +73,8 @@ data class SourceDetailUi(
     val resync: ResyncOffer = ResyncOffer.Choice(ResyncMode.entries),
     /** Whether a resync from scratch says what it does to what the Brain built. */
     val resyncBrainNote: Boolean = false,
+    /** The gateway serves this source's settings, so the Settings action is offered. */
+    val settingsAvailable: Boolean = false,
 )
 
 data class SourceHostDeviceUi(
@@ -124,6 +126,19 @@ class SourceDetailViewModel @Inject constructor(
     init {
         load()
         observeSocket()
+        observeSettingsCapability()
+    }
+
+    /** Offer Settings as soon as the gateway's `/status` says it serves them. */
+    private fun observeSettingsCapability() {
+        viewModelScope.launch {
+            session.sourceSettingsAvailable.collect {
+                val snap = snapshot ?: return@collect
+                _state.update { current ->
+                    if (current is Loadable.Content) Loadable.Content(build(snap)) else current
+                }
+            }
+        }
     }
 
     fun load() {
@@ -219,6 +234,7 @@ class SourceDetailViewModel @Inject constructor(
             notices = attributed.unattributed.toNoticeUi(),
             resync = resyncOfferFor(snap),
             resyncBrainNote = resyncBrainNote(session.experimentalEnabled.value, session.lab.value),
+            settingsAvailable = sourceSettingsOffered(session.sourceSettingsAvailable.value, snap.isInternal, snap.record.archived),
         )
     }
 
@@ -410,3 +426,10 @@ class SourceDetailViewModel @Inject constructor(
         private const val TAG = "SourceDetailVM"
     }
 }
+
+/**
+ * Whether a source's detail offers its Settings: only where the gateway serves them (an older
+ * gateway lacks the routes), and never for a gateway-internal or archived source.
+ */
+internal fun sourceSettingsOffered(gatewayServesSettings: Boolean, isInternal: Boolean, archived: Boolean): Boolean =
+    gatewayServesSettings && !isInternal && !archived

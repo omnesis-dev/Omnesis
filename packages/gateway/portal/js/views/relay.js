@@ -34,6 +34,7 @@ import {
   relayError,
   dnsVerificationUrl,
   relayClock,
+  relayCreateRefused,
   relayDate,
   relayHttpsUrl,
   relayManagement,
@@ -44,15 +45,15 @@ import { t, tRich } from "../lib/i18n.js";
 
 /**
  * The one state the page is in, from the gateway's status. Order matters: an
- * active connect outranks everything; then a refused invite, which brings back
- * the choice to fix it; then a connection that never finished; then any other
+ * active connect outranks everything; then a refused invite or closed sign-up,
+ * which brings back the choice of account; then a connection that never finished; then any other
  * failure, then the connection.
  */
 export function relayPhase(status) {
   if (!status) return "loading";
   const connect = status.connect?.state;
   if (connect === "waiting" || connect === "registering" || connect === "linking") return connect;
-  if (connect === "failed" && /^invite-/.test(status.connect?.error ?? "")) return "failed";
+  if (connect === "failed" && relayCreateRefused(status.connect?.error)) return "failed";
   if (status.unfinished) return "unfinished";
   if (connect === "failed") return "failed";
   const enrolled = status.enrollment?.state === "enrolled";
@@ -800,11 +801,11 @@ export function RelayView({
   const problems = relayProblems(status, phase);
   // A failed connect or a dropped connection is said in the headline; the details still help.
   // A connection that was only interrupted has nothing to report beyond its headline, and a
-  // refused invite is said under the invite, where it is fixed.
-  const inviteRefused = /^invite-/.test(status.connect?.error ?? "");
+  // refused invite or closed sign-up is said with the choice of account it brings back.
+  const createRefused = relayCreateRefused(status.connect?.error);
   const troubled =
     problems.length > 0 ||
-    (phase === "failed" && !inviteRefused) ||
+    (phase === "failed" && !createRefused) ||
     (phase === "unfinished" && Boolean(status.unfinished?.error)) ||
     phase === "disconnected";
   const problemBox =

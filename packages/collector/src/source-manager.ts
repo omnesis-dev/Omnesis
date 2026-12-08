@@ -12,7 +12,12 @@ import {
   WsInvalidInputError,
 } from "@omnesis/core";
 import { AccountId, SourceId, SourceType, trySourceType } from "@omnesis/types";
-import { isDrivenByHost } from "@omnesis/source-sdk";
+import {
+  formatConfigIssues,
+  frameworkSettingsFor,
+  isDrivenByHost,
+  schemaFromSettingSpecs,
+} from "@omnesis/source-sdk";
 import {
   allDescriptors as defaultDescriptors,
   allDefinitions as defaultDefinitions,
@@ -225,6 +230,12 @@ export interface AddSourcesRequest {
   descriptorId: string;
   accountIds: string[];
   params?: Record<string, string>;
+  /**
+   * Omnesis's own settings chosen while adding — sync interval, age limit,
+   * attachments, previews — so the first sync already uses them. See
+   * `FRAMEWORK_SETTINGS`.
+   */
+  settings?: Record<string, unknown>;
 }
 
 /**
@@ -551,6 +562,7 @@ export class SourceManager {
       (d) => String(d.id) === String(request.descriptorId),
     );
     const defaultSyncInterval = addDescriptor?.defaultSyncInterval;
+    const addTimeSettings = addTimeFrameworkSettings(addDescriptor, request.settings);
 
     if (addDescriptor?.resolveAccountId) {
       if (request.accountIds.length !== 1) {
@@ -650,8 +662,9 @@ export class SourceManager {
       const current = this.locallyAssignedSources.get(key);
       stagedConfigs[key] = {
         ...current,
+        ...addTimeSettings,
         enabled: true,
-        syncInterval: current?.syncInterval ?? defaultSyncInterval,
+        syncInterval: addTimeSettings.syncInterval ?? current?.syncInterval ?? defaultSyncInterval,
         params:
           request.params && Object.keys(request.params).length > 0
             ? { ...current?.params, ...request.params }
@@ -1510,4 +1523,33 @@ export class SourceManager {
 
     return sources;
   }
+}
+
+/**
+ * Omnesis's own settings chosen while adding a source, checked and typed.
+ *
+ * Only the settings that do something for this source are accepted, and each
+ * is parsed against its declaration, so a choice the first sync would ignore
+ * or misread is refused before the gateway hears of the source.
+ */
+function addTimeFrameworkSettings(
+  descriptor: SourceDescriptor | undefined,
+  settings: Record<string, unknown> | undefined,
+): Partial<SourceConfig> {
+  if (!settings || Object.keys(settings).length === 0) return {};
+  if (!descriptor)
+    throw new WsInvalidInputError("settings name a source this collector does not have");
+  const specs = frameworkSettingsFor(descriptor);
+  const known = new Set(specs.map((spec) => spec.name));
+  const unknown = Object.keys(settings).filter((name) => !known.has(name));
+  if (unknown.length > 0) {
+    throw new WsInvalidInputError(
+      `${String(descriptor.id)} has no setting named ${unknown.join(", ")} to choose while adding it`,
+    );
+  }
+  const parsed = schemaFromSettingSpecs(specs.filter((spec) => spec.name in settings)).parse(
+    settings,
+  );
+  if (!parsed.ok) throw new WsInvalidInputError(formatConfigIssues(parsed.issues));
+  return parsed.value as Partial<SourceConfig>;
 }

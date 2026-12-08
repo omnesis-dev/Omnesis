@@ -59,11 +59,11 @@ import {
 import { WATCH_JOURNAL_FILENAME } from "./journal-path.js";
 import { LiveRecall } from "./recall.js";
 import { WatchTraceStore } from "./traces.js";
+import { readWatchDocumentText } from "./document-text.js";
 import type { WatchLayerHealth } from "./health.js";
 import type { OntologyCoverage } from "./ontology.js";
 import type { PeopleDirectoryReader } from "./people-directory.js";
 import type { JournalHistoryReader } from "./journal-document.js";
-import { readWatchDocumentText } from "./document-text.js";
 import type { AnalyticsDb } from "../analytics-db.js";
 import type { Db } from "../data/types.js";
 import type { WatchJournalStore } from "./store.js";
@@ -522,8 +522,8 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     judge,
     documentText:
       options.documentText ??
-      ((document, terms) =>
-        Promise.resolve(readWatchDocumentText(options.ontologyDb, document, terms))),
+      ((document, terms, match) =>
+        Promise.resolve(readWatchDocumentText(options.ontologyDb, document, terms, match))),
     recall: new LiveRecall({ indexDb: options.indexDb, embedder: options.getEmbedder }),
     ontology: {
       db: options.ontologyDb,

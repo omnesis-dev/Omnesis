@@ -135,6 +135,10 @@ export interface StatusRoutesDeps {
  * An app offers that confirmation only when this is advertised.
  * `accessLevelEditing`: a paired phone may create and change access levels
  * (`POST /admin/access/levels`, `PATCH` and `DELETE /admin/access/levels/:id`).
+ * `sourceSettings`: `GET`/`PATCH /admin/sources/:id/settings`, one source's
+ * settings with what changing each does, and `settings` on
+ * `POST /admin/sources/add`. A client offers a source's settings only when this
+ * is advertised.
  */
 const GENERAL_CAPABILITIES = {
   taskConversations: { min: 1, max: 1 },
@@ -143,6 +147,7 @@ const GENERAL_CAPABILITIES = {
   deviceKeyBinding: { min: 1, max: 1 },
   appStepUp: { min: 1, max: 1 },
   accessLevelEditing: { min: 1, max: 1 },
+  sourceSettings: { min: 1, max: 1 },
 } as const;
 
 /**
@@ -159,9 +164,22 @@ function appCapabilities(
     ...GENERAL_CAPABILITIES,
     ...(lab.recordings && transcriberWired ? { recordings: { min: 1, max: 1 } } : {}),
     // The owner's pause and resume (`POST /admin/watch/watches/:id/pause|resume`),
-    // and `X-Omnesis-App-Step-Up` on watch approvals.
+    // `X-Omnesis-App-Step-Up` on watch approvals, and deciding an agent's
+    // change of a watch's instructions with an app's admin token
+    // (`POST /admin/watch/watches/:id/instructions/decide`), and a connected
+    // app's request read on its watch page while it compiles, with the
+    // compile's transcript live (`GET /admin/watch/watches/:id/compile[/events]`),
+    // and confirming or removing a Claude task an agent supplied with an app's
+    // admin token (`POST /admin/watch/watches/:id/hook/confirm`,
+    // `DELETE /admin/watch/watches/:id/hook`).
     ...(lab.watches
-      ? { watchOwnerPause: { min: 1, max: 1 }, watchApprovalStepUp: { min: 1, max: 1 } }
+      ? {
+          watchOwnerPause: { min: 1, max: 1 },
+          watchApprovalStepUp: { min: 1, max: 1 },
+          watchInstructionsDecide: { min: 1, max: 1 },
+          watchCompileTranscript: { min: 1, max: 1 },
+          watchTaskConfirm: { min: 1, max: 1 },
+        }
       : {}),
   };
 }
