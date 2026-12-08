@@ -124,7 +124,8 @@ export function listAgentWatchRequests(
     const key = requestKey(requester, payload.request, payload.conversationKey);
     if (seen.has(key)) return false;
     seen.add(key);
-    return row.status === "failed";
+    // A compile stopped because its watch was deleted is not a failure the owner should see.
+    return row.status === "failed" && row.failure_code !== "withdrawn";
   });
   return [
     ...compiling.map((entry): AgentWatchRequest => ({

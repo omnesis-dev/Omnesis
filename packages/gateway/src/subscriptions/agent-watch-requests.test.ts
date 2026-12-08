@@ -88,6 +88,16 @@ describe("agents' watch requests that are not a watch yet", () => {
     });
   });
 
+  it("leaves out a compile stopped because its watch was deleted", () => {
+    compileRun("run_withdrawn", NOW - 10_000, "failed", "withdrawn", {
+      request: "A fictional parcel ships.",
+      authoredBy: "integration",
+      path: "session",
+      requester,
+    });
+    expect(listAgentWatchRequests(db, [], NOW)).toEqual([]);
+  });
+
   it("lists every compile of one connection, each by its own watch id, and which ones wait", () => {
     const conversationKey = "conversation-a";
     const requests = listAgentWatchRequests(
