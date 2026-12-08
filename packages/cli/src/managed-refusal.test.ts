@@ -51,3 +51,15 @@ test("an update of a managed installation stops before it takes the lock or does
   ).rejects.toThrow("Managed by the example app — change it there.");
   expect(ran).toBe(false);
 });
+
+test("a dry run of a managed installation says that no preview is available", async () => {
+  let ran = false;
+  await expect(
+    runWithUpdateLock(configDir([{ kind: "runtime" }]), true, async () => {
+      ran = true;
+    }),
+  ).rejects.toThrow(
+    "Managed by the example app — change it there. A preview is unavailable on a managed installation.",
+  );
+  expect(ran).toBe(false);
+});
