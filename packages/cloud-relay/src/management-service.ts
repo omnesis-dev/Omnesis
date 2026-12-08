@@ -1037,7 +1037,6 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     clearTimeout(this.publicRouteTimer);
     if (
       this.closed ||
-      this.options.env.OMNESIS_DESKTOP_MANAGED !== "1" ||
       !this.settings?.enabled ||
       this.abort.signal.aborted ||
       this.cleanup.uncertain

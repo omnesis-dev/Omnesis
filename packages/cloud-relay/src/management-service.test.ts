@@ -3753,11 +3753,11 @@ async function issuedRouteCertificate() {
   );
 }
 
-test("actual periodic public route probes expose fresh loss/recovery and invalidate changed certificate evidence", async () => {
+test("actual periodic public route probes on any enabled relay expose fresh loss/recovery and invalidate changed certificate evidence", async () => {
   const probe = vi.fn(async () => true),
     f = fixture({
       probe,
-      env: { OMNESIS_CLOUD_RELAY_URL: "https://relay.example.test", OMNESIS_DESKTOP_MANAGED: "1" },
+      env: { OMNESIS_CLOUD_RELAY_URL: "https://relay.example.test" },
     });
   manager = await GatewayCloudRelayManagement.open(f.options);
   await manager.configure(input);
