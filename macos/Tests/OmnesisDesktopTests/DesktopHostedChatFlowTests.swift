@@ -121,14 +121,18 @@ final class DesktopHostedChatFlowTests: XCTestCase {
         stage = "closing conversation history"
         try DesktopAccessibilityDriver.press("chat-history", in: hosting)
         try await capture(window, name: "hosted-chat-complete")
-        // A wide window docks the cited sources beside the answer by themselves, as the portal does.
-        requestedContentSize = NSSize(width: 1200, height: 740)
-        hosting.frame = try NSRect(origin: .zero, size: XCTUnwrap(requestedContentSize))
-        window.setContentSize(hosting.frame.size)
-        stage = "docking the cited sources by themselves in a wide window"
-        try await settlePresentation(.docked, in: hosting, window: window, name: "hosted-chat-sources-docked")
-        try await capture(window, name: "hosted-chat-sources-docked")
-        try requirePresentation(.docked, in: hosting, window: window, name: "hosted-chat-sources-docked")
+        // A wide window docks the cited sources beside the answer by themselves, as the portal does. It needs a
+        // screen that holds such a window; DesktopChatLayoutTests cover the docking rule on any screen.
+        let docking = NSSize(width: 1200, height: 740)
+        if let screen = window.screen?.visibleFrame, screen.width >= docking.width, screen.height >= docking.height {
+            requestedContentSize = docking
+            hosting.frame = NSRect(origin: .zero, size: docking)
+            window.setContentSize(docking)
+            stage = "docking the cited sources by themselves in a wide window"
+            try await settlePresentation(.docked, in: hosting, window: window, name: "hosted-chat-sources-docked")
+            try await capture(window, name: "hosted-chat-sources-docked")
+            try requirePresentation(.docked, in: hosting, window: window, name: "hosted-chat-sources-docked")
+        }
 
         // Select the documented minimum only while closed, never to repair an open inspector.
         requestedContentSize = NSSize(width: 860, height: 600)
