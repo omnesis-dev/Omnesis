@@ -108,6 +108,10 @@ The Brain processes data autonomously in the background and uses the internal `b
 
 Other experimental surfaces retain their existing environment gate. A source may declare `experimental: true` to gate its discovery; sources without that marker do not require experimental mode. Code reads `experimentalEnabled()` from `@omnesis/core`, or `experimentalVisible()` for synthetic demo discovery. Stable privacy, MCP Answer/Direct, interactive memory, note processing, voice ask, quick capture, and evidence invalidation remain independent of the Brain. Public experimental guidance belongs in `website/docs/experimental.html`; detailed operator references live in `docs/brain.md`, `docs/watch-runtime.md`, and `docs/sweeps.md`.
 
+## Managed installations
+
+A program that launches the gateway (the Mac app) can declare what it depends on in `managed-installation.json` beside `omnesis.json` (`packages/core/src/managed-installation.ts`). `GET /status` exposes it as `managed: { by, owns }`. The guard refuses per change, not per setting: a new admin action that could revoke, unlink or replace something a manager owns calls `ManagedInstallationService.assert()` with a `ManagedChange` (409 `MANAGED_SETTING`). The portal greys out only that control with `managedReason()`, and the CLI prints the gateway's sentence. Never branch on the desktop app in shared code: extend the declaration's item kinds instead.
+
 ## Developer annotations — a feedback channel from the operator to you
 
 A second, independent gate — `OMNESIS_DEV_MODE` (parsed like `OMNESIS_EXPERIMENTAL`; `devModeEnabled()` from `@omnesis/core`; advertised as `developer` on `GET /status`) — reveals a hidden **developer-annotations** channel. When it is on, the operator can attach a short free-text data-quality note to whatever entity they're looking at (a document, brief, loop, temporal annotation, agent run, …) straight from the portal (a floating ⚑ button) or the mobile apps (shake-to-annotate). These notes are for **you, the engineer — not the Omnesis agent**: the operator uses them to flag inconsistencies without maintaining an offline list of entity IDs.

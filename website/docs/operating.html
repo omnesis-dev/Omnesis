@@ -164,6 +164,11 @@
 
         <h2 id="services">Services</h2>
         <p>
+          If the gateway runs on a Mac, also configure its
+          <a href="install#mac-server">system sleep settings</a>. Installing a service does not
+          change them. This includes a gateway container running on a macOS Docker host.
+        </p>
+        <p>
           On a Docker install the services are the containers, and <code>omnesis service</code> on
           the host runs the <code>docker compose</code> equivalent of <code>start</code>,
           <code>stop</code>, <code>restart</code>, <code>status</code> and
@@ -674,8 +679,11 @@ omnesis storage cancel JOB_ID --yes</pre>
             &lt;number&gt;</code
           >
           records who you are (<code>--email</code> and <code>--phone</code> repeat) under
-          <code>self</code> in the file. The gateway uses it at start to build the person that
-          represents you in the people graph; <code>omnesis self</code> shows the current values.
+          <code>self</code> in the file. The gateway applies it at once, and again at every start,
+          to the person that represents you in the people graph; <code>omnesis self</code> shows the
+          current values. When nobody is set yet and exactly one synced account has an email
+          address, the portal's People page asks whether that address is you; the answer applies at
+          once, with no restart.
         </p>
         <p>
           The portal, gateway, browser extension, and CLI show their interface in English or
