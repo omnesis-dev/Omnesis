@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, readdir, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { GatewayCertificateMonitor } from "./gateway-certificate-monitor.js";
+import { gatewayCredentialOptions } from "./gateway-secret-storage.js";
 import * as credentials from "./google-credentials.js";
 import type { CertificateMonitorOptions, CertificateMonitorStatus } from "./certificate-monitor.js";
 let directory: string;
@@ -468,15 +469,16 @@ function caaMonitor(issue: () => string[] | undefined, overrides: Record<string,
   return { monitor, drift };
 }
 
+const OTHER = ["letsencrypt.org; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/666"];
+const BOUND = [`letsencrypt.org; validationmethods=dns-01; accounturi=${ACCOUNT}`];
+
 test("CAA drift raises the incident hold", async () => {
-  let issue: string[] | undefined = [
-    `letsencrypt.org; validationmethods=dns-01; accounturi=${ACCOUNT}`,
-  ];
+  let issue: string[] | undefined = BOUND;
   const { monitor, drift } = caaMonitor(() => issue);
   await monitor.checkCaa();
   expect(drift).not.toHaveBeenCalled();
   // Rewritten to another account, or removed: both are drift, each with its own evidence.
-  issue = ["letsencrypt.org; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/666"];
+  issue = OTHER;
   await monitor.checkCaa();
   issue = [];
   await monitor.checkCaa();
@@ -492,6 +494,84 @@ test("CAA drift raises the incident hold", async () => {
   await monitor.close();
 });
 
+test("a record not yet seen is not drift: a resolver may serve its cached absence for a while", async () => {
+  // Right after publication, a resolver that cached the name's "no CAA record" answer keeps
+  // serving it until the negative TTL runs out; a resolver without CAA support never shows it.
+  let issue: string[] = [];
+  const first = caaMonitor(() => issue);
+  await first.monitor.checkCaa();
+  await first.monitor.checkCaa();
+  expect(first.drift).not.toHaveBeenCalled();
+  // Another account named at the name is drift even before this gateway saw its own record.
+  issue = OTHER;
+  await first.monitor.checkCaa();
+  expect(first.drift).toHaveBeenCalledOnce();
+  // Once seen, the observation outlives a restart: a removal while the gateway was off counts.
+  issue = BOUND;
+  await first.monitor.checkCaa();
+  await first.monitor.close();
+  issue = [];
+  const restarted = caaMonitor(() => issue);
+  await restarted.monitor.checkCaa();
+  expect(restarted.drift).toHaveBeenCalledOnce();
+  await restarted.monitor.close();
+  // Seeing the record bind one account says nothing about a later account until it is seen too.
+  const moved = caaMonitor(() => issue, {
+    caa: async () => ({
+      hostname: "gateway.example.test",
+      accountUri: "https://acme-v02.api.letsencrypt.org/acme/acct/43",
+    }),
+  });
+  await moved.monitor.checkCaa();
+  expect(moved.drift).not.toHaveBeenCalled();
+  await moved.monitor.close();
+});
+
+test("a record seen again keeps its first observation instead of rewriting it", async () => {
+  const observed = join(directory, "cloud-relay/caa-observed.json");
+  const { monitor } = caaMonitor(() => BOUND);
+  await monitor.checkCaa();
+  const first = await stat(observed);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await monitor.checkCaa();
+  expect((await stat(observed)).mtimeMs).toBe(first.mtimeMs);
+  await monitor.close();
+});
+
+test("only an observation of this name and account, in the expected shape, makes an absence drift", async () => {
+  const observed = join(directory, "cloud-relay/caa-observed.json");
+  const options = gatewayCredentialOptions(directory, {
+    OMNESIS_CLOUD_RELAY_CERTIFICATE_MONITOR_ENABLED: "1",
+  });
+  // An observation of another name says nothing about this one.
+  await credentials.savePrivateJson(
+    observed,
+    { version: 1, hostname: "other.example.test", accountUri: ACCOUNT },
+    options,
+  );
+  const otherName = caaMonitor(() => []);
+  await otherName.monitor.checkCaa();
+  expect(otherName.drift).not.toHaveBeenCalled();
+  await otherName.monitor.close();
+  // Nor does a file in an unknown shape.
+  await credentials.savePrivateJson(
+    observed,
+    { version: 2, hostname: "gateway.example.test" },
+    options,
+  );
+  const unknown = caaMonitor(() => []);
+  await unknown.monitor.checkCaa();
+  expect(unknown.drift).not.toHaveBeenCalled();
+  await unknown.monitor.close();
+  // An observation that cannot be read is no evidence either: the check fails and runs again later.
+  await rm(observed, { force: true });
+  await mkdir(observed, { recursive: true });
+  const unreadable = caaMonitor(() => []);
+  await expect(unreadable.monitor.checkCaa()).resolves.toBeUndefined();
+  expect(unreadable.drift).not.toHaveBeenCalled();
+  await unreadable.monitor.close();
+});
+
 test("the CAA check runs at the monitor's interval only while the monitor runs", async () => {
   const timers: { callback: () => void; ms: number }[] = [];
   vi.spyOn(globalThis, "setInterval").mockImplementation(((callback: () => void, ms: number) => {
@@ -499,7 +579,7 @@ test("the CAA check runs at the monitor's interval only while the monitor runs",
     return { unref() {} };
   }) as never);
   const cleared = vi.spyOn(globalThis, "clearInterval").mockImplementation(() => {});
-  const { monitor, drift } = caaMonitor(() => []);
+  const { monitor, drift } = caaMonitor(() => OTHER);
   monitor.start();
   monitor.start();
   expect(timers.map(({ ms }) => ms)).toEqual([900_000]);
@@ -552,8 +632,8 @@ test("no published CAA record, or a failing check, raises nothing", async () => 
 
 test("the CAA check reads DNS itself when no lookup is given", async () => {
   const caa = await import("./acme-caa.js");
-  const lookups = vi.spyOn(caa, "lookupCaa").mockResolvedValue([]);
-  const { monitor, drift } = caaMonitor(() => [], { caaLookup: undefined });
+  const lookups = vi.spyOn(caa, "lookupCaa").mockResolvedValue(OTHER);
+  const { monitor, drift } = caaMonitor(() => OTHER, { caaLookup: undefined });
   await monitor.checkCaa();
   expect(lookups).toHaveBeenCalledWith("gateway.example.test", expect.any(AbortSignal));
   expect(drift).toHaveBeenCalledOnce();
