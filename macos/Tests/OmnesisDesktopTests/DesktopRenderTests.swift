@@ -387,6 +387,8 @@ final class DesktopRenderTests: XCTestCase {
     func testStartingScreenKeepsAQuestionAskedFromSiri() async throws {
         let previous = DesktopActionRouter.shared.pending
         defer { DesktopActionRouter.shared.pending = previous }
+        // Ask pages left in windows that earlier tests closed would take the held question as a live window does.
+        for window in NSApp.windows where !window.isVisible { window.contentView = nil }
         DesktopActionRouter.shared.ask("Which invented plan is due first?")
         let store = DesktopStore.preview(phase: .waiting)
         try await DesktopSnapshotRenderer.render(
