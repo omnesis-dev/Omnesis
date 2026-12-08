@@ -145,12 +145,13 @@ final class DesktopPhonePairing {
     var preparing: Bool {
         creation != nil || working
     }
+
     private var closing: Task<Void, Never>?
 
     /// Presentation owns the whole Create operation, including its connection lookup.
-    @discardableResult
     /// `renewal` replaces a code that ran out by itself: it never opens a passkey confirmation the
     /// person didn't ask for, and says a new code needs one instead.
+    @discardableResult
     func requestCode(context: DesktopAPIContext, connections: DesktopConnections, renewal: Bool = false) -> Task<Void, Never>? {
         guard !presentationClosed, creation == nil, context.isCurrent else { return nil }
         let task = context.run { [self] scope in
@@ -341,7 +342,6 @@ final class DesktopAgentAuthorization {
     var allowAnswers = true
     var reviewedAnswers = true
     var policyFamilyId = ""
-    var personallyStarted = false
     var failure: String?
     var busy = false
     enum Decision: Equatable { case approved, denied }
@@ -360,9 +360,21 @@ final class DesktopAgentAuthorization {
         allowAnswers = true
         reviewedAnswers = true
         policyFamilyId = ""
-        personallyStarted = false
         decision = nil
         failure = nil
+    }
+
+    /// Allows every connected source, as the portal's Allow all does; whether sources added later
+    /// are shared stays as chosen.
+    func allowAllSources(_ overview: AccessOverview) {
+        allowedSources = overview.availableSourceIds
+    }
+
+    /// Shares no source, now or later, as the portal's Block all does: a source added later stays
+    /// blocked until it is chosen.
+    func blockAllSources() {
+        allowedSources = []
+        includeFutureSources = false
     }
 
     private func isCurrent(_ identity: UUID, code: String, context: DesktopAPIContext) -> Bool {
@@ -440,10 +452,12 @@ final class DesktopAgentAuthorization {
             reviewedAnswers = !policyFamilyId.isEmpty
             allowAnswers = true
             allowDirect = false
-            personallyStarted = false
         } catch {
             if isCurrent(identity, code: enteredCode, context: context) {
-                failure = connectionFailureMessage(error, fallback: "No connection request matches this code. Check the code and try again.")
+                failure = connectionFailureMessage(
+                    error,
+                    fallback: "No connection request matches this code. Check the code and try again."
+                )
             }
         }
     }
@@ -458,9 +472,9 @@ final class DesktopAgentAuthorization {
         do {
             let decision: AccessAuthorizationDecision
             if approve {
-                guard personallyStarted, request.request.status == "pending",
+                guard request.request.status == "pending",
                       request.request.expiresAt > Int64(Date().timeIntervalSince1970 * 1000) else {
-                    throw DesktopAPIError.message("Only approve a current connection that you started yourself.")
+                    throw DesktopAPIError.message("This request has expired. Start connecting again in your assistant.")
                 }
                 let available = overview.availableSourceIds
                 guard allowedSources.isSubset(of: available), !allowedSources.isEmpty else {

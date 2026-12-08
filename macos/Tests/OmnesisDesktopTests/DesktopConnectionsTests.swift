@@ -125,7 +125,6 @@ final class DesktopConnectionsTests: XCTestCase {
         model.allowAnswers = false
         model.allowDirect = true
         model.allowedSources = ["fixture-source"]
-        model.personallyStarted = true
         try await model.decide(approve: true, requestID: XCTUnwrap(model.requestID), context: context, overview: overview)
         XCTAssertEqual(model.decision, .approved)
         XCTAssertNil(model.failure)
@@ -549,13 +548,11 @@ final class DesktopConnectionsTests: XCTestCase {
         model.allowAnswers = false
         model.allowDirect = true
         model.allowedSources = ["fixture-source"]
-        model.personallyStarted = true
     }
 
     private func assertNoConsent(_ model: DesktopAgentAuthorization, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertNil(model.request, file: file, line: line)
         XCTAssertNil(model.requestID, file: file, line: line)
-        XCTAssertFalse(model.personallyStarted, file: file, line: line)
         XCTAssertTrue(model.allowedSources.isEmpty, file: file, line: line)
         XCTAssertFalse(model.includeFutureSources, file: file, line: line)
         XCTAssertFalse(model.allowDirect, file: file, line: line)
