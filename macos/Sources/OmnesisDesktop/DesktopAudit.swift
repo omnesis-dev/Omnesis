@@ -261,6 +261,7 @@ struct DesktopAuditExchangeView: View {
                         .accessibilityIdentifier("audit-shared-answer")
                 }
             }
+            DesktopReviewedUnderRow(familyId: exchange.review?.policyFamilyId, name: exchange.review?.policyFamilyName)
             if !exchange.reductions.isEmpty {
                 DesktopSection(title: "Details removed") {
                     VStack(alignment: .leading, spacing: 6) {
