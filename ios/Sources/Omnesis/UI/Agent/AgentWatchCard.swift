@@ -2,21 +2,22 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Foundation
-#if canImport(SwiftUI) && canImport(UIKit)
-import SwiftUI
 
 /// Tool names whose successful call is an automation write worth a card.
 /// `watch_create` / `watch_update` are what the agent calls today; the retired
 /// `trigger_*` authoring names stay listed so transcripts recorded before
 /// watches still render their cards when reopened.
-let agentAutomationTools: Set<String> = [
+public let agentAutomationTools: Set<String> = [
     "watch_create", "watch_update", "trigger_upsert", "trigger_toggle",
 ]
 
 /// Whether an automation card handles this tool call.
-func agentAutomationCardHandles(_ tool: String) -> Bool {
+public func agentAutomationCardHandles(_ tool: String) -> Bool {
     agentAutomationTools.contains(tool)
 }
+
+#if canImport(SwiftUI) && canImport(UIKit)
+import SwiftUI
 
 /// Inline transcript card the agent surfaces every time it successfully
 /// writes an automation. Mirrors the portal's `TriggerActionCard`:

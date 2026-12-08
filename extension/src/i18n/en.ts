@@ -320,6 +320,8 @@ export const en = {
   "chrome.options.startingCapture": "Starting browser capture…",
   "chrome.options.pairedGrantBelow": "{warning}. Grant HTTPS page access below.",
   "chrome.options.pairedDone": "Paired. You can close this page.",
+  "chrome.pairing.wrongKind":
+    "This code is for another kind of device. In Omnesis, open Sources, add Web Pages to get a code for this browser, then enter that code here.",
   "chrome.options.couldNotStartCapture": "Could not start capture: {error}",
   "chrome.options.setupCancelled": "Connection setup cancelled. Choose how to connect again.",
   "chrome.options.couldNotLoadConnection": "Could not load connection settings: {error}",
