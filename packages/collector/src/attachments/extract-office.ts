@@ -7,8 +7,8 @@ import { DOMParser } from "linkedom";
 import mammoth from "mammoth";
 import TurndownService from "turndown";
 import { createLogger } from "@omnesis/core";
-import type { ExtractionResult } from "./types.js";
 import { OfficeZipReader } from "./office-zip.js";
+import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:office");
 

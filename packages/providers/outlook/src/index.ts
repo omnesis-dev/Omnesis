@@ -93,6 +93,7 @@ export function verifyMicrosoftMailbox(
 
 export default defineProvider<MicrosoftContext>({
   provider: { id: "microsoft", name: "Microsoft" },
+  permissionRequirements: [],
   authType: "oauth",
   credentials: outlookCredentialsSpec,
 
@@ -184,6 +185,7 @@ export default defineProvider<MicrosoftContext>({
     {
       id: "outlook-email",
       name: "Outlook Email",
+      catalogRank: 11,
       description: "Emails from your Outlook.com / Hotmail account",
       unitName: "emails",
       readsAttachments: true,
@@ -295,6 +297,7 @@ export default defineProvider<MicrosoftContext>({
     {
       id: "outlook-calendar",
       name: "Outlook Calendar",
+      catalogRank: 12,
       description: "Events from your Outlook calendar",
       unitName: "events",
       urlPatterns: [

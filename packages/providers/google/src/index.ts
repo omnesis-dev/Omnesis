@@ -91,6 +91,7 @@ const gmailSettings = config.object({
 
 export default defineProvider<GoogleContext>({
   provider: { id: "google", name: "Google" },
+  permissionRequirements: [],
   authType: "oauth",
   credentials: googleCredentialsSpec,
   broker: googleBrokerSpec,
@@ -147,6 +148,7 @@ export default defineProvider<GoogleContext>({
     {
       id: "gmail",
       name: "Gmail",
+      catalogRank: 5,
       description: "Emails from your Gmail account",
       unitName: "emails",
       readsAttachments: true,
@@ -249,6 +251,7 @@ export default defineProvider<GoogleContext>({
     {
       id: "google-calendar",
       name: "Google Calendar",
+      catalogRank: 6,
       description: "Events from your Google Calendar",
       unitName: "events",
       urlPatterns: [{ regex: "calendar\\.google\\.com/calendar/.*[?&]eid=([^&]+)" }],
@@ -291,6 +294,7 @@ export default defineProvider<GoogleContext>({
     {
       id: "google-drive",
       name: "Google Drive",
+      catalogRank: 10,
       description: "Files from your Google Drive",
       unitName: "files",
       readsAttachments: true,
@@ -358,6 +362,7 @@ export default defineProvider<GoogleContext>({
     {
       id: "google-contacts",
       name: "Google Contacts",
+      catalogRank: 9,
       description: "Contacts from your Google account",
       unitName: "contacts",
       icon: {
