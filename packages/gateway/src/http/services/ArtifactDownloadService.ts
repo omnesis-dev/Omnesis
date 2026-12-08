@@ -10,6 +10,7 @@ import {
   openArtifactFile,
   verifyArtifactFile,
   type ArtifactCatalogItem,
+  type ArtifactCatalogLimits,
   type ArtifactKind,
   type ArtifactPlan,
 } from "./artifact-files.js";
@@ -41,6 +42,8 @@ export interface ArtifactDownloadOptions {
   maxBytes?: number;
   maxDurationMs?: number;
   idleTimeoutMs?: number;
+  /** How many files one listing inspects; defaults to `DEFAULT_ARTIFACT_CATALOG_LIMITS`. */
+  catalogLimits?: ArtifactCatalogLimits;
 }
 
 const BUFFER_BYTES = 64 * 1024;
@@ -86,7 +89,9 @@ export class ArtifactDownloadService {
     for (const candidate of ["backup", "export"] as const) {
       const root = candidate === "backup" ? this.options.backupRoot : this.options.exportRoot;
       if (root && (!kind || candidate === kind))
-        out.push(...(await catalogArtifactPlans(root, candidate, signal)));
+        out.push(
+          ...(await catalogArtifactPlans(root, candidate, signal, this.options.catalogLimits)),
+        );
       signal.throwIfAborted();
       if (this.closed) throw new ServiceUnavailableError("Artifact downloads are stopping.");
     }

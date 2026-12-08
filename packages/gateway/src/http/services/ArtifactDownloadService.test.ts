@@ -132,6 +132,49 @@ describe("artifact downloads", () => {
     }
   });
 
+  test.skipIf(process.platform === "win32")(
+    "a backup holding a conversation whose id has a colon is listed and downloads that file",
+    async () => {
+      await backup("with-colon", {
+        "conversations/chat:example-1.json": "{}",
+        "conversations/plain-2.json": "{}",
+      });
+      const items = await service.list("backup", pending);
+      expect(items).toHaveLength(1);
+      const files = await unpack(await service.download(items[0]!.id, authority, pending));
+      expect(
+        [...files.keys()].some((name) => name.endsWith("/conversations/chat:example-1.json")),
+      ).toBe(true);
+    },
+  );
+
+  test("the file budget applies to each backup, so several large backups all list", async () => {
+    await service.close();
+    service = new ArtifactDownloadService({
+      backupRoot: join(dir, "backups"),
+      catalogLimits: { filesPerArtifact: 40, filesInCatalog: 200 },
+    });
+    const chats = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`conversations/chat-${i}.json`, "{}"]),
+      );
+    // Five backups of 31 files each (30 chats and the manifest) exceed any one backup's budget
+    // added together, but each stays within its own.
+    for (const name of ["one", "two", "three", "four", "five"]) await backup(name, chats(30));
+    expect(await service.list("backup", pending)).toHaveLength(5);
+    const files = await unpack(
+      await service.download((await service.list("backup", pending))[0]!.id, authority, pending),
+    );
+    expect([...files.keys()].filter((name) => name.includes("/conversations/"))).toHaveLength(30);
+
+    // One backup past its own budget, or a catalog past the overall one, is still refused.
+    await backup("oversized", chats(45));
+    await expect(service.list("backup", pending)).rejects.toMatchObject({ status: 503 });
+    await rm(join(dir, "backups", "oversized"), { recursive: true });
+    for (const name of ["six", "seven"]) await backup(name, chats(30));
+    await expect(service.list("backup", pending)).rejects.toMatchObject({ status: 503 });
+  });
+
   test("preserves actual encrypted bytes without reminting and never trusts an enc suffix alone", async () => {
     const source = join(dir, "source.jsonl");
     await writeFile(source, "invented document payload");
