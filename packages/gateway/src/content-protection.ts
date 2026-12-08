@@ -14,7 +14,7 @@
  * - **Once, then cheaply.** A pass that examined every file records its time in
  *   `content-protection.json`. A later start still lists the directories and
  *   `lstat`s each entry (which re-checks the safety rules below), but opens only
- *   files modified since that time — the only way new plaintext can appear is a
+ *   files modified or relinked since that time — the only way new plaintext can appear is a
  *   build that predates the requirement writing here. A file is recognised as
  *   protected by the envelope's first bytes, never by parsing it.
  * - **Resumable.** Each file is converted on its own through a private staging
@@ -361,7 +361,9 @@ export class ContentProtection {
       );
       return "skipped";
     }
-    if (since !== null && info.mtimeMs < since) return "skipped";
+    // The change time also moves when a file stops being linked elsewhere or
+    // replaces a link, so a file reported earlier is looked at again once fixed.
+    if (since !== null && Math.max(info.mtimeMs, info.ctimeMs) < since) return "skipped";
 
     const convert = () => this.convert(candidate.path, info, keyReady);
     return candidate.group.exclusive ? candidate.group.exclusive(convert) : convert();

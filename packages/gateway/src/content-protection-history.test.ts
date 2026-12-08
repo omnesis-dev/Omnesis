@@ -202,6 +202,21 @@ test("a hard-linked history file is reported and left readable", async () => {
   expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(conversation());
 });
 
+test("a hard-linked file reported by a finished pass is encrypted once its other name is gone", async () => {
+  const configDir = await protectedDirectory();
+  mkdirSync(join(configDir, "conversations"));
+  const path = join(configDir, "conversations/s_fixture.json");
+  writeFileSync(path, JSON.stringify(conversation()));
+  const other = join(directory(), "second-name.json");
+  linkSync(path, other);
+  utimesSync(path, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+  expect((await protectManagedHistory(configDir)).problems).toHaveLength(1);
+  rmSync(other);
+  const second = await protectManagedHistory(configDir);
+  expect(second).toMatchObject({ state: "complete", encrypted: 1, problems: [] });
+  expect(isEncryptedSecretFile(readFileSync(path, "utf8"))).toBe(true);
+});
+
 test("a linked parent directory is reported without encrypting outside originals", async () => {
   const configDir = await protectedDirectory();
   const outside = directory();
@@ -251,16 +266,23 @@ test("a finished pass is recorded, and a later start opens only files changed si
   expect(await protectManagedHistory(configDir)).toMatchObject({ state: "complete", encrypted: 1 });
   expect(existsSync(join(configDir, CONTENT_PROTECTION_STATE_FILE))).toBe(true);
 
-  // A plaintext file whose modification time predates the finished pass is not
-  // opened again; one written after it (by an older build) is encrypted.
-  const old = join(dir, "s_old.json");
-  writeFileSync(old, JSON.stringify(conversation()));
-  utimesSync(old, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+  // A file changed after the recorded pass is opened and encrypted.
   const fresh = join(dir, "s_fresh.json");
   writeFileSync(fresh, JSON.stringify(conversation()));
   const second = await protectManagedHistory(configDir);
-  expect(second).toMatchObject({ state: "complete", encrypted: 1, total: 3 });
+  expect(second).toMatchObject({ state: "complete", encrypted: 1, total: 2 });
   expect(isEncryptedSecretFile(readFileSync(fresh, "utf8"))).toBe(true);
+
+  // One whose modification and change times both predate the recorded pass is
+  // not opened at all (the record is moved past it here, as a file's change
+  // time cannot be set back).
+  const old = join(dir, "s_old.json");
+  writeFileSync(old, JSON.stringify(conversation()));
+  writeFileSync(
+    join(configDir, CONTENT_PROTECTION_STATE_FILE),
+    JSON.stringify({ version: 1, completedAt: Date.now() + 60_000 }),
+  );
+  expect(await protectManagedHistory(configDir)).toMatchObject({ encrypted: 0, total: 3 });
   expect(isEncryptedSecretFile(readFileSync(old, "utf8"))).toBe(false);
 });
 
