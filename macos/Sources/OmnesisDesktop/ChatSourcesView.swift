@@ -254,8 +254,11 @@ private struct AskTimelineCard: View {
             } else if let type = fileType {
                 // The space is kept while the system draws the icon, so the title does not move when it arrives.
                 Group {
-                    if let icon = DesktopSystemIcons.shared.image(.fileType(type)) { Image(nsImage: icon).resizable() }
-                    else { Color.clear }
+                    if let icon = DesktopSystemIcons.shared.image(.fileType(type)) {
+                        Image(nsImage: icon).resizable()
+                    } else {
+                        Color.clear
+                    }
                 }
                 .frame(width: 14, height: 14).alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
             }
