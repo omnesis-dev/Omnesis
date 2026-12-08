@@ -183,6 +183,28 @@ test("pins an agent's request while it compiles, opening the page its watch will
   expect(links).toContain("/portal/watches/watch-1");
 });
 
+test("a request the compiler named leads with that name, with the request beneath it", async () => {
+  api.listWatchAgentRequests.mockResolvedValue({
+    requests: [
+      {
+        id: "req-3",
+        watchId: "watch-3",
+        status: "compiling",
+        label: "Parcel shipped",
+        condition: "A fictional parcel ships.",
+        externalAgent: { displayName: "Assistant", narrativeName: "Assistant" },
+        startedAt: Date.now() - 5_000,
+        compileRunId: null,
+        refusals: [],
+      },
+    ],
+  });
+  await act(async () => render(h(WatchesView, {}), host));
+  await settle();
+  expect(host.querySelector(".watch-row-name")?.textContent).toBe("Parcel shipped");
+  expect(host.querySelector(".watch-row-request")?.textContent).toBe("A fictional parcel ships.");
+});
+
 test("a compiling request from a gateway that names no watch still opens, by the request's id", () => {
   expect(agentWatchRequestHref({ id: "req-2", status: "compiling" })).toBe("/portal/watches/req-2");
   expect(agentWatchRequestHref({ id: "req-2", watchId: "watch-2", status: "compiling" })).toBe("/portal/watches/watch-2");

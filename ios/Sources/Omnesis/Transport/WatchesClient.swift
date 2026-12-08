@@ -19,7 +19,7 @@ import Foundation
 public final class WatchesClient: Sendable {
     public let baseURL: URL
     public let token: String
-    private let session: URLSessionLike
+    let session: URLSessionLike
     private let decoder: JSONDecoder
 
     public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.client) {
@@ -194,6 +194,9 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
     /// A change to the watch's instructions its agent asked for, waiting for
     /// the owner. Nil when none waits, and on a gateway that predates it.
     public let instructionsChange: WatchInstructionsChangeRef?
+    /// The watch's short name, as its definition gives it. Nil when it has
+    /// none, and on a gateway that predates the field.
+    public let label: String?
 
     public init(
         id: String,
@@ -205,7 +208,8 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         delivery: String? = nil,
         disclosure: WatchDisclosure? = nil,
         verdict: WatchVerdict? = nil,
-        instructionsChange: WatchInstructionsChangeRef? = nil
+        instructionsChange: WatchInstructionsChangeRef? = nil,
+        label: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -217,6 +221,7 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         self.disclosure = disclosure
         self.verdict = verdict
         self.instructionsChange = instructionsChange
+        self.label = label
     }
 }
 

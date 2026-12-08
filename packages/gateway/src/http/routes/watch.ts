@@ -940,6 +940,9 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
       // is the largest field by far and this list is polled — but a name alone
       // does not tell a reader what a watch was written to catch.
       request: requestOf(watch.dsl),
+      // The short name its delivery carries, the title a person knows the
+      // watch by; null when it has none.
+      label: labelOf(watch.dsl),
       // The compile this watch came out of — an id, so a reader can open the
       // transcript of what the compiler saw before deciding what the watch
       // means. Null for a watch added from a hand-written DSL document.
@@ -1304,7 +1307,9 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
         "This gateway has no model assigned for compiling watches.",
       );
     }
-    if (result.status === "timed-out") {
+    // Nothing withdraws an operator's compile, so `withdrawn` reads as what it
+    // would mean: nothing was decided.
+    if (result.status === "timed-out" || result.status === "withdrawn") {
       throw new ServiceUnavailableError(
         "The model did not finish compiling this watch in time. Try again.",
       );
@@ -2720,6 +2725,15 @@ function liveRow(held: WatchLiveState | undefined): {
 function requestOf(dsl: unknown): string | null {
   const query = (dsl as { watch?: { nl_query?: unknown } } | null)?.watch?.nl_query;
   return typeof query === "string" && query.length > 0 ? query : null;
+}
+
+/** The trimmed label a stored watch's delivery carries, or null when it has none. */
+function labelOf(dsl: unknown): string | null {
+  const label = (dsl as { watch?: { delivery?: { label?: unknown } } } | null)?.watch?.delivery
+    ?.label;
+  if (typeof label !== "string") return null;
+  const trimmed = label.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /** Where a stored watch says its firings go, without re-parsing the whole DSL. */

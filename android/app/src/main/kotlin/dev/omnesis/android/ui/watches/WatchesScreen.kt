@@ -40,7 +40,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.omnesis.android.designsystem.components.EmptyView
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmRadius
@@ -51,6 +54,19 @@ import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.TimeFormat
 import java.time.Instant
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
+import dev.omnesis.android.R
+import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
+import dev.omnesis.android.transport.dto.WatchAgentRequestDto
+import dev.omnesis.android.ui.privacy.externalAgentNarrativeName
+import kotlinx.coroutines.delay
 
 /**
  * What this phone's Omnesis is watching for, and what it has fired.
@@ -69,10 +85,16 @@ import java.time.Instant
 fun WatchesScreen(
     onOpenMenu: () -> Unit,
     onOpenWatch: (String) -> Unit,
+    onOpenApproval: (String) -> Unit = {},
+    onOpenCompiling: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     vm: WatchesViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(vm, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollWhileCompiling() }
+    }
     Scaffold(
         containerColor = OmTheme.colors.bgPrimary,
         topBar = {
@@ -89,6 +111,8 @@ fun WatchesScreen(
         WatchesContent(
             state = state,
             onOpenWatch = onOpenWatch,
+            onOpenApproval = onOpenApproval,
+            onOpenCompiling = onOpenCompiling,
             onRetry = vm::reload,
             onOpenSettings = onOpenSettings,
             modifier = Modifier.padding(padding),
@@ -113,13 +137,18 @@ fun WatchesContent(
     state: WatchesUiState,
     onOpenWatch: (String) -> Unit,
     onRetry: () -> Unit,
+    onOpenApproval: (String) -> Unit = {},
+    onOpenCompiling: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
+    /** The moment a compiling row counts from; the screen ticks it, a screenshot fixes it. */
+    now: Long? = null,
 ) {
     val surface = modifier.fillMaxSize().background(OmTheme.colors.bgPrimary)
     // Hoisted out of the list below: a `LazyListScope` lambda is not composable,
-    // and the sort is a property of the whole list rather than of any row.
-    val ordered = remember(state.watches) { orderedWatches(state.watches) }
+    // and the join is a property of the whole list rather than of any row.
+    val sections = remember(state.watches, state.pendingApprovals, state.requests) { state.sections }
+    val clock = now ?: compilingClock(sections.compiling.isNotEmpty())
     when {
         state.loading -> LoadingView(surface)
         state.error != null -> GatewayErrorView(
@@ -129,7 +158,7 @@ fun WatchesContent(
             onOpenSettings = onOpenSettings,
             modifier = surface,
         )
-        state.watches.isEmpty() -> EmptyView(
+        sections.isEmpty -> EmptyView(
             // Named as something to do rather than as an absence: this screen
             // cannot create one, so an empty state that only said "none" would
             // leave the reader with nowhere to go.
@@ -141,18 +170,141 @@ fun WatchesContent(
             modifier = surface,
             contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
         ) {
-            items(ordered, key = { it.id }) { watch ->
+            if (sections.needsApproval.isNotEmpty()) {
+                item("needs-approval-head") {
+                    SectionHeading(stringResource(R.string.watches_section_needs_approval).uppercase())
+                }
+                items(sections.needsApproval, key = { it.key }) { entry ->
+                    when (entry) {
+                        is WatchListEntry.Request -> WatchRequestRow(entry.approval) { onOpenApproval(entry.approval.id) }
+                        is WatchListEntry.Watch -> WatchRow(watch = entry.watch, waiting = entry.waiting) {
+                            onOpenWatch(entry.watch.id)
+                        }
+                    }
+                    HorizontalDivider(thickness = Dp.Hairline, color = OmTheme.colors.borderLight)
+                }
+            }
+            if (sections.compiling.isNotEmpty()) {
+                item("compiling-head") {
+                    SectionHeading(stringResource(R.string.watches_section_compiling).uppercase())
+                }
+                items(sections.compiling, key = { "compiling:${it.id}" }) { request ->
+                    CompilingRequestRow(request, clock) { onOpenCompiling(request.watchId ?: request.id) }
+                    HorizontalDivider(thickness = Dp.Hairline, color = OmTheme.colors.borderLight)
+                }
+            }
+            if (sections.watches.isNotEmpty() && (sections.needsApproval.isNotEmpty() || sections.compiling.isNotEmpty())) {
+                // The watches carry no heading of their own; a gap is enough to end the groups.
+                item("watches-gap") { Spacer(Modifier.height(OmSpacing.md)) }
+            }
+            items(sections.watches, key = { it.id }) { watch ->
                 WatchRow(watch = watch, onClick = { onOpenWatch(watch.id) })
                 HorizontalDivider(thickness = Dp.Hairline, color = OmTheme.colors.borderLight)
+            }
+            if (sections.notCompiled.isNotEmpty()) {
+                item("not-compiled-head") {
+                    if (sections.watches.isNotEmpty() || sections.needsApproval.isNotEmpty() || sections.compiling.isNotEmpty()) {
+                        Spacer(Modifier.height(OmSpacing.md))
+                    }
+                    SectionHeading(stringResource(R.string.watch_compile_refused).uppercase())
+                }
+                items(sections.notCompiled, key = { "not-compiled:${it.id}" }) { request ->
+                    NotCompiledRequestRow(request) { onOpenCompiling(request.watchId ?: request.id) }
+                    HorizontalDivider(thickness = Dp.Hairline, color = OmTheme.colors.borderLight)
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Now, ticking once a second while a request compiles so its row can say for how long, and
+ * still in a screenshot, which must never wait on a clock.
+ */
 @Composable
-private fun WatchRow(watch: WatchRecordDto, onClick: () -> Unit) {
+private fun compilingClock(ticking: Boolean): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    if (!LocalInspectionMode.current && ticking) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(1_000)
+            }
+        }
+    }
+    return now
+}
+
+/** A watch request waiting for the owner: what it watches for, who asked, and that it waits. */
+@Composable
+private fun WatchRequestRow(approval: PrivacySubscriptionApprovalSummary, onClick: () -> Unit) {
     val c = OmTheme.colors
+    WatchRowFrame(onClick) {
+        WatchRowTitle(
+            title = approval.interpretedCondition.summary.ifBlank { externalAgentNarrativeName(approval.integration) },
+        ) {
+            WatchChip(stringResource(R.string.watch_status_needs_approval), c.warning)
+        }
+        Text(
+            text = stringResource(R.string.watch_request_asked_by, externalAgentNarrativeName(approval.integration)),
+            style = MaterialTheme.typography.labelSmall,
+            color = c.textSecondary,
+        )
+    }
+}
+
+/** A connected app's request still being turned into a watch. Opens the live compile. */
+@Composable
+private fun CompilingRequestRow(request: WatchAgentRequestDto, now: Long, onClick: () -> Unit) {
+    val c = OmTheme.colors
+    WatchRowFrame(onClick) {
+        WatchRowTitle(title = request.title) {
+            WatchChip(stringResource(R.string.watch_status_compiling), c.accent)
+        }
+        Text(
+            text = stringResource(R.string.watch_compiling_asked, externalAgentNarrativeName(request.externalAgent)),
+            style = MaterialTheme.typography.labelSmall,
+            color = c.textSecondary,
+        )
+        compilingDetail(request, now)?.let { detail ->
+            Text(
+                text = stringResource(detail.text, *detail.args.toTypedArray()),
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textMuted,
+            )
+        }
+    }
+}
+
+/** A recent request that ended without a watch, and why. Opens its page, which says the same. */
+@Composable
+private fun NotCompiledRequestRow(request: WatchAgentRequestDto, onClick: () -> Unit) {
+    val c = OmTheme.colors
+    val agent = externalAgentNarrativeName(request.externalAgent)
+    WatchRowFrame(onClick) {
+        WatchRowTitle(title = request.title) {
+            WatchChip(stringResource(R.string.watch_compile_refused), c.textMuted)
+        }
+        Text(
+            text = stringResource(
+                if (request.status == "failed") R.string.watch_not_compiled_failed else R.string.watch_not_compiled_refused,
+                agent,
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = c.textSecondary,
+        )
+        Text(
+            text = request.whyNotCompiled ?: stringResource(R.string.watch_not_compiled_fallback),
+            style = MaterialTheme.typography.labelSmall,
+            color = c.textMuted,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun WatchRowFrame(onClick: () -> Unit, content: @Composable () -> Unit) {
     // Side insets come from the list's content padding (matching the Privacy
     // feed), so the row carries only its vertical padding.
     Column(
@@ -161,34 +313,57 @@ private fun WatchRow(watch: WatchRecordDto, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(vertical = OmSpacing.md),
         verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) { content() }
+}
+
+@Composable
+private fun WatchRowTitle(title: String, chip: @Composable () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = watch.name,
-                style = MaterialTheme.typography.titleSmall,
-                color = c.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            WatchStatusChip(watch.status)
-        }
-        watch.request?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
         Text(
-            text = if (watch.firings == 1) "1 firing" else "${watch.firings} firings",
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = OmTheme.colors.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        chip()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WatchRow(watch: WatchRecordDto, waiting: WatchWaiting? = null, onClick: () -> Unit) {
+    val c = OmTheme.colors
+    val title = watchTitle(watch)
+    WatchRowFrame(onClick) {
+        WatchRowTitle(title) {
+            when (waiting) {
+                WatchWaiting.REQUEST -> WatchChip(stringResource(R.string.watch_status_needs_approval), c.warning)
+                WatchWaiting.INSTRUCTIONS_CHANGE ->
+                    WatchChip(stringResource(R.string.watch_status_change_needs_approval), c.warning)
+                null -> WatchStatusChip(watch.status)
+            }
+        }
+        // The slug sits under the request it was compiled from, for the reader who knows it by
+        // that name; a watch with no request is already titled by it.
+        Text(
+            text = when {
+                title != watch.name -> stringResource(
+                    if (watch.firings == 1) R.string.watch_row_firings_one else R.string.watch_row_firings_many,
+                    watch.name,
+                    watch.firings,
+                )
+                watch.firings == 1 -> "1 firing"
+                else -> "${watch.firings} firings"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = c.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         // Who asked and where a firing goes are properties of the row, not sections of the
         // list: one watch is one thing however it was asked for.
@@ -245,10 +420,17 @@ internal fun WatchStatusChip(status: String) {
         "paused" -> c.warning
         else -> c.textSecondary
     }
+    WatchChip(watchStatusLabel(status), tint)
+}
+
+/** A state chip: the only coloured thing on a row, which is what makes it readable at a glance. */
+@Composable
+internal fun WatchChip(text: String, tint: Color) {
     Text(
-        text = watchStatusLabel(status),
+        text = text,
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
         color = tint,
+        maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(OmRadius.pill))
             .background(tint.copy(alpha = 0.18f))

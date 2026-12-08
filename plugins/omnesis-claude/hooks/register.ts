@@ -4,11 +4,13 @@
 import type { EngineInterface, Register } from "claude-code";
 import {
   applyHelperLine,
+  collectedAnswerTask,
   helperConfig,
   GET_TICKET_TOOL,
   HIDDEN_TICKET_TOOL,
   isTicketTool,
   markAnnounced,
+  markAnswerCollected,
   MCP_SERVER_LISTED_NAME,
   mcpUrlFrom,
   moreStatusesLine,
@@ -18,8 +20,8 @@ import {
   sessionKey,
   splitLines,
   staleSessionKeys,
-  stateText,
   statusLine,
+  statusSummary,
   ticketFromResult,
   visibleStatuses,
   watchIdFromCreateResult,
@@ -147,7 +149,7 @@ async function onHelperLine($: EngineInterface, text: string): Promise<void> {
   if (line.type === "lifecycle") {
     const status = state?.statuses?.[line.watchId];
     $.ui.log(
-      `Omnesis watch ${status?.label || line.label || line.watchId}: ${status ? stateText(status) : line.state.replaceAll("_", " ")}${line.reason ? ` — ${line.reason}` : ""}`,
+      `Omnesis watch ${status?.label || line.label || line.watchId}: ${status ? statusSummary(status) : `${line.state.replaceAll("_", " ")}${line.reason ? ` — ${line.reason}` : ""}`}`,
     );
     $.ui.invalidate("ui.render");
   }
@@ -328,7 +330,20 @@ export const register: Register = (on, options) => {
     const resource = mcpUrl;
     const ran = await next(e);
     if (mine !== generation || id !== sessionId || resource !== mcpUrl) return ran;
-    if (!mcpUrl || !("result" in ran) || !isTicketTool(e.tool)) return ran;
+    if (!mcpUrl || !("result" in ran)) return ran;
+    const collected = collectedAnswerTask(
+      e.tool,
+      e as unknown as Record<string, unknown>,
+      ran.result,
+      ran.isError === true,
+    );
+    if (collected) {
+      void update($, (state, now) => markAnswerCollected(state, collected, now)).catch(
+        (error: unknown) => debug($, `could not note a collected answer: ${String(error)}`),
+      );
+      return ran;
+    }
+    if (!isTicketTool(e.tool)) return ran;
     void fetchTicket($, ran.result).catch((error: unknown) =>
       debug($, `could not get a ticket: ${String(error)}`),
     );

@@ -107,13 +107,13 @@ export interface BeginWatchCompileInput {
 /**
  * How a compile ended.
  *
- * Five outcomes rather than a boolean, because they mean different things to
+ * Six outcomes rather than a boolean, because they mean different things to
  * whoever asked — and the port collapses two of them before it answers its
  * caller, so the ledger is the only place the difference survives. A
  * **refusal** is the compiler declining a request it could not justify, and
  * asking again gets the same answer. A **failure** is the model not producing
  * something the validator would accept after its repairs, and asking again may
- * well work. A **timeout** decided nothing at all.
+ * well work. A **timeout** decided nothing at all, and neither did a **withdrawal**.
  */
 export type WatchCompileOutcome =
   | {
@@ -151,6 +151,8 @@ export type WatchCompileOutcome =
       readonly attempts: number;
     }
   | { readonly kind: "timed-out" }
+  /** Its asker withdrew the request while it compiled; nothing was decided. */
+  | { readonly kind: "withdrawn" }
   | { readonly kind: "error"; readonly message: string };
 
 /** The run row's `failure_code`, one per way of not producing a watch. */
@@ -158,6 +160,7 @@ const FAILURE_CODES: Record<Exclude<WatchCompileOutcome["kind"], "compiled">, st
   refused: "refused",
   failed: "compiler_failed",
   "timed-out": "timed_out",
+  withdrawn: "withdrawn",
   error: "compile_error",
 };
 
@@ -182,6 +185,7 @@ export class WatchCompileRecording {
   private pendingText = "";
   private finalText = "";
   private modelId: string | null = null;
+  private modelLabel: string | null = null;
   private path: CognitionSubscriptionCompileRunPayload["path"] | null = null;
   private settled = false;
 
@@ -202,9 +206,15 @@ export class WatchCompileRecording {
    * whose first turn threw still ran on the session path, and a ledger that
    * called it single-shot would be describing a different install.
    */
-  begins(path: CognitionSubscriptionCompileRunPayload["path"], modelId: string): void {
+  begins(
+    path: CognitionSubscriptionCompileRunPayload["path"],
+    modelId: string,
+    /** The model assignment, as `backend/model`, the transcript names; the model id when absent. */
+    modelLabel?: string,
+  ): void {
     this.path = path;
     this.modelId = modelId;
+    this.modelLabel = modelLabel ?? modelId;
   }
 
   /**
@@ -269,9 +279,11 @@ export class WatchCompileRecording {
           ? `no valid watch after ${outcome.attempts} attempt(s) (${outcome.reason}): ${outcome.diagnostics.join(", ")}`
           : outcome.kind === "timed-out"
             ? "the compiler did not finish in the time it was given"
-            : outcome.kind === "error"
-              ? outcome.message
-              : undefined;
+            : outcome.kind === "withdrawn"
+              ? "its request was withdrawn while it compiled"
+              : outcome.kind === "error"
+                ? outcome.message
+                : undefined;
     const payload: CognitionSubscriptionCompileRunPayload = {
       request: this.input.request,
       ...(this.input.conversationKey ? { conversationKey: this.input.conversationKey } : {}),
@@ -338,6 +350,7 @@ export class WatchCompileRecording {
         outcome: failed ? "failed" : "completed",
         ...(errorMessage !== undefined ? { errorMessage } : {}),
         ...(failureCode === undefined ? {} : { failureCode }),
+        ...(this.modelLabel === null ? {} : { model: this.modelLabel }),
         usage,
       });
     } catch (err) {

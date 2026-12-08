@@ -29,6 +29,10 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// agent supplied as its watch's destination. Absent where only its portal
     /// does, and where Watches is off.
     public let watchTaskConfirm: GatewayCapabilityRange?
+    /// A connected app's watch request is read on its watch page while it
+    /// compiles, with the compile's transcript live
+    /// (`GET /admin/watch/watches/:id/compile[/events]`).
+    public let watchCompileTranscript: GatewayCapabilityRange?
     /// Reading and changing one source's settings (`GET`/`PATCH /admin/sources/:id/settings`).
     public let sourceSettings: GatewayCapabilityRange?
 
@@ -44,6 +48,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         watchApprovalStepUp: GatewayCapabilityRange? = nil,
         watchInstructionsDecide: GatewayCapabilityRange? = nil,
         watchTaskConfirm: GatewayCapabilityRange? = nil,
+        watchCompileTranscript: GatewayCapabilityRange? = nil,
         sourceSettings: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
@@ -54,12 +59,13 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         self.watchApprovalStepUp = watchApprovalStepUp
         self.watchInstructionsDecide = watchInstructionsDecide
         self.watchTaskConfirm = watchTaskConfirm
+        self.watchCompileTranscript = watchCompileTranscript
         self.sourceSettings = sourceSettings
     }
 
     private enum CodingKeys: String, CodingKey {
         case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
-        case watchInstructionsDecide, watchTaskConfirm
+        case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript
         case sourceSettings
     }
 
@@ -77,6 +83,10 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
             forKey: .watchInstructionsDecide
         )
         watchTaskConfirm = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchTaskConfirm)
+        watchCompileTranscript = try? container.decodeIfPresent(
+            GatewayCapabilityRange.self,
+            forKey: .watchCompileTranscript
+        )
         sourceSettings = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .sourceSettings)
     }
 

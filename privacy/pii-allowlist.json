@@ -13710,6 +13710,16 @@
       "value": "The Claude Code",
       "paths": ["scripts/release/agent-plugin-skills.test.mjs"],
       "reason": "Public product name in plugin guidance assertion."
+    },
+    {
+      "value": "The Delivery",
+      "paths": ["packages/gateway/portal/js/views/watches/route-chooser.test.ts"],
+      "reason": "Product wording (the watch page's Delivery tab), not a person."
+    },
+    {
+      "value": "While Research",
+      "paths": ["packages/gateway/portal/js/views/watches/route-chooser.test.ts"],
+      "reason": "Product sentence about an invented connection named \"Research desk\", not a person."
     }
   ],
   "secretFixtures": [

@@ -25,14 +25,7 @@ public final class PrivacyClient: Sendable {
     /// The caller owns cancellation and fences callbacks against its current pairing.
     @MainActor
     func observeApprovalChanges(onChange: @MainActor () -> Void) async {
-        let streamingSession: URLSession
-        if let routed = session as? RouteHealingSession {
-            streamingSession = routed.session
-        } else if let owned = session as? GatewayOwnedSession {
-            streamingSession = owned.session
-        } else if let concrete = session as? URLSession {
-            streamingSession = concrete
-        } else { return }
+        guard let streamingSession = gatewayStreamingSession(session) else { return }
         var retrySeconds = 1
         while !Task.isCancelled {
             do {
@@ -41,15 +34,7 @@ public final class PrivacyClient: Sendable {
                 request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                 request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                 request.timeoutInterval = 60
-                let bytes: URLSession.AsyncBytes
-                let response: URLResponse
-                do {
-                    (bytes, response) = try await streamingSession.bytes(for: request)
-                } catch let error as URLError where error.code == .cannotConnectToHost {
-                    guard let routing = streamingSession.delegate as? any GatewaySocketRouting,
-                          await routing.verifyRouting() else { throw error }
-                    (bytes, response) = try await streamingSession.bytes(for: request)
-                }
+                let (bytes, response) = try await openGatewayEventStream(streamingSession, request: request)
                 guard let http = response as? HTTPURLResponse else { return }
                 if [401, 403, 404].contains(http.statusCode) { return }
                 guard http.statusCode == 200 else {
@@ -480,8 +465,13 @@ extension String {
     }
 }
 
-/// Only answer invalidations trigger approval discovery; ready closes connection/reconnect races.
+/// Answer and watch invalidations trigger approval discovery: a held answer,
+/// a watch request, or a change to one, created or decided. `ready` closes
+/// connection/reconnect races. Every other topic is ignored.
 struct PrivacyApprovalSignalParser {
+    /// The signal topics that can mean a decision now waits, or no longer does.
+    static let approvalTopics: Set<String> = ["answers", "watches"]
+
     private var event = ""
     private var data = ""
     private var lineBytes: [UInt8] = []
@@ -509,7 +499,7 @@ struct PrivacyApprovalSignalParser {
             if event == "ready" { return true }
             guard event == "changed", let raw = data.data(using: .utf8),
                   let payload = try? JSONDecoder().decode(Payload.self, from: raw) else { return false }
-            return payload.topic == "answers"
+            return Self.approvalTopics.contains(payload.topic)
         }
         if line.hasPrefix("event:") {
             event = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)

@@ -255,6 +255,7 @@ class SessionManager @Inject constructor(
         val search: SearchClient,
         val admin: AdminClient,
         val privacySignals: dev.omnesis.android.transport.client.PrivacySignalEventSource,
+        val watchCompileEvents: dev.omnesis.android.transport.client.WatchCompileEventSource,
         val agent: AgentClient,
         val notes: NotesClient,
         val recordings: RecordingsClient,
@@ -394,6 +395,13 @@ class SessionManager @Inject constructor(
      */
     private val _watchTaskConfirm = MutableStateFlow(false)
     val watchTaskConfirm: StateFlow<Boolean> = _watchTaskConfirm.asStateFlow()
+
+    /**
+     * Whether the gateway's status says it follows a compiling watch request live; null until a
+     * status has been read. Without it, a compiling request's page re-reads it until it settles.
+     */
+    private val _watchCompileTranscript = MutableStateFlow<Boolean?>(null)
+    val watchCompileTranscript: StateFlow<Boolean?> = _watchCompileTranscript.asStateFlow()
     @Volatile private var tailscaleJoinNotified = false
 
     /** A `tailscale-join` notification was opened: only a gateway with its own Tailscale device sends one. */
@@ -640,6 +648,7 @@ class SessionManager @Inject constructor(
         _watchApprovalStepUp.value = false
         _watchInstructionsDecide.value = null
         _watchTaskConfirm.value = false
+        _watchCompileTranscript.value = null
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
         _taskConversationsAvailable.value = false
@@ -733,6 +742,7 @@ class SessionManager @Inject constructor(
             search = SearchClient(http),
             admin = admin,
             privacySignals = dev.omnesis.android.transport.client.PrivacySignalEventSource(streaming, pairing.url, pairing.token),
+            watchCompileEvents = dev.omnesis.android.transport.client.WatchCompileEventSource(streaming, pairing.url, pairing.token),
             agent = agent,
             notes = NotesClient(http),
             recordings = RecordingsClient(http),
@@ -1027,6 +1037,7 @@ class SessionManager @Inject constructor(
         _watchApprovalStepUp.value = status.watchApprovalStepUp
         _watchInstructionsDecide.value = status.watchInstructionsDecide
         _watchTaskConfirm.value = status.watchTaskConfirm
+        _watchCompileTranscript.value = status.watchCompileTranscript
         val tasksWereAvailable = _tasksAvailable.value
         _tasksAvailable.value = status.tasksAvailable
         if (!_tasksAvailable.value) TaskWidgetUpdates.tasksDisabled(applicationContext)

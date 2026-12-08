@@ -394,6 +394,16 @@ describe("one watch's screen, mounted", () => {
     expect(host.querySelector(".privacy-banner.warning")).not.toBeNull();
   });
 
+  test("heads the page and the breadcrumb with the watch's short name, the request beneath", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    await mount({ ...WATCH, dsl: { watch: { delivery: { kind: "omnesis-notify", label: "Late shipments" } } } });
+    expect(host.querySelector("h1")?.textContent).toBe("Late shipments");
+    expect(host.querySelector(".watch-detail-request")?.textContent).toBe(WATCH.request);
+    expect(host.querySelector(".watch-breadcrumbs")?.textContent).toContain("Late shipments");
+    expect(host.querySelector(".watch-breadcrumbs")?.textContent).not.toContain(WATCH.request);
+  });
+
   test("does not offer re-stamp for a watch held by the operator", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     await mount({
@@ -434,10 +444,17 @@ describe("one watch's screen, mounted", () => {
     expect(host.querySelector("[aria-label='More actions for this watch']")).not.toBeNull();
     await act(() => recovery.click());
     expect(navigate).toHaveBeenCalledWith("/portal/watches/watch-shipment-example/delivery");
-    await openDeliverySettings({ ...WATCH, delivery: { route: { kind: "stream", open: true }, firings: [], firingEstimate: { perDay: 14, basis: "firings", samples: [] } } });
+    const estimated = { ...WATCH, delivery: { route: { kind: "stream", open: true }, firings: [], firingEstimate: { perDay: 14, basis: "firings", samples: [] } } };
+    await openDeliverySettings(estimated);
+    // Delivery says where firings go and what the agent learns; how often the
+    // watch fires is about the watch, on Instructions & approvals.
+    expect(text()).not.toContain("How often");
+    expect(text()).not.toContain("Your own address");
+    expect(text()).toContain("What it learns");
+    expect(text()).toContain("a firing waits until it reconnects");
+    await mount(estimated, "instructions");
     expect(text()).toContain("How often");
     expect(text()).toContain("About 14 a day");
-    expect(text()).toContain("What it learns");
     // The watch's added time is an ISO string on the wire and reads as an age in the header.
     expect(host.querySelector(".watch-detail-meta")?.textContent).toContain("Added");
     expect(text()).not.toContain("Manage watch");

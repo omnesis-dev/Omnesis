@@ -23,9 +23,9 @@ struct RealtimeCallView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Omnesis")
                         .font((dynamicTypeSize.isAccessibilitySize ? Font.headline : .title2).weight(.semibold))
-                        .accessibilityLabel(dynamicTypeSize.isAccessibilitySize ? "Omnesis voice conversation. Experimental." : "Omnesis")
+                        .accessibilityLabel(dynamicTypeSize.isAccessibilitySize ? "Omnesis voice conversation." : "Omnesis")
                     if !dynamicTypeSize.isAccessibilitySize {
-                        Text("Voice conversation · Experimental")
+                        Text("Voice conversation")
                             .font(.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }

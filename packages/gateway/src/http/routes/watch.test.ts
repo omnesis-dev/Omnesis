@@ -1747,6 +1747,32 @@ describe("listing watches", () => {
     expect(body.watches.find((w) => w.name === "no-request")?.request).toBeNull();
   });
 
+  test("carries the short name its delivery gives it, trimmed, and null without one", async () => {
+    const labelled = await addWatch("labelled-watch");
+    const blank = await addWatch("blank-label");
+    const withLabel = async (id: string, label: string) => {
+      const row = adminDb.prepare("SELECT dsl_json FROM watch_defs WHERE id = ?").get(id) as {
+        dsl_json: string;
+      };
+      const dsl = JSON.parse(row.dsl_json) as { watch: Record<string, unknown> };
+      dsl.watch["delivery"] = { kind: "mcp-event", connection: "grant-fictional", label };
+      adminDb
+        .prepare("UPDATE watch_defs SET dsl_json = ? WHERE id = ?")
+        .run(JSON.stringify(dsl), id);
+    };
+    await withLabel(labelled, "  Bakery invoices ");
+    await withLabel(blank, "   ");
+    await addWatch("unlabelled-watch");
+
+    const body = (await (await req("/admin/watch/watches")).json()) as {
+      watches: Array<{ name: string; label: string | null }>;
+    };
+    const labelOf = (name: string) => body.watches.find((w) => w.name === name)?.label;
+    expect(labelOf("labelled-watch")).toBe("Bakery invoices");
+    expect(labelOf("blank-label")).toBeNull();
+    expect(labelOf("unlabelled-watch")).toBeNull();
+  });
+
   test("carries a verdict on every row, and the same one on the watch's own page", async () => {
     // The seam the pure derivation and the row renderer cannot test between
     // them: a route that computed nothing, or dropped it, would leave both
