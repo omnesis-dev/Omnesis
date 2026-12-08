@@ -341,6 +341,34 @@ describe("approval hook", () => {
     ).rejects.toMatchObject({ status: 401 });
   });
 
+  it.each([false, true])(
+    "replaces unchanged settings with a fresh credential (signed: %s)",
+    async (signed) => {
+      const h = await harness({ signed });
+      await h.service.poll();
+      const previous = h.callback();
+      const settings = h.service.settings();
+      const next = await h.service.configure({
+        url: settings.url!,
+        ...(settings.publicKey ? { publicKey: settings.publicKey } : {}),
+      });
+      expect(next.bearerToken).not.toBe(h.configured.bearerToken);
+      expect(h.service.settings()).toEqual(settings);
+      await expect(
+        h.service.decide(h.configured.bearerToken, previous, h.context(previous)),
+      ).rejects.toMatchObject({ status: 401 });
+      await expect(
+        h.service.decide(next.bearerToken, previous, h.context(previous)),
+      ).rejects.toMatchObject({ status: 401 });
+      await h.service.poll();
+      const fresh = h.callback();
+      expect(fresh.receipt).not.toBe(previous.receipt);
+      await expect(
+        h.service.decide(next.bearerToken, fresh, h.context(fresh)),
+      ).resolves.toMatchObject({ status: "resolved" });
+    },
+  );
+
   it("delivers the full disclosure separately from the decision and safely accepts retries", async () => {
     const h = await harness();
     await h.service.poll();
