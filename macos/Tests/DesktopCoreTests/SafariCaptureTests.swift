@@ -189,6 +189,45 @@ final class SafariCaptureTests: XCTestCase {
         XCTAssertEqual(afterClear["reason"] as? String, "unpaired")
     }
 
+    func testTheExtensionsWebsiteAccessReportIsKeptHereAndNeverReachesTheLibrary() async throws {
+        let library = Library(online: true)
+        let capture = service(library)
+        let storing = try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": credential()]))
+        _ = await capture.handle(storing, from: .application)
+        func report(_ message: [String: Any], from peer: SafariCapturePeer = .safariExtension) async throws -> [String: Any] {
+            await capture.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.native, fields: ["message": message])), from: peer)
+        }
+        func allowed() async -> Bool? {
+            await capture.handle(["v": 1, "op": "status"], from: .application)["websitesAllowed"] as? Bool
+        }
+        let unreported = await allowed()
+        XCTAssertEqual(unreported, false)
+
+        let accepted = try await report(["type": "access", "websites": true])
+        XCTAssertEqual(accepted["ok"] as? Bool, true)
+        let afterAllow = await allowed()
+        XCTAssertEqual(afterAllow, true)
+        let pageSeen = await capture.handle(["v": 1, "op": "status"], from: .application)["pageSeen"] as? Bool
+        XCTAssertEqual(pageSeen, false, "a report is not a page")
+
+        _ = try await report(["type": "access", "websites": false])
+        let afterRevoke = await allowed()
+        XCTAssertEqual(afterRevoke, false)
+
+        let malformed = try await report(["type": "access", "websites": "yes"])
+        XCTAssertEqual(malformed["reason"] as? String, "refused")
+        let fromApp = try await report(["type": "access", "websites": true], from: .application)
+        XCTAssertEqual(fromApp["reason"] as? String, "refused", "only the extension sends native messages")
+        let stillRevoked = await allowed()
+        XCTAssertEqual(stillRevoked, false)
+        XCTAssertTrue(library.requests.isEmpty, "the report never leaves this Mac")
+
+        _ = try await report(["type": "access", "websites": true])
+        capture.forget()
+        let afterForget = await allowed()
+        XCTAssertEqual(afterForget, false)
+    }
+
     func testForgettingOnRemovalDropsTheCredentialAndTheFirstPageMark() async throws {
         let store = MemoryStore()
         let library = Library(online: true)

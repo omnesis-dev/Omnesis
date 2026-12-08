@@ -40,13 +40,22 @@ struct DesktopSafariCaptureProgress: Equatable {
 
     var extensionState: DesktopSafariExtensionState = .unknown
     var openedSettings = false
+    /// Safari sent a page through the extension: proof it may read at least that website.
     var pageSeen = false
+    /// The extension reported that Safari lets it read every website it asks for.
+    var websitesAllowed = false
     var skipped = false
     var credential: DesktopSafariCredentialState = .unknown
 
-    /// The step the person is on; nil once Safari has sent a page.
+    /// Whether Safari lets Omnesis read websites: from the extension's own report, or, when Safari
+    /// has not woken the extension to report it, from a page that already arrived.
+    var allowedOnWebsites: Bool {
+        websitesAllowed || pageSeen
+    }
+
+    /// The step the person is on; nil once Safari lets Omnesis read websites.
     var current: Step? {
-        if extensionState == .on { return pageSeen ? nil : .allowWebsites }
+        if extensionState == .on { return allowedOnWebsites ? nil : .allowWebsites }
         return openedSettings ? .enable : .openSettings
     }
 
@@ -56,7 +65,7 @@ struct DesktopSafariCaptureProgress: Equatable {
     }
 
     var isOn: Bool {
-        extensionState == .on && pageSeen
+        extensionState == .on && allowedOnWebsites
     }
 
     var available: Bool {
@@ -70,6 +79,32 @@ struct DesktopSafariCaptureProgress: Equatable {
         case (_, true): "Pages you read in Safari are saved."
         case (.on, false): "Allow Omnesis on websites in Safari to finish."
         default: skipped ? "Optional. Turn it on any time." : "Keep the pages you read in Safari."
+        }
+    }
+}
+
+/// Why turning Safari capture on did not finish, in words the guide shows under the button.
+enum DesktopSafariCaptureFailure: LocalizedError, Equatable {
+    case noLibrary
+    case agentUnavailable
+    case passkeyStillNeeded
+    case stillPreparing
+
+    init?(_ state: DesktopSafariCredentialState) {
+        switch state {
+        case .unavailable: self = .agentUnavailable
+        case .needsPasskey: self = .passkeyStillNeeded
+        case .preparing: self = .stillPreparing
+        case .unknown, .ready, .needsApproval: return nil
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .noLibrary: "Omnesis isn’t connected to your library right now."
+        case .agentUnavailable: "Omnesis’s Safari helper still isn’t running."
+        case .passkeyStillNeeded: "Your library still needs your passkey."
+        case .stillPreparing: "Your library couldn’t give Safari access yet. Try again in a minute."
         }
     }
 }
@@ -174,6 +209,7 @@ final class DesktopSafariCapture {
         if progress.credential == .needsApproval { progress.credential = .unknown }
         if let status = await Self.serviceStatus() {
             progress.pageSeen = status.pageSeen
+            progress.websitesAllowed = status.websitesAllowed
             // The service lost or refused what it held (removed, or the library revoked it).
             if progress.credential == .unavailable || (progress.credential == .ready && !status.usable) {
                 progress.credential = .unknown
@@ -218,9 +254,24 @@ final class DesktopSafariCapture {
     }
 
     /// Makes the credential after the person confirmed with their passkey on the library's page.
-    func confirmWithPasskey() async {
-        guard let api, !previewing else { return }
-        progress.credential = await Self.provision(api, confirm: DesktopStepUpBrowser.confirm)
+    /// Throws when the credential still could not be made, so the button that asked can say so.
+    func confirmWithPasskey() async throws {
+        guard !previewing else { return }
+        guard let api else { throw DesktopSafariCaptureFailure.noLibrary }
+        let outcome = await Self.provision(api, confirm: DesktopStepUpBrowser.confirm)
+        progress.credential = outcome
+        if let failure = DesktopSafariCaptureFailure(outcome) { throw failure }
+    }
+
+    /// Tries again to start the capture agent and give it a credential, after either failed.
+    /// Throws when it still cannot, so the button that asked can say so.
+    func retry() async throws {
+        guard !previewing, isLive else { return }
+        lastAttempt = nil
+        progress.credential = .unknown
+        await refresh()
+        await provisioning?.value
+        if let failure = DesktopSafariCaptureFailure(progress.credential) { throw failure }
     }
 
     /// Omnesis is being removed from this Mac: the capture agent drops its credential and what it
@@ -323,11 +374,15 @@ final class DesktopSafariCapture {
         try SafariCaptureClient.live().exchange(request, timeout: .seconds(5))
     }
 
-    private nonisolated static func serviceStatus() async -> (pageSeen: Bool, usable: Bool)? {
+    private nonisolated static func serviceStatus() async -> (pageSeen: Bool, websitesAllowed: Bool, usable: Bool)? {
         guard let status = try? await askInBackground(.status),
               status["ok"] as? Bool == true else { return nil }
         let held = status["credential"] as? [String: Any]
-        return (status["pageSeen"] as? Bool == true, held != nil && held?["rejected"] as? Bool == false)
+        return (
+            status["pageSeen"] as? Bool == true,
+            status["websitesAllowed"] as? Bool == true,
+            held != nil && held?["rejected"] as? Bool == false
+        )
     }
 }
 

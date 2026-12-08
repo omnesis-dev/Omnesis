@@ -45,6 +45,7 @@ public struct SafariCaptureService: Sendable {
         guard let peer, let operation = SafariCaptureLink.operation(of: request) else { return Self.refused }
         switch (operation, peer) {
         case (.native, .safariExtension):
+            if let reply = noteWebsiteAccess(request["message"]) { return reply }
             notePage(request["message"])
             return await bridge.respond(to: request["message"])
         case (.status, .application):
@@ -68,6 +69,27 @@ public struct SafariCaptureService: Sendable {
     public func forget() {
         SafariCaptureCredentials.clear(keychain: store)
         try? store.delete(Self.pageSeenKey)
+        try? store.delete(Self.websitesAllowedKey)
+    }
+
+    /// The extension reports whether Safari lets it read every website it asks for, each time it
+    /// wakes and whenever that permission changes, so the app can finish its last setup step
+    /// without waiting for a page. The report is answered here and never reaches the library.
+    /// Nil for every other message.
+    private func noteWebsiteAccess(_ message: Any?) -> [String: Any]? {
+        guard let message = message as? [String: Any], message["type"] as? String == "access" else { return nil }
+        guard let allowed = message["websites"] as? Bool else { return Self.refused }
+        do {
+            if allowed {
+                try store.set(ISO8601DateFormatter().string(from: Date()), forKey: Self.websitesAllowedKey)
+            } else {
+                try store.delete(Self.websitesAllowedKey)
+            }
+        } catch {
+            Self.log.error("Safari website access could not be recorded: \(String(describing: error), privacy: .public)")
+            return ["ok": false, "reason": "unavailable"]
+        }
+        return ["ok": true]
     }
 
     /// A page upload reaches the service only once Safari let the extension read a website, so it
@@ -84,13 +106,17 @@ public struct SafariCaptureService: Sendable {
     private func status() -> [String: Any] {
         let stored: SafariCaptureCredentials.StoredCredential?
         let pageSeen: Bool
+        let websitesAllowed: Bool
         do {
             stored = try SafariCaptureCredentials.stored(keychain: store)
             pageSeen = try store.get(Self.pageSeenKey) != nil
+            websitesAllowed = try store.get(Self.websitesAllowedKey) != nil
         } catch {
             return ["ok": false, "reason": "unavailable"]
         }
-        guard let stored else { return ["ok": true, "credential": NSNull(), "pageSeen": pageSeen] }
+        guard let stored else {
+            return ["ok": true, "credential": NSNull(), "pageSeen": pageSeen, "websitesAllowed": websitesAllowed]
+        }
         var summary: [String: Any] = [
             "deviceId": stored.deviceId,
             "url": stored.url,
@@ -100,7 +126,7 @@ public struct SafariCaptureService: Sendable {
         if let generation = stored.generation { summary["generation"] = generation }
         if let fingerprint = stored.fingerprint { summary["fingerprint"] = fingerprint }
         if let spki = stored.spkiFingerprint { summary["spkiFingerprint"] = spki }
-        return ["ok": true, "credential": summary, "pageSeen": pageSeen]
+        return ["ok": true, "credential": summary, "pageSeen": pageSeen, "websitesAllowed": websitesAllowed]
     }
 
     private func save(_ value: Any?) -> [String: Any] {
@@ -154,6 +180,7 @@ public struct SafariCaptureService: Sendable {
     }
 
     static let pageSeenKey = "safari.page-seen.v1"
+    static let websitesAllowedKey = "safari.websites-allowed.v1"
     static let refused: [String: Any] = ["ok": false, "reason": "refused"]
     static let log = Logger(subsystem: "dev.omnesis.desktop", category: "safari-capture")
 }

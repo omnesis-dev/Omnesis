@@ -201,6 +201,8 @@ struct DesktopIdentityArt: Equatable {
     var symbol: String = "square.stack.3d.up"
     /// A monochrome image drawn in the page's ink colour, like the provider logos.
     var template = false
+    /// An app's own icon, already shaped as a badge: ``DesktopIconBadge`` draws it at the full badge size.
+    var isAppIcon = false
 }
 
 /// Decodes descriptor art once per string; descriptors repeat across rows.
@@ -281,6 +283,8 @@ struct DesktopIconTile: View {
     let art: DesktopIdentityArt
     var selected = false
     var badge: String?
+    /// Draws the icon as a ``DesktopIconBadge``, so tiles offered side by side share one treatment.
+    var badgedIcon = false
     let action: () -> Void
     @State private var hovered = false
 
@@ -288,7 +292,7 @@ struct DesktopIconTile: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                 HStack(alignment: .top) {
-                    DesktopIdentityIcon(art: art, size: 32)
+                    if badgedIcon { DesktopIconBadge(art: art, size: 32) } else { DesktopIdentityIcon(art: art, size: 32) }
                     Spacer()
                     if selected {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(DesktopTheme.success)

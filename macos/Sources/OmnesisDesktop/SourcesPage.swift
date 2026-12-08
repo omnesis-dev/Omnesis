@@ -385,23 +385,27 @@ struct DesktopSourcesView: View {
                 DesktopIconTile(
                     title: "Connect your phone",
                     detail: "Add your health data, photos and notes from your phone.",
-                    art: DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0", symbol: "iphone")
+                    art: DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0", symbol: "iphone"),
+                    badgedIcon: true
                 ) { store.destination = .devices }
                 if let capture = DesktopAddSourceCatalog.browserCapture(store.descriptors), store.api != nil {
                     DesktopIconTile(
                         title: "Browser extension",
                         detail: "Keep the web pages you read so you can find them again.",
-                        art: capture.art
+                        art: capture.art,
+                        badgedIcon: true
                     ) { starting = capture }
                         .accessibilityIdentifier("sources-browser-extension")
                 }
-                if store.api != nil {
+                // A copy of Omnesis that cannot add an extension to Safari offers no Safari tile.
+                if store.api != nil, store.safariCapture.progress.available {
                     DesktopSafariCaptureTile(capture: store.safariCapture) { showingSafari = true }
                 }
                 DesktopIconTile(
                     title: "Connect an assistant",
                     detail: "Let Claude, ChatGPT and others ask Omnesis.",
-                    art: DesktopIdentityArt(color: "#FFFFFF", background: "#7A5AD8", symbol: "sparkles")
+                    art: DesktopIdentityArt(color: "#FFFFFF", background: "#7A5AD8", symbol: "sparkles"),
+                    badgedIcon: true
                 ) { store.destination = .assistants }
             }
         }.padding(.top, DesktopDesignTokens.Space.regular)
