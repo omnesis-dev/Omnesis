@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { CloudRelayManagementFailure } from "@omnesis/cloud-relay";
+import { MANAGED_SETTING_CODE, type ManagedRefusal } from "@omnesis/core";
 import { strictRoute } from "../../scope.js";
 import { HttpError, errorResponse } from "../../errors.js";
 import { mountCloudRelayManagementRoutes } from "./cloud-relay.js";
@@ -882,7 +883,8 @@ test("without a service an account refresh is not a route", async () => {
 });
 test("a managed installation is asked only about the relay settings a configure would change", async () => {
   const assert = vi.fn();
-  const refusal = vi.fn(() => ({
+  const refusal = vi.fn((): ManagedRefusal => ({
+    code: MANAGED_SETTING_CODE,
     by: "the example app",
     message: "Managed by the example app — change it there.",
   }));
@@ -946,7 +948,8 @@ test("an installation nothing manages configures the relay without reading its s
   expect(service.configure).toHaveBeenCalledExactlyOnceWith(body);
 });
 test("a managed installation whose relay status cannot be read is told so, not given a server error", async () => {
-  const refusal = vi.fn(() => ({
+  const refusal = vi.fn((): ManagedRefusal => ({
+    code: MANAGED_SETTING_CODE,
     by: "the example app",
     message: "Managed by the example app — change it there.",
   }));

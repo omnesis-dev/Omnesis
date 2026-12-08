@@ -11,6 +11,7 @@ import {
   codexPaths,
   type SecretCommandRunner,
 } from "@omnesis/core";
+import { managedRuntimeEnv } from "../testing/managed-runtime.js";
 import { clearCodexAuthentication } from "./codex-auth-removal.js";
 
 const roots: string[] = [];
@@ -34,13 +35,13 @@ function signOut(
   runKeychainCommand: SecretCommandRunner,
 ): Promise<void> {
   return clearCodexAuthentication({
-    env: { OMNESIS_DESKTOP_MANAGED: "1" },
+    env: managedRuntimeEnv(),
     home: paths.current.home,
     legacyHome: codexPaths(paths.configDir).home,
     poolHome: paths.current.poolHomeBase,
     cliArgsPrefix: [],
     timeoutMs: 5_000,
-    command: async () => ({ source: "path", command: "/bin/true" }),
+    command: async () => ({ source: "override", command: "/bin/true" }),
     assertActive: () => {},
     assertCleanup: () => {},
     holdCleanup: () => {},

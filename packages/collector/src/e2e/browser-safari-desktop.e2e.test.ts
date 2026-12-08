@@ -108,6 +108,7 @@ describe("Safari capture through the Mac app's background service (spawned gatew
     if (message.type === "status") {
       return { paired: true, deviceId: mac.id, gatewayHost: new URL(gatewayUrl).hostname };
     }
+    if (message.type === "access") return { ok: true };
     if (message.deviceId !== mac.id) return { ok: false, reason: "unpaired" };
     if (!isAllowedNativeRequest(message.method, message.path)) {
       refusedByService.push(`${message.method} ${message.path}`);
