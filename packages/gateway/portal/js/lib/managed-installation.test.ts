@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, expect, test } from "vitest";
+// @ts-expect-error — portal modules are plain JavaScript.
 import { __setLocaleForTest } from "./i18n.js";
 import {
   keepsAccountLinked,
