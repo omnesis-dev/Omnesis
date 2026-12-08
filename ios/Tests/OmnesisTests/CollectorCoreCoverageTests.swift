@@ -50,13 +50,14 @@ final class CollectorCoreCoverageTests: XCTestCase {
 
     private final class Session: URLSessionLike, @unchecked Sendable {
         func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-            let http = HTTPURLResponse(
-                url: try XCTUnwrap(request.url),
+            let url = try XCTUnwrap(request.url)
+            let http = try XCTUnwrap(HTTPURLResponse(
+                url: url,
                 statusCode: 200,
                 httpVersion: "HTTP/1.1",
                 headerFields: ["Content-Type": "application/json"]
-            )
-            return (Data("{}".utf8), try XCTUnwrap(http))
+            ))
+            return (Data("{}".utf8), http)
         }
     }
 
