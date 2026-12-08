@@ -146,7 +146,11 @@ final class DesktopApprovalNotifications: NSObject, DesktopApprovalNotifying, UN
         content.sound = .default
         content.threadIdentifier = "omnesis.approvals"
         // Without a trigger the request is delivered at once; denied permission drops it quietly.
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: target.notificationIdentifier, content: content, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: target.notificationIdentifier,
+            content: content,
+            trigger: nil
+        ))
     }
 
     func withdraw(kinds: Set<DesktopApprovalKind>, keeping waiting: Set<DesktopApprovalTarget>) {
@@ -174,14 +178,22 @@ final class DesktopApprovalNotifications: NSObject, DesktopApprovalNotifying, UN
         }
     }
 
-    /// While Omnesis is in front, the window already shows what arrived, so the notification only
-    /// joins the list in Notification Centre, from where a decision elsewhere withdraws it.
+    /// How a notification shows while Omnesis is in front: see ``presentation(for:)``.
     nonisolated func userNotificationCenter(
         _: UNUserNotificationCenter,
-        willPresent _: UNNotification,
+        willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.list])
+        completionHandler(Self.presentation(for: DesktopApprovalTarget(notificationIdentifier: notification.request.identifier)?.kind))
+    }
+
+    /// While Omnesis is in front the window already shows what arrived, so most notifications only
+    /// join the list in Notification Centre, from where a decision elsewhere withdraws it. An
+    /// assistant asking to connect is the exception: its sign-in window waits on the person, who is
+    /// usually looking at the assistant rather than at Omnesis, so it always shows a banner and
+    /// plays its sound.
+    nonisolated static func presentation(for kind: DesktopApprovalKind?) -> UNNotificationPresentationOptions {
+        kind == .connection ? [.banner, .list, .sound] : [.list]
     }
 
     private func deliver(_ target: DesktopApprovalTarget) {

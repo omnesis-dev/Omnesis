@@ -112,8 +112,43 @@ final class DesktopApprovalRenderTests: XCTestCase {
         )
         try await render(DesktopWatchRequestView(request: store.approvals.watchRequests[0], model: DesktopWatchRequestModel(detail: detail)),
                          "approvals-watch-request", store: store) {
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Claude wants a watch", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Approve this watch?", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Claude wants a watch on your private index.", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Approve Watch", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Don’t Allow", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Workflow handle", in: $0))
+        }
+    }
+
+    func testADecidedWatchRequestShowsItsOutcomeAndNoButtons() async throws {
+        let store = try waitingStore()
+        let millis = Int64(Date().timeIntervalSince1970 * 1000)
+        let detail = PrivacySubscriptionApprovalDetail(
+            id: "w1", subscriptionId: "s1", workflowHandle: "invoices",
+            integration: PrivacyExternalAgent(displayName: "Claude", integrationSlug: nil, source: .token),
+            status: "approved", interpretedCondition: PrivacyInterpretedCondition(summary: "A new invoice arrives"),
+            interpretation: PrivacyInterpretedCondition(summary: "A new invoice arrives"),
+            workflowId: "wf1", integrationDeviceId: nil, integrationDevice: nil,
+            workflow: PrivacySubscriptionWorkflow(id: "wf1", name: "Invoices", purpose: "Keep the Q4 budget review current."),
+            revisionId: "r", revision: 1, createdAt: millis - 30000, expiresAt: millis + 3_000_000, resolvedAt: millis - 1000,
+            condition: PrivacySubscriptionCondition(description: "An invoice"),
+            reaction: PrivacySubscriptionReaction(instruction: "Add the amount to the Q4 budget review."),
+            categories: ["finance"], policyRevision: "p1", resolvedBy: .owner,
+            deliverTo: PrivacyWatchTaskDestination(
+                watchId: "s1", triggerId: "trig_invented", awaitingOwner: true, askGrantId: "g1", askConnectionName: "Claude"
+            ),
+            firingEstimate: PrivacyWatchFiringEstimate(
+                watchId: "s1", perDay: 1.5, basis: "firings", samples: [.init(seq: 1, title: "Invoice 42")], requiresOwnerApproval: false
+            )
+        )
+        try await render(DesktopWatchRequestView(request: store.approvals.watchRequests[0], model: DesktopWatchRequestModel(detail: detail)),
+                         "approvals-watch-request-decided", store: store) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("You approved", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains(DesktopWatchRequestCopy.taskStillWaiting, in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("trig_invented", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Invoice 42", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Privacy categories: finance", in: $0))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Approve Watch", in: $0), "A decided request offers no decision")
         }
     }
 

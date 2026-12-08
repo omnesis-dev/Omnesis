@@ -64,6 +64,15 @@ struct DesktopAssistantEntry: Identifiable {
 
 // MARK: - Assistants page
 
+/// The assistant whose permissions page is open, and whether it opened to disconnect it.
+struct DesktopAssistantEditing: Identifiable, Equatable {
+    let principalId: String
+    let disconnecting: Bool
+    var id: String {
+        principalId + (disconnecting ? "/disconnect" : "")
+    }
+}
+
 /// Assistants: what is waiting for you, the assistants already connected, and how to connect another.
 struct DesktopAssistantsView: View {
     var context: DesktopAPIContext?
@@ -77,7 +86,9 @@ struct DesktopAssistantsView: View {
     @State private var showingPolicies = false
     @State private var renaming: DesktopAssistantEntry?
     @State private var newName = ""
-    @State private var actionFailure: String?
+    @State private var editing: DesktopAssistantEditing?
+    @State private var notice: String?
+    @StateObject private var runner = DesktopActionRunner()
     private var marks: DesktopAssistantMarks {
         .shared
     }
@@ -94,7 +105,7 @@ struct DesktopAssistantsView: View {
     var body: some View {
         DesktopPage(title: "Assistants", subtitle: "AI assistants that can ask your library questions.") {
             DesktopApprovalsSection(openedAnswer: $openedAnswer, openedConnection: $openedConnection, openedWatch: $openedWatch)
-            if let failure = actionFailure { DesktopInlineFailure(message: failure) }
+            if let notice { DesktopStatusCard(kind: .ready, title: notice).accessibilityIdentifier("assistant-notice") }
             connected
             DesktopSection(title: entries.isEmpty ? "Connect an assistant" : "Connect another assistant") {
                 DesktopTileGrid(minimum: 190) {
@@ -134,6 +145,14 @@ struct DesktopAssistantsView: View {
             }
         }
         .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
+        .desktopPage(item: $editing) { target in
+            DesktopAssistantAccessView(
+                principalId: target.principalId,
+                context: context,
+                startDisconnecting: target.disconnecting,
+                onDisconnected: { notice = $0 }
+            ).environment(store)
+        }
         .desktopOpensApprovals([.answer, .connection, .watchRequest, .watchChange]) { open($0) }
         .alert("Rename \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
@@ -155,6 +174,7 @@ struct DesktopAssistantsView: View {
         .onChange(of: scenePhase) { if scenePhase == .active { reload() } }
         .onChange(of: connecting) { if connecting == nil { reload() } }
         .onChange(of: openedConnection) { if openedConnection == nil { reload() } }
+        .onChange(of: editing) { if editing == nil { reload() } }
     }
 
     @ViewBuilder
@@ -168,15 +188,19 @@ struct DesktopAssistantsView: View {
                 DesktopRowList(items: entries) { entry in
                     DesktopListRow(
                         title: entry.name,
-                        detail: entry.detail,
+                        detail: rowDetail(entry),
                         art: DesktopAssistantBrand.art(for: entry.clientName),
-                        status: entry.status
+                        status: runner.isWorking(entry.id) ? (.working, "Renaming…") : entry.status,
+                        action: { open(entry, disconnecting: false) }
                     ) {
                         DesktopRowMenu(label: "Actions for \(entry.name)") {
+                            Button("Change Access…") { open(entry, disconnecting: false) }
                             Button("Rename…") {
                                 newName = entry.name
                                 renaming = entry
                             }
+                            Divider()
+                            Button("Disconnect…", role: .destructive) { open(entry, disconnecting: true) }
                         }
                     }
                 }
@@ -186,6 +210,17 @@ struct DesktopAssistantsView: View {
 
     private func reload() {
         context?.run { scope in await connections.load(context: scope) }
+    }
+
+    private func open(_ entry: DesktopAssistantEntry, disconnecting: Bool) {
+        notice = nil
+        editing = DesktopAssistantEditing(principalId: entry.principalId, disconnecting: disconnecting)
+    }
+
+    /// The row's detail, or why its last rename failed.
+    private func rowDetail(_ entry: DesktopAssistantEntry) -> String {
+        if case .failed(let message) = runner.phase(entry.id) { return message }
+        return entry.detail
     }
 
     /// Shows a waiting item's own page, as choosing its row does.
@@ -206,14 +241,17 @@ struct DesktopAssistantsView: View {
 
     private func rename(_ entry: DesktopAssistantEntry) {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        context?.run { scope in
+        guard let context else { return }
+        runner.run(entry.id) {
             do {
-                try await scope.mutate("PATCH", "admin/access/principals/\(pathPart(entry.principalId))", body: ["name": name])
-                actionFailure = nil
-                await connections.load(context: scope)
+                try await context.mutate("PATCH", "admin/access/principals/\(pathPart(entry.principalId))", body: ["name": name])
             } catch {
-                actionFailure = DesktopPlainFailure.message(error, fallback: "This assistant could not be renamed. Try again.")
+                throw DesktopAPIError.message(DesktopPlainFailure.message(
+                    error,
+                    fallback: "This assistant could not be renamed. Try again."
+                ))
             }
+            await connections.load(context: context)
         }
     }
 }
@@ -283,7 +321,6 @@ struct DesktopConnectAssistantView: View {
         .onDisappear { Task { await pairing.close() } }
     }
 
-    @ViewBuilder
     private func addStep(_ mcp: URL) -> some View {
         DesktopSection(title: (kind.pairs ? "" : "1. ") + "Add Omnesis to \(kind == .other ? "your assistant" : kind.title)") {
             if kind == .chatgpt {
@@ -400,8 +437,7 @@ struct DesktopAssistantSteps: View {
     }
 }
 
-/// What a connecting assistant may use: reviewed answers by default, the sources you tick, and
-/// Allow only once you confirm you started it.
+/// What a connecting assistant may use: reviewed answers by default and the sources you tick.
 struct DesktopAssistantConsentForm: View {
     let envelope: AccessAuthorizationLookupEnvelope
     let requestID: UUID
@@ -409,6 +445,7 @@ struct DesktopAssistantConsentForm: View {
     @Bindable var authorization: DesktopAgentAuthorization
     var context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
+    @State private var models = DesktopAnswerModelProbe()
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
@@ -419,15 +456,22 @@ struct DesktopAssistantConsentForm: View {
                 icon: AnyView(DesktopIdentityIcon(art: DesktopAssistantBrand.art(for: envelope.request.clientName), size: 28))
             )
             DesktopSection(title: "What it can do") {
+                if models.hasAnswerModel == false { DesktopNoAnswerModelNotice() }
                 DesktopRowGroup {
                     toggle("Ask questions", detail: "Omnesis answers from your library", isOn: $authorization.allowAnswers)
                         .disabled(envelope.request.requiresAnswer)
                     if authorization.allowAnswers {
                         DesktopRowSeparator()
-                        toggle("Check answers first", detail: authorization.reviewedAnswers
-                            ? "Answers follow your privacy policy before they leave"
-                            : "Answers leave without a privacy check", isOn: $authorization.reviewedAnswers)
-                            .disabled(overview.policyFamilies.isEmpty)
+                        toggle(
+                            "Check answers first",
+                            detail: overview.policyFamilies.isEmpty
+                                ? "Add a privacy policy to check answers before they leave"
+                                : authorization.reviewedAnswers
+                                ? "Answers follow your privacy policy before they leave"
+                                : "Answers leave without a privacy check",
+                            isOn: $authorization.reviewedAnswers
+                        )
+                        .disabled(overview.policyFamilies.isEmpty)
                         if authorization.reviewedAnswers, overview.policyFamilies.count > 1 {
                             DesktopRowSeparator()
                             Picker("Privacy policy", selection: $authorization.policyFamilyId) {
@@ -436,41 +480,40 @@ struct DesktopAssistantConsentForm: View {
                         }
                     }
                     DesktopRowSeparator()
-                    toggle("Read original documents", detail: "The assistant sees the text itself, unchecked", isOn: $authorization.allowDirect)
+                    toggle(
+                        "Read original documents",
+                        detail: "The assistant sees the text itself, unchecked",
+                        isOn: $authorization.allowDirect
+                    )
                 }
             }
             DesktopSection(title: "Which sources") {
-                DesktopRowGroup {
-                    let available = overview.sources.filter(\.available)
-                    ForEach(Array(available.enumerated()), id: \.element.id) { index, source in
-                        if index > 0 { DesktopRowSeparator() }
-                        Toggle(isOn: Binding(get: { authorization.allowedSources.contains(source.id) }, set: { enabled in
-                            if enabled { authorization.allowedSources.insert(source.id) }
-                            else { authorization.allowedSources.remove(source.id) }
-                        })) {
-                            HStack(spacing: DesktopDesignTokens.Space.medium) {
-                                DesktopIdentityIcon(art: store.sourceIdentity(source.id).art, size: 22)
-                                Text(source.name).font(DesktopDesignTokens.Typography.body)
-                            }
-                        }
-                        .toggleStyle(.checkbox).padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
-                    }
-                    DesktopRowSeparator()
-                    Toggle("Also sources you add later", isOn: $authorization.includeFutureSources).toggleStyle(.checkbox)
-                        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
-                }
+                DesktopAccessSourcePicker(
+                    sources: overview.sources.filter(\.available),
+                    isAllowed: { authorization.allowedSources.contains($0) },
+                    setAllowed: { id, allowed in
+                        if allowed { authorization.allowedSources.insert(id) } else { authorization.allowedSources.remove(id) }
+                    },
+                    allowsFuture: authorization.includeFutureSources,
+                    setFuture: { authorization.includeFutureSources = $0 },
+                    allowAll: { authorization.allowAllSources(overview) },
+                    blockAll: { authorization.blockAllSources() }
+                )
             }
-            Toggle("I started this connection myself", isOn: $authorization.personallyStarted).toggleStyle(.checkbox)
-                .accessibilityIdentifier("assistant-personally-started")
-            HStack {
+            HStack(alignment: .top) {
                 Spacer()
-                Button("Deny") { decide(false) }.buttonStyle(DesktopButtonStyle())
-                Button("Allow") { decide(true) }.buttonStyle(DesktopButtonStyle(primary: true))
-                    .disabled(!authorization.personallyStarted || authorization.allowedSources.isEmpty
-                        || (!authorization.allowAnswers && !authorization.allowDirect))
-                    .accessibilityIdentifier("assistant-allow")
+                DesktopActionButton(title: "Deny", workingTitle: "Denying…", doneTitle: "Denied", showsFailure: false) {
+                    try await decide(false)
+                }
+                DesktopActionButton(title: "Allow", workingTitle: "Allowing…", doneTitle: "Allowed", primary: true, showsFailure: false) {
+                    try await decide(true)
+                }
+                .disabled(authorization.allowedSources.isEmpty || (!authorization.allowAnswers && !authorization.allowDirect))
+                .accessibilityIdentifier("assistant-allow")
             }
-        }.disabled(authorization.busy)
+        }
+        .disabled(authorization.busy)
+        .task(id: context?.id) { await models.load(context) }
     }
 
     private func toggle(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
@@ -483,11 +526,12 @@ struct DesktopAssistantConsentForm: View {
         .toggleStyle(.switch).padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
     }
 
-    private func decide(_ approve: Bool) {
-        context?.run { scope in
-            await authorization.decide(approve: approve, requestID: requestID, context: scope, overview: overview)
-            await store.approvals.refresh(context: scope)
-        }
+    /// Sends the decision; a refusal is shown once, under the form, and marks the button failed.
+    private func decide(_ approve: Bool) async throws {
+        guard let context else { throw DesktopAPIError.message("Your library isn’t connected. Try again.") }
+        await authorization.decide(approve: approve, requestID: requestID, context: context, overview: overview)
+        if let failure = authorization.failure { throw DesktopAPIError.message(failure) }
+        await store.approvals.refresh(context: context)
     }
 }
 

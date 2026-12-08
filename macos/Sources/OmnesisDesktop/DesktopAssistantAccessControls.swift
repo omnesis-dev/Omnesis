@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Observation
+import Omnesis
+import SwiftUI
+
+/// How an assistant's permission screens name and draw one source: the name the access overview
+/// gives it, with the source's own icon. This is the one place those screens resolve a source.
+enum DesktopAccessSourceIdentity {
+    @MainActor
+    static func resolve(_ source: AccessSourceInstance, store: DesktopStore) -> (name: String, art: DesktopIdentityArt) {
+        (source.name, store.sourceIdentity(source.id).art)
+    }
+}
+
+/// Which sources an assistant may use: Allow all and Block all, then one row per source with its
+/// checkbox first and the whole row clickable, then whether sources added later are shared.
+struct DesktopAccessSourcePicker: View {
+    let sources: [AccessSourceInstance]
+    let isAllowed: (String) -> Bool
+    let setAllowed: (String, Bool) -> Void
+    let allowsFuture: Bool
+    let setFuture: (Bool) -> Void
+    let allowAll: () -> Void
+    let blockAll: () -> Void
+    var identifier = "assistant-sources"
+    @Environment(DesktopStore.self) private var store
+
+    private var allowedCount: Int {
+        sources.filter { isAllowed($0.id) }.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                Text(sources.isEmpty ? "No sources connected yet" : "\(allowedCount) of \(sources.count) allowed")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .accessibilityIdentifier("\(identifier)-count")
+                Spacer()
+                if !sources.isEmpty {
+                    Button("Allow All", action: allowAll).buttonStyle(DesktopButtonStyle())
+                        .disabled(allowedCount == sources.count)
+                        .accessibilityIdentifier("\(identifier)-allow-all")
+                    Button("Block All", action: blockAll).buttonStyle(DesktopButtonStyle())
+                        .disabled(allowedCount == 0 && !allowsFuture)
+                        .accessibilityIdentifier("\(identifier)-block-all")
+                }
+            }
+            DesktopRowGroup {
+                ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
+                    if index > 0 { DesktopRowSeparator() }
+                    row(source)
+                }
+                if !sources.isEmpty { DesktopRowSeparator() }
+                Toggle(isOn: Binding(get: { allowsFuture }, set: setFuture)) {
+                    Text("Also sources you add later").font(DesktopDesignTokens.Typography.body)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .toggleStyle(.checkbox)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
+                .accessibilityIdentifier("\(identifier)-future")
+            }
+        }
+    }
+
+    private func row(_ source: AccessSourceInstance) -> some View {
+        let identity = DesktopAccessSourceIdentity.resolve(source, store: store)
+        return Toggle(isOn: Binding(get: { isAllowed(source.id) }, set: { setAllowed(source.id, $0) })) {
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                DesktopIdentityIcon(art: identity.art, size: 22)
+                Text(identity.name).font(DesktopDesignTokens.Typography.body).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .toggleStyle(.checkbox)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
+        .accessibilityIdentifier("\(identifier)-\(source.id)")
+    }
+}
+
+/// Whether the library has a model to answer with. Without one, an assistant's questions can't be
+/// answered, though it can still read documents directly.
+@MainActor @Observable
+final class DesktopAnswerModelProbe {
+    /// Nil until read, or when the library's AI settings could not be read.
+    private(set) var hasAnswerModel: Bool?
+
+    func load(_ context: DesktopAPIContext?) async {
+        guard let context else { return }
+        do {
+            let overview = try await context.perform { try await $0.admin.modelOverview() }
+            hasAnswerModel = Self.hasAnswerModel(overview)
+        } catch {
+            // Unknown: the notice stays hidden rather than claiming a model is missing.
+            hasAnswerModel = nil
+        }
+    }
+
+    nonisolated static func hasAnswerModel(_ overview: ModelsOverview) -> Bool {
+        overview.inference.assignments["agent"] != nil
+    }
+}
+
+/// Said beside Ask questions while no model is chosen: what that means and how to fix it.
+struct DesktopNoAnswerModelNotice: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        DesktopStatusCard(
+            kind: .attention,
+            title: "Omnesis can’t answer questions until you choose an AI model",
+            message: "Until then, allow Read original documents so the assistant can search your library directly."
+        ) {
+            Button("Choose a Model") { store.openSettings("ai") }.buttonStyle(DesktopButtonStyle())
+                .accessibilityIdentifier("assistant-choose-model")
+        }
+        .accessibilityIdentifier("assistant-no-model")
+    }
+}

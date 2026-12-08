@@ -4,18 +4,18 @@
 import Foundation
 
 /// The questions an operator asks when narrowing the privacy activity feed.
-enum PrivacyFeedFilter: String, CaseIterable, Identifiable, Sendable {
+public enum PrivacyFeedFilter: String, CaseIterable, Identifiable, Sendable {
     case all
     case shared
     case notShared = "not_shared"
     case failed
     case waiting
 
-    var id: String {
+    public var id: String {
         rawValue
     }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .all: "All"
         case .shared: "Shared"

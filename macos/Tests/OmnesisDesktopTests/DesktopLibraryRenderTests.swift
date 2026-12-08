@@ -383,8 +383,29 @@ final class DesktopLibraryRenderTests: XCTestCase {
             exchange("e2", "What is my home address?", .notShared, answer: nil, ago: 3_600_000),
             exchange("e3", "Summarise my week", .sharedWithReductions, answer: "You had four meetings.", reductions: ["A phone number"], ago: 90_000_000),
         ]
-        try await render(DesktopAuditView(model: DesktopAuditModel(exchanges: exchanges, loaded: true)), "library-audit")
+        let session = try JSONDecoder().decode(DirectAuditSessionSummary.self, from: Data(#"""
+        {"id":"s1","ownerId":"o","principalId":"p","principalName":"Research assistant","credentialId":"c","grantId":"g",
+        "heuristicKey":"h","createdAt":\#(now - 7_200_000),"lastEventAt":\#(now - 7_000_000),"eventCount":2,"clientName":"Claude"}
+        """#.utf8))
+        let populated = AuditTimelineModel(loaders: .init(
+            answers: { _ in .init(items: exchanges, nextCursor: "older") },
+            direct: { _ in [session] }
+        ))
+        await populated.refresh()
+        try await render(DesktopAuditView(timeline: populated), "library-audit")
         try await render(DesktopAuditExchangeView(exchange: exchanges[2]), "library-audit-exchange")
-        try await render(DesktopAuditView(model: DesktopAuditModel(loaded: true)), "library-audit-empty")
+        let empty = AuditTimelineModel(loaders: .init(answers: { _ in .init(items: [], nextCursor: nil) }, direct: { _ in [] }))
+        await empty.refresh()
+        try await render(DesktopAuditView(timeline: empty), "library-audit-empty")
+        let events = try JSONDecoder().decode([DirectAuditEventSummary].self, from: Data(#"""
+        [{"sequence":1,"id":"e1","sessionId":"s1","tool":"search","outcome":"ok","requestId":"r1",
+        "display":{"title":"Searched for “Q4 budget”","text":"5 results"},"payloadTruncated":false,"payloadBytes":120,
+        "originalPayloadBytes":120,"createdAt":\#(now - 7_200_000)},
+        {"sequence":2,"id":"e2","sessionId":"s1","tool":"read_document","outcome":"refused","requestId":"r2",
+        "display":{"title":"Read “Budget notes”"},"payloadTruncated":false,"payloadBytes":80,"originalPayloadBytes":80,
+        "createdAt":\#(now - 7_000_000)}]
+        """#.utf8))
+        try await render(DesktopDirectSessionView(session: session, model: DesktopDirectSessionModel(events: events, loaded: true)),
+                         "library-audit-direct")
     }
 }

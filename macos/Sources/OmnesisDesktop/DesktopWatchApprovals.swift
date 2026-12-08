@@ -38,21 +38,106 @@ enum DesktopWatchInstructionsText {
 
 // MARK: - A new watch
 
+/// The words a watch request's page uses, the same as the portal's approval page.
+enum DesktopWatchRequestCopy {
+    static func title(_ detail: PrivacySubscriptionApprovalDetail, reviewed: Bool) -> String {
+        guard detail.status == "pending" else { return status(detail, reviewed: reviewed).1 }
+        return detail.revision > 1 ? "Approve watch revision \(detail.revision)?" : "Approve this watch?"
+    }
+
+    static func subtitle(_ detail: PrivacySubscriptionApprovalDetail) -> String {
+        let assistant = detail.integration.displayName.isEmpty ? "An assistant" : detail.integration.displayName
+        return detail.status == "pending"
+            ? "\(assistant) wants a watch on your private index."
+            : "\(assistant) asked for a watch on your private index."
+    }
+
+    /// Where the request stands: waiting, or who decided it and how.
+    static func status(_ detail: PrivacySubscriptionApprovalDetail, reviewed: Bool) -> (DesktopStatusKind, String) {
+        let byOwner = detail.resolvedBy == .owner || detail.resolvedBy == .operator
+        let byPolicy = detail.resolvedBy == .policy
+        switch detail.status {
+        case "pending": return (.attention, reviewed ? "Your privacy policy asks you" : "Waiting for you")
+        case "approved": return (.ready, byPolicy ? "Allowed by your privacy policy" : byOwner ? "You approved" : "Approved")
+        case "denied": return (.off, byPolicy ? "Refused by your privacy policy" : byOwner ? "You declined" : "Not allowed")
+        case "expired": return (.off, "Expired without a decision")
+        default: return (.off, "Unknown")
+        }
+    }
+
+    static func approveTitle(confirmsTask: Bool, stepUpRequired: Bool) -> String {
+        if stepUpRequired { return "Approve with Passkey" }
+        return confirmsTask ? "Approve Watch and Task" : "Approve Watch"
+    }
+
+    /// What the page says about the Claude task the assistant named as the watch's destination.
+    static func task(_ task: PrivacyWatchTaskDestination, requestPending: Bool, confirmsTask: Bool) -> [String] {
+        let state = if !task.awaitingOwner {
+            "Confirmed."
+        } else if requestPending, confirmsTask {
+            "Approving the watch confirms the task. Until then it receives nothing."
+        } else {
+            "Not confirmed yet: it receives nothing until you confirm it on the watch."
+        }
+        return [
+            "The assistant asks for each firing to fire the Claude task \(task.triggerId). The task is told the watch and "
+                + "firing ids only, and asks Omnesis about the firing through one connection.",
+            state,
+            "Asks Omnesis through \(task.askConnectionName ?? "this watch’s connection").",
+        ]
+    }
+
+    struct Fact: Equatable {
+        let label: String
+        let value: String
+    }
+
+    /// The request's record, one label and value per line.
+    static func facts(_ detail: PrivacySubscriptionApprovalDetail) -> [Fact] {
+        let push = detail.interpretedCondition.pushDetail
+        var facts = [
+            Fact(label: "Workflow handle", value: detail.workflowHandle),
+            Fact(label: "Revision", value: "\(detail.revision)"),
+            Fact(label: "Push detail", value: push.isEmpty ? "existence" : push),
+        ]
+        if detail.status == "pending" {
+            facts.append(Fact(label: "Expires", value: date(detail.expiresAt)))
+        } else {
+            facts.append(Fact(label: "Request expiry", value: date(detail.expiresAt)))
+            if let resolvedAt = detail.resolvedAt { facts.append(Fact(label: "Decided", value: date(resolvedAt))) }
+        }
+        facts.append(Fact(label: "Policy revision", value: detail.policyRevision))
+        return facts
+    }
+
+    static let agentTextNote = "What the agent says it will do is its own text, quoted exactly. "
+        + "Omnesis never adds corpus-derived instructions to it."
+
+    static let taskStillWaiting = "The watch is approved, but its Claude task is not confirmed. Confirm it on the watch’s page."
+
+    private static func date(_ milliseconds: Int64) -> String {
+        Date(timeIntervalSince1970: Double(milliseconds) / 1000).formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
 @MainActor @Observable
 final class DesktopWatchRequestModel {
     private(set) var detail: PrivacySubscriptionApprovalDetail?
     private(set) var failure: String?
     private(set) var deciding = false
     private(set) var decided = false
+    /// Whether approving will ask for the owner's passkey, named on the button before it is pressed.
+    private(set) var stepUpRequired = false
     /// A model made with a detail shows only that detail and never reads one.
     private let fixed: Bool
 
-    init(detail: PrivacySubscriptionApprovalDetail? = nil) {
+    init(detail: PrivacySubscriptionApprovalDetail? = nil, stepUpRequired: Bool = false) {
         self.detail = detail
+        self.stepUpRequired = stepUpRequired
         fixed = detail != nil
     }
 
-    func load(id: String, context: DesktopAPIContext?) async {
+    func load(id: String, features: DesktopApprovalFeatures, context: DesktopAPIContext?) async {
         guard !fixed, let context else { return }
         do {
             detail = try await context.perform { try await DesktopApprovalCenter.privacy($0).getSubscriptionApproval(id: id) }
@@ -60,12 +145,27 @@ final class DesktopWatchRequestModel {
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
             failure = DesktopPlainFailure.message(error, fallback: "This watch request could not be opened. It may have expired.")
+            return
+        }
+        guard detail?.status == "pending", features.capabilities?.supportsWatchApprovalStepUp == true else { return }
+        do {
+            stepUpRequired = try await context.perform {
+                try await DesktopApprovalCenter.privacy($0).listSubscriptionApprovals(status: "pending", limit: 1, appStepUp: true)
+            }.stepUpRequired
+        } catch {
+            // Unknown: the button keeps its plain words, and the library still asks for the passkey when it must.
+            stepUpRequired = false
         }
     }
 
     /// Whether approving also confirms the Claude task the assistant named as the watch's destination.
     func confirmsTask(_ features: DesktopApprovalFeatures) -> Bool {
         detail?.deliverTo?.awaitingOwner == true && features.capabilities?.supportsWatchTaskConfirm == true
+    }
+
+    /// Approved, but the Claude task it delivers to still waits for the owner.
+    var taskStillWaiting: Bool {
+        detail?.status == "approved" && detail?.deliverTo?.awaitingOwner == true
     }
 
     func answerable(now: Date = Date()) -> Bool {
@@ -90,11 +190,11 @@ final class DesktopWatchRequestModel {
             }
             failure = nil
             decided = true
+            await reread(id: id, context: context)
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
-            let latest = try? await context.perform { try await DesktopApprovalCenter.privacy($0).getSubscriptionApproval(id: id) }
-            if let latest, latest.status != "pending" {
-                detail = latest
+            await reread(id: id, context: context)
+            if let detail, detail.status != "pending" {
                 failure = nil
                 decided = true
                 return
@@ -110,9 +210,21 @@ final class DesktopWatchRequestModel {
             }
         }
     }
+
+    /// Reads the request as it now stands. A failed read keeps what is shown: the decision's own
+    /// outcome was already reported.
+    private func reread(id: String, context: DesktopAPIContext) async {
+        do {
+            detail = try await context.perform { try await DesktopApprovalCenter.privacy($0).getSubscriptionApproval(id: id) }
+        } catch {
+            return
+        }
+    }
 }
 
-/// One watch an assistant asked for: what it watches, what happens when it fires, and Approve / Deny.
+/// One watch an assistant asked for, as the portal's approval page shows it: what it watches, what
+/// happens when it fires, where the firings go, the request's record, and Don't Allow / Approve
+/// while it waits, or how it was decided.
 struct DesktopWatchRequestView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -124,61 +236,112 @@ struct DesktopWatchRequestView: View {
         _model = State(initialValue: model ?? DesktopWatchRequestModel())
     }
 
-    private var assistant: String {
-        DesktopApprovalsSection.assistantName(model.detail?.integration ?? request.integration)
-    }
-
     var body: some View {
-        DesktopPage(title: "\(assistant) wants a watch",
-                    subtitle: "Approve only if you want \(assistant) to hear when this happens in your library.",
+        DesktopPage(title: model.detail.map { DesktopWatchRequestCopy.title($0, reviewed: request.reviewed) } ?? "Watch request",
+                    subtitle: model.detail.map(DesktopWatchRequestCopy.subtitle),
                     width: DesktopDesignTokens.Layout.readingWidth) {
             if let failure = model.failure { DesktopInlineFailure(message: failure) }
             if let detail = model.detail {
-                DesktopSection(title: "It watches for") {
-                    DesktopWatchText(text: detail.interpretedCondition.summary, identifier: "watch-request-condition")
-                }
-                DesktopSection(title: "When it fires") {
-                    DesktopWatchText(text: DesktopWatchInstructionsText.describe(detail.instructions) ?? detail.reaction.instruction,
-                                     identifier: "watch-request-reaction")
-                }
-                DesktopSection(title: "Why") {
-                    DesktopWatchText(text: detail.workflow.purpose, identifier: "watch-request-purpose")
-                }
-                if model.confirmsTask(store.approvals.features), let task = detail.deliverTo {
-                    DesktopSection(title: "Claude task") {
-                        DesktopWatchText(text: "It sends each firing to the Claude task \(task.triggerId). Approving confirms that task too.",
-                                         identifier: "watch-request-task")
-                    }
-                }
-                if model.decided {
-                    DesktopStatusCard(kind: detail.status == "approved" ? .ready : .off,
-                                      title: detail.status == "approved" ? "Watch approved." : "Watch declined.")
-                } else {
-                    Text(DesktopApprovalsSection.expiry(detail.expiresAt).prefix(1).uppercased()
-                        + DesktopApprovalsSection.expiry(detail.expiresAt).dropFirst())
-                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                    HStack(spacing: DesktopDesignTokens.Space.small) {
-                        Spacer()
-                        Button("Deny") { decide(false) }.buttonStyle(DesktopButtonStyle())
-                            .accessibilityIdentifier("watch-request-deny")
-                        Button(model.confirmsTask(store.approvals.features) ? "Approve Watch and Task" : "Approve Watch") { decide(true) }
-                            .buttonStyle(DesktopButtonStyle(primary: true))
-                            .accessibilityIdentifier("watch-request-approve")
-                    }.disabled(model.deciding || !model.answerable())
-                }
+                content(detail)
             } else if model.failure == nil {
                 DesktopLoadingRows(count: 3)
             }
         }
-        .task(id: store.apiContextEpoch) { await model.load(id: request.id, context: store.apiContext) }
+        .task(id: store.apiContextEpoch) {
+            await model.load(id: request.id, features: store.approvals.features, context: store.apiContext)
+        }
     }
 
-    private func decide(_ approve: Bool) {
-        store.apiContext?.run { scope in
-            await model.decide(approve: approve, id: request.id, features: store.approvals.features, context: scope)
-            await store.approvals.watchDecided(context: scope)
-            if model.decided, model.failure == nil { dismiss() }
+    @ViewBuilder
+    private func content(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
+        let pending = detail.status == "pending"
+        let confirmsTask = model.confirmsTask(store.approvals.features)
+        if !pending {
+            let status = DesktopWatchRequestCopy.status(detail, reviewed: request.reviewed)
+            DesktopStatusCard(kind: status.0, title: status.1,
+                              message: model.taskStillWaiting ? DesktopWatchRequestCopy.taskStillWaiting : nil)
+                .accessibilityIdentifier("watch-request-outcome")
         }
+        DesktopSection(title: "It watches for") {
+            DesktopWatchText(text: detail.interpretedCondition.summary, identifier: "watch-request-condition")
+        }
+        if let estimate = detail.firingEstimate { firingEstimate(estimate) }
+        if let task = detail.deliverTo {
+            DesktopSection(title: "Delivers to a Claude scheduled task") {
+                DesktopWatchText(text: DesktopWatchRequestCopy.task(task, requestPending: pending, confirmsTask: confirmsTask)
+                    .joined(separator: "\n\n"), identifier: "watch-request-task")
+            }
+        }
+        DesktopSection(title: "When it fires") {
+            DesktopWatchText(text: DesktopWatchInstructionsText.describe(detail.instructions) ?? detail.reaction.instruction,
+                             identifier: "watch-request-reaction")
+        }
+        DesktopSection(title: "Why") {
+            DesktopWatchText(text: detail.workflow.purpose, identifier: "watch-request-purpose")
+        }
+        DesktopSection(title: "Request") {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                ForEach(DesktopWatchRequestCopy.facts(detail), id: \.label) { fact in
+                    LabeledContent(fact.label) { Text(fact.value).textSelection(.enabled) }
+                        .font(DesktopDesignTokens.Typography.secondary)
+                }
+                if !detail.categories.isEmpty {
+                    Text("Privacy categories: \(detail.categories.joined(separator: ", "))")
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                }
+            }
+            .accessibilityIdentifier("watch-request-facts")
+        }
+        Text(DesktopWatchRequestCopy.agentTextNote)
+            .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if model.answerable() {
+            HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
+                Spacer()
+                DesktopActionButton(title: "Don’t Allow", workingTitle: "Declining…", doneTitle: "Declined", showsFailure: false) {
+                    try await decide(false)
+                }
+                .accessibilityIdentifier("watch-request-deny")
+                DesktopActionButton(
+                    title: DesktopWatchRequestCopy.approveTitle(confirmsTask: confirmsTask, stepUpRequired: model.stepUpRequired),
+                    workingTitle: "Approving…", doneTitle: "Approved", primary: true, showsFailure: false
+                ) {
+                    try await decide(true)
+                }
+                .accessibilityIdentifier("watch-request-approve")
+            }
+        } else if pending {
+            Text("This request expired before anyone decided it.")
+                .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+        }
+    }
+
+    private func firingEstimate(_ estimate: PrivacyWatchFiringEstimate) -> some View {
+        DesktopSection(title: "Firing estimate") {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                Text(estimate.explanation).font(DesktopDesignTokens.Typography.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                let titles = estimate.samples.compactMap(\.title).filter { !$0.isEmpty }
+                if !titles.isEmpty {
+                    Text("For example:").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    ForEach(Array(titles.prefix(5).enumerated()), id: \.offset) { _, title in
+                        Text("• \(title)").font(DesktopDesignTokens.Typography.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .accessibilityIdentifier("watch-request-estimate")
+        }
+    }
+
+    /// Sends the decision. A refusal throws so the button shows it failed; the page says why.
+    private func decide(_ approve: Bool) async throws {
+        guard let context = store.apiContext else {
+            throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
+        }
+        await model.decide(approve: approve, id: request.id, features: store.approvals.features, context: context)
+        await store.approvals.watchDecided(context: context)
+        if let failure = model.failure { throw DesktopAPIError.message(failure) }
+        if model.decided, !model.taskStillWaiting { dismiss() }
     }
 }
 
@@ -275,18 +438,24 @@ struct DesktopWatchChangeView: View {
                     DesktopWatchText(text: DesktopWatchInstructionsText.describe(proposed.proposed) ?? "Remove its instructions.",
                                      identifier: "watch-change-proposed")
                 }
-                HStack(spacing: DesktopDesignTokens.Space.small) {
+                HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
                     Spacer()
                     if decidesHere, !model.webOnly {
-                        Button("Keep Current") { decide(.keep) }.buttonStyle(DesktopButtonStyle())
-                            .accessibilityIdentifier("watch-change-keep")
-                        Button("Use New Instructions") { decide(.approve) }.buttonStyle(DesktopButtonStyle(primary: true))
-                            .accessibilityIdentifier("watch-change-approve")
+                        DesktopActionButton(title: "Keep Current", workingTitle: "Saving…", doneTitle: "Kept", showsFailure: false) {
+                            try await decide(.keep)
+                        }
+                        .accessibilityIdentifier("watch-change-keep")
+                        DesktopActionButton(
+                            title: "Use New Instructions", workingTitle: "Saving…", doneTitle: "Saved", primary: true, showsFailure: false
+                        ) {
+                            try await decide(.approve)
+                        }
+                        .accessibilityIdentifier("watch-change-approve")
                     } else {
                         Button("Open in Browser") { store.openPortal() }.buttonStyle(DesktopButtonStyle(primary: true))
                             .accessibilityIdentifier("watch-change-browser")
                     }
-                }.disabled(model.deciding)
+                }
             } else if model.state == nil, model.failure == nil {
                 DesktopLoadingRows(count: 2)
             }
@@ -294,12 +463,15 @@ struct DesktopWatchChangeView: View {
         .task(id: store.apiContextEpoch) { await model.load(watchId: change.watchId, context: store.apiContext) }
     }
 
-    private func decide(_ decision: WatchInstructionsDecision) {
-        store.apiContext?.run { scope in
-            await model.decide(decision, watchId: change.watchId, context: scope)
-            await store.approvals.watchDecided(context: scope)
-            if model.decided, model.failure == nil { dismiss() }
+    /// Sends the decision. A refusal throws so the button shows it failed; the page says why.
+    private func decide(_ decision: WatchInstructionsDecision) async throws {
+        guard let context = store.apiContext else {
+            throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
         }
+        await model.decide(decision, watchId: change.watchId, context: context)
+        await store.approvals.watchDecided(context: context)
+        if let failure = model.failure, !model.decided { throw DesktopAPIError.message(failure) }
+        if model.decided, model.failure == nil { dismiss() }
     }
 }
 
