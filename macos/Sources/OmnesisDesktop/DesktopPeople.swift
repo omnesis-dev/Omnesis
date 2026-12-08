@@ -424,7 +424,7 @@ struct DesktopPersonView: View {
     }
 
     private func roleText(_ roles: [String]) -> String? {
-        let labels = roles.compactMap { DesktopDocumentView.roleLabel($0) }
+        let labels = roles.sorted(by: DesktopPersonRole.compare).map(DesktopPersonRole.label)
         return labels.isEmpty ? nil : labels.joined(separator: ", ")
     }
 
