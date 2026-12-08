@@ -1137,6 +1137,7 @@ export function createServer(
     devices: deviceService,
     writeGate: w,
     getConfig: opts?.configStore ? () => opts.configStore!.get() : undefined,
+    isManagedInstallation: () => managedInstallation.status() !== undefined,
     getRelaySettings:
       opts?.pushPlan?.getRelaySettings ??
       (() => ({ enabled: false, url: DEFAULT_PUSH_RELAY_URL, visible: false })),

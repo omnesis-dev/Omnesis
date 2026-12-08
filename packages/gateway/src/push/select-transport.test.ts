@@ -223,6 +223,7 @@ describe("buildPushPlan", () => {
       transport: "unavailable",
       reasonCode: "relay-disabled",
       reason: "relay notifications are not authorized for this device",
+      installation: "operator",
     });
     expect(
       buildPushPlan(
@@ -233,6 +234,39 @@ describe("buildPushPlan", () => {
       transport: "unavailable",
       reasonCode: "relay-disabled",
       reason: "relay notifications are not authorized for this device",
+      installation: "operator",
     });
+  });
+
+  test("a build the relay does not serve says who sets the gateway up", () => {
+    const testBuild = { platform: "ios", appId: "dev.omnesis.ios.demo" } as const;
+    expect(buildPushPlan(testBuild, relay)).toEqual({
+      transport: "unavailable",
+      reasonCode: "no-direct-credential",
+      reason: "no push credential covers dev.omnesis.ios.demo",
+      installation: "operator",
+    });
+    expect(buildPushPlan(testBuild, { ...relay, installation: "managed" })).toMatchObject({
+      reasonCode: "no-direct-credential",
+      installation: "managed",
+    });
+    expect(
+      buildPushPlan(
+        { platform: "android", appId: "dev.example.android" },
+        {
+          ...relay,
+          installation: "managed",
+        },
+      ),
+    ).toMatchObject({ reasonCode: "no-direct-credential", installation: "managed" });
+  });
+
+  test("a plan that can deliver carries no installation", () => {
+    expect(
+      buildPushPlan(
+        { platform: "ios", appId: "dev.omnesis.ios" },
+        { ...relay, relayConsentAppId: "dev.omnesis.ios", installation: "managed" },
+      ),
+    ).toEqual({ transport: "relay", relayUrl: "https://relay.example" });
   });
 });
