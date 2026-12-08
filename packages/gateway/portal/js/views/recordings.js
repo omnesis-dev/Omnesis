@@ -60,7 +60,6 @@ import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { formatPrivacyDate, formatPrivacyRelativeDate } from "./shared/privacy-vocabulary.js";
-import { t } from "../lib/i18n.js";
 
 const LIST_HREF = "/portal/recordings";
 

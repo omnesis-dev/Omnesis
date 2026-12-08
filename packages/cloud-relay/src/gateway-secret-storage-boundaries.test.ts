@@ -34,16 +34,27 @@ afterEach(async () => {
 const publicKey = (key: Parameters<typeof createPublicKey>[0]) =>
   createPublicKey(key).export({ type: "spki", format: "der" }).toString("hex");
 
-test("managed gateway scope requires exact opt-in and a usable absolute profile and service", () => {
+test("managed gateway scope requires exact opt-in and a usable absolute profile and service", async () => {
   expect(gatewayCredentialOptions(undefined, {})).toBeUndefined();
   expect(gatewayCredentialOptions(undefined, { OMNESIS_DESKTOP_MANAGED: "true" })).toBeUndefined();
-  for (const configDir of [undefined, "", "relative-profile"]) {
-    expect(() =>
+  // The launch variable without a declaration that owns the runtime changes nothing.
+  expect(
+    gatewayCredentialOptions(directory, {
+      OMNESIS_DESKTOP_MANAGED: "1",
+      OMNESIS_SECRET_SERVICE: "invented-scope",
+    }),
+  ).toBeUndefined();
+  await files.writeFile(
+    join(directory, core.MANAGED_INSTALLATION_FILE),
+    JSON.stringify({ version: 1, by: "the example app", owns: [{ kind: "runtime" }] }),
+  );
+  for (const configDir of ["", "relative-profile"]) {
+    expect(
       gatewayCredentialOptions(configDir, {
         OMNESIS_DESKTOP_MANAGED: "1",
         OMNESIS_SECRET_SERVICE: "invented-scope",
       }),
-    ).toThrow("scope is unavailable");
+    ).toBeUndefined();
   }
   for (const service of [undefined, "", "   "]) {
     expect(() =>

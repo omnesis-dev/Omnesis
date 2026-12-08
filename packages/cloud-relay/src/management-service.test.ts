@@ -21,7 +21,12 @@ import {
 } from "./management-service.js";
 import { CloudRelayManagementFailure } from "./management.js";
 import { HostedNameTaken } from "./relay-configuration.js";
-import { PUBLIC_ROUTE_REFRESH_MS, PublicRouteProbe } from "./public-route-probe.js";
+import { CAA_PUBLICATION_GRACE_MS } from "./gateway-certificate-monitor.js";
+import {
+  PUBLIC_ROUTE_READY_REFRESH_MS,
+  PUBLIC_ROUTE_REFRESH_MS,
+  PublicRouteProbe,
+} from "./public-route-probe.js";
 import { googleBrowserTrust } from "./google-browser-trust.js";
 import { hostedGatewayHostname } from "./hosted-name.js";
 import { signInvite } from "./invites.js";
@@ -2940,8 +2945,9 @@ test("a broker the operator requires must answer, and a custom domain never asks
 test("CAA drift raises the incident hold, which the owner acknowledges on the gateway", async () => {
   const account = "https://acme-v02.api.letsencrypt.org/acme/acct/42";
   const bound = [`letsencrypt.org; validationmethods=dns-01; accounturi=${account}`];
-  // The resolver still serves the absence it cached before the record was published.
+  // The record was just published, and the resolver still serves the absence it cached before.
   let issue: string[] = [];
+  let publishedAt = Date.now();
   const held = vi.fn();
   const f = fixture({
     env: {
@@ -2958,6 +2964,7 @@ test("CAA drift raises the incident hold, which the owner acknowledges on the ga
     fingerprintSha256: () => "b".repeat(64),
     spkiFingerprintSha256: () => "c".repeat(64),
     expectedCaa: async () => account,
+    caaPublishedAt: async () => publishedAt,
   }));
   // Certificate transparency, the monitor's other side, lists no issuance.
   vi.stubGlobal(
@@ -2987,6 +2994,8 @@ test("CAA drift raises the incident hold, which the owner acknowledges on the ga
   // The same records don't hold again once acknowledged; different ones do.
   await monitor.checkCaa();
   expect((await manager.status()).incidentHold).toBeUndefined();
+  // Removed once the hour after publication has passed.
+  publishedAt = Date.now() - CAA_PUBLICATION_GRACE_MS;
   issue = [];
   await monitor.checkCaa();
   expect((await manager.status()).incidentHold).toBeDefined();
@@ -3760,7 +3769,20 @@ async function issuedRouteCertificate() {
   );
 }
 
-test("actual periodic public route probes on any enabled relay expose fresh loss/recovery and invalidate changed certificate evidence", async () => {
+type TunnelState = "online" | "offline" | "connecting";
+/** Makes the fixture's tunnel report a state and, for "online", a new connection time. */
+function setTunnel(f: ReturnType<typeof fixture>, state: TunnelState) {
+  const startTunnel = f.options.startTunnel;
+  if (!startTunnel) throw new Error("Fixture tunnel factory unavailable");
+  const tunnel = vi.mocked(startTunnel).mock.results.at(-1)?.value;
+  if (!tunnel) throw new Error("Fixture tunnel unavailable");
+  const lastConnectedAt = new Date(Date.now()).toISOString();
+  vi.spyOn(tunnel, "status").mockReturnValue(
+    state === "online" ? { state, lastConnectedAt } : { state },
+  );
+}
+
+test("a changed public route is probed promptly and exposes fresh loss, recovery and invalidated certificate evidence", async () => {
   const probe = vi.fn(async () => true),
     f = fixture({
       probe,
@@ -3781,20 +3803,14 @@ test("actual periodic public route probes on any enabled relay expose fresh loss
       validUntil: expect.any(Number),
     });
     probe.mockResolvedValue(false);
+    setTunnel(f, "online");
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(async () => expect((await manager!.status()).publicMcp.ready).toBe(false));
     expect((await manager.status()).publicMcp.checkedAt).toBeUndefined();
     probe.mockResolvedValue(true);
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(async () => expect((await manager!.status()).publicMcp.ready).toBe(true));
-    const startTunnel = f.options.startTunnel;
-    if (!startTunnel) throw new Error("Fixture tunnel factory unavailable");
-    const tunnel = vi.mocked(startTunnel).mock.results[0]?.value;
-    if (!tunnel) throw new Error("Fixture tunnel unavailable");
-    vi.spyOn(tunnel, "status").mockReturnValue({
-      state: "online",
-      lastConnectedAt: new Date(Date.now()).toISOString(),
-    });
+    setTunnel(f, "online");
     expect((await manager.status()).publicMcp.checkedAt).toBeUndefined();
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(async () =>
@@ -3838,6 +3854,7 @@ test("disabling joins a noncooperative periodic route probe and cannot overlap a
           release = resolve;
         }),
     );
+    setTunnel(f, "online");
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     const stopped = manager.disable().then(() => {
@@ -3879,6 +3896,7 @@ test("a periodic probe's owned cleanup failure is joined during disable and perm
           rejectProbe = reject;
         }),
     );
+    setTunnel(f, "online");
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     // Observe the real join so rejection cannot race ahead of shutdown's physical wait.
@@ -3925,6 +3943,7 @@ test("an ordinary periodic probe rejection joins cleanly and allows a fresh gene
           rejectProbe = reject;
         }),
     );
+    setTunnel(f, "online");
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     const joinProbe = vi.spyOn(PublicRouteProbe.prototype, "join"),
@@ -3983,9 +4002,9 @@ test("owned certificate-read uncertainty stops the periodic route check before a
   }
 });
 
-test("a headless relay rechecks its public route on the shared refresh interval", async () => {
-  const probe = vi.fn(async () => true),
-    f = fixture({ probe });
+test("the public route is probed fast until it answers, hourly once it does, never while the tunnel is down, and fast again after a change", async () => {
+  const probe = vi.fn(async () => false),
+    f = fixture({ probe, probeRetryMs: 3600_000 });
   manager = await GatewayCloudRelayManagement.open(f.options);
   await manager.configure(input);
   vi.useFakeTimers();
@@ -3993,13 +4012,50 @@ test("a headless relay rechecks its public route on the shared refresh interval"
     await manager.enable();
     await idle();
     expect(probe).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS - 1);
-    expect(probe).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(1);
+    // Not ready: every refresh interval.
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
+    probe.mockResolvedValue(true);
     await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(3));
     expect((await manager.status()).publicMcp.ready).toBe(true);
+    // Ready and unchanged: the refresh timer leaves it alone for the hour. (The launch's own
+    // hourly recheck, unchanged here, is outside this window.)
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_READY_REFRESH_MS / 2);
+    expect(probe).toHaveBeenCalledTimes(3);
+    // Tunnel down: nothing is sent.
+    setTunnel(f, "offline");
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_READY_REFRESH_MS / 3);
+    expect(probe).toHaveBeenCalledTimes(3);
+    // The tunnel reconnects: the changed route is probed at the next refresh, then left alone.
+    setTunnel(f, "online");
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(4));
+    await vi.advanceTimersByTimeAsync(4 * PUBLIC_ROUTE_REFRESH_MS);
+    expect(probe).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a gateway whose enrollment failed sends no public route probe from the refresh timer", async () => {
+  const probe = vi.fn(async () => true),
+    f = fixture({
+      probe,
+      probeRetryMs: 3600_000,
+      register: vi.fn(async () => {
+        throw new Error("refused");
+      }),
+    });
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  await manager.configure(input);
+  vi.useFakeTimers();
+  try {
+    await manager.enable();
+    await idle();
+    expect((await manager.status()).enrollment.state).toBe("failed");
+    await vi.advanceTimersByTimeAsync(20 * PUBLIC_ROUTE_REFRESH_MS);
+    expect(probe).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }

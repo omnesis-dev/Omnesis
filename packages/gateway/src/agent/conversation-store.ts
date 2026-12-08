@@ -712,6 +712,15 @@ export class FsConversationStore implements ConversationStore {
     return this.closing;
   }
 
+  /**
+   * Run `fn` with no write of this store in progress: work on a conversation
+   * file from outside the store (encrypting one an older build left in
+   * plaintext) cannot interleave with a save, delete or retention pass.
+   */
+  runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+    return this.withIndexLock(fn);
+  }
+
   /** Run `fn` with the index lock held; one holder at a time, in call order. */
   private withIndexLock<T>(fn: () => Promise<T>): Promise<T> {
     try {

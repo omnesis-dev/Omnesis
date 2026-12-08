@@ -50,9 +50,30 @@ export interface ArtifactPlan {
 // These bounds limit untrusted filesystem metadata work, not corpus/store size.
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 const MAX_ENTRIES = 4096;
-const MAX_FILES = 16384;
 const MAX_DEPTH = 16;
 const MAX_PATH_BYTES = 1024;
+
+/**
+ * How many files a catalog pass inspects. A backup carries one file per conversation, so one
+ * artifact may hold tens of thousands; the catalog bound covers many such artifacts while still
+ * capping the work of a single listing.
+ */
+export interface ArtifactCatalogLimits {
+  filesPerArtifact: number;
+  filesInCatalog: number;
+}
+export const DEFAULT_ARTIFACT_CATALOG_LIMITS: ArtifactCatalogLimits = {
+  filesPerArtifact: 65_536,
+  filesInCatalog: 1_048_576,
+};
+
+/**
+ * Characters a declared artifact path may not contain. A colon is an ordinary file-name
+ * character on POSIX systems, where conversation ids use it; on Windows it names a drive or an
+ * alternate data stream, so it stays refused there.
+ */
+const FORBIDDEN_NAME_CHARACTERS =
+  process.platform === "win32" ? /[\\\x00-\x1f\x7f:]/u : /[\\\x00-\x1f\x7f]/u;
 
 export function artifactUnavailable(): NotFoundError {
   return new NotFoundError("This completed artifact is no longer available. Refresh the list.");
@@ -75,7 +96,7 @@ function safeName(name: string): boolean {
     Boolean(name) &&
     Buffer.byteLength(name) <= MAX_PATH_BYTES &&
     !isAbsolute(name) &&
-    !/[\\\x00-\x1f\x7f:]/u.test(name) &&
+    !FORBIDDEN_NAME_CHARACTERS.test(name) &&
     name.split("/").every((part) => Boolean(part) && part !== "." && part !== "..")
   );
 }
@@ -140,6 +161,7 @@ async function manifestPlan(
   name: string,
   signal: AbortSignal,
   budget: { remaining: number },
+  filesPerArtifact: number,
 ): Promise<ArtifactPlan> {
   signal.throwIfAborted();
   if (!safeName(name) || name.includes("/")) throw artifactUnavailable();
@@ -158,13 +180,13 @@ async function manifestPlan(
   if (!Number.isFinite(time) || new Date(time).toISOString() !== parsed.data.finishedAt)
     throw artifactUnavailable();
   const declared = parsed.data.files.map((file) => (typeof file === "string" ? file : file.name));
-  if (declared.length > MAX_FILES) throw limit();
+  if (declared.length > filesPerArtifact) throw limit();
   const files = new Map<string, ArtifactFile>();
   const directories = new Set<string>();
   let entries = 0;
   const collect = async (fileName: string, depth: number): Promise<void> => {
     signal.throwIfAborted();
-    if (depth > MAX_DEPTH || ++entries > MAX_FILES || --budget.remaining < 0) throw limit();
+    if (depth > MAX_DEPTH || ++entries > filesPerArtifact || --budget.remaining < 0) throw limit();
     const path = await checkedPath(directory, fileName);
     const stat = await lstat(path, { bigint: true });
     if (stat.isDirectory()) {
@@ -278,6 +300,7 @@ export async function catalogArtifactPlans(
   rootPath: string,
   kind: ArtifactKind,
   signal: AbortSignal,
+  limits: ArtifactCatalogLimits = DEFAULT_ARTIFACT_CATALOG_LIMITS,
 ): Promise<ArtifactPlan[]> {
   let root: string;
   try {
@@ -289,14 +312,16 @@ export async function catalogArtifactPlans(
   const out: ArtifactPlan[] = [];
   const directory = await opendir(root);
   let checked = 0;
-  const budget = { remaining: MAX_FILES };
+  const budget = { remaining: limits.filesInCatalog };
   try {
     for await (const entry of directory) {
       signal.throwIfAborted();
       if (++checked > MAX_ENTRIES) throw limit();
       if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
       try {
-        out.push(await manifestPlan(root, kind, entry.name, signal, budget));
+        out.push(
+          await manifestPlan(root, kind, entry.name, signal, budget, limits.filesPerArtifact),
+        );
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof HttpError && error.status === 503) throw error;

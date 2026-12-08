@@ -7,6 +7,7 @@ import {
   EXIT_USER_ERROR,
   gatewayFetch,
   gatewayJson,
+  gatewayRefusalText,
   pickGatewayExitCode,
   withSpinner,
 } from "../utils.js";
@@ -77,8 +78,15 @@ export async function forgetDeviceFromCli(
   );
   if (!response.ok) {
     if (response.status === 409) {
+      // A device the managing program owns is refused with its own sentence; any other
+      // conflict means the reviewed sources changed.
+      const body = await response.text().catch(() => "");
       throw new CliError(
-        "The device's sources changed. Review them by running the command again.",
+        gatewayRefusalText(
+          409,
+          body,
+          "The device's sources changed. Review them by running the command again.",
+        ),
         EXIT_USER_ERROR,
       );
     }

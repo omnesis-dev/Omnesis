@@ -508,6 +508,18 @@
           understand newer state. Restoring also discards changes made after that backup.
         </p>
         <p>
+          Where the keyring requires secret files to be encrypted, the gateway encrypts
+          <code>OMNESIS.md</code>, sweep files, saved chats and Brain transcripts at rest. A release
+          that predates this reads an encrypted <code>OMNESIS.md</code> or sweep file as text,
+          passing the envelope to the agent as instructions, and cannot open encrypted chats. Before
+          moving to such a release, restore a backup taken before the update.
+        </p>
+        <p>
+          On a machine with a root key, <code>omnesis cloud pair</code> stores the CLI's or
+          collector's pairing encrypted. A release that predates this cannot read that pairing;
+          after moving to such a release, run <code>omnesis cloud pair</code> again on that machine.
+        </p>
+        <p>
           Mobile apps keep pending uploads locally, outside the gateway backup. Their queue formats
           and local databases can also change. Avoid downgrading an app with unsent notes or audio;
           preserve or export those items first.

@@ -12,6 +12,7 @@ import {
   decodeSecretTextFileValue,
   isEncryptedSecretFile,
   readWindowsPrivateFile,
+  runsInManagedRuntime,
   serializeSecretFileValue,
   writeWindowsPrivateFileAtomicStream,
   type SecretFileOptions,
@@ -24,7 +25,7 @@ export function gatewayCredentialOptions(
   configDir?: string,
   env: NodeJS.ProcessEnv = process.env,
 ): SecretFileOptions | undefined {
-  if (env.OMNESIS_DESKTOP_MANAGED !== "1") return undefined;
+  if (!runsInManagedRuntime(env, configDir ?? env.OMNESIS_CONFIG_DIR)) return undefined;
   const root = configDir ?? env.OMNESIS_CONFIG_DIR,
     service = env.OMNESIS_SECRET_SERVICE;
   if (!root || !isAbsolute(root) || !service?.trim())

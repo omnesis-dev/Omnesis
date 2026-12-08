@@ -882,12 +882,16 @@ test("without a service an account refresh is not a route", async () => {
 });
 test("a managed installation is asked only about the relay settings a configure would change", async () => {
   const assert = vi.fn();
+  const refusal = vi.fn(() => ({
+    by: "the example app",
+    message: "Managed by the example app — change it there.",
+  }));
   const router = strictRoute(new Hono<AppEnv>());
   router.use("*", async (c, next) => {
     c.set("auth", bearer);
     await next();
   });
-  mountCloudRelayManagementRoutes(router, service, devices, { assert });
+  mountCloudRelayManagementRoutes(router, service, devices, { assert, refusal });
   vi.mocked(service.status).mockResolvedValue({
     ...status,
     config: {
@@ -920,4 +924,43 @@ test("a managed installation is asked only about the relay settings a configure 
     action: "relay.configure",
     fields: ["relayUrl"],
   });
+});
+test("an installation nothing manages configures the relay without reading its status first", async () => {
+  const assert = vi.fn();
+  const refusal = vi.fn(() => undefined);
+  const router = strictRoute(new Hono<AppEnv>());
+  router.use("*", async (c, next) => {
+    c.set("auth", bearer);
+    await next();
+  });
+  mountCloudRelayManagementRoutes(router, service, devices, { assert, refusal });
+  vi.mocked(service.status).mockRejectedValue(new Error("status must not be read"));
+  const body = { relayUrl: "https://relay.example.test", termsAccepted: true };
+  expect((await router.request("/admin/cloud-relay/configure", post(body))).status).toBe(200);
+  expect(refusal).toHaveBeenCalledExactlyOnceWith({
+    action: "relay.configure",
+    fields: ["relayUrl"],
+  });
+  expect(service.status).not.toHaveBeenCalled();
+  expect(assert).not.toHaveBeenCalled();
+  expect(service.configure).toHaveBeenCalledExactlyOnceWith(body);
+});
+test("a managed installation whose relay status cannot be read is told so, not given a server error", async () => {
+  const refusal = vi.fn(() => ({
+    by: "the example app",
+    message: "Managed by the example app — change it there.",
+  }));
+  const router = strictRoute(new Hono<AppEnv>());
+  router.use("*", async (c, next) => {
+    c.set("auth", bearer);
+    await next();
+  });
+  mountCloudRelayManagementRoutes(router, service, devices, { assert: vi.fn(), refusal });
+  vi.mocked(service.status).mockRejectedValue(new Error("relay state unreadable"));
+  const response = await router.request(
+    "/admin/cloud-relay/configure",
+    post({ relayUrl: "https://relay.example.test" }),
+  );
+  expect(response.status).toBe(503);
+  expect(service.configure).not.toHaveBeenCalled();
 });

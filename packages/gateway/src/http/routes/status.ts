@@ -80,6 +80,8 @@ export interface StatusRoutesDeps {
   getModelHealth?: () => ModelHealth;
   /** Last successful install-aware release check, or null before one succeeds. */
   getReleaseCheck?: () => ReleaseCheckSnapshot | null;
+  /** Encrypting legacy prose and history at rest; absent where it is not required. */
+  getContentProtection?: () => import("../../content-protection.js").ContentProtectionStatus;
   /**
    * Briefs feature-gate getter (experimental). When omitted (e.g. a test
    * gateway with no inference registry), `/status` advertises the feature
@@ -254,9 +256,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
   // plugin reads it to decide whether to register them. It is public for the
   // same reason `experimental` is — a harness asks before it holds a token.
   app.get("/health", scope.public(), (c) => {
-    c.header("Cache-Control", "no-store");
     return c.json({
-      ...(deps.storageProtection ? { storageProtection: deps.storageProtection } : {}),
       status: "ok",
       version: GATEWAY_VERSION,
       experimental: experimentalVisible(),
@@ -307,7 +307,13 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
   // doesn't resolve it), so fall back to the session token's device — this is
   // what lets the portal pin its "This device" card.
   app.get("/whoami", scope.read(), (c) => {
-    return c.json(deviceService.resolveWhoAmI(c.get("auth")));
+    // Whether the library is encrypted at rest travels with the caller's
+    // identity: a device that opted into requiring it reads here why its other
+    // requests are refused, and nobody without a token learns it.
+    return c.json({
+      ...deviceService.resolveWhoAmI(c.get("auth")),
+      ...(deps.storageProtection ? { storageProtection: deps.storageProtection } : {}),
+    });
   });
 
   // Read-only config view (writes live at /admin/config).
@@ -631,6 +637,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       configHealth,
       modelHealth: deps.getModelHealth?.() ?? { warnings: [] },
       release: getReleaseCheck?.() ?? null,
+      ...contentProtectionStatus(deps.getContentProtection),
       testInstance: readTestInstance(),
       // Presentation only: suppress setup and release cards during demonstrations.
       demo: process.env.OMNESIS_DEMO === "1",
@@ -738,4 +745,16 @@ export function mountDbSizeRoute(app: RouteApp, deps: { dbPath?: string }): void
       return c.json({ sizeBytes: null });
     }
   });
+}
+
+/**
+ * Present only on an installation whose secret files must be encrypted: how
+ * far encrypting what older builds left in plaintext has got, and what it
+ * could not protect.
+ */
+function contentProtectionStatus(get: StatusRoutesDeps["getContentProtection"]): {
+  contentProtection?: import("../../content-protection.js").ContentProtectionStatus;
+} {
+  const status = get?.();
+  return status && status.state !== "not-required" ? { contentProtection: status } : {};
 }

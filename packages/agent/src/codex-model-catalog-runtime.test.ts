@@ -12,6 +12,11 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, test, vi } from "vitest";
 import { z } from "zod";
+import {
+  MANAGED_INSTALLATION_FILE,
+  type NodeCommandInvocation,
+  type AgentEvent,
+} from "@omnesis/core";
 import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.js";
 import { CodexAppServerRuntime } from "./codex-app-server-backend.js";
 import { resolveManagedCodexNativeCommand } from "./codex-managed-native-command.js";
@@ -21,7 +26,6 @@ import {
   prepareManagedCodexModelCatalog,
   assertManagedCodexStaticCatalog,
 } from "./codex-managed-model-discovery.js";
-import type { NodeCommandInvocation, AgentEvent } from "@omnesis/core";
 
 // The real SDK/RPC fixture requires both the managed native target and /bin/sh.
 const nativeFixtureSupported =
@@ -50,6 +54,10 @@ test.skipIf(!nativeFixtureSupported).each([null, "code_mode_only"])(
       workspace = join(root, "workspace");
     for (const path of [home, state, workspace])
       await mkdir(path, { recursive: true, mode: 0o700 });
+    await writeFile(
+      join(scope.configDir, MANAGED_INSTALLATION_FILE),
+      JSON.stringify({ version: 1, by: "the example app", owns: [{ kind: "runtime" }] }),
+    );
     const sentinels = {
       prompt: "FICTIONAL_CATALOG_PROMPT_9d4a",
       system: "FICTIONAL_CATALOG_SYSTEM_9d4a",
@@ -230,7 +238,7 @@ test.skipIf(!nativeFixtureSupported).each([null, "code_mode_only"])(
       GIT_CEILING_DIRECTORIES: workspace,
     };
     const args = managedCodexArgs(
-      { OMNESIS_DESKTOP_MANAGED: "1" },
+      { OMNESIS_DESKTOP_MANAGED: "1", OMNESIS_CONFIG_DIR: scope.configDir },
       [
         "app-server",
         "--listen",

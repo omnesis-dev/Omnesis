@@ -10,6 +10,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 
 import * as core from "@omnesis/core";
 import { TlsIssuerCleanupUnconfirmedError } from "./tls-lifecycle/issuer-cleanup.js";
+import { managedRuntimeEnv } from "./testing/managed-runtime.js";
 
 import {
   directProcessLauncher,
@@ -229,7 +230,9 @@ describe("generateSelfSigned off the event loop", () => {
   test.skipIf(process.platform === "win32")(
     "managed certificate generation signs an in-memory key without the plaintext-key launcher",
     async () => {
-      vi.stubEnv("OMNESIS_DESKTOP_MANAGED", "1");
+      const managed = managedRuntimeEnv();
+      vi.stubEnv("OMNESIS_DESKTOP_MANAGED", managed.OMNESIS_DESKTOP_MANAGED);
+      vi.stubEnv("OMNESIS_CONFIG_DIR", managed.OMNESIS_CONFIG_DIR);
       const before = processLauncher();
       const run = vi.fn(async () => {
         throw new Error("Plaintext key staging was called");

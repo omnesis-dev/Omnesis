@@ -14,6 +14,7 @@ import {
   writeConfigSecretSync,
 } from "@omnesis/core";
 import { validateConfig, type OmnesisConfig } from "@omnesis/config";
+import { managedRuntimeEnv } from "../testing/managed-runtime.js";
 import { InferenceRegistry } from "./registry.js";
 import type { LookupAddress } from "node:dns";
 import type { BackendStatus, CatalogEntry, Manifest } from "@omnesis/core";
@@ -3221,11 +3222,12 @@ describe("explicit experimental speech-to-speech assignment", () => {
 });
 
 it("a managed desktop rejects unisolated subscription assignments before backend creation", () => {
-  const previous = process.env.OMNESIS_DESKTOP_MANAGED;
-  process.env.OMNESIS_DESKTOP_MANAGED = "1";
+  const managed = managedRuntimeEnv();
+  vi.stubEnv("OMNESIS_DESKTOP_MANAGED", managed.OMNESIS_DESKTOP_MANAGED);
+  vi.stubEnv("OMNESIS_CONFIG_DIR", managed.OMNESIS_CONFIG_DIR);
   try {
     const registry = makeRegistry();
-    delete process.env.OMNESIS_DESKTOP_MANAGED;
+    vi.unstubAllEnvs();
     registry.loadConfig(configWithAssignments({ agent: "claude-code/sonnet" }));
     expect(registry.resolve("agent")).toMatchObject({
       kind: "claude-code",
@@ -3233,7 +3235,6 @@ it("a managed desktop rejects unisolated subscription assignments before backend
       reason: expect.stringContaining("Anthropic API key"),
     });
   } finally {
-    if (previous === undefined) delete process.env.OMNESIS_DESKTOP_MANAGED;
-    else process.env.OMNESIS_DESKTOP_MANAGED = previous;
+    vi.unstubAllEnvs();
   }
 });

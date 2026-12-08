@@ -360,6 +360,28 @@ export interface SourceSetupGuideContent {
   links: { label: string; url: string }[];
   note?: string;
   pairing?: { deviceKind: DeviceKind; label: string };
+  /**
+   * The guide's text in other interface languages, keyed by lowercase language
+   * code (`it`). The base text above is English and is what a client shows
+   * when its language has no entry or the entry does not match the base shape.
+   */
+  translations?: Record<string, SourceSetupGuideText>;
+}
+
+/**
+ * Translated text for a setup guide, with the same per-field limits as the base
+ * content. It carries text only: link URLs, the pairing device kind and the
+ * version always come from the base content.
+ */
+export interface SourceSetupGuideText {
+  title: string;
+  paragraphs: string[];
+  /** One label per base link, in the same order. */
+  linkLabels: string[];
+  /** Present exactly when the base content has a note. */
+  note?: string;
+  /** Present exactly when the base content offers pairing. */
+  pairingLabel?: string;
 }
 
 /**

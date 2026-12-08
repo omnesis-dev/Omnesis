@@ -2,13 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { join } from "node:path";
-import { z } from "zod";
 import { cleanupReceipt, OwnedCleanupLifecycle } from "./owned-cleanup-lifecycle.js";
 import { bindingOrigin } from "./gateway-binding.js";
 import { caaBinding, caaObservationDigest, lookupCaa, type CaaLookup } from "./acme-caa.js";
-import { readPrivateJson, savePrivateJson } from "./google-credentials.js";
-import { gatewayCredentialOptions } from "./gateway-secret-storage.js";
-import { isJoinedPrivateFileError } from "./private-file-errors.js";
 import type {
   CertificateIncident,
   CertificateMonitorOptions,
@@ -26,10 +22,9 @@ export type GatewayCertificateMonitorStatus = Omit<
   state: CertificateMonitorStatus["state"] | "disabled";
   lastError?: CertificateMonitorStatus["lastError"] | "ct-configuration-invalid";
 };
-const caaSeenSchema = z
-  .object({ version: z.literal(1), hostname: z.string(), accountUri: z.string() })
-  .strict();
 type Monitor = Pick<CertificateIssuanceMonitor, "check" | "status">;
+/** Longer than the negative TTL common DNS providers give a zone (half an hour). */
+export const CAA_PUBLICATION_GRACE_MS = 60 * 60_000;
 export interface GatewayCertificateMonitorOptions {
   env: NodeJS.ProcessEnv;
   configDir: string;
@@ -42,10 +37,10 @@ export interface GatewayCertificateMonitorOptions {
   create?: (options: Omit<CertificateMonitorOptions, "provider">) => Promise<Monitor>;
   now?: () => number;
   /**
-   * The ACME account the name's CAA record binds, once the gateway published it. Checked at the
-   * monitor's interval; anything else at the name is drift.
+   * The ACME account the name's CAA record binds, once the gateway published it, and when it was
+   * published if known. Checked at the monitor's interval; anything else at the name is drift.
    */
-  caa?(): Promise<{ hostname: string; accountUri: string } | undefined>;
+  caa?(): Promise<{ hostname: string; accountUri: string; publishedAt?: number } | undefined>;
   /** Called with a digest of what DNS showed, the same digest for the same records. */
   onCaaDrift?(digest: string): Promise<void>;
   caaLookup?: CaaLookup;
@@ -195,12 +190,11 @@ export class GatewayCertificateMonitor {
       });
   }
   /**
-   * Whether the name's CAA record still binds the gateway's own account. A record rewritten to
-   * name another account is drift. A missing record is drift only once this gateway has seen the
-   * record bind its account: until then a resolver may still serve the "no such record" answer
-   * it cached before the record was published (for as long as the zone's negative TTL, half an
-   * hour on common providers), or may not serve CAA records at all, and neither is evidence that
-   * anyone removed it. A lookup DNS couldn't answer is never drift.
+   * Whether the name's CAA record still binds the gateway's own account. A record removed or
+   * rewritten to allow anyone else is drift; a lookup DNS couldn't answer is not. For the first
+   * `CAA_PUBLICATION_GRACE_MS` after the gateway published the record, a missing record is not yet
+   * drift: a resolver that cached the name's "no such record" answer before publication serves it
+   * until the zone's negative TTL runs out. A record naming another account is drift at once.
    */
   async checkCaa(): Promise<void> {
     if (!this.enabled || this.closed || this.cleanup.uncertain) return;
@@ -216,12 +210,11 @@ export class GatewayCertificateMonitor {
         this.cleanup.assertAdmitting();
         if (issue === undefined) return;
         const binding = caaBinding(issue, expected.accountUri);
-        if (binding === "bound") {
-          await this.recordCaaSeen(expected);
-          return;
+        if (binding === "bound") return;
+        if (binding === "unbound" && expected.publishedAt !== undefined) {
+          const elapsed = this.now() - expected.publishedAt;
+          if (elapsed >= 0 && elapsed < CAA_PUBLICATION_GRACE_MS) return;
         }
-        if (binding === "unbound" && !(await this.caaSeen(expected))) return;
-        this.cleanup.assertAdmitting();
         await this.options.onCaaDrift?.(caaObservationDigest(expected.hostname, issue));
         this.cleanup.assertAdmitting();
       });
@@ -230,38 +223,6 @@ export class GatewayCertificateMonitor {
       if (this.cleanup.uncertain) throw error;
       // Ordinary lookup failures are checked again at the next interval.
     }
-  }
-
-  private get caaSeenFile(): string {
-    return join(this.options.configDir, "cloud-relay/caa-observed.json");
-  }
-  /** Whether this gateway has seen the name's CAA record bind this account. */
-  private async caaSeen(expected: { hostname: string; accountUri: string }): Promise<boolean> {
-    let value: unknown;
-    try {
-      value = await readPrivateJson(
-        this.caaSeenFile,
-        gatewayCredentialOptions(this.options.configDir, this.options.env),
-      );
-    } catch (error) {
-      if (isJoinedPrivateFileError(error, "ENOENT")) return false;
-      throw error;
-    }
-    const seen = caaSeenSchema.safeParse(value);
-    return (
-      seen.success &&
-      seen.data.hostname === expected.hostname &&
-      seen.data.accountUri === expected.accountUri
-    );
-  }
-  private async recordCaaSeen(expected: { hostname: string; accountUri: string }): Promise<void> {
-    if (await this.caaSeen(expected)) return;
-    this.cleanup.assertAdmitting();
-    await savePrivateJson(
-      this.caaSeenFile,
-      { version: 1, hostname: expected.hostname, accountUri: expected.accountUri },
-      gatewayCredentialOptions(this.options.configDir, this.options.env),
-    );
   }
 
   status(): GatewayCertificateMonitorStatus {

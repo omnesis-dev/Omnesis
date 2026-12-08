@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { ConfigStore } from "../config-store.js";
+import { managedRuntimeEnv } from "../testing/managed-runtime.js";
 import { AgentSetupConflictError, AgentSetupUnavailableError } from "./agent-assignment-setup.js";
 import { ClaudeCodeService } from "./claude-code-service.js";
 import type { AgentEvent } from "@omnesis/core";
@@ -404,7 +405,7 @@ describe("managed desktop subscription isolation", () => {
       env: {
         PATH: process.env.PATH,
         HOME: root,
-        OMNESIS_DESKTOP_MANAGED: "1",
+        ...managedRuntimeEnv(),
         CLAUDE_CODE_OAUTH_TOKEN: "fixture-global-token",
       },
     });
@@ -424,5 +425,21 @@ describe("managed desktop subscription isolation", () => {
     );
     expect(existsSync(sentinel)).toBe(false);
     expect(existsSync(join(root, "claude-code-workspace"))).toBe(false);
+  });
+  it("ignores the managed launch variable on an installation without a managed-runtime declaration", () => {
+    const root = mkdtempSync(join(tmpdir(), "omnesis-headless-claude-"));
+    dirs.push(root);
+    const instance = new ClaudeCodeService({
+      configDir: root,
+      command: join(root, "claude"),
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        OMNESIS_DESKTOP_MANAGED: "1",
+        OMNESIS_CONFIG_DIR: root,
+      },
+    });
+    expect(instance.snapshot().reason).not.toContain("Anthropic API key");
+    expect(() => instance.createBackend({ model: "sonnet" })).not.toThrow();
   });
 });

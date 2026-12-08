@@ -251,6 +251,19 @@ describe("each address gets its own flow", () => {
     expect(nav.onSelectType).not.toHaveBeenCalled();
   });
 
+  test("the catalogue lists ranked sources first, by rank, then the rest by name", async () => {
+    api.getSourceDescriptorsUnion.mockResolvedValue({
+      items: [{ ...notes, catalogRank: 2 }, journal, { ...mail, catalogRank: 1 }],
+    });
+    await flow(null);
+    const tiles = [...host.querySelectorAll(".add-source-tile")];
+    expect(tiles.map((t) => t.querySelector(".add-source-tile-name")?.textContent)).toEqual([
+      "Synthetic mail",
+      "Synthetic notes",
+      "Synthetic journal",
+    ]);
+  });
+
   test("a type's address names it in the heading and runs its flow", async () => {
     await flow("notes-synth");
     expect(host.querySelector("h1")?.textContent).toContain("Synthetic notes");

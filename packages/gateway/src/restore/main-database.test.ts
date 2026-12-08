@@ -621,7 +621,9 @@ test("source retirement conflicting with an active target device refuses without
   retirementSource(source, "conflicting-retirement", ownerId);
   retire(source, ownerId, "keep");
   const before = readFileSync(join(dir, "target.db"));
-  expect(() => reconcile()).toThrow("could not be reconciled");
+  expect(() => reconcile()).toThrow(
+    "The backup data could not be reconciled with this installation's library authority",
+  );
   expect(readFileSync(join(dir, "target.db"))).toEqual(before);
   expect(existsSync(join(dir, "destination.db"))).toBe(false);
 });

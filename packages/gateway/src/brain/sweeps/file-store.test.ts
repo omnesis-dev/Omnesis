@@ -13,7 +13,7 @@ import {
   primeSecretFileKeyCache,
   writeSecretTextFile,
 } from "@omnesis/core";
-import { protectManagedProse } from "../../managed-prose.js";
+import { ContentProtection } from "../../content-protection.js";
 import { SweepFileStore } from "./file-store.js";
 import { MAX_STEERING_PROMPT_CHARS } from "./file-format.js";
 
@@ -44,12 +44,12 @@ test("50 KiB valid legacy sweep survives encryption twice with the same bounded 
     cadenceHours: 168,
     steeringPrompt: "Review invented open questions.",
   });
-  await protectManagedProse(f.directory, f.options);
+  await new ContentProtection(f.directory, { secretOptions: f.options }).start();
   const sealed = readFileSync(f.path, "utf8");
   expect(Buffer.byteLength(sealed)).toBeGreaterThan(64_000);
   expect(isEncryptedSecretFile(sealed)).toBe(true);
   expect(sealed).not.toContain("Review invented open questions");
-  await protectManagedProse(f.directory, f.options);
+  await new ContentProtection(f.directory, { secretOptions: f.options }).start();
   expect(readFileSync(f.path, "utf8")).toBe(sealed);
   const store = new SweepFileStore(f.directory, f.options);
   expect(store.get("fixture-review")).toEqual(before);
