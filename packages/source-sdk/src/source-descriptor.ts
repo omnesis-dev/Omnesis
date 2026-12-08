@@ -13,10 +13,10 @@ import {
   serializeCredentialsSpec,
 } from "@omnesis/core";
 import { SETTING_CHANGES, type SettingChange, type SettingSpec } from "./config-schema.js";
+import { isDrivenByHost, type ExecutionMode } from "./execution-mode.js";
 import type { AccountId, SourceType, ProviderType } from "@omnesis/types";
 import type { AuthResult, AuthSession } from "./auth-session.js";
 import type { AccountDescriptor } from "./account-descriptor.js";
-import type { ExecutionMode } from "./execution-mode.js";
 import type {
   AnalyticsTableSchema,
   DocumentEventProfile,
@@ -553,6 +553,9 @@ export interface SourceDescriptor {
   /** See `SourceDefinition.readsAttachments`. */
   readsAttachments?: boolean;
 
+  /** See `SourceDefinition.maxAgeApplies`. */
+  maxAgeApplies?: boolean;
+
   /**
    * Self-identity hook — how this source's account id maps to the self LID
    * alias its normalizer emits. See `SelfIdentitySpec`.
@@ -610,10 +613,10 @@ export interface SourceDescriptor {
   supportedPlatforms?: SourcePlatform[];
 
   /**
-   * Suggested default sync interval for this source type (duration string,
-   * e.g. "30m"). Applied to the source's config at `addSources` time so
-   * rate-limited providers (Notion) can pick a safer cadence than the
-   * global `defaultSyncInterval`. User can still override per-source.
+   * The interval this source syncs at when none is set for it, its type or
+   * every source (duration string, e.g. "30m"), so a rate-limited provider
+   * (Notion) keeps a safer cadence than the global `defaultSyncInterval`.
+   * The owner can still set one per source; unsetting it returns here.
    */
   defaultSyncInterval?: string;
 
@@ -739,6 +742,10 @@ export interface SerializedDescriptor {
    * as they always were. See `SourceDefinition.readsAttachments`.
    */
   readsAttachments?: boolean;
+  /** Present and false only for a source whose items an age limit never skips. See `SourceDefinition.maxAgeApplies`. */
+  maxAgeApplies?: boolean;
+  /** See `SourceDescriptor.defaultSyncInterval`. */
+  defaultSyncInterval?: string;
   singleInstance: boolean;
   /** Multi-device contribution mode; see `SourceDescriptor.multiDevice`. */
   multiDeviceMode: "exclusive" | "handoff" | "replicated" | "partitioned";
@@ -834,9 +841,14 @@ export function serializeDescriptor(d: SourceDescriptor): SerializedDescriptor {
     conversational: d.conversational ?? false,
     ...(d.documentPreviews === true ? { documentPreviews: true } : {}),
     readsAttachments: d.readsAttachments === true,
+    ...(d.maxAgeApplies === false ? { maxAgeApplies: false } : {}),
+    ...(d.defaultSyncInterval ? { defaultSyncInterval: d.defaultSyncInterval } : {}),
     singleInstance: d.singleInstance ?? false,
     multiDeviceMode: d.multiDevice?.mode ?? "exclusive",
-    pushBased: d.pushBased ?? false,
+    // A source the host does not run is pushed to, whichever field says so:
+    // a definition serialized without the collector's builder declares
+    // `execution` and leaves the older boolean unset.
+    pushBased: !isDrivenByHost(d),
     hasAuthFlow: !!d.authFlow || !!d.authenticate,
     hasDiscover: !!d.discover,
     hasResolveAccountId: !!d.resolveAccountId,

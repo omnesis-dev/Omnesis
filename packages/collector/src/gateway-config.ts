@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   createLogger,
   isEncryptedSecretFile,
+  parseSourceKey,
   readSecretJsonFileSync,
   writeSecretJsonFileSync,
   type SourceConfig,
@@ -123,7 +124,11 @@ export function createConfigRefreshQueue(
  *
  * Mapping:
  *   • `sources.default.syncInterval` → `defaultSyncInterval`
- *   • `sources.<id>` + `sources.default` merged → `sources[<id>]`
+ *   • `sources.<id>` over its type's block over `sources.default` →
+ *     `sources[<id>]`, except the sync interval: a source's own block carries
+ *     only the interval set for it or its type, so a source whose interval is
+ *     unset falls back to its definition's default before the broader one
+ *     (see `getSyncIntervalMs`)
  *   • `dataRetention`, `search`, `indexer` pass through
  *   • `sources.<id>.enabled` is always `true` on the adapter — real enablement
  *     comes from the `sources.snapshot` WS reconciliation, not the config.
@@ -138,12 +143,16 @@ export function toLegacyConfig(config: OmnesisConfig): CollectorInternalConfig {
   if (defaults.syncInterval !== undefined) {
     out.defaultSyncInterval = defaults.syncInterval;
   }
+  const { syncInterval: _defaultInterval, ...inherited } = defaults;
   const perSource: Record<string, SourceConfig> = {};
   for (const [id, settings] of Object.entries(config.sources ?? {})) {
     if (id === "default") continue;
+    const type = parseSourceKey(id).sourceType;
+    const typeBlock = String(type) !== id ? config.sources?.[String(type)] : undefined;
     perSource[id] = {
       enabled: true,
-      ...defaults,
+      ...inherited,
+      ...typeBlock,
       ...settings,
     };
   }

@@ -444,6 +444,8 @@ export default defineProvider<AppleContext>({
       name: "Apple Contacts",
       description: "Contacts from Apple Contacts app",
       unitName: "contacts",
+      // Contacts are kept however old they are, so an age limit skips none.
+      maxAgeApplies: false,
       contract: {
         outputRevision: 1,
         state: appleContactsStateSpec,

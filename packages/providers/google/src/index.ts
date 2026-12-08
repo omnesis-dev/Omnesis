@@ -81,7 +81,6 @@ interface GoogleContext {
    */
   auth?: ReturnType<GoogleProvider["getAuth"]>;
   accountId: string;
-  dataCutoff?: string;
 }
 
 /**
@@ -146,14 +145,13 @@ export default defineProvider<GoogleContext>({
     await rm(accountDir, { recursive: true, force: true });
   },
 
-  async createContext({ accountId, dataCutoff, host }) {
+  async createContext({ accountId, host }) {
     const provider = new GoogleProvider(accountId, host?.configDir);
     await provider.initialize();
     return {
       provider,
       ...(provider.brokered ? {} : { auth: provider.getAuth() }),
       accountId,
-      dataCutoff,
     };
   },
 
@@ -299,11 +297,11 @@ export default defineProvider<GoogleContext>({
       },
       documentEventProfile: googleCalendarDocumentEventProfile,
       resyncCost: "This reads every event on every calendar again from Google.",
-      async create(_options, ctx) {
+      async create({ dataCutoff }, ctx) {
         const source = new GoogleCalendarSource(
           authFor(ctx, "calendar"),
           ctx.accountId,
-          ctx.dataCutoff,
+          dataCutoff,
         );
         // Event documents sync alongside the analytics dual-push: a
         // `google_calendar_events` table and the synthesized doc↔row edge.
@@ -391,6 +389,8 @@ export default defineProvider<GoogleContext>({
       name: "Google Contacts",
       description: "Contacts from your Google account",
       unitName: "contacts",
+      // Contacts are kept however old they are, so an age limit skips none.
+      maxAgeApplies: false,
       icon: {
         sfSymbol: "person.crop.circle.fill",
         color: "#4285F4",

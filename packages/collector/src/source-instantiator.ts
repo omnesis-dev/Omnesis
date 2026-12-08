@@ -724,6 +724,7 @@ async function setupSourceDefinition(
             instance,
             factoryParamsFingerprint,
             pushBased: def.pushBased,
+            defaultSyncInterval: def.defaultSyncInterval,
             contentRetention: def.contentRetention,
             documentTemporalProjections: def.documentTemporalProjections,
             multiDeviceMode: ctx.multiDeviceModes?.get(sourceId) ?? def.multiDevice?.mode,
@@ -1036,6 +1037,7 @@ async function setupProviderDefinition(
           instance,
           factoryParamsFingerprint,
           pushBased: sourceDef.pushBased,
+          defaultSyncInterval: sourceDef.defaultSyncInterval,
           contentRetention: sourceDef.contentRetention,
           documentTemporalProjections: sourceDef.documentTemporalProjections,
           multiDeviceMode:

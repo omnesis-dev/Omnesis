@@ -56,6 +56,33 @@ public struct ScopedSettingsChange: Equatable, Sendable {
 /// The rules of the source settings editor, kept free of any view so they
 /// are tested on their own. The portal's editor follows the same rules.
 public enum SourceSettingsEditing {
+    /// Whether the Settings entry of a source's detail is offered: on a
+    /// gateway that serves the settings (an older one lacks the routes), for
+    /// a source that is neither gateway-internal nor historical and has a
+    /// setting to show. A gateway that predates `hasSettings` leaves it offered.
+    public static func isOffered(
+        for source: SourceRecord,
+        capabilities: GatewayCapabilities?,
+        isInternal: Bool
+    )
+        -> Bool {
+        capabilities?.supportsSourceSettings == true && !isInternal && !source.archived && source.hasSettings != false
+    }
+
+    /// Whether Save and resync can be offered: a source whose listing says it
+    /// offers no resync at all (its data is only pushed to the gateway)
+    /// cannot be read again. A gateway that predates resync modes leaves it offered.
+    public static func canResync(_ source: SourceRecord?) -> Bool {
+        source?.resyncModes?.isEmpty != true
+    }
+
+    /// Whether an unsaved edit touches an advanced setting. The editor then
+    /// shows every advanced setting, so nothing is saved that cannot be seen.
+    public static func advancedDrafted(_ drafts: SettingDrafts, settings: SourceSettings) -> Bool {
+        let advanced = Set(settings.fields.filter(\.advanced).map(\.name))
+        return drafts.values.contains { entries in entries.keys.contains { advanced.contains($0) } }
+    }
+
     /// The groups the editor shows: the source's own shared settings,
     /// Omnesis's, then one group per hosting device for the settings each
     /// device keeps for itself. Advanced settings are left out unless asked
@@ -112,10 +139,34 @@ public enum SourceSettingsEditing {
         field.readOnly == nil
     }
 
+    /// Whether the value in effect is this scope's own: set for the source
+    /// in the shared settings, or set on the device in its own.
+    public static func isOwn(_ current: SourceSettingValue?, scope: SettingScope) -> Bool {
+        switch scope {
+        case .shared: current?.origin == "source"
+        case .device: current?.origin == "device"
+        }
+    }
+
+    /// The inherited position of a three-way switch: the value in effect when
+    /// it comes from elsewhere, which leaving the switch unset keeps. Nil when
+    /// the value is this scope's own or nothing is in effect.
+    public static func inheritedChoice(_ current: SourceSettingValue?, scope: SettingScope) -> Bool? {
+        guard !isOwn(current, scope: scope), case .bool(let on) = current?.value else { return nil }
+        return on
+    }
+
     /// The input as the saved value fills it. A secret never shows its value.
-    public static func savedInput(_ field: SourceSettingField, current: SourceSettingValue?) -> SettingInput {
+    /// A three-way switch takes a position only from this scope's own value;
+    /// an inherited one leaves it unset, labelled with what it inherits.
+    public static func savedInput(
+        _ field: SourceSettingField,
+        current: SourceSettingValue?,
+        scope: SettingScope
+    )
+        -> SettingInput {
         if isThreeWay(field) {
-            if case .bool(let on) = current?.value { return .choice(on) }
+            if isOwn(current, scope: scope), case .bool(let on) = current?.value { return .choice(on) }
             return .choice(nil)
         }
         if field.kind == "boolean" {
@@ -129,6 +180,7 @@ public enum SourceSettingsEditing {
     public static func shownInput(
         _ field: SourceSettingField,
         current: SourceSettingValue?,
+        scope: SettingScope,
         draft: SettingDraft?
     )
         -> SettingInput {
@@ -140,7 +192,7 @@ public enum SourceSettingsEditing {
             if field.kind == "boolean" { return .toggle(field.defaultValue == .bool(true)) }
             return .text("")
         case nil:
-            return savedInput(field, current: current)
+            return savedInput(field, current: current, scope: scope)
         }
     }
 
@@ -151,10 +203,11 @@ public enum SourceSettingsEditing {
         after input: SettingInput,
         field: SourceSettingField,
         current: SourceSettingValue?,
+        scope: SettingScope,
         existing: SettingDraft?
     )
         -> SettingDraft? {
-        if input == savedInput(field, current: current), existing != .unset { return nil }
+        if input == savedInput(field, current: current, scope: scope), existing != .unset { return nil }
         if input == .choice(nil) { return .unset }
         return .edit(input)
     }
@@ -162,11 +215,7 @@ public enum SourceSettingsEditing {
     /// Whether "Use inherited value" is offered: the value is this scope's
     /// own and the setting may be left without one.
     public static func canReset(_ field: SourceSettingField, current: SourceSettingValue?, scope: SettingScope) -> Bool {
-        guard isEditable(field), !field.required, let origin = current?.origin else { return false }
-        switch scope {
-        case .shared: return origin == "source"
-        case .device: return origin == "device"
-        }
+        isEditable(field) && !field.required && isOwn(current, scope: scope)
     }
 
     /// The value a change sends for `input`. The gateway parses text by the

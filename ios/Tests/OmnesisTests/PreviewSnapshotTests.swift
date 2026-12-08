@@ -2229,7 +2229,8 @@ final class PreviewSnapshotTests: XCTestCase {
 
     /// A source's settings: its own, Omnesis's, then each hosting device's,
     /// saved, edited with a resync offered, with advanced settings shown,
-    /// and with no host connected.
+    /// with no host connected, with values refused before and by a save,
+    /// and saved with a resync deferred on a source that cannot be resynced.
     func testSourceSettings() {
         let settings = PreviewMocks.sourceSettings
         let tall = CGSize(width: 393, height: 1900)
@@ -2276,6 +2277,32 @@ final class PreviewSnapshotTests: XCTestCase {
             }
             .environment(AppStore.preview()),
             name: "03g-source-settings-unavailable"
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: settings.sourceId,
+                    settings: settings,
+                    drafts: PreviewMocks.sourceSettingsInvalidDrafts,
+                    refused: PreviewMocks.sourceSettingsRefused
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03h-source-settings-invalid",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: settings.sourceId,
+                    canResync: false,
+                    settings: settings,
+                    drafts: PreviewMocks.sourceSettingsDrafts,
+                    banner: .info(SourceSettingsCopy.saved, notice: SourceSettingsCopy.resyncPending)
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03i-source-settings-pending-no-resync"
         )
     }
 

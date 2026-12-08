@@ -555,13 +555,9 @@ export class SourceManager {
   private async addSourcesInternal(request: AddSourcesRequest): Promise<{ sourceIds: string[] }> {
     if (!this.config.sources) this.config.sources = {};
 
-    // Per-descriptor suggested sync interval — applied at add time so
-    // rate-limited sources (Notion) pick a safer default than the global
-    // 5m. User can override later by editing the source's config.
     const addDescriptor = this._descriptors.find(
       (d) => String(d.id) === String(request.descriptorId),
     );
-    const defaultSyncInterval = addDescriptor?.defaultSyncInterval;
     const addTimeSettings = addTimeFrameworkSettings(addDescriptor, request.settings);
 
     if (addDescriptor?.resolveAccountId) {
@@ -664,7 +660,10 @@ export class SourceManager {
         ...current,
         ...addTimeSettings,
         enabled: true,
-        syncInterval: addTimeSettings.syncInterval ?? current?.syncInterval ?? defaultSyncInterval,
+        // Unset, the definition's own interval applies: the sync engine
+        // reads it from the source, so the configuration records only an
+        // interval the owner chose.
+        syncInterval: addTimeSettings.syncInterval ?? current?.syncInterval,
         params:
           request.params && Object.keys(request.params).length > 0
             ? { ...current?.params, ...request.params }

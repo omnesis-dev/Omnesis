@@ -29,7 +29,6 @@ function dataDirOf(config: Record<string, unknown> | undefined): string {
 }
 
 interface OmatelContext {
-  dataCutoff?: string;
   phoneRegion?: string;
 }
 
@@ -69,8 +68,8 @@ export default defineProvider<OmatelContext>({
       : [];
   },
 
-  async createContext({ dataCutoff, host }) {
-    return { dataCutoff, phoneRegion: host?.ingestion?.phoneRegion };
+  async createContext({ host }) {
+    return { phoneRegion: host?.ingestion?.phoneRegion };
   },
 
   // A local store has no credential to renew; the sync path reports the
@@ -101,14 +100,16 @@ export default defineProvider<OmatelContext>({
       documentEventProfile: omatelMessagesDocumentProfile,
       analyticsSchemas: [omatelMessagesSchema],
       config: omatelConfig,
-      async create({ sourceId, providerId, config }, ctx) {
+      async create({ sourceId, providerId, config, dataCutoff }, ctx) {
         const dataDir = dataDirOf(config);
         const dbPath = join(dataDir, MESSAGES_STORE.file);
         const options = {
           dataDir,
           sourceId,
           providerId,
-          dataCutoff: ctx.dataCutoff,
+          // The source's own cutoff: the account's context carries only the
+          // broadest one.
+          dataCutoff,
           phoneRegion: ctx.phoneRegion,
         };
         return {
@@ -138,14 +139,16 @@ export default defineProvider<OmatelContext>({
       documentEventProfile: omatelCallsDocumentProfile,
       analyticsSchemas: [omatelCallLogSchema],
       config: omatelConfig,
-      async create({ sourceId, providerId, config }, ctx) {
+      async create({ sourceId, providerId, config, dataCutoff }, ctx) {
         const dataDir = dataDirOf(config);
         const dbPath = join(dataDir, CALLS_STORE.file);
         const options = {
           dataDir,
           sourceId,
           providerId,
-          dataCutoff: ctx.dataCutoff,
+          // The source's own cutoff: the account's context carries only the
+          // broadest one.
+          dataCutoff,
           phoneRegion: ctx.phoneRegion,
         };
         return {

@@ -54,7 +54,10 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
     widgetRenderer: def.widgetRenderer,
     conversational: def.conversational,
     documentPreviews: def.documentPreviews,
-    readsAttachments: def.readsAttachments,
+    // Normalized: this collector speaks the settings contract, so "not
+    // declared" means the source reads none, not that nothing was said.
+    readsAttachments: def.readsAttachments === true,
+    maxAgeApplies: def.maxAgeApplies,
     selfIdentity: def.selfIdentity,
     unitName: def.unitName,
     primaryCount: def.primaryCount,
@@ -153,7 +156,10 @@ function providerSourceToDescriptor(
     widgetRenderer: providerDef.widgetRenderer,
     conversational: sourceDef.conversational,
     documentPreviews: sourceDef.documentPreviews,
-    readsAttachments: sourceDef.readsAttachments,
+    // Normalized: this collector speaks the settings contract, so "not
+    // declared" means the source reads none, not that nothing was said.
+    readsAttachments: sourceDef.readsAttachments === true,
+    maxAgeApplies: sourceDef.maxAgeApplies,
     selfIdentity: sourceDef.selfIdentity,
     unitName: sourceDef.unitName,
     primaryCount: sourceDef.primaryCount,

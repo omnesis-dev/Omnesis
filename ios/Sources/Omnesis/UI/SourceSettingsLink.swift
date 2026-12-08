@@ -6,27 +6,22 @@ import Foundation
 import SwiftUI
 
 /// The Settings row of a source's detail screen, opening its settings.
-/// Shown only where they can be changed: on a gateway that advertises
-/// `capabilities.sourceSettings` (an older one lacks the routes), for a
-/// source that is neither gateway-internal nor historical.
+/// Shown only where there are settings to change (see
+/// `SourceSettingsEditing.isOffered`).
 @available(iOS 17.0, *)
 struct SourceSettingsLink: View {
     @Environment(AppStore.self) private var store
 
     let source: SourceRecord
 
-    static func isOffered(for source: SourceRecord, capabilities: GatewayCapabilities?, isInternal: Bool) -> Bool {
-        capabilities?.supportsSourceSettings == true && !isInternal && !source.archived
-    }
-
     var body: some View {
-        if Self.isOffered(
+        if SourceSettingsEditing.isOffered(
             for: source,
             capabilities: store.statusSnapshot?.capabilities,
             isInternal: store.isInternalSource(source.id)
         ) {
             NavigationLink {
-                SourceSettingsScreen(sourceId: source.id)
+                SourceSettingsScreen(sourceId: source.id, canResync: SourceSettingsEditing.canResync(source))
             } label: {
                 HStack(spacing: Theme.Spacing.sm) {
                     Image(systemName: "slider.horizontal.3")
