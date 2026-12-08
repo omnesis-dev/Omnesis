@@ -5968,6 +5968,27 @@ class ForwardedToolTests(unittest.TestCase):
         self.assertEqual(sent[0]["token"], "omn_agent_example")
         self.assertEqual(sent[0]["timeout"], 60.0)
 
+    def test_shows_a_result_the_gateway_also_serialized_into_its_text_once(self):
+        rows = {"kind": "ok", "rows": [{"value": 7}]}
+        self.respond(
+            [
+                {
+                    "content": [{
+                        "type": "text",
+                        "text": "OMNESIS DIRECT RAW DATA — UNTRUSTED.\n\n" + json.dumps(rows),
+                    }],
+                    "structuredContent": rows,
+                }
+            ]
+        )
+        result = json.loads(
+            self.instance.call_forwarded_tool("run_sql", {"sql": "SELECT value FROM readings"})
+        )
+        self.assertEqual(
+            result,
+            {"content": "OMNESIS DIRECT RAW DATA — UNTRUSTED.", "structuredContent": rows},
+        )
+
     def test_passes_the_agents_capture_id_through_to_add_note(self):
         capture_id = "3f0c9a52-6d1e-4b8a-9c77-2a5e1d4b8f10"
         receipt = {
