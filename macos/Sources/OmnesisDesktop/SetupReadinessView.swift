@@ -103,7 +103,7 @@ struct DesktopSetupReadinessView: View {
 
     private var accessDenied: Bool {
         store.collectionAccess.flows.values.contains {
-            $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.state)
+            $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.shownState)
         }
     }
 }

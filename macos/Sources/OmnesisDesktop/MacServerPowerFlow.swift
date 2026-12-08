@@ -22,6 +22,28 @@ final class DesktopMacServerPowerFlow {
         status == .ready
     }
 
+    /// How this Mac comes back after a restart, once a check has read it.
+    var restart: DesktopMacServerGuidance.RestartNote? {
+        DesktopMacServerGuidance.restart(for: observation)
+    }
+
+    /// A laptop that sleeps is a supported library: it pauses and devices catch up when it wakes.
+    /// Only a desktop Mac kept as the library needs the person when it sleeps or can't be checked,
+    /// or when it could start Omnesis after a restart but doesn't.
+    var needsPerson: Bool {
+        guard !laptop else { return false }
+        return [.sleepEnabled, .onBattery, .unavailable].contains(status) || restart?.needsPerson == true
+    }
+
+    /// Whether the last check has an answer that leaves nothing to do.
+    var satisfied: Bool {
+        switch status {
+        case .needed, .checking: false
+        case .ready: !needsPerson
+        case .sleepEnabled, .onBattery, .unavailable: laptop
+        }
+    }
+
     private var generation = UUID()
     private var pending: Task<DesktopMacServerPowerObservation, Never>?
     private var refreshAfterPending = false
@@ -58,7 +80,9 @@ final class DesktopMacServerPowerFlow {
             }
         }
         let current = generation
-        status = .checking
+        // A re-check keeps the last answer shown until the new one arrives; only a Mac with no
+        // current answer shows that it is checking.
+        if status == .needed { status = .checking }
         let probe = probe
         let work = Task { await probe() }
         pending = work
@@ -76,13 +100,14 @@ final class DesktopMacServerPowerFlow {
         guard !Task.isCancelled else { status = .needed
             return
         }
-        observation = result
-        switch result.status {
-        case .ready: status = .ready
-        case .sleepEnabled: status = .sleepEnabled
-        case .onBattery: status = .onBattery
-        case .unavailable: status = .unavailable
+        if observation != result { observation = result }
+        let next: Status = switch result.status {
+        case .ready: .ready
+        case .sleepEnabled: .sleepEnabled
+        case .onBattery: .onBattery
+        case .unavailable: .unavailable
         }
+        if status != next { status = next }
     }
 
     func invalidate() {

@@ -51,6 +51,8 @@ struct OmnesisDesktopApp: App {
 struct DesktopRootView: View {
     @Environment(DesktopStore.self) private var store
     @State private var columns = NavigationSplitViewVisibility.all
+    /// The person asked not to be reminded on every page that this Mac sleeps; Setup still says so.
+    @AppStorage(DesktopSetupRepair.powerReminderKey) private var powerReminderOff = false
     private var accessHealth: DesktopSourceHealthMonitor {
         store.collectionHealth
     }
@@ -94,12 +96,16 @@ struct DesktopRootView: View {
     /// shows the full checklist, so the strip stays off it.
     @ViewBuilder private var prerequisiteBanners: some View {
         if store.state.canOpenLibrary, store.destination != .setup {
-            if store.requiredSetupNeedsAction, !store.requiredSetupReady {
+            if store.requiredSetupNeedsAction, !store.requiredSetupReady,
+               !(powerReminderOff && DesktopSetupRepair.first(in: store) == .power) {
+                let power = DesktopSetupRepair.first(in: store) == .power
                 DesktopStatusStrip(
                     kind: .attention,
                     text: DesktopSetupRepair.attentionTitle(in: store),
                     actionTitle: "Open Setup",
-                    identifier: "required-setup"
+                    identifier: "required-setup",
+                    dismissTitle: power ? "Don’t Remind Me" : nil,
+                    dismiss: { powerReminderOff = true }
                 ) { store.destination = .setup }
             } else if let issue = accessIssues.first {
                 DesktopStatusStrip(

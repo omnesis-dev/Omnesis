@@ -14,6 +14,7 @@ import {
 import { assertDesktopProfileGeneration } from "./generation.js";
 import { DesktopRestoreFailure } from "./restore-errors.js";
 import { openDesktopPortal } from "./coordinator-portal.js";
+import { desktopSetupProgress } from "./setup-progress.js";
 import { startCommittedDesktopRestore } from "./restore-start.js";
 import { DesktopBackupRestoreService } from "./restore-service.js";
 import { handleDesktopRestore, isDesktopRestoreCommand } from "./coordinator-restore.js";
@@ -511,19 +512,28 @@ export class DesktopCoordinator {
         phase: "waiting",
         message: desktopLibraryNotFoundMessage,
       };
-    await this.deps.prepareInstall(this.profile, {
-      mode: input.mode,
-      totalMemoryBytes: this.deps.memoryBytes(),
-      signal: context.signal,
-    });
-    await this.deps.prepareRuntime(this.profile, context.signal);
-    await this.deps.backgroundHandoff(this.profile, context.signal);
-    await this.deps.startDaemon(this.profile, undefined, context.signal);
-    if (input.mode === "home") {
-      await this.waitForHome(context.signal);
-      return this.homeState(context.signal);
+    const progress = desktopSetupProgress(context, input.mode);
+    try {
+      progress.step("install");
+      await this.deps.prepareInstall(this.profile, {
+        mode: input.mode,
+        totalMemoryBytes: this.deps.memoryBytes(),
+        signal: context.signal,
+      });
+      progress.step("background");
+      await this.deps.prepareRuntime(this.profile, context.signal);
+      await this.deps.backgroundHandoff(this.profile, context.signal);
+      progress.step("start");
+      await this.deps.startDaemon(this.profile, undefined, context.signal);
+      if (input.mode === "home") {
+        await this.waitForHome(context.signal);
+        progress.step("search");
+        return await this.homeState(context.signal);
+      }
+      return await this.status(context.signal);
+    } finally {
+      progress.end();
     }
-    return this.status(context.signal);
   }
 
   /** A home library's state, after starting its search model's download if it still needs one. */

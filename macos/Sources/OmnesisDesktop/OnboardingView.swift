@@ -21,7 +21,7 @@ struct DesktopOnboardingView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                         header
-                        step.disabled(store.busy && store.accountProgress == nil && store.interaction == nil)
+                        step.disabled(store.busy && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
                         // Other work shows its progress in the button that started it.
                         if showsProgress { StartupProgress(step: store.startupStep) }
                     }
@@ -61,11 +61,12 @@ struct DesktopOnboardingView: View {
         }
     }
 
-    private enum Step { case account, question, recovery, startupRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
+    private enum Step { case account, question, settingUp, recovery, startupRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
 
     private var current: Step {
         if store.accountProgress != nil { return .account }
         if store.interaction != nil { return .question }
+        if store.setupProgress != nil { return .settingUp }
         if store.backgroundStartupBlock == .ownerMismatch || store.backgroundStartupBlock == .originRequired { return .recovery }
         if store.startupRepairRequired { return .startupRepair }
         // On the first screens the welcome stays readable and the failure sits above it.
@@ -89,6 +90,7 @@ struct DesktopOnboardingView: View {
             if progress.finished { return "You’re connected" }
             return progress.intent == .find ? "Sign in to find your library" : "Connect your Omnesis account"
         case .question: return RuntimeInteractionView.title(for: store.interaction)
+        case .settingUp: return store.setupProgress?.title ?? ""
         case .recovery: return "Omnesis is finishing an update"
         case .startupRepair: return "Let Omnesis open at login"
         case .failure: return "Something didn’t work"
@@ -114,6 +116,7 @@ struct DesktopOnboardingView: View {
         case .signIn: store.state.signup?.policy == "closed" ? nil
             : "Your account connects your devices. Your private library stays on the computer where you keep it."
         case .preparing: "Omnesis is getting search ready on this Mac."
+        case .settingUp: "Omnesis moves on by itself as each step finishes."
         case .recovery: "Your library is safe. Review the update to keep collecting."
         case .startupRepair: "Omnesis needs to open when you sign in so it can keep collecting."
         default: nil
@@ -124,6 +127,7 @@ struct DesktopOnboardingView: View {
         switch current {
         case .account: if let progress = store.accountProgress { DesktopAccountProgressView(progress: progress) }
         case .question: if let interaction = store.interaction { RuntimeInteractionView(interaction: interaction, inline: true) }
+        case .settingUp: if let progress = store.setupProgress { DesktopSetupProgressView(progress: progress) }
         case .recovery:
             Button("Review Update") { store.openSettings("updates") }.buttonStyle(DesktopButtonStyle(primary: true))
                 .controlSize(.large).accessibilityIdentifier("background-review-recovery")
@@ -147,7 +151,7 @@ struct DesktopOnboardingView: View {
     }
 
     private var showsProgress: Bool {
-        store.busy && store.launchingRuntime && ![.preparing, .account, .question, .startupRepair, .waiting, .verifying].contains(current)
+        store.busy && store.launchingRuntime && ![.preparing, .account, .question, .settingUp, .startupRepair, .waiting, .verifying].contains(current)
     }
 }
 

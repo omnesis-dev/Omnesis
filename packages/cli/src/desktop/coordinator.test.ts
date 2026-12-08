@@ -58,6 +58,8 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
   const prompts: Record<string, unknown>[] = [];
   const broker = new DesktopInteractionBroker(async ({ interaction }) => {
     prompts.push(interaction);
+    // Shown interactions are displayed, never answered.
+    if (interaction.kind === "setupProgress" || interaction.kind === "ended") return;
     const value =
       interaction.kind === "compareCode"
         ? "approve"
@@ -260,6 +262,38 @@ test("home preparation protects first, starts only owned runtime and waits for v
     expect.objectContaining({ start: true }),
   );
   expect(state.connection).toBeUndefined();
+});
+
+test("home preparation shows each setup stage as it starts and takes the progress down", async () => {
+  const f = fixture();
+  f.deps.startDaemon.mockImplementation(async () => {
+    f.calls.push("daemon");
+    expect(f.prompts.at(-1)).toMatchObject({ kind: "setupProgress", step: "start" });
+  });
+  await f.run("prepare", { mode: "home", name: "fictional-mac" });
+  const progress = f.prompts.filter((prompt) => prompt.kind === "setupProgress");
+  expect(progress.map((prompt) => prompt.step)).toEqual([
+    "install",
+    "background",
+    "start",
+    "search",
+  ]);
+  expect(new Set(progress.map((prompt) => prompt.id)).size).toBe(1);
+  expect(progress[0]).toMatchObject({
+    mode: "home",
+    steps: ["install", "background", "start", "search"],
+  });
+  expect(f.prompts.at(-1)).toEqual({ id: progress[0]!.id, kind: "ended" });
+});
+
+test("a joined Mac's preparation lists no search stage and ends its progress on failure", async () => {
+  const f = fixture("joined");
+  f.deps.startDaemon.mockRejectedValueOnce(new Error("fictional start failure"));
+  expect(await f.run("prepare", { mode: "joined" })).toMatchObject({ phase: "error" });
+  const progress = f.prompts.filter((prompt) => prompt.kind === "setupProgress");
+  expect(progress.map((prompt) => prompt.step)).toEqual(["install", "background", "start"]);
+  expect(progress[0]).toMatchObject({ mode: "joined", steps: ["install", "background", "start"] });
+  expect(f.prompts.at(-1)).toMatchObject({ kind: "ended" });
 });
 
 test("a disk too full for the search model finishes setup and says how to retry", async () => {

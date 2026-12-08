@@ -80,8 +80,10 @@ final class DesktopHomeServiceReadiness {
 
     /// Explicit foreground validation also detects a changed clock before the next timer tick.
     func refreshClock() {
-        storage = status(storageReceipt)
-        route = status(routeReceipt)
+        // Assign only changes: this runs every second, and an unchanged answer must not redraw pages.
+        let storage = status(storageReceipt), route = status(routeReceipt)
+        if self.storage != storage { self.storage = storage }
+        if self.route != route { self.route = route }
         if storage == .unavailable { storageReceipt?.invalidated = true }
         if route == .unavailable { routeReceipt?.invalidated = true }
     }

@@ -51,8 +51,9 @@ struct DesktopStartupPrerequisiteView: View {
                     detail: flow.error == nil ? "Omnesis needs to open when you sign in to keep collecting." :
                         "macOS didn’t turn it on. Try again, or turn it on in Login Items."
                 ) {
-                    Button("Turn On") { Task { await flow.enable() } }.buttonStyle(DesktopButtonStyle(primary: primary))
-                        .accessibilityIdentifier("startup-enable")
+                    DesktopActionButton(title: "Turn On", workingTitle: "Turning On…", primary: primary, showsFailure: false, identifier: "startup-enable") {
+                        await flow.enable()
+                    }
                 }
             case .approvalRequired:
                 DesktopChecklistRow(

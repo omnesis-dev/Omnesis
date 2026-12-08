@@ -82,7 +82,8 @@ final class DesktopPrerequisiteMonitor {
 
     private func replaceHealth(key: String?, api: DesktopAPI?, force: Bool = false) {
         guard let store else { return }
-        if force || lanes[.health]?.key != key { store.collectionHealth.invalidate() }
+        // Restarting on the same connection keeps its reports shown while the next one loads.
+        if lanes[.health]?.key != key { store.collectionHealth.invalidate() }
         let health = store.collectionHealth
         replace(.health, key: key, force: force) { [health, weak api, intervals] in
             guard let api else { return }

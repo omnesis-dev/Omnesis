@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import AppKit
 import DesktopCore
 import Omnesis
 import SwiftUI
@@ -14,7 +15,12 @@ struct DesktopApprovalsSection: View {
     @Binding var openedAnswer: PrivacyApprovalSummary?
     @Binding var openedConnection: AccessPendingRequest?
     @Binding var openedWatch: DesktopWatchDecision?
+    /// Whether the person turned Omnesis's notifications off, read when the section appears and again
+    /// whenever Omnesis comes to the front, as after a visit to System Settings.
+    var notificationsDenied: @MainActor () async -> Bool? = { await DesktopApprovalNotifications.shared.authorizationDenied() }
+    var activations: NotificationCenter = .default
     @State private var notificationsOff = false
+    @State private var activation = 0
 
     private var approvals: DesktopApprovalCenter {
         store.approvals
@@ -57,7 +63,8 @@ struct DesktopApprovalsSection: View {
                     }
                 }
             }
-            .task { notificationsOff = await DesktopApprovalNotifications.shared.authorizationDenied() == true }
+            .task(id: activation) { notificationsOff = await notificationsDenied() == true }
+            .onReceive(activations.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in activation += 1 }
         }
     }
 

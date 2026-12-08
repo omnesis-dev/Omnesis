@@ -49,8 +49,10 @@ final class DesktopAutomaticStartup {
         status == .enabled
     }
 
+    /// Reads the system setting again; an unchanged answer changes nothing on screen.
     func refresh() {
-        status = read()
+        let current = read()
+        if status != current { status = current }
     }
 
     func enable() async {
