@@ -48,7 +48,12 @@ export async function prepareRuntime({
   runtimeExec,
   build = true,
   analyticsReceipt,
+  tailscaleHelper = "required",
 }) {
+  if (tailscaleHelper !== "required" && tailscaleHelper !== "best-effort")
+    throw new Error(
+      `Tailscale helper policy must be "required" or "best-effort", not ${tailscaleHelper}`,
+    );
   if (process.platform !== "darwin" || process.arch !== architecture)
     throw new Error("Prepare the desktop runtime on macOS with the target architecture");
   if (process.versions.node !== NODE_RUNTIME.version)
@@ -140,7 +145,9 @@ export async function prepareRuntime({
     assertRuntimeDependencyLinks(target, dependencyPlan);
     // The gateway's own Tailscale device. The helper sits where the gateway looks for it in a
     // source tree, and stays idle until the owner turns the device on in the web portal. Its
-    // Go toolchain and module cache persist in the build cache between builds.
+    // Go toolchain and module cache persist in the build cache between builds. A release build
+    // requires it; a development or QA build without it says so and continues, and its library
+    // then offers no Tailscale device, as a gateway without the helper never does.
     if (cache) {
       const goCache = join(resolve(cache), "tailnet-helper-go");
       mkdirSync(goCache, { recursive: true });
@@ -157,6 +164,7 @@ export async function prepareRuntime({
         architecture === "x64" ? "amd64" : "arm64",
         "--out",
         join(target, helperProgram(false)),
+        ...(tailscaleHelper === "best-effort" ? ["--best-effort"] : []),
       ],
       { cwd: input, env, stdio: "inherit" },
     );
@@ -218,7 +226,7 @@ export async function prepareRuntime({
 if (import.meta.main) {
   const args = parseArguments(process.argv.slice(2), {
     values: ["out", "cache", "arch", "runtime-exec", "analytics-receipt", "analytics-cache"],
-    booleans: ["no-build"],
+    booleans: ["no-build", "tailscale-helper-best-effort"],
     required: ["out", "cache", "runtime-exec"],
   });
   await prepareRuntime({
@@ -229,5 +237,6 @@ if (import.meta.main) {
     runtimeExec: args.get("runtime-exec"),
     build: !args.has("no-build"),
     analyticsReceipt: args.get("analytics-receipt"),
+    tailscaleHelper: args.has("tailscale-helper-best-effort") ? "best-effort" : "required",
   });
 }

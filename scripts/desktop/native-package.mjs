@@ -494,6 +494,8 @@ export async function buildNativePackage(
     analyticsCache,
     "--runtime-exec",
     join(scratch, "macos/build/Build/Products/Release/OmnesisRuntimeExec"),
+    // An unsigned package build: a missing Tailscale helper is reported, not fatal.
+    "--tailscale-helper-best-effort",
   ]);
   observeNativePackageStage("runtime-prepare", "returned");
   observeNativePackageStage("runtime-smoke", "entered");
