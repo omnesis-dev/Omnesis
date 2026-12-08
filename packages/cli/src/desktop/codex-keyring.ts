@@ -5,6 +5,7 @@ import {
   codexKeyringAccount,
   codexPaths,
   CODEX_KEYRING_SERVICE,
+  ownedCodexHomes,
   spawnOwnedChildProcess,
 } from "@omnesis/core";
 import type { DesktopProfile } from "./environment.js";
@@ -48,16 +49,22 @@ export const runDesktopCodexKeyringCommand: Run = async (args) => {
   }
 };
 
-/** No global enumeration and no secret reads: delete exactly this profile's account. */
+/**
+ * No global enumeration and no secret reads: delete exactly the accounts of the
+ * Codex homes this profile's config directory owns — the current generation's,
+ * any earlier generation's and every pool member's.
+ */
 export async function purgeDesktopCodexKeyring(
   profile: DesktopProfile,
   execute: Run = runDesktopCodexKeyringCommand,
 ): Promise<void> {
   const accounts = [
-    ...new Set([
-      codexKeyringAccount(codexPaths(profile.configDir, profile.instance).home),
-      codexKeyringAccount(codexPaths(profile.configDir).home),
-    ]),
+    ...new Set(
+      [
+        codexPaths(profile.configDir, profile.instance).home,
+        ...ownedCodexHomes(profile.configDir),
+      ].map(codexKeyringAccount),
+    ),
   ];
   for (const account of accounts) {
     const selector = ["-a", account, "-s", CODEX_KEYRING_SERVICE];

@@ -52,6 +52,37 @@ describe("desktop Codex credential retirement", () => {
     expect(execute).toHaveBeenCalledTimes(4);
   });
 
+  test("also deletes an earlier generation's and every pool member's sign-in, never one outside the library", async () => {
+    const root = await mkdtemp(join(realpathSync(tmpdir()), "omnesis-codex-generations-"));
+    try {
+      const owned = desktopProfile(root);
+      const earlier = codexPaths(owned.configDir, "desktop-fedcba9876543210");
+      const current = codexPaths(owned.configDir, owned.instance);
+      const member = join(current.poolHomeBase, "0");
+      for (const path of [earlier.home, member]) await mkdir(path, { recursive: true });
+      const execute = vi
+        .fn()
+        .mockImplementation(async (args: readonly string[]) =>
+          args[0] === "delete-generic-password" ? 0 : 44,
+        );
+      await purgeDesktopCodexKeyring(owned, execute);
+      const deleted = execute.mock.calls
+        .filter(([args]) => args[0] === "delete-generic-password")
+        .map(([args]) => args[2]);
+      expect(deleted).toEqual(
+        expect.arrayContaining(
+          [current.home, codexPaths(owned.configDir).home, earlier.home, member].map(
+            codexKeyringAccount,
+          ),
+        ),
+      );
+      expect(deleted).not.toContain(codexKeyringAccount(join(realpathSync(tmpdir()), ".codex")));
+      expect(execute.mock.calls.every(([args]) => args.includes(CODEX_KEYRING_SERVICE))).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("an aliased owned home never selects or deletes the target installation's account", async () => {
     const root = await mkdtemp(join(realpathSync(tmpdir()), "omnesis-codex-alias-fixture-"));
     try {

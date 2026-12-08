@@ -1436,6 +1436,7 @@ export {
   CODEX_WORKSPACE_DIR,
   codexPaths,
   codexKeyringAccount,
+  ownedCodexHomes,
   CODEX_KEYRING_SERVICE,
   CODEX_RUNTIME_STORE_DIR,
 } from "./codex-paths.js";

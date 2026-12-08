@@ -16,9 +16,9 @@
  * diagnostic state directories; a new installation generation gets a new scope.
  */
 
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
 
 export const CODEX_KEYRING_SERVICE = "Codex Auth";
 
@@ -96,4 +96,47 @@ export function codexPaths(
     runtimeCurrent: join(configDir, CODEX_RUNTIME_STORE_DIR, "current.json"),
     runtimeUpdateLock: join(configDir, CODEX_RUNTIME_STORE_DIR, "update.lock"),
   };
+}
+
+const OWNED_HOME_LIMIT = 512;
+
+function childDirectories(parent: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(parent);
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+  const children: string[] = [];
+  for (const name of names.sort()) {
+    const path = join(parent, name);
+    // lstat: an alias is never followed out of the config directory.
+    if (lstatSync(path).isDirectory()) children.push(path);
+  }
+  return children;
+}
+
+/**
+ * Every Codex home an Omnesis config directory owns, whichever installation
+ * generation or pool made it: the root home, each generation's home directly
+ * under it, and every directory of the pool tree up to a pool member's home
+ * (`codex-home-pool/<generation>/<pool>/<n>`). Each can hold a Keychain sign-in
+ * under {@link codexKeyringAccount}; nothing outside the config directory is
+ * listed, so a Codex login the app did not create is never selected.
+ */
+export function ownedCodexHomes(configDir: string): string[] {
+  const homeBase = join(configDir, CODEX_HOME_DIR);
+  const homes = [
+    homeBase,
+    ...childDirectories(homeBase).filter((path) => /^desktop-[a-f0-9]{16}$/u.test(basename(path))),
+  ];
+  let level = [join(configDir, CODEX_POOL_HOME_DIR)];
+  for (let depth = 0; depth < 3 && level.length; depth += 1) {
+    level = level.flatMap(childDirectories);
+    homes.push(...level);
+    if (homes.length > OWNED_HOME_LIMIT)
+      throw new Error("The owned Codex homes exceed their bounded inspection limit");
+  }
+  return homes;
 }
