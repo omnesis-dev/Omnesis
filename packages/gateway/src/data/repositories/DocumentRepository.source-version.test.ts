@@ -192,7 +192,7 @@ describe("a re-read that finds the document unchanged", () => {
     expect(queued()).toEqual([before.a.id, before.b.id].sort());
   });
 
-  test("keeps the stored version and queues nothing while filter indexing is off", () => {
+  test("raises the version but queues nothing while filter indexing is off", () => {
     db.prepare("UPDATE source_filter_indexing SET active = 0").run();
     upsertWithCursor(db, page([note("a")], 1));
     const before = stored("a");
@@ -200,7 +200,7 @@ describe("a re-read that finds the document unchanged", () => {
 
     upsertWithCursor(db, page([note("a")], 2));
 
-    expect(stored("a")).toEqual(before);
+    expect(stored("a")).toEqual({ ...before, source_version: 2 });
     expect(queued()).toEqual([]);
   });
 

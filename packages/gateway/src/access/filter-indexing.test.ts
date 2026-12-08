@@ -127,6 +127,27 @@ describe("source filter indexing", () => {
   });
 });
 
+describe("an account removed while indexing was off", () => {
+  it("has its filter rows collected once indexing is on again", () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "sourceFilters", true);
+    reconcileSourceFilterIndexing(db);
+    addRecord("doc-1");
+    settleFilterValues(db);
+    expect(count("document_filter_slots")).toBeGreaterThan(0);
+
+    setLabFlag(db, "sourceFilters", false);
+    reconcileSourceFilterIndexing(db);
+    db.prepare("DELETE FROM documents WHERE source_id = ?").run(SOURCE);
+    setLabFlag(db, "sourceFilters", true);
+    reconcileSourceFilterIndexing(db);
+    settleFilterValues(db);
+
+    expect(count("document_filter_slots")).toBe(0);
+    expect(count("document_filter_value_sources")).toBe(0);
+  });
+});
+
 describe("the index copy's generation", () => {
   it("starts every source over when the corpus's generation moves, and only then", () => {
     const sources = () =>

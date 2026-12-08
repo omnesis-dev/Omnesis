@@ -79,7 +79,9 @@ export function startFilterIndexing(db: Db): void {
     `INSERT INTO source_filter_indexing (id, active, generation) VALUES (1, 1, 1)
      ON CONFLICT(id) DO UPDATE SET active = 1, generation = generation + 1`,
   ).run();
-  db.prepare("DELETE FROM document_filter_value_sources").run();
+  db.prepare(
+    "UPDATE document_filter_value_sources SET declaration = '', pending_after = NULL",
+  ).run();
 }
 
 export const LABEL_NOUN = { one: "label", many: "labels" };

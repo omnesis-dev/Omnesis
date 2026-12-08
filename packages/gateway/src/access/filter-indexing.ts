@@ -74,8 +74,11 @@ export function reconcileSourceFilterIndexing(db: Db): SourceFilterIndexingState
     if (wanted === current.active) return current;
     const next = { active: wanted, generation: current.generation + (wanted ? 1 : 0) };
     if (wanted) {
-      // Every account is cut again from its first record.
-      db.prepare("DELETE FROM document_filter_value_sources").run();
+      // Every account is cut again from its first record. Its state stays,
+      // so the pass still finds the rows of an account removed meanwhile.
+      db.prepare(
+        "UPDATE document_filter_value_sources SET declaration = '', pending_after = NULL",
+      ).run();
     }
     db.prepare(
       `INSERT INTO source_filter_indexing (id, active, generation) VALUES (1, ?, ?)

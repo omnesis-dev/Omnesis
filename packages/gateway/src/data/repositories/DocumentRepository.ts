@@ -566,10 +566,10 @@ export function upsertDocuments(
     const inventorySources = new Set<string>();
     // What this transaction stored, as its filter rows are cut from it.
     const filterRecords: FilterValueDocument[] = [];
-    // A re-read record keeps the version it was stored at unless filter
-    // indexing is on: only filters read it, and turning indexing on cuts
-    // every record again.
-    const stampVersions = sourceFilterIndexingActive(db);
+    // A re-read record always takes the page's higher version, so a full
+    // read is what it says whenever filters are turned on later; only the
+    // filter work that follows waits on filter indexing.
+    const filterIndexing = sourceFilterIndexingActive(db);
     for (const doc of docs) {
       if (documentTemporalProjection && doc.sourceId !== documentTemporalProjection.sourceId) {
         throw new Error(
@@ -643,7 +643,7 @@ export function upsertDocuments(
           continue;
         }
       }
-      if (stampVersions && stored === undefined && sourceVersion > 0) {
+      if (stored === undefined && sourceVersion > 0) {
         const stamped = stampVersionStmt.get(
           sourceVersion,
           doc.providerId,
@@ -652,7 +652,7 @@ export function upsertDocuments(
           streamId,
           sourceVersion,
         );
-        if (stamped) {
+        if (stamped && filterIndexing) {
           queueVersionChangeStmt.run(stamped.id);
           filterRecords.push({
             id: stamped.id,

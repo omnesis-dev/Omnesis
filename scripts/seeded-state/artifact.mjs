@@ -273,6 +273,7 @@ const SAFE_TABLES = new Set([
   "document_filter_terms",
   "document_filter_value_queue",
   "document_filter_value_sources",
+  "source_filter_indexing",
   "document_links",
   "document_people",
   "document_temporal_projection_sources",
@@ -285,6 +286,7 @@ const SAFE_TABLES = new Set([
   "index_filter_items",
   "index_filter_lists",
   "index_filter_sources",
+  "index_filter_generation",
   "index_meta",
   "index_totals",
   "index_versions",
@@ -493,12 +495,14 @@ const SAFE_ROW_FILTERS = new Map([
   ["document_filter_terms", "0"],
   ["document_filter_value_queue", "0"],
   ["document_filter_value_sources", "0"],
+  ["source_filter_indexing", "0"],
   // Rebuilt from the clone's own documents, lists and declarations.
   ["index_filter_documents", "0"],
   ["index_filter_item_members", "0"],
   ["index_filter_items", "0"],
   ["index_filter_lists", "0"],
   ["index_filter_sources", "0"],
+  ["index_filter_generation", "0"],
   // Doctor runs are transient observations about one installation's hosts.
   // Preserve the table shape without cloning host-local health details.
   ["device_doctor_runs", "0"],
