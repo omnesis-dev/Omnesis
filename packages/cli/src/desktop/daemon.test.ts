@@ -85,6 +85,7 @@ async function fixture(mode: "home" | "joined" = "home", options: { collect?: fa
     retired: vi.fn(async () => false),
     readRuntime: vi.fn(async () => ({ version: 1 as const, port: 18601 })),
     declareManaged: vi.fn(async () => {}),
+    declareJoinedManaged: vi.fn(async () => {}),
     request: vi.fn(async (_profile, path) =>
       path === "/health" ? { status: "ok" } : { account: { linked } },
     ),
@@ -308,6 +309,8 @@ test("joined collector crashes get increasing bounded retries and cancellation s
   const f = await fixture("joined");
   const run = f.run();
   await f.event("collector", "starting");
+  expect(f.deps.declareJoinedManaged).toHaveBeenCalledWith(f.profile);
+  expect(f.deps.declareManaged).not.toHaveBeenCalled();
   f.children[0]!.exit();
   await f.event("collector", "restarting");
   const first = await f.nextWait();

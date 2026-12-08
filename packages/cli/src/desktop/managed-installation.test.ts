@@ -10,6 +10,7 @@ import {
   DESKTOP_MANAGER,
   DESKTOP_MANAGER_ID,
   declareDesktopManagedDevices,
+  ensureDesktopJoinedManagedInstallation,
   ensureDesktopManagedInstallation,
 } from "./managed-installation.js";
 import type { DesktopProfile } from "./environment.js";
@@ -105,4 +106,22 @@ test("the gateway's start never discards devices the status pass declares at the
     expect(read.declaration.owns).toContainEqual({ kind: "device", id: devices.appDeviceId });
     expect(readdirSync(p.configDir)).toEqual([MANAGED_INSTALLATION_FILE]);
   }
+});
+
+test("a joined Mac declares only its runtime, and replaces a home library's declaration", async () => {
+  const p = profile();
+  await ensureDesktopManagedInstallation(p);
+  await ensureDesktopJoinedManagedInstallation(p);
+  expect(readManagedInstallation(p.configDir)).toEqual({
+    state: "declared",
+    declaration: {
+      version: 1,
+      managerId: DESKTOP_MANAGER_ID,
+      by: DESKTOP_MANAGER,
+      owns: [{ kind: "runtime" }],
+    },
+  });
+  const before = statSync(join(p.configDir, MANAGED_INSTALLATION_FILE)).mtimeMs;
+  await ensureDesktopJoinedManagedInstallation(p);
+  expect(statSync(join(p.configDir, MANAGED_INSTALLATION_FILE)).mtimeMs).toBe(before);
 });

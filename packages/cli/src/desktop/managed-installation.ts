@@ -135,6 +135,32 @@ export async function ensureDesktopManagedInstallation(profile: DesktopProfile):
 }
 
 /**
+ * What a Mac that joined another library's account owns: only the runtime. Its collector runs from
+ * the app's bundle like a home library's gateway, so it must see the same managed-runtime rules;
+ * the account link and the library's devices belong to the library it joined.
+ */
+export function desktopJoinedManagedInstallation(): ManagedInstallation {
+  return {
+    version: 1,
+    managerId: DESKTOP_MANAGER_ID,
+    by: DESKTOP_MANAGER,
+    owns: [{ kind: "runtime" }],
+  };
+}
+
+/** Before a joined Mac's collector starts: declares that the app owns its runtime. */
+export async function ensureDesktopJoinedManagedInstallation(
+  profile: DesktopProfile,
+): Promise<void> {
+  const next = desktopJoinedManagedInstallation();
+  await withDeclarationLock(profile, async () => {
+    const declared = await readDeclared(profile);
+    if (declared && JSON.stringify(declared) === JSON.stringify(next)) return;
+    await write(profile, next);
+  });
+}
+
+/**
  * Once the app knows its own device and this Mac's collector: names them, so the gateway keeps
  * both paired. Writes only when something changed; the gateway picks the file up without a
  * restart.
