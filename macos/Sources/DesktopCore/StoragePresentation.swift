@@ -8,6 +8,30 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
     public let policy: Policy
     public let cleanupJobs: [CleanupJob]
     public let retention: [Retention]
+    /// What each source's documents take, once the library has measured them.
+    public let logical: Logical?
+    /// What each source takes in the search index, once measured.
+    public let index: Index?
+
+    public struct Logical: Decodable, Sendable {
+        public let sources: [Source]
+        public struct Source: Decodable, Sendable {
+            public let sourceId: String
+            public let payloadBytes: Int64
+        }
+    }
+
+    public struct Index: Decodable, Sendable {
+        /// The keyword index's own pages, shared between sources by how much text each indexed.
+        public let lexicalBytes: Int64?
+        public let sources: [Source]
+        public struct Source: Decodable, Sendable {
+            public let sourceId: String
+            public let textBytes: Int64
+            public let embeddingBytes: Int64
+        }
+    }
+
     public struct Retention: Decodable, Sendable {
         public let sourceId: String
         public let maxAgeDays: Int?
@@ -17,6 +41,21 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
         public let state: String
         public let usageBytes: Int64?
         public let measuredAt: Double?
+        public let volumes: [Volume]?
+        public let policy: DiskPolicy?
+
+        public struct Volume: Decodable, Sendable {
+            public let totalBytes: Int64
+            public let availableBytes: Int64
+        }
+
+        /// The disk rule the library keeps whatever its own limit: never fill the disk past a
+        /// percentage, and always leave a minimum free.
+        public struct DiskPolicy: Decodable, Sendable {
+            public let maxDiskUsedPercent: Double
+            public let minFreeBytes: Int64
+        }
+
         public var message: String {
             switch state {
             case "blocked": "New information is paused to protect storage. Search remains available."
@@ -52,6 +91,31 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
             default: return "Cleanup failed. \(removed) removed before it stopped."
             }
         }
+    }
+
+    /// What each source takes on disk: its documents, their vectors, its indexed text, and its share
+    /// of the keyword index in proportion to that text. Nil until documents have been measured.
+    public func sourceBytes() -> [String: Int64]? {
+        guard let logical else { return nil }
+        var bytes: [String: Int64] = [:]
+        for source in logical.sources { bytes[source.sourceId, default: 0] += max(0, source.payloadBytes) }
+        guard let index else { return bytes }
+        let indexedText = index.sources.reduce(Int64(0)) { $0 + max(0, $1.textBytes) }
+        let shared = index.lexicalBytes.map { max(0, $0) } ?? 0
+        for source in index.sources {
+            let text = max(0, source.textBytes)
+            let share = indexedText > 0 ? Int64((Double(shared) * Double(text) / Double(indexedText)).rounded()) : 0
+            bytes[source.sourceId, default: 0] += max(0, source.embeddingBytes) + text + share
+        }
+        return bytes
+    }
+
+    /// The disk rule as one sentence, or nil before the library has reported it.
+    public var diskRule: String? {
+        guard let policy = pressure.policy, policy.maxDiskUsedPercent.isFinite, policy.minFreeBytes >= 0 else { return nil }
+        let percent = policy.maxDiskUsedPercent.formatted(.number.precision(.fractionLength(0 ... 1)))
+        let free = ByteCountFormatter.string(fromByteCount: policy.minFreeBytes, countStyle: .file)
+        return "Omnesis pauses collection before the disk is \(percent)% full or has less than \(free) free."
     }
 
     public static func quotaBytes(gibibytes value: String) -> Int64? {

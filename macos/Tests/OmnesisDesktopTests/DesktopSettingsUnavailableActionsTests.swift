@@ -108,4 +108,23 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
             }
         }
     }
+
+    func testStorageShowsTheDiskTheRuleItKeepsAndWhatEachSourceTakes() async throws {
+        let store = try store(phase: "ready")
+        store.sources = try Self.decode([DesktopSource].self, """
+        [{"id":"notes-1","type":"example-notes","accountId":"local","enabled":true,"deviceId":"device-1"}]
+        """)
+        let snapshot = try Self.decode(DesktopStorageSnapshot.self, """
+        {"pressure":{"state":"normal","usageBytes":5000000,"volumes":[{"id":"root","totalBytes":500000000000,"availableBytes":120000000000}],
+          "policy":{"maxDiskUsedPercent":95,"minFreeBytes":2147483648}},
+         "policy":{"maxBytes":null},"cleanupJobs":[],"retention":[],
+         "logical":{"sources":[{"sourceId":"notes-1","documents":4,"payloadBytes":3000000,"months":[]}]}}
+        """)
+        try await render(DesktopStorageView(snapshot: snapshot), store: store, name: "storage-measured") { view in
+            let free = ByteCountFormatter.string(fromByteCount: 120_000_000_000, countStyle: .file)
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("The disk has \(free) free", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("95% full", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains(ByteCountFormatter.string(fromByteCount: 3_000_000, countStyle: .file), in: view))
+        }
+    }
 }
