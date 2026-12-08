@@ -165,7 +165,7 @@ enum DesktopAIRolePresentation {
 
     /// Capabilities a person can set from the Mac, answers first, in the gateway's order otherwise.
     static func visible(_ overview: ModelsOverview) -> [CapabilityMeta] {
-        let shown = overview.capabilities.filter { !$0.experimental && $0.configurableOnDevice }
+        let shown = overview.capabilities.filter(\.configurableOnDevice)
         return shown.filter { $0.role == "agent" } + shown.filter { $0.role != "agent" }
     }
 }
