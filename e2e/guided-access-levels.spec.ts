@@ -1183,7 +1183,7 @@ for (const theme of ["dark", "light"])
         .filter({ has: page.getByText("owner@example.com", { exact: true }) })
         .getByRole("button", { name: "View Gmail content", exact: true })
         .click();
-      await expect(modal().getByText(/turned on in Omnesis Lab/)).toBeVisible();
+      await expect(modal().getByText(/turned off in Omnesis Lab/)).toBeVisible();
       await shot("supplement-12-read-only");
       await page.keyboard.press("Escape");
       filtersEnabled = true;
