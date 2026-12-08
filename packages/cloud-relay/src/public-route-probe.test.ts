@@ -2,7 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, test, vi } from "vitest";
-import { PublicRouteProbe } from "./public-route-probe.js";
+import {
+  PUBLIC_ROUTE_READY_REFRESH_MS,
+  PUBLIC_ROUTE_REFRESH_MS,
+  PublicRouteProbe,
+  publicRouteProbeDelay,
+} from "./public-route-probe.js";
 const signal = () => new AbortController().signal;
 function fixture() {
   let wall = 1000,
@@ -175,4 +180,14 @@ test("a superseded queued route never probes or publishes after an older physica
   expect(currentProbe).toHaveBeenCalledOnce();
   expect(f.probe.snapshot(current)).toEqual({ checkedAt: 1000, validUntil: 91000 });
   await f.probe.join();
+});
+
+test("an unanswered route is probed fast for a few minutes, then backs off to the ready cadence", () => {
+  expect(publicRouteProbeDelay(true, 0)).toBe(PUBLIC_ROUTE_READY_REFRESH_MS);
+  expect(publicRouteProbeDelay(false, 1)).toBe(PUBLIC_ROUTE_REFRESH_MS);
+  expect(publicRouteProbeDelay(false, 10)).toBe(PUBLIC_ROUTE_REFRESH_MS);
+  expect(publicRouteProbeDelay(false, 11)).toBe(2 * PUBLIC_ROUTE_REFRESH_MS);
+  expect(publicRouteProbeDelay(false, 12)).toBe(4 * PUBLIC_ROUTE_REFRESH_MS);
+  expect(publicRouteProbeDelay(false, 20)).toBe(PUBLIC_ROUTE_READY_REFRESH_MS);
+  expect(publicRouteProbeDelay(false, 10_000)).toBe(PUBLIC_ROUTE_READY_REFRESH_MS);
 });
