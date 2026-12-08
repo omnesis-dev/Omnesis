@@ -4,212 +4,101 @@
 import DesktopCore
 import Omnesis
 import SwiftUI
-import UserNotifications
-
-/// Everything waiting for the owner's answer: answers an assistant may not receive until approved,
-/// assistants asking to connect and devices asking to join. The store hands it each new connection
-/// through `follow(_:)`; while the app runs (menu-bar item included, with or without a window) it
-/// polls that connection itself, so the sidebar badge and notifications stay current.
-@MainActor @Observable
-final class DesktopApprovalCenter {
-    private(set) var answers: [PrivacyApprovalSummary] = []
-    private(set) var connections: [AccessPendingRequest] = []
-    private(set) var deviceRequests: [GatewayPairingApprovalRequest] = []
-    private(set) var working: Set<String> = []
-    var failure: String?
-
-    /// Whether following a connection also polls it. Stores that do not start the runtime leave it off.
-    var pollsAutomatically = false
-    /// Posts a notification for a newly waiting item; the text never carries what was asked.
-    var notify: @MainActor (String) -> Void = DesktopApprovalCenter.postNotification
-    private var seen: Set<String> = []
-    /// The kinds of item ("answer", "connection", "device") whose first list has arrived; what that
-    /// first list holds was already waiting, so it is never announced.
-    private var baselined: Set<String> = []
-    private var context: DesktopAPIContext?
-    private var watchTask: Task<Void, Never>?
-
-    /// Forgets everything learned through the previous connection and, when polling, keeps the list
-    /// current through `context` until the next one: every few seconds while something waits,
-    /// every half minute otherwise.
-    func follow(_ context: DesktopAPIContext?) {
-        watchTask?.cancel()
-        watchTask = nil
-        reset()
-        self.context = context
-        guard pollsAutomatically, let context else { return }
-        watchTask = Task { [weak self] in
-            while !Task.isCancelled, context.isCurrent {
-                guard let self else { return }
-                await self.refresh(context: context)
-                do { try await Task.sleep(for: .seconds(self.count > 0 ? 5 : 30)) } catch { return }
-            }
-        }
-    }
-
-    private func reset() {
-        answers = []
-        connections = []
-        deviceRequests = []
-        working = []
-        seen = []
-        baselined = []
-        failure = nil
-    }
-
-    /// Shows these lists as current, as a refresh would. A nil list was not read and keeps what is
-    /// shown. Expired items are left out, and an item is announced only when it appears after the
-    /// first list of its kind.
-    func apply(
-        answers: [PrivacyApprovalSummary]? = nil,
-        connections: [AccessPendingRequest]? = nil,
-        deviceRequests: [GatewayPairingApprovalRequest]? = nil,
-        now: Date = Date()
-    ) {
-        let millis = Int64(now.timeIntervalSince1970 * 1000)
-        if let answers { self.answers = answers.filter { $0.status == .pending && $0.expiresAt > millis } }
-        if let connections { self.connections = connections.filter { $0.expiresAt > millis } }
-        if let deviceRequests {
-            self.deviceRequests = deviceRequests.filter { $0.status == "pending" && $0.expiresAt > Double(millis) }
-        }
-        let supplied = Set([answers.map { _ in "answer" }, connections.map { _ in "connection" },
-                            deviceRequests.map { _ in "device" }].compactMap { $0 })
-        announceNewItems(quietKinds: supplied.subtracting(baselined))
-        baselined.formUnion(supplied)
-    }
-
-    var count: Int {
-        answers.count + connections.count + deviceRequests.count
-    }
-
-    func refresh(context: DesktopAPIContext) async {
-        async let answerPage: PrivacyApprovalPage? = try? await context.perform { api in
-            try await Self.privacy(api).listApprovals(status: "pending", limit: 50)
-        }
-        async let overview: DesktopAccessEnvelope? = try? await context.request("GET", "admin/access")
-        async let devicePage: GatewayPairingApprovals? = try? await context.perform { try await $0.admin.pairingApprovals() }
-        let (page, access, devices) = await (answerPage, overview, devicePage)
-        guard !Task.isCancelled, context.isCurrent, self.context === context || self.context == nil else { return }
-        apply(answers: page?.approvals, connections: access.map { $0.overview.pendingRequests ?? [] }, deviceRequests: devices?.items)
-    }
-
-    private func announceNewItems(quietKinds: Set<String>) {
-        let current = Set(answers.map { "answer:\($0.id)" } + connections.map { "connection:\($0.id)" }
-            + deviceRequests.map { "device:\($0.id)" })
-        let fresh = current.subtracting(seen).filter { id in !quietKinds.contains { id.hasPrefix("\($0):") } }
-        if !fresh.isEmpty {
-            let message = if fresh.count > 1 { "\(fresh.count) things are waiting for your approval." }
-            else if let id = fresh.first, id.hasPrefix("device:") { "A device is asking to use your library." }
-            else if let id = fresh.first, id.hasPrefix("connection:") { "An assistant is asking to connect to your library." }
-            else { "An assistant is waiting for your approval to receive an answer." }
-            notify(message)
-        }
-        seen.formUnion(current)
-    }
-
-    func decideAnswer(_ id: String, approve: Bool, context: DesktopAPIContext) async -> Bool {
-        working.insert(id)
-        defer { working.remove(id) }
-        do {
-            try await context.perform { api in
-                if approve { _ = try await Self.privacy(api).approve(id: id) } else { _ = try await Self.privacy(api).deny(id: id) }
-            }
-            failure = nil
-            answers.removeAll { $0.id == id }
-            await refresh(context: context)
-            return true
-        } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return false }
-            failure = DesktopPlainFailure.message(error, fallback: approve
-                ? "This answer could not be approved. It may have expired."
-                : "This answer could not be declined. Try again.")
-            await refresh(context: context)
-            return false
-        }
-    }
-
-    /// Answers a device's request to join. Returns the library's secure page when the owner's
-    /// passkey is needed first.
-    func decideDevice(_ request: GatewayPairingApprovalRequest, approve: Bool, context: DesktopAPIContext) async -> URL? {
-        working.insert(request.requestId)
-        defer { working.remove(request.requestId) }
-        do {
-            try await context.perform { try await $0.admin.decidePairingApproval(requestId: request.requestId, approve: approve) }
-            failure = nil
-            deviceRequests.removeAll { $0.requestId == request.requestId }
-            await refresh(context: context)
-            return nil
-        } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return nil }
-            if StepUpRefusal(error) == .required {
-                await refresh(context: context)
-                return context.api.admin.approvalPage(requestId: request.requestId)
-            }
-            failure = DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. It may have expired.")
-            await refresh(context: context)
-            return nil
-        }
-    }
-
-    static func privacy(_ api: DesktopAPI) -> PrivacyClient {
-        PrivacyClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-    }
-
-    static func postNotification(_ message: String) {
-        // Notifications belong to the installed app; tests and unbundled runs have no notification centre.
-        guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else { return }
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            guard granted else { return }
-            let content = UNMutableNotificationContent()
-            content.title = "Omnesis"
-            content.body = message
-            content.sound = .default
-            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
-        }
-    }
-}
 
 // MARK: - Waiting for you
 
-/// The "Waiting for you" section the Assistants page opens with.
+/// The "Waiting for you" section the Assistants page opens with: answers, assistants asking to
+/// connect, and watches asked for or asked to change. Devices wait on the Devices page.
 struct DesktopApprovalsSection: View {
     @Environment(DesktopStore.self) private var store
     @Binding var openedAnswer: PrivacyApprovalSummary?
     @Binding var openedConnection: AccessPendingRequest?
+    @Binding var openedWatch: DesktopWatchDecision?
+    @State private var notificationsOff = false
 
     private var approvals: DesktopApprovalCenter {
         store.approvals
     }
 
+    private enum Row: Identifiable {
+        case connection(AccessPendingRequest), answer(PrivacyApprovalSummary), watch(DesktopWatchDecision)
+        var id: String {
+            switch self {
+            case .connection(let request): "connection:\(request.id)"
+            case .answer(let approval): "answer:\(approval.id)"
+            case .watch(let decision): decision.id
+            }
+        }
+    }
+
+    private var rows: [Row] {
+        approvals.connections.map(Row.connection) + approvals.answers.map(Row.answer)
+            + approvals.watchRequests.map { .watch(.request($0)) } + approvals.watchChanges.map { .watch(.change($0)) }
+    }
+
     var body: some View {
-        if approvals.count > 0 {
+        if approvals.assistantCount > 0 || approvals.failure != nil {
             DesktopSection(title: "Waiting for you") {
                 if let failure = approvals.failure { DesktopInlineFailure(message: failure) }
-                DesktopRowGroup {
-                    ForEach(Array(approvals.answers.enumerated()), id: \.element.id) { index, approval in
-                        if index > 0 { DesktopRowSeparator() }
-                        DesktopListRow(
-                            title: "\(Self.assistantName(approval.externalAgent)) wants an answer",
-                            detail: "Asked \(DesktopFriendlyDate.relative(Date(timeIntervalSince1970: Double(approval.createdAt) / 1000)) ?? "just now") · " +
-                                Self.expiry(approval.expiresAt),
-                            art: DesktopAssistantBrand.art(for: approval.externalAgent),
-                            status: (.attention, "Needs you"),
-                            action: { openedAnswer = approval }
-                        ).accessibilityIdentifier("approval-answer-\(approval.id)")
-                    }
-                    ForEach(Array(approvals.connections.enumerated()), id: \.element.id) { index, request in
-                        if index > 0 || !approvals.answers.isEmpty { DesktopRowSeparator() }
-                        DesktopListRow(
-                            title: "\(request.clientName) wants to connect",
-                            detail: Self.expiry(request.expiresAt),
-                            art: DesktopAssistantBrand.art(for: request.clientName),
-                            status: (.attention, "Needs you"),
-                            action: { openedConnection = request }
-                        ).accessibilityIdentifier("approval-connection-\(request.id)")
+                if notificationsOff, approvals.assistantCount > 0 {
+                    DesktopStatusStrip(
+                        kind: .attention,
+                        text: "Notifications are off for Omnesis, so requests only show here.",
+                        actionTitle: "Turn On…",
+                        identifier: "approval-notifications-off"
+                    ) { DesktopApprovalNotifications.openSystemSettings() }
+                }
+                if !rows.isEmpty {
+                    DesktopRowGroup {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                            if index > 0 { DesktopRowSeparator() }
+                            self.row(row)
+                        }
                     }
                 }
-                ForEach(approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
+            }
+            .task { notificationsOff = await DesktopApprovalNotifications.shared.authorizationDenied() == true }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ row: Row) -> some View {
+        switch row {
+        case .connection(let request):
+            DesktopListRow(
+                title: "\(request.clientName) wants to connect",
+                detail: Self.expiry(request.expiresAt),
+                art: DesktopAssistantBrand.art(for: request.clientName),
+                status: (.attention, "Needs you"),
+                action: { openedConnection = request }
+            ).accessibilityIdentifier("approval-connection-\(request.id)")
+        case .answer(let approval):
+            DesktopListRow(
+                title: "\(Self.assistantName(approval.externalAgent)) wants an answer",
+                detail: "Asked \(DesktopFriendlyDate.relative(Date(timeIntervalSince1970: Double(approval.createdAt) / 1000)) ?? "just now") · " +
+                    Self.expiry(approval.expiresAt),
+                art: DesktopAssistantBrand.art(for: approval.externalAgent),
+                status: (.attention, "Needs you"),
+                action: { openedAnswer = approval }
+            ).accessibilityIdentifier("approval-answer-\(approval.id)")
+        case .watch(let decision):
+            switch decision {
+            case .request(let request):
+                DesktopListRow(
+                    title: "\(Self.assistantName(request.integration)) wants a watch",
+                    detail: request.interpretedCondition.summary + " · " + Self.expiry(request.expiresAt),
+                    art: DesktopAssistantBrand.art(for: request.integration),
+                    status: (.attention, "Needs you"),
+                    action: { openedWatch = decision }
+                ).accessibilityIdentifier("approval-watch-request-\(request.id)")
+            case .change(let change):
+                DesktopListRow(
+                    title: "Change “\(change.name)”?",
+                    detail: "Its assistant asked to change what it does when it fires",
+                    art: DesktopIdentityArt(symbol: "eye"),
+                    status: (.attention, "Needs you"),
+                    action: { openedWatch = decision }
+                ).accessibilityIdentifier("approval-watch-change-\(change.watchId)")
             }
         }
     }
@@ -325,5 +214,101 @@ struct DesktopHeldAnswerView: View {
         store.apiContext?.run { scope in
             if await store.approvals.decideAnswer(approval.id, approve: approve, context: scope) { dismiss() }
         }
+    }
+}
+
+// MARK: - Opening a waiting item
+
+/// Opens the item a notification, the strip or an arrival asked for, once the page that decides it
+/// is on screen and the item's list has been read.
+struct DesktopApprovalOpening: ViewModifier {
+    @Environment(DesktopStore.self) private var store
+    let kinds: Set<DesktopApprovalKind>
+    let open: (DesktopApprovalTarget) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.approvals.opening, initial: true) { take() }
+            .onChange(of: store.approvals.revision) { take() }
+    }
+
+    private func take() {
+        if let target = store.approvals.takeOpening(kinds) { open(target) }
+    }
+}
+
+extension View {
+    func desktopOpensApprovals(_ kinds: Set<DesktopApprovalKind>, open: @escaping (DesktopApprovalTarget) -> Void) -> some View {
+        modifier(DesktopApprovalOpening(kinds: kinds, open: open))
+    }
+}
+
+// MARK: - The strip on every page
+
+/// One calm line above every page while something waits for the owner somewhere else in the app,
+/// so a request that arrives while Omnesis is open shows at once, not only as a badge. The page
+/// that lists those items shows them itself, so the strip leaves them out there.
+struct DesktopApprovalStrip: View {
+    @Environment(DesktopStore.self) private var store
+
+    private var elsewhere: [DesktopApprovalTarget] {
+        store.approvals.waiting.filter { $0.kind.destination != store.destination }
+    }
+
+    var body: some View {
+        Group {
+            if let first = elsewhere.first {
+                DesktopStatusStrip(
+                    kind: .attention,
+                    text: elsewhere.count == 1 ? first.kind.notice : "\(elsewhere.count) requests are waiting for your approval.",
+                    actionTitle: "Review",
+                    identifier: "approval-strip"
+                ) { store.approvals.open(first) }
+            }
+        }
+        // The library is open in front of the person: the moment to ask whether Omnesis may notify.
+        .task { if store.approvals.pollsAutomatically { DesktopApprovalNotifications.shared.requestAuthorizationIfNeeded() } }
+    }
+}
+
+// MARK: - Devices waiting
+
+/// The devices waiting to join, at the top of the Devices page: sign-ins through the Omnesis
+/// account and computers on the owner's Tailscale network.
+struct DesktopWaitingDevices: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        if store.approvals.deviceCount > 0, let failure = store.approvals.failure { DesktopInlineFailure(message: failure) }
+        ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
+        ForEach(store.approvals.joinRequests) { request in DesktopTailscaleJoinCard(request: request) }
+    }
+}
+
+/// A computer on the owner's Tailscale network asking to join as a collector.
+struct DesktopTailscaleJoinCard: View {
+    @Environment(DesktopStore.self) private var store
+    let request: DesktopTailscaleJoinRequest
+
+    private var machine: String {
+        request.os.map { "\(request.machine) (\($0))" } ?? request.machine
+    }
+
+    var body: some View {
+        DesktopStatusCard(
+            kind: .attention,
+            title: "\(request.name) wants to collect for your library",
+            message: "\(machine) asks through Tailscale as \(request.login). Approve only if you are setting it up now.",
+            icon: AnyView(DesktopIdentityIcon(art: DesktopIdentityArt(symbol: "desktopcomputer"), size: 26))
+        ) {
+            Button("Deny") { decide(false) }.buttonStyle(DesktopButtonStyle())
+            Button("Approve") { decide(true) }.buttonStyle(DesktopButtonStyle(primary: true))
+        }
+        .disabled(store.approvals.working.contains(request.id))
+        .accessibilityIdentifier("tailscale-join-\(request.id)")
+    }
+
+    private func decide(_ approve: Bool) {
+        store.apiContext?.run { scope in await store.approvals.decideJoin(request, approve: approve, context: scope) }
     }
 }

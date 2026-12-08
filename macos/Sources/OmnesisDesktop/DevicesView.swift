@@ -223,9 +223,7 @@ struct DesktopDevicesView: View {
             Button { adding = true } label: { Label("Connect a device", systemImage: "plus") }
                 .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("devices-connect")
         } content: {
-            ForEach(store.approvals.deviceRequests) { request in
-                DesktopDeviceJoinCard(request: request)
-            }
+            DesktopWaitingDevices()
             if let failure = model.actionFailure { DesktopInlineFailure(message: failure) }
             if let failure = model.failure {
                 DesktopInlineFailure(message: failure)
@@ -293,6 +291,8 @@ struct DesktopDevicesView: View {
         }
         .onChange(of: scenePhase) { if scenePhase == .active { context?.run { scope in await model.load(context: scope) } } }
         .onChange(of: adding) { if !adding { context?.run { scope in await model.load(context: scope) } } }
+        // A device's request opened from a notification or the strip: its card is the page's first thing.
+        .desktopOpensApprovals([.device, .tailscaleJoin]) { _ in }
     }
 
     private func row(_ device: DesktopDeviceRow) -> some View {
