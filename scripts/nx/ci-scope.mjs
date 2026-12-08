@@ -154,7 +154,7 @@ export function pathLanes(files) {
       files.some(isDesktopNativeContract) ||
       any(
         files,
-        /^(?:macos\/|ios\/Package\.swift$|ios\/Sources\/Omnesis\/|packages\/cli\/src\/desktop\/|packages\/cli\/src\/commands\/desktop\.ts$|packages\/core\/src\/(?:secret-store|secret-file|models\/)|scripts\/(?:desktop\/|macos-)|\.github\/workflows\/macos-desktop\.yml$)/,
+        /^(?:macos\/|ios\/Package\.swift$|ios\/Sources\/Omnesis\/|packages\/cli\/src\/desktop\/|packages\/cli\/src\/commands\/desktop\.ts$|packages\/core\/src\/(?:secret-store|secret-file|models\/)|scripts\/(?:desktop\/|macos-|tailnet-helper\/)|\.github\/workflows\/macos-desktop\.yml$)/,
       ),
     apple: any(files, appleOnly),
     swift_lint: any(files, appleOnly),

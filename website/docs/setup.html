@@ -1029,9 +1029,11 @@ omnesis.example.com {
         <h2 id="mac-nearby">A Mac joined to your library</h2>
         <p>
           The Mac app can join a gateway installed from source on Linux or a gateway hosted by
-          another Mac. Connect the gateway to your Omnesis account, choose that library in the app,
-          and approve the Mac's separate library and collection access when requested. Other
-          collectors can keep using the same gateway.
+          another Mac. The app finds libraries through your Omnesis account, so the gateway must be
+          linked to that account, use encrypted storage, and support the app's connection protocol;
+          an unlinked gateway is not offered just because it is on the same network. Choose that
+          library in the app, and approve the Mac's separate library and collection access when
+          requested. Other collectors can keep using the same gateway.
         </p>
         <p>
           On the same network, the app uses Bonjour to find addresses for the library you already
@@ -1054,13 +1056,10 @@ omnesis.example.com {
           saves its own token to <code>~/.config/omnesis/collector-token</code>.
         </p>
         <p>
-          A gateway installed from source on Linux and the Mac app can use the same library. The Mac
-          app finds existing libraries through your Omnesis account; the gateway must be linked to
-          that account, use encrypted storage, and support the app's connection protocol. An
-          unlinked gateway is not offered by the app's account picker just because it is on the same
-          network. A Linux collector can also pair with a library hosted by the Mac app using the
-          ordinary collector setup below. Each collector connects directly to the gateway, rather
-          than through another collector.
+          The Mac app can join a gateway on another machine; see
+          <a href="#mac-nearby">A Mac joined to your library</a>. A Linux collector can also pair
+          with a library hosted by the Mac app using the ordinary collector setup below. Each
+          collector connects directly to the gateway, rather than through another collector.
         </p>
         <p>
           A collector on a second machine, such as a Mac that has your Apple Notes while the gateway

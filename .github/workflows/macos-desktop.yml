@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: macos-desktop-${{ github.event.pull_request.number || github.ref }}
+  group: macos-desktop-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}-{2}', github.event_name, github.ref, inputs.target_sha || github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   native-desktop:

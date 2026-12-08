@@ -13,6 +13,7 @@ import {
   readdir,
   realpath,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -23,6 +24,7 @@ import { distribute } from "./distribute.mjs";
 import { NODE_RUNTIME } from "./node-runtime.mjs";
 import { desktopArtifactName, writeDesktopArtifact } from "../release/desktop-artifacts.mjs";
 import { parseArguments } from "./arguments.mjs";
+import { helperProgram } from "../tailnet-helper/outputs.mjs";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const signingKeys = [
@@ -176,7 +178,18 @@ export async function buildDesktopRelease({
     "--runtime",
     join(app, "Contents/Resources/runtime"),
   ]);
+  await assertReleaseHasTailscaleHelper(join(app, "Contents/Resources/runtime"));
   return app;
+}
+/** A release app ships the gateway's Tailscale helper; only development and QA builds may lack it. */
+export async function assertReleaseHasTailscaleHelper(runtime) {
+  const manifest = JSON.parse(await readFile(join(runtime, "desktop-runtime.json"), "utf8"));
+  const present = await stat(join(runtime, helperProgram(false))).then(
+    (entry) => entry.isFile(),
+    () => false,
+  );
+  if (manifest.tailscaleHelper !== "present" || !present)
+    throw new Error("Desktop release app is missing the Tailscale helper");
 }
 /** Fixed signing tools use an attempt-owned Keychain; no user search-list/default changes. */
 export async function signDesktopRelease({
@@ -208,16 +221,23 @@ export async function signDesktopRelease({
     password = randomBytes(32).toString("hex"),
     profile = `desktop-${randomUUID()}`;
   let created = false;
-  const invoke = (command, args) => {
+  // Keychain and credential steps run with their output captured, because a signing tool may echo
+  // its arguments. Packaging steps ask to inherit output, so codesign, notarytool and stapler show
+  // the submission id and Apple's verdict in the job log.
+  const invoke = (command, args, options = {}) => {
     try {
       return run(command, args, {
         env: releaseToolEnvironment(environment),
         encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio:
+          options.stdio === "inherit"
+            ? ["ignore", "inherit", "inherit"]
+            : ["ignore", "pipe", "pipe"],
         maxBuffer: 16 * 1024 * 1024,
       });
     } catch {
-      throw new Error("Desktop signing or qualification tool refused the release");
+      const step = [command.split("/").at(-1), ...args.slice(0, command.endsWith("xcrun") ? 2 : 1)];
+      throw new Error(`Desktop signing step "${step.join(" ")}" failed`);
     }
   };
   try {
@@ -369,9 +389,10 @@ if (import.meta.main) {
         build: options.get("build"),
       });
     else throw new Error("Invalid desktop release mode or missing fixed arguments");
-  } catch {
+  } catch (error) {
+    // Every message this script raises is free of credentials; tool failures name only their step.
     process.stderr.write(
-      "Desktop release build, signing or cleanup refused. No release artifact is qualified.\n",
+      `Desktop release build, signing or cleanup refused: ${error instanceof Error ? error.message : "unknown error"}. No release artifact is qualified.\n`,
     );
     process.exitCode = 1;
   }

@@ -195,9 +195,19 @@ jobs:
           OMNESIS_DESKTOP_NOTARY_ISSUER_ID: ${{ vars.OMNESIS_DESKTOP_NOTARY_ISSUER_ID }}
         run: node scripts/desktop/release-build.mjs --mode preflight
       - name: Install production build tools
+        # XcodeGen generates the project that is signed and notarized, so the release takes one
+        # pinned version and verifies its archive rather than whatever Homebrew serves that day.
+        env:
+          XCODEGEN_VERSION: 2.48.0
+          XCODEGEN_SHA256: 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892
         run: |
           scripts/ci/npm-ci.sh
-          brew install xcodegen
+          archive="$RUNNER_TEMP/xcodegen.zip"
+          curl --fail --silent --show-error --location --proto '=https' --output "$archive" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  ${archive}" | shasum -a 256 --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Assemble and qualify the complete unsigned Release app
         id: build
         env:

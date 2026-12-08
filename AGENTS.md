@@ -68,7 +68,7 @@ When you change user-visible behavior — defaults, CLI commands, source semanti
 | `website/docs/search.html`           | search pipeline and syntax, CLI query commands, delete, SQL analytics                                                                                    |
 | `website/docs/agent.html`            | built-in agent, memory, conversations, model assignment, standing instructions                                                                           |
 | `website/docs/connect.html`          | external agents: access levels, privacy policy, audit, answer API, bring-your-own-agent (MCP), OpenClaw and Hermes                                       |
-| `website/docs/apps.html`             | getting the apps, mobile-app usage, phone-only sources                                                                                                   |
+| `website/docs/apps.html`             | getting the apps, Mac and mobile-app usage, phone-only sources                                                                                           |
 | `website/docs/notifications.html`    | what sends a notification, private delivery, direct APNs/FCM setup, push status and repair                                                               |
 | `website/docs/operating.html`        | services, monitoring (status/doctor/logs), config, models, troubleshooting, CLI at a glance                                                              |
 | `website/docs/security.html`         | encryption at rest & keyring, security posture, hardened gateway, TLS lifecycle                                                                          |

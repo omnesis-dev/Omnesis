@@ -6,10 +6,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { helperProgram } from "../tailnet-helper/outputs.mjs";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   assertDesktopReleaseContext,
+  assertReleaseHasTailscaleHelper,
   cleanupDesktopSigning,
   buildDesktopRelease,
   desktopSigningInputs,
@@ -197,6 +199,10 @@ test("native build preserves the exact Release shell → runtime qualifier → a
   });
   const assemble = vi.fn(async (options) => {
     events.push(["assemble", options]);
+    const runtime = join(options.output, "Contents/Resources/runtime");
+    await mkdir(join(runtime, dirname(helperProgram(false))), { recursive: true });
+    await writeFile(join(runtime, helperProgram(false)), "helper");
+    await writeFile(join(runtime, "desktop-runtime.json"), '{"tailscaleHelper":"present"}');
   });
   await buildDesktopRelease({
     output,
@@ -381,4 +387,19 @@ test("main workflow can dispatch an older headless tag without any new desktop s
     }
     expect(String(refused?.stderr)).toContain("ERR_MODULE_NOT_FOUND");
   }
+});
+
+test("a release app without the Tailscale helper is refused", async () => {
+  const runtime = await scratch();
+  await writeFile(join(runtime, "desktop-runtime.json"), '{"tailscaleHelper":"absent"}');
+  await expect(assertReleaseHasTailscaleHelper(runtime)).rejects.toThrow(
+    /missing the Tailscale helper/,
+  );
+  await writeFile(join(runtime, "desktop-runtime.json"), '{"tailscaleHelper":"present"}');
+  await expect(assertReleaseHasTailscaleHelper(runtime)).rejects.toThrow(
+    /missing the Tailscale helper/,
+  );
+  await mkdir(join(runtime, dirname(helperProgram(false))), { recursive: true });
+  await writeFile(join(runtime, helperProgram(false)), "helper");
+  await expect(assertReleaseHasTailscaleHelper(runtime)).resolves.toBeUndefined();
 });

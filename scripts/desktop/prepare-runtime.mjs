@@ -168,6 +168,9 @@ export async function prepareRuntime({
       ],
       { cwd: input, env, stdio: "inherit" },
     );
+    const tailscaleHelperPresent = existsSync(join(target, helperProgram(false)));
+    if (tailscaleHelper === "required" && !tailscaleHelperPresent)
+      throw new Error("The Tailscale helper build finished without writing the helper program");
     // Fail on unexpected foreign assets before compiling the replacement analytics engine.
     await inventoryBundle(target, architecture);
     stageCodexNotices({
@@ -201,6 +204,7 @@ export async function prepareRuntime({
           dataUsageProtocol: 1,
           processAuthorityProtocol: 3,
           runtimeLauncher: "runtime-exec",
+          tailscaleHelper: tailscaleHelperPresent ? "present" : "absent",
           ...staged,
           inventory,
         },
