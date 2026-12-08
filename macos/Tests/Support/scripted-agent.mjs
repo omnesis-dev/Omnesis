@@ -538,6 +538,10 @@ const server = createServer(async (request, response) => {
     finish("canceled");
     return json({ ok: true });
   }
+  // An empty library: the Sources page loads and offers to add the first source.
+  if (path === "/admin/sources") return json({ items: [], pendingRemovals: [] });
+  if (path === "/admin/devices") return json({ items: [] });
+  if (path === "/admin/source-descriptors") return json({ items: [] });
   response.writeHead(404);
   response.end();
 });

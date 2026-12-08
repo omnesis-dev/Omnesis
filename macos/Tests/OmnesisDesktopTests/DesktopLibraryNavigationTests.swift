@@ -386,8 +386,10 @@ final class DesktopLibraryNavigationTests: XCTestCase {
 
         // From a page that Sources pushes itself.
         mounted.store.destination = .sources
-        try await wait("Sources") { has("add-source", mounted) }
-        try DesktopAccessibilityDriver.press("add-source", in: mounted.hosting)
+        // A store without the background runtime loads the library's sources only when asked.
+        await mounted.store.refresh()
+        try await wait("Sources") { has("add-source-empty", mounted) }
+        try DesktopAccessibilityDriver.press("add-source-empty", in: mounted.hosting)
         try await wait("Add a source") { has("add-source-search", mounted) || has("add-source-loading", mounted) }
         try await chooseSearch(from: "add a source")
 

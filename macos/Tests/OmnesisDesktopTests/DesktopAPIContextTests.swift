@@ -709,7 +709,7 @@ final class DesktopAPIContextTests: XCTestCase {
                 switch screen {
                 case .models: NavigationStack { DesktopModelsView(context: store.apiContext).navigationTitle("Settings") }
                 case .storage: DesktopStorageView(context: store.apiContext)
-                case .search: NavigationStack { DesktopSearchView(context: store.apiContext) }
+                case .search: DesktopLibraryStack { DesktopSearchView(context: store.apiContext) }
                 case .memory: DesktopMemoryView(context: store.apiContext)
                 case .backups: NavigationStack { DesktopBackupsView(context: store.apiContext).navigationTitle("Settings") }
                 }
