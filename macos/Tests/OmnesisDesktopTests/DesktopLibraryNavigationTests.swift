@@ -141,7 +141,7 @@ final class DesktopLibraryNavigationTests: XCTestCase {
 
     // MARK: - Navigator
 
-    func testNavigatorGoesBackOnlyFromTheFrontPageAndClosesWhatAMergeOpenedOver() {
+    func testNavigatorGoesBackOnlyFromTheFrontPageAndAMergeReturnsToItsPerson() {
         let maya = DesktopPersonSelection(id: "person-maya", name: "Maya Reeves")
         let review = DesktopDocumentSelection(id: "doc-review", title: "Draft review with Jamie", originalURL: nil)
         let navigator = DesktopLibraryNavigator()
@@ -152,8 +152,10 @@ final class DesktopLibraryNavigationTests: XCTestCase {
         XCTAssertEqual(navigator.path.count, 4, "The same person can be open twice, at different depths")
         navigator.back(from: .document(review))
         XCTAssertEqual(navigator.path.count, 4, "A page under the front page never closes the pages over it")
+        navigator.close(.merge(maya))
+        XCTAssertEqual(navigator.path, [.person(maya), .document(review), .person(maya)], "A saved merge goes back to the person it merged")
         navigator.close(.person(maya))
-        XCTAssertEqual(navigator.path, [.person(maya), .document(review)], "A merge closes the person it merged and nothing under it")
+        XCTAssertEqual(navigator.path, [.person(maya), .document(review)], "Closing a page closes the pages over it and nothing under it")
         navigator.back(from: .document(review))
         XCTAssertEqual(navigator.path, [.person(maya)])
     }

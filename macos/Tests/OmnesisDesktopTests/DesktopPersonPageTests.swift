@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import Foundation
+import Omnesis
+@testable import OmnesisDesktop
+import SwiftUI
+import XCTest
+
+/// A person's page, possible duplicates and merge decisions: what each reads from the library and
+/// what it shows, with invented people only.
+@MainActor
+final class DesktopPersonPageTests: XCTestCase {
+    private let size = CGSize(width: 1080, height: 1800)
+
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    private func render(_ view: some View, _ name: String, validate: @escaping (NSView) throws -> Void) async throws {
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { view }.environment(DesktopStore.preview()), name: name, size: size, validate: validate
+        )
+    }
+
+    private let personJSON = """
+    {"id":"p1","canonicalName":"Maya Reeves","source":"extracted","isSelf":false,
+     "firstSeen":"2024-02-01T09:00:00Z","lastSeen":"2026-12-04T10:00:00Z",
+     "aliases":[{"id":"a1","aliasType":"email","alias":"maya@example.com","sourceId":"mail-1"},
+                {"id":"a2","aliasType":"phone","alias":"+1 (555) 010-0142","sourceId":"messages-1"},
+                {"id":"a3","aliasType":"slack_user","alias":"U0EXAMPLE","sourceId":"chat-1"}],
+     "inboundCount":90,"outboundCount":58,"interactionScore":0.042,"interactionScoreRecent":0.0031,
+     "inboundScoreRecent":0.0019,"outboundScoreRecent":0.0012,"inboundScore":0.025,"outboundScore":0.017,
+     "mergedFrom":[{"id":"p9","canonicalName":"M. Reeves","aliases":[{"id":"a9","aliasType":"email","alias":"m.reeves@example.org","sourceId":"mail-2"}],
+                    "inboundCount":3,"outboundCount":1,"appliedAt":"2026-12-01T10:00:00Z","sourceIds":["mail-2"]}]}
+    """
+
+    private func rules() throws -> [MergeRule] {
+        try decode([MergeRule].self, """
+        [{"id":"r1","kind":"user","sideA":{"aliasType":"email","alias":"maya@example.com"},
+          "sideB":{"aliasType":"email","alias":"m.reeves@example.org"},"winnerSide":"a","reason":"Same person","createdAt":"2026-12-01T10:00:00Z"},
+         {"id":"r2","kind":"system","sideA":{"aliasType":"phone","alias":"+1 (555) 010-0142"},
+          "sideB":{"aliasType":"email","alias":"maya@example.com"},"winnerSide":"b"}]
+        """)
+    }
+
+    // MARK: Decoding and wording
+
+    func testThePersonRecordKeepsTheLifetimeScores() throws {
+        let record = try decode(DesktopPersonRecord.self, personJSON)
+        XCTAssertEqual(record.person.canonicalName, "Maya Reeves")
+        XCTAssertEqual(record.person.mergedFrom?.map(\.id), ["p9"])
+        XCTAssertEqual(record.inboundScore, 0.025)
+        let interaction = try XCTUnwrap(DesktopInteraction(person: record.person, inboundScore: record.inboundScore,
+                                                           outboundScore: record.outboundScore))
+        XCTAssertEqual(DesktopInteraction.line(interaction.recent), "In 1.9e-03 · Out 1.2e-03 · Score 3.1e-03")
+        XCTAssertEqual(DesktopInteraction.line(interaction.lifetime), "In 0.025 · Out 0.017 · Score 0.042")
+        XCTAssertEqual(DesktopPersonInteractionSection.counts(interaction), "90 in · 58 out")
+        XCTAssertNil(DesktopInteraction.format(0))
+        XCTAssertNil(DesktopInteraction.format(nil))
+    }
+
+    func testAPersonWithNoScoresHasNoInteractionSection() throws {
+        let person = PersonDetail(id: "p2", canonicalName: "David Lin", source: "extracted", isSelf: false, firstSeen: nil, lastSeen: nil,
+                                  aliases: [], aliasesOwn: nil, inboundCount: 0, outboundCount: 0, interactionScore: nil,
+                                  interactionScoreRecent: nil, inboundScoreRecent: nil, outboundScoreRecent: nil)
+        XCTAssertNil(DesktopInteraction(person: person, inboundScore: nil, outboundScore: nil))
+        XCTAssertEqual(DesktopPersonPage.origin(person), "Found in your documents")
+    }
+
+    func testEveryIdentityIsListedWithItsKindAndSource() throws {
+        let person = try decode(DesktopPersonRecord.self, personJSON).person
+        let identities = DesktopPersonIdentities(person: person, documents: []) {
+            DesktopSourceIdentity(type: $0, name: "Source \($0)", art: DesktopIdentityArt(symbol: "tray"))
+        }
+        XCTAssertEqual(identities.aliases.map(\.value), ["maya@example.com", "+1 (555) 010-0142", "U0EXAMPLE"])
+        XCTAssertEqual(identities.aliases.map(\.detail),
+                       ["Email address · seen in Source mail-1", "Phone number · seen in Source messages-1", "Slack user · seen in Source chat-1"])
+    }
+
+    func testMergeDecisionsSayWhoMadeThemAndHowToUndoThem() throws {
+        let rules = try rules()
+        XCTAssertEqual(DesktopMergeRuleText.sides(rules[0]), "maya@example.com ↔ m.reeves@example.org")
+        XCTAssertEqual(DesktopMergeRuleText.action(rules[0]), "Remove")
+        XCTAssertEqual(DesktopMergeRuleText.action(rules[1]), "Veto")
+        XCTAssertTrue(DesktopPersonRuleList.detail(rules[0]).hasPrefix("Merged by you · Same person"))
+        XCTAssertEqual(DesktopPersonRuleList.detail(rules[1]), "Found by Omnesis")
+    }
+
+    func testDocumentFiltersAndBubbles() {
+        let documents = [
+            DesktopPersonDocument(id: "d1", title: "Q4 budget review", sourceId: "mail-1", roles: ["from"]),
+            DesktopPersonDocument(id: "d2", title: "Planning call", sourceId: "calendar-1", roles: ["attendee"]),
+            DesktopPersonDocument(id: "d3", title: "Travel policy", sourceId: "mail-1", roles: ["to", "cc"]),
+        ]
+        let type: (String) -> String = { $0 }
+        XCTAssertEqual(documents.filter { DesktopPersonDocumentFilter(sourceType: "mail-1").matches($0, sourceType: type) }.map(\.id), ["d1", "d3"])
+        XCTAssertEqual(documents.filter { DesktopPersonDocumentFilter(role: "cc").matches($0, sourceType: type) }.map(\.id), ["d3"])
+        XCTAssertEqual(DesktopPersonDocumentFilter.roles(documents), ["from", "to", "cc", "attendee"])
+        XCTAssertEqual(DesktopPersonBubbles.more(shown: 3, total: 7), "+4")
+        XCTAssertNil(DesktopPersonBubbles.more(shown: 2, total: 2))
+        var dated = documents[0]
+        dated.documentType = "email"
+        dated.createdAt = "2026-03-04T10:00:00Z"
+        let detail = DesktopPersonDocumentsSection.detail(dated, sourceName: "Mail")
+        XCTAssertTrue(detail.hasPrefix("Mail · Email · Sender · "), detail)
+    }
+
+    // MARK: Possible duplicates and merge decisions
+
+    func testSuggestionsCarryTheAssistantsAndTheJudgesTake() throws {
+        struct Page: Decodable { let items: [DesktopMergeSuggestion] }
+        let page = try decode(Page.self, """
+        {"items":[
+          {"id":"c1","clusterId":"k1","resolvedSideA":[{"id":"p1","canonicalName":"Maya Reeves"}],
+           "resolvedSideB":[{"id":"p9","canonicalName":"M. Reeves","aliases":[{"aliasType":"email","alias":"m.reeves@example.org"}]}],
+           "adjudicationVerdict":"unsure","adjudicationReason":"Different employers in the signatures.","needsOperator":true,
+           "judgement":{"id":"j1","lane":"unsure","verdict":"pass","score":0.41,"threshold":0.8,"enforced":true,"createdAt":1764583200000}},
+          {"id":"c2","clusterId":"k1","resolvedSideA":[{"id":"p9","canonicalName":"M. Reeves"}],"resolvedSideB":[{"id":"p3","canonicalName":"maya.r@example.net"}]},
+          {"id":"c3","resolvedSideA":[{"id":"p4","canonicalName":"Jamie Lopez"}],"resolvedSideB":[{"id":"p5","canonicalName":"J. Lopez"}],
+           "judgement":{"lane":"merge","verdict":"pass","score":0.93,"threshold":0.8,"enforced":false,"createdAt":1764583200000}}]}
+        """)
+        let first = try XCTUnwrap(page.items.first)
+        XCTAssertEqual(first.assistantNote?.label, "unsure")
+        XCTAssertEqual(first.assistantNote?.yourCall, true)
+        XCTAssertEqual(first.judgeNote, "Judge: unsure (0.41, needs 0.80)")
+        XCTAssertEqual(page.items[2].judgeNote, "Judge: would merge (0.93, needs 0.80)")
+
+        let clusters = DesktopMergeCandidatesModel.clusters(page.items)
+        XCTAssertEqual(clusters.map(\.id), ["k1", "c3"])
+        XCTAssertEqual(clusters[0].people.map(\.id), ["p1", "p9", "p3"])
+        XCTAssertEqual(clusters[0].candidateIds, ["c1", "c2"])
+        XCTAssertEqual(clusters[0].title, "Maya Reeves")
+
+        let model = DesktopMergeCandidatesModel(clusters: clusters, loaded: true)
+        XCTAssertEqual(model.included(clusters[0]), ["p1", "p9", "p3"])
+        model.toggle("p3", in: clusters[0])
+        XCTAssertEqual(model.included(clusters[0]), ["p1", "p9"])
+        model.toggleAll(clusters[0])
+        XCTAssertEqual(model.included(clusters[0]), ["p1", "p9", "p3"], "Tick All ticks everyone again")
+        model.toggleAll(clusters[0])
+        XCTAssertTrue(model.included(clusters[0]).isEmpty)
+    }
+
+    func testAnAssistantVerdictTheJudgeAlreadyStatedIsNotRepeated() throws {
+        let candidate = MergeCandidate(id: "c1")
+        let judgement = DesktopMergeJudgement(lane: "distinct", verdict: "pass", score: 0.1, threshold: 0.8, enforced: true,
+                                              createdAt: 1_764_583_200_000)
+        let stamped = DesktopMergeSuggestion(candidate: candidate, verdict: "distinct", reason: "Judge said so", judgement: judgement,
+                                             adjudicatedAt: "2025-12-01T09:00:00Z")
+        XCTAssertNil(stamped.assistantNote)
+        let later = DesktopMergeSuggestion(candidate: candidate, verdict: "merge", reason: "New evidence", judgement: judgement,
+                                           adjudicatedAt: "2026-06-01T09:00:00Z")
+        XCTAssertEqual(later.assistantNote?.label, "same person, but held back for you")
+    }
+
+    func testUndoingCardsDeletesClusterMergesWholeAndOtherRulesOneByOne() throws {
+        struct Page: Decodable { let items: [DesktopMergeRuleCard] }
+        let page = try decode(Page.self, """
+        {"items":[
+          {"key":"p1","person":{"id":"p1","canonicalName":"Maya Reeves"},"name":"Maya Reeves","canonicalEmail":"maya@example.com",
+           "sourceIds":["mail-1"],"kinds":["user"],"ruleIds":["r1","r2"],"groupIds":["g1"],"latest":"2026-12-01T10:00:00Z",
+           "sources":[{"ruleId":"r1","groupId":"g1","alias":"m.reeves@example.org","aliasType":"email","sourceIds":["mail-2"]},
+                      {"ruleId":"r2","groupId":"g1","alias":"+1 (555) 010-0142","aliasType":"phone","sourceIds":[]}]},
+          {"key":"p4","name":"Jamie Lopez","sourceIds":[],"kinds":["system"],"ruleIds":["r3"],"groupIds":[],
+           "sources":[{"ruleId":"r3","alias":"j.lopez@example.com","aliasType":"email","sourceIds":[],
+                       "judgement":{"lane":"merge","verdict":"pass","score":0.95,"threshold":0.8,"enforced":true,"createdAt":1764583200000}}]}]}
+        """)
+        XCTAssertEqual(page.items.count, 2)
+        XCTAssertEqual(page.items[1].judgements["r3"]?.summary, "Judge: same person (0.95, needs 0.80)")
+        let targets = DesktopMergeRuleCard.undoTargets(page.items)
+        XCTAssertEqual(targets.groupIds, ["g1"])
+        XCTAssertEqual(targets.ruleIds, ["r3"])
+    }
+
+    // MARK: Renders
+
+    func testAPersonsPageShowsEverythingThePortalShows() async throws {
+        let record = try decode(DesktopPersonRecord.self, personJSON)
+        let interaction = DesktopInteraction(person: record.person, inboundScore: record.inboundScore, outboundScore: record.outboundScore)
+        var document = DesktopPersonDocument(id: "doc-1", title: "Q4 budget review", sourceId: "mail-1", roles: ["from"])
+        document.others = [DesktopDocumentPeopleSummary.Person(personId: "p2", canonicalName: "David Lin", isSelf: false)]
+        document.peopleTotal = 3
+        let annotation = Annotation(id: "n1", claimType: "fact", claimText: "Maya Reeves leads the planning group.", evidenceDocId: "doc-1",
+                                    evidenceQuote: nil, confidence: 0.8, createdAt: "2026-12-01T10:10:00Z")
+        let model = DesktopPersonModel(person: record.person, documents: [document], rules: try rules(), annotations: [annotation],
+                                       interaction: interaction)
+        try await render(DesktopPersonView(selection: DesktopPersonSelection(id: "p1", name: "Maya Reeves"), model: model),
+                         "person-page-full") { root in
+            for identifier in ["person-merge", "person-more", "person-annotations", "person-alias-a3", "person-merged-from",
+                               "person-merged-from-p9", "person-rules", "person-rule-r1", "person-rule-remove-r2", "person-interaction",
+                               "person-documents", "person-document-doc-1", "person-origin"] {
+                XCTAssertNotNil(try? DesktopAccessibilityDriver.element(identifier, in: root), "\(identifier) is shown")
+            }
+            for text in ["Maya Reeves leads the planning group.", "U0EXAMPLE", "M. Reeves", "Remove", "Veto", "0.042", "+2"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: root), "\(text) is shown")
+            }
+        }
+    }
+
+    func testAMergedIdentityPointsToItsPersonAndTheDecisionsBehindIt() async throws {
+        let person = PersonDetail(id: "p9", canonicalName: "M. Reeves", source: "extracted", isSelf: false, firstSeen: nil, lastSeen: nil,
+                                  aliases: [], aliasesOwn: nil, inboundCount: 3, outboundCount: 1, interactionScore: nil,
+                                  interactionScoreRecent: nil, inboundScoreRecent: nil, outboundScoreRecent: nil,
+                                  mergedInto: "p1", mergedIntoCanonicalName: "Maya Reeves")
+        let model = DesktopPersonModel(person: person, rules: [try rules()[0]])
+        try await render(DesktopPersonView(selection: DesktopPersonSelection(id: "p9", name: "M. Reeves"), model: model),
+                         "person-page-merged") { root in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-merged-into", in: root))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-merged-into-open", in: root))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-rule-remove-r1", in: root))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("person-merge", in: root), "A merged identity is merged from its person")
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("person-rules", in: root), "Its decisions show once, in the banner")
+        }
+    }
+
+    func testPossibleDuplicatesAndMergeDecisionsRender() async throws {
+        let people = try decode([MergeRulePerson].self, """
+        [{"id":"p1","canonicalName":"Maya Reeves","aliases":[{"aliasType":"email","alias":"maya@example.com"}],"sourceIds":["mail-1"]},
+         {"id":"p9","canonicalName":"M. Reeves","aliases":[{"aliasType":"email","alias":"m.reeves@example.org"}],"sourceIds":["mail-2"]}]
+        """)
+        let note = DesktopMergeSuggestion(candidate: MergeCandidate(id: "c1"), verdict: "unsure", reason: "Different employers.",
+                                          needsOperator: true)
+        let cluster = DesktopMergeCluster(id: "k1", candidateIds: ["c1"], people: people, notes: [note])
+        try await render(DesktopMergeCandidatesView(model: DesktopMergeCandidatesModel(clusters: [cluster], loaded: true)),
+                         "merge-candidates") { root in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("merge-candidate-merge-k1", in: root))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("merge-candidate-dismiss-k1", in: root))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("merge-candidates-rules", in: root))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Different employers.", in: root))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your call", in: root))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("2 of 2 ticked", in: root))
+        }
+
+        struct Page: Decodable { let items: [DesktopMergeRuleCard] }
+        let cards = try decode(Page.self, """
+        {"items":[{"key":"p1","name":"Maya Reeves","canonicalEmail":"maya@example.com","sourceIds":["mail-1"],"kinds":["user"],
+                   "ruleIds":["r1"],"groupIds":[],"latest":"2026-12-01T10:00:00Z",
+                   "sources":[{"ruleId":"r1","alias":"m.reeves@example.org","aliasType":"email","sourceIds":["mail-2"]}]}]}
+        """).items
+        try await render(DesktopMergeRulesView(model: DesktopMergeRulesModel(cards: cards, loaded: true)), "merge-rules") { root in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("merge-rule-card-p1", in: root))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("merge-rule-undo-p1", in: root))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("1 merge", in: root))
+        }
+    }
+}

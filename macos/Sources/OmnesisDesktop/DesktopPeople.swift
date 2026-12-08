@@ -84,6 +84,7 @@ struct DesktopPeopleView: View {
     @State private var query = ""
     @State private var reviewing = false
     @State private var choosingOwner = false
+    @State private var showingRules = false
     @FocusState private var searchFocused: Bool
 
     @MainActor init(model: DesktopPeopleModel? = nil, owner: DesktopOwnerQuestion? = nil) {
@@ -104,6 +105,13 @@ struct DesktopPeopleView: View {
                     Button("Who Are You?") { choosingOwner = true }
                         .accessibilityIdentifier("people-choose-owner")
                 }
+                Spacer()
+                Menu("Merges") {
+                    Button("Review Possible Duplicates…") { reviewing = true }
+                    Button("Merge Decisions…") { showingRules = true }
+                }
+                .fixedSize()
+                .accessibilityIdentifier("people-merges")
             }
             if query.isEmpty {
                 DesktopOwnerQuestionCard(question: owner, choose: { choosingOwner = true }) { id, name in
@@ -153,6 +161,9 @@ struct DesktopPeopleView: View {
         .desktopPage(isPresented: $reviewing) {
             DesktopMergeCandidatesView(context: context).environment(store)
         }
+        .desktopPage(isPresented: $showingRules) {
+            DesktopMergeRulesView(context: context).environment(store)
+        }
         .desktopPage(isPresented: $choosingOwner) {
             DesktopOwnerChooserView(question: owner, context: context) { _, _ in choosingOwner = false }.environment(store)
         }
@@ -169,6 +180,7 @@ struct DesktopPeopleView: View {
             await model.load(query: query, context: context)
         }
         .onChange(of: reviewing) { if !reviewing, let context { context.run { scope in await model.load(query: query, context: scope) } } }
+        .onChange(of: showingRules) { if !showingRules, let context { context.run { scope in await model.load(query: query, context: scope) } } }
         .onChange(of: scenePhase) { if scenePhase == .active, let context { context.run { scope in await model.load(query: query, context: scope) } } }
     }
 
@@ -232,219 +244,7 @@ struct DesktopPersonRow: View {
     }
 }
 
-// MARK: - Person page
-
-struct DesktopPersonDocument: Identifiable, Equatable {
-    let id: String
-    let title: String
-    let sourceId: String?
-    let roles: [String]
-}
-
-@MainActor @Observable
-final class DesktopPersonModel {
-    var person: PersonDetail?
-    var documents: [DesktopPersonDocument] = []
-    var failure: String?
-    var loaded = false
-    private var nextCursor: String?
-    private var loadingMore = false
-
-    init(person: PersonDetail? = nil, documents: [DesktopPersonDocument] = []) {
-        self.person = person
-        self.documents = documents
-        loaded = person != nil
-    }
-
-    private struct Summaries: Decodable {
-        struct Row: Decodable {
-            let title: String?
-            let source_id: String?
-        }
-
-        let docs: [String: Row]
-    }
-
-    func load(id: String, context: DesktopAPIContext) async {
-        do {
-            let person = try await context.perform { api in
-                try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session).getPerson(id: id)
-            }
-            guard !Task.isCancelled else { return }
-            self.person = person
-            failure = nil
-            loaded = true
-            documents = []
-            nextCursor = nil
-            await loadDocuments(id: id, cursor: nil, context: context)
-        } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
-            failure = DesktopPlainFailure.message(error, fallback: "This person could not be loaded.")
-            loaded = true
-        }
-    }
-
-    func loadMore(id: String, context: DesktopAPIContext) async {
-        guard let cursor = nextCursor, !loadingMore else { return }
-        loadingMore = true
-        defer { loadingMore = false }
-        await loadDocuments(id: id, cursor: cursor, context: context)
-    }
-
-    private func loadDocuments(id: String, cursor: String?, context: DesktopAPIContext) async {
-        do {
-            let (page, summaries) = try await context.perform { api in
-                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-                let page = try await client.getPersonDocumentsPage(id: id, limit: 30, cursor: cursor)
-                let ids = page.items.map(\.id)
-                let summaries: Summaries? = ids.isEmpty ? nil
-                    : try? await api.request("POST", "documents/bulk", body: ["ids": ids, "summary": true])
-                return (page, summaries)
-            }
-            guard !Task.isCancelled else { return }
-            let known = Set(documents.map(\.id))
-            documents += page.items.filter { !known.contains($0.id) }.map { entry in
-                let row = summaries?.docs[entry.id]
-                return DesktopPersonDocument(id: entry.id, title: row?.title ?? "Untitled", sourceId: row?.source_id, roles: entry.roles)
-            }
-            nextCursor = page.pageInfo.nextCursor
-        } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
-            desktopLibraryLog.error("Person documents could not be loaded: \(String(describing: error), privacy: .private)")
-        }
-    }
-}
-
-/// One person: how they appear in each source, their documents, and Merge with another person.
-struct DesktopPersonView: View {
-    @Environment(DesktopStore.self) private var store
-    @Environment(\.desktopLibraryNavigator) private var navigator
-    let selection: DesktopPersonSelection
-    var context: DesktopAPIContext?
-    @State private var model: DesktopPersonModel
-    @State private var owner = DesktopOwnerQuestion()
-    @State private var changingOwner = false
-
-    @MainActor init(selection: DesktopPersonSelection, context: DesktopAPIContext? = nil, model: DesktopPersonModel? = nil) {
-        self.selection = selection
-        self.context = context
-        _model = State(initialValue: model ?? DesktopPersonModel())
-    }
-
-    var body: some View {
-        DesktopPage(title: model.person?.canonicalName ?? selection.name) {
-            header
-            if let failure = model.failure { DesktopInlineFailure(message: failure) }
-            if let person = model.person {
-                if let merged = person.mergedIntoCanonicalName {
-                    DesktopStatusCard(kind: .off, title: "Now part of \(merged)")
-                }
-                let identities = DesktopPersonIdentities(person: person, documents: model.documents) { store.sourceIdentity($0) }
-                if !identities.kinds.isEmpty || !identities.sources.isEmpty {
-                    DesktopSection(title: person.isSelf ? "How you appear" : "How they appear") {
-                        DesktopRowList(items: identities.kinds) { kind in
-                            DesktopListRow(title: kind.values.joined(separator: ", "), detail: kind.title, art: DesktopIdentityArt(symbol: kind.symbol))
-                        }
-                        if !identities.sources.isEmpty {
-                            seenIn(identities.sources)
-                        }
-                    }
-                }
-                DesktopSection(title: "Documents") {
-                    if model.documents.isEmpty {
-                        Text(person.isSelf ? "No documents mention you yet." : "No documents mention \(person.canonicalName) yet.")
-                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    } else {
-                        DesktopRowList(items: model.documents) { document in
-                            let source = document.sourceId.map { store.sourceIdentity($0) }
-                            DesktopListRow(
-                                title: document.title,
-                                detail: [source?.name, roleText(document.roles)].compactMap { $0 }.joined(separator: " · "),
-                                art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"),
-                                action: {
-                                    navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil)))
-                                }
-                            )
-                            .accessibilityIdentifier("person-document-" + document.id)
-                            .onAppear {
-                                if document.id == model.documents.last?.id, let context {
-                                    context.run { scope in await model.loadMore(id: selection.id, context: scope) }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else if !model.loaded {
-                DesktopLoadingRows(count: 4)
-            }
-        }
-        .task(id: "\(selection.id):\(store.apiContextEpoch)") {
-            if let context { await model.load(id: selection.id, context: context) }
-        }
-        .desktopPage(isPresented: $changingOwner) {
-            DesktopOwnerChooserView(question: owner, current: selection.id, context: context) { personId, name in
-                changingOwner = false
-                if let context { context.run { scope in await model.load(id: selection.id, context: scope) } }
-                if personId != selection.id {
-                    navigator?.open(.person(DesktopPersonSelection(id: personId, name: name)))
-                }
-            }.environment(store)
-        }
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: DesktopDesignTokens.Space.regular) {
-            DesktopAvatar(name: model.person?.canonicalName ?? selection.name, size: 56, highlighted: model.person?.isSelf == true)
-            VStack(alignment: .leading, spacing: 4) {
-                if model.person?.isSelf == true {
-                    DesktopYouTag()
-                }
-                if let line = seenLine {
-                    Text(line).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
-            }
-            Spacer()
-            if model.person?.isSelf == true {
-                Button("Change Who You Are…") { changingOwner = true }
-                    .accessibilityIdentifier("person-change-owner")
-            }
-            if model.person != nil, model.person?.mergedInto == nil {
-                Button("Merge with…") { navigator?.open(.merge(selection)) }.buttonStyle(DesktopButtonStyle())
-                    .accessibilityIdentifier("person-merge")
-            }
-        }
-    }
-
-    private var seenLine: String? {
-        guard let person = model.person else { return nil }
-        let first = DesktopFriendlyDate.parse(person.firstSeen).map { "First seen \($0.formatted(.dateTime.month(.wide).year()))" }
-        let last = DesktopFriendlyDate.relative(DesktopFriendlyDate.parse(person.lastSeen)).map { "last seen \($0)" }
-        let parts = [first, last].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    private func roleText(_ roles: [String]) -> String? {
-        let labels = roles.sorted(by: DesktopPersonRole.compare).map(DesktopPersonRole.label)
-        return labels.isEmpty ? nil : labels.joined(separator: ", ")
-    }
-
-    /// Every source this person was seen in, as one row of marks with their names.
-    private func seenIn(_ sources: [DesktopSourceIdentity]) -> some View {
-        HStack(spacing: DesktopDesignTokens.Space.medium) {
-            Text("Seen in").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            HStack(spacing: 6) {
-                ForEach(sources, id: \.type) { source in
-                    DesktopIdentityIcon(art: source.art, size: 20).help(source.name)
-                }
-            }
-            Text(sources.map(\.name).joined(separator: ", "))
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary).lineLimit(2)
-        }
-        .padding(.horizontal, DesktopDesignTokens.Space.medium)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("person-seen-in")
-    }
-}
+// MARK: - Person page parts
 
 /// The "You" tag the owner's own person carries in lists and on their page, as the portal does.
 struct DesktopYouTag: View {
@@ -467,7 +267,17 @@ struct DesktopPersonIdentities {
         let values: [String]
     }
 
+    /// One address, number, name or handle, with the source it was first seen in.
+    struct Alias: Identifiable, Equatable {
+        let id: String
+        let value: String
+        let detail: String
+        let symbol: String
+        let sourceId: String?
+    }
+
     let kinds: [Kind]
+    let aliases: [Alias]
     let sources: [DesktopSourceIdentity]
 
     private static let order: [(type: String, title: String, symbol: String)] = [
@@ -485,9 +295,31 @@ struct DesktopPersonIdentities {
         kinds = (Self.order + [("other", "Other identifiers", "number")]).compactMap { entry in
             values[entry.type].map { Kind(id: entry.type, title: entry.title, symbol: entry.symbol, values: $0) }
         }
+        let rank = Dictionary(uniqueKeysWithValues: Self.order.enumerated().map { ($1.type, $0) })
+        var listed = Set<String>()
+        aliases = person.aliases.filter { !$0.alias.isEmpty && listed.insert("\($0.aliasType):\($0.alias):\($0.sourceId ?? "")").inserted }
+            .sorted { (rank[$0.aliasType] ?? Self.order.count, $0.alias) < (rank[$1.aliasType] ?? Self.order.count, $1.alias) }
+            .map { alias in
+                let kind = Self.kindLabel(alias.aliasType)
+                let detail = alias.sourceId.map { "\(kind) · seen in \(source($0).name)" } ?? kind
+                let symbol = Self.order.first { $0.type == alias.aliasType }?.symbol ?? "number"
+                return Alias(id: alias.id, value: alias.alias, detail: detail, symbol: symbol, sourceId: alias.sourceId)
+            }
         var seen = Set<String>()
         let ids = person.aliases.compactMap(\.sourceId) + documents.compactMap(\.sourceId)
         sources = ids.map(source).filter { seen.insert($0.type).inserted }
+    }
+
+    /// "Email address", "Phone number", "Name", or the identifier's own kind in words ("Slack user").
+    static func kindLabel(_ type: String) -> String {
+        switch type {
+        case "email": return "Email address"
+        case "phone": return "Phone number"
+        case "name": return "Name"
+        default:
+            let words = type.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }
     }
 }
 
@@ -498,19 +330,22 @@ struct DesktopMergePickerView: View {
     @Environment(DesktopStore.self) private var store
     let person: DesktopPersonSelection
     var context: DesktopAPIContext?
-    var merged: () -> Void
+    /// Called with the other person's id once the merge is saved.
+    var merged: (String) -> Void
     @State private var model = DesktopPeopleModel()
     @State private var query = ""
     @State private var choice: PersonSummary?
-    @State private var working = false
-    @State private var failure: String?
+    @StateObject private var actions = DesktopActionRunner()
     @FocusState private var focused: Bool
 
     var body: some View {
         DesktopPage(title: "Merge \(person.name) with…", subtitle: "Choose the same person under another name or address.") {
             DesktopSearchField(prompt: "Search people", text: $query, focused: $focused, identifier: "merge-search") {}
                 .frame(maxWidth: 420)
-            if let failure { DesktopInlineFailure(message: failure) }
+            if actions.isWorking("merge") {
+                DesktopStatusCard(kind: .working, title: "Merging…").accessibilityIdentifier("merge-working")
+            }
+            if case let .failed(message) = actions.phase("merge") { DesktopInlineFailure(message: message) }
             let candidates = model.people.filter { $0.id != person.id }
             if !model.loaded {
                 DesktopLoadingRows(count: 5)
@@ -523,7 +358,7 @@ struct DesktopMergePickerView: View {
             }
         }
         .onAppear { focused = true }
-        .disabled(working)
+        .disabled(actions.isWorking("merge"))
         .task(id: query) {
             guard let context else { return }
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
@@ -545,152 +380,18 @@ struct DesktopMergePickerView: View {
 
     private func merge(_ other: PersonSummary) {
         guard let context else { return }
-        working = true
-        failure = nil
-        context.run { scope in
-            defer { working = false }
+        let id = person.id
+        actions.run("merge") {
             do {
-                try await scope.perform { api in
+                try await context.perform { api in
                     try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-                        .mergeCluster(personIds: [person.id, other.id])
+                        .mergeCluster(personIds: [id, other.id])
                 }
-                merged()
             } catch {
-                guard !DesktopPlainFailure.isCancellation(error) else { return }
-                failure = DesktopPlainFailure.message(error, fallback: "These two could not be merged. Try again.")
+                if DesktopPlainFailure.isCancellation(error) { throw error }
+                throw DesktopAPIError.message(DesktopPlainFailure.message(error, fallback: "These two could not be merged. Try again."))
             }
+            merged(other.id)
         }
-    }
-}
-
-struct DesktopMergeCluster: Identifiable, Equatable {
-    let id: String
-    let candidateIds: [String]
-    let people: [MergeRulePerson]
-}
-
-@MainActor @Observable
-final class DesktopMergeCandidatesModel {
-    var clusters: [DesktopMergeCluster] = []
-    var loaded = false
-    var failure: String?
-    var working: Set<String> = []
-
-    init(clusters: [DesktopMergeCluster] = [], loaded: Bool = false) {
-        self.clusters = clusters
-        self.loaded = loaded
-    }
-
-    static func clusters(_ candidates: [MergeCandidate]) -> [DesktopMergeCluster] {
-        var order: [String] = []
-        var grouped: [String: (ids: [String], people: [MergeRulePerson])] = [:]
-        for candidate in candidates {
-            let key = candidate.clusterId ?? candidate.id
-            if grouped[key] == nil { order.append(key)
-                grouped[key] = ([], [])
-            }
-            grouped[key]?.ids.append(candidate.id)
-            for person in candidate.resolvedSideA + candidate.resolvedSideB where grouped[key]?.people.contains(where: { $0.id == person.id }) == false {
-                grouped[key]?.people.append(person)
-            }
-        }
-        return order.compactMap { key in grouped[key].map { DesktopMergeCluster(id: key, candidateIds: $0.ids, people: $0.people) } }
-            .filter { $0.people.count >= 2 }
-    }
-
-    func load(context: DesktopAPIContext) async {
-        do {
-            let page = try await context.perform { api in
-                try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-                    .listMergeCandidates(clusterLimit: 40)
-            }
-            clusters = Self.clusters(page.items)
-            failure = nil
-        } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
-            failure = DesktopPlainFailure.message(error, fallback: "Possible duplicates could not be loaded.")
-        }
-        loaded = true
-    }
-
-    func decide(_ cluster: DesktopMergeCluster, same: Bool, context: DesktopAPIContext) async {
-        working.insert(cluster.id)
-        defer { working.remove(cluster.id) }
-        do {
-            try await context.perform { api in
-                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-                if same {
-                    try await client.mergeCluster(personIds: cluster.people.map(\.id))
-                } else {
-                    for id in cluster.candidateIds { try await client.denyMergeCandidate(id: id) }
-                }
-            }
-            clusters.removeAll { $0.id == cluster.id }
-            failure = nil
-        } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
-            failure = DesktopPlainFailure.message(error, fallback: "That choice could not be saved. Try again.")
-        }
-    }
-}
-
-/// Possible duplicates: each group shows who may be the same person, with two clear answers.
-struct DesktopMergeCandidatesView: View {
-    @Environment(DesktopStore.self) private var store
-    var context: DesktopAPIContext?
-    @State private var model: DesktopMergeCandidatesModel
-
-    @MainActor init(context: DesktopAPIContext? = nil, model: DesktopMergeCandidatesModel? = nil) {
-        self.context = context
-        _model = State(initialValue: model ?? DesktopMergeCandidatesModel())
-    }
-
-    var body: some View {
-        DesktopPage(title: "Possible duplicates", subtitle: "Omnesis thinks these may be the same person. Your answer teaches it.") {
-            if let failure = model.failure { DesktopInlineFailure(message: failure) }
-            if !model.loaded {
-                DesktopLoadingRows(count: 3)
-            } else if model.clusters.isEmpty {
-                DesktopEmptyState(symbol: "checkmark.circle", title: "Nothing to review", message: "Everyone appears once.")
-            } else {
-                ForEach(model.clusters) { cluster in clusterCard(cluster) }
-            }
-        }
-        .task(id: store.apiContextEpoch) { if let context { await model.load(context: context) } }
-    }
-
-    private func clusterCard(_ cluster: DesktopMergeCluster) -> some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            ForEach(cluster.people) { person in
-                HStack(spacing: DesktopDesignTokens.Space.medium) {
-                    DesktopAvatar(name: person.canonicalName, size: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(person.canonicalName).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        if let aliases = person.aliases, !aliases.isEmpty {
-                            Text(aliases.prefix(3).map(\.alias).joined(separator: ", "))
-                                .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    HStack(spacing: 4) {
-                        ForEach(Array(Set((person.sourceIds ?? []).map { store.sourceIdentity($0).type })).sorted(), id: \.self) { type in
-                            DesktopIdentityIcon(art: DesktopSourceIdentity.resolve(type: type, descriptors: store.descriptors).art, size: 16)
-                        }
-                    }
-                }
-            }
-            HStack {
-                Spacer()
-                Button("Not the same") { decide(cluster, same: false) }.buttonStyle(DesktopButtonStyle())
-                Button("Same person") { decide(cluster, same: true) }.buttonStyle(DesktopButtonStyle(primary: true))
-            }.disabled(model.working.contains(cluster.id))
-        }
-        .padding(DesktopDesignTokens.Space.regular)
-        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
-        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
-    }
-
-    private func decide(_ cluster: DesktopMergeCluster, same: Bool) {
-        context?.run { scope in await model.decide(cluster, same: same, context: scope) }
     }
 }

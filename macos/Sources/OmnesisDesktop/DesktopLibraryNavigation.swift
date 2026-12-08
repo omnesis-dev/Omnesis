@@ -8,7 +8,8 @@ import SwiftUI
 enum DesktopLibraryRoute: Hashable {
     case document(DesktopDocumentSelection)
     case person(DesktopPersonSelection)
-    /// Choosing who else a person is; closes together with that person's page once merged.
+    /// Choosing who else a person is; closes once merged, back to that person's page, which then
+    /// waits for the merge to show.
     case merge(DesktopPersonSelection)
     /// A place's own page, such as a source's page. Opened by value like the library pages, so a
     /// document it opens stacks above it: a page pushed by a flag is replaced, not covered, when
@@ -134,8 +135,11 @@ private struct DesktopLibraryPage: View {
         case .person(let selection):
             DesktopPersonView(selection: selection, context: store.apiContext)
         case .merge(let selection):
-            DesktopMergePickerView(person: selection, context: store.apiContext) {
-                navigator?.close(.person(selection))
+            DesktopMergePickerView(person: selection, context: store.apiContext) { otherId in
+                navigator?.close(.merge(selection))
+                NotificationCenter.default.post(
+                    name: .desktopPeopleMerged, object: DesktopPeopleMerge(personId: selection.id, otherId: otherId)
+                )
             }
         case .place(let page):
             page.build()
