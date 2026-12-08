@@ -81,7 +81,7 @@ struct DesktopSourceHealthView: View {
     private func member(_ report: DesktopSourceHealth) -> some View {
         let state = DesktopSourceStatus.make(source: source, health: report, devices: devices)
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
-            Image(systemName: "desktopcomputer").foregroundStyle(DesktopTheme.secondary).frame(width: 24).accessibilityHidden(true)
+            Image(systemName: deviceSymbol(report.deviceId)).foregroundStyle(DesktopTheme.secondary).frame(width: 24).accessibilityHidden(true)
             Text(deviceName(report.deviceId)).font(DesktopDesignTokens.Typography.body)
             Spacer(minLength: DesktopDesignTokens.Space.medium)
             if let state { DesktopStatusBadge(kind: state.kind, label: state.label, compact: true) }
@@ -111,6 +111,11 @@ struct DesktopSourceHealthView: View {
     private func repairDevice(_ report: DesktopSourceHealth) -> String? {
         let id = report.deviceId ?? (reports.count == 1 ? source.deviceId : "")
         return policy.canRepair(id) ? id : nil
+    }
+
+    private func deviceSymbol(_ id: String?) -> String {
+        let device = devices.first(where: { $0.id == id })
+        return DesktopDeviceIcon.symbol(kind: device?.kind, name: device?.name ?? "")
     }
 
     private func deviceName(_ id: String?) -> String {

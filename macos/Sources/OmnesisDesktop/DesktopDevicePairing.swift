@@ -33,7 +33,7 @@ struct DesktopAddDeviceView: View {
         DesktopPage(title: "Connect a device", subtitle: "Choose what you want to connect.") {
             DesktopTileGrid(minimum: 200) {
                 ForEach(Self.offered) { kind in
-                    DesktopIconTile(title: kind.title, detail: Self.detail(kind), art: DesktopIdentityArt(symbol: kind.symbol)) {
+                    DesktopIconTile(title: kind.title, detail: Self.detail(kind), art: DesktopDeviceIcon.art(kind: kind.rawValue)) {
                         chosen = kind
                     }.accessibilityIdentifier("connect-device-\(kind.rawValue)")
                 }
@@ -46,6 +46,9 @@ struct DesktopAddDeviceView: View {
                     action: { store.destination = .assistants }
                 )
             }
+        }
+        .task(id: store.apiContextEpoch) {
+            if let context = store.apiContext { await DesktopPlatformMarks.shared.load(context) }
         }
         .desktopPage(item: $chosen) { kind in
             if kind.isPhone {
