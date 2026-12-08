@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { PUBLIC_ROUTE_MAX_AGE_MS } from "@omnesis/cloud-relay";
 import { z } from "zod";
 export interface DesktopRemoteRoute {
   state: "ready" | "checking" | "unavailable";
@@ -68,7 +69,7 @@ export function desktopRemoteRoute(value: unknown, now = Date.now()): DesktopRem
     probe.validUntil <= now ||
     probe.validUntil <= probe.checkedAt ||
     probe.validUntil > expiry ||
-    probe.validUntil - probe.checkedAt > 90_000
+    probe.validUntil - probe.checkedAt > PUBLIC_ROUTE_MAX_AGE_MS
   )
     return unavailable;
   return {

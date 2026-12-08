@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { PUBLIC_ROUTE_MAX_AGE_MS } from "@omnesis/cloud-relay";
 import { expect, test } from "vitest";
 import { desktopAccountSchema } from "./account-connect.js";
 import { desktopRemoteRoute } from "./remote-route.js";
@@ -81,7 +82,7 @@ test.each([
       url: "https://gateway.example.test/mcp",
       ready: true,
       checkedAt: now - 1000,
-      validUntil: now + 100_000,
+      validUntil: now - 1000 + PUBLIC_ROUTE_MAX_AGE_MS + 1,
     },
   },
   {
@@ -113,4 +114,17 @@ test("actual checking state stays neutral, while certificate deadline caps succe
     ).state,
   ).toBe("unavailable");
   expect(desktopRemoteRoute(evidence(), now + 89_000).state).toBe("unavailable");
+});
+
+test("evidence lasting as long as one probe vouches is ready, and longer is refused", () => {
+  const lasting = (span: number) => ({
+    ...evidence(),
+    certificate: {
+      state: "valid",
+      expiresAt: new Date(now + 10 * PUBLIC_ROUTE_MAX_AGE_MS).toISOString(),
+    },
+    publicMcp: { ...evidence().publicMcp, checkedAt: now - 1000, validUntil: now - 1000 + span },
+  });
+  expect(desktopRemoteRoute(lasting(PUBLIC_ROUTE_MAX_AGE_MS), now).state).toBe("ready");
+  expect(desktopRemoteRoute(lasting(PUBLIC_ROUTE_MAX_AGE_MS + 1), now).state).toBe("unavailable");
 });
