@@ -31,6 +31,7 @@ import {
   readInstallRootKey,
   resolveWorkerEntry,
   runningSourceCommit,
+  runsInManagedRuntime,
 } from "@omnesis/core";
 import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
@@ -342,7 +343,6 @@ import { runWithPriority } from "./priority.js";
 import { resolveNearDupConfig, subscribeNearDupInbox } from "./near-dupes/index.js";
 import { ModelManager } from "./models/manager.js";
 import { LocalModelSetup } from "./models/local-model-setup.js";
-import { isManagedDesktopRuntime } from "./models/managed-desktop-policy.js";
 import { ClaudeCodeService } from "./models/claude-code-service.js";
 import { CodexRuntimeService } from "./models/codex-runtime-service.js";
 import { AnthropicCatalogService } from "./models/anthropic-catalog-service.js";
@@ -2132,7 +2132,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // computer, for each kind of work that can run on it and that the owner
   // never assigned. A failed or interrupted download is retried by the next
   // pass and resumes from its partial file.
-  const localModelSetup = isManagedDesktopRuntime()
+  const localModelSetup = runsInManagedRuntime()
     ? new LocalModelSetup({
         assignment: (role) => configStore.get().inference?.assignments?.[role],
         assignIfUnassigned: async (role, value) => {
