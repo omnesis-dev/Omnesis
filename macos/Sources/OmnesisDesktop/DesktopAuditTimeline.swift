@@ -24,6 +24,7 @@ enum DesktopAuditFeed {
     }
 
     /// The pinned items: held answers and watch requests waiting for a decision, newest first.
+    @MainActor
     static func waiting(_ model: AuditTimelineModel) -> [AuditTimelineEntry] {
         model.window(for: .all).entries.filter { entry in
             switch entry.value {
