@@ -22,13 +22,18 @@ jobs:
           - arch: arm64
             os: macos-26
             ui_tests: true
+            system_icons: true
           # The Intel runner times out on its first UI query even for a plain AppKit
           # window (the external AX control diagnostic below records it), so the
           # XCUITest bundle runs on Apple silicon only; Intel still builds and runs
           # every hosted test.
+          # Its virtual display also cannot render system icons: each app or file-type
+          # icon request stalls for minutes and then fails. The app never waits for one,
+          # and the one hosted test that needs a finished render skips there.
           - arch: x64
             os: macos-26-intel
             ui_tests: false
+            system_icons: false
     runs-on: ${{ matrix.os }}
     # The hosted Intel runner builds, tests and assembles the same app more slowly.
     timeout-minutes: ${{ matrix.arch == 'x64' && 150 || 90 }}
@@ -134,6 +139,8 @@ jobs:
         working-directory: macos
         env:
           DESKTOP_UI_TESTS: ${{ matrix.ui_tests }}
+          # xcodebuild hands TEST_RUNNER_-prefixed variables to the hosted tests without the prefix.
+          TEST_RUNNER_OMNESIS_SYSTEM_ICONS: ${{ matrix.system_icons && 'available' || 'unavailable' }}
         run: |
           desktop_xcodebuild() {
             xcodebuild \
@@ -163,7 +170,11 @@ jobs:
           node Tests/Support/normalize-test-runner-signature.mjs --products "$PWD/build/Build/Products/Debug"
           test_scope=()
           if [ "$DESKTOP_UI_TESTS" != true ]; then test_scope=(-skip-testing:OmnesisDesktopUITests); fi
-          desktop_xcodebuild -resultBundlePath build/DesktopTests.xcresult "${test_scope[@]}" test-without-building
+          # A test that stops making progress fails on its own, with a spindump in the result bundle, and the
+          # remaining tests run in a fresh runner instead of the hang holding the job until its timeout. The
+          # slowest hosted tests take under 30 s on Intel; XCTest rounds allowances up to whole minutes.
+          test_timeouts=(-test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300)
+          desktop_xcodebuild -resultBundlePath build/DesktopTests.xcresult "${test_timeouts[@]}" "${test_scope[@]}" test-without-building
       - name: Require successful portable native models
         if: ${{ !cancelled() }}
         env:

@@ -5,18 +5,20 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// Safari's own app icon, so the row and the guide show the browser people recognise.
+/// Safari's own app icon, so the row and the guide show the browser people recognise. A Safari symbol stands in
+/// until the system has drawn the icon, or when it cannot.
 @MainActor
 enum DesktopSafariArt {
-    static let art: DesktopIdentityArt = {
-        let fallback = DesktopIdentityArt(color: "#FFFFFF", background: "#1E88E5", symbol: "safari")
-        guard let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") else { return fallback }
-        let icon = NSWorkspace.shared.icon(forFile: safari.path)
-        icon.size = NSSize(width: 64, height: 64)
-        guard let tiff = icon.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
-              let png = bitmap.representation(using: .png, properties: [:]) else { return fallback }
-        return DesktopIdentityArt(image: "data:image/png;base64,\(png.base64EncodedString())", symbol: "safari")
-    }()
+    private static let fallback = DesktopIdentityArt(color: "#FFFFFF", background: "#1E88E5", symbol: "safari")
+    private static var encoded: (png: Data, art: DesktopIdentityArt)?
+
+    static var art: DesktopIdentityArt {
+        guard let png = DesktopSystemIcons.shared.png(.application(bundleIdentifier: "com.apple.Safari")) else { return fallback }
+        if let encoded, encoded.png == png { return encoded.art }
+        let art = DesktopIdentityArt(image: "data:image/png;base64,\(png.base64EncodedString())", symbol: "safari")
+        encoded = (png, art)
+        return art
+    }
 }
 
 /// The optional guide that turns Safari capture on, one step at a time. Each step ticks itself off
