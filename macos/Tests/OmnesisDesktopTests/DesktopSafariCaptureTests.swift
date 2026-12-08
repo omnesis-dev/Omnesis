@@ -88,6 +88,62 @@ final class DesktopSafariCaptureTests: XCTestCase {
         XCTAssertFalse(DesktopSafariCredentialPlan(connection: again, deviceId: deviceId).isCurrent(held))
     }
 
+    func testARenewedCertificateOnThisMacIsRepinnedWithoutANewToken() throws {
+        func home(_ certificate: String) throws -> DesktopConnection {
+            try connection(#"""
+            {"url":"https://localhost:18601","token":"fictional-app-token","deviceId":"\#(deviceId)",
+             "certificatePEM":"-----BEGIN CERTIFICATE-----\n\#(certificate)\n-----END CERTIFICATE-----"}
+            """#)
+        }
+        let before = DesktopSafariCredentialPlan(connection: try home("ZmljdGlvbmFsLWZpcnN0"), deviceId: deviceId)
+        let after = DesktopSafariCredentialPlan(connection: try home("ZmljdGlvbmFsLXJlbmV3ZWQ="), deviceId: deviceId)
+        XCTAssertEqual(before.generation, after.generation, "renewal keeps the app's connection")
+        XCTAssertNotEqual(before.fingerprint, after.fingerprint)
+        let first = try XCTUnwrap(before.fingerprint)
+        let held: [String: Any] = [
+            "deviceId": deviceId, "generation": before.generation, "url": before.url,
+            "tlsMode": before.tlsMode.rawValue, "fingerprint": first, "rejected": false,
+        ]
+        XCTAssertEqual(before.step(from: held), .current)
+        XCTAssertEqual(after.step(from: held), .repin)
+        XCTAssertEqual(after.repinFields["fingerprint"] as? String, after.fingerprint)
+        XCTAssertEqual(after.repinFields["generation"] as? String, before.generation)
+        XCTAssertEqual(after.repinFields["url"] as? String, "https://localhost:18601")
+        XCTAssertEqual(after.repinFields["deviceId"] as? String, deviceId)
+        var repinned = held
+        repinned["fingerprint"] = after.fingerprint
+        XCTAssertEqual(after.step(from: repinned), .current)
+
+        // Anything but the pin differing calls for a new credential, as does none at all.
+        XCTAssertEqual(after.step(from: nil), .mint)
+        let others: [(String, Any)] = [
+            ("rejected", true), ("deviceId", "another-device"), ("generation", "another"), ("url", "https://localhost:1"),
+        ]
+        for (key, value) in others {
+            var other = held
+            other[key] = value
+            XCTAssertEqual(after.step(from: other), .mint, key)
+        }
+        var keyPinned = held
+        keyPinned["tlsMode"] = PairingTlsMode.pinnedKeyStrict.rawValue
+        keyPinned["spkiFingerprint"] = String(repeating: "d", count: 64)
+        XCTAssertEqual(after.step(from: keyPinned), .mint)
+    }
+
+    func testALibraryPinnedByItsKeyIsNeverRepinned() throws {
+        let joined = try connection(#"""
+        {"url":"https://127.0.0.1:51234","token":"fictional-app-token","deviceId":"\#(deviceId)",
+         "capture":{"url":"https://library.example.com:7600","fingerprint":"\#(pin)",
+                    "spkiFingerprint":"\#(String(repeating: "d", count: 64))"}}
+        """#)
+        let plan = DesktopSafariCredentialPlan(connection: joined, deviceId: deviceId)
+        let held: [String: Any] = [
+            "deviceId": deviceId, "generation": plan.generation, "url": plan.url,
+            "tlsMode": plan.tlsMode.rawValue, "spkiFingerprint": String(repeating: "e", count: 64), "rejected": false,
+        ]
+        XCTAssertEqual(plan.step(from: held), .mint)
+    }
+
     // MARK: - Progress
 
     func testStepsTickOffInOrderAndSkippingIsNeverAProblem() {
