@@ -265,6 +265,14 @@ describe("get_watch_ticket", () => {
     const own = tools({ list: async () => [earlier] });
     const ownText = JSON.stringify((await own.handlers.get("list_watches")!({}))["content"]);
     expect(ownText).toContain("which is closed now");
+    // A stream open now is reported open to the plugin as well.
+    const opened = tools({
+      get: async () => ({ ...earlier, route: { kind: "stream" as const, open: true } }),
+      issueTicket: async () => TICKET,
+    });
+    expect(
+      (await opened.handlers.get("get_watch")!({ watchId: "watch-earlier" }))["structuredContent"],
+    ).toMatchObject({ route: { kind: "stream", open: true } });
   });
 
   it("says who declined a watch", async () => {

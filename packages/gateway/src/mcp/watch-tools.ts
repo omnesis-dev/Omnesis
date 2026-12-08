@@ -208,7 +208,7 @@ const routeSchema = z.discriminatedUnion("kind", [
       .boolean()
       .optional()
       .describe(
-        "Whether a stream that receives the watch is open now. Absent for the Omnesis plugin, which opens one in the session that created each watch.",
+        "Whether a stream that receives the watch is open now. Absent for the Omnesis plugin while it is closed: the plugin opens one in the session that created each watch.",
       ),
   }),
   z.object({ kind: z.literal("hook"), host: z.string(), suspended: z.boolean() }),
@@ -393,13 +393,14 @@ function routeSentence(route: Exclude<RouteView, { kind: "pending" }>): string {
  * stream per watch in the session that created it, so whether such a stream
  * is open says nothing about the session asking — a watch made in an earlier
  * session shows its stream closed although this session's watches reach it.
- * The plugin is therefore not told whether a stream is open.
+ * The plugin is therefore not told that a stream is closed; a stream that is
+ * open now, its own or another session's, is reported open.
  */
 function forClient(
   view: z.infer<typeof watchViewSchema>,
   plugin: boolean,
 ): z.infer<typeof watchViewSchema> {
-  if (!plugin || view.route.kind !== "stream") return view;
+  if (!plugin || view.route.kind !== "stream" || view.route.open !== false) return view;
   return { ...view, route: { kind: "stream" } };
 }
 
