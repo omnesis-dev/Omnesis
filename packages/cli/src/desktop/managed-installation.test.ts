@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -90,4 +90,19 @@ test("another program's declaration is replaced by the app's own", async () => {
     by: DESKTOP_MANAGER,
     owns: [{ kind: "account-link" }, { kind: "runtime" }],
   });
+});
+
+test("the gateway's start never discards devices the status pass declares at the same time", async () => {
+  for (let round = 0; round < 40; round += 1) {
+    const p = profile();
+    if (round % 2 === 1) writeFileSync(join(p.configDir, MANAGED_INSTALLATION_FILE), "{");
+    await Promise.all([
+      ensureDesktopManagedInstallation(p),
+      declareDesktopManagedDevices(p, devices),
+    ]);
+    const read = readManagedInstallation(p.configDir);
+    if (read.state !== "declared") throw new Error(read.state);
+    expect(read.declaration.owns).toContainEqual({ kind: "device", id: devices.appDeviceId });
+    expect(readdirSync(p.configDir)).toEqual([MANAGED_INSTALLATION_FILE]);
+  }
 });

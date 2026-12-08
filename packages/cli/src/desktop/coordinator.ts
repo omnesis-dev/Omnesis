@@ -134,11 +134,6 @@ export class DesktopCoordinator {
     }
   }
 
-  /**
-   * One adoption pass when one is due. The app's credential keeps working whatever happens here,
-   * so a failure only delays the next pass: soon while the collector is still pairing, and with a
-   * growing wait when the gateway refused or could not be reached.
-   */
   /** Once both are known, the gateway keeps the app's device and this Mac's collector paired. */
   private async declareManagedDevices(collectorDeviceId: string | undefined): Promise<void> {
     if (!this.appDeviceId || !collectorDeviceId) return;
@@ -153,6 +148,11 @@ export class DesktopCoordinator {
     }
   }
 
+  /**
+   * One adoption pass when one is due. The app's credential keeps working whatever happens here,
+   * so a failure only delays the next pass: soon while the collector is still pairing, and with a
+   * growing wait when the gateway refused or could not be reached.
+   */
   private async adoptAppDevice(
     collectorDeviceId: string | undefined,
     signal: AbortSignal,
