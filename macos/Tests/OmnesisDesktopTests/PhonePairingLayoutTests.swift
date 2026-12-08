@@ -355,8 +355,12 @@ final class PhonePairingLayoutTests: XCTestCase {
                 case "waiting":
                     let status = try await self.control(fixture.url, "fixture-context-status", session: session)
                     let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
-                    return requests.contains { $0["path"] as? String == "/admin/cloud-relay" } &&
-                        (try? DesktopAccessibilityDriver.element("phone-pairing-waiting", in: content)) != nil
+                    // The progress text shows "Preparing your code…" until the relay answer is applied, which
+                    // can land well after the fixture records the request on a slow runner.
+                    guard requests.contains(where: { $0["path"] as? String == "/admin/cloud-relay" }),
+                          let waiting = try? DesktopAccessibilityDriver.element("phone-pairing-waiting", in: content)
+                    else { return false }
+                    return (waiting.accessibilityTextValue() ?? waiting.accessibilityLabel()) == DesktopRelayReadiness.settingUp.message
                 default: return (try? DesktopAccessibilityDriver.element("phone-pairing-qr", in: content)) != nil
                 }
             }
