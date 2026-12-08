@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import {
+  DEFAULT_CONFIG_DIR,
   OMNESIS_SECRET_SERVICE,
   parseSecretStoreBackend,
   readInstallRootKey,
@@ -37,15 +38,17 @@ export const pairedDeviceSchema = z
   })
   .strict();
 
-/** Resolve from the supplied child environment, never from another install's ambient selectors. */
-export function pairedDeviceSecretOptions(env: NodeJS.ProcessEnv): SecretFileOptions | undefined {
-  if (!env.OMNESIS_CONFIG_DIR) {
-    if (env.OMNESIS_SECRET_SERVICE)
-      throw new Error("A scoped pairing requires its configuration directory");
-    return undefined;
-  }
+/**
+ * The secret options a CLI or collector writes and reads its pairing with, resolved from the
+ * supplied environment the same way for both: the configuration directory is the one the client
+ * uses, `OMNESIS_CONFIG_DIR` or the default. A scoped secret service names its directory
+ * explicitly, so it is never applied to another install's default one.
+ */
+export function pairedDeviceSecretOptions(env: NodeJS.ProcessEnv): SecretFileOptions {
+  if (!env.OMNESIS_CONFIG_DIR && env.OMNESIS_SECRET_SERVICE)
+    throw new Error("A scoped pairing requires its configuration directory");
   return {
-    configDir: env.OMNESIS_CONFIG_DIR,
+    configDir: env.OMNESIS_CONFIG_DIR || DEFAULT_CONFIG_DIR,
     backend: parseSecretStoreBackend(env.OMNESIS_SECRET_STORE),
     service: resolveSecretStoreService(env.OMNESIS_SECRET_SERVICE ?? OMNESIS_SECRET_SERVICE),
   };
