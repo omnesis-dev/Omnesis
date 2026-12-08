@@ -61,15 +61,7 @@ final class DesktopAPI: @unchecked Sendable {
         expectedRevision: String? = nil
     ) async throws
         -> T {
-        guard !path.hasPrefix("/"), !path.contains("://"),
-              let url = URL(string: path, relativeTo: connection.url)?.absoluteURL,
-              url.host == connection.url.host, url.port == connection.url.port, url.scheme == connection.url.scheme else {
-            throw DesktopAPIError.message("Omnesis received an invalid request path.")
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("Bearer \(connection.token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var request = try authorizedRequest(path, method: method)
         if let expectedRevision {
             guard expectedRevision.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else {
                 throw DesktopAPIError.message("Refresh these settings before continuing.")
@@ -192,6 +184,8 @@ struct DesktopSource: Decodable, Identifiable {
     let resyncModes: [String]?
     /// Whether the source has any setting to show; absent from a gateway that predates it, which reads as yes.
     let hasSettings: Bool?
+    /// Whether its device pushes what it collects (a phone, a browser), so the library can't ask it to collect now.
+    let pushBased: Bool?
 
     struct ArchivedDevice: Decodable, Identifiable {
         let deviceId: String

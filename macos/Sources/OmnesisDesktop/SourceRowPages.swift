@@ -242,12 +242,7 @@ final class DesktopHistoryImport {
     }
 
     private func follow(api: DesktopAPI, path: String) async throws {
-        guard let url = URL(string: path, relativeTo: api.connection.url)?.absoluteURL, url.host == api.connection.url.host else {
-            throw DesktopAPIError.message("Omnesis received an invalid request path.")
-        }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(api.connection.token)", forHTTPHeaderField: "Authorization")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        var request = try api.authorizedRequest(path, accept: "text/event-stream")
         request.timeoutInterval = 3600
         let (bytes, response) = try await api.session.bytes(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }

@@ -201,10 +201,7 @@ final class DesktopAssistantMarks {
                     case .provider(let id):
                         return try await api.admin.modelProviderLogo(providerId: id)
                     case .bundled(let file):
-                        let url = api.connection.url.appending(path: "portal/img/agents/" + file)
-                        let (data, response) = try await api.session.data(from: url)
-                        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return Data() }
-                        return data
+                        return try await api.file("portal/img/agents/" + file)
                     }
                 }
                 guard scope == context.id else { return }
