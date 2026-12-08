@@ -5,15 +5,6 @@ import Observation
 import Omnesis
 import SwiftUI
 
-/// How an assistant's permission screens name and draw one source: the name the access overview
-/// gives it, with the source's own icon. This is the one place those screens resolve a source.
-enum DesktopAccessSourceIdentity {
-    @MainActor
-    static func resolve(_ source: AccessSourceInstance, store: DesktopStore) -> (name: String, art: DesktopIdentityArt) {
-        (source.name, store.sourceIdentity(source.id).art)
-    }
-}
-
 /// Which sources an assistant may use: Allow all and Block all, then one row per source with its
 /// checkbox first and the whole row clickable, then whether sources added later are shared.
 struct DesktopAccessSourcePicker: View {
@@ -66,7 +57,7 @@ struct DesktopAccessSourcePicker: View {
     }
 
     private func row(_ source: AccessSourceInstance) -> some View {
-        let identity = DesktopAccessSourceIdentity.resolve(source, store: store)
+        let identity = store.sourceIdentity(source.id)
         return Toggle(isOn: Binding(get: { isAllowed(source.id) }, set: { setAllowed(source.id, $0) })) {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 DesktopIdentityIcon(art: identity.art, size: 22)
