@@ -14,6 +14,7 @@ import dev.omnesis.android.transport.dto.WatchInstructionsChangeRef
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchRequestRefusalDto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,6 +75,17 @@ class WatchListTest {
 
         assertEquals(WatchWaiting.INSTRUCTIONS_CHANGE, (sections.needsApproval.single() as WatchListEntry.Watch).waiting)
         assertEquals(listOf("w-plain"), sections.watches.map { it.id })
+    }
+
+    /** A retired watch's waiting change decides nothing: it is listed as a watch and never offered. */
+    @Test fun aRetiredWatchsChangeIsNotOffered() {
+        val retired = watch("w-retired", status = "retired", change = WatchInstructionsChangeRef(id = "change-1"))
+        val sections = watchListSections(watches = listOf(retired), pendingApprovals = emptyList(), requests = emptyList())
+
+        assertTrue(sections.needsApproval.isEmpty())
+        assertEquals(listOf("w-retired"), sections.watches.map { it.id })
+        assertFalse(watchHasInstructionChange(retired))
+        assertTrue(watchHasInstructionChange(watch("w-change", change = WatchInstructionsChangeRef(id = "change-2"))))
     }
 
     @Test fun compilingRequestsSitBetweenTheDecisionsAndTheWatches() {

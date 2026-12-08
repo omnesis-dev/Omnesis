@@ -68,21 +68,39 @@ internal const val ANSWER_APPROVAL_ROUTE = "privacy/approvals/{approvalId}"
 /** The route of a watch request's decision screen. */
 internal const val WATCH_REQUEST_ROUTE = "privacy/subscription-approvals/{subscriptionApprovalId}"
 
-/** The route of one watch, which leads with a change to its instructions when one waits. */
-internal const val WATCH_DETAIL_ROUTE = "watches/{watchId}?firingKey={firingKey}"
+/**
+ * The route of one watch, which leads with a change to its instructions when one waits. [WATCH_OFFER_ARGUMENT]
+ * is "true" when the app opened it on its own to offer that change.
+ */
+internal const val WATCH_DETAIL_ROUTE = "watches/{watchId}?firingKey={firingKey}&offer={offer}"
+
+/** The watch route's argument saying the page was opened to offer a change to its instructions. */
+internal const val WATCH_OFFER_ARGUMENT = "offer"
+
+/** The route that opens a watch, at a firing when one is named, or to offer its instruction change. */
+internal fun watchDetailPath(watchId: String, firingKey: String? = null, offer: Boolean = false, encode: (String) -> String): String {
+    val query = listOfNotNull(
+        firingKey?.let { "firingKey=${encode(it)}" },
+        "$WATCH_OFFER_ARGUMENT=true".takeIf { offer },
+    )
+    return "watches/${encode(watchId)}" + if (query.isEmpty()) "" else query.joinToString("&", prefix = "?")
+}
 
 /** The route of a connected app's request while it compiles. */
 internal const val WATCH_COMPILING_ROUTE = "watches/compiling/{watchId}"
 
 /**
  * The key of the decision a screen shows, or null for any other screen. While one is in front no
- * other decision opens on top of it. A compiling request's page counts, since it opens its own
- * decision when it settles; a watch's page does not, since reading a watch is not deciding one.
+ * other decision opens on top of it, and leaving it offers the next. A compiling request's page
+ * counts, since it opens its own decision when it settles. A watch's page counts only when the app
+ * opened it to offer a change to its instructions; otherwise reading a watch is not deciding one.
  */
 internal fun decisionScreenKey(route: String?, argument: (String) -> String?): String? = when (route) {
     ANSWER_APPROVAL_ROUTE -> argument("approvalId")?.let(PendingDecisionOffer::answerKey)
     WATCH_REQUEST_ROUTE -> argument("subscriptionApprovalId")?.let(PendingDecisionOffer::watchRequestKey)
     WATCH_COMPILING_ROUTE -> argument("watchId")?.let(PendingDecisionOffer::compilingKey)
+    WATCH_DETAIL_ROUTE ->
+        argument("watchId")?.takeIf { argument(WATCH_OFFER_ARGUMENT) == "true" }?.let(PendingDecisionOffer::watchKey)
     else -> null
 }
 

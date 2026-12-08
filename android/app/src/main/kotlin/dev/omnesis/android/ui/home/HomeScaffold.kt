@@ -450,9 +450,8 @@ fun HomeScaffold(
     fun openWatchRequest(approvalId: String) =
         openDecision(WATCH_REQUEST_ROUTE, "subscriptionApprovalId", approvalId, "privacy/subscription-approvals/${Uri.encode(approvalId)}")
 
-    fun openWatch(watchId: String, firingKey: String? = null) {
-        val firing = firingKey?.let { "?firingKey=${Uri.encode(it)}" } ?: ""
-        openDecision(WATCH_DETAIL_ROUTE, "watchId", watchId, "watches/${Uri.encode(watchId)}$firing")
+    fun openWatch(watchId: String, firingKey: String? = null, offer: Boolean = false) {
+        openDecision(WATCH_DETAIL_ROUTE, "watchId", watchId, watchDetailPath(watchId, firingKey, offer, Uri::encode))
     }
 
     // A tapped privacy notification always lands on the decision it names. Not gated on
@@ -491,7 +490,7 @@ fun HomeScaffold(
                 "privacy/approvals/${Uri.encode(offer.approvalId)}",
             )
             is PendingDecisionOffer.WatchRequest -> openWatchRequest(offer.approvalId)
-            is PendingDecisionOffer.InstructionChange -> openWatch(offer.watchId)
+            is PendingDecisionOffer.InstructionChange -> openWatch(offer.watchId, offer = true)
         }
     }
 
@@ -939,6 +938,11 @@ fun HomeScaffold(
                 arguments = listOf(
                     navArgument("watchId") { type = NavType.StringType },
                     navArgument("firingKey") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(WATCH_OFFER_ARGUMENT) {
                         type = NavType.StringType
                         nullable = true
                         defaultValue = null

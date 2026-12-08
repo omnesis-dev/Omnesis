@@ -2765,7 +2765,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         // Read through the lifecycle rather than captured: the service is rebuilt
         // when the operator swaps the agent model, and a captured one would go on
         // compiling against a runtime that had been replaced.
-        session: (sessionId, { timeoutMs, onEvent }) =>
+        session: (sessionId, { timeoutMs, onEvent, signal }) =>
           createCompilerSession(
             {
               backend: resolveWatchCompilerBackend,
@@ -2777,6 +2777,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
                 ? {}
                 : { reasoningTokens: compileReasoningTokens }),
               onEvent,
+              ...(signal ? { signal } : {}),
             },
             sessionId,
           ),

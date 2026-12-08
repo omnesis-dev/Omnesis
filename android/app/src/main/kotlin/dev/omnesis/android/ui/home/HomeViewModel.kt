@@ -41,6 +41,7 @@ import dev.omnesis.android.ui.search.SearchLaunchBus
 import dev.omnesis.android.ui.tasks.TaskCountsStore
 import dev.omnesis.android.ui.tasks.TaskFocusBus
 import dev.omnesis.android.ui.watches.WatchSignalBus
+import dev.omnesis.android.ui.watches.watchHasInstructionChange
 import dev.omnesis.android.transport.client.PrivacySignal
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -372,7 +373,7 @@ class HomeViewModel @Inject constructor(
                 // Which watches carry a waiting change is on their own records; they are read only
                 // when the count says there is one.
                 val changed = if ((changes?.instructionChanges ?: 0) > 0) {
-                    attempt { current.watches.list() }?.filter { it.instructionsChange != null }?.map { it.id }
+                    attempt { current.watches.list() }?.filter(::watchHasInstructionChange)?.map { it.id }
                 } else {
                     null
                 }

@@ -1307,7 +1307,9 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
         "This gateway has no model assigned for compiling watches.",
       );
     }
-    if (result.status === "timed-out") {
+    // Nothing withdraws an operator's compile, so `withdrawn` reads as what it
+    // would mean: nothing was decided.
+    if (result.status === "timed-out" || result.status === "withdrawn") {
       throw new ServiceUnavailableError(
         "The model did not finish compiling this watch in time. Try again.",
       );

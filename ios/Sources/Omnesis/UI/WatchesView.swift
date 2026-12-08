@@ -20,6 +20,7 @@ import SwiftUI
 struct WatchesView: View {
     @Environment(AppStore.self) private var store
     @Environment(NotificationRouter.self) private var router
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var watches: [WatchRecord] = []
     @State private var pendingApprovals: [PrivacySubscriptionApprovalSummary] = []
@@ -61,7 +62,10 @@ struct WatchesView: View {
             // A request arriving, compiling or decided anywhere moves the list
             // at once.
             .onChange(of: router.approvalRevision) { _, _ in Task { await load() } }
-            .task(id: sections.compiling.map(\.id)) { await followCompiling() }
+            // Followed only while the app is in front.
+            .task(id: [scenePhase == .active ? "active" : "inactive"] + sections.compiling.map(\.id)) {
+                await followCompiling()
+            }
             .onChange(of: router.pendingTarget) { _, target in consumeRouterTarget(target) }
             .onAppear { consumeRouterTarget(router.pendingTarget) }
         }
@@ -184,7 +188,7 @@ struct WatchesView: View {
     /// While a request compiles, re-reads the requests every few seconds; when
     /// one leaves, it became an approval or a watch, so everything is re-read.
     private func followCompiling() async {
-        guard !sections.compiling.isEmpty, let client = store.watches else { return }
+        guard scenePhase == .active, !sections.compiling.isEmpty, let client = store.watches else { return }
         while !Task.isCancelled {
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
             guard let latest = try? await client.listAgentRequests() else { continue }
@@ -326,7 +330,7 @@ struct WatchesListContent: View {
         switch item {
         case .request(let approval, let watch):
             WatchApprovalRequestRow(approval: approval, watch: watch, now: now)
-        case .pendingWatch(let watch, _):
+        case .pendingWatch(let watch):
             WatchRow(watch: watch, chip: .needsApproval)
         case .instructionChange(let watch):
             WatchRow(watch: watch, chip: .changeNeedsApproval)

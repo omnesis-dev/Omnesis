@@ -19,6 +19,7 @@ vi.mock("../../api.js", () => ({
   testWatchHook: vi.fn(),
 }));
 
+// @ts-expect-error — portal is plain JS without sibling declarations.
 import { getWatchHook, removeWatchHook, setWatchHook } from "../../api.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { WatchSettingsView, watchRouteOfflineText } from "./settings.js";

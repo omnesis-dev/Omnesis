@@ -516,6 +516,7 @@ export const content = {
   "content.watches.compile.compiled": "Compiled",
   "content.watches.compile.refused": "Could not be compiled",
   "content.watches.compile.timedOut": "Timed out",
+  "content.watches.compile.withdrawn": "Withdrawn",
   "content.watches.compile.compiling": "Compiling",
   "content.watches.compile.failed": "Failed",
   "content.watches.compile.loading": "Loading the compile…",

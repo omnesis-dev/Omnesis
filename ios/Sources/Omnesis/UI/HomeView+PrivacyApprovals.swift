@@ -114,7 +114,7 @@ extension HomeView {
         guard let decisions = try? await watches.pendingDecisions(), decisions.instructionChanges > 0,
               let listed = try? await watches.listWatches()
         else { return (requests, []) }
-        let changes = listed.filter { $0.instructionsChange != nil && $0.status != "retired" }.map(\.id)
+        let changes = listed.filter(watchHasInstructionChange).map(\.id)
         return (requests, changes)
     }
 

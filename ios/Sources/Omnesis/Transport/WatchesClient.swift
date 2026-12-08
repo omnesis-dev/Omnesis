@@ -194,10 +194,6 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
     /// A change to the watch's instructions its agent asked for, waiting for
     /// the owner. Nil when none waits, and on a gateway that predates it.
     public let instructionsChange: WatchInstructionsChangeRef?
-    /// The approval this watch's request waits on, when the gateway names it.
-    /// An older gateway does not, and the list then finds it among the
-    /// pending approvals by the watch's subscription.
-    public let pendingApprovalId: String?
     /// The watch's short name, as its definition gives it. Nil when it has
     /// none, and on a gateway that predates the field.
     public let label: String?
@@ -213,7 +209,6 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         disclosure: WatchDisclosure? = nil,
         verdict: WatchVerdict? = nil,
         instructionsChange: WatchInstructionsChangeRef? = nil,
-        pendingApprovalId: String? = nil,
         label: String? = nil
     ) {
         self.id = id
@@ -226,7 +221,6 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         self.disclosure = disclosure
         self.verdict = verdict
         self.instructionsChange = instructionsChange
-        self.pendingApprovalId = pendingApprovalId
         self.label = label
     }
 }

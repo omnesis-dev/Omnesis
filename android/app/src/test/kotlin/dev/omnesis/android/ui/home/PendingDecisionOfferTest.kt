@@ -95,6 +95,21 @@ class PendingDecisionOfferTest {
     }
 
     /**
+     * A watch opened to offer a change to its instructions is that offer's decision screen: no
+     * other offer opens over it, and leaving it moves the queue on.
+     */
+    @Test fun aWatchOpenedToOfferItsChangeIsADecisionScreen() {
+        val offered = mapOf("watchId" to "w-1", WATCH_OFFER_ARGUMENT to "true")
+        assertEquals(
+            PendingDecisionOffer.InstructionChange("w-1").key,
+            decisionScreenKey(WATCH_DETAIL_ROUTE, offered::get),
+        )
+        assertEquals("watches/w%201?offer=true", watchDetailPath("w 1", offer = true) { it.replace(" ", "%20") })
+        assertEquals("watches/w-1?firingKey=w-1:3", watchDetailPath("w-1", "w-1:3") { it })
+        assertEquals("watches/w-1", watchDetailPath("w-1") { it })
+    }
+
+    /**
      * A second watch request's notification, tapped while the first one's screen is in front,
      * opens the second: the screen reads its request once, so it is replaced, not reused.
      */

@@ -180,7 +180,7 @@ struct PrivacyWatchRequestsSection: View {
         do {
             let watches = try await client.listWatches()
             guard generation == loadGeneration else { return }
-            instructionChanges = watches.filter { $0.instructionsChange != nil }
+            instructionChanges = watches.filter(watchHasInstructionChange)
         } catch GatewayClient.Error.notFound {
             if generation == loadGeneration { instructionChanges = [] }
         } catch {

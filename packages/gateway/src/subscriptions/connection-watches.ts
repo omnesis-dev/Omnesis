@@ -543,10 +543,11 @@ interface CompileInFlight {
   startedAt: number;
   settledAt: number | null;
   /**
-   * Its connection deleted it while it compiled: whatever the compile makes
-   * is removed at once, and nothing about it is published.
+   * Aborted when its connection deletes it while it compiles: the compile
+   * stops and gives up its slot, whatever it made is removed at once, and
+   * nothing about it is published.
    */
-  withdrawn: boolean;
+  withdrawal: AbortController;
 }
 
 /** A watch as the owner's Audit page names it. */
@@ -715,7 +716,7 @@ export class ConnectionWatchService {
         },
         startedAt: this.now(),
         settledAt: null,
-        withdrawn: false,
+        withdrawal: new AbortController(),
       };
       // Only a request that will compile is shown compiling.
       const observe = made === undefined ? this.liveCompiles.start(reserved) : undefined;
@@ -724,7 +725,7 @@ export class ConnectionWatchService {
         input,
         reserved,
         conversationKey,
-        () => created.withdrawn,
+        created.withdrawal.signal,
         created.startedAt,
         observe,
       );
@@ -910,16 +911,17 @@ export class ConnectionWatchService {
   }
 
   /**
-   * Stop a request of this keeper's still compiling: its compile runs on,
-   * but whatever it makes is removed as soon as it is made. False when the
-   * keeper has no such request.
+   * Stop a request of this keeper's still compiling: a waiting one never
+   * starts, and a running one's compile is stopped and gives up its slot to
+   * the next in line; whatever it made before it stopped is removed. False
+   * when the keeper has no such request.
    */
   private async withdrawCompile(keeper: WatchKeeper, watchId: string): Promise<boolean> {
     const scope = keeperKey(keeper);
     for (const [key, entry] of this.compiles) {
       if (entry.watchId !== watchId || entry.settledAt !== null) continue;
       if (keeperKey(entry.keeper) !== scope) continue;
-      entry.withdrawn = true;
+      entry.withdrawal.abort();
       this.compileQueue.withdraw(watchId);
       this.compiles.delete(key);
       if (this.compilesByCondition.get(entry.conditionKey) === key) {
@@ -1044,8 +1046,8 @@ export class ConnectionWatchService {
     input: ConnectionWatchCreateInput,
     reservedWatchId: string = randomUUID(),
     conversationKey?: string,
-    /** Whether the connection deleted the request while it compiled. */
-    withdrawn: () => boolean = () => false,
+    /** Aborted when the connection deletes the request while it compiles. */
+    withdrawal: AbortSignal = new AbortController().signal,
     /** When the request was made; the watch is dated by it. */
     requestedAt: number = this.now(),
     /** Told the compile's progress, for the owner's live view of it. */
@@ -1057,6 +1059,7 @@ export class ConnectionWatchService {
       input,
     );
     const deliverTo = input.deliverTo;
+    const withdrawn = (): boolean => withdrawal.aborted;
     // Scoped to the keeper, because the key is a name the client chose and two
     // connections, or two agents of one host, can choose the same one.
     const requestKey = `${keeperKey(keeper)}\u0000${input.idempotencyKey}`;
@@ -1085,6 +1088,12 @@ export class ConnectionWatchService {
       if (retried === null) this.creatingWatchIds.add(reservedWatchId);
       if (retried === null) {
         await this.lifecycle(keeper, reservedWatchId, "compiling", label ?? condition);
+        // Deleted while its log was written: it never joins the line, and its
+        // log ends again, after the entry that landed late.
+        if (withdrawn()) {
+          await this.lifecycle(keeper, reservedWatchId, "ended", label ?? condition);
+          throw new ConnectionWatchError("not_found", "This watch was deleted while it compiled.");
+        }
         // A retry of a request that already made its watch compiles nothing,
         // so only a new request waits for a slot.
         const slot = await this.compileQueue.acquire(reservedWatchId, caller.grantId);
@@ -1092,6 +1101,9 @@ export class ConnectionWatchService {
           throw new ConnectionWatchError("not_found", "This watch was deleted while it compiled.");
         }
         releaseSlot = slot.release;
+        // A deletion frees the slot at once, for the next in line, rather
+        // than when the stopped compile has finished unwinding.
+        withdrawal.addEventListener("abort", slot.release, { once: true });
         if (withdrawn()) {
           throw new ConnectionWatchError("not_found", "This watch was deleted while it compiled.");
         }
@@ -1146,6 +1158,7 @@ export class ConnectionWatchService {
         requestKey,
         requestedAt: new Date(requestedAt).toISOString(),
         ...(retried === null && observeCompile ? { observeCompile } : {}),
+        signal: withdrawal,
       });
       // Only the request that made the watch proposes its task: a retry of a
       // request that already made it never puts a task back after the owner
@@ -1185,7 +1198,10 @@ export class ConnectionWatchService {
     } finally {
       // Settled either way: a compile that timed out installed nothing, and a
       // retry carries its destination and instructions again.
-      releaseSlot?.();
+      if (releaseSlot) {
+        withdrawal.removeEventListener("abort", releaseSlot);
+        releaseSlot();
+      }
       this.creatingWatchIds.delete(reservedWatchId);
       this.destinationsCompiling.delete(requestKey);
       this.instructionsCompiling.delete(requestKey);
@@ -1261,6 +1277,10 @@ export class ConnectionWatchService {
           result.codes,
           refusalAnswerTaskId ?? undefined,
         );
+      // Only this request's own deletion withdraws its compile, and that is
+      // answered above; the arm is here for completeness.
+      case "withdrawn":
+        throw new ConnectionWatchError("not_found", "This watch was deleted while it compiled.");
       case "conflict":
         if (result.reason === "disabled") {
           throw new ConnectionWatchError("unavailable", "Watches are unavailable.");

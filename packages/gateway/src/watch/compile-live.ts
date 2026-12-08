@@ -43,7 +43,8 @@ export interface CompileObserver {
   settled(outcome: LiveCompileOutcome): void;
 }
 
-export type LiveCompileOutcome = "compiled" | "refused" | "failed" | "timed_out" | "error";
+export type LiveCompileOutcome =
+  "compiled" | "refused" | "failed" | "timed_out" | "withdrawn" | "error";
 
 export type LiveCompileEntryKind =
   "request" | "feedback" | "reply" | "thinking" | "tool_call" | "tool_result" | "error";
@@ -144,6 +145,8 @@ interface Held {
   /** Tool names by call id, for the result's display text. */
   tools: Map<string, string>;
   sawUserMessage: boolean;
+  /** Its compile has a slot: it reached its model or left the line. */
+  started: boolean;
   listeners: Set<LiveCompileListener>;
 }
 
@@ -184,6 +187,7 @@ export class LiveCompileTranscripts {
       growTimer: null,
       tools: new Map(),
       sawUserMessage: false,
+      started: false,
       listeners: new Set(),
     };
     this.held.set(watchId, held);
@@ -191,6 +195,7 @@ export class LiveCompileTranscripts {
     return {
       begin: (runId, model) => {
         if (this.held.get(watchId) !== held) return;
+        held.started = true;
         held.doc.runId = runId;
         if (model) held.doc.model = model;
       },
@@ -215,6 +220,7 @@ export class LiveCompileTranscripts {
   queued(watchId: string, ahead: number | null): void {
     const held = this.held.get(watchId);
     if (!held || held.doc.state !== "compiling") return;
+    if (ahead === null) held.started = true;
     const before = held.doc.queuedAhead ?? null;
     if (before === ahead) return;
     if (ahead === null) delete held.doc.queuedAhead;
@@ -487,15 +493,24 @@ export class LiveCompileTranscripts {
     }
   }
 
-  /** Keep at most `maxCompiles`, dropping the oldest finished, then the oldest. */
+  /**
+   * Keep at most `maxCompiles`: the oldest finished go first, then the newest
+   * still waiting for a slot, which have shown nothing yet and the longest to
+   * wait, and a running compile only when nothing else is left.
+   */
   private evict(): void {
+    const rank = (held: Held): number => (held.doc.state === "done" ? 0 : held.started ? 2 : 1);
     while (this.held.size > this.limits.maxCompiles) {
-      const ordered = [...this.held.entries()].sort(
-        ([, a], [, b]) =>
-          Number(a.doc.state === "compiling") - Number(b.doc.state === "compiling") ||
-          a.doc.startedAt - b.doc.startedAt,
-      );
-      const [watchId, held] = ordered[0]!;
+      // Held in the order they began, so a position breaks a tie of times.
+      const ordered = [...this.held.entries()]
+        .map(([watchId, held], position) => ({ watchId, held, position }))
+        .sort((a, b) => {
+          const byRank = rank(a.held) - rank(b.held);
+          if (byRank !== 0) return byRank;
+          const older = a.held.doc.startedAt - b.held.doc.startedAt || a.position - b.position;
+          return rank(a.held) === 1 ? -older : older;
+        });
+      const { watchId, held } = ordered[0]!;
       this.end(held, null);
       this.held.delete(watchId);
     }

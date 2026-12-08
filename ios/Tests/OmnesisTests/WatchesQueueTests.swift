@@ -7,7 +7,7 @@ import XCTest
 /// The Watches list's decisions and compiles: the approval signal on the
 /// "watches" topic, the list joined from watches, pending requests and
 /// compiling requests, the foreground prompt's queue of watch decisions, the
-/// already-decided sentence, and the live compile transcript.
+/// already-decided sentence, and the live compile feed.
 final class WatchesQueueTests: XCTestCase {
     private struct Session: URLSessionLike {
         let http: SafariScriptedHTTP
@@ -50,8 +50,7 @@ final class WatchesQueueTests: XCTestCase {
         request: String? = nil,
         subscription: String? = nil,
         disclosureStatus: String = "active",
-        change: Bool = false,
-        pendingApprovalId: String? = nil
+        change: Bool = false
     )
         -> WatchRecord {
         WatchRecord(
@@ -66,13 +65,18 @@ final class WatchesQueueTests: XCTestCase {
             },
             instructionsChange: change
                 ? WatchInstructionsChangeRef(id: "change-\(id)", requestedAt: "2026-12-01T09:00:00.000Z")
-                : nil,
-            pendingApprovalId: pendingApprovalId
+                : nil
         )
     }
 
     private func compiling(_ id: String, status: String = "compiling") -> WatchAgentRequest {
-        WatchAgentRequest(id: id, watchId: "w-\(id)", status: status, condition: "Invented request \(id)", startedAt: 1000)
+        WatchAgentRequest(
+            id: id,
+            watchId: "w-\(id)",
+            status: status,
+            condition: "Invented request \(id)",
+            startedAt: 1000
+        )
     }
 
     // MARK: - The approval signal
@@ -88,21 +92,28 @@ final class WatchesQueueTests: XCTestCase {
     // MARK: - The list
 
     func testListJoinsPendingCompilingAndRunning() {
-        let byId = watch("w-by-id", request: "Tell me when a parcel arrives", pendingApprovalId: "approval-b")
+        let byId = watch("w-by-id", request: "Tell me when a parcel arrives", subscription: "sub-b")
         let bySubscription = watch("w-by-sub", subscription: "sub-a", disclosureStatus: "pending_approval")
         let orphanPending = watch("w-orphan", subscription: "sub-z", disclosureStatus: "pending_approval")
         let changed = watch("w-changed", firings: 3, change: true)
         let retiredChange = watch("w-retired", status: "retired", change: true)
         let running = watch("w-running", firings: 1)
+        // Its compile has settled: it shows once, as the watch.
+        let settled = watch("w-settled")
         let sections = watchesListSections(
-            watches: [running, byId, retiredChange, changed, orphanPending, bySubscription],
+            watches: [running, byId, retiredChange, changed, orphanPending, bySubscription, settled],
             pendingApprovals: [
                 approval("approval-a", subscription: "sub-a"),
                 approval("approval-b", subscription: "sub-b"),
                 approval("approval-unmatched", subscription: "sub-none"),
                 approval("approval-done", subscription: "sub-done", status: "approved"),
             ],
-            requests: [compiling("one"), compiling("refused", status: "refused"), compiling("two")]
+            requests: [
+                compiling("one"),
+                compiling("refused", status: "refused"),
+                compiling("settled"),
+                compiling("two"),
+            ]
         )
 
         XCTAssertEqual(sections.needsApproval.map(\.id), [
@@ -119,7 +130,10 @@ final class WatchesQueueTests: XCTestCase {
         XCTAssertNil(sections.needsApproval[4].approvalId)
         XCTAssertEqual(sections.compiling.map(\.id), ["one", "two"])
         XCTAssertEqual(sections.notCompiled.map(\.id), ["refused"])
-        XCTAssertEqual(Set(sections.watches.map(\.id)), ["w-running", "w-retired"])
+        // A retired watch's waiting change is not offered.
+        XCTAssertEqual(Set(sections.watches.map(\.id)), ["w-running", "w-retired", "w-settled"])
+        XCTAssertFalse(watchHasInstructionChange(retiredChange))
+        XCTAssertTrue(watchHasInstructionChange(changed))
         XCTAssertEqual(pendingApprovalId(forWatch: "w-by-id", in: sections), "approval-b")
         XCTAssertNil(pendingApprovalId(forWatch: "w-running", in: sections))
         XCTAssertFalse(sections.isEmpty)
@@ -390,24 +404,5 @@ final class WatchesQueueTests: XCTestCase {
         XCTAssertEqual(events[2], .queue(1))
         XCTAssertEqual(events[3], .queue(nil))
         XCTAssertEqual(events[4], .done(WatchCompileDone(outcome: "compiled", watchStatus: "active")))
-    }
-
-    func testTranscriptUpsertReplacesSortsAndBounds() {
-        var transcript = WatchCompileTranscript()
-        transcript.upsert(WatchCompileEntry(seq: 1, kind: "request", text: "asked"))
-        transcript.upsert(WatchCompileEntry(seq: 3, kind: "reply", text: "dra"))
-        transcript.upsert(WatchCompileEntry(seq: 2, kind: "thinking", text: "hmm"))
-        transcript.upsert(WatchCompileEntry(seq: 3, kind: "reply", text: "drafted"))
-        XCTAssertEqual(transcript.entries.map(\.seq), [1, 2, 3])
-        XCTAssertEqual(transcript.entries.last?.text, "drafted")
-        XCTAssertFalse(transcript.truncated)
-
-        for seq in 4 ... (WatchCompileTranscript.maxEntries + 2) {
-            transcript.upsert(WatchCompileEntry(seq: seq, kind: "reply", text: "step"))
-        }
-        XCTAssertEqual(transcript.entries.count, WatchCompileTranscript.maxEntries)
-        XCTAssertEqual(transcript.entries.first?.seq, 1)
-        XCTAssertEqual(transcript.entries[1].seq, 4)
-        XCTAssertTrue(transcript.truncated)
     }
 }

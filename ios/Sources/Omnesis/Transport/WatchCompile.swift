@@ -195,7 +195,7 @@ public struct WatchCompileEntry: Decodable, Equatable, Sendable, Identifiable {
 /// How a compile ended. Both fields are raw strings for the same reason as
 /// the request's status.
 public struct WatchCompileDone: Decodable, Equatable, Sendable {
-    /// `compiled`, `refused`, `failed`, `timed_out` or `error`.
+    /// `compiled`, `refused`, `failed`, `timed_out`, `withdrawn` or `error`.
     public let outcome: String?
     /// The watch's status once it settled, when it became one.
     public let watchStatus: String?
@@ -305,6 +305,21 @@ struct WatchCompileTranscript: Equatable {
             queuedAhead: document.queuedAhead,
             model: document.model
         )
+    }
+
+    /// Takes a fresh read of the document without losing what the live feed
+    /// brought since: its model and place in line, its end when it has one,
+    /// and the entries this transcript lacks. An entry both have keeps the
+    /// live one, which may have grown since the read.
+    mutating func merge(_ read: WatchCompileTranscript) {
+        model = read.model ?? model
+        queuedAhead = read.queuedAhead
+        truncated = truncated || read.truncated
+        if done == nil { done = read.done }
+        let held = Set(entries.map(\.seq))
+        for entry in read.entries where !held.contains(entry.seq) {
+            upsert(entry)
+        }
     }
 
     /// Puts one entry in place: an entry replaces the one with its sequence

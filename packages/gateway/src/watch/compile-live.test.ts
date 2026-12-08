@@ -209,7 +209,7 @@ describe("a compile as it happens", () => {
     expect(live.read("watch-l")!.entries[0]!.text).toBe("012345678…");
   });
 
-  it("ends a live stream when its compile is replaced or dropped to make room", () => {
+  it("ends a live stream when its compile is replaced", () => {
     let now = 0;
     const live = new LiveCompileTranscripts(() => now, { maxCompiles: 1 });
     const replaced: LiveCompileSignal[] = [];
@@ -223,12 +223,34 @@ describe("a compile as it happens", () => {
         done: { outcome: null, watchStatus: null, finishedAt: 5, runId: "run_first" },
       },
     ]);
-    const dropped: LiveCompileSignal[] = [];
-    live.subscribe("watch-r", (signal) => dropped.push(signal));
-    live.start("watch-other");
-    expect(dropped).toEqual([expect.objectContaining({ kind: "done" })]);
-    expect(live.read("watch-r")).toBeNull();
     expect(live.hasRoom()).toBe(true);
+  });
+
+  it("makes room by dropping finished compiles, then the newest still waiting, never a running one", () => {
+    let now = 0;
+    const live = new LiveCompileTranscripts(() => now, { maxCompiles: 3 });
+    const running: LiveCompileSignal[] = [];
+    live.start("watch-running").begin("run_running");
+    live.subscribe("watch-running", (signal) => running.push(signal));
+    now = 1;
+    live.start("watch-started");
+    live.queued("watch-started", null);
+    now = 2;
+    live.start("watch-done");
+    live.finish("watch-done", "active");
+    now = 3;
+    live.start("watch-waiting-first");
+    live.queued("watch-waiting-first", 0);
+    // Full: the finished compile goes first.
+    expect(live.read("watch-done")).toBeNull();
+    now = 4;
+    live.start("watch-waiting-second");
+    // Then the newest waiting request, which has shown nothing yet.
+    expect(live.read("watch-waiting-second")).toBeNull();
+    expect(live.read("watch-waiting-first")).toMatchObject({ state: "compiling", queuedAhead: 0 });
+    expect(live.read("watch-running")).toMatchObject({ state: "compiling", runId: "run_running" });
+    expect(live.read("watch-started")).toMatchObject({ state: "compiling" });
+    expect(running).toEqual([]);
   });
 
   it("says how many wait ahead of a queued compile, and when it starts on which model", () => {

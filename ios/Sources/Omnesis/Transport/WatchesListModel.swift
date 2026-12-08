@@ -21,8 +21,8 @@ enum WatchesNeedsApprovalItem: Equatable, Identifiable {
     case request(PrivacySubscriptionApprovalSummary, watch: WatchRecord?)
     /// A watch whose record waits for approval, where the approval itself is
     /// not among those read (an older gateway, or a page this list did not
-    /// read). `approvalId` is set when the watch names it.
-    case pendingWatch(WatchRecord, approvalId: String?)
+    /// read). It opens the watch, whose page says it waits.
+    case pendingWatch(WatchRecord)
     /// A running watch whose agent asked to change what it does when it
     /// fires. Its page opens on the change.
     case instructionChange(WatchRecord)
@@ -30,7 +30,7 @@ enum WatchesNeedsApprovalItem: Equatable, Identifiable {
     var id: String {
         switch self {
         case .request(let approval, _): "approval:\(approval.id)"
-        case .pendingWatch(let watch, _): "pending:\(watch.id)"
+        case .pendingWatch(let watch): "pending:\(watch.id)"
         case .instructionChange(let watch): "change:\(watch.id)"
         }
     }
@@ -39,8 +39,7 @@ enum WatchesNeedsApprovalItem: Equatable, Identifiable {
     var approvalId: String? {
         switch self {
         case .request(let approval, _): approval.id
-        case .pendingWatch(_, let approvalId): approvalId
-        case .instructionChange: nil
+        case .pendingWatch, .instructionChange: nil
         }
     }
 
@@ -48,7 +47,7 @@ enum WatchesNeedsApprovalItem: Equatable, Identifiable {
     var watch: WatchRecord? {
         switch self {
         case .request(_, let watch): watch
-        case .pendingWatch(let watch, _), .instructionChange(let watch): watch
+        case .pendingWatch(let watch), .instructionChange(let watch): watch
         }
     }
 }
@@ -66,6 +65,12 @@ struct WatchesListSections: Equatable {
     }
 }
 
+/// Whether the owner has a change to this watch's instructions to decide. A
+/// retired watch's waiting change decides nothing, so it is not offered.
+func watchHasInstructionChange(_ watch: WatchRecord) -> Bool {
+    watch.instructionsChange != nil && watch.status != "retired"
+}
+
 /// Whether the runtime's watch is one whose request still waits for approval.
 func watchAwaitsApproval(_ watch: WatchRecord) -> Bool {
     watch.disclosure?.status == "pending_approval"
@@ -73,11 +78,11 @@ func watchAwaitsApproval(_ watch: WatchRecord) -> Bool {
 
 /// Joins the three reads.
 ///
-/// A pending approval is matched to its watch by the watch's own
-/// `pendingApprovalId` where the gateway names it, else by subscription. Every
-/// pending approval shows, with or without a watch to match: a request is a
-/// decision whether or not the runtime lists it yet. A watch shows once, in
-/// the first group it belongs to. Approvals keep the gateway's order;
+/// A pending approval is matched to its watch by subscription. Every pending
+/// approval shows, with or without a watch to match: a request is a decision
+/// whether or not the runtime lists it yet. A watch shows once, in the first
+/// group it belongs to, and a compiling request whose watch already exists has
+/// settled and shows as the watch. Approvals keep the gateway's order;
 /// instruction changes follow them in the runtime's order.
 func watchesListSections(
     watches: [WatchRecord],
@@ -89,21 +94,20 @@ func watchesListSections(
     var placed: Set<String> = []
     let pending = pendingApprovals.filter { $0.status == "pending" }
     for approval in pending {
-        let watch = watches.first { $0.pendingApprovalId == approval.id }
-            ?? watches.first { $0.disclosure?.subscriptionId == approval.subscriptionId }
+        let watch = watches.first { $0.disclosure?.subscriptionId == approval.subscriptionId }
         if let watch { placed.insert(watch.id) }
         sections.needsApproval.append(.request(approval, watch: watch))
     }
     for watch in watches where !placed.contains(watch.id) && watchAwaitsApproval(watch) {
         placed.insert(watch.id)
-        sections.needsApproval.append(.pendingWatch(watch, approvalId: watch.pendingApprovalId))
+        sections.needsApproval.append(.pendingWatch(watch))
     }
-    for watch in watches where !placed.contains(watch.id) && watch.instructionsChange != nil
-        && watch.status != "retired" {
+    for watch in watches where !placed.contains(watch.id) && watchHasInstructionChange(watch) {
         placed.insert(watch.id)
         sections.needsApproval.append(.instructionChange(watch))
     }
-    sections.compiling = requests.filter(\.isCompiling)
+    let watchIds = Set(watches.map(\.id))
+    sections.compiling = requests.filter { $0.isCompiling && !watchIds.contains($0.watchId ?? "") }
     sections.notCompiled = requests.filter(\.isNotCompiled)
     sections.watches = orderedWatches(watches.filter { !placed.contains($0.id) })
     return sections

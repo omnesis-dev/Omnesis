@@ -228,7 +228,7 @@ data class WatchCompileEntryDto(
 /** How a compile ended (`event: done`, and a finished document's own fields). */
 @Serializable
 data class WatchCompileDoneDto(
-    /** `compiled`, `refused`, `failed`, `timed_out` or `error`. */
+    /** `compiled`, `refused`, `failed`, `timed_out`, `withdrawn` or `error`. */
     val outcome: String? = null,
     /** The watch's status once settled, e.g. `pending_approval` or `active`. */
     val watchStatus: String? = null,

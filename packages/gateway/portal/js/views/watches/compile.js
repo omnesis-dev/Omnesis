@@ -28,6 +28,7 @@ export function watchCompileOutcome(compile) {
   if (compile?.status === "completed") return { label: t("content.watches.compile.compiled"), tone: "success" };
   if (compile?.failureCode === "refused") return { label: t("content.watches.compile.refused"), tone: "warning" };
   if (compile?.failureCode === "timed_out") return { label: t("content.watches.compile.timedOut"), tone: "warning" };
+  if (compile?.failureCode === "withdrawn") return { label: t("content.watches.compile.withdrawn"), tone: "muted" };
   if (compile?.status === "pending") return { label: t("content.watches.compile.compiling"), tone: "muted" };
   return { label: t("content.watches.compile.failed"), tone: "warning" };
 }

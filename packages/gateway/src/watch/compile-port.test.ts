@@ -251,6 +251,86 @@ describe("which model a compile runs on", () => {
     });
   });
 
+  it("stops a compile its asker withdraws and records it as withdrawn, not failed", async () => {
+    // The session cancels its turn on the signal; whatever error that turn
+    // ends with, the signal is what says the request was withdrawn.
+    const withdrawal = new AbortController();
+    const settled: unknown[] = [];
+    const outcomes: string[] = [];
+    const handed: { signal?: AbortSignal }[] = [];
+    const port = createCompilePort({
+      timeoutMs: () => 45_000,
+      record: () =>
+        ({
+          begin: () => ({
+            runId: "run_withdrawn",
+            begins: () => undefined,
+            record: () => undefined,
+            settle: (outcome: unknown) => {
+              settled.push(outcome);
+              return Promise.resolve(true);
+            },
+          }),
+        }) as unknown as ReturnType<Parameters<typeof createCompilePort>[0]["record"]>,
+      backend: () => null,
+      people: () => [],
+      session: (_id, opts) => {
+        handed.push(opts);
+        return {
+          model: {
+            name: "stopped",
+            complete: () =>
+              new Promise((_, reject) => {
+                opts.signal?.addEventListener("abort", () => {
+                  const stopped = new Error("a compile turn was cancelled");
+                  stopped.name = "AbortError";
+                  reject(stopped);
+                });
+              }),
+          },
+          toolNames: [],
+        };
+      },
+    });
+
+    const result = port({
+      authoredBy: "integration",
+      request: "tell me when a parcel ships",
+      ontology,
+      signal: withdrawal.signal,
+      observe: { begin: () => undefined, event: () => undefined, settled: (o) => outcomes.push(o) },
+    });
+    withdrawal.abort();
+
+    expect(await result).toEqual({ status: "withdrawn", compileRunId: "run_withdrawn" });
+    expect(handed[0]?.signal).toBe(withdrawal.signal);
+    expect(settled).toEqual([{ kind: "withdrawn" }]);
+    expect(outcomes).toEqual(["withdrawn"]);
+  });
+
+  it("asks a single-shot model nothing more once the request is withdrawn", async () => {
+    const withdrawal = new AbortController();
+    withdrawal.abort();
+    const complete = vi.fn();
+    const port = createCompilePort({
+      timeoutMs: () => 60_000,
+      record: () => null,
+      backend: () => ({ complete }),
+      people: () => [],
+      session: () => null,
+    });
+
+    expect(
+      await port({
+        authoredBy: "integration",
+        request: "tell me when a parcel ships",
+        ontology,
+        signal: withdrawal.signal,
+      }),
+    ).toEqual({ status: "withdrawn", compileRunId: null });
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it("tells the model which tools it may call", async () => {
     // A compiler told it can look things up, holding a set it was never told
     // about, either does not look or invents a name. The names are the half of

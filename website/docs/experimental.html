@@ -3381,9 +3381,9 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           the answer says it is queued and how many requests wait ahead of it. Calling
           <code>create_watch</code> again with the same request id, or with the same sentence,
           returns the same watch rather than starting another. The agent can delete a compiling or
-          queued watch with <code>delete_watch</code>; a queued one then never starts, and whatever
-          a running compile makes is removed. An agent that sends no request id gets one back to
-          reuse.
+          queued watch with <code>delete_watch</code>; a queued one then never starts, and a running
+          compile is stopped and its slot goes to the next request in line. Its transcript records
+          it as withdrawn. An agent that sends no request id gets one back to reuse.
         </p>
         <p>
           A request appears on the Watches page as soon as an agent makes it: while it compiles,

@@ -57,6 +57,7 @@ enum WatchCompileFollowMode: Equatable {
 @available(iOS 17.0, *)
 struct WatchCompilingView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
 
     let request: WatchCompilingRoute
     let onSettled: () async -> Void
@@ -71,7 +72,14 @@ struct WatchCompilingView: View {
             .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
-            .task(id: request) { await follow() }
+            // Followed only while the app is in front; coming back reads the
+            // compile afresh.
+            .task(id: FollowKey(request: request, active: scenePhase == .active)) { await follow() }
+    }
+
+    private struct FollowKey: Hashable {
+        let request: WatchCompilingRoute
+        let active: Bool
     }
 
     private func follow() async {
@@ -82,6 +90,7 @@ struct WatchCompilingView: View {
             mode = .unavailable
             return
         }
+        guard scenePhase == .active else { return }
         guard let client = store.watches else {
             mode = .unavailable
             return
@@ -118,7 +127,9 @@ struct WatchCompilingView: View {
         }
         guard transcript.done == nil else { return }
         do {
-            try await client.followCompile(watchId: watchId) { event in apply(event) }
+            try await client.followCompile(watchId: watchId) { event in
+                apply(event, client: client, watchId: watchId)
+            }
         } catch {
             if Task.isCancelled { return }
         }
@@ -136,7 +147,7 @@ struct WatchCompilingView: View {
         }
     }
 
-    private func apply(_ event: WatchCompileEvent) {
+    private func apply(_ event: WatchCompileEvent, client: WatchesClient, watchId: String) {
         mode = .live
         switch event {
         case .snapshot(let document):
@@ -145,9 +156,20 @@ struct WatchCompilingView: View {
             transcript.upsert(entry)
         case .queue(let ahead):
             transcript.queuedAhead = ahead
+            // The compile started: the document now names the model running it.
+            if ahead == nil {
+                Task { await readStarted(client: client, watchId: watchId) }
+            }
         case .done(let done):
             transcript.done = done
         }
+    }
+
+    /// Reads the document of a compile that just left the queue, keeping what
+    /// the live feed brought meanwhile.
+    private func readStarted(client: WatchesClient, watchId: String) async {
+        guard let document = try? await client.fetchLiveCompile(watchId: watchId) else { return }
+        transcript.merge(WatchCompileTranscript(document))
     }
 
     /// Re-reads the requests until this one is no longer compiling.
