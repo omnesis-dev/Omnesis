@@ -14,7 +14,6 @@ import type { NativeMessage } from "./native-bridge.js";
  */
 type SafariRuntime = typeof chrome.runtime & {
   sendNativeMessage(application: string, message: NativeMessage): Promise<unknown>;
-  getManifest(): { host_permissions?: string[] };
   /** Safari may not deliver every lifecycle event; each one is optional here. */
   onStartup?: { addListener(callback: () => void): void };
 };
