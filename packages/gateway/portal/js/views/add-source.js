@@ -65,7 +65,7 @@ import { KindIcon } from "../lib/device-kind-icon.js";
 import { AuthStep, useAuthFlow } from "../components/auth-flow.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { CopyBlock } from "../components/copy-button.js";
-import { ExtensionPromoCard } from "../components/extension-promo.js";
+import { SourceSetupGuide, hasSourceSetupGuide } from "../components/source-setup-guide.js";
 import { SetupMarkdown } from "../components/setup-markdown.js";
 import { SettingInput, SettingRow, isThreeWaySwitch, settingPlaceholder, settingValueProblem } from "../components/setting-field.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
@@ -733,14 +733,14 @@ export function AddSourceFlow({
   const tiles = useMemo(() => {
     return descriptors
       .map((d) => {
-        const state = d.setupGuide === "browser-extension"
+        const state = hasSourceSetupGuide(d)
           ? { kind: "add" }
           : describeTileState(d, registeredSources, devices);
         return { d, state, configured: state.kind === "configured" };
       })
       // Externally fed sources with an install guide stay discoverable;
       // their guide replaces the collector setup flow.
-      .filter(({ d }) => d.setupGuide === "browser-extension" || !(d.pushBased || d.execution === "external"))
+      .filter(({ d }) => hasSourceSetupGuide(d) || !(d.pushBased || d.execution === "external"))
       .sort((a, b) => a.d.name.localeCompare(b.d.name));
   }, [descriptors, registeredSources, devices]);
 
@@ -794,7 +794,7 @@ export function AddSourceFlow({
     setMoveTarget(null);
     setMemberAction(null);
 
-    if (d.setupGuide === "browser-extension") {
+    if (hasSourceSetupGuide(d)) {
       setStep("installation");
       return;
     }
@@ -1311,7 +1311,7 @@ export function AddSourceFlow({
       hasDescriptors=${descriptors.length > 0}
     />`,
     installation: () => html`
-      <${ExtensionPromoCard} />
+      <${SourceSetupGuide} descriptor=${descriptor} />
       <div class="add-source-actions">
         <button class="btn-tiny" onClick=${() => showStep("picker")}>${t("sources.add.back")}</button>
       </div>

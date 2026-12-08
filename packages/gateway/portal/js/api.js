@@ -174,7 +174,7 @@ export async function checkSession() {
     const res = await fetch("/portal/api/session", { credentials: "same-origin", signal: controller.signal });
     const data = await res.json();
     _authenticated = data.authenticated;
-    _scope = data.scope ?? null;
+    _scope = data.scope ?? data.scopes ?? null;
     _csrfToken = data.authenticated ? (data.csrfToken ?? null) : null;
     if (data.authenticated) resetSessionExpired();
     return data;
@@ -204,7 +204,7 @@ export async function login(token) {
   const data = await res.json();
   if (data.ok) {
     _authenticated = true;
-    _scope = data.scope;
+    _scope = data.scope ?? data.scopes ?? null;
     _csrfToken = data.csrfToken ?? null;
     resetSessionExpired();
   }
@@ -228,6 +228,7 @@ export function isAuthenticated() {
   return _authenticated;
 }
 
+/** Cached session scope(s) only; protected requests are always authorized by the gateway. */
 export function getScope() {
   return _scope;
 }
@@ -950,6 +951,12 @@ export const getNetworkIdentities = () => request("GET", "/admin/network-identit
  * canonical self exists yet. `{ candidate: { email, sourceId } | null }`.
  */
 export const getSelfCandidate = () => request("GET", "/admin/self/candidate");
+/** Say who the owner is (`{personId}`, `{email}` or `{phone}`); applied at once. Same shape as patchAdminConfig. */
+export async function setSelf(choice) {
+  const res = await apiFetch("/admin/self", { method: "PUT", body: JSON.stringify(choice) });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, ok: res.ok, body: data };
+}
 
 /**
  * Mint a pairing code for a device of `kind`. The gateway grants the kind's

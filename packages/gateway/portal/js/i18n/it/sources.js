@@ -323,4 +323,6 @@ export const sources = {
   "sources.add.addAnother": "Aggiungi un'altra sorgente",
   "sources.add.doneBtn": "Fatto",
   "sources.add.errorFallback": "Qualcosa è andato storto.",
+  "sources.setupGuide.title": "Configurazione dell’app complementare",
+  "sources.setupGuide.unavailable": "Questo gateway non fornisce una guida alla configurazione supportata. Aggiorna Omnesis sul gateway prima di continuare.",
 };

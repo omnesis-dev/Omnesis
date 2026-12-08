@@ -15,12 +15,6 @@ export const settings = {
   "settings.promo.android.install": "Google Play (stable)",
   "settings.promo.android.pair": "Already have it? Pair it",
 
-  "settings.promo.extension.label": "Install the browser extension",
-  "settings.promo.extension.title": "Install the Chrome extension",
-  "settings.promo.extension.tagline": "Ingests and indexes the web pages you read.",
-  "settings.promo.extension.body": "The Omnesis Browser Capture extension ingests and indexes the web pages you read, so they are searchable alongside the rest of your data. Install it from the Chrome Web Store, then pair it with this gateway.",
-  "settings.promo.extension.install": "Install from the Chrome Web Store",
-  "settings.promo.extension.pair": "Already installed? Pair it",
 
   "settings.promo.ios.label": "Install the iOS app",
   "settings.promo.ios.title": "Get the iPhone app",
