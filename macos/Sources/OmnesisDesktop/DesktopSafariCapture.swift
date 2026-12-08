@@ -17,7 +17,7 @@ enum DesktopSafariExtensionState: Equatable {
     case unavailable
 }
 
-/// Whether this Mac's background service holds a credential it can send captures with.
+/// Whether this Mac's Safari capture agent holds a credential it can send captures with.
 enum DesktopSafariCredentialState: Equatable {
     case unknown
     /// This Mac is still getting its own place in the library, or the credential is being made.
@@ -25,7 +25,9 @@ enum DesktopSafariCredentialState: Equatable {
     case ready
     /// The library asks for the owner's passkey before it makes the credential.
     case needsPasskey
-    /// The background service is not running, or this build has none.
+    /// The person turned Omnesis off in Login Items, so the capture agent may not run.
+    case needsApproval
+    /// The capture agent cannot be reached, or this build has none.
     case unavailable
 }
 
@@ -73,7 +75,7 @@ struct DesktopSafariCaptureProgress: Equatable {
 }
 
 /// Safari capture from the app's side: whether Safari runs the extension, whether it has sent a
-/// page, and the capture-only credential the background service sends with. The app makes that
+/// page, and the capture-only credential the Safari capture agent sends with. The app makes that
 /// credential for this Mac's own device whenever it has a library connection, in every mode, and
 /// hands it to the service, which keeps it; the extension never sees it. The library on this Mac is
 /// pinned to its exact certificate, and the connection carries that certificate, so when the library
@@ -97,21 +99,25 @@ final class DesktopSafariCapture {
     private let defaults: UserDefaults
     private let log = Logger(subsystem: "dev.omnesis.desktop", category: "safari-capture")
 
-    init(defaults: UserDefaults = .standard) {
+    private let agent: DesktopSafariCaptureAgent
+
+    init(defaults: UserDefaults = .standard, agent: DesktopSafariCaptureAgent = .live) {
         self.defaults = defaults
+        self.agent = agent
         progress.skipped = defaults.bool(forKey: Self.skippedKey)
     }
 
     /// A rendered state, for previews and render tests.
     init(preview: DesktopSafariCaptureProgress) {
         defaults = UserDefaults(suiteName: "dev.omnesis.desktop.preview") ?? .standard
+        agent = .live
         progress = preview
         previewing = true
     }
 
     private var previewing = false
     /// Off in a store that runs no background runtime (tests): the state is then never read from
-    /// Safari or the background service, and no credential is made.
+    /// Safari or the capture agent, the agent is not registered, and no credential is made.
     var isLive = true
 
     // MARK: - Person's choices
@@ -160,6 +166,12 @@ final class DesktopSafariCapture {
     func refresh() async {
         guard !previewing, isLive else { return }
         progress.extensionState = await Self.extensionState()
+        let agent = agent
+        if let blocked = await Task.detached(priority: .utility, operation: { agent.blocked }).value {
+            progress.credential = blocked
+            return
+        }
+        if progress.credential == .needsApproval { progress.credential = .unknown }
         if let status = await Self.serviceStatus() {
             progress.pageSeen = status.pageSeen
             // The service lost or refused what it held (removed, or the library revoked it).
@@ -195,8 +207,11 @@ final class DesktopSafariCapture {
         guard let api, !previewing, isLive else { return }
         provisioning?.cancel()
         lastAttempt = ContinuousClock.now
+        let agent = agent
         provisioning = Task { [weak self] in
-            let outcome = await Self.provision(api, confirm: nil)
+            let blocked = await Task.detached(priority: .utility, operation: { agent.blocked }).value
+            let outcome: DesktopSafariCredentialState
+            if let blocked { outcome = blocked } else { outcome = await Self.provision(api, confirm: nil) }
             guard !Task.isCancelled, let self else { return }
             provisioning = nil
             if self.api === api { progress.credential = outcome }
@@ -209,14 +224,19 @@ final class DesktopSafariCapture {
         progress.credential = await Self.provision(api, confirm: DesktopStepUpBrowser.confirm)
     }
 
-    /// The library this Mac was connected to is gone from it: Safari keeps nothing it could send.
+    /// Omnesis is being removed from this Mac: the capture agent drops its credential and what it
+    /// remembers, then is unregistered, so Safari keeps nothing it could send and nothing to send it to.
     func forget() {
         provisioning?.cancel()
         provisioning = nil
         api = nil
         progress.credential = .unknown
         guard !previewing, isLive else { return }
-        Task.detached(priority: .utility) { _ = try? Self.ask(.clear) }
+        let agent = agent
+        Task.detached(priority: .utility) {
+            _ = try? Self.ask(.forget)
+            try? agent.unregister()
+        }
     }
 
     nonisolated static func provision(_ api: DesktopAPI, confirm: GatewayStepUp.Confirm?) async -> DesktopSafariCredentialState {
@@ -289,7 +309,7 @@ final class DesktopSafariCapture {
         try SafariCaptureLink.decode(exchange(SafariCaptureLink.request(operation, fields: fields)))
     }
 
-    /// The same question, with the blocking socket exchange kept off the caller's thread.
+    /// The same question, with the blocking exchange kept off the caller's thread.
     private nonisolated static func askInBackground(
         _ operation: SafariCaptureLink.Operation,
         fields: [String: Any] = [:]
@@ -299,11 +319,9 @@ final class DesktopSafariCapture {
         return try SafariCaptureLink.decode(reply)
     }
 
+    /// The credential goes only over a connection whose other end is signed as the capture agent.
     private nonisolated static func exchange(_ request: Data) throws -> Data {
-        try SafariCaptureLink.exchange(request, at: SafariCaptureLink.socketURL(), timeout: .seconds(5)) { fd in
-            // The credential goes only to this Mac's own Omnesis background service.
-            _ = try DesktopBackgroundPeerTrust.peer(socket: fd, kind: .helper)
-        }
+        try SafariCaptureClient.live().exchange(request, timeout: .seconds(5))
     }
 
     private nonisolated static func serviceStatus() async -> (pageSeen: Bool, usable: Bool)? {
@@ -315,7 +333,7 @@ final class DesktopSafariCapture {
 }
 
 /// The credential this Mac's connection calls for: its own device, the library address the
-/// background service can reach on its own, and that library's certificate identity.
+/// Safari capture agent can reach on its own, and that library's certificate identity.
 struct DesktopSafariCredentialPlan: Equatable {
     let deviceId: String
     /// Changes when this Mac is connected again, so a new connection gets a new credential.

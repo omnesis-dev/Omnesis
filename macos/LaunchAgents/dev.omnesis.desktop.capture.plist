@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The Safari capture agent, registered by the app with SMAppService.agent. launchd owns the Mach
+     service for this job alone and starts the agent when a client connects. The name begins with
+     the app group so the sandboxed Safari extension may look it up. The build fills in the team. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.omnesis.desktop.capture</string>
+    <key>BundleProgram</key>
+    <string>Contents/MacOS/OmnesisSafariCapture</string>
+    <key>MachServices</key>
+    <dict>
+        <key>$(TeamIdentifierPrefix)dev.omnesis.desktop.capture</key>
+        <true/>
+    </dict>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>dev.omnesis.desktop</string>
+    </array>
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 /// Safari's own app icon, so the row and the guide show the browser people recognise.
@@ -47,9 +48,11 @@ struct DesktopSafariCaptureGuide: View {
                     message: "Pages you read in Safari are saved to your library, even while this window is closed."
                 ).accessibilityIdentifier("safari-capture-on")
                 if progress.credential == .needsPasskey { passkey }
+                if progress.credential == .needsApproval { approval }
             } else {
                 steps(progress)
                 if progress.credential == .needsPasskey, progress.extensionState == .on { passkey }
+                if progress.credential == .needsApproval, progress.extensionState == .on { approval }
                 if !progress.skipped {
                     HStack {
                         Spacer()
@@ -103,6 +106,18 @@ struct DesktopSafariCaptureGuide: View {
             }
         }
         .accessibilityIdentifier("safari-capture-steps")
+    }
+
+    private var approval: some View {
+        DesktopStatusCard(
+            kind: .working,
+            title: "Allow Omnesis in the background",
+            message: "Safari saves pages through Omnesis in the background. Turn Omnesis on in Login Items, under Allow in the Background."
+        ) {
+            Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                .buttonStyle(DesktopButtonStyle(primary: true))
+                .accessibilityIdentifier("safari-capture-open-login-items")
+        }
     }
 
     private var passkey: some View {
