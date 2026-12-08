@@ -598,7 +598,7 @@ private func unwritableFilterNote(authoringEnabled: Bool) -> String {
     authoringEnabled
         ? String(localized: "This filter uses settings this editor cannot change. It stays in force as saved.")
         : String(
-            localized: "Source filter editing requires experimental mode. This saved filter stays in force and is shown here."
+            localized: "Source filter editing is turned off in Omnesis Lab. This saved filter stays in force and is shown here."
         )
 }
 

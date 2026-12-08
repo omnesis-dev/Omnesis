@@ -2451,12 +2451,12 @@
         }
       }
     },
-    "Source filter editing requires experimental mode. This saved filter stays in force and is shown here.": {
+    "Source filter editing is turned off in Omnesis Lab. This saved filter stays in force and is shown here.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La modifica dei filtri delle sorgenti richiede la modalità sperimentale. Questo filtro salvato resta in vigore ed è mostrato qui."
+            "value": "La modifica dei filtri delle sorgenti è disattivata in Omnesis Lab. Questo filtro salvato resta in vigore ed è mostrato qui."
           }
         }
       }

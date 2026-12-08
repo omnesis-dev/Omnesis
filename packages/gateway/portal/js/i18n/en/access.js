@@ -1688,7 +1688,7 @@ export const access = {
 
   // components/grant-builder-state.js
   "access.grant.unnamedPolicy": "Unnamed policy",
-  "access.grant.newLevelFiltersNeedExperimental": "Creating a new access level with these saved filters requires experimental mode. Choose an existing access level to keep its filters.",
+  "access.grant.newLevelFiltersNeedExperimental": "Creating a new access level with these saved filters needs Source filters turned on in Omnesis Lab. Choose an existing access level to keep its filters.",
   "access.grant.savedFilterSourceLocked": "Sources with saved filters must stay allowed while filter editing is unavailable. You can still remove the capability.",
   "access.grant.chooseNewSourceMode": "Choose how new sources are handled.",
   "access.grant.tooManySources": "{capability} can record at most {max} source selections.",

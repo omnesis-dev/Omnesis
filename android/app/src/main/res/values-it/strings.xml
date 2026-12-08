@@ -225,7 +225,7 @@
     <string name="access_filter_mode_except">Tutto tranne i contenuti corrispondenti</string>
     <string name="access_filter_mode_except_detail">Continua per scegliere i filtri che stabiliscono quali contenuti non vengono mai condivisi.</string>
     <string name="access_filter_uneditable">Questo filtro usa impostazioni che questo editor non può modificare. Resta in vigore così come è stato salvato.</string>
-    <string name="access_filter_editing_off">Per modificare i filtri delle sorgenti serve la modalità sperimentale. Questo filtro salvato resta in vigore ed è mostrato qui.</string>
+    <string name="access_filter_editing_off">La modifica dei filtri delle sorgenti è disattivata in Omnesis Lab. Questo filtro salvato resta in vigore ed è mostrato qui.</string>
 
     <!-- Access filter editor: selected items, counts and the result -->
     <string name="access_filter_selected_title">Filtri selezionati</string>

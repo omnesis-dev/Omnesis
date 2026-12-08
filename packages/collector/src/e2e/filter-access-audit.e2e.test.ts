@@ -57,6 +57,7 @@ import {
   type StoredRecord,
 } from "./filter-e2e-reads.js";
 import { startScopeScriptedAgent, type ScopeScriptedAgent } from "./scope-scripted-agent.js";
+import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { AuthorizedMcpClient, PortalSession } from "./mcp-oauth-helper.js";
 import type { FilterRef, SourceFilter } from "@omnesis/types";
@@ -199,6 +200,7 @@ describe("who can read a document, against what agents really read", () => {
     harness = new SyntheticE2EHarness({
       gatewayMode: "synthetic-experimental",
       universe: "repository-filters",
+      labFeatures: SOURCE_FILTERS_LAB,
       extraInference: {
         backends: { auditAnswers: { type: "http", url: model.url } },
         assignments: {

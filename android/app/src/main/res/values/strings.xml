@@ -225,7 +225,7 @@
     <string name="access_filter_mode_except">Everything except matching content</string>
     <string name="access_filter_mode_except_detail">Continue to select filters that define which content never gets shared.</string>
     <string name="access_filter_uneditable">This filter uses settings this editor cannot change. It stays in force as saved.</string>
-    <string name="access_filter_editing_off">Source filter editing requires experimental mode. This saved filter stays in force and is shown here.</string>
+    <string name="access_filter_editing_off">Source filter editing is turned off in Omnesis Lab. This saved filter stays in force and is shown here.</string>
 
     <!-- Access filter editor: selected items, counts and the result -->
     <string name="access_filter_selected_title">Selected filters</string>

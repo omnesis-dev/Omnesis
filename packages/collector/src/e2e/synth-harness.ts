@@ -238,7 +238,9 @@ export interface SyntheticHarnessOptions {
    */
   gatewayMode: SyntheticGatewayMode;
   /** Persist explicit Lab opt-ins before ingesting any fixture documents. Requires experimental mode. */
-  labFeatures?: Partial<Record<"brain" | "tasks" | "watches" | "recordings", boolean>>;
+  labFeatures?: Partial<
+    Record<"brain" | "tasks" | "watches" | "recordings" | "sourceFilters", boolean>
+  >;
   /** Collector locale context to persist on every source-emitted document. */
   ingestionContext?: DocumentIngestionContext;
   /**
@@ -495,7 +497,7 @@ export class SyntheticE2EHarness {
   private universe: string;
   private gatewayMode: SyntheticGatewayMode;
   private readonly labFeatures: Partial<
-    Record<"brain" | "tasks" | "watches" | "recordings", boolean>
+    Record<"brain" | "tasks" | "watches" | "recordings" | "sourceFilters", boolean>
   >;
   private agentBackend: "off" | "replay";
   private embedderBackend: "off" | "fake";
@@ -1294,7 +1296,9 @@ export class SyntheticE2EHarness {
       | {
           whileStopped?: () => void | Promise<void>;
           gatewayMode?: SyntheticGatewayMode;
-          labFeatures?: Partial<Record<"brain" | "tasks" | "watches" | "recordings", boolean>>;
+          labFeatures?: Partial<
+            Record<"brain" | "tasks" | "watches" | "recordings" | "sourceFilters", boolean>
+          >;
           /** Replaces the constructor's `extraGatewayEnv` for this and later starts. */
           extraGatewayEnv?: SyntheticHarnessOptions["extraGatewayEnv"];
           /**

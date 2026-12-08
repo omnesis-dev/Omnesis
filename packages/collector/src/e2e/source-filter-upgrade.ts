@@ -55,6 +55,7 @@ import {
   type RecordSet,
 } from "./filter-e2e-reads.js";
 import { startScopeScriptedAgent, type ScopeScriptedAgent } from "./scope-scripted-agent.js";
+import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness, type HarnessDevice } from "./synth-harness.js";
 import type { AuthorizedMcpClient, PortalSession } from "./mcp-oauth-helper.js";
 import type { FilterRef } from "@omnesis/types";
@@ -186,6 +187,7 @@ export function describeFilterUpgrade({ universe, sources }: FilterUpgrade): voi
       harness = new SyntheticE2EHarness({
         gatewayMode: "synthetic-experimental",
         universe,
+        labFeatures: SOURCE_FILTERS_LAB,
         extraInference: {
           backends: { filterUpgrade: { type: "http", url: model.url } },
           assignments: {

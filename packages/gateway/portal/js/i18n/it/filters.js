@@ -96,7 +96,7 @@ export const filters = {
   // components/source-filter-state.js
   "filters.state.savedFilter": "Filtro salvato",
   "filters.state.uneditable": "Questo filtro usa impostazioni che questo editor non può modificare. Resta in vigore così come è stato salvato.",
-  "filters.state.editingOff": "Per modificare i filtri delle sorgenti serve la modalità sperimentale. Questo filtro salvato resta in vigore ed è mostrato qui.",
+  "filters.state.editingOff": "La modifica dei filtri delle sorgenti è disattivata in Omnesis Lab. Questo filtro salvato resta in vigore ed è mostrato qui.",
   "filters.state.selectOne": "Seleziona almeno un elemento.",
   "filters.state.tooMany": {
     one: "Un filtro può includere al massimo {n} elemento.",

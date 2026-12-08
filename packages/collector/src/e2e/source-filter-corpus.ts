@@ -9,8 +9,9 @@
  * external agent has — Direct and Answer — checked against an exact set.
  *
  * Exports, for every suite that needs them:
- * - {@link startFilterHarness}: a spawned experimental gateway (filters are
- *   gated on experimental mode) whose agent and privacy reviewer are a
+ * - {@link startFilterHarness}: a spawned experimental gateway with the
+ *   Source filters Lab opt-in on (filters are gated on both) whose agent and
+ *   privacy reviewer are a
  *   scripted model, with a short indexer cycle so the index's copy of filter
  *   details follows the corpus within seconds.
  * - {@link readFilterCorpus}: an account's stored records keyed by the marker
@@ -60,9 +61,16 @@ export type FilterAccess = "direct" | "answer";
 export type FilterAction = "share" | "hide";
 
 /**
- * A gateway for a filter suite: experimental mode (filter editing is gated on
- * it), the scripted model as the agent and the privacy reviewer, and an
- * indexer cycle of one second. Lists and version-only changes reach the
+ * The Omnesis Lab opt-in a filter suite's gateway turns on before its first
+ * sync: filter editing, filter details, list publishing and version stamps of
+ * re-read records all wait on it. It needs an experimental gateway mode.
+ */
+export const SOURCE_FILTERS_LAB = { sourceFilters: true } as const;
+
+/**
+ * A gateway for a filter suite: experimental mode and the Source filters Lab
+ * opt-in (filter editing is gated on both), the scripted model as the agent
+ * and the privacy reviewer, and an indexer cycle of one second. Lists and version-only changes reach the
  * index's copy of filter details on the indexer's cycle, and a filtered
  * search draws its candidates from that copy.
  */
@@ -75,6 +83,7 @@ export function startFilterHarness(
     gatewayMode: "experimental",
     universe,
     ...options,
+    labFeatures: { ...SOURCE_FILTERS_LAB, ...options.labFeatures },
     extraInference: {
       ...options.extraInference,
       backends: {

@@ -316,7 +316,7 @@ test("saved filters remain inspectable and immutable when the authoring gate is 
     onRemove = vi.fn();
   await mount({ enabled: false, onApply, onRemove });
   expect(host.textContent).toContain(
-    "Source filter editing requires experimental mode. This saved filter stays in force and is shown here.",
+    "Source filter editing is turned off in Omnesis Lab. This saved filter stays in force and is shown here.",
   );
   expect(host.textContent).not.toContain("Apply filter");
   expect(host.querySelector("input[type=search]")).toBeNull();
