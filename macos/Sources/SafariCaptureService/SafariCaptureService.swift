@@ -50,6 +50,8 @@ public struct SafariCaptureService: Sendable {
             return status()
         case (.store, .application):
             return save(request["credential"])
+        case (.repin, .application):
+            return repin(request)
         case (.clear, .application):
             SafariCaptureCredentials.clear(keychain: store)
             return status()
@@ -105,6 +107,41 @@ public struct SafariCaptureService: Sendable {
         else { return Self.refused }
         do {
             try SafariCaptureCredentials.commit(credential, keychain: store)
+        } catch {
+            Self.log.error("Safari capture credential could not be stored: \(String(describing: error), privacy: .public)")
+            return ["ok": false, "reason": "unavailable"]
+        }
+        return status()
+    }
+
+    /// Moves the held credential's certificate pin to a library's renewed certificate, keeping its
+    /// token. Only a credential pinned to one certificate is moved, and only when the request names
+    /// the same device, connection and address, so it never changes where pages go or with what.
+    private func repin(_ request: [String: Any]) -> [String: Any] {
+        guard let fingerprint = request["fingerprint"] as? String,
+              fingerprint.count == 64, fingerprint.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { return Self.refused }
+        let held: SafariCaptureCredentials.StoredCredential?
+        do {
+            held = try SafariCaptureCredentials.stored(keychain: store)
+        } catch {
+            return ["ok": false, "reason": "unavailable"]
+        }
+        guard let held, held.tlsMode == PairingTlsMode.pinnedLeaf.rawValue, held.spkiFingerprint == nil,
+              held.deviceId == request["deviceId"] as? String, held.generation == request["generation"] as? String,
+              held.url == request["url"] as? String else { return Self.refused }
+        let moved = SafariCaptureCredentials.StoredCredential(
+            url: held.url,
+            token: held.token,
+            deviceId: held.deviceId,
+            generation: held.generation,
+            tlsMode: held.tlsMode,
+            fingerprint: fingerprint,
+            spkiFingerprint: nil,
+            directCandidates: held.directCandidates
+        )
+        guard moved.baseURL != nil else { return Self.refused }
+        do {
+            try SafariCaptureCredentials.commit(moved, keychain: store)
         } catch {
             Self.log.error("Safari capture credential could not be stored: \(String(describing: error), privacy: .public)")
             return ["ok": false, "reason": "unavailable"]

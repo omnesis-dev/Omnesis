@@ -75,7 +75,10 @@ struct DesktopSafariCaptureProgress: Equatable {
 /// Safari capture from the app's side: whether Safari runs the extension, whether it has sent a
 /// page, and the capture-only credential the background service sends with. The app makes that
 /// credential for this Mac's own device whenever it has a library connection, in every mode, and
-/// hands it to the service, which keeps it; the extension never sees it.
+/// hands it to the service, which keeps it; the extension never sees it. The library on this Mac is
+/// pinned to its exact certificate, and the connection carries that certificate, so when the library
+/// renews it the connection changes and the app has the service pin the new one, with no new token
+/// and nothing for the person to do.
 @MainActor
 @Observable
 final class DesktopSafariCapture {
@@ -224,9 +227,17 @@ final class DesktopSafariCapture {
         } catch {
             return .unavailable
         }
-        let held = status["credential"] as? [String: Any]
         let plan = DesktopSafariCredentialPlan(connection: api.connection, deviceId: deviceId)
-        if let held, plan.isCurrent(held) { return .ready }
+        switch plan.step(from: status["credential"] as? [String: Any]) {
+        case .current:
+            return .ready
+        case .repin:
+            // The library renewed its certificate: the service keeps its token and pins the new one.
+            if let moved = try? await askInBackground(.repin, fields: plan.repinFields),
+               let held = moved["credential"] as? [String: Any], plan.isCurrent(held) { return .ready }
+        case .mint:
+            break
+        }
         do {
             let token = try await mint(api, deviceId: deviceId, confirm: confirm)
             guard let credential = plan.credential(token: token) else { return .unavailable }
@@ -354,6 +365,31 @@ struct DesktopSafariCredentialPlan: Equatable {
             directCandidates: directCandidates
         )
         return credential.baseURL == nil ? nil : credential
+    }
+
+    /// What the app does about the credential the service reports holding.
+    enum Step: Equatable {
+        /// It is this one, and the library has not refused it.
+        case current
+        /// It is this one but for the certificate pin: this Mac's library renewed its certificate.
+        case repin
+        /// There is none, or it belongs to another connection, address or device, or was refused.
+        case mint
+    }
+
+    func step(from held: [String: Any]?) -> Step {
+        guard let held else { return .mint }
+        if isCurrent(held) { return .current }
+        let renewed = tlsMode == .pinnedLeaf && spkiFingerprint == nil && fingerprint != nil &&
+            held["deviceId"] as? String == deviceId && held["generation"] as? String == generation &&
+            held["url"] as? String == url && held["tlsMode"] as? String == tlsMode.rawValue &&
+            held["spkiFingerprint"] == nil && held["rejected"] as? Bool == false
+        return renewed ? .repin : .mint
+    }
+
+    /// The `repin` request: the credential it applies to and the certificate it now pins.
+    var repinFields: [String: Any] {
+        ["deviceId": deviceId, "generation": generation, "url": url, "fingerprint": fingerprint ?? ""]
     }
 
     /// Whether the credential the service reports is this one, and the library has not refused it.

@@ -11,8 +11,10 @@ import Security
 /// one request and one reply, each a JSON object behind a four-byte big-endian length.
 ///
 /// The extension sends the messages its JavaScript sent Safari (`native`); the app hands the
-/// service the capture credential (`store`, `clear`, `status`). Who may send which is decided by
-/// the service from the peer's code signature, never from anything in the frame.
+/// service the capture credential (`store`, `repin`, `clear`, `status`). Who may send which is
+/// decided by the service from the peer's code signature, never from anything in the frame. Each
+/// client in turn checks the listener's code signature before it writes anything, because any
+/// process of the same user could be listening at the path while the service is not.
 public enum SafariCaptureLink {
     public static let version = 1
     /// A page's text and its screenshot are capped well below this by the extension.
@@ -35,6 +37,8 @@ public enum SafariCaptureLink {
         case native
         /// The credential the service sends with: what it holds, a new one, or none.
         case status, store, clear
+        /// The credential the service holds, pinned to the library's renewed certificate.
+        case repin
     }
 
     // MARK: - Location
