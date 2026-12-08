@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -16,7 +16,8 @@ afterEach(async () => {
 });
 
 async function joined(mode: DesktopInstall["mode"] = "joined") {
-  const home = await mkdtemp(join(tmpdir(), "omnesis-desktop-collecting-"));
+  // The real path: on macOS the temporary folder sits behind the /var symbolic link.
+  const home = await realpath(await mkdtemp(join(tmpdir(), "omnesis-desktop-collecting-")));
   roots.push(home);
   const profile = desktopProfile(home);
   await mkdir(join(profile.configDir, "cloud-relay"), { recursive: true, mode: 0o700 });
