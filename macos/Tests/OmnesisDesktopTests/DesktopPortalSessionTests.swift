@@ -7,16 +7,6 @@ import Foundation
 import XCTest
 
 final class DesktopPortalSessionTests: XCTestCase {
-    func testCookiePairDropsTheAttributes() {
-        XCTAssertEqual(
-            DesktopPortalSessions.cookiePair("__omnesis_session=abc123; Path=/; HttpOnly; Secure; SameSite=Lax"),
-            "__omnesis_session=abc123"
-        )
-        XCTAssertNil(DesktopPortalSessions.cookiePair(nil))
-        XCTAssertNil(DesktopPortalSessions.cookiePair("=abc"))
-        XCTAssertNil(DesktopPortalSessions.cookiePair("__omnesis_session=; Path=/"))
-    }
-
     func testSignsInOnceThenSendsTheSessionAndItsTokenWithoutTheBearer() async throws {
         let fixture = try PortalFixture { request in
             switch request.url?.path {
@@ -26,12 +16,9 @@ final class DesktopPortalSessionTests: XCTestCase {
             }
         }
         defer { fixture.cleanup() }
-        let sessions = DesktopPortalSessions()
-        let _: DesktopAPI.LooseReply = try await DesktopPortalRequest.send(
-            fixture.api, "PATCH", "admin/access/levels/l1", body: ["expectedRevision": 1], sessions: sessions
-        )
-        let _: DesktopAPI.LooseReply = try await DesktopPortalRequest.send(
-            fixture.api, "PATCH", "admin/access/levels/l1", body: ["expectedRevision": 2], sessions: sessions
+        try await fixture.api.ownerMutate("PATCH", "admin/access/levels/l1", body: ["expectedRevision": 1])
+        let _: DesktopAPI.LooseReply = try await fixture.api.ownerRequest(
+            "PATCH", "admin/access/levels/l1", body: ["expectedRevision": 2]
         )
         let requests = fixture.requests
         XCTAssertEqual(requests.map { $0.url?.path }, ["/portal/api/login", "/admin/access/levels/l1", "/admin/access/levels/l1"])
@@ -61,8 +48,8 @@ final class DesktopPortalSessionTests: XCTestCase {
         }
         defer { fixture.cleanup() }
         struct Revoked: Decodable { let revoked: Bool }
-        let reply: Revoked = try await DesktopPortalRequest.send(
-            fixture.api, "POST", "portal/api/access/revoke", body: ["kind": "principal", "id": "a1"], sessions: DesktopPortalSessions()
+        let reply: Revoked = try await fixture.api.ownerRequest(
+            "POST", "portal/api/access/revoke", body: ["kind": "principal", "id": "a1"]
         )
         XCTAssertTrue(reply.revoked)
         XCTAssertEqual(fixture.requests.map { $0.url?.path }, [
@@ -76,7 +63,7 @@ final class DesktopPortalSessionTests: XCTestCase {
         }
         defer { fixture.cleanup() }
         do {
-            try await DesktopPortalRequest.mutate(fixture.api, "PATCH", "admin/access/levels/l1", body: ["expectedRevision": 1])
+            try await fixture.api.ownerMutate("PATCH", "admin/access/levels/l1", body: ["expectedRevision": 1])
             XCTFail("A refusal must throw")
         } catch DesktopAPIError.refusal(let status, let code, _) {
             XCTAssertEqual(status, 409)
@@ -89,12 +76,56 @@ final class DesktopPortalSessionTests: XCTestCase {
         let fixture = try PortalFixture { _ in .status(401, #"{"error":"Invalid token"}"#) }
         defer { fixture.cleanup() }
         do {
-            try await DesktopPortalRequest.mutate(fixture.api, "DELETE", "admin/access/levels/l1")
+            try await fixture.api.ownerMutate("DELETE", "admin/access/levels/l1")
             XCTFail("A refused sign-in must throw")
         } catch DesktopAPIError.refusal(let status, _, _) {
             XCTAssertEqual(status, 401)
         }
         XCTAssertEqual(fixture.requests.map { $0.url?.path }, ["/portal/api/login"])
+    }
+
+    func testAForbiddenSessionIsReplacedOnceAndASecondRefusalReported() async throws {
+        let fixture = try PortalFixture { request in
+            request.url?.path == "/portal/api/login" ? .login(cookie: "s1", csrf: "t1") : .status(403, #"{"error":"forbidden"}"#)
+        }
+        defer { fixture.cleanup() }
+        do {
+            try await fixture.api.ownerMutate("PATCH", "admin/privacy/policies/p1", body: ["name": "Household"])
+            XCTFail("A second refusal must throw")
+        } catch DesktopAPIError.refusal(let status, _, _) {
+            XCTAssertEqual(status, 403)
+        }
+        XCTAssertEqual(fixture.requests.map { $0.url?.path }, [
+            "/portal/api/login", "/admin/privacy/policies/p1", "/portal/api/login", "/admin/privacy/policies/p1",
+        ])
+    }
+
+    func testConcurrentChangesShareOneSignIn() async throws {
+        let fixture = try PortalFixture { request in
+            request.url?.path == "/portal/api/login" ? .login(cookie: "s1", csrf: "t1") : .json("{}")
+        }
+        defer { fixture.cleanup() }
+        let api = fixture.api
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for index in 0 ..< 4 {
+                group.addTask { try await api.ownerMutate("DELETE", "admin/access/levels/l\(index)") }
+            }
+            try await group.waitForAll()
+        }
+        XCTAssertEqual(fixture.requests.filter { $0.url?.path == "/portal/api/login" }.count, 1)
+        XCTAssertEqual(fixture.requests.count, 5)
+    }
+
+    func testAPathOutsideTheLibraryIsRefusedBeforeSigningIn() async throws {
+        let fixture = try PortalFixture { _ in .json("{}") }
+        defer { fixture.cleanup() }
+        for path in ["/admin/access", "https://elsewhere.example.org/admin"] {
+            do {
+                try await fixture.api.ownerMutate("DELETE", path)
+                XCTFail("\(path) must be refused")
+            } catch DesktopAPIError.message {}
+        }
+        XCTAssertTrue(fixture.requests.isEmpty)
     }
 }
 

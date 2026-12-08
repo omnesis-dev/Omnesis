@@ -167,17 +167,17 @@ final class DesktopAssistantPermissions {
             try await context.perform { (api: DesktopAPI) async throws in
                 switch plan {
                 case .level(let id, let revision):
-                    try await DesktopPortalRequest.mutate(
-                        api, "PATCH", "admin/access/levels/\(pathPart(id))",
+                    try await api.ownerMutate(
+                        "PATCH", "admin/access/levels/\(pathPart(id))",
                         body: ["expectedRevision": revision, "rules": rules]
                     )
                 case .ownLevel(let principal, let grantRevision, let name):
-                    let moved: Moved = try await DesktopPortalRequest.send(
-                        api, "PUT", "admin/access/connections/\(pathPart(principal))/level",
+                    let moved: Moved = try await api.ownerRequest(
+                        "PUT", "admin/access/connections/\(pathPart(principal))/level",
                         body: ["newLevel": ["name": name], "expectedGrantRevision": grantRevision]
                     )
-                    try await DesktopPortalRequest.mutate(
-                        api, "PATCH", "admin/access/levels/\(pathPart(moved.level.id))",
+                    try await api.ownerMutate(
+                        "PATCH", "admin/access/levels/\(pathPart(moved.level.id))",
                         body: ["expectedRevision": moved.level.revision, "rules": rules]
                     )
                 }
@@ -214,11 +214,8 @@ final class DesktopAssistantPermissions {
         let sent = body
         do {
             try await context.perform { (api: DesktopAPI) async throws in
-                try await DesktopPortalRequest.mutate(
-                    api,
-                    "PUT",
-                    "admin/access/connections/\(pathPart(connection.principal.id))/level",
-                    body: sent
+                try await api.ownerMutate(
+                    "PUT", "admin/access/connections/\(pathPart(connection.principal.id))/level", body: sent
                 )
             }
         } catch {
@@ -244,7 +241,7 @@ final class DesktopAssistantPermissions {
         let result: Revoked
         do {
             result = try await context.perform { [principalId] api in
-                try await DesktopPortalRequest.send(api, "POST", "portal/api/access/revoke", body: ["kind": "principal", "id": principalId])
+                try await api.ownerRequest("POST", "portal/api/access/revoke", body: ["kind": "principal", "id": principalId])
             }
         } catch {
             throw Self.refusal(error, fallback: "This assistant could not be disconnected. Try again.")
@@ -253,7 +250,7 @@ final class DesktopAssistantPermissions {
         guard let level else { return nil }
         do {
             try await context.perform { (api: DesktopAPI) async throws in
-                try await DesktopPortalRequest.mutate(api, "DELETE", "admin/access/levels/\(pathPart(level.id))")
+                try await api.ownerMutate("DELETE", "admin/access/levels/\(pathPart(level.id))")
             }
             return nil
         } catch {

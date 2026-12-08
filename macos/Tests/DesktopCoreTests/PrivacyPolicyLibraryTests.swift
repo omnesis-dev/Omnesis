@@ -172,17 +172,4 @@ final class PrivacyPolicyLibraryTests: XCTestCase {
         XCTAssertEqual(overview.usageLine(builtIn, now: 100), "Access level Everyday · no assistant yet")
         XCTAssertEqual(overview.usageLine(research, now: 100), "Not used")
     }
-
-    // MARK: Owner session
-
-    func testOwnerSessionReadsTheCookiePairAndToken() {
-        let session = DesktopPortalSession.from(
-            setCookie: "omnesis_session_7600=abc123; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000", csrfToken: "tok"
-        )
-        XCTAssertEqual(session, DesktopPortalSession(cookie: "omnesis_session_7600=abc123", csrfToken: "tok"))
-        XCTAssertNil(DesktopPortalSession.from(setCookie: "omnesis_session=; Max-Age=0", csrfToken: "tok"), "a cleared cookie is no session")
-        XCTAssertNil(DesktopPortalSession.from(setCookie: nil, csrfToken: "tok"))
-        XCTAssertNil(DesktopPortalSession.from(setCookie: "a=b", csrfToken: ""))
-        XCTAssertNil(DesktopPortalSession.from(setCookie: "a=b\r\nX-Injected: 1", csrfToken: "t"), "header text never passes through")
-    }
 }

@@ -5,7 +5,8 @@ import Foundation
 
 /// The owner session the library opens at sign-in (`POST /portal/api/login`): the session cookie
 /// and the synchronizer token that must accompany every change made with it. The library reserves
-/// some changes, such as writing a privacy policy, for this session rather than for an app's token.
+/// some changes, such as writing a privacy policy or an assistant's access level, for this session
+/// rather than for an app's token.
 public struct DesktopPortalSession: Equatable, Sendable {
     /// `name=value`, as the `Cookie` header carries it.
     public let cookie: String
@@ -28,5 +29,29 @@ public struct DesktopPortalSession: Equatable, Sendable {
               name.unicodeScalars.allSatisfy({ $0.isASCII && $0.value > 32 && $0 != "," }),
               value.unicodeScalars.allSatisfy({ $0.isASCII && $0.value > 32 && $0 != "," && $0 != "\"" }) else { return nil }
         return DesktopPortalSession(cookie: "\(name)=\(value)", csrfToken: csrfToken)
+    }
+
+    /// Whether a reply with `status` means the library no longer accepts the session (401, or 403
+    /// for a session it does not recognise), so the request is worth one retry with a new one.
+    public static func needsNewSession(status: Int) -> Bool {
+        status == 401 || status == 403
+    }
+}
+
+/// A refusal from a portal-session request. The library names the reason in `error` (a code such
+/// as `level-in-use`, or a sentence) and sometimes adds `code` and `message`.
+public struct DesktopPortalRefusal: Equatable, Sendable {
+    public let code: String?
+    public let message: String
+
+    public init(status: Int, body: Data) {
+        struct Body: Decodable {
+            let error: String?
+            let code: String?
+            let message: String?
+        }
+        let parsed = try? JSONDecoder().decode(Body.self, from: body)
+        code = parsed?.code ?? parsed?.error
+        message = parsed?.message ?? parsed?.error ?? "Omnesis could not complete this request (\(status))."
     }
 }
