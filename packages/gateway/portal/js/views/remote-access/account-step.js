@@ -9,7 +9,6 @@
 
 import {
   keepsAccountLinked,
-  managedInstallation,
   managedReason,
   useManagedInstallation,
 } from "../../lib/managed-installation.js";
@@ -205,12 +204,12 @@ export function accountConnect(
     setEdited = () => {},
     retrying = false,
     setRetrying = () => {},
+    managed = null,
   } = {},
 ) {
   const { status, busy, run } = relay;
   const state = accountState(status);
   // A program that manages this gateway depends on its account connection.
-  const managed = managedInstallation();
   const keepLinked = keepsAccountLinked(managed);
   const disabled = Boolean(busy) && busy !== "refresh";
   // Closed as the gateway last read the relay, or as the relay refused to create the account.
@@ -338,7 +337,8 @@ export function accountConnect(
 
 /** The account page's header until an account is linked: the same choice as step 1. */
 export function AccountConnect({ relay }) {
-  const { heading, blurb, body, buttons } = accountConnect(relay, useInvite());
+  const managed = useManagedInstallation();
+  const { heading, blurb, body, buttons } = accountConnect(relay, { ...useInvite(), managed });
   return html`<section class="relay-hero relay-hero-plain" aria-live="polite">
     <div class="relay-hero-text">
       <h2 class="relay-headline">${heading}</h2>
@@ -365,14 +365,17 @@ export function AccountStep({
 }) {
   const { status, busy, run } = relay;
   const phase = relayPhase(status);
-  const { state, heading, blurb, body, buttons, disabled } = accountConnect(relay, useInvite());
+  const managed = useManagedInstallation();
+  const { state, heading, blurb, body, buttons, disabled } = accountConnect(relay, {
+    ...useInvite(),
+    managed,
+  });
   const [later, chooseLater] = useSetupLater(status?.gatewayId);
   const { enrollment, setup, ready } = relayAccountSetup(status, phase);
   usePasskeyHandoff({ phase, enrollment, setup, ready, later, open, location });
   useConnectWindow(status?.connect);
   const [unlinking, setUnlinking] = useState(false);
   const google = !status?.account?.linked && status?.google?.linked;
-  const managed = useManagedInstallation();
 
   const checklist = state === "linked" && setup && !later && phase === "connected";
   // Beside the checklist's own button, moving on is the quieter choice.
