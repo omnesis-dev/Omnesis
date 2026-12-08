@@ -56,7 +56,7 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
     private func policyModel(draft: String? = nil) throws -> DesktopPrivacyPolicyModel {
         let document = DesktopPolicyDocument(policy: text, revision: revision, generation: 2, familyId: household,
                                              familyName: "Household assistants", familyVersion: 2, updatedAt: now - 3_600_000)
-        let model = DesktopPrivacyPolicyModel(
+        let model = try DesktopPrivacyPolicyModel(
             familyId: household, name: "Household assistants", document: document, family: families()[1], access: access(),
             versions: [
                 DesktopPolicyVersion(generation: 2, familyVersion: 2, revision: revision, action: "edit", createdAt: now - 3_600_000),
