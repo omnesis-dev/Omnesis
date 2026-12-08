@@ -52,6 +52,8 @@ final class DesktopSourceSettingsFlow {
     private var descriptorDeviceId: String?
     private var descriptorReady = false
     let sourceId: String
+    /// The Omnesis settings of the source, which the gateway's settings view carries.
+    let omnesisSettings: DesktopSourceSettingsEditor
     var snapshot: DesktopSourceSettingsSnapshot?
     var memberSnapshot: DesktopSourceSettingsSnapshot?
     var memberIds: [String] = []
@@ -96,6 +98,7 @@ final class DesktopSourceSettingsFlow {
         self.descriptor = descriptor
         self.api = api
         requiredDeviceId = focusDeviceId
+        omnesisSettings = DesktopSourceSettingsEditor(source: source, api: api)
         let members = Set(DesktopSourceActionPolicy(source: source, devices: []).members)
         selectedDeviceId = focusDeviceId ?? api.connection.collectorDeviceId.flatMap { members.contains($0) ? $0 : nil } ?? members.sorted()
             .first ?? ""
@@ -123,6 +126,16 @@ final class DesktopSourceSettingsFlow {
         defer { if current == generation { busy = false } }
         do { try await refresh(current) }
         catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
+    }
+
+    /// Reads the source again after its Omnesis settings were saved, so the next save of its own
+    /// settings names the current revision. Values typed into its own settings are kept.
+    func reloadKeepingEdits() async {
+        let shared = sharedValues, local = localValues
+        await load()
+        guard error == nil else { return }
+        sharedValues.merge(shared.filter { sharedValues.keys.contains($0.key) }) { _, typed in typed }
+        localValues.merge(local.filter { localValues.keys.contains($0.key) }) { _, typed in typed }
     }
 
     func selectDevice(_ id: String) async {
@@ -157,6 +170,7 @@ final class DesktopSourceSettingsFlow {
         // Publish lifecycle authority even when this member cannot supply editable metadata.
         // Draft values remain intact until the complete selected-member load succeeds.
         lifecycle = row
+        omnesisSettings.canResync = DesktopSourceSettingsEditor.canResync(row)
         devices = roster
         memberIds = members
         if !policy.canRepair(selected) {

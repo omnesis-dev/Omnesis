@@ -242,11 +242,12 @@ final class DesktopSourcesPageTests: XCTestCase {
                 DesktopSourceSettingsView(flow: flow, health: health, live: DesktopSourcesLive(counts: SourceRenderFixtures.counts))
             }.environment(store),
             name: "source-detail",
-            size: CGSize(width: 1000, height: 1000)
+            size: CGSize(width: 1000, height: 1200)
         ) { hosting in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("This Mac", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("18,204", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Folders to collect", in: hosting))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-setting-syncInterval", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-collect", in: hosting))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-settings-remove", in: hosting))
             let buttons = try DesktopAccessibilityDriver.elements(in: hosting).filter { $0.accessibilityRole() == .button }

@@ -190,6 +190,8 @@ struct DesktopSource: Decodable, Identifiable {
     let lastSyncedAt: String?
     /// The resync modes the gateway offers for this source; absent from a gateway that predates them.
     let resyncModes: [String]?
+    /// Whether the source has any setting to show; absent from a gateway that predates it, which reads as yes.
+    let hasSettings: Bool?
 
     struct ArchivedDevice: Decodable, Identifiable {
         let deviceId: String

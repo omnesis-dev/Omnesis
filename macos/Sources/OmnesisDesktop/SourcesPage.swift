@@ -321,8 +321,8 @@ struct DesktopSourcesView: View {
         return DesktopSourceText.computer(id, devices: store.devices, localId: store.api?.connection.collectorDeviceId)
     }
 
-    /// The browser's row actions, in its order: recent items, collect, pause, the computers, settings,
-    /// reading again, importing history and removing.
+    /// The browser's row actions, in its order: recent items, collect, pause, the computers, settings
+    /// when the source has any, reading again, importing history and removing.
     @ViewBuilder private func actions(for source: DesktopSource) -> some View {
         let policy = DesktopSourceActionPolicy(source: source, devices: store.devices)
         let descriptor = store.descriptors.first(where: { $0.id == source.type })
@@ -349,7 +349,10 @@ struct DesktopSourcesView: View {
             }.disabled(policy.members.count < 2)
         }
         Divider()
-        Button("Settings…", systemImage: "slider.horizontal.3") { open(source) }
+        // A source with no setting to show (a gateway that does not say has some) opens from its row alone.
+        if source.hasSettings != false {
+            Button("Settings…", systemImage: "slider.horizontal.3") { open(source) }
+        }
         if !DesktopSourceResyncButtons.modes(source).isEmpty, !policy.historical {
             Button("Read everything again…", systemImage: "arrow.triangle.2.circlepath") { resyncing = source }
         }
