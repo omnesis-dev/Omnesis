@@ -2178,6 +2178,30 @@ describe("expanded device cards", () => {
       item.textContent?.includes("Revoke device"),
     ) as HTMLButtonElement;
     expect(otherRevoke.getAttribute("aria-disabled")).toBeNull();
+
+    // Once revoked, the owned device can be forgotten, as the gateway allows.
+    const onForgetDevice = vi.fn();
+    await act(async () => render(null, host));
+    await act(async () =>
+      render(
+        h(DeviceCard, {
+          ...props,
+          onForgetDevice,
+          device: { ...device("device_app"), revokedAt: 2 },
+        }),
+        host,
+      ),
+    );
+    await act(async () => {
+      (host.querySelector(".devices-card-menu button") as HTMLButtonElement).click();
+    });
+    const forget = [...host.querySelectorAll('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes("Forget device"),
+    ) as HTMLButtonElement;
+    expect(forget.getAttribute("aria-disabled")).toBeNull();
+    expect(forget.textContent).not.toContain("Managed by the example app");
+    await act(async () => forget.click());
+    expect(onForgetDevice).toHaveBeenCalledWith("device_app", "Fictional device_app");
     await act(async () => otherRevoke.click());
     expect(onRevokeDevice).toHaveBeenCalled();
   });
