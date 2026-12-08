@@ -28,7 +28,7 @@
  */
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -372,8 +372,14 @@ describe("a source's settings when several real collectors host it", () => {
     );
 
   beforeAll(async () => {
-    // Resolved once: the collectors compare canonical paths.
-    scratch = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-settings-multi-e2e-")));
+    // Resolved once: the collectors compare canonical paths. Windows keeps its
+    // temporary folder under LOCALAPPDATA, which local-files refuses as a
+    // protected location, so the scratch folder lives in the home folder there.
+    scratch = realpathSync(
+      mkdtempSync(
+        join(process.platform === "win32" ? homedir() : tmpdir(), "omnesis-settings-multi-e2e-"),
+      ),
+    );
     harness = new MultiCollectorHarness({
       // Synthetic mode exposes the route that runs the absence sweep on
       // demand, and the compressed policy acts on the first snapshot that

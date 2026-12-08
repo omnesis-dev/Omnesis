@@ -2970,7 +2970,9 @@ describe("full-validation workflow topology", () => {
 
   it("turns Spotlight off before the macOS lane checks anything out", () => {
     const steps = workflows.ci.jobs["node-macos"].steps;
-    expect(steps[0].run).toBe("sudo mdutil -a -i off");
+    expect(steps[0].run).toBe(
+      `sudo mdutil -a -i off || echo "::warning::Spotlight indexing could not be turned off on every volume"`,
+    );
     expect(steps.findIndex((step) => step.uses?.startsWith("actions/checkout@"))).toBe(1);
   });
 
