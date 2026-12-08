@@ -139,10 +139,10 @@ final class DesktopAssistantAccessTests: XCTestCase {
 
     func testSavingChangesTheLevelWhenNoOtherAssistantSharesIt() throws {
         let overview = try decode(Self.overviewJSON(principals: [Self.principal("a1", name: "Maya", level: "l1")], levels: Self.soloLevels))
-        let connection = try XCTUnwrap(DesktopAssistantAccess.connection("a1", in: overview))
+        let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))
         XCTAssertEqual(connection.sharers, [])
         XCTAssertEqual(
-            DesktopAssistantAccess.plan(connection, appliesToLevel: false, levels: overview.levels),
+            DesktopAssistantPermissions.plan(connection, appliesToLevel: false, levels: overview.levels),
             .level(id: "l1", expectedRevision: 3)
         )
     }
@@ -152,14 +152,14 @@ final class DesktopAssistantAccessTests: XCTestCase {
             principals: [Self.principal("a1", name: "Research", level: "l1"), Self.principal("a2", name: "Jamie", level: "l1")],
             levels: Self.soloLevels
         ))
-        let connection = try XCTUnwrap(DesktopAssistantAccess.connection("a1", in: overview))
+        let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))
         XCTAssertEqual(connection.sharers, ["Jamie"])
         XCTAssertEqual(
-            DesktopAssistantAccess.plan(connection, appliesToLevel: true, levels: overview.levels),
+            DesktopAssistantPermissions.plan(connection, appliesToLevel: true, levels: overview.levels),
             .level(id: "l1", expectedRevision: 3)
         )
         XCTAssertEqual(
-            DesktopAssistantAccess.plan(connection, appliesToLevel: false, levels: overview.levels),
+            DesktopAssistantPermissions.plan(connection, appliesToLevel: false, levels: overview.levels),
             .ownLevel(principalId: "a1", expectedGrantRevision: 4, name: "Research 2"),
             "The new level takes the assistant's name, numbered past a level that already has it"
         )
@@ -167,15 +167,15 @@ final class DesktopAssistantAccessTests: XCTestCase {
 
     func testAnAssistantWithoutALevelGetsOneOfItsOwn() throws {
         let overview = try decode(Self.overviewJSON(principals: [Self.principal("a1", name: "Maya", level: nil)], levels: "[]"))
-        let connection = try XCTUnwrap(DesktopAssistantAccess.connection("a1", in: overview))
+        let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))
         XCTAssertEqual(
-            DesktopAssistantAccess.plan(connection, appliesToLevel: true, levels: []),
+            DesktopAssistantPermissions.plan(connection, appliesToLevel: true, levels: []),
             .ownLevel(principalId: "a1", expectedGrantRevision: 4, name: "Maya")
         )
     }
 
     func testOnlyALevelNothingElseUsesIsOfferedForDeletion() throws {
-        let model = DesktopAssistantAccess(principalId: "a1")
+        let model = DesktopAssistantPermissions(principalId: "a1")
         let solo = try decode(Self.overviewJSON(principals: [Self.principal("a1", name: "Maya", level: "l1")], levels: Self.soloLevels))
         model.apply(DesktopAccessUsage(overview: solo, levelDevices: ["l1": 0]))
         XCTAssertEqual(model.levelLeftUnused?.id, "l1")
@@ -190,7 +190,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
     }
 
     func testLoadingStartsFromTheLevelsRulesWithNothingChanged() throws {
-        let model = DesktopAssistantAccess(principalId: "a1")
+        let model = DesktopAssistantPermissions(principalId: "a1")
         let overview = try decode(Self.overviewJSON(principals: [Self.principal("a1", name: "Maya", level: "l1")], levels: Self.soloLevels))
         model.apply(DesktopAccessUsage(overview: overview))
         XCTAssertEqual(model.draft.direct, AccessSourceBoundary(mode: .allowlist, sourceIds: ["mail:a"]))
@@ -203,17 +203,17 @@ final class DesktopAssistantAccessTests: XCTestCase {
 
     func testFreeLevelNamesIgnoreCase() {
         let levels = [Self.level("l1", name: "maya"), Self.level("l2", name: "Maya 2")]
-        XCTAssertEqual(DesktopAssistantAccess.firstFreeLevelName("Maya", levels: levels), "Maya 3")
-        XCTAssertEqual(DesktopAssistantAccess.firstFreeLevelName("Jamie", levels: levels), "Jamie")
+        XCTAssertEqual(DesktopAssistantPermissions.firstFreeLevelName("Maya", levels: levels), "Maya 3")
+        XCTAssertEqual(DesktopAssistantPermissions.firstFreeLevelName("Jamie", levels: levels), "Jamie")
     }
 
     func testRefusalsAreSaidInPlainWords() {
-        let stale = DesktopAssistantAccess.refusal(
+        let stale = DesktopAssistantPermissions.refusal(
             DesktopAPIError.refusal(status: 409, code: "stale-revision", message: "stale-revision"),
             fallback: "x"
         )
         XCTAssertEqual(stale.errorDescription, "These permissions changed somewhere else. Review them again, then save.")
-        let taken = DesktopAssistantAccess.refusal(
+        let taken = DesktopAssistantPermissions.refusal(
             DesktopAPIError.refusal(status: 409, code: "level-name-taken", message: "level-name-taken"),
             fallback: "x"
         )

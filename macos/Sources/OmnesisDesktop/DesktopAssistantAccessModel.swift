@@ -39,7 +39,7 @@ struct DesktopAccessUsage: Decodable {
 /// One connected assistant's permissions, as the portal's Access settings change them: its access
 /// level's rules, the level it uses, and disconnecting it. Every change is a portal-session request.
 @MainActor @Observable
-final class DesktopAssistantAccess {
+final class DesktopAssistantPermissions {
     let principalId: String
     private(set) var usage: DesktopAccessUsage?
     var draft = DesktopGrantDraft()

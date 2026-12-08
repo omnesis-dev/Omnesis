@@ -15,7 +15,7 @@ struct DesktopAssistantAccessView: View {
     var onDisconnected: (String) -> Void = { _ in }
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var model: DesktopAssistantAccess
+    @State private var model: DesktopAssistantPermissions
     @State private var models = DesktopAnswerModelProbe()
     @State private var moving = false
     @State private var confirmingDisconnect = false
@@ -31,7 +31,7 @@ struct DesktopAssistantAccessView: View {
         self.context = context
         self.startDisconnecting = startDisconnecting
         self.onDisconnected = onDisconnected
-        _model = State(initialValue: DesktopAssistantAccess(principalId: principalId))
+        _model = State(initialValue: DesktopAssistantPermissions(principalId: principalId))
     }
 
     var body: some View {
@@ -85,7 +85,7 @@ struct DesktopAssistantAccessView: View {
     }
 
     @ViewBuilder
-    private func levelScope(_ connection: DesktopAssistantAccess.Connection) -> some View {
+    private func levelScope(_ connection: DesktopAssistantPermissions.Connection) -> some View {
         if let level = connection.level, !connection.sharers.isEmpty, model.hasChanges {
             DesktopSection(title: "Who gets this change") {
                 Picker("Who gets this change", selection: $model.appliesToLevel) {
@@ -119,7 +119,7 @@ struct DesktopAssistantAccessView: View {
         }
     }
 
-    private func levelSection(_ connection: DesktopAssistantAccess.Connection) -> some View {
+    private func levelSection(_ connection: DesktopAssistantPermissions.Connection) -> some View {
         DesktopSection(title: "Access level", footnote: "Assistants on the same access level share its permissions.") {
             DesktopRowGroup {
                 DesktopListRow(
@@ -182,7 +182,7 @@ struct DesktopAssistantAccessView: View {
 
 /// The permission controls of one assistant, bound to its draft.
 struct DesktopAssistantPermissionsEditor: View {
-    @Bindable var model: DesktopAssistantAccess
+    @Bindable var model: DesktopAssistantPermissions
     let watchesAvailable: Bool
     let noModel: Bool
 
@@ -309,7 +309,7 @@ struct DesktopAssistantPermissionsEditor: View {
 
 /// Moves an assistant to another access level, or to a new one keeping its current permissions.
 struct DesktopAssistantMoveView: View {
-    @Bindable var model: DesktopAssistantAccess
+    @Bindable var model: DesktopAssistantPermissions
     var context: DesktopAPIContext?
     @Environment(\.dismiss) private var dismiss
     @State private var selection: String?
@@ -350,7 +350,7 @@ struct DesktopAssistantMoveView: View {
                 Button("Cancel") { dismiss() }.buttonStyle(DesktopButtonStyle())
                 DesktopActionButton(title: "Move", workingTitle: "Moving…", doneTitle: "Moved", primary: true) {
                     guard let context else { throw DesktopAPIError.message("Your library isn’t connected. Try again.") }
-                    let target: DesktopAssistantAccess.MoveTarget = if let chosen { .existing(chosen) } else { .new(name: newName) }
+                    let target: DesktopAssistantPermissions.MoveTarget = if let chosen { .existing(chosen) } else { .new(name: newName) }
                     try await model.move(to: target, context: context)
                     dismiss()
                 }
@@ -361,7 +361,7 @@ struct DesktopAssistantMoveView: View {
         .onAppear {
             if selection == nil, model.otherLevels.isEmpty { selection = Self.newLevel }
             if newName.isEmpty {
-                newName = DesktopAssistantAccess.firstFreeLevelName(
+                newName = DesktopAssistantPermissions.firstFreeLevelName(
                     model.connection?.principal.name ?? "Assistant",
                     levels: model.overview?.levels ?? []
                 )
