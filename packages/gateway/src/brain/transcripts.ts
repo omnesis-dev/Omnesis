@@ -85,6 +85,11 @@ export interface CognitionRunTranscript {
   /** Context-window assessment captured from the terminal model event. */
   context?: AgentContextAssessment;
   usage: CognitionRunUsage | null;
+  /**
+   * The model assignment that ran it, as `backend/model`, where the run names
+   * one (a watch compile does). Absent on transcripts written before it was kept.
+   */
+  model?: string;
 }
 
 /** A stored transcript file, decoded from its filename. */

@@ -31,15 +31,20 @@ import type { AgentEvent } from "@omnesis/core";
 
 /** How a compile observer is told what happened; given to the compile port. */
 export interface CompileObserver {
-  /** The ledger run the compile will be stored under, null when nothing records it. */
-  begin(runId: string | null): void;
+  /**
+   * The compile reached its model: the ledger run it will be stored under (null
+   * when nothing records it), and the model assignment that runs it, as
+   * `backend/model`, when known.
+   */
+  begin(runId: string | null, model?: string | null): void;
   /** One agent event of the compile, in order. */
   event(event: AgentEvent): void;
   /** How the compile itself ended, before anything is installed. */
   settled(outcome: LiveCompileOutcome): void;
 }
 
-export type LiveCompileOutcome = "compiled" | "refused" | "failed" | "timed_out" | "error";
+export type LiveCompileOutcome =
+  "compiled" | "refused" | "failed" | "timed_out" | "withdrawn" | "error";
 
 export type LiveCompileEntryKind =
   "request" | "feedback" | "reply" | "thinking" | "tool_call" | "tool_result" | "error";
@@ -69,10 +74,19 @@ export interface LiveCompileDocument {
   /** Whether older entries were dropped to stay within the bounds. */
   truncated: boolean;
   entries: LiveCompileEntry[];
+  /**
+   * How many other requests wait ahead of this one for a compile slot. Present
+   * only while it waits; it has no entries until it starts.
+   */
+  queuedAhead?: number;
+  /** The model assignment that runs the compile, as `backend/model`; null until it starts or when unknown. */
+  model: string | null;
 }
 
 export type LiveCompileSignal =
   | { kind: "entry"; entry: LiveCompileEntry }
+  /** Its place in line moved (a number), or it started compiling (null). */
+  | { kind: "queue"; queuedAhead: number | null }
   | {
       kind: "done";
       done: Pick<LiveCompileDocument, "outcome" | "watchStatus" | "finishedAt" | "runId">;
@@ -104,7 +118,7 @@ export const LIVE_COMPILE_LIMITS: LiveCompileLimits = {
   maxBytes: 1_000_000,
   maxTextChars: 4_000,
   maxPayloadBytes: 16_000,
-  maxCompiles: 20,
+  maxCompiles: 50,
   retainMs: 15 * 60_000,
   maxListeners: 16,
   growEmitMs: 150,
@@ -131,6 +145,8 @@ interface Held {
   /** Tool names by call id, for the result's display text. */
   tools: Map<string, string>;
   sawUserMessage: boolean;
+  /** Its compile has a slot: it reached its model or left the line. */
+  started: boolean;
   listeners: Set<LiveCompileListener>;
 }
 
@@ -162,6 +178,7 @@ export class LiveCompileTranscripts {
         finishedAt: null,
         truncated: false,
         entries: [],
+        model: null,
       },
       bytes: [],
       totalBytes: 0,
@@ -170,13 +187,17 @@ export class LiveCompileTranscripts {
       growTimer: null,
       tools: new Map(),
       sawUserMessage: false,
+      started: false,
       listeners: new Set(),
     };
     this.held.set(watchId, held);
     this.evict();
     return {
-      begin: (runId) => {
-        if (this.held.get(watchId) === held) held.doc.runId = runId;
+      begin: (runId, model) => {
+        if (this.held.get(watchId) !== held) return;
+        held.started = true;
+        held.doc.runId = runId;
+        if (model) held.doc.model = model;
       },
       event: (event) => {
         if (this.held.get(watchId) === held && held.doc.state === "compiling") {
@@ -189,6 +210,22 @@ export class LiveCompileTranscripts {
         }
       },
     };
+  }
+
+  /**
+   * Where the request behind `watchId` stands in line for a compile slot: how
+   * many wait ahead of it, or null once it has started. Live streams hear a
+   * change of either.
+   */
+  queued(watchId: string, ahead: number | null): void {
+    const held = this.held.get(watchId);
+    if (!held || held.doc.state !== "compiling") return;
+    if (ahead === null) held.started = true;
+    const before = held.doc.queuedAhead ?? null;
+    if (before === ahead) return;
+    if (ahead === null) delete held.doc.queuedAhead;
+    else held.doc.queuedAhead = ahead;
+    this.emit(held, { kind: "queue", queuedAhead: ahead });
   }
 
   /**
@@ -212,6 +249,7 @@ export class LiveCompileTranscripts {
     }
     this.sendGrowing(held);
     held.doc.state = "done";
+    delete held.doc.queuedAhead;
     held.doc.watchStatus = watchStatus;
     held.doc.finishedAt = this.now();
     held.growing = null;
@@ -455,15 +493,24 @@ export class LiveCompileTranscripts {
     }
   }
 
-  /** Keep at most `maxCompiles`, dropping the oldest finished, then the oldest. */
+  /**
+   * Keep at most `maxCompiles`: the oldest finished go first, then the newest
+   * still waiting for a slot, which have shown nothing yet and the longest to
+   * wait, and a running compile only when nothing else is left.
+   */
   private evict(): void {
+    const rank = (held: Held): number => (held.doc.state === "done" ? 0 : held.started ? 2 : 1);
     while (this.held.size > this.limits.maxCompiles) {
-      const ordered = [...this.held.entries()].sort(
-        ([, a], [, b]) =>
-          Number(a.doc.state === "compiling") - Number(b.doc.state === "compiling") ||
-          a.doc.startedAt - b.doc.startedAt,
-      );
-      const [watchId, held] = ordered[0]!;
+      // Held in the order they began, so a position breaks a tie of times.
+      const ordered = [...this.held.entries()]
+        .map(([watchId, held], position) => ({ watchId, held, position }))
+        .sort((a, b) => {
+          const byRank = rank(a.held) - rank(b.held);
+          if (byRank !== 0) return byRank;
+          const older = a.held.doc.startedAt - b.held.doc.startedAt || a.position - b.position;
+          return rank(a.held) === 1 ? -older : older;
+        });
+      const { watchId, held } = ordered[0]!;
       this.end(held, null);
       this.held.delete(watchId);
     }

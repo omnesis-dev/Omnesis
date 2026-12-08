@@ -93,8 +93,11 @@ struct PrivacySubscriptionApprovalDetailView: View {
 
     var body: some View {
         Group {
-            if loading {
+            // A re-read keeps the request on screen; only the first read, with
+            // nothing to show yet, is a loading screen.
+            if loading, detail == nil {
                 ProgressView("Loading watch request…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let loadError, detail == nil {
                 GatewayErrorView(
                     context: "load the watch request",
@@ -107,6 +110,8 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         PrivacyWatchRequestHeader(detail: detail)
                         if detail.status == "pending" {
                             privacyBanner
+                        } else {
+                            decidedBanner(detail)
                         }
                         if let task = detail.deliverTo {
                             PrivacyWatchTaskSection(
@@ -182,13 +187,17 @@ struct PrivacySubscriptionApprovalDetailView: View {
                 : "Watch request"
         )
         .navigationBarTitleDisplayMode(.inline)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
         .background(Theme.bgPrimary.ignoresSafeArea())
         .task(id: store.privacy.map(ObjectIdentifier.init)) {
             guard !isPreview else { return }
             gate.invalidate()
             busy = nil
-            detail = nil
-            await load()
+            // Another gateway's request is not this one: only a new client
+            // clears what is shown.
+            if loadedClient !== store.privacy { detail = nil }
+            await load(showsProgress: detail == nil)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refresh() }
@@ -241,37 +250,6 @@ struct PrivacySubscriptionApprovalDetailView: View {
                     .foregroundStyle(Theme.textSecondary)
             }
         }
-    }
-
-    private func metadata(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
-        FlatSection("Approval envelope") {
-            metadataRow("Owner", detail.integration.displayName)
-            if let device = detail.integrationDevice {
-                metadataRow("Owner device", device.name)
-            } else if let connection = detail.connection {
-                metadataRow("Connected app", connection.name)
-            }
-            metadataRow("Workflow", detail.workflow.name)
-            metadataRow("Workflow handle", shortSubscriptionId(detail.workflowHandle))
-            metadataRow("Disclosure", detail.interpretedCondition.pushDetail)
-            metadataRow("Expires", detail.expiresAt > 0 ? subscriptionDate(detail.expiresAt) : "Never")
-            metadataRow("Revision", detail.revision.formatted())
-            metadataRow("Policy", shortSubscriptionId(detail.policyRevision))
-            if !detail.categories.isEmpty {
-                metadataRow("Categories", detail.categories.joined(separator: ", "))
-            }
-        }
-    }
-
-    private func metadataRow(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .top) {
-            Text(label).foregroundStyle(Theme.textSecondary)
-            Spacer()
-            Text(value)
-                .foregroundStyle(Theme.textPrimary)
-                .multilineTextAlignment(.trailing)
-        }
-        .scaledFont(size: 12)
     }
 
     /// Approve and deny. A request showing a task waiting for the owner
@@ -344,9 +322,12 @@ struct PrivacySubscriptionApprovalDetailView: View {
         await store.refreshPrivacyPendingCount()
     }
 
+    /// Re-reads the request on returning to the app and on every signal,
+    /// keeping it on screen meanwhile: a reconnect must not blank a request
+    /// the owner is reading.
     private func refresh() {
         guard !isPreview, busy == nil, taskBusy == nil else { return }
-        Task { await load() }
+        Task { await load(showsProgress: detail == nil) }
     }
 
     /// `showsProgress` false keeps the page on screen while it is re-read.
@@ -429,6 +410,59 @@ struct PrivacySubscriptionApprovalDetailView: View {
         } catch {
             if gate.owns(request), store.privacy === client { actionError = error }
         }
+    }
+}
+
+/// The parts of the request page that read only the request.
+@available(iOS 17.0, *)
+extension PrivacySubscriptionApprovalDetailView {
+    /// What was decided, once the request no longer waits.
+    @ViewBuilder
+    private func decidedBanner(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
+        if let sentence = watchApprovalDecidedSentence(detail) {
+            Label(sentence, systemImage: detail.status == "approved" ? "checkmark.circle" : "xmark.circle")
+                .scaledFont(size: 13, weight: .semibold)
+                .foregroundStyle(Theme.textPrimary)
+                .padding(Theme.Spacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.bgSecondary)
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+                .accessibilityIdentifier("watch-request-decided")
+        }
+    }
+
+    private func metadata(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
+        FlatSection("Approval envelope") {
+            metadataRow("Owner", detail.integration.displayName)
+            if let device = detail.integrationDevice {
+                metadataRow("Owner device", device.name)
+            } else if let connection = detail.connection {
+                metadataRow("Connected app", connection.name)
+            }
+            metadataRow("Workflow", detail.workflow.name)
+            metadataRow("Workflow handle", shortSubscriptionId(detail.workflowHandle))
+            metadataRow("Disclosure", detail.interpretedCondition.pushDetail)
+            metadataRow("Expires", detail.expiresAt > 0 ? subscriptionDate(detail.expiresAt) : "Never")
+            metadataRow("Revision", detail.revision.formatted())
+            metadataRow("Policy", shortSubscriptionId(detail.policyRevision))
+            if !detail.categories.isEmpty {
+                metadataRow("Categories", detail.categories.joined(separator: ", "))
+            }
+        }
+    }
+
+    private func metadataRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(label).foregroundStyle(Theme.textSecondary)
+            Spacer()
+            Text(value)
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.trailing)
+        }
+        .scaledFont(size: 12)
     }
 }
 

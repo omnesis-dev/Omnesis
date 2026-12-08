@@ -2,19 +2,18 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * A watch's Delivery tab: where its firings go, what each one tells the agent,
- * and how often it is expected to fire — each a labelled row an owner scans
+ * A watch's Delivery tab: where its firings go, with the chooser that changes
+ * it, and what each one tells the agent — each a labelled row an owner scans
  * down rather than a paragraph they read through. What the agent is asked to
- * do is on the Instructions & approvals tab, and the watch's definition on its
- * Technical tab. Managing the watch (pausing, revoking, removing) lives in the
- * page header, and a decision the watch waits on sits at the top of the page;
- * neither is repeated here.
+ * do and how often the watch is expected to fire are on the Instructions &
+ * approvals tab, and the watch's definition on its Technical tab. Managing the
+ * watch (pausing, revoking, removing) lives in the page header, and a decision
+ * the watch waits on sits at the top of the page; neither is repeated here.
  */
 
 import { html } from "htm/preact";
 import { t } from "../../lib/i18n.js";
 import { routeTestSummary, watchRouteSummary, watchRouteText } from "./delivery.js";
-import { WatchFiringEstimateBody, watchFiringEstimateText } from "./firing-estimate.js";
 import { WatchHookPanel } from "./watch-hook.js";
 
 /** One labelled setting. */
@@ -45,15 +44,29 @@ export function WatchWakeBindings({ bindings }) {
   </div>`;
 }
 
-/** Where a connected app's watch sends its firings, with Send test for a webhook route. */
-function RouteValue({ delivery, onTest, testing, test, testError, app = null }) {
+/**
+ * What happens to a firing while the app is not connected, for a route that
+ * waits for it: an open push stream. A closed one's own sentence says so.
+ */
+export function watchRouteOfflineText(route, app = null) {
+  if (route?.kind !== "stream" || !route.open) return null;
+  return t("content.watches.delivery.whileDisconnected", { app: app ?? t("content.watches.delivery.theApp") });
+}
+
+/**
+ * Where a connected app's watch sends its firings now, with Send test for a
+ * webhook route and the chooser that changes the destination.
+ */
+function RouteValue({ watchId, delivery, onTest, testing, test, testError, app = null, onHookChanged }) {
   const summary = watchRouteSummary(delivery.route, app);
   const result = routeTestSummary(test);
   const canTest = onTest && (delivery.route?.kind === "webhook" || delivery.route?.kind === "hook");
+  const offline = watchRouteOfflineText(delivery.route, app);
   return html`<p class=${`watch-setting-state ${summary.tone}`}>
       <span class="watch-setting-dot" aria-hidden="true"></span>${summary.label}
     </p>
     <p class="watch-setting-detail">${watchRouteText(delivery.route)}</p>
+    ${offline ? html`<p class="watch-setting-detail">${offline}</p>` : null}
     ${canTest
       ? html`<div class="watch-setting-actions">
           <button type="button" class="btn-secondary" disabled=${testing} onClick=${onTest}>
@@ -62,7 +75,8 @@ function RouteValue({ delivery, onTest, testing, test, testError, app = null }) 
           ${result ? html`<span class=${`privacy-item-status ${result.tone}`} role="status">${result.text}</span>` : null}
           ${testError ? html`<span class="privacy-item-status error" role="alert">${testError}</span>` : null}
         </div>`
-      : null}`;
+      : null}
+    <${WatchHookPanel} watchId=${watchId} app=${app} onChanged=${onHookChanged} />`;
 }
 
 export function WatchSettingsView({
@@ -78,15 +92,14 @@ export function WatchSettingsView({
   app = null,
 }) {
   const delivery = watch.delivery ?? null;
-  const estimateText = delivery ? watchFiringEstimateText(delivery.firingEstimate) : null;
 
   return html`<div class="watch-settings">
     <section class="watch-settings-group" aria-labelledby="watch-settings-delivery">
       <h2 id="watch-settings-delivery">${t("watches.settings.delivery")}</h2>
       <${SettingRow} label=${t("watches.settings.goesTo")}>
         ${delivery
-          ? html`<${RouteValue} delivery=${delivery} onTest=${onTestRoute} testing=${routeTesting}
-              test=${routeTest} testError=${routeTestError} app=${app} />`
+          ? html`<${RouteValue} watchId=${watch.id} delivery=${delivery} onTest=${onTestRoute} testing=${routeTesting}
+              test=${routeTest} testError=${routeTestError} app=${app} onHookChanged=${onHookChanged} />`
           : html`<p>${pushDelivery.text}</p>
               ${!disclosure ? html`<${WatchWakeBindings} bindings=${pushDelivery.bindings} />` : null}
               ${!pushDelivery.delivers
@@ -97,16 +110,6 @@ export function WatchSettingsView({
         ? html`<${SettingRow} label=${t("watches.settings.agentLearns")}>
             <p>${t("watches.settings.agentLearnsText", { agent: agentName ?? disclosure.integrationName ?? t("watches.settings.theAgent") })}</p>
             <${WatchWakeBindings} bindings=${pushDelivery.bindings} />
-          <//>`
-        : null}
-      ${delivery
-        ? html`<${SettingRow} label=${t("watches.settings.ownAddress")}>
-            <${WatchHookPanel} watchId=${watch.id} onChanged=${onHookChanged} />
-          <//>`
-        : null}
-      ${estimateText
-        ? html`<${SettingRow} label=${t("watches.settings.howOften")}>
-            <${WatchFiringEstimateBody} estimate=${delivery.firingEstimate} watchId=${watch.id} />
           <//>`
         : null}
     </section>

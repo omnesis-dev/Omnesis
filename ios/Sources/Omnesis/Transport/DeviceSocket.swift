@@ -683,8 +683,9 @@ extension DeviceSocket {
         }
     }
 
+    /// Runs on the heartbeat's own task: a sleep that finished as a probe cancelled it must not probe again.
     private func heartbeatTick(on connection: any DeviceSocketConnection) {
-        guard !stopped, case .authenticated(let current) = phase, current === connection else { return }
+        guard !Task.isCancelled, !stopped, case .authenticated(let current) = phase, current === connection else { return }
         heartbeatTask = nil
         startProbe(on: connection)
     }

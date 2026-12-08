@@ -4,6 +4,9 @@
 import { describe, expect, it } from "vitest";
 import {
   ANNOUNCED_LIMIT,
+  ANSWER_STATUS_TOOL,
+  collectedAnswerTask,
+  markAnswerCollected,
   SESSION_RETENTION_MS,
   applyHelperLine,
   emptyDelivery,
@@ -19,6 +22,7 @@ import {
   staleSessionKeys,
   stateText,
   statusLine,
+  statusSummary,
   TERMINAL_STATUS_MS,
   ticketFromResult,
   visibleStatuses,
@@ -469,17 +473,34 @@ describe("watch status line", () => {
     expect(reread.statuses.a).toEqual(resumed);
   });
 
-  it("carries where the instructions stand and says so through the reason", () => {
-    const line = lifecycle("a", "approved", {
-      instructions: "pending",
-      reason: "A change of its instructions waits for the owner's approval.",
-    });
-    expect(line.instructions).toBe("pending");
-    const state = applyHelperLine(emptyDelivery(NOW), line, NOW);
-    expect(state.statuses.a.instructions).toBe("pending");
-    expect(statusLine("a", state.statuses.a, null, at)).toBe(
-      "Omnesis: Watch a · approved — A change of its instructions waits for the owner's approval.",
+  it("says plainly that a change of instructions awaits the owner, whatever the gateway's wording", () => {
+    for (const reason of [
+      "A change of its instructions waits for the owner's approval.",
+      "Change awaiting your approval.",
+    ]) {
+      const line = lifecycle("a", "approved", { instructions: "pending", reason });
+      expect(line.instructions).toBe("pending");
+      const state = applyHelperLine(emptyDelivery(NOW), line, NOW);
+      expect(state.statuses.a.instructions).toBe("pending");
+      expect(statusLine("a", state.statuses.a, null, at)).toBe(
+        "Omnesis: Watch a · active · change awaiting your approval",
+      );
+      expect(statusSummary(state.statuses.a)).toBe("active · change awaiting your approval");
+    }
+    // Another reason the gateway gave stays.
+    const held = applyHelperLine(
+      emptyDelivery(NOW),
+      lifecycle("b", "paused", {
+        instructions: "pending",
+        reason: "The owner paused it. Change awaiting your approval.",
+      }),
+      NOW,
     );
+    expect(statusLine("b", held.statuses.b, null, at)).toBe(
+      "Omnesis: Watch b · paused · change awaiting your approval — The owner paused it.",
+    );
+    const approved = applyHelperLine(emptyDelivery(NOW), lifecycle("c", "approved"), NOW);
+    expect(statusLine("c", approved.statuses.c, null, at)).toBe("Omnesis: Watch c · active");
   });
 
   it("links an approval waiting for the owner to its page", () => {
@@ -530,5 +551,44 @@ describe("decisions on held answers", () => {
     );
     state = markAnnounced(state, ["evt_decided"], NOW);
     expect(applyHelperLine(state, decided, NOW).pending).toEqual([]);
+  });
+
+  it("drops the decision once the session collected the answer itself, before or after it arrives", () => {
+    const tool = ANSWER_STATUS_TOOL;
+    const released = {
+      content: [{ type: "text", text: "The fictional invoice arrived on Monday." }],
+      structuredContent: { status: "released", taskId: "task-1" },
+    };
+    const waiting = [
+      { type: "text", text: "Omnesis requires user approval before it can release an answer." },
+    ];
+    expect(collectedAnswerTask(tool, { taskId: "task-1" }, released, false)).toBe("task-1");
+    expect(
+      collectedAnswerTask(
+        tool,
+        { taskId: "task-1" },
+        [{ type: "text", text: "An answer." }],
+        false,
+      ),
+    ).toBe("task-1");
+    expect(collectedAnswerTask(tool, { taskId: "task-1" }, waiting, false)).toBeNull();
+    expect(collectedAnswerTask(tool, { taskId: "task-1" }, released, true)).toBeNull();
+    expect(
+      collectedAnswerTask("mcp__other__get_answer_status", { taskId: "task-1" }, released, false),
+    ).toBeNull();
+
+    // Queued before the session collected it: dropped.
+    let state = applyHelperLine(streaming(), decided, NOW);
+    expect(state.pending).toHaveLength(1);
+    state = markAnswerCollected(state, "task-1", NOW);
+    expect(state.pending).toEqual([]);
+    // Arriving after: never queued.
+    let later = markAnswerCollected(streaming(), "task-1", NOW);
+    later = applyHelperLine(later, decided, NOW);
+    expect(later.pending).toEqual([]);
+    // Another answer's decision still comes through.
+    later = applyHelperLine(later, { ...decided, eventId: "evt_other", taskId: "task-2" }, NOW);
+    expect(later.pending.map((entry) => entry.answerTaskId)).toEqual(["task-2"]);
+    expect(parseSessionDelivery(JSON.parse(JSON.stringify(later)), NOW)).toEqual(later);
   });
 });

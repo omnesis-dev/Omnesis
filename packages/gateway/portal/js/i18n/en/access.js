@@ -1784,6 +1784,8 @@ export const access = {
   "access.audit.detail.conversationIncomplete": "Conversation response was incomplete.",
   "access.audit.detail.externalActivityFallback": "External activity",
   "access.audit.detail.loadingExchange": "Loading exchange…",
+  "access.audit.detail.exchangeCrumb": "Question",
+  "access.audit.detail.back": "← Back",
   "access.audit.detail.loadExchangeFailed": "Failed to load exchange: {error}",
   "access.audit.detail.exchangeCountOne": " · {count} exchange",
   "access.audit.detail.exchangeCountMany": " · {count} exchanges",

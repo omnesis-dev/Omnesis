@@ -25,6 +25,7 @@ import { LoadMore } from "../../components/load-more.js";
 import { KindIcon } from "../../lib/device-kind-icon.js";
 import { AssistantMarkdown } from "../../components/agent/assistant-markdown.js";
 import { policyEditorPath } from "../../lib/policy-path.js";
+import { withReturnPath } from "../../lib/return-path.js";
 import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
 import { AgentIcon, agentIconForApp } from "../access/agent-brand.js";
@@ -287,8 +288,26 @@ export function ExternalAgentGlyph() {
   </svg>`;
 }
 
+/** The owner, deciding: a person. */
+export function OwnerGlyph() {
+  return html`<svg
+    class="privacy-glyph privacy-glyph--owner"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <circle cx="12" cy="8.5" r="3.5" />
+    <path d="M5 19.5C5.9 16.3 8.7 14.5 12 14.5C15.3 14.5 18.1 16.3 19 19.5" />
+  </svg>`;
+}
+
 /** Omnesis itself, drafting inside the boundary. */
-function OmnesisGlyph() {
+export function OmnesisGlyph() {
   return html`<span class="privacy-glyph privacy-glyph--omnesis omnesis-mark" aria-hidden="true"></span>`;
 }
 
@@ -620,10 +639,13 @@ export function privacyResolutionCopy(response, identity = null) {
   return { title: t("access.audit.shared.resNotSharedTitle"), message: t("access.audit.shared.decisionNotShared") };
 }
 
-/** The exchange-scoped detail path a feed row opens. */
-export function exchangeDetailPath(conversationId, taskId) {
-  return `/portal/audit/conversations/${encodeURIComponent(conversationId)}`
-    + `/exchanges/${encodeURIComponent(taskId)}`;
+/**
+ * The exchange-scoped detail path a feed row opens. `from`, the page the link
+ * sits on, is what the exchange's page leads back to.
+ */
+export function exchangeDetailPath(conversationId, taskId, from = null) {
+  return withReturnPath(`/portal/audit/conversations/${encodeURIComponent(conversationId)}`
+    + `/exchanges/${encodeURIComponent(taskId)}`, from);
 }
 
 /**

@@ -253,7 +253,6 @@ export function WatchesDashboard() {
       <header class="privacy-page-header">
         <div>
           <h1>${t("content.watches.title")}</h1>
-          <span class="experimental-tag">${t("content.watches.experimentalTag")}</span>
         </div>
       </header>
       ${compilerNotice
