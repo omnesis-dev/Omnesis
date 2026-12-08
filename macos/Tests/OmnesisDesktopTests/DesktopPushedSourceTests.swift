@@ -20,7 +20,7 @@ final class DesktopPushedSourceTests: XCTestCase {
         #"{"id":"apple-health:phone","type":"apple-health","accountId":"phone","enabled":true,"deviceId":"phone","members":["phone"],"pushBased":true,"resyncModes":["from-scratch"],"config":{"params":{}}}"#
     private static let devices =
         #"[{"id":"local","name":"Maya’s MacBook Pro","kind":"collector","online":true},{"id":"phone","name":"Maya’s iPhone","kind":"ios","online":true}]"#
-    private static let meta = #"{"apple-health":{"label":"Apple Health","accentColor":"#FF2D55","bgColor":"#2D1620"}}"#
+    private static let meta = ##"{"apple-health":{"label":"Apple Health","accentColor":"#FF2D55","bgColor":"#2D1620"}}"##
     private static let phoneHealth =
         #"{"sourceId":"apple-health:phone","deviceId":"phone","state":"error","notices":[{"kind":"error","severity":"error","title":"Health access was turned off.","detail":"Turn it back on in the Health app.","steps":["Open Settings on the iPhone","Turn on Health access for Omnesis"]}]}"#
 
@@ -29,12 +29,12 @@ final class DesktopPushedSourceTests: XCTestCase {
     func testCatalogLayersDescriptorFamilyAndAccountAsThePortalDoes() throws {
         let descriptor = try decode(
             DesktopDescriptor.self,
-            #"{"id":"mail","name":"Mail","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"unitName":"email","icon":{"color":"#3366FF"}}"#
+            ##"{"id":"mail","name":"Mail","description":"Invented","hasAuthFlow":false,"hasDiscover":false,"unitName":"email","icon":{"color":"#3366FF"}}"##
         )
         let source = try decode(DesktopSource.self, #"{"id":"mail:work","type":"mail","accountId":"work","enabled":true,"deviceId":"local"}"#)
         let meta = try decode(
             [String: SourceMeta].self,
-            #"{"mail":{"label":"Example Mail"},"mail:work":{"label":"Work Mail","accentColor":"#112233"},"apple-health":{"label":"Apple Health"}}"#
+            ##"{"mail":{"label":"Example Mail"},"mail:work":{"label":"Work Mail","accentColor":"#112233"},"apple-health":{"label":"Apple Health"}}"##
         )
         let catalog = DesktopSourceCatalog(descriptors: [descriptor], sources: [source], meta: meta)
 
