@@ -616,6 +616,20 @@ if [[ "$PLATFORM" == android ]]; then
   exit
 fi
 
+# Source filters also need their own Lab choice. A source sends the lists its
+# filters pick from on its next sync once that choice is on, so every source
+# syncs now instead of at its interval.
+enable_source_filters() {
+  curl -skf -m 20 -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    -X PUT --data '{"enabled":true}' "$URL/admin/lab/sourceFilters" >/dev/null
+  local source_id
+  for source_id in $(curl -skf -m 20 -H "Authorization: Bearer $TOKEN" "$URL/admin/sources" |
+    python3 -c "import sys,json; print('\n'.join(s['id'] for s in json.load(sys.stdin)['items']))"); do
+    curl -sk -m 20 -o /dev/null -H "Authorization: Bearer $TOKEN" -X POST \
+      "$URL/admin/sources/$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$source_id")/sync" || true
+  done
+}
+
 # Source-filter authoring is experimental, so its journeys need a gateway
 # started with the gate on; the main journeys run on the gateway the
 # environment asks for. A full run restarts the gateway between the two on the
@@ -635,5 +649,6 @@ elif [[ "$only" == "$IOS_EXPERIMENTAL_CLASS"* ]]; then
 fi
 if [[ -z "$only" || "$only" == "$IOS_EXPERIMENTAL_CLASS"* ]]; then
   wait_for_corpus
+  enable_source_filters
   run_ios experimental "$IOS_EXPERIMENTAL_CLASS"
 fi
