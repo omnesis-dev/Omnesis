@@ -163,6 +163,14 @@ export function sourceConfigFingerprint(config: SourceConfig | undefined): strin
  * diff logic + the local-only enable/disable helpers stay co-located.
  */
 export class SourceConfigReconciler {
+  /**
+   * Paused sources whose settings changed since their instance was built.
+   * A paused source's instance is not replaced — it is not running — so the
+   * change is kept here and the instance rebuilt when the source resumes;
+   * otherwise it would resume with the settings it had when it was paused.
+   */
+  private readonly changedWhilePaused = new Set<string>();
+
   constructor(private ctx: ReconcilerContext) {}
 
   /**
@@ -212,7 +220,8 @@ export class SourceConfigReconciler {
    * Rebuild registered, enabled sources from the settings they already have,
    * for an input a provider captured in `create()` that changed outside their
    * snapshot record — the global `dataRetention.maxAge` behind their data
-   * cutoff. Serialized with snapshot applications.
+   * cutoff. A paused source is marked to be rebuilt when it resumes.
+   * Serialized with snapshot applications.
    */
   async rebuild(keys: string[]): Promise<void> {
     const next = this.applyChain
@@ -223,7 +232,10 @@ export class SourceConfigReconciler {
         const replacements: Record<string, SourceConfig> = {};
         for (const key of keys) {
           const cfg = config.sources?.[key];
-          if (registered.has(key) && cfg && cfg.enabled !== false) replacements[key] = cfg;
+          if (!registered.has(key) || !cfg) continue;
+          // A paused source is rebuilt when it resumes.
+          if (cfg.enabled === false) this.changedWhilePaused.add(key);
+          else replacements[key] = cfg;
         }
         if (Object.keys(replacements).length === 0) return;
         await this.replaceInstances(replacements);
@@ -296,13 +308,13 @@ export class SourceConfigReconciler {
       }
       const wasEnabled = config.sources[key]?.enabled !== false;
       const nowEnabled = cfg.enabled !== false;
+      const changed = sourceConfigFingerprint(config.sources[key]) !== sourceConfigFingerprint(cfg);
+      if (!nowEnabled && changed) this.changedWhilePaused.add(key);
       if (wasEnabled && !nowEnabled) toToggleOff.push(key);
-      else if (!wasEnabled && nowEnabled) toToggleOn.push(key);
-      else if (
-        wasEnabled &&
-        nowEnabled &&
-        sourceConfigFingerprint(config.sources[key]) !== sourceConfigFingerprint(cfg)
-      ) {
+      else if (!wasEnabled && nowEnabled) {
+        if (changed) this.changedWhilePaused.add(key);
+        toToggleOn.push(key);
+      } else if (wasEnabled && nowEnabled && changed) {
         toReplace.push(key);
       }
     }
@@ -326,6 +338,7 @@ export class SourceConfigReconciler {
 
     // Apply removals first so config slots are free for any name reuse.
     for (const key of toRemove) {
+      this.changedWhilePaused.delete(key);
       try {
         await this.unregisterLocally(key);
         ctx.clearMultiDeviceMode?.(key);
@@ -388,6 +401,12 @@ export class SourceConfigReconciler {
     for (const key of toToggleOn) {
       const cfg = incoming.get(key)!;
       config.sources[key] = cfg;
+      if (this.changedWhilePaused.delete(key)) {
+        // Rebuilt with the settings it resumes with before anything syncs.
+        for (const failure of await ctx.setupSources({ [key]: cfg }, [key])) {
+          log.warn(`applySnapshot enable: ${failure.key} was not rebuilt: ${failure.error}`);
+        }
+      }
       try {
         await this.enableSourcesLocally([key]);
       } catch (err) {

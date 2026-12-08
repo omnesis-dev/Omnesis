@@ -88,6 +88,13 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
     public let min: Double?
     public let max: Double?
     public let integer: Bool
+    /// A regular expression a text value must match, and the words to show when it does not.
+    public let pattern: String?
+    public let patternHint: String?
+    /// The most characters a text value may hold.
+    public let maxLength: Int?
+    /// `bytes` for a number that counts bytes; absent from older gateways.
+    public let unit: String?
     /// `omnesis` (every source has it) or `source` (the source declares it).
     public let owner: String
     /// `fixed`, `unknown-kind` or `unavailable` when the setting cannot be
@@ -114,6 +121,10 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
         min: Double? = nil,
         max: Double? = nil,
         integer: Bool = false,
+        pattern: String? = nil,
+        patternHint: String? = nil,
+        maxLength: Int? = nil,
+        unit: String? = nil,
         owner: String = "source",
         readOnly: String? = nil
     ) {
@@ -132,6 +143,10 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
         self.min = min
         self.max = max
         self.integer = integer
+        self.pattern = pattern
+        self.patternHint = patternHint
+        self.maxLength = maxLength
+        self.unit = unit
         self.owner = owner
         self.readOnly = readOnly
     }
@@ -139,7 +154,7 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case name, kind, label, help, placeholder, required, scope, advanced, change
         case defaultValue = "default"
-        case options, of, min, max, integer, owner, readOnly
+        case options, of, min, max, integer, pattern, patternHint, maxLength, unit, owner, readOnly
     }
 
     private struct Element: Decodable { let kind: String }
@@ -161,6 +176,10 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
         min = try container.decodeIfPresent(Double.self, forKey: .min)
         max = try container.decodeIfPresent(Double.self, forKey: .max)
         integer = try container.decodeIfPresent(Bool.self, forKey: .integer) ?? false
+        pattern = try container.decodeIfPresent(String.self, forKey: .pattern)
+        patternHint = try container.decodeIfPresent(String.self, forKey: .patternHint)
+        maxLength = try container.decodeIfPresent(Int.self, forKey: .maxLength)
+        unit = try container.decodeIfPresent(String.self, forKey: .unit)
         owner = try container.decodeIfPresent(String.self, forKey: .owner) ?? "source"
         readOnly = try container.decodeIfPresent(String.self, forKey: .readOnly)
     }
@@ -230,7 +249,10 @@ public struct SourceSettingsChange: Encodable, Equatable, Sendable {
     public var deviceId: String?
     public var set: [String: JSONValue]?
     public var unset: [String]?
-    /// Read the source again, in place, once the change is saved.
+    /// Read the source again, in place, once the change is saved. A request
+    /// that changes only one device's own settings reads that device's copy
+    /// again; any other request, including one that carries nothing but this
+    /// flag, reads the whole source again.
     public var resync: Bool?
 
     public init(
@@ -254,20 +276,51 @@ public struct SourceSettingsChangeResult: Decodable, Equatable, Sendable {
     /// Settings this change touched whose new value only reaches items
     /// already collected through a resync.
     public let resyncSuggested: [String]
+    /// A device hosting the source started reading it again.
     public let resyncStarted: Bool
+    /// The resync asked for is set, but no device that hosts the source is
+    /// connected to start it; the next one to connect does. False from a
+    /// gateway that predates it.
+    public let resyncPending: Bool
+    /// The values were saved but the resync asked for was refused. Nil when
+    /// none was refused, and from a gateway that predates it.
+    public let resyncRefused: SourceSettingsResyncRefusal?
 
-    public init(settings: SourceSettings, resyncSuggested: [String] = [], resyncStarted: Bool = false) {
+    public init(
+        settings: SourceSettings,
+        resyncSuggested: [String] = [],
+        resyncStarted: Bool = false,
+        resyncPending: Bool = false,
+        resyncRefused: SourceSettingsResyncRefusal? = nil
+    ) {
         self.settings = settings
         self.resyncSuggested = resyncSuggested
         self.resyncStarted = resyncStarted
+        self.resyncPending = resyncPending
+        self.resyncRefused = resyncRefused
     }
 
-    private enum CodingKeys: String, CodingKey { case settings, resyncSuggested, resyncStarted }
+    private enum CodingKeys: String, CodingKey {
+        case settings, resyncSuggested, resyncStarted, resyncPending, resyncRefused
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         settings = try container.decode(SourceSettings.self, forKey: .settings)
         resyncSuggested = try container.decodeIfPresent([String].self, forKey: .resyncSuggested) ?? []
         resyncStarted = try container.decodeIfPresent(Bool.self, forKey: .resyncStarted) ?? false
+        resyncPending = try container.decodeIfPresent(Bool.self, forKey: .resyncPending) ?? false
+        resyncRefused = try container.decodeIfPresent(SourceSettingsResyncRefusal.self, forKey: .resyncRefused)
+    }
+}
+
+/// Why a resync asked for alongside a saved change did not happen.
+public struct SourceSettingsResyncRefusal: Decodable, Equatable, Sendable {
+    public let code: String
+    public let message: String
+
+    public init(code: String, message: String) {
+        self.code = code
+        self.message = message
     }
 }

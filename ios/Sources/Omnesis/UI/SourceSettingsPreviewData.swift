@@ -46,6 +46,13 @@ extension PreviewMocks {
             change: "next-sync"
         ),
         SourceSettingField(
+            name: "followLinks",
+            kind: "boolean",
+            label: "Follow linked notes",
+            help: "Read notes another note links to, even outside the folder.",
+            change: "next-sync"
+        ),
+        SourceSettingField(
             name: "apiToken",
             kind: "secret",
             label: "Sharing token",
@@ -94,6 +101,17 @@ extension PreviewMocks {
             defaultValue: .bool(true),
             owner: "omnesis"
         ),
+        SourceSettingField(
+            name: "attachmentMaxSizeBytes",
+            kind: "number",
+            label: "Largest attachment to read (bytes)",
+            advanced: true,
+            change: "resync",
+            defaultValue: .int(26_214_400),
+            min: 1,
+            integer: true,
+            owner: "omnesis"
+        ),
     ]
 
     static let sourceSettings = SourceSettings(
@@ -106,11 +124,13 @@ extension PreviewMocks {
             "vault": SourceSettingValue(value: .string("~/Notes/Main"), origin: "source"),
             "format": SourceSettingValue(value: .string("markdown"), origin: "default"),
             "includeDrafts": SourceSettingValue(value: .bool(false), origin: "source"),
+            "followLinks": SourceSettingValue(value: .bool(true), origin: "type"),
             "apiToken": SourceSettingValue(origin: "source", secretSet: true),
             "exclude": SourceSettingValue(value: .array([.string("Archive"), .string("Templates")]), origin: "source"),
             "syncInterval": SourceSettingValue(value: .string("15m"), origin: "source"),
             "maxAge": SourceSettingValue(value: .string("2y"), origin: "retention"),
             "attachments": SourceSettingValue(value: .bool(true), origin: "all-sources"),
+            "attachmentMaxSizeBytes": SourceSettingValue(value: .int(26_214_400), origin: "default"),
         ],
         members: [
             SourceSettingsMember(
@@ -132,6 +152,17 @@ extension PreviewMocks {
     static let sourceSettingsDrafts: SettingDrafts = [
         .shared: ["format": .edit(.text("plain")), "syncInterval": .unset],
         .device("dev-laptop-2"): ["localCache": .edit(.text("~/Caches/notes-2"))],
+    ]
+
+    /// Unsaved edits the editor refuses before a save: an advanced byte
+    /// count below its minimum, which keeps the advanced settings in view.
+    static let sourceSettingsInvalidDrafts: SettingDrafts = [
+        .shared: ["attachmentMaxSizeBytes": .edit(.text("0")), "syncInterval": .edit(.text("soon"))],
+    ]
+
+    /// The gateway's reason for refusing one of `sourceSettingsInvalidDrafts`.
+    static let sourceSettingsRefused: [SettingScope: [String: String]] = [
+        .shared: ["syncInterval": "must be a duration such as 15m or 2h"],
     ]
 
     /// No device that hosts the source is connected: its stored settings, read-only.

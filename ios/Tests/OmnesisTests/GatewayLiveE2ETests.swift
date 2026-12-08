@@ -627,7 +627,9 @@ extension GatewayLiveE2ETests {
         let field = try XCTUnwrap(before.fields.first { $0.name == "syncInterval" })
         let original = before.shared["syncInterval"]
         func edit(_ text: String) throws -> SettingDrafts {
-            let draft = SourceSettingsEditing.draft(after: .text(text), field: field, current: original, existing: nil)
+            let draft = SourceSettingsEditing.draft(
+                after: .text(text), field: field, current: original, scope: .shared, existing: nil
+            )
             return try [.shared: ["syncInterval": XCTUnwrap(draft)]]
         }
 

@@ -102,12 +102,34 @@ fun settingText(value: JsonElement?): String = when (value) {
     is JsonObject -> value.toString()
 }
 
-/** What the input shows when nothing is edited: the saved value, or the default. */
-fun savedSettingInput(field: SourceSettingField, current: SettingValue?): SettingDraft {
+/**
+ * Whether the value in effect is [scope]'s own: set for the source in the shared settings, or
+ * set on the device in its own.
+ */
+fun isOwnSettingValue(current: SettingValue?, scope: String): Boolean =
+    current?.origin == if (scope == SHARED_SETTINGS_SCOPE) "source" else "device"
+
+private fun SettingValue?.flag(): Boolean? =
+    (this?.value as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+/**
+ * The inherited position of a three-way switch: the value in effect when it comes from
+ * elsewhere, which leaving the switch unset keeps. Null when the value is [scope]'s own or
+ * nothing is in effect.
+ */
+fun inheritedSwitchValue(current: SettingValue?, scope: String): Boolean? =
+    if (isOwnSettingValue(current, scope)) null else current.flag()
+
+/**
+ * What the input shows when nothing is edited: the saved value, or the default. A three-way
+ * switch takes a position only from [scope]'s own value; an inherited one leaves it unset,
+ * labelled with what it inherits.
+ */
+fun savedSettingInput(field: SourceSettingField, current: SettingValue?, scope: String): SettingDraft {
     val value = current?.value?.takeUnless { it is JsonNull }
     return when {
         isThreeWaySwitch(field) ->
-            (value as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull?.let { SettingDraft.Flag(it) } ?: SettingDraft.Unset
+            current.flag()?.takeIf { isOwnSettingValue(current, scope) }?.let { SettingDraft.Flag(it) } ?: SettingDraft.Unset
         field.kind == "boolean" ->
             SettingDraft.Flag(((value ?: field.defaultValue) as? JsonPrimitive)?.booleanOrNull == true)
         field.kind == "secret" -> SettingDraft.Text(text = "")
@@ -115,27 +137,46 @@ fun savedSettingInput(field: SourceSettingField, current: SettingValue?): Settin
     }
 }
 
-/** What the input shows given the saved value and the unsaved [draft]. */
-fun shownSettingInput(field: SourceSettingField, current: SettingValue?, draft: SettingDraft?): SettingDraft = when (draft) {
-    null -> savedSettingInput(field, current)
-    SettingDraft.Unset -> when {
-        isThreeWaySwitch(field) -> SettingDraft.Unset
-        field.kind == "boolean" -> SettingDraft.Flag(false)
-        else -> SettingDraft.Text(text = "")
+/**
+ * What the input shows given the saved value and the unsaved [draft]. A two-way switch about to
+ * use the inherited value shows the declared default.
+ */
+fun shownSettingInput(field: SourceSettingField, current: SettingValue?, scope: String, draft: SettingDraft?): SettingDraft =
+    when (draft) {
+        null -> savedSettingInput(field, current, scope)
+        SettingDraft.Unset -> when {
+            isThreeWaySwitch(field) -> SettingDraft.Unset
+            field.kind == "boolean" -> SettingDraft.Flag((field.defaultValue as? JsonPrimitive)?.booleanOrNull == true)
+            else -> SettingDraft.Text(text = "")
+        }
+        else -> draft
     }
-    else -> draft
-}
 
 /**
  * The draft after the input shows [input]. Putting the saved value back is no change; the
  * three-way switch's "source default" clears the source's own value.
  */
-fun nextSettingDraft(field: SourceSettingField, current: SettingValue?, draft: SettingDraft?, input: SettingDraft): SettingDraft? =
-    if (input == savedSettingInput(field, current) && draft != SettingDraft.Unset) null else input
+fun nextSettingDraft(
+    field: SourceSettingField,
+    current: SettingValue?,
+    scope: String,
+    draft: SettingDraft?,
+    input: SettingDraft,
+): SettingDraft? =
+    if (input == savedSettingInput(field, current, scope) && draft != SettingDraft.Unset) null else input
 
-/** Whether "Use inherited value" is offered: the value is this scope's own and may be cleared. */
-fun canUseInheritedValue(field: SourceSettingField, current: SettingValue?): Boolean =
-    isEditableSetting(field) && !field.required && (current?.origin == "source" || current?.origin == "device")
+/** Whether "Use inherited value" is offered: the value is [scope]'s own and may be cleared. */
+fun canUseInheritedValue(field: SourceSettingField, current: SettingValue?, scope: String): Boolean =
+    isEditableSetting(field) && !field.required && isOwnSettingValue(current, scope)
+
+/**
+ * Whether an unsaved edit touches an advanced setting. The editor then shows every advanced
+ * setting, so nothing is saved that cannot be seen.
+ */
+fun advancedDrafted(view: SourceSettingsView, drafts: SettingDrafts): Boolean {
+    val advanced = view.fields.filter { it.advanced }.mapTo(HashSet()) { it.name }
+    return drafts.values.any { entries -> entries.keys.any { it in advanced } }
+}
 
 /** [draft] as the value the gateway reads. A list goes as its non-blank lines; the gateway parses text. */
 fun settingWireValue(field: SourceSettingField?, draft: SettingDraft): JsonElement = when (draft) {
@@ -185,11 +226,16 @@ fun resyncSettingLabels(view: SourceSettingsView, drafts: SettingDrafts): List<S
 
 /** How a save ended. */
 sealed interface SettingsSaveOutcome {
-    /** Every edit was saved. */
+    /**
+     * Every edit was saved. [resyncPending] says a resync asked for waits for a hosting device to
+     * connect; [resyncRefused], why one was refused. Neither makes the save a failure.
+     */
     data class Saved(
         val settings: SourceSettingsView,
         val resyncSuggested: List<String>,
         val resyncStarted: Boolean,
+        val resyncPending: Boolean = false,
+        val resyncRefused: String? = null,
     ) : SettingsSaveOutcome
 
     /**
@@ -197,6 +243,17 @@ sealed interface SettingsSaveOutcome {
      * that did not go through are [remaining]; the caller reads the settings again.
      */
     data class Changed(val remaining: SettingDrafts) : SettingsSaveOutcome
+
+    /**
+     * The gateway refused values of [scope], each for the reason in [problems] by setting name,
+     * to be shown under that setting. [settings] is the view after the requests that went through.
+     */
+    data class Invalid(
+        val settings: SourceSettingsView,
+        val remaining: SettingDrafts,
+        val scope: String,
+        val problems: Map<String, String>,
+    ) : SettingsSaveOutcome
 
     /** A request was refused. [settings] is the view after the requests that went through. */
     data class Failed(
@@ -207,9 +264,22 @@ sealed interface SettingsSaveOutcome {
 }
 
 /**
+ * The requests a save sends: [changes] in order and, with [resync], the ask to read the source
+ * again. One change carries the ask itself. Several go without it, followed by a request that
+ * carries nothing else and names no device, so the gateway reads again every copy the save
+ * reaches rather than only the last device's.
+ */
+fun settingsRequests(changes: List<SourceSettingsChange>, resync: Boolean): List<SourceSettingsChange> = when {
+    !resync || changes.isEmpty() -> changes
+    changes.size == 1 -> listOf(changes.single().copy(resync = true))
+    else -> changes + SourceSettingsChange(resync = true)
+}
+
+/**
  * Save [drafts] with one request per scope, each carrying the revision the previous answer
- * gave, and [resync] on the last only. What is saved leaves the drafts, so a refusal further
- * on keeps only the edits that did not go through.
+ * gave, then the resync [settingsRequests] adds when [resync]. What is saved leaves the drafts,
+ * so a refusal further on keeps only the edits that did not go through. A resync the gateway
+ * defers or refuses leaves the save a success.
  */
 suspend fun saveSourceSettings(
     view: SourceSettingsView,
@@ -222,21 +292,32 @@ suspend fun saveSourceSettings(
     var remaining = drafts
     val suggested = LinkedHashSet<String>()
     var started = false
-    for ((i, change) in changes.withIndex()) {
-        val isLast = i == changes.lastIndex
+    var pending = false
+    var refused: String? = null
+    for ((i, request) in settingsRequests(changes, resync).withIndex()) {
+        val values = i < changes.size
+        val scope = request.deviceId ?: SHARED_SETTINGS_SCOPE
         val result = try {
-            patch(change.copy(revision = current.revision, resync = if (resync && isLast) true else null))
+            patch(if (values) request.copy(revision = current.revision) else request)
         } catch (e: GatewayException) {
-            return if (e is GatewayException.ServerError && e.code == SETTINGS_CHANGED) {
-                SettingsSaveOutcome.Changed(remaining)
-            } else SettingsSaveOutcome.Failed(current, remaining, e)
+            if (!values) {
+                // Every value is saved; only the resync asked for after them failed.
+                refused = gatewayRefusalMessage(e) ?: e.message
+                break
+            }
+            if (e is GatewayException.ServerError && e.code == SETTINGS_CHANGED) return SettingsSaveOutcome.Changed(remaining)
+            val problems = settingFieldProblems(e, current)
+            return if (problems.isNotEmpty()) SettingsSaveOutcome.Invalid(current, remaining, scope, problems)
+            else SettingsSaveOutcome.Failed(current, remaining, e)
         }
         current = result.settings
         suggested += result.resyncSuggested
         started = started || result.resyncStarted
-        remaining = remaining - (change.deviceId ?: SHARED_SETTINGS_SCOPE)
+        pending = pending || result.resyncPending
+        result.resyncRefused?.let { refused = it.message }
+        if (values) remaining = remaining - scope
     }
-    return SettingsSaveOutcome.Saved(current, suggested.toList(), started)
+    return SettingsSaveOutcome.Saved(current, suggested.toList(), started, pending && refused == null, refused)
 }
 
 /** The refusal code of a change that names a revision the stored settings have moved past. */

@@ -1323,11 +1323,6 @@
       "reason": "reviewed existing fixture"
     },
     {
-      "value": "other@gmail.com",
-      "paths": ["packages/core/src/config.test.ts"],
-      "reason": "reviewed existing fixture"
-    },
-    {
       "value": "other@icloud.com",
       "paths": ["packages/providers/apple/src/reminders.test.ts"],
       "reason": "reviewed existing fixture"

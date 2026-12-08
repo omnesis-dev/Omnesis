@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** What the settings screen says about each setting. Matches the portal's strings. */
+/** What the settings screen says about each setting, in the iOS app's words. */
 class SourceSettingsCopyTest {
     private fun field(change: String? = null, readOnly: String? = null, kind: String = "string") =
         SourceSettingField(name = "x", kind = kind, label = "X", change = change, readOnly = readOnly)
@@ -45,6 +45,13 @@ class SourceSettingsCopyTest {
         assertEquals("a, b", SourceSettingsCopy.readOnlyValue(SettingValue(JsonArray(listOf(JsonPrimitive("a"), JsonPrimitive("b"))))))
         assertEquals("30", SourceSettingsCopy.readOnlyValue(SettingValue(JsonPrimitive(30))))
         assertEquals("true", SourceSettingsCopy.readOnlyValue(SettingValue(JsonPrimitive("true"))))
+    }
+
+    @Test fun an_unset_switch_names_what_it_inherits() {
+        assertEquals("Inherited (On)", SourceSettingsCopy.unsetChoice(true))
+        assertEquals("Inherited (Off)", SourceSettingsCopy.unsetChoice(false))
+        assertEquals("Source default", SourceSettingsCopy.unsetChoice(null))
+        assertEquals("The source was not read again: Its data is only pushed.", SourceSettingsCopy.resyncRefused("Its data is only pushed."))
     }
 
     @Test fun group_titles() {

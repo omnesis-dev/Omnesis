@@ -3,22 +3,43 @@
 
 package dev.omnesis.android.ui.sources
 
+import dev.omnesis.android.transport.dto.SourceRecord
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** When a source's detail offers its Settings. */
+/** When a source's detail offers its Settings, and when its settings offer Save and resync. */
 class SourceSettingsOfferedTest {
+    private fun offered(
+        gatewayServesSettings: Boolean = true,
+        isInternal: Boolean = false,
+        archived: Boolean = false,
+        hasSettings: Boolean? = null,
+    ) = sourceSettingsOffered(gatewayServesSettings, isInternal, archived, hasSettings)
+
     @Test fun offeredWhereTheGatewayServesThem() {
-        assertTrue(sourceSettingsOffered(gatewayServesSettings = true, isInternal = false, archived = false))
+        assertTrue(offered())
+        assertTrue(offered(hasSettings = true))
     }
 
     @Test fun hiddenOnAGatewayWithoutTheRoutes() {
-        assertFalse(sourceSettingsOffered(gatewayServesSettings = false, isInternal = false, archived = false))
+        assertFalse(offered(gatewayServesSettings = false))
     }
 
     @Test fun hiddenForInternalAndArchivedSources() {
-        assertFalse(sourceSettingsOffered(gatewayServesSettings = true, isInternal = true, archived = false))
-        assertFalse(sourceSettingsOffered(gatewayServesSettings = true, isInternal = false, archived = true))
+        assertFalse(offered(isInternal = true))
+        assertFalse(offered(archived = true))
+    }
+
+    @Test fun hiddenForASourceWithoutSettings() {
+        assertFalse(offered(hasSettings = false))
+    }
+
+    @Test fun saveAndResyncIsNotOfferedForASourceThatCannotBeReadAgain() {
+        fun source(modes: List<String>?) = SourceRecord(id = "notes-synth:main", type = "notes-synth", resyncModes = modes)
+        assertTrue(canResyncSource(null))
+        assertTrue(canResyncSource(source(null)))
+        assertTrue(canResyncSource(source(listOf("in-place"))))
+        assertFalse(canResyncSource(source(emptyList())))
     }
 }

@@ -57,6 +57,12 @@ interface Entry {
  */
 export class CollectorDescriptorCache {
   private readonly entries = new Map<DeviceId, Entry>();
+  /**
+   * Each collector's latest answer, kept after it disconnects. A collector's
+   * descriptors are its build's, so they still describe what it hosts while
+   * it is offline, until it reconnects and answers again.
+   */
+  private readonly lastAnswers = new Map<DeviceId, readonly CollectorDescriptor[]>();
   private readonly wsServer: () => CollectorDescriptorTransport | undefined;
   private readonly firstAnswerWaitMs: number;
   private readonly retryDelayMs: number;
@@ -110,11 +116,26 @@ export class CollectorDescriptorCache {
     return this.current(deviceId) === entry ? entry.descriptors : null;
   }
 
+  /**
+   * The descriptors a collector last reported, whether or not it is still
+   * connected, without asking or waiting. Null when it never answered since
+   * this gateway started.
+   */
+  lastReported(deviceId: DeviceId): readonly CollectorDescriptor[] | null {
+    return this.lastAnswers.get(deviceId) ?? null;
+  }
+
+  /** Every collector's last report, for a caller describing a source type rather than one device. */
+  allLastReported(): ReadonlyMap<DeviceId, readonly CollectorDescriptor[]> {
+    return this.lastAnswers;
+  }
+
   /** Stop asking: clears every retry timer. */
   close(): void {
     this.closed = true;
     for (const entry of this.entries.values()) this.clearRetry(entry);
     this.entries.clear();
+    this.lastAnswers.clear();
   }
 
   /**
@@ -155,6 +176,7 @@ export class CollectorDescriptorCache {
         entry.descriptors = result.descriptors.filter(
           (d): d is CollectorDescriptor => typeof d === "object" && d !== null,
         );
+        this.lastAnswers.set(deviceId, entry.descriptors);
         entry.failures = 0;
       },
       (err: unknown) => {

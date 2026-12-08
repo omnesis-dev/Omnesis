@@ -820,6 +820,25 @@ export async function runMultiCollectorAddFlow(
 }
 
 /**
+ * Why `host`, the device a source is being added on, cannot take `names`
+ * while adding it, or null when it can or nothing is asked of it. Only a
+ * collector that announces the settings contract applies settings beyond the
+ * form before the first sync; one that announces nothing, or an older one,
+ * would have the add refused by the gateway. A host the device listing does
+ * not name is left to the gateway.
+ */
+export function addTimeSettingsRefusal(
+  host: Pick<AdminDeviceEntry, "name" | "capabilities"> | undefined,
+  names: readonly string[],
+): string | null {
+  if (names.length === 0 || !host || host.capabilities?.sourceSettings) return null;
+  return (
+    `${host.name} runs a collector too old to apply ${names.join(", ")} while adding a source. ` +
+    `Update it, or add the source without them and change them afterwards with omnesis sources settings.`
+  );
+}
+
+/**
  * Single-device add flow: optional source multiselect, per-source parameter
  * prompts, auth flow (or local-only / push-based shortcut), then the POST to
  * /admin/sources/add. Both the `--device` and
@@ -1615,14 +1634,11 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
     ...Object.keys(omnesisSettings),
     ...Object.keys(supplied.params).filter((name) => !formNames.has(name)),
   ];
-  const target = ctx.devices.find((d) => d.id === ctx.deviceId);
-  if (beyondForm.length > 0 && target?.capabilities && !target.capabilities.sourceSettings) {
-    throw new CliError(
-      `${c.red}${target.name} runs a collector too old to apply ${beyondForm.join(", ")} while adding a source. ` +
-        `Update it, or add the source without them and change them afterwards with omnesis sources settings.${c.reset}`,
-      EXIT_USER_ERROR,
-    );
-  }
+  const tooOld = addTimeSettingsRefusal(
+    ctx.devices.find((d) => d.id === ctx.deviceId),
+    beyondForm,
+  );
+  if (tooOld) throw new CliError(`${c.red}${tooOld}${c.reset}`, EXIT_USER_ERROR);
 
   // Resolve account IDs (auth flow / local discover / "local")
   let accountIds: string[] | undefined;

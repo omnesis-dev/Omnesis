@@ -264,7 +264,9 @@ test("a value its declaration refuses is marked as typed and cannot be saved", a
   const before = await view();
   const dialog = await openSettings(page);
   await dialog.getByLabel("Sync every", { exact: true }).fill("often");
-  await expect(row(dialog, "Sync every")).toContainText('Use a duration such as "30m"');
+  await expect(row(dialog, "Sync every")).toContainText(
+    'Use a duration with a unit, such as "30m"',
+  );
   const save = dialog.getByRole("button", { name: "Save", exact: true });
   await expect(save).toBeDisabled();
   await dialog.getByLabel("Sync every", { exact: true }).fill("45m");

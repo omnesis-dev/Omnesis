@@ -456,7 +456,11 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     const raw = c.req.query("deviceId");
     const deviceId = raw === undefined ? undefined : tryDeviceId(raw);
     if (raw !== undefined && !deviceId) return c.json({ sources: [] });
-    const enriched = sourceService.listSourcesForAdmin({ deviceId: deviceId ?? undefined });
+    // `hasSettings` says whether an editor has anything to offer for the
+    // source; a client reading a gateway without it offers Settings anyway.
+    const enriched = sourceService
+      .listSourcesForAdmin({ deviceId: deviceId ?? undefined })
+      .map((source) => ({ ...source, hasSettings: sourceSettings?.hasSettings(source) ?? true }));
     // Sources being removed have no row left to enrich, so they ride alongside
     // the page rather than in it — a client that ignores the field sees exactly
     // what it saw before, and one that reads it can keep the source on screen

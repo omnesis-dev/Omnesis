@@ -16,16 +16,24 @@ vi.mock("../api.js", () => ({
 import {
   SourceSettingsModal,
   resyncSettingLabels,
+  savedMessage,
   settingChanges,
   settingDraftProblems,
   settingGroups,
+  settingSaveRequests,
+  sourceCanResync,
+  sourceHasSettingsDialog,
   sourceSettingsSections,
   // @ts-expect-error — portal is plain JS without sibling declarations.
 } from "./source-settings.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { settingValueProblem } from "./setting-field.js";
-// @ts-expect-error — portal is plain JS without sibling declarations.
-import { BrowserCaptureSettings, isWebCaptureSource } from "./browser-capture-settings.js";
+import { settingSizeText, settingValueProblem } from "./setting-field.js";
+import {
+  BrowserCaptureSettings,
+  isBrowserCaptureDescriptor,
+  isWebCaptureSource,
+  // @ts-expect-error — portal is plain JS without sibling declarations.
+} from "./browser-capture-settings.js";
 import {
   getSourceSettings,
   getWebCapturePolicy,
@@ -63,14 +71,65 @@ const VIEW = {
 };
 
 describe("which settings a source has", () => {
-  test("every source has its settings; the web capture source also has the browser's", () => {
-    expect(isWebCaptureSource({ id: "web", type: "web" })).toBe(true);
-    expect(isWebCaptureSource({ id: "omnesis-notes" })).toBe(false);
-    expect(sourceSettingsSections({ id: "web", type: "web" })).toEqual([
-      "browser-capture",
-      "settings",
-    ]);
+  test("a source has its settings; the one browsers write to also has the browser's", () => {
+    // The descriptor, not the source's name, says which source browsers write to.
+    expect(isBrowserCaptureDescriptor({ id: "pages", setupGuide: "browser-extension" })).toBe(true);
+    expect(isBrowserCaptureDescriptor({ id: "pages" })).toBe(false);
+    const pages = { id: "pages", type: "pages", browserCapture: true };
+    expect(isWebCaptureSource(pages)).toBe(true);
+    expect(isWebCaptureSource({ id: "web", type: "web" })).toBe(false);
+    expect(sourceSettingsSections(pages)).toEqual(["browser-capture", "settings"]);
     expect(sourceSettingsSections(PHOTOS)).toEqual(["settings"]);
+  });
+
+  test("a source the gateway says has no setting offers no Settings, unless browsers share theirs on it", () => {
+    expect(sourceHasSettingsDialog(PHOTOS)).toBe(true);
+    expect(sourceHasSettingsDialog({ ...PHOTOS, hasSettings: true })).toBe(true);
+    expect(sourceHasSettingsDialog({ ...PHOTOS, hasSettings: false })).toBe(false);
+    expect(sourceHasSettingsDialog({ ...PHOTOS, internal: true })).toBe(false);
+    expect(sourceHasSettingsDialog({ ...PHOTOS, archived: true })).toBe(false);
+    const pages = { id: "pages", type: "pages", browserCapture: true, hasSettings: false };
+    expect(sourceHasSettingsDialog(pages)).toBe(true);
+    expect(sourceSettingsSections(pages)).toEqual(["browser-capture"]);
+  });
+
+  test("a resync rides on a lone change, and follows several on its own for the whole source", () => {
+    const shared = { set: { album: "Trips" } };
+    const device = { deviceId: "dev-1", set: { cacheDir: "/elsewhere" } };
+    expect(settingSaveRequests([shared, device], false)).toEqual([shared, device]);
+    expect(settingSaveRequests([device], true)).toEqual([{ ...device, resync: true }]);
+    expect(settingSaveRequests([shared, device], true)).toEqual([shared, device, { resync: true }]);
+    expect(sourceCanResync(PHOTOS)).toBe(true);
+    expect(sourceCanResync({ ...PHOTOS, resyncModes: ["in-place"] })).toBe(true);
+    expect(sourceCanResync({ ...PHOTOS, resyncModes: [] })).toBe(false);
+  });
+
+  test("a saved change says what became of its resync, never that it failed", () => {
+    const label = (name: string) => (name === "album" ? "Album" : name);
+    const base = { suggested: [], resyncStarted: false, resyncPending: false, resyncRefused: null };
+    expect(savedMessage(base, label, true)).toBe("Saved.");
+    expect(savedMessage({ ...base, resyncPending: true }, label, true)).toContain(
+      "once a device that hosts it connects",
+    );
+    expect(
+      savedMessage({ ...base, resyncRefused: { code: "X", message: "It only receives pushes." } }, label, true),
+    ).toBe("Saved. The source was not read again: It only receives pushes.");
+    expect(savedMessage({ ...base, suggested: ["album"] }, label, true)).toContain("resync the source");
+    expect(savedMessage({ ...base, suggested: ["album"] }, label, false)).toBe(
+      "Saved. The change to Album applies to items collected from now on.",
+    );
+  });
+
+  test("a byte count shows as a size beside its input", () => {
+    const field = { name: "largest", label: "Largest", kind: "number", unit: "bytes" };
+    expect(settingSizeText(field, "26214400")).toBe("25 MB");
+    expect(settingSizeText({ ...field, default: 1048576 }, "")).toBe("1 MB");
+    expect(settingSizeText(field, "")).toBeNull();
+    expect(settingSizeText(field, "lots")).toBeNull();
+    // From a gateway that sends no unit, the name says it.
+    expect(settingSizeText({ name: "attachmentMaxSizeBytes", kind: "number" }, 1536)).toBe("1.5 kB");
+    expect(settingSizeText({ name: "attachmentMaxSizeBytes", kind: "number", unit: "count" }, 1536)).toBeNull();
+    expect(settingSizeText({ name: "maxItems", kind: "number" }, 1536)).toBeNull();
   });
 
   test("groups the source's own, Omnesis's and each device's, advanced ones on request", () => {
@@ -335,6 +394,155 @@ describe("rendered", () => {
       expect(host.querySelector("[role=alert]")?.textContent).toContain("Album must be shorter"),
     );
     expect(host.textContent).toContain("Not saved yet");
+  });
+
+  const openDialog = async (source: object = PHOTOS, onClose: () => void = () => {}) => {
+    await act(async () => {
+      render(h(SourceSettingsModal, { source, label: "Photos", sections: ["settings"], onClose }), host);
+    });
+  };
+  const rowInput = (label: string) =>
+    [...host.querySelectorAll(".setting-row")]
+      .find((row) => row.querySelector(".setting-row-label")?.textContent === label)
+      ?.querySelector("input, textarea") as HTMLInputElement;
+
+  test("a save and resync across the source and a device resyncs the whole source last, alone", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    const ok = (revision: string, extra: object = {}) => ({
+      ok: true,
+      status: 200,
+      body: { settings: { ...VIEW, revision }, resyncSuggested: [], resyncStarted: false, ...extra },
+    });
+    mocked(patchSourceSettings)
+      .mockResolvedValueOnce(ok("r2"))
+      .mockResolvedValueOnce(ok("r3"))
+      .mockResolvedValueOnce(ok("r3", { resyncStarted: true }));
+    await openDialog();
+    await vi.waitFor(() => expect(rowInput("Album")).toBeDefined());
+    await typeInto(rowInput("Album"), "Trips");
+    await typeInto(rowInput("Cache folder"), "/elsewhere");
+    await click("Save and resync");
+    expect(patchSourceSettings).toHaveBeenNthCalledWith(1, PHOTOS.id, { revision: "r1", set: { album: "Trips" } });
+    expect(patchSourceSettings).toHaveBeenNthCalledWith(2, PHOTOS.id, {
+      revision: "r2",
+      deviceId: "dev-1",
+      set: { cacheDir: "/elsewhere" },
+    });
+    expect(patchSourceSettings).toHaveBeenNthCalledWith(3, PHOTOS.id, { resync: true });
+    await vi.waitFor(() =>
+      expect(host.querySelector("[role=status]")?.textContent).toContain("read again in place"),
+    );
+  });
+
+  test("a refused resync still reports the values as saved", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    mocked(patchSourceSettings).mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: {
+        settings: { ...VIEW, revision: "r2" },
+        resyncSuggested: ["album"],
+        resyncStarted: false,
+        resyncRefused: { code: "RESYNC_UNSUPPORTED", message: "Its data is only pushed to the gateway." },
+      },
+    });
+    await openDialog();
+    await vi.waitFor(() => expect(rowInput("Album")).toBeDefined());
+    await typeInto(rowInput("Album"), "Trips");
+    await click("Save and resync");
+    await vi.waitFor(() =>
+      expect(host.querySelector("[role=status]")?.textContent?.trim()).toBe(
+        "Saved. The source was not read again: Its data is only pushed to the gateway.",
+      ),
+    );
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(host.textContent).not.toContain("Not saved yet");
+  });
+
+  test("a source that cannot be read again offers no Save and resync", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    await openDialog({ ...PHOTOS, resyncModes: [] });
+    await vi.waitFor(() => expect(rowInput("Album")).toBeDefined());
+    await typeInto(rowInput("Album"), "Trips");
+    const labels = [...host.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(labels).toContain("Save");
+    expect(labels).not.toContain("Save and resync");
+    expect(host.textContent).not.toContain("Save and resync reads it again");
+  });
+
+  test("emptying an inherited value keeps the field empty and saves nothing", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    await openDialog();
+    await vi.waitFor(() => expect(rowInput("Sync every")).toBeDefined());
+    expect(rowInput("Sync every").value).toBe("30m");
+    await typeInto(rowInput("Sync every"), "");
+    // The input stays empty, showing the value that goes on applying.
+    expect(rowInput("Sync every").value).toBe("");
+    expect(rowInput("Sync every").getAttribute("placeholder")).toBe("30m");
+    expect(host.textContent).toContain("Will use the inherited value");
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Save")).toBe(false);
+    await click("Undo");
+    expect(rowInput("Sync every").value).toBe("30m");
+  });
+
+  test("with no host connected, says which settings wait for one", async () => {
+    mocked(getSourceSettings).mockResolvedValue({ ...VIEW, providerSettings: "unavailable" });
+    await openDialog();
+    await vi.waitFor(() => expect(host.textContent).toContain("No device that hosts this source is connected"));
+    expect(host.textContent).toContain("Omnesis settings can be changed now");
+  });
+
+  test("when nothing has described the source, says no setting can be changed", async () => {
+    mocked(getSourceSettings).mockResolvedValue({
+      ...VIEW,
+      providerSettings: "unavailable",
+      fields: VIEW.fields.map((field) =>
+        field.owner === "omnesis" ? { ...field, readOnly: "unavailable" } : field,
+      ),
+    });
+    await openDialog();
+    await vi.waitFor(() => expect(host.textContent).toContain("No device has described this source yet"));
+    expect(host.textContent).not.toContain("Omnesis settings can be changed now");
+  });
+
+  test("with only advanced settings, offers them without saying there are none", async () => {
+    mocked(getSourceSettings).mockResolvedValue({
+      ...VIEW,
+      fields: VIEW.fields.filter((field) => field.advanced),
+      members: [],
+    });
+    await openDialog();
+    await vi.waitFor(() => expect(host.textContent).toContain("Show 1 advanced settings"));
+    expect(host.textContent).not.toContain("no settings to change");
+    await click("Show 1 advanced settings");
+    expect(host.querySelector(".setting-row-size")).toBeNull();
+    await typeInto(rowInput("Largest attachment"), "26214400");
+    expect(host.querySelector(".setting-row-size")?.textContent).toBe("25 MB");
+  });
+
+  test("closing with unsaved edits asks first", async () => {
+    mocked(getSourceSettings).mockResolvedValue(VIEW);
+    const onClose = vi.fn();
+    const confirm = vi.fn(() => false);
+    (globalThis.window as unknown as { confirm: typeof confirm }).confirm = confirm;
+    await openDialog(PHOTOS, onClose);
+    await vi.waitFor(() => expect(rowInput("Album")).toBeDefined());
+    const closeButton = () => host.querySelector(".modal-close") as HTMLButtonElement;
+    const pressClose = async () =>
+      act(async () => {
+        closeButton().dispatchEvent(new (globalThis.window as unknown as typeof globalThis).Event("click"));
+      });
+    // Nothing edited: it closes without asking.
+    await pressClose();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await typeInto(rowInput("Album"), "Trips");
+    await pressClose();
+    expect(confirm).toHaveBeenCalledWith("Discard the changes you have not saved?");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    confirm.mockReturnValue(true);
+    await pressClose();
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
 

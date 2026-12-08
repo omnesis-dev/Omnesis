@@ -19,7 +19,7 @@
  * can read, and what changing each one does.
  */
 
-import { durationRegex, maxAgeRegex } from "@omnesis/config";
+import { maxAgeRegex } from "@omnesis/config";
 import { isPushOrAnalyticsOnly } from "./source-descriptor.js";
 import type { AnalyticsTableSchema } from "./structured-source.js";
 import type { SettingSpec } from "./config-schema.js";
@@ -30,7 +30,12 @@ export type SettingOwner = "omnesis" | "source";
 /** A setting Omnesis gives every source. Always shared by the source's devices. */
 export type FrameworkSettingSpec = SettingSpec & { scope?: "source" };
 
-const DURATION = durationRegex.source;
+/**
+ * A sync interval: a positive number with a unit. Stricter than the
+ * configuration file's durations, which also take bare milliseconds — a
+ * unit-less "5" typed into an editor is a mistake, not five milliseconds.
+ */
+const SYNC_INTERVAL = String.raw`^(?=[^1-9]*[1-9])\d+(?:\.\d+)?\s*(s|m|h|d)$`;
 
 /**
  * Every framework setting, in the order an editor shows them. The everyday
@@ -44,8 +49,8 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
     maxLength: 12,
     label: "Sync every",
     help: 'How often Omnesis checks this source for new items, for example "15m" or "2h".',
-    pattern: DURATION,
-    patternHint: 'Use a duration such as "30m", "2h" or "1d"',
+    pattern: SYNC_INTERVAL,
+    patternHint: 'Use a duration with a unit, such as "30m", "2h" or "1d"',
     change: "next-sync",
   },
   {
@@ -62,7 +67,7 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
     name: "extractAttachments",
     kind: "boolean",
     label: "Read attachments",
-    help: "Extract the text of attachments so it can be searched. Unset, the source's own default applies.",
+    help: "Read the text of the files this source finds attached to its items, or of the files it collects, so it can be searched. Unset, the source's own default applies.",
     change: "resync",
   },
   {
@@ -78,7 +83,7 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
     kind: "list",
     of: { kind: "string", label: "Type" },
     label: "Attachment types to read",
-    help: 'MIME types or file extensions, one per line, for example "application/pdf" or ".docx". Unset, documents and images are read.',
+    help: 'MIME types or file extensions, one per line, for example "application/pdf" or ".docx". Unset, the usual document and image types are read.',
     advanced: true,
     change: "resync",
   },
@@ -86,6 +91,7 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
     name: "attachmentMaxSizeBytes",
     kind: "number",
     label: "Largest attachment to read (bytes)",
+    unit: "bytes",
     integer: true,
     min: 1,
     default: 26_214_400,
@@ -115,6 +121,10 @@ export interface FrameworkSettingsSubject {
   documentPreviews?: boolean;
   /** Absent when the descriptor comes from a collector that predates it. */
   readsAttachments?: boolean;
+  /** False for a source whose items an age limit never skips. See `SourceDefinition.maxAgeApplies`. */
+  maxAgeApplies?: boolean;
+  /** The interval the source syncs at when none is set. See `SourceDescriptor.defaultSyncInterval`. */
+  defaultSyncInterval?: string;
 }
 
 const ATTACHMENT_SETTINGS: ReadonlySet<string> = new Set([
@@ -127,27 +137,41 @@ const ATTACHMENT_SETTINGS: ReadonlySet<string> = new Set([
 /**
  * The framework settings that do something for a source.
  *
- * A setting with no effect is left out rather than shown switched off: a sync
- * interval means nothing to a source the phone pushes to, attachment and age
- * limits nothing to one that only fills analytics tables, attachment settings
- * nothing to a source that reads no attachments, and previews nothing to a
- * source that makes none. An editor that offered them would invite a change
- * that is saved and then silently ignored. A descriptor that does not say
- * whether its source reads attachments came from an older collector, and keeps
- * the attachment settings it always had.
+ * A setting with no effect is left out rather than shown switched off, since
+ * an editor that offered it would invite a change that is saved and then
+ * silently ignored:
+ *
+ * - the sync interval only paces a source Omnesis syncs on a schedule, so a
+ *   source whose data is pushed to it has none;
+ * - the age limit applies to every item the gateway receives, pushed or
+ *   synced, so only a source whose items it never skips has none;
+ * - attachment settings only reach a source that reads attachments;
+ * - previews only reach a source that makes them.
+ *
+ * A descriptor that does not say whether its source reads attachments came
+ * from a collector that predates the declaration; the attachment settings
+ * are then offered as they were before it, to every source synced on a
+ * schedule that fills no analytics tables.
+ *
+ * A source's own default interval becomes the interval's default, so an
+ * editor shows what applies when the owner has set none.
  */
 export function frameworkSettingsFor(descriptor: FrameworkSettingsSubject): FrameworkSettingSpec[] {
-  const pushOrAnalytics = isPushOrAnalyticsOnly(descriptor);
+  const readsAttachments = descriptor.readsAttachments ?? !isPushOrAnalyticsOnly(descriptor);
   return FRAMEWORK_SETTINGS.filter((setting) => {
     switch (setting.name) {
       case "syncInterval":
         return !descriptor.pushBased;
+      case "maxAge":
+        return descriptor.maxAgeApplies !== false;
       case "documentPreviews":
         return descriptor.documentPreviews === true;
       default:
-        if (ATTACHMENT_SETTINGS.has(setting.name) && descriptor.readsAttachments === false)
-          return false;
-        return !pushOrAnalytics;
+        return ATTACHMENT_SETTINGS.has(setting.name) && readsAttachments;
     }
-  });
+  }).map((setting) =>
+    setting.name === "syncInterval" && descriptor.defaultSyncInterval
+      ? ({ ...setting, default: descriptor.defaultSyncInterval } as FrameworkSettingSpec)
+      : setting,
+  );
 }

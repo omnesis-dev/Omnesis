@@ -38,6 +38,7 @@ beforeEach(() => {
       "/health": { version: "1.2.3" },
       "/admin/devices": { items: [] },
       "/documents/stats": { stats: {} },
+      "/admin/config": null,
     };
     if (!(path in responses)) throw new Error("Unexpected gateway request");
     return responses[path] as never;
@@ -63,6 +64,46 @@ test("--json prints one complete status object without terminal rendering or FX 
   expect(renderStatus).not.toHaveBeenCalled();
   expect(buildCliFx).not.toHaveBeenCalled();
   expect(withSpinner).not.toHaveBeenCalled();
+});
+
+test("--json reports the interval each source syncs at", async () => {
+  vi.mocked(gatewayJson).mockImplementation(async (path) => {
+    const responses: Record<string, unknown> = {
+      "/admin/sources": {
+        items: [
+          { id: "ledger:own", type: "ledger", accountId: "own", config: { syncInterval: "30m" } },
+          { id: "ledger:main", type: "ledger", accountId: "main", config: {} },
+          { id: "notes:main", type: "notes", accountId: "main", config: {} },
+          { id: "steps:phone", type: "steps", accountId: "phone", config: {} },
+        ],
+      },
+      "/admin/sync/status": { items: [] },
+      "/admin/source-descriptors": {
+        items: [
+          { id: "ledger", defaultSyncInterval: "12h" },
+          { id: "notes" },
+          { id: "steps", pushBased: true },
+        ],
+      },
+      "/admin/config": { config: { sources: { default: { syncInterval: "2h" } } } },
+      "/analytics/catalog": { tables: [] },
+      "/status": {},
+    };
+    return (responses[path] ?? null) as never;
+  });
+  const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  await runCommand(statusCommand, { rawArgs: ["--json"] });
+  const intervals = Object.fromEntries(
+    JSON.parse(String(output.mock.calls[0]![0])).statuses.map(
+      (s: { sourceId: string; syncIntervalMs?: number }) => [s.sourceId, s.syncIntervalMs],
+    ),
+  );
+  expect(intervals).toEqual({
+    "ledger:own": 30 * 60_000,
+    "ledger:main": 12 * 3_600_000,
+    "notes:main": 2 * 3_600_000,
+    "steps:phone": undefined,
+  });
 });
 
 test("human status retains the spinner, FX and renderer path", async () => {
