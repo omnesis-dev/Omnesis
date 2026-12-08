@@ -402,9 +402,17 @@ extension DesktopApprovalCenter {
         }
     }
 
-    /// Answers a device's request to join. Returns the library's secure page when the owner's
-    /// passkey is needed first.
-    func decideDevice(_ request: GatewayPairingApprovalRequest, approve: Bool, context: DesktopAPIContext) async -> URL? {
+    /// How answering a device's request went.
+    enum DeviceDecision: Equatable {
+        case done
+        /// The owner's passkey is needed first, on the library's secure page.
+        case needsPasskey(URL)
+        /// It was not answered; `failure` says why.
+        case failed
+    }
+
+    /// Answers a device's request to join.
+    func decideDevice(_ request: GatewayPairingApprovalRequest, approve: Bool, context: DesktopAPIContext) async -> DeviceDecision {
         working.insert(request.requestId)
         defer { working.remove(request.requestId) }
         do {
@@ -412,22 +420,24 @@ extension DesktopApprovalCenter {
             failure = nil
             deviceRequests.removeAll { $0.requestId == request.requestId }
             await refresh(context: context, topics: [.devices], readsFeatures: false)
-            return nil
+            return .done
         } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return nil }
-            if StepUpRefusal(error) == .required {
+            guard !DesktopPlainFailure.isCancellation(error) else { return .failed }
+            if StepUpRefusal(error) == .required, let page = context.api.admin.approvalPage(requestId: request.requestId) {
                 await refresh(context: context, topics: [.devices], readsFeatures: false)
-                return context.api.admin.approvalPage(requestId: request.requestId)
+                return .needsPasskey(page)
             }
             failure = DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. It may have expired.")
             await refresh(context: context, topics: [.devices], readsFeatures: false)
-            return nil
+            return .failed
         }
     }
 
     /// Answers a computer's request to join over Tailscale. Approving may ask for the owner's
     /// passkey, which opens in the system's sign-in sheet.
-    func decideJoin(_ request: DesktopTailscaleJoinRequest, approve: Bool, context: DesktopAPIContext) async {
+    /// Returns whether it was answered; when not, `failure` says why.
+    @discardableResult
+    func decideJoin(_ request: DesktopTailscaleJoinRequest, approve: Bool, context: DesktopAPIContext) async -> Bool {
         working.insert(request.id)
         defer { working.remove(request.id) }
         do {
@@ -454,13 +464,16 @@ extension DesktopApprovalCenter {
             }
             failure = nil
             joinRequests.removeAll { $0.id == request.id }
+            await refresh(context: context, topics: [.devices], readsFeatures: false)
+            return true
         } catch {
             if !DesktopPlainFailure.isCancellation(error) {
                 failure = DesktopStepUpMessage.pairing(error, device: "computer")
                     ?? DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. It may have expired.")
             }
+            await refresh(context: context, topics: [.devices], readsFeatures: false)
+            return false
         }
-        await refresh(context: context, topics: [.devices], readsFeatures: false)
     }
 
     /// Reads the lists a watch decision changed, after the decision page made it.

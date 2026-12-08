@@ -335,16 +335,25 @@ struct DesktopDeviceJoinCard: View {
             message: "Approve only if you are setting it up now and it shows \(request.verificationCode).",
             icon: AnyView(DesktopIdentityIcon(art: DesktopIdentityArt(symbol: DesktopDeviceKind(rawValue: request.kind)?.symbol ?? "desktopcomputer"), size: 26))
         ) {
-            Button("Deny") { decide(false) }.buttonStyle(DesktopButtonStyle())
-            Button("Approve") { decide(true) }.buttonStyle(DesktopButtonStyle(primary: true))
+            DesktopActionButton(title: "Deny", workingTitle: "Denying…", doneTitle: "Denied", showsFailure: false) {
+                try await decide(false)
+            }
+            DesktopActionButton(title: "Approve", workingTitle: "Approving…", doneTitle: "Approved", primary: true, showsFailure: false) {
+                try await decide(true)
+            }
         }
-        .disabled(store.approvals.working.contains(request.requestId))
     }
 
-    private func decide(_ approve: Bool) {
-        store.apiContext?.run { scope in
-            // A passkey the library asks for first is confirmed on its secure page.
-            if let page = await store.approvals.decideDevice(request, approve: approve, context: scope) { store.openBrowser(page) }
+    /// Sends the answer. A refusal throws so the button shows it failed; the list's notice says why.
+    private func decide(_ approve: Bool) async throws {
+        guard let context = store.apiContext else {
+            throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
+        }
+        switch await store.approvals.decideDevice(request, approve: approve, context: context) {
+        case .done: return
+        // A passkey the library asks for first is confirmed on its secure page.
+        case .needsPasskey(let page): store.openBrowser(page)
+        case .failed: throw DesktopAPIError.message(store.approvals.failure ?? "\(request.name) could not be answered.")
         }
     }
 }

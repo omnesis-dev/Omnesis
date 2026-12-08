@@ -194,15 +194,24 @@ struct DesktopHeldAnswerView: View {
                         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
                         .accessibilityIdentifier("held-answer-candidate")
                 }
-                Text(DesktopApprovalsSection.expiry(detail.expiresAt).prefix(1).uppercased() + DesktopApprovalsSection.expiry(detail.expiresAt).dropFirst())
-                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                HStack(spacing: DesktopDesignTokens.Space.small) {
-                    Spacer()
-                    Button("Deny") { decide(false) }.buttonStyle(DesktopButtonStyle())
+                if model.answerable() {
+                    Text(DesktopApprovalsSection.expiry(detail.expiresAt).prefix(1).uppercased() + DesktopApprovalsSection.expiry(detail.expiresAt).dropFirst())
+                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
+                        Spacer()
+                        DesktopActionButton(title: "Deny", workingTitle: "Denying…", doneTitle: "Denied", showsFailure: false) {
+                            try await decide(false)
+                        }
                         .accessibilityIdentifier("held-answer-deny")
-                    Button("Approve") { decide(true) }.buttonStyle(DesktopButtonStyle(primary: true))
+                        DesktopActionButton(title: "Approve", workingTitle: "Approving…", doneTitle: "Approved", primary: true, showsFailure: false) {
+                            try await decide(true)
+                        }
                         .accessibilityIdentifier("held-answer-approve")
-                }.disabled(store.approvals.working.contains(approval.id) || !model.answerable())
+                    }
+                } else {
+                    Text(detail.status == .pending ? "This request expired before anyone decided it." : "This request was already decided.")
+                        .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                }
             } else if model.failure == nil {
                 DesktopLoadingRows(count: 2)
             }
@@ -210,10 +219,15 @@ struct DesktopHeldAnswerView: View {
         .task(id: store.apiContextEpoch) { await model.load(id: approval.id, context: store.apiContext) }
     }
 
-    private func decide(_ approve: Bool) {
-        store.apiContext?.run { scope in
-            if await store.approvals.decideAnswer(approval.id, approve: approve, context: scope) { dismiss() }
+    /// Sends the answer. A refusal throws so the button shows it failed; the page says why.
+    private func decide(_ approve: Bool) async throws {
+        guard let context = store.apiContext else {
+            throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
         }
+        guard await store.approvals.decideAnswer(approval.id, approve: approve, context: context) else {
+            throw DesktopAPIError.message(store.approvals.failure ?? "This answer could not be decided. Try again.")
+        }
+        dismiss()
     }
 }
 
@@ -301,14 +315,23 @@ struct DesktopTailscaleJoinCard: View {
             message: "\(machine) asks through Tailscale as \(request.login). Approve only if you are setting it up now.",
             icon: AnyView(DesktopIdentityIcon(art: DesktopIdentityArt(symbol: "desktopcomputer"), size: 26))
         ) {
-            Button("Deny") { decide(false) }.buttonStyle(DesktopButtonStyle())
-            Button("Approve") { decide(true) }.buttonStyle(DesktopButtonStyle(primary: true))
+            DesktopActionButton(title: "Deny", workingTitle: "Denying…", doneTitle: "Denied", showsFailure: false) {
+                try await decide(false)
+            }
+            DesktopActionButton(title: "Approve", workingTitle: "Approving…", doneTitle: "Approved", primary: true, showsFailure: false) {
+                try await decide(true)
+            }
         }
-        .disabled(store.approvals.working.contains(request.id))
         .accessibilityIdentifier("tailscale-join-\(request.id)")
     }
 
-    private func decide(_ approve: Bool) {
-        store.apiContext?.run { scope in await store.approvals.decideJoin(request, approve: approve, context: scope) }
+    /// Sends the answer. A refusal throws so the button shows it failed; the list's notice says why.
+    private func decide(_ approve: Bool) async throws {
+        guard let context = store.apiContext else {
+            throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
+        }
+        guard await store.approvals.decideJoin(request, approve: approve, context: context) else {
+            throw DesktopAPIError.message(store.approvals.failure ?? "\(request.name) could not be answered.")
+        }
     }
 }
