@@ -321,6 +321,25 @@ describe("ConfigStore — listeners + file watcher", () => {
     expect(committed).toHaveLength(3);
   });
 
+  test("settled waits until every change listener has run for the changes made so far", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    const heard: string[] = [];
+    store.onChange(async (_b, after) => {
+      await slow;
+      heard.push(after.indexer?.cycleInterval ?? "");
+    });
+    await store.patch({ indexer: { cycleInterval: "15m" } });
+    let settled = false;
+    const waiting = store.settled().then(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    release();
+    await waiting;
+    expect(heard).toEqual(["15m"]);
+    await store.settled();
+  });
+
   test("listener unsubscribe stops receiving updates", async () => {
     let count = 0;
     const stop = store.onChange(() => {

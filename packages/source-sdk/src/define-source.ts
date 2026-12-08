@@ -38,9 +38,15 @@ import {
 } from "./structured-source.js";
 import { emptySync } from "./source.js";
 import { validateContractDeclaration, type SourceContractDeclaration } from "./source-contract.js";
-import { isDerivedFromSchema, toSourceParams } from "./config-schema.js";
+import {
+  fieldValidator,
+  isDerivedFromSchema,
+  toSettingSpecs,
+  toSourceParams,
+} from "./config-schema.js";
 import { nodePathProbe } from "./path-probe-node.js";
 import { executionModeOf, type ExecutionMode } from "./execution-mode.js";
+import { settingSpecsFromParams } from "./source-descriptor.js";
 import type { SourcePermissionDeclaration } from "./permissions.js";
 import type { MembershipInventoryContext } from "./membership-inventory.js";
 import type { ConnectionState } from "./connection-state.js";
@@ -83,7 +89,13 @@ import type {
 import type { SourceState } from "./source-state.js";
 import type { ProviderBrokerSpec } from "./broker-spec.js";
 import type { ProviderHost, SourceHost } from "./source-host.js";
-import type { ConfigField, ConfigSchema, InferConfig } from "./config-schema.js";
+import type {
+  ConfigField,
+  ConfigSchema,
+  InferConfig,
+  SettingChange,
+  SettingSpec,
+} from "./config-schema.js";
 import type {
   ProviderCredentialsSpec,
   SourceConfig,
@@ -426,6 +438,16 @@ export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
 export type NoConfigFields = Record<never, never>;
 
 /**
+ * The fields a source's `config` may declare: any field, provided it says what
+ * changing it does once the source exists. See `SettingChange`.
+ *
+ * Required here rather than on the field itself because a field is also the
+ * element of a list and the question of an auth challenge, and neither is a
+ * setting anyone edits later.
+ */
+export type SettingFields = Record<string, ConfigField & { change: SettingChange }>;
+
+/**
  * The options a factory receives, with `config` required exactly when the
  * source declared a schema to produce it.
  *
@@ -578,7 +600,7 @@ export type ProviderContextOptions = Omit<CreateOptions, "host" | "sourceId" | "
 export interface SourceDefinition<
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
-  TFields extends Record<string, ConfigField> = NoConfigFields,
+  TFields extends SettingFields = NoConfigFields,
 > extends SourcePermissionDeclaration {
   readonly type: "source";
 
@@ -771,6 +793,14 @@ export interface SourceDefinition<
    */
   documentPreviews?: boolean;
   /**
+   * Whether this source reads the text of attachments through
+   * `host.extractAttachment`, honouring the attachment settings
+   * (`extractAttachments`, `attachmentTypes` and the size limits). Omnesis
+   * offers those settings only for a source that declares it. Defaults to
+   * false.
+   */
+  readsAttachments?: boolean;
+  /**
    * Self-identity hook — declares how this source's account id maps to the
    * self LID alias its normalizer emits, so the gateway resolves the source's
    * self-authored PersonMentions to the canonical self person without
@@ -962,7 +992,7 @@ export interface ProviderSourceEntry<
   TContext = unknown,
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
-  TFields extends Record<string, ConfigField> = NoConfigFields,
+  TFields extends SettingFields = NoConfigFields,
 > extends SourcePermissionDeclaration {
   id: string;
   name: string;
@@ -1016,6 +1046,8 @@ export interface ProviderSourceEntry<
   conversational?: boolean;
   /** See `SourceDefinition.documentPreviews`. Set per-source within a provider. */
   documentPreviews?: boolean;
+  /** See `SourceDefinition.readsAttachments`. Set per-source within a provider. */
+  readsAttachments?: boolean;
   /** See `SourceDefinition.selfIdentity`. Set per-source within a provider. */
   selfIdentity?: SelfIdentitySpec;
   /**
@@ -1292,6 +1324,34 @@ export function memberScopedParamNames(
   return all.filter((param) => param.scope === "member").map((param) => param.name);
 }
 
+/**
+ * Every setting a definition declares, as the data its descriptor carries.
+ * See `SourceDescriptor.settings`.
+ *
+ * Always a list, empty for a source with nothing to set: a descriptor that
+ * carries one is how a gateway knows its collector speaks this contract.
+ */
+export function settingSpecsFor(
+  def: Pick<SourceDefinition, "params" | "config"> | ProviderSourceEntry,
+): SettingSpec[] {
+  if (def.config) return toSettingSpecs(def.config);
+  return settingSpecsFromParams(def.params ?? []);
+}
+
+/**
+ * Check one value of `def`'s setting `name` on this host, through its
+ * declaration: advanced settings and lists included. A source declared with
+ * hand-written `params` checks through each param's own `validate`.
+ */
+export function settingValidatorFor(
+  def: Pick<SourceDefinition, "params" | "config"> | ProviderSourceEntry,
+): (name: string, value: string) => string | null {
+  return (name, value) => {
+    if (def.config) return fieldValidator(def.config, name, nodePathProbe)?.(value) ?? null;
+    return def.params?.find((p) => p.name === name)?.validate?.(value) ?? null;
+  };
+}
+
 function compileParams(
   def: Pick<SourceDefinition, "params" | "config"> | ProviderSourceEntry,
 ): SourceParam[] | undefined {
@@ -1328,7 +1388,7 @@ function validateLocalAvailabilityParams(
 export function defineSource<
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
-  TFields extends Record<string, ConfigField> = NoConfigFields,
+  TFields extends SettingFields = NoConfigFields,
 >(
   def: Omit<SourceDefinition<TCursor, TState, TFields>, "type">,
 ): SourceDefinition<TCursor, TState, TFields> {
@@ -1498,7 +1558,7 @@ export function defineProvider<TContext>(
 export function defineStructuredSource<
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
-  TFields extends Record<string, ConfigField> = NoConfigFields,
+  TFields extends SettingFields = NoConfigFields,
 >(
   def: Omit<SourceDefinition<TCursor, TState, TFields>, "type" | "analyticsSchemas" | "create"> & {
     analyticsSchemas: AnalyticsTableSchema[];

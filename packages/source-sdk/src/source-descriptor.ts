@@ -6,13 +6,8 @@ import {
   type SerializedProviderCredentialsSpec,
   serializeCredentialsSpec,
 } from "@omnesis/core";
+import { SETTING_CHANGES, type SettingChange, type SettingSpec } from "./config-schema.js";
 import type { SourcePermissionDeclaration, SourcePermissionRequirement } from "./permissions.js";
-/**
- * Declarative descriptor for a data source.
- * Provider packages export these so the CLI can drive add/auth flows
- * without knowing source internals.
- */
-
 import type { AccountId, SourceType, ProviderType, DeviceKind } from "@omnesis/types";
 import type { AuthResult, AuthSession } from "./auth-session.js";
 import type { AccountDescriptor } from "./account-descriptor.js";
@@ -149,6 +144,8 @@ export interface SourceParam {
    * Omitted means `"source"` for compatibility with existing descriptors.
    */
   scope?: "source" | "member";
+  /** What changing it does once the source exists. See `SettingChange`. */
+  change?: SettingChange;
   /** Whether this parameter is required */
   required?: boolean;
   /** Filesystem selection constraint, without performing any permission grant. */
@@ -476,6 +473,28 @@ export interface SourceDescriptor extends SourcePermissionDeclaration {
   params?: SourceParam[];
 
   /**
+   * Every setting this source declares, advanced ones included, with what
+   * changing each one does. See `settingSpecsFor`.
+   *
+   * Separate from {@link params} because `params` is the add form — the
+   * questions asked to set a source up — while this is the whole contract a
+   * settings editor works from, before and after the source exists. Its
+   * presence on a descriptor is also how a gateway tells a collector that
+   * speaks this contract from one that predates it: a collector that does is
+   * never without it, even when the list is empty.
+   */
+  settings?: SettingSpec[];
+
+  /**
+   * Check one value of a declared setting on this host: a folder that must
+   * exist, a file a folder must hold, the source's own `check`. Null when
+   * the value is fine or the setting has nothing to check here. Covers every
+   * declared setting, advanced ones included, which a setup form's `params`
+   * leave out. Not serialized: the gateway asks for it by name.
+   */
+  validateSetting?: (name: string, value: string) => string | null;
+
+  /**
    * Every member-scoped setting this source declares, advanced ones included.
    *
    * Separate from {@link params} because those two answer different questions.
@@ -555,6 +574,9 @@ export interface SourceDescriptor extends SourcePermissionDeclaration {
 
   /** See `SourceDefinition.documentPreviews`. */
   documentPreviews?: boolean;
+
+  /** See `SourceDefinition.readsAttachments`. */
+  readsAttachments?: boolean;
 
   /**
    * Self-identity hook — how this source's account id maps to the self LID
@@ -738,6 +760,13 @@ export interface SerializedDescriptor {
    * source of this type may be kept. See `SourceDefinition.documentPreviews`.
    */
   documentPreviews?: boolean;
+  /**
+   * Whether the source reads attachments, so the attachment settings apply to
+   * it. A collector that speaks the settings contract always sends it; one
+   * that predates it does not, and the attachment settings are then offered
+   * as they always were. See `SourceDefinition.readsAttachments`.
+   */
+  readsAttachments?: boolean;
   singleInstance: boolean;
   /** Multi-device contribution mode; see `SourceDescriptor.multiDevice`. */
   multiDeviceMode: "exclusive" | "handoff" | "replicated" | "partitioned";
@@ -776,12 +805,20 @@ export interface SerializedDescriptor {
    * value to the right place needs the latter, not the former.
    */
   memberScopedParamNames?: string[];
+  /**
+   * See `SourceDescriptor.settings`. Absent on a descriptor from a collector
+   * that predates the settings contract; read it through
+   * `descriptorSettingSpecs`, which derives what an older descriptor can say.
+   */
+  settings?: SettingSpec[];
   params?: Array<{
     name: string;
     label: string;
     type: SourceParam["type"];
     /** Omitted means `"source"`; see `SourceParam.scope`. */
     scope?: SourceParam["scope"];
+    /** See `SourceParam.change`. */
+    change?: SettingChange;
     required?: boolean;
     mustExist?: "file" | "directory";
     placeholder?: string;
@@ -827,6 +864,7 @@ export function serializeDescriptor(d: SourceDescriptor): SerializedDescriptor {
     widgetOrigins: d.widgetOrigins,
     conversational: d.conversational ?? false,
     ...(d.documentPreviews === true ? { documentPreviews: true } : {}),
+    readsAttachments: d.readsAttachments === true,
     singleInstance: d.singleInstance ?? false,
     multiDeviceMode: d.multiDevice?.mode ?? "exclusive",
     pushBased: d.pushBased ?? false,
@@ -841,11 +879,13 @@ export function serializeDescriptor(d: SourceDescriptor): SerializedDescriptor {
     documentTemporalProjections: d.documentTemporalProjections,
     documentEventProfile: d.documentEventProfile,
     memberScopedParamNames: d.memberScopedParamNames,
+    ...(d.settings ? { settings: d.settings } : {}),
     params: d.params?.map((p) => ({
       name: p.name,
       label: p.label,
       type: p.type,
       scope: p.scope,
+      ...(p.change ? { change: p.change } : {}),
       required: p.required,
       mustExist: p.mustExist,
       placeholder: p.placeholder,
@@ -876,4 +916,119 @@ export function isPushOrAnalyticsOnly(d: {
   analyticsSchemas?: AnalyticsTableSchema[];
 }): boolean {
   return !!d.pushBased || (Array.isArray(d.analyticsSchemas) && d.analyticsSchemas.length > 0);
+}
+
+/**
+ * Hand-written form fields as settings.
+ *
+ * A source that declares `params` rather than a schema says less about each
+ * field — no number or list kinds, no defaults — and its host check is a
+ * function. What it does say carries over unchanged, and a field with a
+ * validator is marked as host-checked so its value is put to the host before
+ * it is kept.
+ */
+export function settingSpecsFromParams(
+  params: ReadonlyArray<
+    Pick<
+      SourceParam,
+      | "name"
+      | "label"
+      | "type"
+      | "scope"
+      | "change"
+      | "required"
+      | "placeholder"
+      | "help"
+      | "pattern"
+      | "patternHint"
+      | "options"
+      | "validateWhenEmpty"
+      | "provesLocalAvailabilityForAccount"
+    > & { validate?: unknown }
+  >,
+): SettingSpec[] {
+  return params.map((p) => {
+    const common = {
+      name: p.name,
+      label: p.label,
+      ...(p.help ? { help: p.help } : {}),
+      ...(p.placeholder ? { placeholder: p.placeholder } : {}),
+      ...(p.required ? { required: true } : {}),
+      ...(p.scope ? { scope: p.scope } : {}),
+      ...(p.change ? { change: p.change } : {}),
+      ...(p.validateWhenEmpty ? { checkWhenEmpty: true } : {}),
+      ...(typeof p.validate === "function" ? { hostCheck: true } : {}),
+    };
+    switch (p.type) {
+      case "select":
+        return { ...common, kind: "select" as const, options: [...(p.options ?? [])] };
+      case "path":
+        return {
+          ...common,
+          kind: "path" as const,
+          ...(p.provesLocalAvailabilityForAccount
+            ? { provesLocalAvailabilityForAccount: p.provesLocalAvailabilityForAccount }
+            : {}),
+        };
+      case "secret":
+      case "string":
+        return {
+          ...common,
+          kind: p.type,
+          ...(p.pattern ? { pattern: p.pattern } : {}),
+          ...(p.patternHint ? { patternHint: p.patternHint } : {}),
+        };
+      default:
+        // A kind from a newer collector: kept under its own name, which
+        // marks it as one this side cannot edit.
+        return { ...common, kind: String(p.type) as SettingSpec["kind"] } as SettingSpec;
+    }
+  });
+}
+
+/**
+ * The settings a serialized descriptor declares, from whichever collector sent
+ * it.
+ *
+ * A collector that speaks the settings contract sends them whole. One that
+ * predates it sent only the add form and the names of its member-scoped
+ * settings, so that is what can be known: the form's fields as they were
+ * declared, and each member-scoped setting the form left out as plain text
+ * under its own name. Neither says what changing it does; `change` is absent
+ * and a client says so rather than guessing.
+ */
+export function descriptorSettingSpecs(
+  d: Pick<SerializedDescriptor, "settings" | "params" | "memberScopedParamNames">,
+): { specs: SettingSpec[]; declared: boolean } {
+  if (Array.isArray(d.settings)) {
+    return { specs: d.settings.flatMap(wellFormedSettingSpec), declared: true };
+  }
+  const specs = settingSpecsFromParams(d.params ?? []).map((spec) =>
+    // An older collector validated a path whether or not it declared a check,
+    // and validating a value it has no check for answers "fine".
+    spec.kind === "path" ? { ...spec, hostCheck: true } : spec,
+  );
+  const known = new Set(specs.map((spec) => spec.name));
+  for (const name of d.memberScopedParamNames ?? []) {
+    if (known.has(name)) continue;
+    specs.push({ name, label: name, kind: "string", scope: "member", advanced: true });
+  }
+  return { specs, declared: false };
+}
+
+/**
+ * A setting as a collector sent it, or nothing when it is not one: a setting
+ * needs a name, a kind and a label. A `change` outside the known ones is
+ * dropped, so the setting reads as one whose change is not said.
+ */
+function wellFormedSettingSpec(spec: unknown): SettingSpec[] {
+  if (!spec || typeof spec !== "object") return [];
+  const s = spec as Record<string, unknown>;
+  if (typeof s.name !== "string" || s.name === "") return [];
+  if (typeof s.kind !== "string" || typeof s.label !== "string") return [];
+  if (s.change !== undefined && !SETTING_CHANGES.includes(s.change as SettingChange)) {
+    const { change: _change, ...rest } = s;
+    return [rest as unknown as SettingSpec];
+  }
+  return [spec as SettingSpec];
 }

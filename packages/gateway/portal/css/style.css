@@ -20880,14 +20880,9 @@ div.privacy-watch-audit-row:hover {
   margin-top: 8px;
 }
 
-/* Sources → a source's settings dialog: one card per setting. */
+/* Sources → the Web Pages settings dialog: the capture switch above the editor. */
 .source-settings { display: flex; flex-direction: column; gap: 12px; }
-.source-setting {
-  border: 1px solid var(--border-light);
-  border-radius: 10px;
-  padding: 14px 16px;
-  background: var(--bg-secondary);
-}
+.source-setting { padding: var(--space-1) 0 var(--space-4); }
 .source-setting-toggle {
   display: flex;
   align-items: center;
@@ -21378,3 +21373,238 @@ div.privacy-watch-audit-row:hover {
   .watch-compile-pulse, .watch-compiling .watch-detail-status.is-compiling .watch-setting-dot { animation: none; }
   .watch-compile-transcript { scroll-behavior: auto; }
 }
+
+/* Sources → a source's settings, in its dialog and on the Add page: sections of
+   rows, each a label and help beside (compact) or above (wide) its control,
+   with a status line saying where the value comes from and what changing it
+   does. Sections separate by space and one hairline; rows by space alone. */
+.source-settings-editor { display: flex; flex-direction: column; }
+.settings-section { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5) 0; }
+.settings-section:first-child { padding-top: var(--space-1); }
+.settings-section + .settings-section { border-top: 1px solid var(--border-light); }
+.settings-section-head { display: flex; flex-direction: column; gap: 2px; }
+.settings-section-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.settings-section-hint,
+.settings-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.settings-note { padding: var(--space-3) 0; }
+
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "text control" "status control";
+  column-gap: var(--space-5);
+  row-gap: 6px;
+  align-items: start;
+}
+.setting-row--wide {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "text" "control" "status";
+  row-gap: var(--space-2);
+}
+.setting-row-text { grid-area: text; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setting-row-control { grid-area: control; min-width: 0; }
+.setting-row-status { grid-area: status; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.setting-row-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+.setting-row.is-changed .setting-row-label::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 7px;
+  vertical-align: 2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.setting-row-help {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.setting-row-control input:not([type="checkbox"]),
+.setting-row-control select,
+.setting-row-control textarea {
+  box-sizing: border-box;
+  height: var(--control-height-compact);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  outline: none;
+}
+.setting-row-control input::placeholder,
+.setting-row-control textarea::placeholder { color: var(--text-muted); }
+.setting-row-control input:focus,
+.setting-row-control select:focus,
+.setting-row-control textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.setting-row-control input:disabled,
+.setting-row-control select:disabled,
+.setting-row-control textarea:disabled { opacity: 0.6; }
+.setting-row--compact .setting-row-control input:not([type="checkbox"]) { width: 128px; }
+.setting-row--compact .setting-row-control--number input { width: 128px; font-variant-numeric: tabular-nums; }
+.setting-row--compact .setting-row-control select { width: auto; min-width: 128px; max-width: 220px; padding-right: 28px; }
+.setting-row--wide .setting-row-control input,
+.setting-row--wide .setting-row-control select { width: 100%; }
+.setting-row-control textarea {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 72px;
+  padding: 7px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.setting-row-control input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 6px 0 0;
+  accent-color: var(--accent);
+}
+.setting-row-readonly {
+  padding: 4px 0;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.setting-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.setting-row-origin.is-own { color: var(--text-primary); font-weight: 500; }
+.setting-row-effect::before {
+  content: "·";
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.setting-row-meta > :first-child::before { content: none; }
+.setting-row-action {
+  margin-left: var(--space-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text-link);
+  cursor: pointer;
+}
+.setting-row-action:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 2px; }
+.setting-row-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.setting-row-error { margin: 0; font-size: 12px; color: var(--danger); }
+.setting-row.has-error .setting-row-control :is(input, select, textarea) { border-color: var(--danger); }
+@media (max-width: 520px) {
+  .setting-row {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "text" "control" "status";
+  }
+}
+
+.settings-advanced-toggle {
+  align-self: flex-start;
+  margin: var(--space-1) 0 var(--space-3);
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-link);
+  cursor: pointer;
+}
+.settings-advanced-toggle::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 8px;
+  vertical-align: 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 150ms ease-out;
+}
+.settings-advanced-toggle[aria-expanded="true"]::after { transform: rotate(-135deg); vertical-align: -1px; }
+.settings-advanced-toggle:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* The save bar stays in view at the dialog's foot while there is a change. */
+.settings-savebar {
+  position: sticky;
+  bottom: -20px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) -20px -20px;
+  padding: var(--space-3) 20px var(--space-4);
+  border-top: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+.settings-savebar-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.settings-savebar-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+
+/* Sources → Add: the optional settings beyond the form, as a disclosure. */
+.add-source-settings {
+  margin: var(--space-2) 0 var(--space-4);
+  border-top: 1px solid var(--border-light);
+}
+.add-source-settings summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-4) 0;
+  cursor: pointer;
+  list-style: none;
+}
+.add-source-settings summary::-webkit-details-marker { display: none; }
+.add-source-settings-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); }
+.add-source-settings-title::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 10px;
+  vertical-align: 2px;
+  border-right: 1.5px solid var(--text-secondary);
+  border-bottom: 1.5px solid var(--text-secondary);
+  transform: rotate(45deg);
+  transition: transform 150ms ease-out;
+}
+.add-source-settings[open] .add-source-settings-title::after { transform: rotate(-135deg); vertical-align: -1px; }
+.add-source-settings summary:hover .add-source-settings-title { color: var(--text-link); }
+.add-source-settings summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.add-source-settings-hint { font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); }
+/* On the wide Add form a compact control follows its text column rather than
+   the form's far edge. */
+.add-source-settings .setting-row--compact {
+  grid-template-columns: minmax(0, 560px) auto;
+  justify-content: start;
+}
+.add-source-settings-rows { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-1) 0 var(--space-2); }

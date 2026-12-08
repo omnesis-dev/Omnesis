@@ -615,9 +615,6 @@ export function SourcesView({ demo = false } = {}) {
   // sourceType → historyImport spec, for sources that support a one-time
   // backup/artifact import. Drives the "Import full history" action.
   const [importSpecByType, setImportSpecByType] = useState({});
-  // Source types whose descriptors declare `documentPreviews`, which gives
-  // their sources the switch for saving previews.
-  const [previewTypes, setPreviewTypes] = useState(() => new Set());
   // The source whose settings dialog is open, by id.
   const [settingsFor, setSettingsFor] = useState(null);
   const [importState, setImportState] = useState(null); // { sourceId, spec } | null
@@ -676,15 +673,12 @@ export function SourcesView({ demo = false } = {}) {
       // generic noun.
       const primaryCountByType = {};
       const descriptorUnitByType = {};
-      const previewTypeIds = new Set();
       for (const d of descriptorsRes.items || []) {
         if (d.historyImport) importSpecs[d.id] = d.historyImport;
-        if (d.documentPreviews === true) previewTypeIds.add(d.id);
         if (d.primaryCount) primaryCountByType[d.id] = d.primaryCount;
         if (d.unitName) descriptorUnitByType[d.id] = d.unitName;
       }
       setImportSpecByType(importSpecs);
-      setPreviewTypes(previewTypeIds);
 
       const registered = registeredRes.items || [];
       const pendingRemovals = registeredRes.pendingRemovals || [];
@@ -1002,8 +996,7 @@ export function SourcesView({ demo = false } = {}) {
 
   function renderSourceRow(s, { grouped = false, label = sourceLabel(s.id) } = {}) {
     const importSpec = importSpecByType[s.type];
-    const hasSettings =
-      !s.internal && !s.archived && sourceSettingsSections(s, previewTypes).length > 0;
+    const hasSettings = !s.internal && !s.archived;
     return html`
       <${SourceRow}
         key=${s.id}
@@ -1161,7 +1154,7 @@ export function SourcesView({ demo = false } = {}) {
         key=${`settings:${settingsSourceRow.id}`}
         source=${settingsSourceRow}
         label=${sourceLabel(settingsSourceRow.id)}
-        sections=${sourceSettingsSections(settingsSourceRow, previewTypes)}
+        sections=${sourceSettingsSections(settingsSourceRow)}
         onClose=${() => setSettingsFor(null)}
       />`}
 

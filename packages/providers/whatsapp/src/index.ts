@@ -31,6 +31,7 @@ export default defineSource<WhatsAppSyncCursor>({
   permissionRequirements: [],
   authType: "qr",
   unitName: "messages",
+  readsAttachments: true,
   contentRetention: "best-effort",
   // Voice notes are transcribed inline into the conversation rather than
   // emitted as separate attachment child-docs.

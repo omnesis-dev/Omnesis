@@ -39,6 +39,7 @@ interface OmatelContext {
  */
 const omatelConfig = configSchema.object({
   dataDir: configSchema.path({
+    change: "next-sync",
     label: "omatel data folder",
     scope: "member",
     // Not a setup question: omatel keeps its stores in one place.

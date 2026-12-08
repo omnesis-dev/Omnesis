@@ -30,6 +30,8 @@ export * from "./table-write.js";
 export * from "./row-key.js";
 export type * from "./source-meta.js";
 export * from "./source-descriptor.js";
+export * from "./framework-settings.js";
+export type * from "./source-settings-wire.js";
 export type * from "./provider.js";
 export * from "./cursor-validator.js";
 export * from "./source-state.js";
@@ -49,6 +51,11 @@ export {
   hostConfigIssues,
   resolveDeclaredPaths,
   fieldValidator,
+  toSettingSpecs,
+  schemaFromSettingSpecs,
+  settingValueToText,
+  isKnownSettingKind,
+  SETTING_CHANGES,
   type PathProbe,
 } from "./config-schema.js";
 export {
@@ -62,6 +69,9 @@ export type {
   ConfigSchema,
   ConfigField,
   ConfigScope,
+  SettingChange,
+  SettingSpec,
+  SettingFieldSpec,
   ConfigIssue,
   ConfigParseResult,
   InferConfig,

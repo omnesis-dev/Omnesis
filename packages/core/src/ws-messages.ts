@@ -112,6 +112,7 @@ const deviceCapabilitySchema = z
     syncLease: z.boolean().optional(),
     deviceDoctor: z.literal(true).optional(),
     sourcePermissions: z.literal(true).optional(),
+    sourceSettings: z.literal(true).optional(),
     watchApprovalNotifications: z.boolean().optional(),
     pushAppId: z.string().trim().min(1).max(255).optional(),
     agentIntegration: z
@@ -220,6 +221,12 @@ const sourceAddRequest = z.object({
   descriptorId: z.string().min(1),
   accountIds: z.array(z.string().min(1)).min(1),
   params: z.record(z.string(), z.string()).optional(),
+  /**
+   * Omnesis's own settings chosen while adding, applied before the first
+   * sync. Only sent to a collector that announces `sourceSettings`: an older
+   * one would drop the field unread and sync with the defaults.
+   */
+  settings: z.record(z.string(), z.unknown()).optional(),
 });
 const sourceAddResponse = z.object({
   sourceIds: z.array(z.string()),

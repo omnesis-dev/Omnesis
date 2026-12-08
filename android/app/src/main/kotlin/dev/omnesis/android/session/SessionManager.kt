@@ -421,6 +421,13 @@ class SessionManager @Inject constructor(
     private val _taskConversationsAvailable = MutableStateFlow(false)
     val taskConversationsAvailable: StateFlow<Boolean> = _taskConversationsAvailable.asStateFlow()
 
+    /**
+     * Whether the gateway serves a source's settings (`sourceSettings` on `/status`), from the
+     * same probe. Cleared on every rebuild so an older gateway is never offered the editor.
+     */
+    private val _sourceSettingsAvailable = MutableStateFlow(false)
+    val sourceSettingsAvailable: StateFlow<Boolean> = _sourceSettingsAvailable.asStateFlow()
+
     /** Independent note-processing verdict; null until known and reset on re-pair. */
     private val _noteAgent = MutableStateFlow<NoteAgentStatusDto?>(null)
     val noteAgent = _noteAgent.asStateFlow()
@@ -636,6 +643,7 @@ class SessionManager @Inject constructor(
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
         _taskConversationsAvailable.value = false
+        _sourceSettingsAvailable.value = false
         _dictation.value = null
         _watchRelayStatus.value = null
         _noteAgent.value = null
@@ -1025,6 +1033,7 @@ class SessionManager @Inject constructor(
         else if (!tasksWereAvailable) TaskWidgetUpdates.refresh(applicationContext)
         _taskNoteCaptureAvailable.value = status.taskNoteCapture
         _taskConversationsAvailable.value = status.taskConversations
+        _sourceSettingsAvailable.value = status.sourceSettings
         _dictation.value = status.dictation
         _watchRelayStatus.value =
             WatchRelayStatus(status.dictation, status.watchCapture ?: WatchCaptureStatusDto())

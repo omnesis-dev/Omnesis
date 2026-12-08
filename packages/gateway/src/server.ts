@@ -136,6 +136,7 @@ import { AuthService, scheduleSessionRefresh } from "./http/services/AuthService
 import { DoctorService } from "./http/services/DoctorService.js";
 import { DeviceDoctorService } from "./http/services/DeviceDoctorService.js";
 import { CollectorDescriptorCache } from "./http/services/CollectorDescriptorCache.js";
+import { SourceSettingsService } from "./http/services/SourceSettingsService.js";
 import { PushAdminService } from "./http/services/PushAdminService.js";
 import { WatermarkService } from "./http/services/WatermarkService.js";
 import {
@@ -2048,6 +2049,17 @@ export function createServer(
     indexDb: opts?.indexDb,
     wsServer: opts?.wsServer,
     collectorDescriptors,
+    ...(opts?.configStore
+      ? {
+          sourceSettings: new SourceSettingsService({
+            db,
+            configStore: opts.configStore,
+            sourceService,
+            collectorDescriptors,
+            wsServer: opts.wsServer,
+          }),
+        }
+      : {}),
     authFlows: opts?.authFlows,
     importFlows: opts?.importFlows,
     metrics: opts?.metrics,

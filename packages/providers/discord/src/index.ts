@@ -15,7 +15,7 @@ import {
 import { DiscordSource } from "./source.js";
 import { discordStateSpec } from "./state.js";
 import { validateDiscordCursor } from "./types.js";
-import type { DocumentEventProfile } from "@omnesis/source-sdk";
+import type { DocumentEventProfile, SourceParam } from "@omnesis/source-sdk";
 import type { DiscordContext } from "./types.js";
 
 export { DiscordClient } from "./client.js";
@@ -37,9 +37,10 @@ export function parseIdList(value: unknown): string[] | undefined {
     .filter((s) => s !== "");
 }
 
-const DISCORD_PARAMS = [
+const DISCORD_PARAMS: SourceParam[] = [
   {
     name: "guilds",
+    change: "resync",
     label: "Servers to index",
     help:
       "Comma-separated server IDs. Leave empty to index every server the " +
@@ -55,6 +56,7 @@ const DISCORD_PARAMS = [
   },
   {
     name: "selfUserId",
+    change: "resync",
     label: "Your Discord user ID",
     help:
       "Your own messages count as yours in the people graph. " +

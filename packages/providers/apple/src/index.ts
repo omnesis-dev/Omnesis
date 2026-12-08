@@ -375,6 +375,7 @@ export default defineProvider<AppleContext>({
       catalogRank: 4,
       description: "Messages from iMessage",
       unitName: "messages",
+      readsAttachments: true,
       // Voice clips are transcribed inline into the conversation rather than
       // emitted as separate attachment child-docs. iMessage only — the other
       // Apple sources are not conversation streams.

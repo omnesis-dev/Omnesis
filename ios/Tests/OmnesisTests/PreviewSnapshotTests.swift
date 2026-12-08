@@ -2157,6 +2157,74 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(SourcesView(menuOpen: .constant(false)).environment(store), name: "02d-sources-internal-row")
     }
 
+    /// The Settings row on a source's detail screen, offered because the
+    /// gateway advertises `capabilities.sourceSettings`.
+    func testSourceDetailSettingsOffered() {
+        let store = AppStore.preview(
+            sources: PreviewMocks.sources,
+            statusesBySource: PreviewMocks.syncStatuses,
+            deviceNames: PreviewMocks.deviceNames,
+            statusSnapshot: PreviewMocks.statusSnapshotSourceSettings,
+            indexStats: PreviewMocks.indexStats
+        )
+        snapshot(
+            NavigationStack { SourceDetailView(sourceId: PreviewMocks.sourceAppleNotes.id) }.environment(store),
+            name: "03b-source-detail-settings-offered"
+        )
+    }
+
+    /// A source's settings: its own, Omnesis's, then each hosting device's,
+    /// saved, edited with a resync offered, with advanced settings shown,
+    /// and with no host connected.
+    func testSourceSettings() {
+        let settings = PreviewMocks.sourceSettings
+        let tall = CGSize(width: 393, height: 1900)
+        snapshot(
+            NavigationStack { SourceSettingsScreen(sourceId: settings.sourceId, settings: settings) }
+                .environment(AppStore.preview()),
+            name: "03c-source-settings",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(sourceId: settings.sourceId, settings: settings, drafts: PreviewMocks.sourceSettingsDrafts)
+            }
+            .environment(AppStore.preview()),
+            name: "03d-source-settings-edited",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(sourceId: settings.sourceId, settings: settings, drafts: PreviewMocks.sourceSettingsDrafts)
+            }
+            .environment(AppStore.preview()),
+            name: "03e-source-settings-edited-viewport"
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: settings.sourceId,
+                    settings: settings,
+                    showAdvanced: true,
+                    banner: .info(SourceSettingsCopy.savedMessage(resyncStarted: false, suggestedLabels: ["Skip folders"]))
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03f-source-settings-advanced-saved",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: PreviewMocks.sourceSettingsUnavailable.sourceId,
+                    settings: PreviewMocks.sourceSettingsUnavailable
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03g-source-settings-unavailable"
+        )
+    }
+
     func testSourceDetailHistorical() {
         let store = AppStore.preview(sources: [PreviewMocks.sourceHistorical])
         snapshot(

@@ -29,13 +29,14 @@
 import { encodeSourceState, resolveSourceState } from "../source-state.js";
 import { checkContractCompatibility, mergeContractDeclarations } from "../source-contract.js";
 import { executionModeOf } from "../execution-mode.js";
+import { SETTING_CHANGES } from "../config-schema.js";
 import type {
   NoConfigFields,
   ProviderDefinition,
+  SettingFields,
   SourceDefinition,
   SourceInstance,
 } from "../define-source.js";
-import type { ConfigField } from "../config-schema.js";
 import type { SyncCursor } from "../source.js";
 import type { SourceState } from "../source-state.js";
 
@@ -129,7 +130,7 @@ export function formatConformanceReport(report: ConformanceReport): string {
 export async function runSourceConformance<
   C extends SyncCursor = SyncCursor,
   S extends SourceState = SourceState,
-  F extends Record<string, ConfigField> = NoConfigFields,
+  F extends SettingFields = NoConfigFields,
 >(
   // Every parameter is inferred from the definition handed in. Pinning the
   // cursor to `never` here, to mean "any cursor", inverts the relationship:
@@ -153,6 +154,23 @@ export async function runSourceConformance<
   ran();
   const incompatible = checkContractCompatibility(def.contract, `source '${def.id}'`);
   if (incompatible) fail("contract.loadable", incompatible.message);
+
+  // ── Every setting says what changing it does ───────────────────────────
+  // An editor reads `change` to say, before saving, whether the edit takes
+  // effect at the next sync, needs the source read again, or is not possible
+  // at all. A setting without one leaves the operator guessing.
+  const declaredSettings: Array<{ name: string; change?: string }> = def.config
+    ? Object.entries(def.config.fields).map(([name, field]) => ({ name, change: field.change }))
+    : (def.params ?? []);
+  for (const setting of declaredSettings) {
+    ran();
+    if (!setting.change || !SETTING_CHANGES.includes(setting.change as never)) {
+      fail(
+        "settings.change",
+        `setting '${setting.name}' does not declare what changing it does — set change to "fixed", "next-sync" or "resync"`,
+      );
+    }
+  }
 
   // ── Versioned state ────────────────────────────────────────────────────
   const state = def.contract?.state;

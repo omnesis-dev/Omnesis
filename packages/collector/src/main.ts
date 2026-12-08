@@ -936,6 +936,7 @@ export async function main() {
       ...(process.env.OMNESIS_REQUIRE_ENCRYPTED_STORAGE === "1"
         ? { requiresEncryptedStorage: true as const }
         : {}),
+      sourceSettings: true,
       pushBasedSourceTypes: manager
         .getDescriptors()
         .filter((d) => d.pushBased)
